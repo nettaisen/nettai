@@ -1498,3 +1498,68 @@ fn cosmoman_absorbs_boy_bomb_without_stopping() {
     let hp_after = b.objects.get(b.player(1).unwrap()).hp;
     assert!(hp_after < hp_before, "CosmoMan's meteors should have hit side 1 ({hp_before} -> {hp_after})");
 }
+
+/// EXE4's DarkSoul auto-battle targets `field.object_slot(other, 3)` first
+/// (`rules/auto_battle/ai.luau`). BodyGuard's striker registers in slot 3 as an
+/// `Effect` with no collision data, so `hittable(target)` must guard
+/// `target.has_collision` instead of stopping with `has no collision data`.
+#[test]
+fn exe4_dark_soul_handles_body_guard_striker_without_collision() {
+    use nettai_battle::battle::{fight, mode};
+    use nettai_battle::input::Keys;
+    let content = exe4_content();
+    let mut m = crate::pick::live(&content, "exe4", 3, None).unwrap();
+    let cannon = crate::ids::chip(&content, "exe4", "cannon").unwrap();
+    let thunder = crate::ids::chip(&content, "exe4", "thunder_1").unwrap();
+    let body_guard = crate::ids::chip(&content, "exe4", "body_guard").unwrap();
+    let place = Fact::Record(vec![("chip", Fact::Value(Value::Def(Registry::Chip, thunder.0)))]);
+    m.sides[0].set_fact(&content, "karma", &number(0)).unwrap();
+    m.sides[0].set_fact(&content, "auto_battle_places", &[place.clone(), place.clone(), place.clone(), place]).unwrap();
+    let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
+    let step = |b: &mut nettai_battle::Battle, k0: Keys, k1: Keys, ok: bool| {
+        let p0 = nettai_battle::PlayerTick { held: k0, ..Default::default() }
+            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+        let p1 = nettai_battle::PlayerTick { held: k1, ..Default::default() }
+            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+        b.step(&nettai_battle::TickInput { players: [p0, p1], events: Default::default() });
+        assert!(!b.is_stopped(), "the engine stopped: {:?}", b.round_end());
+    };
+    let mut t = 0;
+    while !(b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING) {
+        let ok = b.round.mode == mode::CUSTOM && t % 4 == 2;
+        step(&mut b, Keys::empty(), Keys::empty(), ok);
+        t += 1;
+        assert!(t < 2000, "no fight");
+    }
+    // Lower side 0 to 1 HP and let side 1 trigger DarkSoul with Cannon, then
+    // use BodyGuard so side 1's slot 3 holds the collisionless striker.
+    let p0 = b.player(0).unwrap();
+    let base_form = b.stats[0].form;
+    b.objects.get_mut(p0).hp = 1;
+    b.hands[1].cursor = 0;
+    b.hands[1].ids = [Some(cannon), Some(body_guard), None, None, None, None];
+    b.hands[1].damage = [content.defs.chip(cannon).record.damage, content.defs.chip(body_guard).record.damage, 0, 0, 0, 0];
+    b.hands[1].attack_bonus = [0; 6];
+    b.hands[1].charge_bonus = [0; 6];
+    for _ in 0..10 {
+        step(&mut b, Keys::empty(), Keys::A, false);
+        if b.hands[1].cursor == 1 {
+            break;
+        }
+    }
+    assert_eq!(b.hands[1].cursor, 1, "side 1 should have fired Cannon");
+    // Wait for DarkSoul transformation to complete, then fire BodyGuard.
+    for _ in 0..240 {
+        step(&mut b, Keys::empty(), Keys::empty(), false);
+        if !b.is_dimmed() && b.hands[1].cursor == 1 && b.stats[0].form != base_form {
+            step(&mut b, Keys::empty(), Keys::A, false);
+            if b.hands[1].cursor == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(b.hands[1].cursor, 2, "side 1 should have fired BodyGuard while side 0 is in DarkSoul");
+    for _ in 0..300 {
+        step(&mut b, Keys::empty(), Keys::empty(), false);
+    }
+}
