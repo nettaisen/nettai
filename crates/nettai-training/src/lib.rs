@@ -25,12 +25,13 @@
 //! the sound, so the bridge builds on a server.
 
 pub mod act;
-#[cfg(feature = "live")]
+#[cfg(feature = "legacy-live")]
 pub mod ai;
 pub mod bots;
 pub mod builds;
 pub mod env;
 pub mod fingerprint;
+pub mod hybrid;
 pub mod names;
 pub mod net;
 pub mod observe;

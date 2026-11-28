@@ -1,0 +1,28 @@
+# Quick local smoke run on a laptop (Mac M1 Max) to verify Stage 0 + 1 Expert Iteration end-to-end.
+#   uv run --no-sync python -m nettai_ai.hybrid_train --run-dir runs/hybrid_smoke --config configs/hybrid_smoke.toml
+
+games = ["exe6", "exe5", "exe4"]
+threads = 8
+size = "default"
+device = "cpu"
+seed = 1
+max_fight_ticks = 6000
+
+stage0_rounds = 12
+stage0_bot_share = 0.25
+stage0_epochs = 3
+stage0_fight_sample_rate = 0.5
+
+iterations = 1
+rounds_per_iter = 8
+train_candidates = 4
+train_opp_branches = 1
+train_two_ply = false
+train_screen_lookahead = 2
+fight_sample_rate = 0.5
+
+replay_gens = 3
+batch_size = 128
+epochs_per_iter = 2
+eval_every = 1
+eval_deals = 2

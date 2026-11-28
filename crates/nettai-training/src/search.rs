@@ -32,9 +32,9 @@ use crate::stats::navi_hp;
 use nettai_battle::{Battle, Rng};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[cfg(feature = "live")]
+#[cfg(feature = "legacy-live")]
 mod worker;
-#[cfg(feature = "live")]
+#[cfg(feature = "legacy-live")]
 pub use worker::Worker;
 
 /// Every lookahead's decisions, tries and ticks stepped so far, in this

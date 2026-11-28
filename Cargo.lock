@@ -3794,7 +3794,6 @@ dependencies = [
  "libc 0.2.190",
  "log",
  "ndk-context",
- "nettai-ai",
  "nettai-audio",
  "nettai-battle",
  "nettai-content",
@@ -3811,6 +3810,7 @@ dependencies = [
  "nettai-rtc",
  "nettai-signaling",
  "nettai-threads",
+ "nettai-training",
  "nettai-ui",
  "nettai-updater",
  "nettai-video",
@@ -3824,6 +3824,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "slint",
  "sys-locale",
  "tempfile",
@@ -4170,6 +4171,7 @@ dependencies = [
 name = "nettai-training"
 version = "0.1.0"
 dependencies = [
+ "nettai-ai",
  "nettai-battle",
  "nettai-content",
  "nettai-content-api",

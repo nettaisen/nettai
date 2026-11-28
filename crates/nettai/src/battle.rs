@@ -1073,10 +1073,11 @@ mod tests {
         battle_of(content, LivePlayer::against(Set::new(content.clone(), first, folders), opponent, seed as u64))
     }
 
-    /// The dummy that fights, plugged in as Practice plugs it (its Action Fights at Hard, its custom screen the AI's):
-    /// against a player who only gets through their custom screen, it takes HP away, the battle stepped as the shell
-    /// steps a practice battle.
+    /// The dummy that fights, plugged in as Practice plugs it (its Action Fights at Hard, its custom screen the AI's),
+    /// on the weights `NETTAI_AI_WEIGHTS` names: against a player who only gets through their custom screen, it takes
+    /// HP away. Not run unless asked (`--ignored`): no trained weights are committed in the repository.
     #[test]
+    #[ignore]
     fn the_dummy_that_fights_takes_hp_away() {
         use nettai_battle::battle::mode;
         use nettai_frontend::driver::{InFight, OnCustomScreen, Opponent, bot_tick};
@@ -1085,7 +1086,12 @@ mod tests {
         let opponent = Opponent { in_fight: InFight::Ai, on_custom_screen: OnCustomScreen::Ai };
         let mut b = practice(&content, &m, 11, opponent);
         let live = b.stage.player.live_mut().expect("live play");
-        let plugged = crate::screens::practice::ai::plug(live, opponent, 2, 11, None).expect("plugged in");
+        let plugged = crate::screens::practice::ai::plug(live, opponent, 2, 11, None, || {
+            let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS: the weights to check");
+            let net = nettai_training::hybrid::net::HybridNet::from_safetensors(&std::fs::read(path).unwrap()).map(std::sync::Arc::new);
+            nettai_training::hybrid::ai::HybridArriving::arrived(net)
+        })
+        .expect("plugged in");
         assert_eq!(plugged.level, 2);
         let hp = |b: &Battle| {
             let battle = b.stage.player.battle();

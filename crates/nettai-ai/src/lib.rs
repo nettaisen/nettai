@@ -18,8 +18,16 @@
 
 mod fight;
 mod screen;
-mod sim;
+pub mod sim;
 mod worker;
+
+/// Exact deterministic engine-mechanics protocol helpers (zero heuristics):
+/// custom-screen legality, 1-tick button effect probing, interactive dimming
+/// command discovery (`Battle::dimmed_key_reads`), and held-A command discovery.
+pub mod protocol {
+    pub use crate::fight::{DIMMED_INTERACTIVE_KEYS, discover_dimmed_commands, probe_held_a_commands};
+    pub use crate::screen::{ButtonEffect, legal_forms, legal_slots, probe_button};
+}
 
 use crate::fight::{AttackLog, FightContext, FightDecision, LevelConfig, ReachTable};
 use crate::screen::ScreenPlanner;
@@ -30,6 +38,7 @@ use nettai_battle::input::{Keys, ScreenChoice};
 use nettai_battle::setup::SetScore;
 use nettai_battle::Battle;
 use nettai_content_api::PanelPos;
+#[cfg(feature = "live")]
 use nettai_frontend::driver::Ai;
 use nettai_netplay::rng::SplitMix64;
 
@@ -483,8 +492,9 @@ fn apply_decision(r: &mut RoundState, dec: FightDecision) {
     r.enemy_stationary_ticks = dec.enemy_stationary_ticks;
 }
 
-impl Ai for Fighter {
-    fn fight(&mut self, b: &Battle, side: u8, _theirs: Keys) -> Keys {
+impl Fighter {
+    /// Headless fight tick (no `nettai-frontend` dependency).
+    pub fn fight_tick(&mut self, b: &Battle, side: u8) -> Keys {
         let mut r = self.ensure_round(b);
         let keys = self.step_fight(b, side, &mut r);
         r.t = r.t.wrapping_add(1);
@@ -492,7 +502,8 @@ impl Ai for Fighter {
         keys
     }
 
-    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+    /// Headless custom-screen tick (no `nettai-frontend` dependency).
+    pub fn screen_tick(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
         let mut r = self.ensure_round(b);
         let choice = self.step_screen(b, side, &mut r);
         r.t = r.t.wrapping_add(1);
@@ -500,12 +511,28 @@ impl Ai for Fighter {
         choice
     }
 
-    fn reset(&mut self) {
+    /// Reset round state and RNG back to initial seed.
+    pub fn reset_state(&mut self) {
         self.round = None;
         self.pending = None;
         self.rng = SplitMix64::new(self.seed ^ 0xA1_F164_7E57);
     }
 }
 
-#[cfg(test)]
+#[cfg(feature = "live")]
+impl Ai for Fighter {
+    fn fight(&mut self, b: &Battle, side: u8, _theirs: Keys) -> Keys {
+        self.fight_tick(b, side)
+    }
+
+    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+        self.screen_tick(b, side)
+    }
+
+    fn reset(&mut self) {
+        self.reset_state();
+    }
+}
+
+#[cfg(all(test, feature = "live"))]
 mod tests;

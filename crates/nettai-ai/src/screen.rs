@@ -34,7 +34,7 @@ pub struct ScreenPlanner {
     last_sent: Option<(ScreenChoice, u8, Option<FormHandle>, bool, u16)>,
 }
 
-fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
+pub fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
     let mut out = [false; SLOTS];
     if screen.phase != Phase::Choosing {
         return out;
@@ -51,7 +51,7 @@ fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
     out
 }
 
-fn legal_forms(b: &Battle, side: u8, refused_forms: u8) -> [bool; FORM_LIST_ENTRIES] {
+pub fn legal_forms(b: &Battle, side: u8, refused_forms: u8) -> [bool; FORM_LIST_ENTRIES] {
     let mut out = [false; FORM_LIST_ENTRIES];
     let Some(screen) = b.custom.sides[side as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
         return out;
@@ -398,7 +398,7 @@ fn plan_soul_unison(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ButtonEffect {
+pub enum ButtonEffect {
     None,
     Form(FormHandle),
     Redeal,
@@ -407,7 +407,7 @@ enum ButtonEffect {
 }
 
 /// Probe pressing a rules button slot on a cloned battle via direct `ScreenChoice::Press(slot)`.
-fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
+pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     let Some(before) = b.custom.sides[side as usize].screen else {
         return ButtonEffect::None;
     };

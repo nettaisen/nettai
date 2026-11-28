@@ -1,21 +1,29 @@
-//! The dummy that fights (its Action Fights, at Easy / Normal / Hard): `nettai_ai::Fighter`,
-//! plugged directly into the practice battle's live play (`LivePlayer::set_ai`).
+//! The dummy that fights (its Action Fights, at Easy / Normal / Hard): `HybridWaitingAi`
+//! backed by downloadable `nettai-hybrid-ai` weights (`weights.rs`), plugged into `LivePlayer`.
+//! While weights are downloading (or unavailable), Practice mode waits (the dummy stands still).
 
+use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
-use nettai_ai::{Fighter, Level};
+use crate::screens::ScreenId;
+use crate::shell::Shell;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use nettai_training::hybrid::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
 
-/// How well the dummy fights (its Action Fights: the AI's), in the Level row's order; Normal at first.
-pub(super) const LEVELS: [Level; LEVEL_COUNT] = [Level::Easy, Level::Normal, Level::Hard];
+pub(super) const LEVELS: [HybridLevel; LEVEL_COUNT] = [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard];
 
-/// The AI plugged into the dummy's live play ([`plug`]): its level (its place in [`LEVELS`]).
 pub(crate) struct Plugged {
     pub(crate) level: usize,
+    pub(crate) stopped: HybridStopped,
 }
 
-/// The dummy's AI as its Action needs it: while it fights, `nettai_ai::Fighter` at `level`
-/// (a new one when the level changes), its draws seeded from `seed`; none otherwise.
-pub(crate) fn plug(live: &mut LivePlayer, opponent: Opponent, level: usize, seed: u32, plugged: Option<Plugged>) -> Option<Plugged> {
+pub(crate) fn plug(
+    live: &mut LivePlayer,
+    opponent: Opponent,
+    level: usize,
+    seed: u32,
+    plugged: Option<Plugged>,
+    weights: impl FnOnce() -> HybridArriving,
+) -> Option<Plugged> {
     let wanted = (opponent.in_fight == InFight::Ai || opponent.on_custom_screen == OnCustomScreen::Ai).then_some(level);
     if wanted == plugged.as_ref().map(|p| p.level) {
         return plugged;
@@ -25,14 +33,29 @@ pub(crate) fn plug(live: &mut LivePlayer, opponent: Opponent, level: usize, seed
         return None;
     };
     // In practice mode, only the player opens the custom screen.
-    let ai = Fighter::new(LEVELS[level], seed as u64).with_open_custom(false);
+    let ai = HybridWaitingAi::new(weights(), LEVELS[level], seed as u64).with_open_custom(false);
+    let stopped = ai.stopped();
     live.set_ai(Some(Box::new(ai)));
-    Some(Plugged { level })
+    Some(Plugged { level, stopped })
 }
 
-/// The session's dummy's AI as its Action and Level now have it, on `live`.
-pub(super) fn replug(live: &mut LivePlayer, session: &mut Session) {
-    session.ai = plug(live, session.opponent, session.level, session.seed, session.ai.take());
+pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut Weights) {
+    session.ai = plug(live, session.opponent, session.level, session.seed, session.ai.take(), || weights.wanted());
+}
+
+/// If the plugged-in AI stopped (download failed, incompatible spec, or worker error), log it and unplug.
+pub(super) fn watch(shell: &mut Shell) {
+    let Some(session) = shell.practice.session.as_mut() else { return };
+    let Some(plugged) = session.ai.as_ref() else { return };
+    if let Some(why) = plugged.stopped.why() {
+        crate::errors::log("the practice dummy's AI", &why);
+        session.ai = None;
+        if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice)
+            && let Some(live) = b.stage.player.live_mut()
+        {
+            live.set_ai(None);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -41,15 +64,12 @@ mod tests {
     use super::*;
     use nettai_match::Set;
 
-    /// The Level row's values, in its order.
     #[test]
     fn the_levels_are_easy_normal_and_hard() {
-        assert_eq!(LEVELS, [Level::Easy, Level::Normal, Level::Hard]);
-        assert_eq!(LEVELS[NORMAL], Level::Normal, "Normal at first");
+        assert_eq!(LEVELS, [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard]);
+        assert_eq!(LEVELS[NORMAL], HybridLevel::Normal, "Normal at first");
     }
 
-    /// The dummy's AI is plugged in while its Action or its custom screen is the AI's, at the level chosen
-    /// (a new one for another level), and taken out otherwise.
     #[test]
     fn the_dummys_ai_is_plugged_in_while_its_choices_are_the_ais() {
         let content = nettai_match::testing::exe6_content();
@@ -59,16 +79,17 @@ mod tests {
         let fights = Opponent { in_fight: InFight::Ai, ..still };
         let picks = Opponent { on_custom_screen: OnCustomScreen::Ai, ..still };
         let level = |p: &Option<Plugged>| p.as_ref().map(|p| p.level);
+        let pending = || HybridArriving::default();
 
-        let plugged = plug(&mut live, still, NORMAL, 3, None);
+        let plugged = plug(&mut live, still, NORMAL, 3, None, pending);
         assert_eq!(level(&plugged), None);
-        let plugged = plug(&mut live, fights, NORMAL, 3, plugged);
+        let plugged = plug(&mut live, fights, NORMAL, 3, plugged, pending);
         assert_eq!(level(&plugged), Some(NORMAL));
-        let plugged = plug(&mut live, fights, 2, 3, plugged);
+        let plugged = plug(&mut live, fights, 2, 3, plugged, pending);
         assert_eq!(level(&plugged), Some(2), "another level: another AI");
-        let plugged = plug(&mut live, picks, 2, 3, plugged);
+        let plugged = plug(&mut live, picks, 2, 3, plugged, pending);
         assert_eq!(level(&plugged), Some(2), "the custom screen alone");
-        let plugged = plug(&mut live, still, 2, 3, plugged);
+        let plugged = plug(&mut live, still, 2, 3, plugged, pending);
         assert_eq!(level(&plugged), None, "taken out");
     }
 }

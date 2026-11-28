@@ -1,0 +1,785 @@
+//! Stateless multi-head forward pass for `nettai-hybrid-ai`:
+//! - Per-set normalized MLP + type embedding + summed dual-hash name embeddings
+//! - `L` pre-LayerNorm Transformer blocks over non-`pool_only` present tokens
+//! - Final LayerNorm + multi-head attention pool + direct single-token reads -> `z`
+//! - Five heads from `z` (and `slot_tok` for screen pointer):
+//!   1. `value` (`tanh` in `[-1, 1]`) — fast leaf-only path [`HybridHeads::Value`]
+//!   2. `hp_delta` (auxiliary short-horizon HP delta, training signal)
+//!   3. `fight` (`[20]` fight policy prior logits)
+//!   4. `opp` (`[20]` opponent action prediction logits)
+//!   5. `screen` (`[17]` = 12 slot pointer logits + 5 form-list entry logits)
+//!
+//! Plain f32 loops with 8-lane chunked dot products (auto-vectorized on NEON,
+//! AVX, and Wasm). Matches `training/nettai_ai/hybrid_model.py` within `1e-4`.
+
+use crate::hybrid::observe::HybridObs;
+use crate::hybrid::spec;
+use crate::net::safetensors;
+use crate::names;
+use nettai_netplay::rng::SplitMix64;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+pub const FORMAT: &str = "nettai-hybrid-ai";
+pub const FORMAT_VERSION: u32 = 1;
+
+/// Per-difficulty inference & search parameters stored in weights metadata.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HybridKnobs {
+    pub name: String,
+    pub delay: u16,
+    pub k: u32,
+    pub temperature: f32,
+    pub epsilon: f32,
+    pub greedy: bool,
+    /// Top-K fight candidates rolled out (`0` = pure policy, no lookahead).
+    pub candidates: usize,
+    /// Opponent rollout branches (`0` = idle, `1` = top-1 `opp`, `2` = weighted top-2 `opp`).
+    pub opp_branches: usize,
+    /// Undimmed ticks per rollout.
+    pub horizon: u32,
+    /// Hard total tick cap per rollout (allows dimming sequences to complete).
+    pub cap: u32,
+    /// Weight of `log pi(a)` added to leaf `V(leaf)` when scoring candidates.
+    pub prior: f32,
+    /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
+    pub two_ply: bool,
+    /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
+    pub screen_lookahead: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Architecture {
+    format: String,
+    format_version: u32,
+    model: ModelArch,
+    spec: SpecArch,
+    activation: String,
+    layer_norm_eps: f64,
+    slots: usize,
+    entries: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelArch {
+    d: usize,
+    heads: usize,
+    layers: usize,
+    ffn: usize,
+    token_hidden: usize,
+    summary: usize,
+    head_hidden: usize,
+    pointer_hidden: usize,
+    pool_heads: usize,
+    norm_clip: f32,
+    pointer_set: String,
+    pool_only: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpecArch {
+    hash: String,
+    buckets: usize,
+    fight_actions: usize,
+    opp_actions: usize,
+    screen_actions: usize,
+    sets: Vec<SetArch>,
+    #[serde(default)]
+    split: HashMap<String, Vec<(String, usize, usize)>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetArch {
+    name: String,
+    count: usize,
+    width: usize,
+    ids: usize,
+}
+
+struct Linear {
+    w: Vec<f32>,
+    b: Vec<f32>,
+    rows: usize,
+    cols: usize,
+}
+
+struct Norm {
+    w: Vec<f32>,
+    b: Vec<f32>,
+    eps: f32,
+}
+
+struct SetNet {
+    name: String,
+    source: usize,
+    first: usize,
+    count: usize,
+    width: usize,
+    ids: usize,
+    pool_only: bool,
+    mean: Vec<f32>,
+    inv_std: Vec<f32>,
+    fc1: Linear,
+    fc2: Linear,
+    type_emb: Vec<f32>,
+}
+
+struct Block {
+    ln1: Norm,
+    q: Linear,
+    k: Linear,
+    v: Linear,
+    o: Linear,
+    ln2: Norm,
+    ff1: Linear,
+    ff2: Linear,
+}
+
+/// Which heads [`HybridNet::forward`] should compute.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HybridHeads {
+    /// Leaf evaluation during lookahead: computes `value` only (fastest).
+    Value,
+    /// Fight decision root: computes `value`, `fight`, and `opp`.
+    FightRoot,
+    /// Custom screen decision: computes `value` and `screen`.
+    Screen,
+    /// All five heads (parity tests & debugging).
+    All,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HybridOutput {
+    pub value: f32,
+    pub hp_delta: Option<f32>,
+    pub fight: Option<[f32; spec::FIGHT_ACTIONS]>,
+    pub opp: Option<[f32; spec::FIGHT_ACTIONS]>,
+    pub screen: Option<[f32; spec::SCREEN_ACTIONS]>,
+}
+
+/// Reusable scratch buffers for zero-allocation inference.
+#[derive(Default)]
+pub struct HybridScratch {
+    t: Vec<f32>,
+    at: Vec<(usize, usize)>,
+    slot_at: Vec<Option<usize>>,
+    single_at: Vec<Option<usize>>,
+    xn: Vec<f32>,
+    th: Vec<f32>,
+    a: Vec<f32>,
+    q: Vec<f32>,
+    k: Vec<f32>,
+    v: Vec<f32>,
+    o: Vec<f32>,
+    w: Vec<f32>,
+    ff: Vec<f32>,
+    row: Vec<f32>,
+    scores: Vec<f32>,
+    pool_in: Vec<f32>,
+    z: Vec<f32>,
+    hh: Vec<f32>,
+    pc: Vec<f32>,
+    pu: Vec<f32>,
+}
+
+/// Loaded stateless hybrid network.
+pub struct HybridNet {
+    d: usize,
+    heads: usize,
+    clip: f32,
+    pool_heads: usize,
+    summary: usize,
+    sets: Vec<SetNet>,
+    names: Vec<f32>,
+    blocks: Vec<Block>,
+    ln_f: Norm,
+    pool_score: Linear,
+    pool_out: Linear,
+    singles: Vec<usize>,
+    pointer: usize,
+    value1: Linear,
+    value2: Linear,
+    hp_scale: f32,
+    hp1: Linear,
+    hp2: Linear,
+    fight1: Linear,
+    fight2: Linear,
+    opp1: Linear,
+    opp2: Linear,
+    entry1: Linear,
+    entry2: Linear,
+    ptr1: Linear,
+    ptr2: Linear,
+    levels: Vec<HybridKnobs>,
+    k: u32,
+    screen_decisions: u16,
+    tokens: usize,
+    transformer_tokens: usize,
+    metadata: HashMap<String, String>,
+}
+
+struct Weights<'a>(HashMap<String, safetensors::Tensor<'a>>);
+
+impl Weights<'_> {
+    fn take(&mut self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
+        let t = self.0.remove(name).ok_or_else(|| format!("the hybrid weights have no {name}"))?;
+        if t.shape != shape {
+            return Err(format!("{name} is {:?}, architecture says {shape:?}", t.shape));
+        }
+        t.f32s().map_err(|e| format!("{name}: {e}"))
+    }
+
+    fn linear(&mut self, prefix: &str, rows: usize, cols: usize) -> Result<Linear, String> {
+        Ok(Linear {
+            w: self.take(&format!("{prefix}.weight"), &[rows, cols])?,
+            b: self.take(&format!("{prefix}.bias"), &[rows])?,
+            rows,
+            cols,
+        })
+    }
+
+    fn norm(&mut self, prefix: &str, d: usize, eps: f32) -> Result<Norm, String> {
+        Ok(Norm {
+            w: self.take(&format!("{prefix}.weight"), &[d])?,
+            b: self.take(&format!("{prefix}.bias"), &[d])?,
+            eps,
+        })
+    }
+}
+
+fn need(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(why()) }
+}
+
+impl HybridNet {
+    pub fn from_safetensors(bytes: &[u8]) -> Result<HybridNet, String> {
+        let file = safetensors::parse(bytes).map_err(|e| format!("the hybrid weights: {e}"))?;
+        let meta = file.metadata;
+        let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the hybrid weights have no metadata {k}"));
+        need(get("format")? == FORMAT, || format!("weights format is {}, expected {FORMAT}", meta["format"]))?;
+        need(get("format_version")? == FORMAT_VERSION.to_string(), || {
+            format!("weights format_version is {}, expected {FORMAT_VERSION}", meta["format_version"])
+        })?;
+        let ours = spec::hash();
+        need(get("spec_hash")? == ours, || format!("weights spec_hash {} != encoder {ours}", meta["spec_hash"]))?;
+        let arch: Architecture = serde_json::from_str(get("architecture")?).map_err(|e| format!("architecture JSON: {e}"))?;
+        need(arch.format == FORMAT && arch.format_version == FORMAT_VERSION, || "architecture format mismatch".into())?;
+        need(arch.spec.hash == ours, || "architecture spec_hash mismatch".into())?;
+        need(arch.activation == "relu", || format!("unsupported activation {}", arch.activation))?;
+        need(arch.spec.buckets == names::BUCKETS as usize, || "bucket count mismatch".into())?;
+        need(
+            arch.spec.fight_actions == spec::FIGHT_ACTIONS
+                && arch.spec.opp_actions == spec::FIGHT_ACTIONS
+                && arch.spec.screen_actions == spec::SCREEN_ACTIONS,
+            || "action counts mismatch".into(),
+        )?;
+
+        let levels_map: HashMap<String, HybridKnobs> = serde_json::from_str(get("levels")?).map_err(|e| format!("levels JSON: {e}"))?;
+        let mut levels: Vec<HybridKnobs> = levels_map.into_values().collect();
+        levels.sort_by(|a, b| a.name.cmp(&b.name));
+        for l in &levels {
+            need(l.temperature > 0.0 && (0.0..=1.0).contains(&l.epsilon) && l.k > 0, || format!("invalid knobs for level {}", l.name))?;
+        }
+        let k: u32 = get("k")?.parse().map_err(|e| format!("weights k: {e}"))?;
+        let screen_decisions: u16 = get("screen_decisions")?.parse().map_err(|e| format!("weights screen_decisions: {e}"))?;
+        need(k > 0, || "weights k is 0".into())?;
+
+        let m = &arch.model;
+        let (d, eps) = (m.d, arch.layer_norm_eps as f32);
+        need(d > 0 && m.heads > 0 && d % m.heads == 0, || format!("d {d} not divisible by {} heads", m.heads))?;
+
+        let mut covered: Vec<Vec<bool>> = spec::SETS.iter().map(|s| vec![false; s.count]).collect();
+        let mut w = Weights(file.tensors);
+        let mut sets = Vec::new();
+        for s in &arch.spec.sets {
+            let part = arch.spec.split.iter().find_map(|(source, parts)| parts.iter().find(|p| p.0 == s.name).map(|p| (source.as_str(), p.1, p.2)));
+            let (source, first, count) = part.unwrap_or((s.name.as_str(), 0, s.count));
+            let src = spec::SETS.iter().position(|e| e.name == source).ok_or_else(|| format!("unknown set source {source}"))?;
+            let e = spec::SETS[src];
+            need(count == s.count && first + count <= e.count && s.width == e.width && s.ids == e.ids, || {
+                format!("set {} shape mismatch against {source}", s.name)
+            })?;
+            for c in &mut covered[src][first..first + count] {
+                need(!*c, || format!("duplicate coverage of set {source}"))?;
+                *c = true;
+            }
+            let p = format!("enc.{}", s.name);
+            sets.push(SetNet {
+                name: s.name.clone(),
+                source: src,
+                first,
+                count,
+                width: s.width,
+                ids: s.ids,
+                pool_only: m.pool_only.contains(&s.name),
+                mean: w.take(&format!("{p}.norm_mean"), &[s.width])?,
+                inv_std: w.take(&format!("{p}.norm_inv_std"), &[s.width])?,
+                fc1: w.linear(&format!("{p}.fc1"), m.token_hidden, s.width)?,
+                fc2: w.linear(&format!("{p}.fc2"), d, m.token_hidden)?,
+                type_emb: w.take(&format!("{p}.type_emb"), &[d])?,
+            });
+        }
+        for (i, c) in covered.iter().enumerate() {
+            need(c.iter().all(|&c| c), || format!("uncovered tokens in {}", spec::SETS[i].name))?;
+        }
+        for name in &m.pool_only {
+            need(sets.iter().any(|s| &s.name == name), || format!("unknown pool_only set {name}"))?;
+        }
+        let pointer = sets.iter().position(|s| s.name == m.pointer_set).ok_or_else(|| format!("no pointer set {}", m.pointer_set))?;
+        need(!sets[pointer].pool_only, || "pointer set cannot be pool_only".into())?;
+        need(sets[pointer].count == spec::SLOT_TOKENS && arch.slots == spec::SLOT_TOKENS && arch.entries == spec::FORM_ENTRIES, || {
+            "pointer set slot/entry mismatch".into()
+        })?;
+        let singles: Vec<usize> = (0..sets.len()).filter(|&i| sets[i].count == 1).collect();
+        let names_w = w.take("names.weight", &[arch.spec.buckets, d])?;
+        let mut blocks = Vec::new();
+        for layer in 0..m.layers {
+            let p = format!("blocks.{layer}");
+            blocks.push(Block {
+                ln1: w.norm(&format!("{p}.ln1"), d, eps)?,
+                q: w.linear(&format!("{p}.q"), d, d)?,
+                k: w.linear(&format!("{p}.k"), d, d)?,
+                v: w.linear(&format!("{p}.v"), d, d)?,
+                o: w.linear(&format!("{p}.o"), d, d)?,
+                ln2: w.norm(&format!("{p}.ln2"), d, eps)?,
+                ff1: w.linear(&format!("{p}.ff1"), m.ffn, d)?,
+                ff2: w.linear(&format!("{p}.ff2"), d, m.ffn)?,
+            });
+        }
+
+        let summary = m.summary;
+        let tokens: usize = sets.iter().map(|s| s.count).sum();
+        let transformer_tokens: usize = sets.iter().filter(|s| !s.pool_only).map(|s| s.count).sum();
+        let net = HybridNet {
+            d,
+            heads: m.heads,
+            clip: m.norm_clip,
+            pool_heads: m.pool_heads,
+            summary,
+            sets,
+            names: names_w,
+            blocks,
+            ln_f: w.norm("ln_f", d, eps)?,
+            pool_score: w.linear("pool_score", m.pool_heads, d)?,
+            pool_out: w.linear("pool_out", summary, (m.pool_heads + singles.len()) * d)?,
+            singles,
+            pointer,
+            value1: w.linear("value1", m.head_hidden, summary)?,
+            value2: w.linear("value2", 1, m.head_hidden)?,
+            hp_scale: w.take("hp_scale", &[1])?[0],
+            hp1: w.linear("hp1", m.head_hidden, summary)?,
+            hp2: w.linear("hp2", 1, m.head_hidden)?,
+            fight1: w.linear("fight1", m.head_hidden, summary)?,
+            fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
+            opp1: w.linear("opp1", m.head_hidden, summary)?,
+            opp2: w.linear("opp2", spec::FIGHT_ACTIONS, m.head_hidden)?,
+            entry1: w.linear("entry1", m.head_hidden, summary)?,
+            entry2: w.linear("entry2", spec::FORM_ENTRIES, m.head_hidden)?,
+            ptr1: w.linear("ptr1", m.pointer_hidden, d + summary)?,
+            ptr2: w.linear("ptr2", 1, m.pointer_hidden)?,
+            levels,
+            k,
+            screen_decisions,
+            tokens,
+            transformer_tokens,
+            metadata: meta,
+        };
+        if let Some(extra) = w.0.keys().next() {
+            return Err(format!("unread tensor in hybrid weights: {extra}"));
+        }
+        Ok(net)
+    }
+
+    pub fn scratch(&self) -> HybridScratch {
+        let max_w = self.sets.iter().map(|s| s.width).max().unwrap_or(0);
+        let th = self.sets.iter().map(|s| s.fc1.rows).max().unwrap_or(0);
+        let ffn = self.blocks.first().map_or(0, |b| b.ff1.rows);
+        let tt = self.transformer_tokens;
+        let t = self.tokens;
+        let d = self.d;
+        HybridScratch {
+            t: vec![0.0; t * d],
+            at: Vec::with_capacity(t),
+            slot_at: vec![None; spec::SLOT_TOKENS],
+            single_at: vec![None; self.singles.len()],
+            xn: vec![0.0; max_w],
+            th: vec![0.0; th],
+            a: vec![0.0; tt * d],
+            q: vec![0.0; tt * d],
+            k: vec![0.0; tt * d],
+            v: vec![0.0; tt * d],
+            o: vec![0.0; tt * d],
+            w: vec![0.0; tt],
+            ff: vec![0.0; ffn],
+            row: vec![0.0; d],
+            scores: vec![0.0; t * self.pool_heads],
+            pool_in: vec![0.0; (self.pool_heads + self.singles.len()) * d],
+            z: vec![0.0; self.summary],
+            hh: vec![0.0; self.fight1.rows.max(self.value1.rows).max(self.entry1.rows).max(self.opp1.rows).max(self.hp1.rows)],
+            pc: vec![0.0; self.ptr1.rows],
+            pu: vec![0.0; self.ptr1.rows],
+        }
+    }
+
+    pub fn level(&self, name: &str) -> Option<&HybridKnobs> {
+        self.levels.iter().find(|l| l.name == name)
+    }
+
+    pub fn levels(&self) -> &[HybridKnobs] {
+        &self.levels
+    }
+
+    pub fn k(&self) -> u32 {
+        self.k
+    }
+
+    pub fn screen_decisions(&self) -> u16 {
+        self.screen_decisions
+    }
+
+    pub fn metadata(&self) -> &HashMap<String, String> {
+        &self.metadata
+    }
+
+    /// Run a stateless forward pass on `obs`, computing the requested `heads`.
+    pub fn forward(&self, obs: &HybridObs, heads: HybridHeads, s: &mut HybridScratch) -> HybridOutput {
+        let d = self.d;
+        s.at.clear();
+        s.slot_at.fill(None);
+        s.single_at.fill(None);
+
+        // 1. Token encoding (non-pool-only tokens first, then pool-only).
+        let mut n = 0usize;
+        let mut n_trans = 0usize;
+        for pass in [false, true] {
+            for (si, set) in self.sets.iter().enumerate() {
+                if set.pool_only != pass {
+                    continue;
+                }
+                let buf = &obs.sets[set.source];
+                let single_idx = self.singles.iter().position(|&x| x == si);
+                for local in 0..set.count {
+                    let src_idx = set.first + local;
+                    if !buf.mask[src_idx] {
+                        continue;
+                    }
+                    let x = &buf.x[src_idx * set.width..(src_idx + 1) * set.width];
+                    let xn = &mut s.xn[..set.width];
+                    for i in 0..set.width {
+                        xn[i] = ((x[i] - set.mean[i]) * set.inv_std[i]).clamp(-self.clip, self.clip);
+                    }
+                    let th = &mut s.th[..set.fc1.rows];
+                    linear_relu(&set.fc1, xn, th);
+                    let out = &mut s.t[n * d..(n + 1) * d];
+                    linear(&set.fc2, th, out);
+                    for j in 0..d {
+                        out[j] += set.type_emb[j];
+                    }
+                    let ids = &buf.ids[src_idx * set.ids..(src_idx + 1) * set.ids];
+                    for &id in ids {
+                        if id > 0 {
+                            let emb = &self.names[id as usize * d..(id as usize + 1) * d];
+                            for j in 0..d {
+                                out[j] += emb[j];
+                            }
+                        }
+                    }
+                    if si == self.pointer {
+                        s.slot_at[local] = Some(n);
+                    }
+                    if let Some(idx) = single_idx {
+                        s.single_at[idx] = Some(n);
+                    }
+                    s.at.push((si, local));
+                    n += 1;
+                }
+            }
+            if !pass {
+                n_trans = n;
+            }
+        }
+
+        // 2. Transformer blocks over non-pool-only tokens.
+        if n_trans > 0 {
+            let nh = self.heads;
+            let dh = d / nh;
+            let scale = 1.0 / (dh as f32).sqrt();
+            for block in &self.blocks {
+                for i in 0..n_trans {
+                    layer_norm(&block.ln1, &s.t[i * d..(i + 1) * d], &mut s.a[i * d..(i + 1) * d]);
+                    let a_i = &s.a[i * d..(i + 1) * d];
+                    linear(&block.q, a_i, &mut s.q[i * d..(i + 1) * d]);
+                    linear(&block.k, a_i, &mut s.k[i * d..(i + 1) * d]);
+                    linear(&block.v, a_i, &mut s.v[i * d..(i + 1) * d]);
+                }
+                for h in 0..nh {
+                    let off = h * dh;
+                    for i in 0..n_trans {
+                        let qi = &s.q[i * d + off..i * d + off + dh];
+                        let mut mx = f32::NEG_INFINITY;
+                        for j in 0..n_trans {
+                            let kj = &s.k[j * d + off..j * d + off + dh];
+                            let sc = dot(qi, kj) * scale;
+                            s.w[j] = sc;
+                            mx = mx.max(sc);
+                        }
+                        let mut sum = 0.0f32;
+                        for j in 0..n_trans {
+                            let e = (s.w[j] - mx).exp();
+                            s.w[j] = e;
+                            sum += e;
+                        }
+                        let inv = 1.0 / sum;
+                        let oi = &mut s.o[i * d + off..i * d + off + dh];
+                        oi.fill(0.0);
+                        for j in 0..n_trans {
+                            let wt = s.w[j] * inv;
+                            let vj = &s.v[j * d + off..j * d + off + dh];
+                            for c in 0..dh {
+                                oi[c] += wt * vj[c];
+                            }
+                        }
+                    }
+                }
+                for i in 0..n_trans {
+                    linear(&block.o, &s.o[i * d..(i + 1) * d], &mut s.row);
+                    let ti = &mut s.t[i * d..(i + 1) * d];
+                    for c in 0..d {
+                        ti[c] += s.row[c];
+                    }
+                    layer_norm(&block.ln2, ti, &mut s.row);
+                    linear_relu(&block.ff1, &s.row, &mut s.ff[..block.ff1.rows]);
+                    linear(&block.ff2, &s.ff[..block.ff1.rows], &mut s.row);
+                    for c in 0..d {
+                        ti[c] += s.row[c];
+                    }
+                }
+            }
+        }
+
+        // Final LayerNorm on all present tokens.
+        for i in 0..n {
+            let ti = &mut s.t[i * d..(i + 1) * d];
+            layer_norm(&self.ln_f, ti, &mut s.row);
+            ti.copy_from_slice(&s.row);
+        }
+
+        // 3. Attention pool + direct single-token reads -> z.
+        let ph = self.pool_heads;
+        s.pool_in.fill(0.0);
+        if n > 0 {
+            for i in 0..n {
+                linear(&self.pool_score, &s.t[i * d..(i + 1) * d], &mut s.scores[i * ph..(i + 1) * ph]);
+            }
+            for p in 0..ph {
+                let mut mx = f32::NEG_INFINITY;
+                for i in 0..n {
+                    mx = mx.max(s.scores[i * ph + p]);
+                }
+                let mut sum = 0.0f32;
+                for i in 0..n {
+                    let e = (s.scores[i * ph + p] - mx).exp();
+                    s.scores[i * ph + p] = e;
+                    sum += e;
+                }
+                let inv = 1.0 / sum;
+                let dst = &mut s.pool_in[p * d..(p + 1) * d];
+                for i in 0..n {
+                    let wt = s.scores[i * ph + p] * inv;
+                    let ti = &s.t[i * d..(i + 1) * d];
+                    for c in 0..d {
+                        dst[c] += wt * ti[c];
+                    }
+                }
+            }
+        }
+        for (k, &idx) in s.single_at.iter().enumerate() {
+            if let Some(i) = idx {
+                s.pool_in[(ph + k) * d..(ph + k + 1) * d].copy_from_slice(&s.t[i * d..(i + 1) * d]);
+            }
+        }
+        linear_relu(&self.pool_out, &s.pool_in, &mut s.z);
+
+        // 4. Heads.
+        let mut out = HybridOutput::default();
+        // Value is always computed (tanh in [-1, 1], with learnable hp_scale skip connection on visible HP lead).
+        {
+            let h = &mut s.hh[..self.value1.rows];
+            linear_relu(&self.value1, &s.z, h);
+            let mut v = [0.0f32; 1];
+            linear(&self.value2, h, &mut v);
+            let gbuf = &obs.sets[spec::GENERAL];
+            let hp_diff = if gbuf.mask[0] {
+                let own_frac = gbuf.x[spec::general::own_hp + 2];
+                let other_vis = gbuf.x[spec::general::other_hp];
+                let other_frac = gbuf.x[spec::general::other_hp + 3];
+                other_vis * (own_frac - other_frac)
+            } else {
+                0.0
+            };
+            out.value = (self.hp_scale * hp_diff + v[0]).tanh();
+        }
+        if heads == HybridHeads::All {
+            let h = &mut s.hh[..self.hp1.rows];
+            linear_relu(&self.hp1, &s.z, h);
+            let mut v = [0.0f32; 1];
+            linear(&self.hp2, h, &mut v);
+            out.hp_delta = Some(v[0]);
+        }
+        if matches!(heads, HybridHeads::FightRoot | HybridHeads::All) {
+            let h = &mut s.hh[..self.fight1.rows];
+            linear_relu(&self.fight1, &s.z, h);
+            let mut fl = [0.0f32; spec::FIGHT_ACTIONS];
+            linear(&self.fight2, h, &mut fl);
+            out.fight = Some(fl);
+
+            let oh = &mut s.hh[..self.opp1.rows];
+            linear_relu(&self.opp1, &s.z, oh);
+            let mut ol = [0.0f32; spec::FIGHT_ACTIONS];
+            linear(&self.opp2, oh, &mut ol);
+            out.opp = Some(ol);
+        }
+        if matches!(heads, HybridHeads::Screen | HybridHeads::All) {
+            let mut sc = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+            // Core contribution for ptr1: W[:, d:] * z + b (computed once).
+            let pr = self.ptr1.rows;
+            let pc = self.ptr1.cols;
+            for r in 0..pr {
+                let row_w = &self.ptr1.w[r * pc + d..(r + 1) * pc];
+                s.pc[r] = dot(row_w, &s.z) + self.ptr1.b[r];
+            }
+            for slot in 0..spec::SLOT_TOKENS {
+                if let Some(ti) = s.slot_at[slot] {
+                    let tok = &s.t[ti * d..(ti + 1) * d];
+                    for r in 0..pr {
+                        let row_w = &self.ptr1.w[r * pc..r * pc + d];
+                        s.pu[r] = (dot(row_w, tok) + s.pc[r]).max(0.0);
+                    }
+                    let mut v = [0.0f32; 1];
+                    linear(&self.ptr2, &s.pu[..pr], &mut v);
+                    sc[slot] = v[0];
+                }
+            }
+            let eh = &mut s.hh[..self.entry1.rows];
+            linear_relu(&self.entry1, &s.z, eh);
+            linear(&self.entry2, eh, &mut sc[spec::SLOT_TOKENS..]);
+            out.screen = Some(sc);
+        }
+        out
+    }
+}
+
+/// Choose a legal action from masked `logits` using `temperature`, `epsilon`, and `greedy`.
+pub fn choose(logits: &[f32], temperature: f32, epsilon: f32, greedy: bool, rng: &mut SplitMix64) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    let mut legal_count = 0usize;
+    for (i, &l) in logits.iter().enumerate() {
+        if l.is_finite() {
+            legal_count += 1;
+            if best.is_none_or(|(_, b)| l > b) {
+                best = Some((i, l));
+            }
+        }
+    }
+    let (best_i, max_l) = best?;
+    if greedy || legal_count == 1 {
+        return Some(best_i);
+    }
+    let u = ((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
+    if epsilon > 0.0 && (u as f32) < epsilon {
+        let pick = (rng.next_u64() as usize) % legal_count;
+        return logits.iter().enumerate().filter(|(_, l)| l.is_finite()).nth(pick).map(|(i, _)| i);
+    }
+    let inv_t = 1.0 / temperature.max(1e-4);
+    let mut sum = 0.0f64;
+    for &l in logits {
+        if l.is_finite() {
+            sum += (((l - max_l) * inv_t) as f64).exp();
+        }
+    }
+    let mut target = (((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))) * sum;
+    let mut last = best_i;
+    for (i, &l) in logits.iter().enumerate() {
+        if l.is_finite() {
+            last = i;
+            target -= (((l - max_l) * inv_t) as f64).exp();
+            if target <= 0.0 {
+                return Some(i);
+            }
+        }
+    }
+    Some(last)
+}
+
+#[inline]
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    debug_assert_eq!(a.len(), b.len());
+    let mut acc = [0.0f32; 8];
+    let (ac, ar) = a.as_chunks::<8>();
+    let (bc, br) = b.as_chunks::<8>();
+    for (x, y) in ac.iter().zip(bc) {
+        for k in 0..8 {
+            acc[k] += x[k] * y[k];
+        }
+    }
+    let mut s = (acc[0] + acc[1]) + (acc[2] + acc[3]) + (acc[4] + acc[5]) + (acc[6] + acc[7]);
+    for (&x, &y) in ar.iter().zip(br) {
+        s += x * y;
+    }
+    s
+}
+
+#[inline]
+fn linear(l: &Linear, x: &[f32], out: &mut [f32]) {
+    let cols = l.cols;
+    for r in 0..l.rows {
+        out[r] = dot(&l.w[r * cols..(r + 1) * cols], x) + l.b[r];
+    }
+}
+
+#[inline]
+fn linear_relu(l: &Linear, x: &[f32], out: &mut [f32]) {
+    let cols = l.cols;
+    for r in 0..l.rows {
+        out[r] = (dot(&l.w[r * cols..(r + 1) * cols], x) + l.b[r]).max(0.0);
+    }
+}
+
+#[inline]
+fn layer_norm(n: &Norm, x: &[f32], out: &mut [f32]) {
+    let d = x.len() as f32;
+    let mean: f32 = x.iter().sum::<f32>() / d;
+    let var: f32 = x.iter().map(|&v| { let t = v - mean; t * t }).sum::<f32>() / d;
+    let inv = 1.0 / (var + n.eps).sqrt();
+    for i in 0..x.len() {
+        out[i] = (x[i] - mean) * inv * n.w[i] + n.b[i];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Verifies a `NETTAI_AI_WEIGHTS` hybrid safetensors file loads cleanly and has Easy/Normal/Hard.
+    #[test]
+    #[ignore]
+    fn weights_to_publish_play_at_three_levels() {
+        let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS must be set");
+        let bytes = std::fs::read(&path).expect("read weights");
+        let net = HybridNet::from_safetensors(&bytes).expect("parse hybrid weights");
+        for lvl in ["easy", "normal", "hard"] {
+            assert!(net.level(lvl).is_some(), "missing level {lvl}");
+        }
+        let obs = HybridObs::new();
+        let mut scratch = net.scratch();
+        let out = net.forward(&obs, HybridHeads::All, &mut scratch);
+        assert!(out.value.is_finite());
+        assert!(out.fight.unwrap().iter().all(|v| v.is_finite()));
+        assert!(out.opp.unwrap().iter().all(|v| v.is_finite()));
+    }
+}

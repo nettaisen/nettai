@@ -1,0 +1,50 @@
+# Full cloud Expert Iteration run for Vast.ai (RTX 3090 / 4090 + ~36 CPU cores).
+#   training/cloud/run_hybrid.sh hybrid1 --config configs/hybrid_cloud.toml
+
+games = ["exe6", "exe5", "exe4"]
+threads = 36
+size = "default"
+device = "auto"
+seed = 1
+k = 4
+delay_lo = 6
+delay_hi = 24
+max_fight_ticks = 18000
+randomize = 0.75
+full_lists = 0.5
+practice = 0.25
+judged_cost = 0.75
+
+# Stage 0: Bootstrap from heuristic nettai-ai (takes ~5-10 min on 36 cores)
+stage0_rounds = 1200
+stage0_bot_share = 0.10
+stage0_epochs = 10
+stage0_fight_sample_rate = 0.5
+
+# Stage 1..30: Pure NN + Simulator Expert Iteration
+iterations = 30
+rounds_per_iter = 450
+selfplay_share = 0.60
+snapshot_share = 0.20
+anchor_share = 0.20
+fight_sample_rate = 0.75
+search_temp = 0.015
+train_candidates = 6
+train_opp_branches = 2
+train_two_ply = true
+train_screen_lookahead = 3
+value_blend = 0.25
+
+replay_gens = 4
+keep_stage0_until_gen = 2
+batch_size = 2048
+epochs_per_iter = 5
+lr = 3e-4
+min_lr = 3e-5
+weight_decay = 1e-4
+grad_clip = 1.0
+name_dropout = 0.15
+res_v_ridge = 0.50
+
+eval_every = 1
+eval_deals = 20

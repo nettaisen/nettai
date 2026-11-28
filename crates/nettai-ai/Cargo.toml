@@ -8,9 +8,13 @@ description = "Built-in AI player for nettai (EXE4, EXE5, EXE6 and any game the 
 [dependencies]
 nettai-battle.workspace = true
 nettai-content-api = { path = "../nettai-content-api" }
-nettai-frontend = { path = "../nettai-frontend" }
+nettai-frontend = { path = "../nettai-frontend", optional = true }
 nettai-netplay = { path = "../nettai-netplay" }
 nettai-threads = { path = "../nettai-threads" }
+
+[features]
+default = ["live"]
+live = ["dep:nettai-frontend"]
 
 [dev-dependencies]
 nettai-match = { path = "../nettai-match", features = ["testing"] }

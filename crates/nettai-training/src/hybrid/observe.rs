@@ -1,0 +1,1207 @@
+//! Fair, mirrored observation encoder for the Hybrid AI.
+//!
+//! Reads strictly what the viewer's console shows (tested byte-for-byte against
+//! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
+//! with no startup chip fingerprinting and with direct `ScreenChoice` screen state.
+
+use crate::hybrid::spec::{self, chips, forms, general, objects, panels, rules};
+use crate::names;
+use crate::observe::AttackHistory;
+use nettai_ai::protocol::{self, ButtonEffect};
+use nettai_ai::sim;
+use nettai_battle::Battle;
+use nettai_battle::battle::{fight, mode};
+use nettai_battle::collision::{ATTACK_OF, CollisionTypes, StatusFlags};
+use nettai_battle::content::{
+    ChipClass, ChipFlags, ChipModifier, ChipTraits, ChipUsage, Content, DamageFormula, ExtraChipFlags, SecondaryElements, Trap,
+};
+use nettai_battle::custom::builder::{self, Marks, Pick};
+use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
+use nettai_battle::dimming::DimmingState;
+use nettai_battle::field::PanelFlags;
+use nettai_battle::hud::CustomGauge;
+use nettai_battle::kinds::player::{NaviAction, next_chip_doubles};
+use nettai_battle::object::ObjectRef;
+use nettai_battle::perspective::TelopName;
+use nettai_content_api::{ChipHandle, FieldType, FieldValue, PanelPos, Pool, Registry, Schema};
+
+/// One token set's preallocated arrays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetBuf {
+    pub x: Vec<f32>,
+    pub ids: Vec<i32>,
+    pub mask: Vec<bool>,
+}
+
+/// Preallocated observation container for [`encode`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct HybridObs {
+    pub sets: Vec<SetBuf>,
+}
+
+impl Default for HybridObs {
+    fn default() -> HybridObs {
+        HybridObs::new()
+    }
+}
+
+impl HybridObs {
+    pub fn new() -> HybridObs {
+        HybridObs {
+            sets: spec::SETS
+                .iter()
+                .map(|s| SetBuf {
+                    x: vec![0.0; s.count * s.width],
+                    ids: vec![0; s.count * s.ids],
+                    mask: vec![false; s.count],
+                })
+                .collect(),
+        }
+    }
+
+    fn clear(&mut self) {
+        for (set, buf) in spec::SETS.iter().zip(&mut self.sets) {
+            for i in 0..set.count {
+                if buf.mask[i] {
+                    buf.x[i * set.width..(i + 1) * set.width].fill(0.0);
+                    buf.ids[i * set.ids..(i + 1) * set.ids].fill(0);
+                    buf.mask[i] = false;
+                }
+            }
+        }
+    }
+
+    fn token(&mut self, set: usize, i: usize) -> (&mut [f32], &mut [i32]) {
+        let s = spec::SETS[set];
+        let buf = &mut self.sets[set];
+        buf.mask[i] = true;
+        (&mut buf.x[i * s.width..(i + 1) * s.width], &mut buf.ids[i * s.ids..(i + 1) * s.ids])
+    }
+}
+
+/// Precomputed hashed name IDs and rules-scalar schema for a game's `Content`.
+#[derive(Clone, Debug)]
+pub struct HybridNames {
+    chips: Vec<[i32; 2]>,
+    kinds: Vec<[i32; 2]>,
+    forms: Vec<[i32; 2]>,
+    navis: Vec<[i32; 2]>,
+    identities: Vec<[i32; 2]>,
+    actions: Vec<[i32; 2]>,
+    buttons: Vec<[i32; 2]>,
+    panel_types: Vec<[i32; 2]>,
+    defs: Vec<(Registry, Vec<[i32; 2]>)>,
+    scalars: Vec<Scalar>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Scalar {
+    stats: bool,
+    top: usize,
+    field: Option<usize>,
+    elem: Option<(usize, usize)>,
+    name: [i32; 2],
+}
+
+impl HybridNames {
+    pub fn of(content: &Content) -> HybridNames {
+        let d = &content.defs;
+        let keys = |it: &mut dyn Iterator<Item = &str>| it.map(names::ids).collect::<Vec<_>>();
+        let mut scalars = Vec::new();
+        if let Some(r) = d.rules() {
+            scalars_of(d.schema(r.stats), true, &mut scalars);
+            scalars_of(d.schema(r.state), false, &mut scalars);
+        }
+        let defs = [Registry::Chip, Registry::Form, Registry::Navi, Registry::Kind, Registry::Weapon, Registry::Action]
+            .into_iter()
+            .map(|r| (r, (0..u16::MAX).map_while(|h| nettai_match::ids::key_of(content, r, h)).map(names::ids).collect()))
+            .collect();
+        HybridNames {
+            chips: keys(&mut d.chips.iter().map(|c| c.key.as_str())),
+            kinds: keys(&mut d.kinds.iter().map(|c| c.key.as_str())),
+            forms: keys(&mut d.forms.iter().map(|c| c.key.as_str())),
+            navis: keys(&mut d.navis.iter().map(|c| c.key.as_str())),
+            identities: keys(&mut d.identities.iter().map(|c| c.key.as_str())),
+            actions: keys(&mut d.actions.iter().map(|c| c.key.as_str())),
+            buttons: keys(&mut d.buttons.iter().map(|c| c.name.as_str())),
+            panel_types: content.rules.as_ref().map_or_else(Vec::new, |r| keys(&mut r.panels.names.iter().map(String::as_str))),
+            defs,
+            scalars,
+        }
+    }
+
+    fn chip(&self, h: ChipHandle) -> [i32; 2] {
+        self.chips.get(h.0 as usize).copied().unwrap_or_default()
+    }
+
+    fn def(&self, r: Registry, h: u16) -> [i32; 2] {
+        self.defs.iter().find(|(x, _)| *x == r).and_then(|(_, v)| v.get(h as usize).copied()).unwrap_or_default()
+    }
+}
+
+fn scalars_of(schema: &Schema, stats: bool, out: &mut Vec<Scalar>) {
+    for (top, f) in schema.fields().iter().enumerate() {
+        match &f.ty {
+            FieldType::Record(inner) => {
+                for (j, g) in inner.fields().iter().enumerate() {
+                    if is_scalar(&g.ty) {
+                        out.push(Scalar { stats, top, field: Some(j), elem: None, name: names::ids(&format!("{}.{}", f.name, g.name)) });
+                    }
+                }
+            }
+            FieldType::Array(elem, n) if is_scalar(elem) => {
+                for k in 0..*n as usize {
+                    out.push(Scalar { stats, top, field: None, elem: Some((k, *n as usize)), name: names::ids(&f.name) });
+                }
+            }
+            ty if is_scalar(ty) => out.push(Scalar { stats, top, field: None, elem: None, name: names::ids(&f.name) }),
+            _ => {}
+        }
+    }
+}
+
+fn is_scalar(ty: &FieldType) -> bool {
+    matches!(
+        ty,
+        FieldType::Bool
+            | FieldType::U8
+            | FieldType::U16
+            | FieldType::U32
+            | FieldType::I8
+            | FieldType::I16
+            | FieldType::I32
+            | FieldType::Enum(_)
+            | FieldType::OptionalU8
+            | FieldType::Ref(..)
+            | FieldType::Code
+            | FieldType::Object
+    )
+}
+
+/// Viewer-side context outside the raw `Battle` struct.
+#[derive(Clone, Copy, Debug)]
+pub struct HybridExtra {
+    pub delay: u16,
+    pub log: AttackHistory,
+    pub refused_slots: u16,
+    pub refused_forms: u8,
+    pub screen_decisions: u16,
+    pub only_ok: bool,
+    /// Cached 1-tick probed button effects on the current custom screen (0..SLOTS).
+    pub button_effects: [ButtonEffect; SLOTS],
+    /// Ticks since the opponent was last observed changing panels (fair delayed tracking).
+    pub enemy_stationary_ticks: u32,
+}
+
+impl Default for HybridExtra {
+    fn default() -> HybridExtra {
+        HybridExtra {
+            delay: 0,
+            log: AttackHistory::default(),
+            refused_slots: 0,
+            refused_forms: 0,
+            screen_decisions: 0,
+            only_ok: false,
+            button_effects: [ButtonEffect::None; SLOTS],
+            enemy_stationary_ticks: 0,
+        }
+    }
+}
+
+/// Legal direct custom-screen actions (`[17]` = 12 slots + 5 form-list entries).
+pub fn legal_screen_actions(b: &Battle, viewer: u8, refused_slots: u16, refused_forms: u8, only_ok: bool) -> [bool; spec::SCREEN_ACTIONS] {
+    let mut out = [false; spec::SCREEN_ACTIONS];
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let Some(screen) = b.custom.sides[viewer as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    if only_ok {
+        for (i, s) in screen.slots.iter().enumerate() {
+            if matches!(s.kind, SlotKind::Ok) {
+                out[i] = true;
+            }
+        }
+        return out;
+    }
+    let ls = protocol::legal_slots(screen, refused_slots);
+    out[..SLOTS].copy_from_slice(&ls);
+    let lf = protocol::legal_forms(b, viewer, refused_forms);
+    out[SLOTS..SLOTS + FORM_LIST_ENTRIES].copy_from_slice(&lf);
+    // Safety: always ensure OK is legal if nothing else is.
+    if !out.iter().any(|&v| v) {
+        for (i, s) in screen.slots.iter().enumerate() {
+            if matches!(s.kind, SlotKind::Ok) {
+                out[i] = true;
+            }
+        }
+    }
+    out
+}
+
+/// Probe button effects for all currently selectable button slots on `viewer`'s custom screen.
+pub fn probe_screen_buttons(b: &Battle, viewer: u8) -> [ButtonEffect; SLOTS] {
+    let mut out = [ButtonEffect::None; SLOTS];
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let Some(screen) = b.custom.sides[viewer as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    let ls = protocol::legal_slots(screen, 0);
+    for (slot, &legal) in ls.iter().enumerate() {
+        if legal && matches!(screen.slots[slot].kind, SlotKind::Button { .. }) {
+            out[slot] = protocol::probe_button(b, viewer, slot as u8);
+        }
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rel {
+    Own,
+    Other,
+    Neutral,
+}
+
+struct View<'a> {
+    b: &'a Battle,
+    names: &'a HybridNames,
+    me: u8,
+    them: u8,
+    sees: bool,
+    own_pos: Option<(u8, u8)>,   // mirrored (mx, y)
+    enemy_pos: Option<(u8, u8)>, // mirrored (mx, y), only when visible
+    own_air_shoe: bool,
+}
+
+impl View<'_> {
+    fn x(&self, x: u8) -> u8 {
+        if self.me == 1 { 7u8.wrapping_sub(x) } else { x }
+    }
+
+    fn dx(&self, v: f32) -> f32 {
+        if self.me == 1 { -v } else { v }
+    }
+
+    fn rel(&self, alliance: u8) -> Rel {
+        match alliance {
+            a if a == self.me => Rel::Own,
+            a if a == self.them => Rel::Other,
+            _ => Rel::Neutral,
+        }
+    }
+
+    fn sides(&self, pair: [CollisionTypes; 2], word: CollisionTypes) -> [bool; 2] {
+        [word.intersects(pair[self.me as usize]), word.intersects(pair[self.them as usize])]
+    }
+
+    fn panel_token(&self, x: u8, y: u8) -> Option<usize> {
+        let mx = self.x(x);
+        ((1..=6).contains(&mx) && (1..=3).contains(&y)).then(|| (y as usize - 1) * 6 + (mx as usize - 1))
+    }
+}
+
+fn clip(v: f32, lo: f32, hi: f32) -> f32 {
+    v.clamp(lo, hi)
+}
+
+fn one_hot(row: &mut [f32], at: usize, n: usize, i: usize) {
+    if i < n {
+        row[at + i] = 1.0;
+    }
+}
+
+fn flag(b: bool) -> f32 {
+    b as u8 as f32
+}
+
+fn put_ids(ids: &mut [i32], at: usize, pair: [i32; 2]) {
+    ids[at..at + 2].copy_from_slice(&pair);
+}
+
+fn seen(b: &Battle, viewer: u8, r: ObjectRef) -> bool {
+    crate::observe::sees_object(b, viewer, r)
+}
+
+fn navis(b: &Battle, me: u8, them: u8) -> (Option<ObjectRef>, Option<ObjectRef>) {
+    let own = b.player(me).filter(|&r| b.objects.is_allocated(r));
+    let other = b.player(them).filter(|&r| b.objects.is_allocated(r) && seen(b, me, r));
+    (own, other)
+}
+
+/// Encode `viewer`'s fair observation of `b` into `out`.
+pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
+    out.clear();
+    let me = viewer & 1;
+    let them = me ^ 1;
+    let (own, other) = navis(b, me, them);
+    let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+    let own_pos = own.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let enemy_pos = other.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let own_air_shoe = sim::navi_status(b, me).intersects(StatusFlags::AIRSHOE | StatusFlags::FLOATSHOE);
+    let v = View { b, names, me, them, sees: b.sees(me, them), own_pos, enemy_pos, own_air_shoe };
+    encode_general(&v, own, other, extra, out);
+    encode_panels(&v, extra, out);
+    encode_objects(&v, out);
+    encode_chips(&v, extra, out);
+    encode_rules(&v, out);
+    encode_forms(&v, other, out);
+}
+
+fn phase(b: &Battle) -> usize {
+    if b.round.mode == mode::CUSTOM {
+        0
+    } else if b.is_dimmed() {
+        2
+    } else if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+        1
+    } else {
+        3
+    }
+}
+
+fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, extra: &HybridExtra, out: &mut HybridObs) {
+    let b = v.b;
+    let (row, ids) = out.token(spec::GENERAL, 0);
+    one_hot(row, general::phase, 4, phase(b));
+    let side = &b.custom.sides[v.me as usize];
+    let screen = side.screen.filter(|_| b.round.mode == mode::CUSTOM);
+    if let Some(s) = &screen {
+        let i = match s.phase {
+            Phase::Choosing => 0,
+            Phase::Window { .. } => 1,
+            _ if side.sent.is_some() => 3,
+            _ => 2,
+        };
+        one_hot(row, general::screen_phase, 4, i);
+    }
+    let gauge = b.gauge_for(v.me);
+    row[general::gauge] = gauge as f32 / CustomGauge::FULL as f32;
+    row[general::gauge + 1] = flag(gauge >= CustomGauge::FULL);
+    let late = b.late_turns();
+    row[general::turn] = clip(b.round.turn as f32 / 16.0, 0.0, 2.0);
+    row[general::turn + 1] = flag(late);
+    row[general::turn + 2] = if late { clip(b.fight.turn_timer as f32 / 3600.0, 0.0, 2.0) } else { 0.0 };
+    row[general::battle_time] = clip(b.round.battle_time as f32 / 3600.0, 0.0, 5.0);
+
+    let hp = |r: ObjectRef| {
+        let o = b.objects.get(r);
+        [o.hp as f32 / 1000.0, o.max_hp as f32 / 1000.0, if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }]
+    };
+    let mut b_charge_full = false;
+    let mut a_charge_full = false;
+    let mut is_tired = false;
+    let mut is_exhausted = false;
+    if let Some(r) = own {
+        row[general::own_hp..general::own_hp + 3].copy_from_slice(&hp(r));
+        if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a)) {
+            one_hot(row, general::own_charge, 3, a.charge_level as usize);
+            one_hot(row, general::own_charge + 3, 3, a.charge_source as usize);
+            row[general::own_charge + 6] = clip(a.charge_counter as f32 / 200.0, 0.0, 2.0);
+            b_charge_full = a.charge_level >= 2 && a.charge_source != 2;
+            a_charge_full = a.charge_level >= 2 && a.charge_source == 2;
+            is_tired = a.tired;
+            is_exhausted = a.exhausted;
+        }
+    }
+    if let Some(r) = other {
+        row[general::other_hp] = 1.0;
+        row[general::other_hp + 1..general::other_hp + 4].copy_from_slice(&hp(r));
+        if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a))
+            && a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me))
+        {
+            row[general::other_charge] = 1.0;
+            one_hot(row, general::other_charge + 1, 3, a.charge_level as usize);
+        }
+    }
+    let s = &b.stats[v.me as usize];
+    let stats = [
+        s.attack as f32 / 5.0,
+        s.rapid as f32 / 5.0,
+        s.charge as f32 / 5.0,
+        s.custom_level as f32 / 10.0,
+        s.mega_level as f32 / 5.0,
+        s.giga_level as f32 / 5.0,
+        s.reg_up as f32 / 50.0,
+        s.max_base_hp as f32 / 1000.0,
+    ];
+    row[general::own_stats..general::own_stats + 8].copy_from_slice(&stats);
+    row[general::chips_left] = b.hands[v.me as usize].remaining() as f32 / 6.0;
+    row[general::chips_left + 1] = side.folder.chips.iter().flatten().count() as f32 / 30.0;
+    row[general::chips_left + 2] = flag(side.folder.regular_pending);
+    for (k, t) in b.telops_for(v.me).iter().enumerate() {
+        if let Some((t, _)) = t {
+            let at = general::telops + 4 * k;
+            row[at] = 1.0;
+            row[at + 1] = flag(t.remote);
+            row[at + 2] = flag(t.name == TelopName::Hidden);
+            row[at + 3] = t.damage as f32 / 400.0;
+        }
+    }
+    if let Some(u) = b.used_chip_for(v.me) {
+        row[general::used_chip] = 1.0;
+        row[general::used_chip + 1] = u.ticks as f32 / 60.0;
+    }
+    row[general::delay] = extra.delay as f32 / 30.0;
+    if let Some(s) = &screen {
+        row[general::screen] = s.selected as f32 / MAX_SELECTIONS as f32;
+        row[general::screen + 1] = flag(s.form.is_some());
+        row[general::screen + 2] = flag(side.in_custom);
+        row[general::screen + 3] = extra.screen_decisions as f32 / 24.0;
+        row[general::screen + 4] = flag(s.trade.is_some() || s.hold.is_some());
+        row[general::screen + 5] = flag(extra.only_ok);
+    }
+    row[general::navis] = flag(own.is_some());
+    row[general::navis + 1] = flag(other.is_some());
+    row[general::navis + 2] = flag(!v.sees);
+
+    // Explicit spatial & tactical summary (all strictly visible).
+    let sp = general::spatial;
+    if let (Some((ox, oy)), Some((ex, ey))) = (v.own_pos, v.enemy_pos) {
+        row[sp] = (ex as i32 - ox as i32) as f32 / 5.0;
+        row[sp + 1] = (ey as i32 - oy as i32) as f32 / 2.0;
+        row[sp + 2] = flag(oy == ey);
+    }
+    row[sp + 3] = sim::owned_panel_count(b, v.me) as f32 / 9.0;
+    row[sp + 4] = sim::owned_panel_count(b, v.them) as f32 / 9.0;
+    row[sp + 5] = clip(extra.enemy_stationary_ticks as f32 / 60.0, 0.0, 3.0);
+    row[sp + 6] = flag(b_charge_full);
+    row[sp + 7] = flag(a_charge_full);
+    row[sp + 8] = flag(sim::a_chargeable(b, v.me));
+    row[sp + 9] = flag(b.hands[v.me as usize].next_chip().is_some() && own.is_some_and(|r| next_chip_doubles(b, r)));
+    row[sp + 10] = flag(is_tired);
+    row[sp + 11] = flag(is_exhausted);
+    let can_cut_in = b.is_dimmed()
+        && matches!(b.dimming[v.me as usize].state, DimmingState::Idle | DimmingState::Waiting)
+        && !b.dimming[v.them as usize].no_cut_in
+        && b.dimming[v.them as usize].state == DimmingState::ShowingName
+        && b.hands[v.me as usize]
+            .next_chip()
+            .is_some_and(|c| b.content.chip(c).flags.contains(ChipFlags::DIMMING));
+    row[sp + 12] = flag(can_cut_in);
+
+    put_ids(ids, 0, v.names.navis.get(b.stats[v.me as usize].navi.0 as usize).copied().unwrap_or_default());
+    if other.is_some() {
+        put_ids(ids, 2, v.names.navis.get(b.stats[v.them as usize].navi.0 as usize).copied().unwrap_or_default());
+    }
+}
+
+const BODY_OF: [CollisionTypes; 2] = [CollisionTypes::BODY_SIDE0, CollisionTypes::BODY_SIDE1];
+
+fn encode_panels(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+    let b = v.b;
+    let rules = &b.game_rules().panels;
+    for y in 1..=3u8 {
+        for x in 1..=6u8 {
+            let Some(t) = v.panel_token(x, y) else { continue };
+            let mx = v.x(x);
+            let p = &b.field.panels[y as usize][x as usize];
+            let (row, ids) = out.token(spec::PANELS, t);
+            row[panels::place] = (mx - 1) as f32 / 5.0;
+            row[panels::place + 1] = (y - 1) as f32 / 2.0;
+            if let Some(r) = rules.types.get(p.kind.0 as usize) {
+                let rule = [
+                    flag(r.doubles.is_some()),
+                    r.doubles.map_or(0.0, |e| e as f32 / 5.0),
+                    r.damage_shift as f32 / 2.0,
+                    flag(r.expires.is_some()),
+                    flag(r.submerges),
+                    flag(r.unbreakable),
+                    flag(r.traps),
+                    flag(r.cleared_by.is_some()),
+                    flag(r.carries.is_some()),
+                    flag(r.carries_by_move.is_some()),
+                    flag(p.flags.contains(PanelFlags::SOLID)),
+                    flag(!r.flags.is_empty()),
+                ];
+                row[panels::rule..panels::rule + 12].copy_from_slice(&rule);
+            }
+            put_ids(ids, 0, v.names.panel_types.get(p.kind.0 as usize).copied().unwrap_or_default());
+            row[panels::owner] = flag(p.alliance == v.me);
+            row[panels::owner + 1] = flag(p.home == v.me);
+            row[panels::owner + 2] = flag(p.alliance != p.home);
+            row[panels::state] = flag(p.flags.contains(PanelFlags::CRACKED));
+            row[panels::state + 1] = flag(p.visible);
+            row[panels::state + 2] = clip(p.hole_timer as f32 / 600.0, 0.0, 2.0);
+            row[panels::state + 3] = clip(p.timer as f32 / 1800.0, 0.0, 2.0);
+            row[panels::state + 4] = flag(p.blink.is_some());
+            row[panels::state + 5] = flag(p.return_blink & 0xFF != 0);
+            row[panels::highlight] = flag(p.highlight != 0);
+            let registered = b.collision.panel_self_flags(x, y);
+            let bodies = v.sides(BODY_OF, p.flags.types());
+            let attacks = v.sides(ATTACK_OF, registered);
+            let on = [
+                bodies[0],
+                bodies[1] && v.sees,
+                p.flags.contains(PanelFlags::FLOATING),
+                registered.contains(CollisionTypes::BLOCKER),
+                registered.contains(CollisionTypes::NEUTRAL),
+                attacks[0],
+                attacks[1] && v.sees,
+            ];
+            for (k, on) in on.into_iter().enumerate() {
+                row[panels::on_it + k] = flag(on);
+            }
+            let bit = 1u64 << (y * 8 + x);
+            for (k, tick) in extra.log.ticks.iter().enumerate() {
+                row[panels::attacked + 2 * k] = flag(tick[v.me as usize] & bit != 0);
+                row[panels::attacked + 2 * k + 1] = flag(tick[v.them as usize] & bit != 0 && v.sees);
+            }
+            // Explicit relative geometry.
+            let rel = panels::rel;
+            if let Some((ox, oy)) = v.own_pos {
+                row[rel] = (mx as i32 - ox as i32) as f32 / 5.0;
+                row[rel + 1] = (y as i32 - oy as i32) as f32 / 2.0;
+                row[rel + 4] = flag(y == oy);
+            }
+            if let Some((ex, ey)) = v.enemy_pos {
+                row[rel + 2] = (mx as i32 - ex as i32) as f32 / 5.0;
+                row[rel + 3] = (y as i32 - ey as i32) as f32 / 2.0;
+                row[rel + 5] = flag(y == ey);
+            }
+            row[rel + 6] = flag(sim::walkable_panel(b, v.me, x, y, v.own_air_shoe));
+        }
+    }
+}
+
+const STATUS_BITS: [StatusFlags; 21] = [
+    StatusFlags::GUARD,
+    StatusFlags::INVISIBLE,
+    StatusFlags::SUBMERGED,
+    StatusFlags::INVULNERABLE,
+    StatusFlags::AIRSHOE,
+    StatusFlags::FLOATSHOE,
+    StatusFlags::MOVING,
+    StatusFlags::DEAD,
+    StatusFlags::FLASHING,
+    StatusFlags::FLINCHING,
+    StatusFlags::PARALYZED,
+    StatusFlags::SLIDING,
+    StatusFlags::BLIND,
+    StatusFlags::IMMOBILIZED,
+    StatusFlags::CONFUSED,
+    StatusFlags::FROZEN,
+    StatusFlags::SUPERARMOR,
+    StatusFlags::UNDERSHIRT,
+    StatusFlags::USING_ACTION,
+    StatusFlags::UNTOUCHABLE,
+    StatusFlags::BUBBLED,
+];
+
+fn encode_objects(v: &View, out: &mut HybridObs) {
+    let b = v.b;
+    let mut n = 0;
+    for pool in [Pool::Actor, Pool::Attack, Pool::Effect] {
+        for r in b.objects.in_order().filter(|r| r.pool == pool) {
+            if n == spec::SETS[spec::OBJECTS].count {
+                return;
+            }
+            if !seen(b, v.me, r) {
+                continue;
+            }
+            encode_object(v, r, n, out);
+            n += 1;
+        }
+    }
+}
+
+fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
+    let b = v.b;
+    let o = b.objects.get(r);
+    let (row, ids) = out.token(spec::OBJECTS, i);
+    one_hot(row, objects::pool, 3, r.pool as usize);
+    let class = if o.actor.is_some() || o.identity.is_some() { b.content.identity(o.identity).class as usize } else { 4 };
+    one_hot(row, objects::class, 5, class);
+    let rel = v.rel(o.alliance);
+    one_hot(row, objects::side, 3, rel as usize);
+    let (own_player, other_player) = (b.player(v.me) == Some(r), b.player(v.them) == Some(r));
+    row[objects::player] = flag(own_player);
+    row[objects::player + 1] = flag(other_player);
+    let mx = v.x(o.panel.x);
+    row[objects::panel] = mx as f32 / 7.0;
+    row[objects::panel + 1] = o.panel.y as f32 / 4.0;
+    row[objects::panel + 2] = v.x(o.future_panel.x) as f32 / 7.0;
+    row[objects::panel + 3] = o.future_panel.y as f32 / 4.0;
+    let (cx, cy) = nettai_battle::kinds::player::panel_coordinates(o.panel.x, o.panel.y);
+    let px = |w: i32| w as f32 / 65536.0;
+    row[objects::offset] = clip(v.dx(px(o.pos.x - cx)) / 40.0, -4.0, 4.0);
+    row[objects::offset + 1] = clip(px(o.pos.y - cy) / 24.0, -4.0, 4.0);
+    row[objects::offset + 2] = clip(px(o.pos.z) / 32.0, -4.0, 4.0);
+    row[objects::velocity] = clip(v.dx(px(o.vel.x)) / 4.0, -4.0, 4.0);
+    row[objects::velocity + 1] = clip(px(o.vel.y) / 4.0, -4.0, 4.0);
+    row[objects::velocity + 2] = clip(px(o.vel.z) / 4.0, -4.0, 4.0);
+    row[objects::facing] = flag((o.alliance ^ o.flip) & 1 == v.me);
+    if o.max_hp > 0 {
+        row[objects::hp] = 1.0;
+        row[objects::hp + 1] = o.hp as f32 / 1000.0;
+        row[objects::hp + 2] = o.max_hp as f32 / 1000.0;
+        row[objects::hp + 3] = o.hp as f32 / o.max_hp as f32;
+    }
+    let collision = o.collision.map(|c| b.collision.get(c));
+    let damage = collision.map_or(o.damage & b.game_rules().effects.damage_word.damage, |c| c.self_damage);
+    row[objects::damage] = clip(damage as f32 / 400.0, 0.0, 5.0);
+    one_hot(row, objects::element, 6, (o.element & 0xF).min(5) as usize);
+    for k in 0..4 {
+        row[objects::element + 6 + k] = flag(o.element & (0x10 << k) != 0);
+    }
+    if let Some(c) = collision {
+        let t = c.self_flags;
+        let attacks = v.sides(ATTACK_OF, t);
+        let bodies = v.sides([CollisionTypes::BODY_SIDE0, CollisionTypes::BODY_SIDE1], t);
+        let others = v.sides([CollisionTypes::OTHER_BODY_SIDE0, CollisionTypes::OTHER_BODY_SIDE1], t);
+        let kinds = [
+            true,
+            attacks[0],
+            attacks[1],
+            bodies[0],
+            bodies[1],
+            others[0] || others[1],
+            t.contains(CollisionTypes::NEUTRAL),
+            t.contains(CollisionTypes::FLOATING),
+            t.contains(CollisionTypes::BLOCKER),
+            t & (CollisionTypes::NO_GUARD_SPARK | CollisionTypes::BREAKS_GUARD) == CollisionTypes::NO_GUARD_SPARK | CollisionTypes::BREAKS_GUARD || t.contains(CollisionTypes::BREAK),
+            t.contains(CollisionTypes::PIERCING),
+            t.contains(CollisionTypes::GROUND_ONLY),
+        ];
+        for (k, on) in kinds.into_iter().enumerate() {
+            row[objects::collision + k] = flag(on);
+        }
+        for y in 1..=3u8 {
+            for x in 1..=6u8 {
+                if b.collision.masks[(y * 8 + x) as usize] & c.bit != 0
+                    && let Some(t) = v.panel_token(x, y)
+                {
+                    row[objects::region + t] = 1.0;
+                }
+            }
+        }
+        for (k, bit) in STATUS_BITS.iter().enumerate() {
+            row[objects::status + k] = flag(c.f1.contains(*bit));
+        }
+        if rel == Rel::Own {
+            for (k, t) in c.status_timers.iter().enumerate() {
+                row[objects::timers + k] = clip(*t as f32 / 120.0, 0.0, 4.0);
+            }
+            row[objects::barrier + 1] = clip(c.barrier_hp as f32 / 200.0, 0.0, 2.0);
+        }
+        row[objects::barrier] = flag(c.barrier_hp > 0);
+    }
+    if let Some(a) = o.actor.map(|a| b.actors.get(a)) {
+        row[objects::actor] = 1.0;
+        let glow = a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me));
+        if rel == Rel::Own || glow {
+            row[objects::actor + 1] = a.charge_level as f32 / 2.0;
+            row[objects::actor + 2] = flag(a.charge_source == 2);
+        }
+        if rel == Rel::Own {
+            row[objects::actor + 3] = a.lockout as f32 / 60.0;
+        }
+        if rel == Rel::Own || b.chip_hud_for(v.me).opponent {
+            row[objects::actor + 4] = o.chips_held as f32 / 6.0;
+            row[objects::actor + 5] = 1.0;
+        }
+        let action = match a.navi_action {
+            NaviAction::Entry => 0,
+            NaviAction::TakeControl => 1,
+            NaviAction::Deletion => 2,
+            NaviAction::Flinch => 3,
+            NaviAction::Paralysis => 4,
+            NaviAction::Drag => 5,
+            NaviAction::Freeze => 6,
+            NaviAction::Bubble => 7,
+            NaviAction::Idle => 8,
+            NaviAction::Engine(e) => {
+                put_ids(ids, 4, names::debug_ids(&e));
+                9
+            }
+            NaviAction::Content(h) => {
+                put_ids(ids, 4, v.names.actions.get(h.0 as usize).copied().unwrap_or_default());
+                10
+            }
+        };
+        one_hot(row, objects::action, 11, action);
+    }
+    row[objects::anim] = o.anim as f32 / 64.0;
+    // Relative coords to own navi and visible enemy navi.
+    if let Some((ox, oy)) = v.own_pos {
+        row[objects::rel] = clip((mx as i32 - ox as i32) as f32 / 5.0, -2.0, 2.0);
+        row[objects::rel + 1] = clip((o.panel.y as i32 - oy as i32) as f32 / 2.0, -2.0, 2.0);
+    }
+    if let Some((ex, ey)) = v.enemy_pos {
+        row[objects::rel + 2] = clip((mx as i32 - ex as i32) as f32 / 5.0, -2.0, 2.0);
+        row[objects::rel + 3] = clip((o.panel.y as i32 - ey as i32) as f32 / 2.0, -2.0, 2.0);
+    }
+    put_ids(ids, 0, v.names.kinds.get(o.kind.0 as usize).copied().unwrap_or_default());
+    if let Some(h) = o.identity {
+        put_ids(ids, 2, v.names.identities.get(h.0 as usize).copied().unwrap_or_default());
+    }
+}
+
+fn chip_facts(content: &Content, h: ChipHandle, code: Option<u8>, row: &mut [f32]) {
+    let def = &content.defs.chips[h.0 as usize];
+    let c = &def.record;
+    let mut at = chips::facts;
+    one_hot(row, at, 6, (c.element as usize).min(5));
+    at += 6;
+    let class = match c.class {
+        ChipClass::Standard => 0,
+        ChipClass::Mega => 1,
+        ChipClass::Giga => 2,
+        ChipClass::Special => 3,
+        ChipClass::ProgramAdvance => 4,
+    };
+    one_hot(row, at, 5, class);
+    at += 5;
+    if let Some(code) = code {
+        one_hot(row, at, 27, code as usize);
+    }
+    at += 27;
+    let usage = match def.usage {
+        ChipUsage::Action(_) => 0,
+        ChipUsage::Dimming(_) => 1,
+        ChipUsage::HandOff(_) => 2,
+        ChipUsage::Instant(_) => 3,
+    };
+    one_hot(row, at, 4, usage);
+    at += 4;
+    let flags = [
+        ChipFlags::DIMMING,
+        ChipFlags::HAS_DAMAGE,
+        ChipFlags::NAVI,
+        ChipFlags::STANDARD_LIBRARY,
+        ChipFlags::DAMAGE_SHOWN_VARIABLE,
+        ChipFlags::DARK,
+        ChipFlags::LIBRARY,
+        ChipFlags::VARIABLE_DAMAGE,
+    ];
+    for (k, bit) in flags.into_iter().enumerate() {
+        row[at + k] = flag(c.flags.contains(bit));
+    }
+    at += 8;
+    for (k, bit) in [ExtraChipFlags::RUSH_CANCELS, ExtraChipFlags::MODIFIER, ExtraChipFlags::FREE_SLOT_IN].iter().enumerate() {
+        row[at + k] = flag(c.extra_flags.contains(*bit));
+    }
+    at += 3;
+    let traits = [
+        ChipTraits::NO_CHAIN,
+        ChipTraits::AURA_BONUS,
+        ChipTraits::NO_CUT_IN,
+        ChipTraits::ELEMENT_SWORD,
+        ChipTraits::GOES_WITH_ANY,
+        ChipTraits::HIDES_DAMAGE_AS_A,
+        ChipTraits::NO_ICON_WHEN_NEXT,
+        ChipTraits::NOT_NAMED_ON_USE,
+    ];
+    for (k, bit) in traits.into_iter().enumerate() {
+        row[at + k] = flag(c.traits.contains(bit));
+    }
+    at += 8;
+    let trap = match c.trap {
+        None => 0,
+        Some(Trap::AntiDamage) => 1,
+        Some(Trap::AntiSword) => 2,
+        Some(Trap::BodyGuard) => 3,
+        Some(Trap::AntiNavi) => 4,
+        Some(Trap::AntiRecovery) => 5,
+    };
+    one_hot(row, at, 6, trap);
+    at += 6;
+    let modifier = match c.modifier {
+        None => 0,
+        Some(ChipModifier::AttackPlus) => 1,
+        Some(ChipModifier::NaviPlus) => 2,
+        Some(ChipModifier::Paralyze) => 3,
+        Some(ChipModifier::Uninstall) => 4,
+    };
+    one_hot(row, at, 5, modifier);
+    at += 5;
+    let formula = match &c.formula {
+        None => 0,
+        Some(DamageFormula::OpponentHp) => 1,
+        Some(DamageFormula::Gauge { .. }) => 2,
+        Some(DamageFormula::HpLost { .. }) => 3,
+        Some(DamageFormula::HpLastDigits) => 4,
+        Some(DamageFormula::HalfOpponentMaxHp) => 5,
+        Some(DamageFormula::NaviLevel { .. }) => 6,
+        Some(DamageFormula::Given(_)) => 7,
+        Some(DamageFormula::GaugeLevel { .. } | DamageFormula::Count { .. }) => 8,
+    };
+    one_hot(row, at, 9, formula);
+    at += 9;
+    row[at] = c.damage as f32 / 400.0;
+    row[at + 1] = c.mb as f32 / 100.0;
+    row[at + 2] = c.hit_param as f32 / 255.0;
+    row[at + 3] = c.lockout as f32 / 60.0;
+    at += 4;
+    row[at] = flag(!c.program_advances.is_empty());
+    row[at + 1] = flag(def.links.own_chip_of.is_some());
+    row[at + 2] = c.codes.len() as f32 / 4.0;
+    debug_assert_eq!(at + 3, chips::in_hand);
+}
+
+fn picks(b: &Battle, side: u8, screen: &Screen, extra: Option<u8>) -> Vec<Pick> {
+    let folder = &b.custom.sides[side as usize].folder;
+    screen
+        .selection()
+        .iter()
+        .copied()
+        .chain(extra)
+        .filter_map(|slot| {
+            let kind = screen.slots[slot as usize].kind;
+            let chip = screen.chip_in(slot, folder)?;
+            let offer = screen.offers[slot as usize].filter(|_| matches!(kind, SlotKind::Offered(_)));
+            let marks = screen.slots[slot as usize].marks | offer.map_or(Marks::empty(), |o| o.marks);
+            Some(Pick {
+                chip,
+                regular: matches!(kind, SlotKind::Chip { regular: true, .. }),
+                marks,
+                listed: offer.is_none_or(|o| o.listed),
+                coded: true,
+            })
+        })
+        .collect()
+}
+
+fn would_build(b: &Battle, side: u8, picks: &[Pick]) -> builder::Built {
+    let mut used = b.custom.sides[side as usize].program_advances;
+    let own_gauges = b.round.flags.contains(nettai_battle::battle::BattleFlags::OWN_GAUGES);
+    builder::build(picks, b.round.turn, &mut used, &*b.content, own_gauges, |id| b.content.chip(id).damage)
+}
+
+fn hand_damage(built: &builder::Built) -> f32 {
+    (0..6).map_while(|i| built.hand.ids[i].map(|_| (built.hand.damage[i] + built.hand.attack_bonus[i]) as f32)).sum()
+}
+
+fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+    let b = v.b;
+    let content = &*b.content;
+    // Own hand in fight (next chip first).
+    let hand = &b.hands[v.me as usize];
+    for (k, i) in (hand.cursor as usize..6).enumerate() {
+        let Some(id) = hand.ids[i] else { break };
+        let (row, ids) = out.token(spec::CHIPS, k);
+        row[chips::role] = 1.0;
+        row[chips::hand_place] = k as f32 / 6.0;
+        let code = hand.selection[i].filter(|s| s.id == id).map(|s| s.code.0);
+        chip_facts(content, id, code, row);
+        row[chips::in_hand] = (hand.damage[i] + hand.attack_bonus[i]) as f32 / 400.0;
+        row[chips::in_hand + 1] = hand.attack_bonus[i] as f32 / 100.0;
+        for (bit, mark) in [Marks::REGULAR, Marks::PARALYZE, Marks::UNINSTALL].into_iter().enumerate() {
+            row[chips::in_hand + 2 + bit] = flag(hand.modifiers[i].contains(mark));
+        }
+        put_ids(ids, 0, v.names.chip(id));
+    }
+
+    // Custom screen slots (direct ScreenChoice).
+    let side = &b.custom.sides[v.me as usize];
+    if let Some(screen) = side.screen.filter(|_| b.round.mode == mode::CUSTOM) {
+        let legal = legal_screen_actions(b, v.me, extra.refused_slots, extra.refused_forms, extra.only_ok);
+        let base = picks(b, v.me, &screen, None);
+        let base_built = would_build(b, v.me, &base);
+        let base_damage = hand_damage(&base_built);
+        for slot in 0..SLOTS {
+            let s = &screen.slots[slot];
+            let (row, ids) = out.token(spec::SLOTS, slot);
+            row[chips::role + 1] = 1.0;
+            one_hot(row, chips::slot, 12, slot);
+            let kind = match s.kind {
+                SlotKind::Chip { .. } => 0,
+                SlotKind::Offered(_) => 1,
+                SlotKind::Ok => 2,
+                SlotKind::Button { button, .. } => {
+                    put_ids(ids, 0, v.names.buttons.get(button.0 as usize).copied().unwrap_or_default());
+                    3
+                }
+                SlotKind::Empty => 4,
+                SlotKind::Hidden => 5,
+            };
+            let at = chips::on_screen;
+            one_hot(row, at, 6, kind);
+            let state = match s.state {
+                SlotState::Selectable => 0,
+                SlotState::Unavailable => 1,
+                SlotState::Selected => 2,
+            };
+            one_hot(row, at + 6, 3, state);
+            row[at + 9] = screen.selection().iter().position(|&p| p as usize == slot).map_or(0.0, |p| (p + 1) as f32 / 5.0);
+            row[at + 10] = s.uses_left as f32 / 3.0;
+            row[at + 11] = flag(!s.marks.is_empty());
+            row[at + 12] = flag(s.attached.is_some());
+            row[at + 13] = flag(matches!(s.kind, SlotKind::Chip { regular: true, .. }));
+            row[at + 14] = flag(screen.offers[slot].is_some_and(|o| o.shades));
+
+            row[chips::pointer] = flag(legal[slot]);
+            row[chips::pointer + 1] = flag(extra.refused_slots & (1 << slot) != 0);
+
+            let eff_idx = match extra.button_effects[slot] {
+                ButtonEffect::None => 0,
+                ButtonEffect::Form(_) => 1,
+                ButtonEffect::Redeal => 2,
+                ButtonEffect::AttachedMark => 3,
+                ButtonEffect::Other => 4,
+            };
+            one_hot(row, chips::button_effect, 5, eff_idx);
+
+            let chip = screen
+                .chip_in(slot as u8, &side.folder)
+                .or_else(|| s.face.map(|f| nettai_battle::custom::FolderChip::new(f, nettai_battle::content::ChipCode(0))));
+            if let Some(c) = chip {
+                chip_facts(content, c.id, matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)).then_some(c.code.0), row);
+                put_ids(ids, 0, v.names.chip(c.id));
+            }
+            if s.state == SlotState::Selectable
+                && matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                && let Some(c) = chip
+            {
+                let with = picks(b, v.me, &screen, Some(slot as u8));
+                let built = would_build(b, v.me, &with);
+                if let Some(pa) = built.program_advance.filter(|pa| base_built.program_advance.is_none_or(|old| old.chip != pa.chip)) {
+                    row[chips::would_be] = 1.0;
+                    row[chips::would_be + 1] = content.chip(pa.chip).damage as f32 / 400.0;
+                }
+                row[chips::would_be + 2] = clip((hand_damage(&built) - base_damage) / 400.0, -5.0, 5.0);
+                let last = base.last().map(|p| p.chip.id);
+                row[chips::would_be + 3] = flag(builder::stays_unfolded(content, last, c.id));
+            }
+        }
+    }
+
+    // Other side's last used chip as shown by telop.
+    if let Some(u) = b.used_chip_for(v.me) {
+        let (row, ids) = out.token(spec::CHIPS, spec::USED_TOKEN);
+        row[chips::role + 2] = 1.0;
+        chip_facts(content, u.chip, None, row);
+        row[chips::used] = 1.0;
+        row[chips::used + 1] = u.damage as f32 / 400.0;
+        row[chips::used + 2] = u.bonus as f32 / 100.0;
+        row[chips::used + 3] = flag(u.doubled);
+        put_ids(ids, 0, v.names.chip(u.chip));
+    }
+}
+
+fn encode_rules(v: &View, out: &mut HybridObs) {
+    let b = v.b;
+    let defs = &b.content.defs;
+    let Some(r) = defs.rules() else { return };
+    let stats_schema = defs.schema(r.stats);
+    let stats = &b.stats[v.me as usize].game;
+    let state = b.rules_state(v.me);
+    let mut n = 0;
+    for s in &v.names.scalars {
+        if n == spec::SETS[spec::RULES].count {
+            return;
+        }
+        let value = if s.stats {
+            if stats.id() != r.stats {
+                continue;
+            }
+            place(stats_schema, s).map(|p| (stats.get_at(p), p.ty().zero()))
+        } else {
+            let Some((schema, block)) = state else { continue };
+            place(schema, s).map(|p| (block.get_at(p), p.ty().zero()))
+        };
+        let Some((value, zero)) = value else { continue };
+        if value == zero {
+            continue;
+        }
+        let (row, ids) = out.token(spec::RULES, n);
+        n += 1;
+        row[rules::source + (!s.stats) as usize] = 1.0;
+        put_ids(ids, 0, s.name);
+        let (ty, number, enumed): (usize, Option<i64>, Option<u8>) = match value {
+            FieldValue::Bool(x) => (0, Some(x as i64), None),
+            FieldValue::U8(x) => (1, Some(x as i64), None),
+            FieldValue::U16(x) => (1, Some(x as i64), None),
+            FieldValue::U32(x) => (1, Some(x as i64), None),
+            FieldValue::I8(x) => (1, Some(x as i64), None),
+            FieldValue::I16(x) => (1, Some(x as i64), None),
+            FieldValue::I32(x) => (1, Some(x as i64), None),
+            FieldValue::OptionalU8(x) => (1, x.map(|x| x as i64), None),
+            FieldValue::Enum(x) => (2, None, Some(x)),
+            FieldValue::Ref(d) => {
+                if let Some((reg, h)) = d {
+                    put_ids(ids, 2, v.names.def(reg, h));
+                }
+                (3, d.map(|_| 1), None)
+            }
+            FieldValue::Code(c) => (4, c.map(|c| (c as i64 - b'A' as i64).clamp(0, 26)), None),
+            FieldValue::Object(o) => (5, o.map(|_| 1), None),
+            _ => (5, None, None),
+        };
+        row[rules::ty + ty] = 1.0;
+        if let Some(x) = number {
+            let x = x as f32;
+            row[rules::value] = flag(x != 0.0);
+            row[rules::value + 1] = clip(x / 100.0, -10.0, 10.0);
+            row[rules::value + 2] = x.signum() * x.abs().ln_1p() / 8.0;
+        }
+        if let Some(e) = enumed {
+            row[rules::value] = 1.0;
+            row[rules::value + 3] = e as f32 / 8.0;
+        }
+        if let Some((k, len)) = s.elem {
+            row[rules::place] = 1.0;
+            row[rules::place + 1] = k as f32 / len as f32;
+        }
+    }
+}
+
+fn place<'s>(schema: &'s Schema, s: &Scalar) -> Option<nettai_content_api::Place<'s>> {
+    let mut p = schema.place(s.top);
+    if let Some(j) = s.field {
+        p = p.field_at(j);
+    }
+    match s.elem {
+        Some((k, _)) => p.elem(k),
+        None => Some(p),
+    }
+}
+
+fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
+    let b = v.b;
+    let content = &*b.content;
+    let mut n = 0;
+    let mut put = |out: &mut HybridObs, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
+        if n == spec::SETS[spec::FORMS].count {
+            return;
+        }
+        let (row, ids) = out.token(spec::FORMS, n);
+        n += 1;
+        row[forms::role + role] = 1.0;
+        if let Some(w) = window {
+            row[forms::window..forms::window + 3].copy_from_slice(&w);
+        }
+        let f = content.form(form);
+        let mut at = forms::facts;
+        one_hot(row, at, 6, (f.element as usize).min(5));
+        at += 6;
+        let weak = [SecondaryElements::BREAK, SecondaryElements::WIND, SecondaryElements::CURSOR, SecondaryElements::SWORD];
+        for (k, bit) in weak.into_iter().enumerate() {
+            row[at + k] = flag(f.weakness.contains(bit));
+        }
+        at += 4;
+        row[at] = flag(f.base);
+        row[at + 1] = f.buster_bonus as f32 / 5.0;
+        row[at + 2] = flag(f.chip_bonus.is_some());
+        row[at + 3] = f.null_bonus as f32 / 50.0;
+        row[at + 4] = f.charged_chips.len() as f32 / 4.0;
+        put_ids(ids, 0, v.names.forms.get(form.0 as usize).copied().unwrap_or_default());
+    };
+    put(out, b.stats[v.me as usize].form, 0, None);
+    if other.is_some() {
+        put(out, b.stats[v.them as usize].form, 1, None);
+    }
+    if b.round.mode == mode::CUSTOM && b.custom.sides[v.me as usize].screen.is_some() {
+        if let Some(list) = b.form_list(v.me) {
+            for k in 0..(list.count as usize).min(list.forms.len()) {
+                if let Some(f) = list.forms[k] {
+                    let w = [k as f32 / 5.0, flag(list.marked[k]), flag(list.chosen == Some(k as u8))];
+                    put(out, f, 2, Some(w));
+                }
+            }
+        }
+        if let Some(f) = b.offer(v.me).and_then(|o| o.form) {
+            put(out, f, 2, None);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bots::BotKind;
+    use crate::env::{Config, Controller, Env};
+    use crate::testing::{GAMES, games};
+    use nettai_battle::Rng;
+    use nettai_netplay::rng::SplitMix64;
+
+    fn scramble(b: &mut Battle, viewer: u8, rng: &mut SplitMix64) {
+        let them = (viewer ^ 1) as usize;
+        let chips = b.content.defs.chips.len() as u64;
+        let chip = |rng: &mut SplitMix64| ChipHandle(rng.below(chips) as u16);
+        let h = &mut b.hands[them];
+        for i in 0..6 {
+            h.ids[i] = Some(chip(rng));
+            h.damage[i] = rng.below(400) as u16;
+            h.attack_bonus[i] = rng.below(50) as u16;
+            h.modifiers[i] = Marks::from_bits_retain(rng.below(8) as u8);
+        }
+        h.cursor = rng.below(5) as u8;
+        let side = &mut b.custom.sides[them];
+        side.folder.chips.rotate_left(1 + rng.below(28) as usize);
+        for c in side.folder.chips.iter_mut().take(5) {
+            *c = Some(nettai_battle::custom::FolderChip::new(chip(rng), nettai_battle::content::ChipCode(rng.below(26) as u8)));
+        }
+        side.folder.regular_pending ^= true;
+        side.program_advances.0 ^= rng.next_u64();
+        side.class_uses.standard = side.class_uses.standard.wrapping_add(3);
+        if let Some(screen) = &mut side.screen {
+            screen.form = None;
+        }
+        let setup = &mut b.setup.players[them];
+        setup.folder.chips.rotate_left(3);
+        setup.console.rng ^= rng.next_u64() as u32;
+        b.rng = Rng { state: rng.next_u64() as u32 };
+        for c in &mut b.consoles {
+            c.rng = Rng { state: rng.next_u64() as u32 };
+        }
+        if let Some(r) = b.content.defs.rules() {
+            let schema = b.content.defs.schema(r.state).clone();
+            if let Some(block) = b.rules[them].state.as_mut() {
+                for i in 0..schema.fields().len() {
+                    let v = match schema.field(i).ty {
+                        FieldType::Bool => nettai_content_api::Value::Bool(rng.chance(1, 2)),
+                        FieldType::U8 | FieldType::U16 => nettai_content_api::Value::Int(rng.below(200) as i64),
+                        _ => continue,
+                    };
+                    let _ = block.set(&schema, i, v);
+                }
+            }
+        }
+        let own = b.player(viewer);
+        let hidden: Vec<ObjectRef> = b.objects.in_order().filter(|&r| Some(r) != own && !seen(b, viewer, r)).collect();
+        for r in hidden {
+            let o = b.objects.get_mut(r);
+            o.hp = rng.below(1000) as u16;
+            o.damage = rng.below(300) as u16;
+            o.panel = PanelPos { x: 1 + rng.below(6) as u8, y: 1 + rng.below(3) as u8 };
+        }
+    }
+
+    #[test]
+    fn hybrid_obs_is_fair_and_well_formed() {
+        let mut rng = SplitMix64::new(0x5EED_FA12);
+        for game in GAMES {
+            let content = crate::testing::content(game);
+            let hnames = HybridNames::of(&content);
+            for (seed, ticks) in [(1, 0), (2, 180), (3, 600), (4, 1400)] {
+                let seats = [Controller::Bot(BotKind::Masher), Controller::Bot(BotKind::Shooter)];
+                let mut env = Env::new(games(&[game]), Config { seats, practice: 0.5, ..Config::default() }, seed).unwrap();
+                env.run(ticks);
+                for viewer in 0..2u8 {
+                    let b = env.battle();
+                    let extra = HybridExtra { delay: 10, button_effects: probe_screen_buttons(b, viewer), ..HybridExtra::default() };
+                    let mut clean = HybridObs::new();
+                    encode(b, viewer, &hnames, &extra, &mut clean);
+                    for (s, buf) in spec::SETS.iter().zip(&clean.sets) {
+                        assert!(buf.x.iter().all(|v| v.is_finite()), "{game} {} non-finite", s.name);
+                        assert!(buf.ids.iter().all(|&id| (0..names::BUCKETS as i32).contains(&id)));
+                    }
+                    let mut scrambled = b.clone();
+                    scramble(&mut scrambled, viewer, &mut rng);
+                    let mut after = HybridObs::new();
+                    encode(&scrambled, viewer, &hnames, &extra, &mut after);
+                    assert_eq!(clean, after, "{game} seed {seed} ticks {ticks} viewer {viewer}: hidden state leaked!");
+                }
+            }
+        }
+    }
+}

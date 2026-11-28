@@ -23,8 +23,10 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The UI: the Slint files compiled, a crate of its own so an edit here doesn't compile it again (docs/app.md §14).
 nettai-ui = { path = "../nettai-ui" }
 nettai-frontend = { path = "../nettai-frontend" }
-# The practice dummy's AI (its Action "Fights" at Easy, Normal or Hard): built-in Rust AI plugged into live play.
-nettai-ai = { path = "../nettai-ai" }
+# The practice dummy's Hybrid NN AI (its Action "Fights" at Easy, Normal or Hard), downloaded from nettaisen/nettai-ai.
+nettai-training = { path = "../nettai-training", features = ["live"] }
+# SHA-256 verification of downloaded AI weights (`screens/practice/weights.rs`).
+sha2 = "0.10"
 # The games' content indexes (`contents.rs`), JSON.
 serde_json = "1"
 nettai-battle = { path = "../nettai-battle" }

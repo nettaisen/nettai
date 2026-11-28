@@ -51,6 +51,7 @@ use web_time::Instant;
 
 pub(crate) mod ai;
 mod thumbs;
+mod weights;
 
 // ---- A practice session, which any screen may start ----------------------------------------------------------
 
@@ -161,6 +162,8 @@ pub struct Shared {
     /// What the menu of a session another screen started was left at when that screen stopped it for a while
     /// ([`stop`]: a phone's STOP PRACTICE): its next session in the same wait starts on it. [`end`] forgets it.
     waiting: Option<Kept>,
+    /// Downloadable Hybrid NN weights, asked for when Fights is first picked.
+    weights: weights::Weights,
 }
 
 /// A session's choices, kept from one to the next of the same wait ([`Shared::waiting`]).
@@ -672,7 +675,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     let mut driver = LivePlayer::against(set_of(content, &session.m, start.seed), start.opponent, start.seed as u64)
         .with_training(start.options)
         .with_input_delay(shell.settings.input_delay);
-    ai::replug(&mut driver, &mut session);
+    ai::replug(&mut driver, &mut session, &mut shell.practice.weights);
     view.set_getting_ready(GettingReady::default());
     shell.start_battle(BattleStart {
         owner: ScreenId::Practice,
@@ -1324,7 +1327,7 @@ impl Practice {
                 b.stage.player.set_opponent(session.opponent);
                 b.stage.player.set_training(session.options);
                 if let Some(live) = b.stage.player.live_mut() {
-                    ai::replug(live, &mut session);
+                    ai::replug(live, &mut session, &mut shell.practice.weights);
                 }
             }
             // (The row's own value: its stepper slides to it. Then the rows its Action has under it.)
@@ -1543,6 +1546,7 @@ impl Screen for Practice {
     /// After the battle's ticks: the round, for the line beside MENU on a phone, and with the input display on,
     /// the buttons each side holds.
     fn frame_end(&mut self, shell: &mut Shell, _now: Instant) {
+        ai::watch(shell);
         let Some(b) = shell.battle.as_ref().filter(|b| b.owner == ScreenId::Practice) else { return };
         let Some(session) = shell.practice.session.as_mut() else { return };
         let battle = b.stage.player.battle();

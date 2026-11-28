@@ -1288,7 +1288,7 @@ fn enemy_evade_dir(b: &Battle, other: u8, ep: PanelPos) -> Option<Keys> {
 /// Keys that interactive dimming chips and command codes (EraseMan, Magnum, ElementMan, BurnSquare,
 /// SearchMan, DeltaRayEdge, CircleGun, CrossScope, MetalMan, WoodMan, FireMan, LaserMan,
 /// ShadeMan, Colonel, LarkMan, Django, etc.) may read while dimmed.
-const DIMMED_INTERACTIVE_KEYS: Keys = Keys::from_bits_truncate(
+pub const DIMMED_INTERACTIVE_KEYS: Keys = Keys::from_bits_truncate(
     Keys::A.bits()
         | Keys::B.bits()
         | Keys::UP.bits()
@@ -1520,7 +1520,7 @@ fn decide_interactive_dimming(
 /// Discover multi-step dimming command sequences (up to 4 steps) generically by checking which
 /// key presses advance an internal script state machine (`Battle::digest` differs after `[K, K, empty]`
 /// compared to `[empty, empty, empty]`, since pad state returns to 0 on the neutral tick!).
-fn discover_dimmed_commands(sim: &Battle, side: u8) -> Vec<Vec<(Keys, u8)>> {
+pub fn discover_dimmed_commands(sim: &Battle, side: u8) -> Vec<Vec<(Keys, u8)>> {
     let mut found: Vec<Vec<(Keys, u8)>> = Vec::new();
     let mut frontier: Vec<(Battle, Vec<(Keys, u8)>)> = vec![(sim.clone(), Vec::new())];
 
@@ -2780,7 +2780,7 @@ fn walk_and_b_charge_hits(b: &Battle, side: u8, target: PanelPos, air_shoe: bool
 /// Generically discover non-dimming held-A command sequences (e.g. VarSwrd's 5 commands & NeoVari's 3
 /// commands across EXE4/EXE5/EXE6) by holding `A` and running a tiny digest-diff search over exact
 /// `A + direction/B` joypad words. Returns empty for normal chips in ~5 cheap ticks (cached per chip!).
-fn probe_held_a_commands(b: &Battle, side: u8) -> Vec<Vec<Keys>> {
+pub fn probe_held_a_commands(b: &Battle, side: u8) -> Vec<Vec<Keys>> {
     use nettai_battle::kinds::player::NaviAction;
 
     let mut start = b.clone();
