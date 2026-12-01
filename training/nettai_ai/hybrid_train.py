@@ -92,7 +92,15 @@ class HybridTrainConfig:
     grad_clip: float = 1.0
     name_dropout: float = 0.15
     w_value: float = 1.0
-    res_v_ridge: float = 0.5
+    res_v_ridge: float = 0.05
+    res_v_cap: float = 0.03
+    value2_max_norm: float = 0.055
+    awr_temp: float = 0.25
+    awr_clip: float = 1.5
+    kl_beta: float = 0.08
+    fight_kl_beta: float = 0.0
+    fight_class_balance: float = 0.0
+    fight_class_max_w: float = 2.5
     w_hp: float = 0.5
     w_fight: float = 1.0
     w_opp: float = 0.5
@@ -183,6 +191,39 @@ def merge_batches(batches: list[dict[str, Any]], spec: HybridSpec) -> dict[str, 
     }
 
 
+@torch.no_grad()
+def constrain_value_head(model: HybridModel, max_norm: float) -> None:
+    """Keep `value1` and `value2` strictly inside a bounded L2 norm ball.
+
+    - `max_norm < 0.0`: unconstrained (disabled).
+    - `max_norm == 0.0`: hard-zero `value2` so `eval_leaf` is exact noise-free `tanh(hp_scale * hp_diff)`
+      (zero Winner's Curse possible), while `hp_pred` serves as the unconstrained AWR critic.
+    - `max_norm > 0.0`: project `value1` rows <= 0.60 and `value2` norm <= `max_norm`.
+    """
+    if max_norm < 0.0:
+        return
+    if max_norm == 0.0:
+        model.value2.weight.zero_()
+        if model.value2.bias is not None:
+            model.value2.bias.zero_()
+        model.hp_scale.clamp_(min=2.2, max=4.0)
+        return
+    # Bound each row of value1 so ReLU(value1(z)) cannot scale up to bypass value2's norm cap.
+    w1 = model.value1.weight
+    row_norms = w1.norm(dim=1, keepdim=True)
+    scale1 = (0.60 / (row_norms + 1e-8)).clamp(max=1.0)
+    w1.mul_(scale1)
+    if model.value1.bias is not None:
+        model.value1.bias.clamp_(-0.25, 0.25)
+    w2 = model.value2.weight
+    n2 = w2.norm()
+    if n2 > max_norm:
+        w2.mul_(max_norm / (n2 + 1e-8))
+    if model.value2.bias is not None:
+        model.value2.bias.clamp_(-0.04, 0.04)
+    model.hp_scale.clamp_(min=2.0, max=5.0)
+
+
 def train_epochs(
     model: HybridModel,
     optimizer: torch.optim.Optimizer,
@@ -191,6 +232,7 @@ def train_epochs(
     device: torch.device,
     epochs: int,
     rng: np.random.Generator,
+    ref_model: HybridModel | None = None,
 ) -> dict[str, float]:
     """Run `epochs` of shuffled minibatch multi-task updates across `shards`."""
     model.train()
@@ -203,6 +245,7 @@ def train_epochs(
         "loss",
         "value_loss",
         "value_mae",
+        "res_v_std",
         "hp_loss",
         "fight_loss",
         "fight_acc",
@@ -222,6 +265,20 @@ def train_epochs(
     hp_all = merged["hp_delta"]
     outcome_all = merged["outcome"]
     sv_all = merged["search_value"]
+
+    # Optional inverse-frequency class weighting on fight actions to prevent argmax mode collapse
+    # onto the dominant `Stand+HoldB` class (Menon et al. / standard class-balanced cross-entropy).
+    fight_class_w: torch.Tensor | None = None
+    if cfg.fight_class_balance > 0.0:
+        f_mask = phase_all == 1
+        if f_mask.any():
+            f_acts = pi_fight_all[f_mask].argmax(axis=-1)
+            counts = np.bincount(f_acts, minlength=model.spec.fight_actions).astype(np.float64)
+            freq = counts / max(1.0, counts.sum())
+            max_f = max(1e-9, float(freq.max()))
+            w = np.where(counts > 0, np.power(max_f / np.maximum(freq, 1e-9), cfg.fight_class_balance), 1.0)
+            w = np.clip(w, 1.0, cfg.fight_class_max_w).astype(np.float32)
+            fight_class_w = torch.from_numpy(w).to(device)
 
     use_amp = device.type == "cuda"
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
@@ -247,6 +304,12 @@ def train_epochs(
 
             with torch.amp.autocast("cuda", dtype=torch.float16, enabled=use_amp):
                 value, hp_pred, fight_logits, opp_logits, screen_logits = model(obs, name_dropout=cfg.name_dropout)
+                if ref_model is not None and cfg.kl_beta > 0.0:
+                    with torch.no_grad():
+                        _, _, ref_fight_logits, _, ref_screen_logits = ref_model(obs, name_dropout=0.0)
+                else:
+                    ref_fight_logits = None
+                    ref_screen_logits = None
 
             # Compute multi-task losses in float32 for numerical stability (masked -inf softmax, MSE).
             value = value.float()
@@ -256,19 +319,64 @@ def train_epochs(
             screen_logits = screen_logits.float()
             res_v = model._last_res_v.float()
 
-            # Value target: blend outcome with search root value when finite, plus strong ridge
-            # regularization on the non-HP residual logit so `res_v` stays calibrated and cannot
-            # overpower realized damage with spurious Stage-0 correlations.
+            # Pure-RL discounted future HP-return + outcome value target:
+            # `hp_tgt` is the exact exponentially discounted future HP-fraction return over the next
+            # 300 fight ticks (~5s, gamma=0.992/tick). Combining it with the current visible HP lead
+            # and final round outcome gives `res_v` a low-variance, causally unconfounded tactical
+            # signal (closing distance in melee forms like SlashCross, dodging slow attacks, chip
+            # conservation, AreaGrab/Aura/Invis/forms) with zero hand-tuned heuristics.
+            gen_x = obs["x"]["general"][:, 0].float()
+            gen_m = obs["mask"]["general"][:, 0].float()
+            hp_diff = gen_m * gen_x[:, 17] * (gen_x[:, 16] - gen_x[:, 20])
+            has_hp = torch.isfinite(hp_tgt)
+            v_mc = torch.where(
+                has_hp,
+                0.70 * torch.tanh(2.5 * (hp_diff + hp_tgt)) + 0.30 * outcome,
+                outcome,
+            )
             has_sv = torch.isfinite(sv)
-            v_target = torch.where(has_sv, (1.0 - cfg.value_blend) * outcome + cfg.value_blend * sv, outcome)
-            loss_v = F.mse_loss(value, v_target) + cfg.res_v_ridge * res_v.pow(2).mean()
+            v_target = torch.where(has_sv, (1.0 - cfg.value_blend) * v_mc + cfg.value_blend * sv, v_mc)
+            hinge_v = 50.0 * F.relu(res_v.abs() - cfg.res_v_cap).pow(2).mean() if cfg.res_v_cap > 0.0 else 0.0
+            loss_v = F.mse_loss(value, v_target) + cfg.res_v_ridge * res_v.pow(2).mean() + hinge_v
             total_loss = cfg.w_value * loss_v
+
+            # Advantage-Weighted Regression (AWR) weights for Expert Iteration policy improvement:
+            # Upweight decisions whose realized 300-tick discounted HP return + outcome (`v_mc`)
+            # beat the full-capacity critic baseline (`v_critic`, backed by `hp_pred` so it stays
+            # expressive even when `value2` is tightly bounded against Winner's Curse!).
+            if cfg.awr_temp > 0.0:
+                v_critic = torch.where(
+                    has_hp,
+                    0.70 * torch.tanh(2.5 * (hp_diff + hp_pred.detach())) + 0.30 * value.detach(),
+                    value.detach(),
+                )
+                adv = (v_mc - v_critic).clamp(-1.0, 1.0)
+                # Strict positive-advantage-gated AWR: weight 0.0 on adv <= 0 (zero corruption from
+                # bad/exploratory moves!), smoothly upweighting genuine improvements up to exp(awr_clip).
+                awr_raw = torch.where(
+                    adv > 0.0,
+                    torch.exp((adv / cfg.awr_temp).clamp(0.0, cfg.awr_clip)),
+                    torch.zeros_like(adv),
+                )
+                awr_w = torch.where(has_sv, awr_raw, torch.ones_like(awr_raw))
+            else:
+                awr_w = torch.ones_like(value)
+
+            # Realized 300-tick discounted HP-return critic head (trains on BOTH fight and screen!)
+            if has_hp.any():
+                loss_hp = F.smooth_l1_loss(hp_pred[has_hp], hp_tgt[has_hp])
+                total_loss = total_loss + cfg.w_hp * loss_hp
+                with torch.no_grad():
+                    ep_sums["hp_loss"] += loss_hp.detach()
+                    ep_cnts["hp_loss"] += 1
 
             with torch.no_grad():
                 ep_sums["value_loss"] += loss_v.detach()
                 ep_cnts["value_loss"] += 1
                 ep_sums["value_mae"] += (value.detach() - outcome).abs().mean()
                 ep_cnts["value_mae"] += 1
+                ep_sums["res_v_std"] += res_v.detach().std()
+                ep_cnts["res_v_std"] += 1
 
             # Fight heads (phase == 1)
             is_fight = phase == 1
@@ -276,22 +384,22 @@ def train_epochs(
                 fl = fight_logits[is_fight]
                 pf = pi_fight[is_fight]
                 log_p = F.log_softmax(fl, dim=-1)
-                loss_f = -(pf * log_p).sum(dim=-1).mean()
+                per_f = -(pf * log_p).sum(dim=-1)
+                wf = awr_w[is_fight]
+                if fight_class_w is not None:
+                    wf = wf * fight_class_w[pf.argmax(dim=-1)]
+                loss_f = (per_f * wf).sum() / wf.sum().clamp_min(1.0)
+                if ref_fight_logits is not None:
+                    f_kl_b = cfg.fight_kl_beta if cfg.fight_kl_beta > 0.0 else cfg.kl_beta
+                    ref_log_p = F.log_softmax(ref_fight_logits[is_fight].float(), dim=-1)
+                    kl_f = (ref_log_p.exp() * (ref_log_p - log_p)).sum(dim=-1).mean()
+                    loss_f = loss_f + f_kl_b * kl_f
                 total_loss = total_loss + cfg.w_fight * loss_f
                 with torch.no_grad():
                     ep_sums["fight_loss"] += loss_f.detach()
                     ep_cnts["fight_loss"] += 1
                     ep_sums["fight_acc"] += (fl.detach().argmax(-1) == pf.argmax(-1)).float().mean()
                     ep_cnts["fight_acc"] += 1
-
-                # Realized 40-tick HP delta auxiliary target
-                valid_hp = is_fight & torch.isfinite(hp_tgt)
-                if valid_hp.any():
-                    loss_hp = F.smooth_l1_loss(hp_pred[valid_hp], hp_tgt[valid_hp])
-                    total_loss = total_loss + cfg.w_hp * loss_hp
-                    with torch.no_grad():
-                        ep_sums["hp_loss"] += loss_hp.detach()
-                        ep_cnts["hp_loss"] += 1
 
                 # Opponent action prediction
                 valid_opp = is_fight & (opp_tgt >= 0) & (opp_tgt < model.spec.opp_actions)
@@ -312,8 +420,6 @@ def train_epochs(
                 sl = screen_logits[is_screen]
                 ls = legal_screen[is_screen]
                 ps = pi_screen[is_screen]
-                sv_s = sv[is_screen]
-                out_s = outcome[is_screen]
                 valid_row = ls.any(dim=-1) & (ps.sum(dim=-1) > 0.5)
                 if valid_row.any():
                     sl_v = sl[valid_row].masked_fill(~ls[valid_row], float("-inf"))
@@ -321,11 +427,15 @@ def train_epochs(
                     log_ps = F.log_softmax(sl_v, dim=-1)
                     log_ps = torch.where(ls[valid_row], log_ps, torch.zeros_like(log_ps))
                     per_row = -(ps_v * log_ps).sum(dim=-1)
-                    # During Expert Iteration (finite search value), reinforce winning-round screen
-                    # choices slightly more strongly than losing-round choices.
-                    is_ei = torch.isfinite(sv_s[valid_row])
-                    row_w = torch.where(is_ei, (1.0 + 0.35 * out_s[valid_row]).clamp(0.5, 1.5), torch.ones_like(per_row))
+                    row_w = awr_w[is_screen][valid_row]
                     loss_s = (per_row * row_w).sum() / row_w.sum().clamp_min(1.0)
+                    if ref_screen_logits is not None:
+                        rsl = ref_screen_logits[is_screen][valid_row].float().masked_fill(~ls[valid_row], float("-inf"))
+                        ref_log_ps = F.log_softmax(rsl, dim=-1)
+                        ref_p = ref_log_ps.exp()
+                        diff_s = torch.where(ls[valid_row], ref_p * (ref_log_ps - log_ps), torch.zeros_like(log_ps))
+                        kl_s = diff_s.sum(dim=-1).mean()
+                        loss_s = loss_s + cfg.kl_beta * kl_s
                     total_loss = total_loss + cfg.w_screen * loss_s
                     with torch.no_grad():
                         ep_sums["screen_loss"] += loss_s.detach()
@@ -344,6 +454,7 @@ def train_epochs(
                 total_loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
                 optimizer.step()
+            constrain_value_head(model, cfg.value2_max_norm)
             with torch.no_grad():
                 ep_sums["loss"] += total_loss.detach()
                 ep_cnts["loss"] += 1
@@ -353,10 +464,13 @@ def train_epochs(
         for k in metric_keys:
             all_sums[k] += float(ep_sums[k].item())
             all_cnts[k] += ep_cnts[k]
+        v2_norm = float(model.value2.weight.detach().norm().item())
+        hp_sc = float(model.hp_scale.detach()[0].item())
         print(
             f"    epoch {ep + 1}/{epochs} ({time.time() - ep_t0:.1f}s): "
-            f"loss={ep_avg['loss']:.4f} v_mae={ep_avg['value_mae']:.4f} "
-            f"fight_acc={ep_avg['fight_acc']:.3f} opp_acc={ep_avg['opp_acc']:.3f} screen_acc={ep_avg['screen_acc']:.3f}",
+            f"loss={ep_avg['loss']:.4f} v_mae={ep_avg['value_mae']:.4f} res_std={ep_avg['res_v_std']:.3f} "
+            f"fight_acc={ep_avg['fight_acc']:.3f} opp_acc={ep_avg['opp_acc']:.3f} screen_acc={ep_avg['screen_acc']:.3f} "
+            f"v2_norm={v2_norm:.3f} hp_s={hp_sc:.2f}",
             flush=True,
         )
 
@@ -432,12 +546,15 @@ def collect_expert_iteration(
     rng: np.random.Generator,
 ) -> dict[str, Any]:
     """Collect one generation of pure NN + Simulator self-play games."""
+    # Clean greedy + 3% exploration (strictly gated by adv > 0 in AWR so bad moves get 0.0 weight!)
     train_overrides = {
         "temperature": cfg.search_temp,
-        "greedy": False,
+        "greedy": True,
         "epsilon": 0.03,
         "candidates": cfg.train_candidates,
         "opp_branches": cfg.train_opp_branches,
+        "horizon": DEFAULT_LEVELS["hard"]["horizon"],
+        "prior": DEFAULT_LEVELS["hard"]["prior"],
         "two_ply": cfg.train_two_ply,
         "screen_lookahead": cfg.train_screen_lookahead,
     }
@@ -482,11 +599,13 @@ def collect_expert_iteration(
                     judged_cost=cfg.judged_cost,
                 )
             )
-    # 3. Anchor matches vs heuristic (only learner seat records!)
+    # 3. Anchor matches vs heuristic (mirrored 50/50 across Side 0 & Side 1, only learner seat records!)
     if n_anchor > 0:
+        n_a0 = max(1, n_anchor // 2)
+        n_a1 = max(0, n_anchor - n_a0)
         batches.append(
             pool.collect(
-                rounds=n_anchor,
+                rounds=n_a0,
                 seat0=learner,
                 seat1={"kind": "heuristic", "level": "hard"},
                 seed=seed + 20_000,
@@ -497,6 +616,20 @@ def collect_expert_iteration(
                 judged_cost=cfg.judged_cost,
             )
         )
+        if n_a1 > 0:
+            batches.append(
+                pool.collect(
+                    rounds=n_a1,
+                    seat0={"kind": "heuristic", "level": "hard"},
+                    seat1=learner,
+                    seed=seed + 25_000,
+                    delay=(cfg.delay_lo, cfg.delay_hi),
+                    k=cfg.k,
+                    record_seats=(False, True),
+                    fight_sample_rate=cfg.fight_sample_rate,
+                    judged_cost=cfg.judged_cost,
+                )
+            )
     return merge_batches(batches, parse_hybrid_spec(nettai_gym.hybrid_spec()))
 
 
@@ -555,12 +688,26 @@ def main() -> None:
             state = torch.load(latest, map_location=device, weights_only=False)
             model.load_state_dict(state["model"])
             optimizer.load_state_dict(state["optimizer"])
+            constrain_value_head(model, cfg.value2_max_norm)
             start_gen = int(state["gen"]) + 1
             best_wr = float(state.get("best_wr", -1.0))
             snapshots = sorted(weights_dir.glob("gen_*.safetensors"))
             print(f"hybrid_train: resumed from {latest.name} (next gen={start_gen}, best_wr={best_wr:.3f})")
 
     replay: list[tuple[int, dict[str, Any]]] = []
+    if start_gen > 0 and cfg.keep_stage0_until_gen >= start_gen:
+        # Collect a compact Stage-0 anchor (~20-25% of replay) so resumed RL never drifts or forgets fundamentals.
+        anchor_cfg = copy.deepcopy(cfg)
+        anchor_cfg.stage0_rounds = min(cfg.stage0_rounds, 450)
+        t0 = time.time()
+        print(f"\n[Resume Anchor] Collecting {anchor_cfg.stage0_rounds} Stage-0 anchor rounds across {cfg.games}...", flush=True)
+        s0_anchor = collect_stage0(pool, anchor_cfg, seed=cfg.seed * 1000 + 77)
+        print(f"  collected {s0_anchor['n']:,} anchor decisions in {time.time() - t0:.1f}s", flush=True)
+        replay.append((0, s0_anchor))
+        # Ensure latest exported snapshot uses current DEFAULT_LEVELS (horizon=52, prior=0.0015, opp_branches=0).
+        refreshed = weights_dir / f"gen_{start_gen - 1:03d}.safetensors"
+        save_hybrid_weights(model, refreshed, levels=DEFAULT_LEVELS, k=cfg.k, extra_meta={"gen": str(start_gen - 1)})
+        snapshots = sorted(weights_dir.glob("gen_*.safetensors"))
 
     def export_gen(gen: int) -> Path:
         wpath = weights_dir / f"gen_{gen:03d}.safetensors"
@@ -590,6 +737,7 @@ def main() -> None:
         s0 = collect_stage0(pool, cfg, seed=cfg.seed * 1000)
         print(f"  collected {s0['n']:,} decisions in {time.time() - t0:.1f}s")
         fit_input_norm(model, [s0])
+        constrain_value_head(model, cfg.value2_max_norm)
         replay.append((0, s0))
 
         t1 = time.time()
@@ -602,30 +750,67 @@ def main() -> None:
         snapshots.append(w0)
 
         if cfg.eval_deals > 0:
-            duel_h = summarize_duel(
-                pool.duel(
-                    cfg.eval_deals,
-                    {"kind": "hybrid", "weights": str(w0), "level": "hard"},
-                    {"kind": "heuristic", "level": "hard"},
-                    seed=9000,
-                    mirror=True,
-                )
+            rows_9000 = pool.duel(
+                cfg.eval_deals,
+                {"kind": "hybrid", "weights": str(w0), "level": "hard"},
+                {"kind": "heuristic", "level": "hard"},
+                seed=9000,
+                mirror=True,
             )
+            rows_7777 = pool.duel(
+                cfg.eval_deals,
+                {"kind": "hybrid", "weights": str(w0), "level": "hard"},
+                {"kind": "heuristic", "level": "hard"},
+                seed=77777,
+                mirror=True,
+            )
+            duel_9000 = summarize_duel(rows_9000)
+            duel_7777 = summarize_duel(rows_7777)
+            duel_h = summarize_duel(rows_9000 + rows_7777)
+            g_tot: dict[str, list[int]] = {}
+            for r in rows_9000 + rows_7777:
+                acc = g_tot.setdefault(r["game"], [0, 0])
+                acc[0] += r["a_wins"]
+                acc[1] += r["b_wins"]
+            per_h = " ".join(f"{gn}:{w}-{l}" for gn, (w, l) in g_tot.items())
             print(
-                f"  [Eval Gen 0 vs Heuristic Hard] wr={duel_h['win_rate']:.3f} "
-                f"(W={duel_h['a_wins']} L={duel_h['b_wins']} D={duel_h['draws']}, "
-                f"both={duel_h['a_both']}-{duel_h['b_both']}, split={duel_h['split']})"
+                f"  [Eval Gen 0 vs Heuristic Hard (240r)] wr={duel_h['win_rate']:.3f} "
+                f"(W={duel_h['a_wins']} L={duel_h['b_wins']} D={duel_h['draws']}, both={duel_h['a_both']}-{duel_h['b_both']}) "
+                f"[s9000={duel_9000['win_rate']:.3f} s77777={duel_7777['win_rate']:.3f}] [{per_h}]",
+                flush=True,
             )
             writer.add_scalar("eval/vs_heuristic_wr", duel_h["win_rate"], 0)
+            writer.add_scalar("eval/vs_heuristic_s9000", duel_9000["win_rate"], 0)
+            writer.add_scalar("eval/vs_heuristic_s77777", duel_7777["win_rate"], 0)
             best_wr = duel_h["win_rate"]
             save_hybrid_weights(model, run_dir / "best.safetensors", levels=DEFAULT_LEVELS, k=cfg.k, extra_meta={"gen": "0"})
+        # Replace huge Stage 0 buffer with a compact 500-round anchor so RL self-play dominates Gens 1..N!
+        if cfg.stage0_rounds > 600:
+            anchor_cfg = copy.deepcopy(cfg)
+            anchor_cfg.stage0_rounds = 500
+            t_anc = time.time()
+            s0_anchor = collect_stage0(pool, anchor_cfg, seed=cfg.seed * 1000 + 77)
+            print(f"  [Compact Anchor] collected {s0_anchor['n']:,} anchor decisions in {time.time() - t_anc:.1f}s", flush=True)
+            replay = [(0, s0_anchor)]
         start_gen = 1
 
     # ---- Stage 1..N: Pure NN + Simulator Expert Iteration ----
+    ref_model: HybridModel | None = None
+    if cfg.kl_beta > 0.0:
+        ref_model = copy.deepcopy(model).to(device).eval()
+        ckpt0 = ckpt_dir / "ckpt_000.pt"
+        if ckpt0.exists():
+            st0 = torch.load(ckpt0, map_location=device, weights_only=False)
+            ref_model.load_state_dict(st0["model"])
+        for p in ref_model.parameters():
+            p.requires_grad_(False)
+        print(f"hybrid_train: frozen KL reference model loaded (kl_beta={cfg.kl_beta})", flush=True)
+
     for gen in range(start_gen, cfg.iterations + 1):
-        # Cosine LR schedule
+        # Cosine LR schedule (RL uses 0.45x of Stage-0 LR for stable policy improvement)
         prog = (gen - 1) / max(1, cfg.iterations)
-        lr = cfg.min_lr + 0.5 * (cfg.lr - cfg.min_lr) * (1.0 + math.cos(math.pi * prog))
+        rl_lr_hi = cfg.lr * 0.45
+        lr = cfg.min_lr + 0.5 * (rl_lr_hi - cfg.min_lr) * (1.0 + math.cos(math.pi * prog))
         for pg in optimizer.param_groups:
             pg["lr"] = lr
 
@@ -636,13 +821,13 @@ def main() -> None:
         print(f"  collected {batch['n']:,} decisions in {time.time() - t0:.1f}s")
 
         replay.append((gen, batch))
-        # Drop Stage 0 bootstrap data once we've moved past `keep_stage0_until_gen`
-        replay = [(g, b) for (g, b) in replay if not (g == 0 and gen > cfg.keep_stage0_until_gen)]
-        if len(replay) > cfg.replay_gens:
-            replay = replay[-cfg.replay_gens :]
+        anchor_entries = [(g, b) for (g, b) in replay if g == 0 and gen <= cfg.keep_stage0_until_gen]
+        rl_entries = [(g, b) for (g, b) in replay if g > 0]
+        max_rl = max(1, cfg.replay_gens - len(anchor_entries))
+        replay = anchor_entries + rl_entries[-max_rl:]
 
         t1 = time.time()
-        metrics = train_epochs(model, optimizer, [b for _, b in replay], cfg, device, epochs=cfg.epochs_per_iter, rng=rng)
+        metrics = train_epochs(model, optimizer, [b for _, b in replay], cfg, device, epochs=cfg.epochs_per_iter, rng=rng, ref_model=ref_model)
         print(f"  trained {cfg.epochs_per_iter} epochs on {sum(b['n'] for _, b in replay):,} samples in {time.time() - t1:.1f}s: " + " ".join(f"{k}={v:.4f}" for k, v in metrics.items()))
         for k, v in metrics.items():
             writer.add_scalar(f"train/{k}", v, gen)
@@ -652,41 +837,45 @@ def main() -> None:
         snapshots.append(wpath)
 
         if cfg.eval_deals > 0 and gen % cfg.eval_every == 0:
-            duel_h = summarize_duel(
-                pool.duel(
-                    cfg.eval_deals,
-                    {"kind": "hybrid", "weights": str(wpath), "level": "hard"},
-                    {"kind": "heuristic", "level": "hard"},
-                    seed=9000 + gen,
-                    mirror=True,
-                )
+            # Evaluate on TWO fixed disjoint benchmarks (seed=9000 + seed=77777 = 240 mirrored rounds)
+            # for low-variance (~2.5% SE) out-of-sample tracking across EXE6, EXE5, and EXE4!
+            rows_9000 = pool.duel(
+                cfg.eval_deals,
+                {"kind": "hybrid", "weights": str(wpath), "level": "hard"},
+                {"kind": "heuristic", "level": "hard"},
+                seed=9000,
+                mirror=True,
             )
-            per_h = " ".join(f"{g['game']}:{g['a_wins']}-{g['b_wins']}" for g in duel_h["per_game"])
+            rows_7777 = pool.duel(
+                cfg.eval_deals,
+                {"kind": "hybrid", "weights": str(wpath), "level": "hard"},
+                {"kind": "heuristic", "level": "hard"},
+                seed=77777,
+                mirror=True,
+            )
+            duel_9000 = summarize_duel(rows_9000)
+            duel_7777 = summarize_duel(rows_7777)
+            duel_h = summarize_duel(rows_9000 + rows_7777)
+            # Combine per-game totals across both seeds
+            g_tot: dict[str, list[int]] = {}
+            for r in rows_9000 + rows_7777:
+                acc = g_tot.setdefault(r["game"], [0, 0])
+                acc[0] += r["a_wins"]
+                acc[1] += r["b_wins"]
+            per_h = " ".join(f"{gn}:{w}-{l}" for gn, (w, l) in g_tot.items())
             print(
-                f"  [Eval Gen {gen} vs Heuristic Hard] wr={duel_h['win_rate']:.3f} "
-                f"(W={duel_h['a_wins']} L={duel_h['b_wins']} D={duel_h['draws']}, both={duel_h['a_both']}-{duel_h['b_both']}) [{per_h}]",
-                flush=True,
-            )
-            duel_prev = summarize_duel(
-                pool.duel(
-                    cfg.eval_deals,
-                    {"kind": "hybrid", "weights": str(wpath), "level": "hard"},
-                    {"kind": "hybrid", "weights": str(prev_weights), "level": "hard"},
-                    seed=19000 + gen,
-                    mirror=True,
-                )
-            )
-            print(
-                f"  [Eval Gen {gen} vs Gen {gen-1}]      wr={duel_prev['win_rate']:.3f} "
-                f"(W={duel_prev['a_wins']} L={duel_prev['b_wins']} D={duel_prev['draws']}, both={duel_prev['a_both']}-{duel_prev['b_both']})",
+                f"  [Eval Gen {gen} vs Heuristic Hard (240r)] wr={duel_h['win_rate']:.3f} "
+                f"(W={duel_h['a_wins']} L={duel_h['b_wins']} D={duel_h['draws']}, both={duel_h['a_both']}-{duel_h['b_both']}) "
+                f"[s9000={duel_9000['win_rate']:.3f} s77777={duel_7777['win_rate']:.3f}] [{per_h}]",
                 flush=True,
             )
             writer.add_scalar("eval/vs_heuristic_wr", duel_h["win_rate"], gen)
-            writer.add_scalar("eval/vs_prev_wr", duel_prev["win_rate"], gen)
+            writer.add_scalar("eval/vs_heuristic_s9000", duel_9000["win_rate"], gen)
+            writer.add_scalar("eval/vs_heuristic_s77777", duel_7777["win_rate"], gen)
             if duel_h["win_rate"] >= best_wr:
                 best_wr = duel_h["win_rate"]
                 save_hybrid_weights(model, run_dir / "best.safetensors", levels=DEFAULT_LEVELS, k=cfg.k, extra_meta={"gen": str(gen)})
-                print(f"  -> new best weights saved (vs heuristic wr={best_wr:.3f})")
+                print(f"  -> new best weights saved (vs heuristic 240r wr={best_wr:.3f})", flush=True)
 
     writer.close()
     print(f"\nhybrid_train: finished {cfg.iterations} iterations; best weights at {run_dir / 'best.safetensors'}")

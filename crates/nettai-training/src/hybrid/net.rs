@@ -205,6 +205,7 @@ pub struct HybridNet {
     value1: Linear,
     value2: Linear,
     hp_scale: f32,
+    pure_hp_value: bool,
     hp1: Linear,
     hp2: Linear,
     fight1: Linear,
@@ -372,6 +373,7 @@ impl HybridNet {
             value1: w.linear("value1", m.head_hidden, summary)?,
             value2: w.linear("value2", 1, m.head_hidden)?,
             hp_scale: w.take("hp_scale", &[1])?[0],
+            pure_hp_value: false,
             hp1: w.linear("hp1", m.head_hidden, summary)?,
             hp2: w.linear("hp2", 1, m.head_hidden)?,
             fight1: w.linear("fight1", m.head_hidden, summary)?,
@@ -392,6 +394,8 @@ impl HybridNet {
         if let Some(extra) = w.0.keys().next() {
             return Err(format!("unread tensor in hybrid weights: {extra}"));
         }
+        let mut net = net;
+        net.pure_hp_value = net.value2.w.iter().all(|&x| x == 0.0) && net.value2.b.iter().all(|&x| x == 0.0);
         Ok(net)
     }
 
@@ -446,8 +450,26 @@ impl HybridNet {
         &self.metadata
     }
 
+    /// If `value2` is identically zero, `V(s) == tanh(hp_scale * hp_diff)` is an exact algebraic
+    /// identity; returns `Some(hp_scale)` so `Value`-only leaf evaluations skip the transformer.
+    pub fn pure_hp_value_scale(&self) -> Option<f32> {
+        self.pure_hp_value.then_some(self.hp_scale)
+    }
+
     /// Run a stateless forward pass on `obs`, computing the requested `heads`.
     pub fn forward(&self, obs: &HybridObs, heads: HybridHeads, s: &mut HybridScratch) -> HybridOutput {
+        if heads == HybridHeads::Value && self.pure_hp_value {
+            let gbuf = &obs.sets[spec::GENERAL];
+            let hp_diff = if gbuf.mask[0] {
+                let own_frac = gbuf.x[spec::general::own_hp + 2];
+                let other_vis = gbuf.x[spec::general::other_hp];
+                let other_frac = gbuf.x[spec::general::other_hp + 3];
+                own_frac - (other_vis * other_frac + (1.0 - other_vis))
+            } else {
+                0.0
+            };
+            return HybridOutput { value: (self.hp_scale * hp_diff).tanh(), ..HybridOutput::default() };
+        }
         let d = self.d;
         s.at.clear();
         s.slot_at.fill(None);
@@ -618,7 +640,7 @@ impl HybridNet {
                 let own_frac = gbuf.x[spec::general::own_hp + 2];
                 let other_vis = gbuf.x[spec::general::other_hp];
                 let other_frac = gbuf.x[spec::general::other_hp + 3];
-                other_vis * (own_frac - other_frac)
+                own_frac - (other_vis * other_frac + (1.0 - other_vis))
             } else {
                 0.0
             };
@@ -687,13 +709,16 @@ pub fn choose(logits: &[f32], temperature: f32, epsilon: f32, greedy: bool, rng:
         }
     }
     let (best_i, max_l) = best?;
-    if greedy || legal_count == 1 {
+    if legal_count == 1 {
         return Some(best_i);
     }
     let u = ((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
     if epsilon > 0.0 && (u as f32) < epsilon {
         let pick = (rng.next_u64() as usize) % legal_count;
         return logits.iter().enumerate().filter(|(_, l)| l.is_finite()).nth(pick).map(|(i, _)| i);
+    }
+    if greedy {
+        return Some(best_i);
     }
     let inv_t = 1.0 / temperature.max(1e-4);
     let mut sum = 0.0f64;

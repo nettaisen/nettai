@@ -406,6 +406,7 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
             one_hot(row, general::own_charge, 3, a.charge_level as usize);
             one_hot(row, general::own_charge + 3, 3, a.charge_source as usize);
             row[general::own_charge + 6] = clip(a.charge_counter as f32 / 200.0, 0.0, 2.0);
+            // Note: keep feature slot layout compatible with published 0.30 weights (`spec_hash`).
             b_charge_full = a.charge_level >= 2 && a.charge_source != 2;
             a_charge_full = a.charge_level >= 2 && a.charge_source == 2;
             is_tired = a.tired;

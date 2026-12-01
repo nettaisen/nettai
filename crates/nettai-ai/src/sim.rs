@@ -43,9 +43,17 @@ pub fn step_battle(b: &mut Battle, held: [Keys; 2]) -> bool {
     step_ticks(b, held.map(PlayerTick::buttons))
 }
 
+/// Publicly visible held charge button for the opponent of `viewer`.
+/// Returns `Keys::empty()` so sanitized rollouts neither leak private inputs nor
+/// hold `Keys::B` into infinite rapid-fire/Beast Buster loops during lookahead.
+pub fn opp_visible_hold(_b: &Battle, _viewer: u8) -> Keys {
+    Keys::empty()
+}
+
 /// Sanitize a cloned `Battle` before running lookahead for `side`:
 /// - Re-seeds the battle RNG and both console RNGs from `luck` so the AI can never foresee luck.
-/// - Clears the opponent's hidden hand (when undimmed) and custom screen so hidden state never leaks.
+/// - Clears the opponent's hidden hand (when undimmed), custom screen, and private pad state so
+///   hidden state never leaks and delayed replay never phantom-releases an opponent's B-charge.
 pub fn sanitize_battle(b: &Battle, side: u8, luck: u64) -> Battle {
     let mut c = b.clone();
     c.rng = Rng::new(luck as u32);
@@ -53,16 +61,22 @@ pub fn sanitize_battle(b: &Battle, side: u8, luck: u64) -> Battle {
     c.consoles[0].rng = Rng::new(hi ^ 0x9E37_79B9);
     c.consoles[1].rng = Rng::new(hi ^ 0x85EB_CA6B);
     let other = (side ^ 1) as usize;
+    let vis_hold = opp_visible_hold(&c, side);
     if !c.is_dimmed() {
         c.hands[other] = ChipHand::empty(&c.content);
         if let Some(r) = navi_ref(&c, other as u8) {
             c.objects.get_mut(r).chips_held = 0;
             c.objects.get_mut(r).chip = None;
             if let Some(a) = c.objects.get(r).actor {
-                c.actors
-                    .get_mut(a)
+                let actor = c.actors.get_mut(a);
+                actor
                     .requests
-                    .remove(Requests::CHIP | Requests::CHARGED_CHIP | Requests::ALT_CHIP | Requests::CUT_IN);
+                    .remove(Requests::CHIP | Requests::CHARGED_CHIP | Requests::ALT_CHIP | Requests::CUT_IN | Requests::BUSTER | Requests::CHARGED_SHOT);
+                actor.pad.held = vis_hold;
+                actor.pad.previous = vis_hold;
+                actor.pad.pressed = Keys::empty();
+                actor.pad.released = Keys::empty();
+                actor.dimmed_pad = Default::default();
             }
         }
     }

@@ -2,49 +2,57 @@
 #   training/cloud/run_hybrid.sh hybrid1 --config configs/hybrid_cloud.toml
 
 games = ["exe6", "exe5", "exe4"]
-threads = 36
-size = "default"
+threads = 92
+size = "large"
 device = "auto"
-seed = 1
+seed = 777
 k = 4
 delay_lo = 6
 delay_hi = 24
-max_fight_ticks = 18000
+max_fight_ticks = 12000
 randomize = 0.75
 full_lists = 0.5
 practice = 0.25
 judged_cost = 0.75
 
-# Stage 0: Bootstrap from heuristic nettai-ai (takes ~5-10 min on 36 cores)
-stage0_rounds = 1200
-stage0_bot_share = 0.10
+# Stage 0: Large-model bootstrap from heuristic nettai-ai (~28 min collect + ~20 min train on 92t + 3060)
+stage0_rounds = 6000
+stage0_bot_share = 0.08
 stage0_epochs = 10
-stage0_fight_sample_rate = 0.5
+stage0_fight_sample_rate = 0.55
 
-# Stage 1..30: Pure NN + Simulator Expert Iteration
+# Stage 1..30: Pure NN + Simulator Expert Iteration + Positive-Gated AWR + KL-to-Gen0
 iterations = 30
-rounds_per_iter = 450
-selfplay_share = 0.60
-snapshot_share = 0.20
-anchor_share = 0.20
+rounds_per_iter = 900
+selfplay_share = 0.40
+snapshot_share = 0.15
+anchor_share = 0.45
 fight_sample_rate = 0.75
-search_temp = 0.015
+search_temp = 0.025
 train_candidates = 6
-train_opp_branches = 2
+train_opp_branches = 0
 train_two_ply = true
-train_screen_lookahead = 3
+train_screen_lookahead = 0
 value_blend = 0.25
 
-replay_gens = 4
-keep_stage0_until_gen = 2
-batch_size = 2048
-epochs_per_iter = 5
-lr = 3e-4
+replay_gens = 2
+keep_stage0_until_gen = 99
+batch_size = 4096
+epochs_per_iter = 2
+lr = 2.2e-4
 min_lr = 3e-5
 weight_decay = 1e-4
 grad_clip = 1.0
 name_dropout = 0.15
-res_v_ridge = 0.50
+res_v_ridge = 0.0
+res_v_cap = 0.0
+value2_max_norm = 0.0
+awr_temp = 0.15
+awr_clip = 1.50
+kl_beta = 0.06
+fight_kl_beta = 0.35
+fight_class_balance = 0.25
+fight_class_max_w = 2.5
 
 eval_every = 1
 eval_deals = 20

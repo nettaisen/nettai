@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 const INPUT_RING: usize = 64;
-const HP_DELTA_HORIZON: u32 = 40;
+const HP_DELTA_HORIZON: u32 = 300;
 const MAX_SCREEN_TICKS: u32 = 3600;
 
 /// Re-exported heuristic AI difficulty level for Stage 0 bootstrap & benchmarking.
@@ -88,6 +88,10 @@ pub struct CollectOpts {
     pub record_seats: [bool; 2],
     pub fight_sample_rate: f32,
     pub judged_cost: f32,
+    /// Optional shadow teacher for on-policy DAgger labeling on [`SeatAgent::Hybrid`] seats:
+    /// Hybrid still executes its own actions (visiting its own state distribution), while
+    /// the shadow teacher records what it would have pressed on those exact delayed states.
+    pub teacher: Option<nettai_ai::Level>,
 }
 
 /// Compact CSR buffers for one token set across `N` collected samples.
@@ -308,6 +312,46 @@ impl HybridCollector {
         Ok(merged)
     }
 
+    /// Collect contrastive complete-hand ranking groups (`fight_start` states) for training the
+    /// custom-screen hand evaluator (`hp1`/`hp2`) with ListNet / softmax cross-entropy loss.
+    ///
+    /// Each group (`opp_action == group_id`) contains 1 positive completed hand (`outcome == 1.0`,
+    /// built by Heuristic Hard) and 1..K distinct negative completed hands (`outcome == -1.0`,
+    /// built by rolling out `agent`'s other candidate first clicks via `complete_screen_to_fight`).
+    pub fn collect_screen_rankings(&self, rounds: usize, agent: SeatAgent, seed: u64, max_candidates: usize) -> Result<CollectedBatch, String> {
+        let SeatAgent::Hybrid { net, knobs, .. } = agent else {
+            return Err("collect_screen_rankings requires a Hybrid agent".into());
+        };
+        let t0 = Instant::now();
+        let threads = self.cfg.threads.max(1).min(rounds.max(1));
+        let next = Arc::new(AtomicUsize::new(0));
+        let next_gid = Arc::new(AtomicUsize::new(1));
+        let out_batches: Arc<Mutex<Vec<Result<CollectedBatch, String>>>> = Arc::new(Mutex::new(Vec::with_capacity(threads)));
+
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let games = self.games.clone();
+                let cfg = self.cfg.clone();
+                let net = net.clone();
+                let knobs = knobs.clone();
+                let next = next.clone();
+                let next_gid = next_gid.clone();
+                let out_batches = out_batches.clone();
+                scope.spawn(move || {
+                    let res = collect_screen_rankings_worker(&games, &cfg, &net, &knobs, rounds, seed, max_candidates, &next, &next_gid);
+                    out_batches.lock().unwrap().push(res);
+                });
+            }
+        });
+
+        let mut merged = CollectedBatch::new();
+        for res in std::mem::take(&mut *out_batches.lock().unwrap()) {
+            merged.extend_from(res?);
+        }
+        merged.stats.seconds = t0.elapsed().as_secs_f64();
+        Ok(merged)
+    }
+
     /// Run `deals_per_game` mirrored duplicate deals per game (each leg parallelized across worker threads).
     pub fn duel(&self, deals_per_game: usize, player_a: SeatAgent, player_b: SeatAgent, seed: u64, mirror: bool) -> Result<Vec<GameDuelStats>, String> {
         let total_deals = self.games.len() * deals_per_game;
@@ -461,6 +505,7 @@ fn run_duplicate_leg(
         scratches,
         None,
         0,
+        None,
     );
     let mut out = DuelLegOutcome {
         a_wins: 0,
@@ -546,6 +591,7 @@ fn collect_worker(
             [s0.as_mut(), s1.as_mut()],
             Some(&mut batch),
             g_idx as i8,
+            opts.teacher,
         );
         batch.stats.rounds += 1;
         if res.truncated {
@@ -561,6 +607,237 @@ fn collect_worker(
                 batch.stats.draws += 1;
             }
         }
+    }
+    Ok(batch)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_screen_rankings_worker(
+    games: &[LoadedGame],
+    cfg: &CollectorConfig,
+    net: &Arc<HybridNet>,
+    knobs: &HybridKnobs,
+    rounds: usize,
+    seed: u64,
+    max_candidates: usize,
+    next: &AtomicUsize,
+    next_gid: &AtomicUsize,
+) -> Result<CollectedBatch, String> {
+    let mut batch = CollectedBatch::new();
+    let mut obs = HybridObs::new();
+    let mut scratch = net.scratch();
+
+    let hand_sig = |b: &Battle, side: usize| {
+        let h = &b.hands[side];
+        (h.ids, h.damage, h.attack_bonus, b.stats[side].form)
+    };
+
+    loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        if idx >= rounds {
+            break;
+        }
+        let r_seed = seed.wrapping_add((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut rng = SplitMix64::new(r_seed);
+        let g_idx = (rng.next_u64() as usize) % games.len();
+        let game = &games[g_idx];
+
+        let mut picks = Picks::new(rng.next_u64() as u32);
+        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let m_seed = picks.next() as u32;
+        let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
+        let mut b = Set::of(&game.content, &m, m_seed).start();
+
+        let mut fighters = [
+            nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false),
+            nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false),
+        ];
+        let mut attack_log = AttackHistory::default();
+        let mut opener_at: Option<u32> = None;
+        let mut opener_side: usize = 0;
+        let mut captured_this_screen = [false; 2];
+        let mut fight_ticks = 0u32;
+        let mut screen_ticks = 0u32;
+        let mut total_ticks = 0u32;
+        let max_total = cfg.max_fight_ticks * 4 + MAX_SCREEN_TICKS * 4;
+
+        loop {
+            if b.round_end().is_some()
+                || (b.round.mode == mode::FIGHTING && matches!(b.fight.state, fight::WIN | fight::LOSE | fight::DRAW))
+                || fight_ticks > cfg.max_fight_ticks
+                || screen_ticks > MAX_SCREEN_TICKS
+                || total_ticks > max_total
+            {
+                break;
+            }
+            let in_custom = b.round.mode == mode::CUSTOM;
+            let fighting = sim::fight_runs(&b);
+            if in_custom {
+                screen_ticks += 1;
+                opener_at = None;
+            } else {
+                screen_ticks = 0;
+                captured_this_screen = [false; 2];
+                if fighting && !b.is_dimmed() {
+                    fight_ticks += 1;
+                }
+            }
+
+            // On fresh custom screen (`selected == 0`, once per screen visit per side), build
+            // one contrastive group: 1 positive (Heuristic Hard completed hand) + 1..K distinct
+            // negatives (Hybrid's other candidate first clicks completed via `complete_screen_to_fight`).
+            if in_custom {
+                for side in 0..2usize {
+                    let s_u8 = side as u8;
+                    if captured_this_screen[side] {
+                        continue;
+                    }
+                    let Some(scr) = b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing && s.selected == 0) else {
+                        continue;
+                    };
+                    captured_this_screen[side] = true;
+
+                    // 1. Positive completed hand (Heuristic Hard's own screen choices -> mode::FIGHTING).
+                    let mut teacher_b = sim::sanitize_battle(&b, s_u8, rng.next_u64());
+                    let mut tf = nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false);
+                    let mut teacher_first: Option<usize> = None;
+                    for _ in 0..24 {
+                        if teacher_b.round.mode != mode::CUSTOM {
+                            break;
+                        }
+                        if let Some(tscr) = teacher_b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing) {
+                            if let Some(ch) = tf.screen_tick(&teacher_b, s_u8) {
+                                if teacher_first.is_none() {
+                                    teacher_first = screen_choice_to_action(ch, &tscr);
+                                }
+                                teacher_b = search::preview_screen_choice(&teacher_b, s_u8, ch, rng.next_u64());
+                                continue;
+                            }
+                        }
+                        if !sim::step_ticks(&mut teacher_b, [PlayerTick::default(); 2]) {
+                            break;
+                        }
+                    }
+                    if teacher_b.round.mode == mode::CUSTOM {
+                        teacher_b = search::preview_screen_choice(&teacher_b, s_u8, ScreenChoice::Ok, rng.next_u64());
+                    }
+                    if teacher_b.round.mode == mode::CUSTOM {
+                        continue;
+                    }
+                    let pos_sig = hand_sig(&teacher_b, side);
+
+                    // 2. Candidate negatives from Hybrid's legal openings completed via `complete_screen_to_fight`.
+                    let legal = legal_screen_actions(&b, s_u8, 0, 0, false);
+                    let root_extra = HybridExtra {
+                        delay: knobs.delay,
+                        log: attack_log,
+                        button_effects: probe_screen_buttons(&b, s_u8),
+                        ..HybridExtra::default()
+                    };
+                    observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
+                    let out = net.forward(&obs, crate::hybrid::net::HybridHeads::Screen, &mut scratch);
+                    let mut logits = out.screen.unwrap();
+                    for i in 0..spec::SCREEN_ACTIONS {
+                        if !legal[i] {
+                            logits[i] = f32::NEG_INFINITY;
+                        }
+                    }
+                    let mut order: Vec<usize> = (0..spec::SCREEN_ACTIONS).filter(|&i| logits[i].is_finite()).collect();
+                    order.sort_by(|&a, &b_i| logits[b_i].total_cmp(&logits[a]).then(a.cmp(&b_i)));
+                    let mut cands: Vec<usize> = order.iter().copied().take(max_candidates).collect();
+                    if let Some(&best_btn) = order.iter().find(|&&i| i < SLOTS && matches!(scr.slots[i].kind, SlotKind::Button { .. }))
+                        && !cands.contains(&best_btn)
+                    {
+                        cands.push(best_btn);
+                    }
+                    if let Some(&best_form) = order.iter().find(|&&i| i >= SLOTS)
+                        && !cands.contains(&best_form)
+                    {
+                        cands.push(best_form);
+                    }
+
+                    let mut seen_sigs = vec![pos_sig];
+                    let mut neg_battles: Vec<Battle> = Vec::new();
+                    for &a in &cands {
+                        if Some(a) == teacher_first || neg_battles.len() >= 6 {
+                            continue;
+                        }
+                        let ch = search::action_to_screen_choice(a, &scr);
+                        let after_first = search::preview_screen_choice(&b, s_u8, ch, rng.next_u64());
+                        let end_b = search::complete_screen_to_fight(after_first, s_u8, &root_extra, knobs, &mut rng, &game.names, net, &mut obs, &mut scratch);
+                        if end_b.round.mode == mode::CUSTOM {
+                            continue;
+                        }
+                        let sig = hand_sig(&end_b, side);
+                        if !seen_sigs.contains(&sig) {
+                            seen_sigs.push(sig);
+                            neg_battles.push(end_b);
+                        }
+                    }
+
+                    if !neg_battles.is_empty() {
+                        let gid = next_gid.fetch_add(1, Ordering::Relaxed) as f32;
+                        let end_extra = HybridExtra { delay: knobs.delay, log: attack_log, ..HybridExtra::default() };
+                        let dummy = PendingSample {
+                            obs: HybridObs::new(),
+                            phase: 1,
+                            legal_screen: [false; spec::SCREEN_ACTIONS],
+                            pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                            pi_screen: [0.0; spec::SCREEN_ACTIONS],
+                            opp_action: -1,
+                            search_value: gid,
+                            fight_tick_idx: None,
+                            own_hp_frac: 0.0,
+                            opp_hp_frac: 0.0,
+                        };
+                        observe::encode(&teacher_b, s_u8, &game.names, &end_extra, &mut obs);
+                        batch.push_sample(&obs, &dummy, 1.0, 0.0, g_idx as i8);
+                        for nb in &neg_battles {
+                            observe::encode(nb, s_u8, &game.names, &end_extra, &mut obs);
+                            batch.push_sample(&obs, &dummy, -1.0, 0.0, g_idx as i8);
+                        }
+                        batch.stats.screen_decisions += 1;
+                    }
+                }
+            }
+
+            let mut opener_l = [false; 2];
+            if sim::may_open(&b) {
+                let at = *opener_at.get_or_insert_with(|| {
+                    opener_side = (rng.next_u64() & 1) as usize;
+                    total_ticks + env::opener_wait(rng.next_u64())
+                });
+                if sim::presses_l(total_ticks, at) {
+                    opener_l[opener_side] = true;
+                }
+            } else {
+                opener_at = None;
+            }
+
+            let mut ticks = [PlayerTick::default(); 2];
+            for side in 0..2usize {
+                if in_custom {
+                    let ch = fighters[side].screen_tick(&b, side as u8);
+                    ticks[side] = PlayerTick::default().with_choice(ch);
+                } else {
+                    let mut k = fighters[side].fight_tick(&b, side as u8);
+                    if opener_l[side] {
+                        k.insert(Keys::L);
+                    }
+                    ticks[side] = PlayerTick::buttons(k);
+                }
+            }
+            if !sim::step_ticks(&mut b, ticks) {
+                break;
+            }
+            if b.round.mode != mode::CUSTOM {
+                attack_log.push(&b);
+            }
+            total_ticks += 1;
+        }
+        batch.stats.rounds += 1;
+        batch.stats.completed += 1;
     }
     Ok(batch)
 }
@@ -719,6 +996,7 @@ fn play_round(
     mut scratches: [Option<&mut HybridScratch>; 2],
     mut out_batch: Option<&mut CollectedBatch>,
     game_idx: i8,
+    teacher: Option<nettai_ai::Level>,
 ) -> RoundSummary {
     let mut rng = SplitMix64::new(seed);
     let draw_delay = |rng: &mut SplitMix64| -> u16 {
@@ -731,6 +1009,11 @@ fn play_round(
         RuntimeSeat::from_spec(specs[1].clone(), rng.next_u64(), if out_batch.is_some() { Some(delays[1]) } else { None }),
     ];
     let mut h_rec = [HeuristicRecorder::new(delays[0], k_default), HeuristicRecorder::new(delays[1], k_default)];
+    let mut shadow_teacher: [Option<nettai_ai::Fighter>; 2] = [
+        teacher.filter(|_| record[0] && matches!(specs[0], SeatAgent::Hybrid { .. })).map(|lvl| nettai_ai::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+        teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Hybrid { .. })).map(|lvl| nettai_ai::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+    ];
+    let mut shadow_screen_diverged = [false; 2];
 
     let mut attack_log = AttackHistory::default();
     let mut opener_at: Option<u32> = None;
@@ -872,6 +1155,8 @@ fn play_round(
                                     observe::encode(b, s_u8, &game.names, &extra, &mut rec_obs);
                                     let mut pi_s = [0.0f32; spec::SCREEN_ACTIONS];
                                     pi_s[a_idx] = 1.0;
+                                    let own_hp = sim::navi_hp(b, s_u8) as f32 / sim::navi_max_hp(b, s_u8).max(1) as f32;
+                                    let opp_hp = sim::navi_hp(b, s_u8 ^ 1) as f32 / sim::navi_max_hp(b, s_u8 ^ 1).max(1) as f32;
                                     pending[side].push(PendingSample {
                                         obs: rec_obs,
                                         phase: 2,
@@ -880,9 +1165,9 @@ fn play_round(
                                         pi_screen: pi_s,
                                         opp_action: -1,
                                         search_value: f32::NAN,
-                                        fight_tick_idx: None,
-                                        own_hp_frac: 0.0,
-                                        opp_hp_frac: 0.0,
+                                        fight_tick_idx: Some(hp_timeline.len()),
+                                        own_hp_frac: own_hp,
+                                        opp_hp_frac: opp_hp,
                                     });
                                 }
                             }
@@ -919,10 +1204,12 @@ fn play_round(
                                         (None, _) => hr.enemy_stationary_ticks = hr.enemy_stationary_ticks.saturating_add(hr.k),
                                     }
                                     let mut sim_b = sim::sanitize_battle(&snap, s_u8, rng.next_u64());
+                                    let opp_hold = sim::opp_visible_hold(&sim_b, s_u8);
                                     let mut sim_log = log0;
                                     for t in snap_tick..ft {
                                         let mut press = [Keys::empty(); 2];
                                         press[side] = hr.my_inputs[(t as usize) % INPUT_RING];
+                                        press[side ^ 1] = opp_hold;
                                         if !sim::step_battle(&mut sim_b, press) {
                                             break;
                                         }
@@ -1016,6 +1303,7 @@ fn play_round(
                             *button_effects = [ButtonEffect::None; SLOTS];
                             *buttons_probed = false;
                             *last_screen_sent = None;
+                            shadow_screen_diverged[side] = false;
                         }
                         if let Some(screen) = b.custom.sides[side].screen.as_ref().filter(|s| s.phase == Phase::Choosing) {
                             let cur_att = screen
@@ -1072,19 +1360,69 @@ fn play_round(
                                 obs_buf,
                                 scratch,
                             ) {
+                                // Shadow DAgger teacher on custom screen: label up to and including the
+                                // first divergence point on each screen visit so planner queues never go stale.
+                                let teacher_screen = if let Some(tf) = &mut shadow_teacher[side] {
+                                    if !shadow_screen_diverged[side] {
+                                        let tc = tf.screen_tick(b, s_u8);
+                                        if tc != Some(dec.choice) {
+                                            shadow_screen_diverged[side] = true;
+                                        }
+                                        tc.and_then(|c| screen_choice_to_action(c, screen)).filter(|&a| legal[a])
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    None
+                                };
                                 if let Some(ro) = rec_obs.take() {
-                                    pending[side].push(PendingSample {
-                                        obs: ro,
-                                        phase: 2,
-                                        legal_screen: legal,
-                                        pi_fight: [0.0; spec::FIGHT_ACTIONS],
-                                        pi_screen: dec.pi_search,
-                                        opp_action: -1,
-                                        search_value: dec.v_search,
-                                        fight_tick_idx: None,
-                                        own_hp_frac: 0.0,
-                                        opp_hp_frac: 0.0,
-                                    });
+                                    let own_hp = sim::navi_hp(b, s_u8) as f32 / sim::navi_max_hp(b, s_u8).max(1) as f32;
+                                    let opp_hp = sim::navi_hp(b, s_u8 ^ 1) as f32 / sim::navi_max_hp(b, s_u8 ^ 1).max(1) as f32;
+                                    if shadow_teacher[side].is_some() {
+                                        if let Some(ta) = teacher_screen {
+                                            let mut pi_screen = [0.0f32; spec::SCREEN_ACTIONS];
+                                            pi_screen[ta] = 1.0;
+                                            pending[side].push(PendingSample {
+                                                obs: ro,
+                                                phase: 2,
+                                                legal_screen: legal,
+                                                pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                                pi_screen,
+                                                opp_action: -1,
+                                                search_value: f32::NAN,
+                                                fight_tick_idx: Some(hp_timeline.len()),
+                                                own_hp_frac: own_hp,
+                                                opp_hp_frac: opp_hp,
+                                            });
+                                        }
+                                    } else {
+                                        let top_pi = dec
+                                            .pi_search
+                                            .iter()
+                                            .enumerate()
+                                            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+                                            .map(|(i, _)| i)
+                                            .unwrap_or(dec.action);
+                                        let pi_screen = if dec.action != top_pi {
+                                            let mut oh = [0.0f32; spec::SCREEN_ACTIONS];
+                                            oh[dec.action] = 1.0;
+                                            oh
+                                        } else {
+                                            dec.pi_search
+                                        };
+                                        pending[side].push(PendingSample {
+                                            obs: ro,
+                                            phase: 2,
+                                            legal_screen: legal,
+                                            pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                            pi_screen,
+                                            opp_action: -1,
+                                            search_value: dec.v_search,
+                                            fight_tick_idx: Some(hp_timeline.len()),
+                                            own_hp_frac: own_hp,
+                                            opp_hp_frac: opp_hp,
+                                        });
+                                    }
                                 }
                                 *screen_decisions = screen_decisions.saturating_add(1);
                                 *last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
@@ -1093,6 +1431,7 @@ fn play_round(
                         }
                     } else {
                         *in_screen = false;
+                        let teacher_fight_keys = shadow_teacher[side].as_mut().map(|tf| tf.fight_tick(b, s_u8) & !(Keys::L | Keys::R));
                         if fighting {
                             let cur_ft = *ft;
                             let k = knobs.k;
@@ -1134,10 +1473,12 @@ fn play_round(
                                 let record_now = want_rec && !b.is_dimmed() && (((srng.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)) as f32) < fight_sample_rate;
                                 let rec_obs = if record_now {
                                     let mut rsim = sim::sanitize_battle(&snap, s_u8, luck ^ 0x1234);
+                                    let opp_hold = sim::opp_visible_hold(&rsim, s_u8);
                                     let mut rlog = log0;
                                     for &held in &past_inputs {
                                         let mut press = [Keys::empty(); 2];
                                         press[side] = held;
+                                        press[side ^ 1] = opp_hold;
                                         if !sim::step_battle(&mut rsim, press) {
                                             break;
                                         }
@@ -1182,14 +1523,35 @@ fn play_round(
                                 if let Some(ro) = rec_obs {
                                     let own_hp = sim::navi_hp(b, s_u8) as f32 / sim::navi_max_hp(b, s_u8) as f32;
                                     let opp_hp = sim::navi_hp(b, s_u8 ^ 1) as f32 / sim::navi_max_hp(b, s_u8 ^ 1) as f32;
+                                    let (pi_fight, sv) = if let Some(tk) = teacher_fight_keys {
+                                        let mut oh = [0.0f32; spec::FIGHT_ACTIONS];
+                                        oh[act::fight_action(tk) as usize] = 1.0;
+                                        (oh, f32::NAN)
+                                    } else {
+                                        let top_pi = dec
+                                            .pi_search
+                                            .iter()
+                                            .enumerate()
+                                            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+                                            .map(|(i, _)| i)
+                                            .unwrap_or(dec.action);
+                                        let pf = if dec.action != top_pi {
+                                            let mut oh = [0.0f32; spec::FIGHT_ACTIONS];
+                                            oh[dec.action] = 1.0;
+                                            oh
+                                        } else {
+                                            dec.pi_search
+                                        };
+                                        (pf, dec.v_search)
+                                    };
                                     fight_recorded_this_tick[side] = Some(PendingSample {
                                         obs: ro,
                                         phase: 1,
                                         legal_screen: [false; spec::SCREEN_ACTIONS],
-                                        pi_fight: dec.pi_search,
+                                        pi_fight,
                                         pi_screen: [0.0; spec::SCREEN_ACTIONS],
                                         opp_action: -1,
-                                        search_value: dec.v_search,
+                                        search_value: sv,
                                         fight_tick_idx: Some(hp_timeline.len().saturating_sub(1)),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,
@@ -1211,6 +1573,9 @@ fn play_round(
                             };
                             fight_keys_raw[side] = out & !(Keys::L | Keys::R);
                             my_inputs[(cur_ft as usize) % INPUT_RING] = fight_keys_raw[side];
+                            if let Some(tf) = &mut shadow_teacher[side] {
+                                tf.override_last_fight_input(fight_keys_raw[side]);
+                            }
                             *decision_age = decision_age.saturating_add(1);
                             *ft = ft.wrapping_add(1);
                             if opener_l[side] {
@@ -1254,14 +1619,23 @@ fn play_round(
                 if by_judge && raw >= 0.0 { raw - judged_cost } else { raw }
             };
             for rec in &pending[side] {
+                // Exact exponentially discounted future HP-fraction return over the next 300 fight ticks
+                // (gamma = 0.992/tick, half-life ~1.4s): pure RL game-score return (zero heuristics) with
+                // ~100x lower variance than raw end-of-round outcome, teaching V(leaf) to close distance
+                // for melee/swords, dodge slow attacks, conserve chips, and value buffs/panels/forms.
                 let hp_delta = if let Some(ti) = rec.fight_tick_idx {
-                    let future_idx = (ti + HP_DELTA_HORIZON as usize).min(hp_timeline.len().saturating_sub(1));
-                    if let Some(&[f0, f1]) = hp_timeline.get(future_idx) {
-                        let (f_own, f_opp) = if side == 0 { (f0, f1) } else { (f1, f0) };
-                        (rec.opp_hp_frac - f_opp) - (rec.own_hp_frac - f_own)
-                    } else {
-                        0.0
+                    let start = if rec.phase == 2 { ti } else { ti + 1 };
+                    let end = (start + HP_DELTA_HORIZON as usize).min(hp_timeline.len());
+                    let mut g = 0.0f32;
+                    let mut w = 1.0f32;
+                    let mut prev_lead = rec.own_hp_frac - rec.opp_hp_frac;
+                    for &[f0, f1] in &hp_timeline[start..end] {
+                        let lead = if side == 0 { f0 - f1 } else { f1 - f0 };
+                        g += w * (lead - prev_lead);
+                        prev_lead = lead;
+                        w *= 0.992;
                     }
+                    g
                 } else {
                     f32::NAN
                 };
@@ -1298,6 +1672,7 @@ mod tests {
                 record_seats: [true, false],
                 fight_sample_rate: 0.5,
                 judged_cost: 0.75,
+                teacher: None,
             })
             .unwrap();
         assert_eq!(batch.stats.rounds, 1);

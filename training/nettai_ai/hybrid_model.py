@@ -152,14 +152,14 @@ DEFAULT_LEVELS: dict[str, dict[str, Any]] = {
         "name": "normal",
         "delay": 14,
         "k": 4,
-        "temperature": 0.025,
-        "epsilon": 0.0,
-        "greedy": False,
+        "temperature": 0.01,
+        "epsilon": 0.04,
+        "greedy": True,
         "candidates": 4,
-        "opp_branches": 1,
-        "horizon": 32,
+        "opp_branches": 0,
+        "horizon": 36,
         "cap": 360,
-        "prior": 0.004,
+        "prior": 0.0022,
         "two_ply": False,
         "screen_lookahead": 0,
     },
@@ -170,13 +170,13 @@ DEFAULT_LEVELS: dict[str, dict[str, Any]] = {
         "temperature": 0.01,
         "epsilon": 0.0,
         "greedy": True,
-        "candidates": 6,
-        "opp_branches": 2,
-        "horizon": 32,
-        "cap": 420,
-        "prior": 0.003,
+        "candidates": 8,
+        "opp_branches": 0,
+        "horizon": 64,
+        "cap": 560,
+        "prior": 0.0024,
         "two_ply": True,
-        "screen_lookahead": 3,
+        "screen_lookahead": 0,
     },
 }
 
@@ -330,7 +330,7 @@ class HybridModel(nn.Module):
         # Visible HP fraction lead from general token: own_hp_frac (idx 16), other_visible (idx 17), other_hp_frac (idx 20).
         gen_x = obs["x"]["general"][:, 0]
         gen_m = obs["mask"]["general"][:, 0].to(gen_x.dtype)
-        hp_diff = gen_m * gen_x[:, 17] * (gen_x[:, 16] - gen_x[:, 20])
+        hp_diff = gen_m * (gen_x[:, 16] - (gen_x[:, 17] * gen_x[:, 20] + (1.0 - gen_x[:, 17])))
         vh = F.relu(self.value1(z))
         if self.training:
             vh = F.dropout(vh, p=0.1, training=True)

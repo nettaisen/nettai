@@ -438,6 +438,21 @@ impl Fighter {
         out
     }
 
+    /// Override the most recently recorded fight input in the delayed replay ring
+    /// (used for shadow on-policy DAgger labeling where another controller executes the keys).
+    pub fn override_last_fight_input(&mut self, keys: Keys) {
+        if let Some(r) = &mut self.round
+            && r.fight_ticks > 0
+        {
+            let clean = keys & !(Keys::L | Keys::R);
+            let prev = r.fight_ticks.wrapping_sub(1);
+            if r.my_inputs[(prev as usize) % INPUT_RING] != clean {
+                r.cmd_queue.clear();
+            }
+            r.my_inputs[(prev as usize) % INPUT_RING] = clean;
+        }
+    }
+
     fn build_fight_context(&mut self, b: &Battle, side: u8, r: &RoundState, ft: u32, due: u32, lead: u32) -> FightContext {
         let k = self.cfg.k;
         let d = self.cfg.delay;
