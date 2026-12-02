@@ -9,20 +9,25 @@ use crate::names;
 use crate::observe::AttackHistory;
 use nettai_ai::protocol::{self, ButtonEffect};
 use nettai_ai::sim;
-use nettai_battle::Battle;
-use nettai_battle::battle::{fight, mode};
+use nettai_battle::actor::ActorStatus;
+use nettai_battle::battle::{BattleFlags, fight, mode};
 use nettai_battle::collision::{ATTACK_OF, CollisionTypes, StatusFlags};
 use nettai_battle::content::{
-    ChipClass, ChipFlags, ChipModifier, ChipTraits, ChipUsage, Content, DamageFormula, ExtraChipFlags, SecondaryElements, Trap,
+    ButtonView, ChipClass, ChipCode, ChipData, ChipFlags, ChipMatch, ChipModifier, ChipTraits, ChipUsage, Content,
+    DamageFormula, Element, ExtraChipFlags, FormData, Recipe, SecondaryElements, Trap,
 };
+use nettai_battle::custom::ButtonCell;
 use nettai_battle::custom::builder::{self, Marks, Pick};
+use nettai_battle::custom::library::Library;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
 use nettai_battle::dimming::DimmingState;
 use nettai_battle::field::PanelFlags;
 use nettai_battle::hud::CustomGauge;
+use nettai_battle::input::ScreenChoice;
 use nettai_battle::kinds::player::{NaviAction, next_chip_doubles};
 use nettai_battle::object::ObjectRef;
 use nettai_battle::perspective::TelopName;
+use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::{ChipHandle, FieldType, FieldValue, PanelPos, Pool, Registry, Schema};
 
 /// One token set's preallocated arrays.
@@ -191,6 +196,8 @@ pub struct HybridExtra {
     pub button_effects: [ButtonEffect; SLOTS],
     /// Ticks since the opponent was last observed changing panels (fair delayed tracking).
     pub enemy_stationary_ticks: u32,
+    /// Ticks since our own navi last changed panels (breaks deterministic neutral-freeze loops).
+    pub own_stationary_ticks: u32,
 }
 
 impl Default for HybridExtra {
@@ -204,6 +211,7 @@ impl Default for HybridExtra {
             only_ok: false,
             button_effects: [ButtonEffect::None; SLOTS],
             enemy_stationary_ticks: 0,
+            own_stationary_ticks: 0,
         }
     }
 }
@@ -398,6 +406,7 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
     };
     let mut b_charge_full = false;
     let mut a_charge_full = false;
+    let mut own_can_b_charge = false;
     let mut is_tired = false;
     let mut is_exhausted = false;
     if let Some(r) = own {
@@ -406,9 +415,9 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
             one_hot(row, general::own_charge, 3, a.charge_level as usize);
             one_hot(row, general::own_charge + 3, 3, a.charge_source as usize);
             row[general::own_charge + 6] = clip(a.charge_counter as f32 / 200.0, 0.0, 2.0);
-            // Note: keep feature slot layout compatible with published 0.30 weights (`spec_hash`).
-            b_charge_full = a.charge_level >= 2 && a.charge_source != 2;
-            a_charge_full = a.charge_level >= 2 && a.charge_source == 2;
+            b_charge_full = a.charge_level >= 2 && a.charge_source == 2;
+            a_charge_full = a.charge_level >= 2 && a.charge_source == 1;
+            own_can_b_charge = !a.status.contains(ActorStatus::NO_CHARGE) && (a.charge_shot.is_some() || a.b_charge_time.is_some());
             is_tired = a.tired;
             is_exhausted = a.exhausted;
         }
@@ -488,6 +497,16 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
             .next_chip()
             .is_some_and(|c| b.content.chip(c).flags.contains(ChipFlags::DIMMING));
     row[sp + 12] = flag(can_cut_in);
+
+    let se = general::spatial_ext;
+    row[se] = flag(own_can_b_charge);
+    row[se + 1] = flag(sim::navi_barrier_hp(b, v.me) > 0);
+    row[se + 2] = flag(other.is_some() && sim::navi_barrier_hp(b, v.them) > 0);
+    if let (Some((ox, oy)), Some((ex, ey))) = (v.own_pos, v.enemy_pos) {
+        let md = (ex as i32 - ox as i32).abs() + (ey as i32 - oy as i32).abs();
+        row[se + 3] = md as f32 / 8.0;
+    }
+    row[se + 4] = clip(extra.own_stationary_ticks as f32 / 60.0, 0.0, 3.0);
 
     put_ids(ids, 0, v.names.navis.get(b.stats[v.me as usize].navi.0 as usize).copied().unwrap_or_default());
     if other.is_some() {
@@ -881,6 +900,110 @@ fn hand_damage(built: &builder::Built) -> f32 {
     (0..6).map_while(|i| built.hand.ids[i].map(|_| (built.hand.damage[i] + built.hand.attack_bonus[i]) as f32)).sum()
 }
 
+fn beats_element(attacker: Element, defender: Element) -> bool {
+    matches!(
+        (attacker, defender),
+        (Element::Fire, Element::Wood)
+            | (Element::Wood, Element::Elec)
+            | (Element::Elec, Element::Aqua)
+            | (Element::Aqua, Element::Fire)
+    )
+}
+
+fn chip_matches_form(c: &ChipData, form: &FormData) -> bool {
+    let matches_m = |m: ChipMatch| match m {
+        ChipMatch::Element(e) => c.element == e,
+        ChipMatch::Family(f) => c.family == f,
+    };
+    if let Some(cb) = form.chip_bonus
+        && c.family == cb.family
+        && c.flags.contains(ChipFlags::HAS_DAMAGE)
+        && (cb.dimming_chips || !c.flags.contains(ChipFlags::DIMMING))
+    {
+        return true;
+    }
+    if form.null_bonus > 0 && c.element == Element::Null && c.flags.contains(ChipFlags::HAS_DAMAGE) {
+        return true;
+    }
+    if form.charged_chips.iter().any(|rule| {
+        (c.family == rule.family || (rule.element_swords && c.traits.contains(ChipTraits::ELEMENT_SWORD)))
+            && ((c.flags.contains(ChipFlags::HAS_DAMAGE) && !c.flags.contains(ChipFlags::DIMMING)) || !rule.damaging)
+            && ((!c.flags.contains(ChipFlags::DIMMING) && !c.flags.contains(ChipFlags::DARK)) || !rule.plain)
+    }) {
+        return true;
+    }
+    if form.chip_heals.is_some_and(matches_m) {
+        return true;
+    }
+    if form.paralyzing_chips.contains(&c.family) && c.flags.contains(ChipFlags::HAS_DAMAGE) {
+        return true;
+    }
+    false
+}
+
+fn slots_compat(content: &Content, a: nettai_battle::custom::FolderChip, b: nettai_battle::custom::FolderChip) -> bool {
+    let ca = content.chip(a.id);
+    let cb = content.chip(b.id);
+    if ca.traits.contains(ChipTraits::NO_CHAIN) || cb.traits.contains(ChipTraits::NO_CHAIN) {
+        return false;
+    }
+    a.id == b.id
+        || a.code == b.code
+        || a.code == ChipCode::ASTERISK
+        || b.code == ChipCode::ASTERISK
+        || ca.traits.contains(ChipTraits::GOES_WITH_ANY)
+        || cb.traits.contains(ChipTraits::GOES_WITH_ANY)
+}
+
+fn find_pa_slot_indices(dealt: &[(usize, nettai_battle::custom::FolderChip)], recipe: &Recipe) -> Option<Vec<usize>> {
+    match recipe {
+        Recipe::Sequence(ids) => {
+            let mut used = [false; SLOTS];
+            let mut out = Vec::with_capacity(ids.len());
+            for &want in ids {
+                let idx = (0..dealt.len()).find(|&i| !used[i] && dealt[i].1.id == want)?;
+                used[idx] = true;
+                out.push(dealt[idx].0);
+            }
+            Some(out)
+        }
+        Recipe::CodeRun { chip, count } => {
+            let len = *count as usize;
+            let matches: Vec<(usize, u8)> = dealt.iter().filter(|(_, c)| c.id == *chip).map(|&(sl, c)| (sl, c.code.0)).collect();
+            if matches.len() < len {
+                return None;
+            }
+            let star = ChipCode::ASTERISK.0;
+            for start_code in 0..=26u8.saturating_sub(len as u8) {
+                let mut used = vec![false; matches.len()];
+                let mut out = Vec::with_capacity(len);
+                let mut stars = 0;
+                let mut ok = true;
+                for offset in 0..len {
+                    let want = start_code + offset as u8;
+                    if let Some(i) = (0..matches.len()).find(|&i| !used[i] && matches[i].1 == want) {
+                        used[i] = true;
+                        out.push(matches[i].0);
+                    } else if stars == 0
+                        && let Some(i) = (0..matches.len()).find(|&i| !used[i] && matches[i].1 == star)
+                    {
+                        used[i] = true;
+                        stars += 1;
+                        out.push(matches[i].0);
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    return Some(out);
+                }
+            }
+            None
+        }
+    }
+}
+
 fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
     let b = v.b;
     let content = &*b.content;
@@ -908,6 +1031,93 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
         let base = picks(b, v.me, &screen, None);
         let base_built = would_build(b, v.me, &base);
         let base_damage = hand_damage(&base_built);
+
+        // Precompute purely public combinatorial facts over the visible dealt screen slots:
+        // compatible code/name groups, dealable Program Advances, FormOffer unlocks, and active-form match.
+        let mut dealt_sel: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+        let mut dealt_pool: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+        for sl in 0..SLOTS {
+            let st = &screen.slots[sl];
+            if matches!(st.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+            {
+                if st.state == SlotState::Selectable {
+                    dealt_sel.push((sl, fc));
+                    dealt_pool.push((sl, fc));
+                } else if st.state == SlotState::Selected {
+                    dealt_pool.push((sl, fc));
+                }
+            }
+        }
+        let mut in_pa = [false; SLOTS];
+        let mut pa_dmg = [0.0f32; SLOTS];
+        let own_gauges = b.round.flags.contains(BattleFlags::OWN_GAUGES);
+        let once_pa = content.layout().program_advances.once_a_round;
+        let max_total = MAX_SELECTIONS;
+        if dealt_pool.len() >= 3 {
+            for pa in content.program_advances() {
+                if pa.operation_battle_only && !own_gauges {
+                    continue;
+                }
+                if pa.recipe.len() > max_total || pa.recipe.len() > dealt_pool.len() {
+                    continue;
+                }
+                let pa_idx = content.advance_index(pa.result);
+                if once_pa && (pa_idx < 64 && (side.program_advances.0 & (1u64 << pa_idx)) != 0) {
+                    continue;
+                }
+                if let Some(pa_slots) = find_pa_slot_indices(&dealt_pool, &pa.recipe) {
+                    let dmg = content.chip(pa.result).damage as f32;
+                    for &sl in &pa_slots {
+                        in_pa[sl] = true;
+                        pa_dmg[sl] = pa_dmg[sl].max(dmg);
+                    }
+                }
+            }
+        }
+
+        // Purely public FormOffer unlock probe (only when base form, selected==0, and FormOffer button exists).
+        let mut unlocks_offer = [false; SLOTS];
+        let mut unlocks_alt = [false; SLOTS];
+        let offer_btn = (0..SLOTS).find(|&sl| {
+            matches!(
+                screen.slots[sl].kind,
+                SlotKind::Button { button, cell }
+                    if cell != ButtonCell::Right && content.defs.button(button).view == Some(ButtonView::FormOffer)
+            )
+        });
+        if let Some(btn_sl) = offer_btn
+            && screen.selected == 0
+            && screen.form.is_none()
+            && screen.trade.is_none()
+            && b.form(v.me as usize).base
+        {
+            let clean = sim::sanitize_battle(b, v.me, 0);
+            for &(sl, fc) in &dealt_sel {
+                if !legal[sl] || matches!(content.chip(fc.id).class, ChipClass::Giga | ChipClass::ProgramAdvance) {
+                    continue;
+                }
+                let mut copy = clean.clone();
+                let mut both = [PlayerTick::default(); 2];
+                both[v.me as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Pick(sl as u8)));
+                if sim::step_ticks(&mut copy, both)
+                    && copy.custom.sides[v.me as usize].screen.is_some_and(|after| after.slots[btn_sl].state == SlotState::Selectable)
+                    && let Some(offer) = copy.offer(v.me)
+                    && offer.form.is_some()
+                {
+                    unlocks_offer[sl] = true;
+                    unlocks_alt[sl] = offer.alternate;
+                }
+            }
+        }
+
+        let active_form = screen
+            .form
+            .or_else(|| b.offer(v.me).and_then(|o| o.form).filter(|_| screen.trade.is_some()))
+            .map(|h| content.form(h))
+            .unwrap_or_else(|| b.form(v.me as usize));
+        let rem_picks = MAX_SELECTIONS.saturating_sub(screen.selected as usize).max(1);
+
         for slot in 0..SLOTS {
             let s = &screen.slots[slot];
             let (row, ids) = out.token(spec::SLOTS, slot);
@@ -971,6 +1181,35 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
                 row[chips::would_be + 2] = clip((hand_damage(&built) - base_damage) / 400.0, -5.0, 5.0);
                 let last = base.last().map(|p| p.chip.id);
                 row[chips::would_be + 3] = flag(builder::stays_unfolded(content, last, c.id));
+
+                // Purely public screen_synergy facts (zero heuristics).
+                let mut compat_dmgs: [f32; 10] = [0.0; 10];
+                let mut compat_n = 0usize;
+                let mut same_id_n = 0usize;
+                for &(osl, ofc) in &dealt_sel {
+                    if osl == slot {
+                        continue;
+                    }
+                    if ofc.id == c.id {
+                        same_id_n += 1;
+                    }
+                    if slots_compat(content, c, ofc) {
+                        compat_dmgs[compat_n] = content.chip(ofc.id).damage as f32;
+                        compat_n += 1;
+                    }
+                }
+                compat_dmgs[..compat_n].sort_by(|a, b| b.total_cmp(a));
+                let group_dmg = content.chip(c.id).damage as f32
+                    + compat_dmgs[..compat_n.min(rem_picks.saturating_sub(1))].iter().sum::<f32>();
+                let syn = chips::screen_synergy;
+                row[syn] = clip(compat_n as f32 / 5.0, 0.0, 2.0);
+                row[syn + 1] = clip(group_dmg / 600.0, 0.0, 3.0);
+                row[syn + 2] = clip(same_id_n as f32 / 4.0, 0.0, 2.0);
+                row[syn + 3] = flag(in_pa[slot]);
+                row[syn + 4] = clip(pa_dmg[slot] / 600.0, 0.0, 2.0);
+                row[syn + 5] = flag(unlocks_offer[slot]);
+                row[syn + 6] = flag(unlocks_alt[slot]);
+                row[syn + 7] = flag(chip_matches_form(content.chip(c.id), active_form));
             }
         }
     }
@@ -1069,6 +1308,25 @@ fn place<'s>(schema: &'s Schema, s: &Scalar) -> Option<nettai_content_api::Place
 fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
     let b = v.b;
     let content = &*b.content;
+    let side = &b.custom.sides[v.me as usize];
+    let enemy_elem = other.map(|_| content.form(b.stats[v.them as usize].form).element);
+    let mut dealt_chips: Vec<&ChipData> = Vec::new();
+    let mut folder_chips: Vec<&ChipData> = Vec::new();
+    if b.round.mode == mode::CUSTOM
+        && let Some(screen) = side.screen
+    {
+        for sl in 0..SLOTS {
+            if screen.slots[sl].state == SlotState::Selectable
+                && matches!(screen.slots[sl].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+            {
+                dealt_chips.push(content.chip(fc.id));
+            }
+        }
+        for fc in side.folder.chips.iter().flatten() {
+            folder_chips.push(content.chip(fc.id));
+        }
+    }
     let mut n = 0;
     let mut put = |out: &mut HybridObs, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
         if n == spec::SETS[spec::FORMS].count {
@@ -1094,6 +1352,21 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
         row[at + 2] = flag(f.chip_bonus.is_some());
         row[at + 3] = f.null_bonus as f32 / 50.0;
         row[at + 4] = f.charged_chips.len() as f32 / 4.0;
+        if role != 1 {
+            let fs = forms::form_synergy;
+            if !dealt_chips.is_empty() {
+                let dm = dealt_chips.iter().filter(|&&c| chip_matches_form(c, f)).count();
+                row[fs] = clip(dm as f32 / 5.0, 0.0, 2.0);
+            }
+            if !folder_chips.is_empty() {
+                let fm = folder_chips.iter().filter(|&&c| chip_matches_form(c, f)).count();
+                row[fs + 1] = clip(fm as f32 / 15.0, 0.0, 2.0);
+            }
+            if let Some(ee) = enemy_elem {
+                row[fs + 2] = flag(beats_element(f.element, ee));
+                row[fs + 3] = flag(beats_element(ee, f.element));
+            }
+        }
         put_ids(ids, 0, v.names.forms.get(form.0 as usize).copied().unwrap_or_default());
     };
     put(out, b.stats[v.me as usize].form, 0, None);

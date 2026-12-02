@@ -47,6 +47,7 @@ features! {
         screen: 6,
         navis: 3,
         spatial: 13,
+        spatial_ext: 5,
     }
 }
 
@@ -107,6 +108,7 @@ features! {
         button_effect: 5,
         would_be: 4,
         used: 4,
+        screen_synergy: 8,
     }
 }
 
@@ -126,6 +128,7 @@ features! {
         role: 3,
         window: 3,
         facts: 6 + 4 + 5,
+        form_synergy: 4,
     }
 }
 

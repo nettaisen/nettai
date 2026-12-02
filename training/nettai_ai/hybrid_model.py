@@ -160,7 +160,7 @@ DEFAULT_LEVELS: dict[str, dict[str, Any]] = {
         "horizon": 36,
         "cap": 360,
         "prior": 0.0022,
-        "two_ply": False,
+        "two_ply": True,
         "screen_lookahead": 0,
     },
     "hard": {

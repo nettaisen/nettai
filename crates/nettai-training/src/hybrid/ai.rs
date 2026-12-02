@@ -212,6 +212,8 @@ struct RoundState {
     cmd_dimmed_only: bool,
     enemy_last_panel: Option<PanelPos>,
     enemy_stationary_ticks: u32,
+    own_last_panel: Option<PanelPos>,
+    own_stationary_ticks: u32,
     protocol_cache: ProtocolCache,
     in_screen: bool,
     screen_decisions: u16,
@@ -298,6 +300,8 @@ impl HybridAi {
             cmd_dimmed_only: false,
             enemy_last_panel: None,
             enemy_stationary_ticks: 0,
+            own_last_panel: None,
+            own_stationary_ticks: 0,
             protocol_cache: ProtocolCache::default(),
             in_screen: false,
             screen_decisions: 0,
@@ -326,6 +330,8 @@ impl HybridAi {
         r.opener_at = None;
         r.enemy_last_panel = None;
         r.enemy_stationary_ticks = 0;
+        r.own_last_panel = None;
+        r.own_stationary_ticks = 0;
     }
 
     fn ensure_round(&mut self, b: &Battle) -> RoundState {
@@ -395,6 +401,7 @@ impl HybridAi {
             only_ok,
             button_effects: r.button_effects,
             enemy_stationary_ticks: r.enemy_stationary_ticks,
+            own_stationary_ticks: r.own_stationary_ticks,
         };
         let dec = search::decide_screen(
             b,
@@ -497,6 +504,17 @@ impl HybridAi {
             r.opener_at = None;
         }
 
+        if !b.is_dimmed() {
+            let op = sim::navi_panel(b, side);
+            match (op, r.own_last_panel) {
+                (Some(cur), Some(prev)) if cur == prev => r.own_stationary_ticks = r.own_stationary_ticks.saturating_add(1),
+                (Some(cur), _) => {
+                    r.own_last_panel = Some(cur);
+                    r.own_stationary_ticks = 0;
+                }
+                (None, _) => {}
+            }
+        }
         r.my_inputs[(ft as usize) % INPUT_RING] = out & !(Keys::L | Keys::R);
         r.decision_age = r.decision_age.saturating_add(1);
         r.fight_ticks = r.fight_ticks.wrapping_add(1);
@@ -540,6 +558,7 @@ impl HybridAi {
             knobs: self.knobs.clone(),
             attack_log,
             enemy_stationary_ticks: r.enemy_stationary_ticks,
+            own_stationary_ticks: r.own_stationary_ticks,
             protocol_cache: r.protocol_cache.clone(),
             search_temp: self.knobs.temperature,
         }

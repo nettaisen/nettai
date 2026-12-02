@@ -879,6 +879,8 @@ enum RuntimeSeat {
         cmd_dimmed_only: bool,
         enemy_last_panel: Option<PanelPos>,
         enemy_stationary_ticks: u32,
+        own_last_panel: Option<PanelPos>,
+        own_stationary_ticks: u32,
         protocol_cache: ProtocolCache,
         screen_decisions: u16,
         refused_slots: u16,
@@ -916,6 +918,8 @@ impl RuntimeSeat {
                     cmd_dimmed_only: false,
                     enemy_last_panel: None,
                     enemy_stationary_ticks: 0,
+                    own_last_panel: None,
+                    own_stationary_ticks: 0,
                     protocol_cache: ProtocolCache::default(),
                     screen_decisions: 0,
                     refused_slots: 0,
@@ -941,6 +945,8 @@ struct HeuristicRecorder {
     my_inputs: [Keys; INPUT_RING],
     enemy_last_panel: Option<PanelPos>,
     enemy_stationary_ticks: u32,
+    own_last_panel: Option<PanelPos>,
+    own_stationary_ticks: u32,
     fight_ticks: u32,
     in_screen: bool,
     screen_decisions: u16,
@@ -959,6 +965,8 @@ impl HeuristicRecorder {
             my_inputs: [Keys::empty(); INPUT_RING],
             enemy_last_panel: None,
             enemy_stationary_ticks: 0,
+            own_last_panel: None,
+            own_stationary_ticks: 0,
             fight_ticks: 0,
             in_screen: false,
             screen_decisions: 0,
@@ -977,6 +985,8 @@ impl HeuristicRecorder {
         self.fight_ticks = 0;
         self.enemy_last_panel = None;
         self.enemy_stationary_ticks = 0;
+        self.own_last_panel = None;
+        self.own_stationary_ticks = 0;
     }
 }
 
@@ -1179,6 +1189,17 @@ fn play_round(
                         let mut k = fighter.fight_tick(b, s_u8);
                         fight_keys_raw[side] = k & !(Keys::L | Keys::R);
                         if fighting {
+                            if !b.is_dimmed() {
+                                let op = sim::navi_panel(b, s_u8);
+                                match (op, hr.own_last_panel) {
+                                    (Some(cur), Some(prev)) if cur == prev => hr.own_stationary_ticks = hr.own_stationary_ticks.saturating_add(1),
+                                    (Some(cur), _) => {
+                                        hr.own_last_panel = Some(cur);
+                                        hr.own_stationary_ticks = 0;
+                                    }
+                                    (None, _) => {}
+                                }
+                            }
                             let ft = hr.fight_ticks;
                             let d = hr.delay as u32;
                             if (ft + d).is_multiple_of(hr.k) {
@@ -1222,6 +1243,7 @@ fn play_round(
                                         delay: hr.delay,
                                         log: sim_log,
                                         enemy_stationary_ticks: hr.enemy_stationary_ticks,
+                                        own_stationary_ticks: hr.own_stationary_ticks,
                                         ..HybridExtra::default()
                                     };
                                     let mut rec_obs = HybridObs::new();
@@ -1268,6 +1290,8 @@ fn play_round(
                     cmd_dimmed_only,
                     enemy_last_panel,
                     enemy_stationary_ticks,
+                    own_last_panel,
+                    own_stationary_ticks,
                     protocol_cache,
                     screen_decisions,
                     refused_slots,
@@ -1296,6 +1320,8 @@ fn play_round(
                             *cmd_dimmed_only = false;
                             *enemy_last_panel = None;
                             *enemy_stationary_ticks = 0;
+                            *own_last_panel = None;
+                            *own_stationary_ticks = 0;
                             *in_screen = true;
                             *screen_decisions = 0;
                             *refused_slots = 0;
@@ -1339,6 +1365,7 @@ fn play_round(
                                 only_ok,
                                 button_effects: *button_effects,
                                 enemy_stationary_ticks: *enemy_stationary_ticks,
+                                own_stationary_ticks: *own_stationary_ticks,
                             };
                             let legal = legal_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
@@ -1433,6 +1460,17 @@ fn play_round(
                         *in_screen = false;
                         let teacher_fight_keys = shadow_teacher[side].as_mut().map(|tf| tf.fight_tick(b, s_u8) & !(Keys::L | Keys::R));
                         if fighting {
+                            if !b.is_dimmed() {
+                                let op = sim::navi_panel(b, s_u8);
+                                match (op, *own_last_panel) {
+                                    (Some(cur), Some(prev)) if cur == prev => *own_stationary_ticks = own_stationary_ticks.saturating_add(1),
+                                    (Some(cur), _) => {
+                                        *own_last_panel = Some(cur);
+                                        *own_stationary_ticks = 0;
+                                    }
+                                    (None, _) => {}
+                                }
+                            }
                             let cur_ft = *ft;
                             let k = knobs.k;
                             let d = knobs.delay as u32;
@@ -1491,6 +1529,7 @@ fn play_round(
                                         delay: knobs.delay,
                                         log: rlog,
                                         enemy_stationary_ticks: *enemy_stationary_ticks,
+                                        own_stationary_ticks: *own_stationary_ticks,
                                         ..HybridExtra::default()
                                     };
                                     let mut ro = HybridObs::new();
@@ -1507,6 +1546,7 @@ fn play_round(
                                     knobs: knobs.clone(),
                                     attack_log: log0,
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
+                                    own_stationary_ticks: *own_stationary_ticks,
                                     protocol_cache: protocol_cache.clone(),
                                     search_temp: *search_temp,
                                 };
