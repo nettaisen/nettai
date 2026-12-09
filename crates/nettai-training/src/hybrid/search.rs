@@ -1731,30 +1731,44 @@ pub fn decide_screen(
     let legal_count = legal.iter().filter(|&&v| v).count();
     if knobs.screen_lookahead == 0 || screen.selected > 1 || legal_count <= 1 {
         // Opening form-list diversity (zero heuristics, zero game-specific rules):
-        // When a form list is open before any chips are picked and the opponent's visible element
-        // is neutral (`0`, e.g. Turn 1 before either player transforms), sample softly among
-        // competitive legal options instead of deterministically locking onto one form every match.
-        // Whenever the opponent has a visible element, stay greedy so elemental counter-picks stay crisp.
+        // When the network chooses a form-list entry before any chips are picked and the
+        // opponent's visible element is neutral (`0`, e.g. Turn 1 before either player
+        // transforms), normalize the top-3 legal form logits by their own spread so sharp
+        // checkpoints still mix among their top competitive forms instead of locking onto one
+        // form every match. Whenever the opponent has a visible element (or the network prefers
+        // a chip/button over a form), stay greedy so elemental counter-picks stay crisp.
         let enemy_has_elem = {
             let other = side ^ 1;
             sim::navi_ref(b, other)
                 .filter(|&r| sim::seen_to(b, r, side))
                 .is_some_and(|r| (b.objects.get(r).element & 0x0F) != 0)
         };
+        let best_a = (0..spec::SCREEN_ACTIONS)
+            .filter(|&i| logits[i].is_finite())
+            .max_by(|&a, &b| logits[a].total_cmp(&logits[b]).then(b.cmp(&a)));
         let opening_form_choice = screen.selected == 0
             && screen.form.is_none()
             && screen.trade.is_none()
-            && legal[SLOTS..].iter().any(|&v| v)
+            && best_a.is_some_and(|a| a >= SLOTS)
             && !enemy_has_elem;
         let a = if opening_form_choice && knobs.candidates >= 4 {
-            let mx = logits.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
-            let mut fl = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
-            for i in 0..spec::SCREEN_ACTIONS {
-                if logits[i].is_finite() && logits[i] >= mx - 2.2 {
-                    fl[i] = logits[i];
+            let mut form_cands: Vec<(usize, f32)> = (SLOTS..spec::SCREEN_ACTIONS)
+                .filter(|&i| logits[i].is_finite())
+                .map(|i| (i, logits[i]))
+                .collect();
+            form_cands.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            let k_forms = form_cands.len().min(3);
+            if k_forms >= 2 {
+                let mx = form_cands[0].1;
+                let spread = (mx - form_cands[k_forms - 1].1).max(1.0);
+                let mut fl = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+                for &(i, v) in &form_cands[..k_forms] {
+                    fl[i] = (v - mx) / spread;
                 }
+                choose(&fl, 0.90, 0.0, false, &mut rng)?
+            } else {
+                choose(&logits, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
             }
-            choose(&fl, 0.85, 0.0, false, &mut rng)?
         } else {
             choose(&logits, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
         };
