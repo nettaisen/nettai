@@ -88,8 +88,9 @@ use std::io::{self, Write};
 /// The file's first bytes.
 pub const MAGIC: &[u8; 4] = b"NTRP";
 
-/// The layout this crate writes and reads.
-pub const LAYOUT: u8 = 2;
+/// The replay format's version (`nettai-replay`'s `Cargo.toml`): written after
+/// [`MAGIC`]; readers accept files of the same [`line`] (`major.minor`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The part of a nettai version that says what its simulation is: its
 /// major and minor numbers ("0.7" of "0.7.3"). Engines of one line play the
@@ -127,10 +128,14 @@ impl Head {
     /// play is of. None if the bytes aren't a replay, are of another
     /// layout, or end inside the head.
     pub fn read(bytes: &[u8]) -> Option<Head> {
-        if bytes.get(..4) != Some(MAGIC.as_slice()) || bytes.get(4) != Some(&LAYOUT) {
+        if bytes.get(..4) != Some(MAGIC.as_slice()) {
             return None;
         }
-        let mut b = Bytes { rest: &bytes[5..], what: "start" };
+        let mut b = Bytes { rest: &bytes[4..], what: "start" };
+        let layout = b.string().ok()?;
+        if line(&layout) != line(VERSION) {
+            return None;
+        }
         let mut h = b.section(b"HEAD", "head").ok()?;
         let head = Head { engine: h.string().ok()?, game: h.string().ok()?, content: h.u64().ok()?, start: h.u64().ok()? };
         h.done().ok()?;
@@ -310,7 +315,7 @@ impl<W: Write> Writer<W> {
     /// head and info; written and flushed before the first tick.
     pub fn new(mut out: W, head: &Head, match_bytes: &[u8], info: &Info) -> io::Result<Writer<W>> {
         let mut b = MAGIC.to_vec();
-        b.push(LAYOUT);
+        string(&mut b, VERSION);
         let mut h = Vec::new();
         string(&mut h, &head.engine);
         string(&mut h, &head.game);
@@ -494,9 +499,9 @@ impl<'a> Bytes<'a> {
 pub enum ReadError {
     /// They aren't a replay: no "NTRP" at their start.
     NotAReplay,
-    /// A replay of another layout than this crate reads: one written by
+    /// A replay of another format version than this crate reads: one written by
     /// another version of nettai.
-    OtherLayout { layout: u8 },
+    OtherLayout { layout: String },
     /// A replay of this layout that no writer writes: its head, info or
     /// match cut short or running on, a value none of them holds, a
     /// tick's record with unknown bits. What is wrong, for a log.
@@ -507,7 +512,7 @@ impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ReadError::NotAReplay => write!(f, "not a replay (no \"NTRP\" at its start)"),
-            ReadError::OtherLayout { layout } => write!(f, "a replay of layout {layout}; this reads layout {LAYOUT}"),
+            ReadError::OtherLayout { layout } => write!(f, "a replay of format {layout}; this reads {VERSION}"),
             ReadError::Damaged(why) => write!(f, "{why}"),
         }
     }
@@ -517,8 +522,8 @@ impl std::error::Error for ReadError {}
 
 impl Replay {
     /// A replay from a file's bytes. Refused, saying why: bytes that aren't
-    /// a replay, a replay of another layout (another version's), and one
-    /// of this layout that is damaged: a head, info or match cut short or
+    /// a replay, a replay of another format version (another line), and one
+    /// of this format that is damaged: a head, info or match cut short or
     /// running on, and a tick's record no writer writes (unknown bits, a
     /// round's end without its digest, the set's end without a round's,
     /// anything after the set's end). A record cut short ends the input
@@ -527,11 +532,12 @@ impl Replay {
         if bytes.get(..4) != Some(MAGIC.as_slice()) {
             return Err(ReadError::NotAReplay);
         }
-        match bytes.get(4) {
-            Some(&LAYOUT) => Replay::read_sections(&bytes[5..]).map_err(ReadError::Damaged),
-            Some(&layout) => Err(ReadError::OtherLayout { layout }),
-            None => Err(ReadError::Damaged("the file ends inside its start".into())),
+        let mut start = Bytes { rest: &bytes[4..], what: "start" };
+        let layout = start.string().map_err(ReadError::Damaged)?;
+        if line(&layout) != line(VERSION) {
+            return Err(ReadError::OtherLayout { layout });
         }
+        Replay::read_sections(start.rest).map_err(ReadError::Damaged)
     }
 
     /// A replay of this crate's layout from what follows the layout byte:

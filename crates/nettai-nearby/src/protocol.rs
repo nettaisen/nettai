@@ -20,8 +20,17 @@ use std::io::{self, Read, Write};
 
 /// The first bytes of every hello and reply.
 pub const MAGIC: [u8; 8] = *b"NETTAINB";
-/// This protocol's version: a device of another refuses (status 3) rather than misread.
-pub const VERSION: u16 = 1;
+/// This protocol's version (`nettai-nearby`'s `Cargo.toml`): peers accept each other when their [`line`]
+/// (`major.minor`) matches, and refuse (status 3) otherwise.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The part of a protocol version two peers must share (`major.minor`, e.g. `"2.0"` of `"2.0.1"`).
+pub fn line(version: &str) -> &str {
+    match version.match_indices('.').nth(1) {
+        Some((i, _)) => &version[..i],
+        None => version,
+    }
+}
 pub const MOST_NAME: usize = 255;
 pub const MOST_FILES: usize = 64;
 pub const MOST_TOTAL: u64 = 512 << 20;
@@ -29,17 +38,17 @@ pub const MOST_TOTAL: u64 = 512 << 20;
 /// An asker's hello.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hello {
-    pub version: u16,
+    pub version: String,
     pub name: String,
 }
 
 /// An offerer's reply, but for the files an accepted one goes on with ([`read_files`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
     Accepted { count: usize, total: u64 },
     Declined,
     Busy,
-    OtherVersion(u16),
+    OtherVersion(String),
 }
 
 fn bad(why: impl Into<String>) -> io::Error {
@@ -75,19 +84,19 @@ fn read_str(input: &mut impl Read) -> io::Result<String> {
     String::from_utf8(bytes).map_err(|_| bad("a name that isn't UTF-8"))
 }
 
-/// The header both say first: MAGIC and the version.
-fn read_header(input: &mut impl Read) -> io::Result<u16> {
+/// The header both say first: MAGIC and the version string.
+fn read_header(input: &mut impl Read) -> io::Result<String> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
     if magic != MAGIC {
         return Err(bad("not nettai's"));
     }
-    read_u16(input)
+    read_str(input)
 }
 
 pub fn write_hello(out: &mut impl Write, name: &str) -> io::Result<()> {
     out.write_all(&MAGIC)?;
-    out.write_all(&VERSION.to_be_bytes())?;
+    write_str(out, VERSION)?;
     write_str(out, name)?;
     out.flush()
 }
@@ -106,7 +115,7 @@ pub fn write_refusal(out: &mut impl Write, reply: Reply) -> io::Result<()> {
         Reply::Accepted { .. } => return Err(bad("an acceptance carries its files: write_files")),
     };
     out.write_all(&MAGIC)?;
-    out.write_all(&VERSION.to_be_bytes())?;
+    write_str(out, VERSION)?;
     out.write_all(&[status])?;
     out.flush()
 }
@@ -118,7 +127,7 @@ pub fn write_files(out: &mut impl Write, files: &[File], progress: &mut dyn FnMu
         return Err(bad(format!("{} files of {total} bytes: more than a transfer holds", files.len())));
     }
     out.write_all(&MAGIC)?;
-    out.write_all(&VERSION.to_be_bytes())?;
+    write_str(out, VERSION)?;
     out.write_all(&[0])?;
     out.write_all(&(files.len() as u16).to_be_bytes())?;
     out.write_all(&total.to_be_bytes())?;
@@ -140,7 +149,7 @@ pub fn read_reply(input: &mut impl Read) -> io::Result<Reply> {
     let mut status = [0];
     input.read_exact(&mut status)?;
     Ok(match status[0] {
-        0 if version == VERSION => {
+        0 if line(&version) == line(VERSION) => {
             let count = read_u16(input)? as usize;
             let total = read_u64(input)?;
             if count > MOST_FILES || total > MOST_TOTAL {
@@ -201,7 +210,7 @@ mod tests {
     fn a_transfer_reads_back_whole() {
         let mut wire = Vec::new();
         write_hello(&mut wire, "iPhone").unwrap();
-        assert_eq!(read_hello(&mut wire.as_slice()).unwrap(), Hello { version: VERSION, name: "iPhone".into() });
+        assert_eq!(read_hello(&mut wire.as_slice()).unwrap(), Hello { version: VERSION.into(), name: "iPhone".into() });
 
         let mut wire = Vec::new();
         let mut written = 0;
@@ -226,9 +235,9 @@ mod tests {
     /// Each refusal reads back as itself; another version's is said with its version.
     #[test]
     fn refusals_read_back() {
-        for reply in [Reply::Declined, Reply::Busy, Reply::OtherVersion(VERSION)] {
+        for reply in [Reply::Declined, Reply::Busy, Reply::OtherVersion(VERSION.into())] {
             let mut wire = Vec::new();
-            write_refusal(&mut wire, reply).unwrap();
+            write_refusal(&mut wire, reply.clone()).unwrap();
             assert_eq!(read_reply(&mut wire.as_slice()).unwrap(), reply);
         }
     }
@@ -240,7 +249,7 @@ mod tests {
         let mut wire = Vec::new();
         write_files(&mut wire, &files(), &mut |_, _| {}).unwrap();
         // (The first file's size said as the most a u64 holds.)
-        let at = MAGIC.len() + 2 + 1 + 2 + 8 + 2 + "BR6E.zip".len();
+        let at = MAGIC.len() + 2 + VERSION.len() + 1 + 2 + 8 + 2 + "BR6E.zip".len();
         wire[at..at + 8].copy_from_slice(&u64::MAX.to_be_bytes());
         let mut input = wire.as_slice();
         let Reply::Accepted { count, total } = read_reply(&mut input).unwrap() else { panic!() };

@@ -52,6 +52,9 @@
 
 #![forbid(unsafe_code)]
 
+/// `nettai-netplay`'s version (`Cargo.toml`). Same as [`protocol::VERSION`].
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod battle;
 pub mod link;
 pub mod network;

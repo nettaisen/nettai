@@ -32,9 +32,9 @@ use std::sync::{Mutex, OnceLock};
 const MAX_INDEX: u64 = 1 << 20;
 const MAX_BUNDLE: u64 = 64 << 20;
 
-/// The engine line this app plays (`0.11`): the bundles of it are its.
+/// The content line this app plays (`0.31`, from `nettai-content`'s version): the bundles of it are its.
 pub fn line() -> &'static str {
-    nettai_replay::line(env!("CARGO_PKG_VERSION"))
+    nettai_replay::line(nettai_content::VERSION)
 }
 
 /// Where the games' content is, and what was read of the sites: the process's ([`contents`]), or a test's own.

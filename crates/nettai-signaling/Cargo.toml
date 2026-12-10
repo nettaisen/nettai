@@ -1,6 +1,7 @@
 [package]
 name = "nettai-signaling"
-version = "0.1.0"
+# Signaling server wire protocol version (major.minor line): bumped when WebSocket signaling messages or handshake change (keep `signaling/src/index.ts` `VERSION` in sync).
+version = "1.0.0"
 edition.workspace = true
 license.workspace = true
 description = "The signaling server's protocol and a client of it, on both targets: two players meet in a room and trade what their connections need"

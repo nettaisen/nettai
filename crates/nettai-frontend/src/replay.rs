@@ -28,9 +28,8 @@ use nettai_replay::{Head, Writer};
 
 use crate::driver::{Driver, Place, Step};
 
-/// nettai's version as a replay's head states it (the workspace's,
-/// which the app takes too).
-pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
+/// The battle simulation's version as a replay's head states it (`nettai-battle`'s).
+pub const ENGINE: &str = nettai_battle::VERSION;
 
 /// A replay file's extension (`20261018-213000-exe6.nettaireplay`).
 pub const EXTENSION: &str = "nettaireplay";

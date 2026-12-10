@@ -209,8 +209,8 @@ pub fn match_frame(seed: u32, datagram: &[u8]) -> Option<&[u8]> {
     (kind == Kind::Frame as u8 && u32::from_le_bytes(*of) == seed).then_some(frame)
 }
 
-/// nettai's version (the workspace's, which the app takes too).
-pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
+/// The battle simulation's version (`nettai-battle`'s).
+pub const ENGINE: &str = nettai_battle::VERSION;
 
 /// The part of a nettai version two peers must share to play
 /// ([`nettai_replay::line`]: its major and minor numbers). A patch release
@@ -323,7 +323,7 @@ impl Refusal {
 /// hash leaves out, `Content::background_pool`); and opposite roles.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compat {
-    pub protocol: u16,
+    pub protocol: String,
     pub engine: String,
     pub game: String,
     pub content: ContentHash,
@@ -335,7 +335,7 @@ impl Compat {
     /// This build's, on `content`, in `role`.
     pub fn new(content: &Content, role: Role) -> Compat {
         Compat {
-            protocol: protocol::VERSION,
+            protocol: protocol::VERSION.to_string(),
             engine: ENGINE.to_string(),
             game: content.game().to_string(),
             content: content.hash(),
@@ -355,11 +355,11 @@ impl Compat {
 
     /// A peer's fields from the start of one of its datagrams. The
     /// protocol's version comes first, and nothing after it is read of a
-    /// peer of another (its datagrams may be laid out another way): such a
+    /// peer of another line (its datagrams may be laid out another way): such a
     /// peer has that version and nothing else known of it.
     fn read(&self, r: &mut Reader) -> std::io::Result<Compat> {
-        let protocol: u16 = r.get()?;
-        if protocol != self.protocol {
+        let protocol: String = r.get()?;
+        if protocol::line(&protocol) != protocol::line(&self.protocol) {
             return Ok(Compat { protocol, engine: String::new(), game: String::new(), content: ContentHash(0), backgrounds: 0, role: self.role });
         }
         Ok(Compat {
@@ -375,7 +375,7 @@ impl Compat {
     /// Why this peer can't play with `other`, if it can't.
     pub fn mismatch(&self, other: &Compat) -> Option<Failure> {
         let failure = |reason, detail| Some(Failure { reason, detail });
-        if other.protocol != self.protocol {
+        if protocol::line(&other.protocol) != protocol::line(&self.protocol) {
             return failure(Reason::DifferentVersion, format!("the other side speaks netplay protocol {}, this one {}", other.protocol, self.protocol));
         }
         if netplay_line(&other.engine) != netplay_line(&self.engine) {
@@ -1423,7 +1423,7 @@ impl Lobby {
     /// this peer can't play with them.
     fn compatible(&mut self, theirs: &Compat) -> bool {
         // (Content of another hash, or another background pool, all else the same, waited on where the host would.)
-        let alike = theirs.protocol == self.compat.protocol
+        let alike = protocol::line(&theirs.protocol) == protocol::line(&self.compat.protocol)
             && netplay_line(&theirs.engine) == netplay_line(&self.compat.engine)
             && theirs.game == self.compat.game
             && theirs.role != self.compat.role;
@@ -1467,7 +1467,7 @@ impl Lobby {
         let Ok(theirs) = self.compat.read(&mut r) else { return };
         // (A peer of another protocol: whatever it refuses for, in whatever
         // words, that is why.)
-        if theirs.protocol != self.compat.protocol {
+        if protocol::line(&theirs.protocol) != protocol::line(&self.compat.protocol) {
             let detail = format!("the other side refused, speaking netplay protocol {} (this one speaks {})", theirs.protocol, self.compat.protocol);
             return self.fail(Failure { reason: Reason::DifferentVersion, detail }, false);
         }
@@ -2829,9 +2829,10 @@ mod tests {
             [0, 1].map(|i| failed(&mut lobbies[i], now))
         };
         let v = protocol::VERSION;
-        let [h, j] = cant(&|l| l[1].compat.protocol += 1);
-        assert_eq!((j.reason, j.detail), (Reason::DifferentVersion, format!("can't play: the other side speaks netplay protocol {v}, this one {}", v + 1)));
-        assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused, speaking netplay protocol {} (this one speaks {v})", v + 1)));
+        let other_proto = "99.0.0";
+        let [h, j] = cant(&|l| l[1].compat.protocol = other_proto.into());
+        assert_eq!((j.reason, j.detail), (Reason::DifferentVersion, format!("can't play: the other side speaks netplay protocol {v}, this one {other_proto}")));
+        assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused, speaking netplay protocol {other_proto} (this one speaks {v})")));
         let [h, j] = cant(&|l| l[1].compat.engine = "0.0.0".into());
         assert_eq!((j.reason, j.detail), (Reason::DifferentVersion, format!("can't play: the other side runs nettai {ENGINE}, this one 0.0.0: both must run 0.0.x")));
         assert_eq!((h.reason, h.detail), (Reason::DifferentVersion, format!("the other side refused: can't play: the other side runs nettai {ENGINE}, this one 0.0.0: both must run 0.0.x")));
@@ -3146,7 +3147,7 @@ mod tests {
     fn a_peer_of_another_protocol_is_refused_at_once() {
         let content = nettai_match::testing::exe6_content();
         let now = Instant::now();
-        let other = protocol::VERSION + 1;
+        let other = "99.0.0".to_string();
         for kind in [Kind::Lobby, Kind::Hello] {
             let mut said = vec![kind as u8];
             Writer(&mut said).put(&other);

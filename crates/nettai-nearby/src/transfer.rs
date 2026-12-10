@@ -91,8 +91,8 @@ impl Offerer {
             }
         };
         let name = hello.name;
-        if hello.version != protocol::VERSION {
-            let _ = protocol::write_refusal(&mut stream, protocol::Reply::OtherVersion(protocol::VERSION));
+        if protocol::line(&hello.version) != protocol::line(protocol::VERSION) {
+            let _ = protocol::write_refusal(&mut stream, protocol::Reply::OtherVersion(protocol::VERSION.into()));
             let _ = self.tell.send(Event::OtherVersion { name, version: hello.version });
             return;
         }

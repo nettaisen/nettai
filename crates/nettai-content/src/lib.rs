@@ -33,6 +33,9 @@
 
 #![forbid(unsafe_code)]
 
+/// The content bundle format's version (`nettai-content`'s `Cargo.toml`): bundles are published and fetched by its line (`major.minor`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod bundle;
 pub mod custom;
 pub mod index;

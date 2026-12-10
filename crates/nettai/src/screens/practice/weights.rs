@@ -38,7 +38,7 @@ fn line_of(version: &str) -> String {
 }
 
 fn line() -> String {
-    line_of(env!("CARGO_PKG_VERSION"))
+    line_of(nettai_training::VERSION)
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -138,7 +138,7 @@ mod tests {
     fn a_versions_line_is_its_major_and_minor() {
         assert_eq!(line_of("0.30.3"), "0.30");
         assert_eq!(line_of("1.2.13"), "1.2");
-        assert_eq!(line(), line_of(env!("CARGO_PKG_VERSION")));
+        assert_eq!(line(), line_of(nettai_training::VERSION));
     }
 
     #[test]

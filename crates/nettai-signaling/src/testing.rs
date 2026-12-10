@@ -26,7 +26,7 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
-use crate::protocol::{ALPHABET, CODE_LENGTH, FromServer, IceServer, PING, PONG, RECONNECT_ROOM_KEPT, Refusal, Role, ToServer, VERSION, valid_code, valid_reconnect_code};
+use crate::protocol::{ALPHABET, CODE_LENGTH, FromServer, IceServer, PING, PONG, RECONNECT_ROOM_KEPT, Refusal, Role, ToServer, VERSION, line, valid_code, valid_reconnect_code};
 
 /// What the clients say to each other: the server reads none of it.
 type Data = serde_json::Value;
@@ -131,10 +131,11 @@ impl Server {
         Server::speaking(VERSION)
     }
 
-    /// A server that speaks `version` of the protocol: of another than this
+    /// A server that speaks `version` of the protocol: of another [`line`] than this
     /// crate's ([`VERSION`]), it refuses every client, as a server newer or
     /// older than a program does.
-    pub fn speaking(version: u32) -> Server {
+    pub fn speaking(version: impl Into<String>) -> Server {
+        let version = version.into();
         let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port");
         let addr = listener.local_addr().expect("its address");
         let rooms = Arc::new(Mutex::new(Rooms::default()));
@@ -147,8 +148,8 @@ impl Server {
                 if !up.load(Ordering::Relaxed) {
                     continue;
                 }
-                let (r, n) = (r.clone(), n.clone());
-                std::thread::spawn(move || serve(stream, version, &r, &n));
+                let (r, n, v) = (r.clone(), n.clone(), version.clone());
+                std::thread::spawn(move || serve(stream, &v, &r, &n));
             }
         });
         Server { addr, rooms, relayed, reachable }
@@ -239,7 +240,7 @@ impl Server {
     }
 }
 
-fn serve(stream: TcpStream, version: u32, rooms: &Mutex<Rooms>, relayed: &AtomicU64) {
+fn serve(stream: TcpStream, version: &str, rooms: &Mutex<Rooms>, relayed: &AtomicU64) {
     let mut uri = String::new();
     let Ok(mut ws) = tungstenite::accept_hdr(stream, |req: &Request, res: Response| {
         uri = req.uri().to_string();
@@ -255,9 +256,9 @@ fn serve(stream: TcpStream, version: u32, rooms: &Mutex<Rooms>, relayed: &Atomic
     let (kind, code) = match (path.strip_prefix("/rooms"), path.strip_prefix("/reconnect/")) {
         (Some(rest), _) => (Kind::Invite, rest.trim_matches('/').to_ascii_uppercase()),
         (_, Some(code)) => (Kind::Reconnect, code.trim_end_matches('/').to_string()),
-        _ => return refuse(&mut ws, Refusal::BadRequest, "a new room is /rooms?peer=ID&v=1, a room /rooms/CODE?peer=ID&v=1, a reconnect room /reconnect/CODE?peer=ID&v=1"),
+        _ => return refuse(&mut ws, Refusal::BadRequest, "a new room is /rooms?peer=ID&v=1.0.0, a room /rooms/CODE?peer=ID&v=1.0.0, a reconnect room /reconnect/CODE?peer=ID&v=1.0.0"),
     };
-    if asked("v") != version.to_string() {
+    if line(&asked("v")) != line(version) {
         return refuse(&mut ws, Refusal::Version, &format!("this server speaks version {version} of the signaling protocol"));
     }
     let peer = asked("peer");

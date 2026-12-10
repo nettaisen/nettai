@@ -24,6 +24,9 @@
 //! app's threads; without it nothing pulls in the frontend, the renderer or
 //! the sound, so the bridge builds on a server.
 
+/// The AI weights compatibility version (`nettai-training`'s `Cargo.toml`): published weights in `nettaisen/nettai-ai` are keyed by its line (`major.minor`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod act;
 #[cfg(feature = "legacy-live")]
 pub mod ai;

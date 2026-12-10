@@ -93,12 +93,14 @@ fn another_version_is_refused() {
     let (mut offerer, at) = offerer();
     let mut stream = TcpStream::connect(at[0]).unwrap();
     use std::io::Write;
+    let other = "99.0.0";
     stream.write_all(&protocol::MAGIC).unwrap();
-    stream.write_all(&(protocol::VERSION + 1).to_be_bytes()).unwrap();
+    stream.write_all(&(other.len() as u16).to_be_bytes()).unwrap();
+    stream.write_all(other.as_bytes()).unwrap();
     stream.write_all(&[0, 1, b'x']).unwrap();
-    assert_eq!(protocol::read_reply(&mut stream).unwrap(), protocol::Reply::OtherVersion(protocol::VERSION));
+    assert_eq!(protocol::read_reply(&mut stream).unwrap(), protocol::Reply::OtherVersion(protocol::VERSION.into()));
     let said = wait_for(&mut offerer, |e| matches!(e, Event::OtherVersion { .. }));
-    assert!(matches!(said, Event::OtherVersion { version, .. } if version == protocol::VERSION + 1));
+    assert!(matches!(said, Event::OtherVersion { version, .. } if version == other));
 }
 
 /// Nothing answers at the address: the ask fails, and a next ask can be made.

@@ -3773,7 +3773,7 @@ dependencies = [
 
 [[package]]
 name = "nettai"
-version = "0.31.0"
+version = "0.31.1"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
@@ -3839,7 +3839,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-ai"
-version = "0.31.0"
+version = "0.31.1"
 dependencies = [
  "nettai-battle",
  "nettai-content-api",
@@ -3869,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-battle"
-version = "0.1.0"
+version = "0.31.0"
 dependencies = [
  "bitflags 2.13.2",
  "nettai-content-api",
@@ -3882,7 +3882,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-content"
-version = "0.1.0"
+version = "0.31.0"
 dependencies = [
  "flate2",
  "hound",
@@ -3979,7 +3979,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-frontend"
-version = "0.31.0"
+version = "0.31.1"
 dependencies = [
  "log",
  "m4a",
@@ -4045,7 +4045,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-nearby"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "cfg_aliases",
  "jni",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-netplay"
-version = "0.1.0"
+version = "2.0.0"
 dependencies = [
  "bitflags 2.13.2",
  "getgud",
@@ -4088,7 +4088,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-replay"
-version = "0.1.0"
+version = "3.0.0"
 
 [[package]]
 name = "nettai-rtc"
@@ -4120,7 +4120,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-signaling"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.3.4",
  "rustls",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.1.0"
+version = "0.31.0"
 dependencies = [
  "nettai-ai",
  "nettai-battle",

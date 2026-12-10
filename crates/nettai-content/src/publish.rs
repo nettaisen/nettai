@@ -28,9 +28,8 @@ use nettai_content::bundle::{self, BundleId, Manifest, Published};
 use nettai_content::report::Level;
 use nettai_content_api::{PackKind, packs};
 
-/// The workspace's manifest, whose version is this engine's: the engine that computes the content hash is this
-/// program's, so the line is the one it was built at.
-const WORKSPACE: &str = include_str!("../../../Cargo.toml");
+/// The content crate's manifest relative to the workspace root, whose version sets the content bundle line.
+const CONTENT_MANIFEST: &str = "crates/nettai-content/Cargo.toml";
 
 /// Whom the content repositories belong to.
 const OWNER: &str = "nettaisen";
@@ -72,11 +71,11 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
 pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
     let o = parse(args)?;
     let root = engine_root()?;
-    let line = line_of(&workspace_version(WORKSPACE)?);
-    let checkout = std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| format!("{}: {e}", root.display()))?;
-    let checkout = line_of(&workspace_version(&checkout)?);
+    let line = line_of(nettai_content::VERSION);
+    let checkout = std::fs::read_to_string(root.join(CONTENT_MANIFEST)).map_err(|e| format!("{}: {e}", root.join(CONTENT_MANIFEST).display()))?;
+    let checkout = line_of(&package_version(&checkout)?);
     if checkout != line {
-        return Err(format!("this program is nettai {line}'s, and {} is {checkout}'s: run the checkout's own", root.display()));
+        return Err(format!("this program is nettai-content {line}'s, and {} is {checkout}'s: run the checkout's own", root.display()));
     }
     let content = root.join("content");
     let all: BTreeMap<String, packs::PackManifest> = packs::packs(&content)?.into_iter().map(|p| (p.id.clone(), p)).collect();
@@ -250,15 +249,14 @@ fn engine_root() -> Result<PathBuf, String> {
     Ok(root)
 }
 
-/// The workspace's version (`[workspace.package] version`) in its manifest's text.
-fn workspace_version(manifest: &str) -> Result<String, String> {
+/// A crate's version (`[package] version`) in its manifest's text.
+fn package_version(manifest: &str) -> Result<String, String> {
     let doc: toml::Table = toml::from_str(manifest).map_err(|e| format!("Cargo.toml: {e}"))?;
-    doc.get("workspace")
-        .and_then(|w| w.get("package"))
+    doc.get("package")
         .and_then(|p| p.get("version"))
         .and_then(|v| v.as_str())
         .map(String::from)
-        .ok_or_else(|| "Cargo.toml states no [workspace.package] version".to_string())
+        .ok_or_else(|| "Cargo.toml states no [package] version".to_string())
 }
 
 /// A version's line: its major and minor version (`0.11` for `0.11.2`).
@@ -495,12 +493,12 @@ mod tests {
     }
 
     #[test]
-    fn the_line_is_the_workspaces_major_and_minor() {
+    fn the_line_is_the_content_crates_major_and_minor() {
         assert_eq!(line_of("0.11.2"), "0.11");
         assert_eq!(line_of("1.0.0-beta.1"), "1.0");
-        assert_eq!(workspace_version("[workspace.package]\nversion = \"0.12.3\"\n").unwrap(), "0.12.3");
-        assert!(workspace_version("[package]\nversion = \"0.1.0\"\n").is_err());
-        let line = line_of(&workspace_version(WORKSPACE).unwrap());
+        assert_eq!(package_version("[package]\nversion = \"0.12.3\"\n").unwrap(), "0.12.3");
+        assert!(package_version("[workspace.package]\nversion = \"0.1.0\"\n").is_err());
+        let line = line_of(nettai_content::VERSION);
         assert_eq!(line.split('.').count(), 2, "{line}");
     }
 
@@ -636,7 +634,7 @@ mod tests {
     #[test]
     #[ignore]
     fn the_sites_serve_what_was_published() {
-        let line = line_of(&workspace_version(WORKSPACE).unwrap());
+        let line = line_of(nettai_content::VERSION);
         let fetch = |url: &str| -> Vec<u8> {
             let out = Command::new("curl").args(["-fsSL", url]).output().unwrap();
             assert!(out.status.success(), "{url}: {}", String::from_utf8_lossy(&out.stderr));

@@ -1,6 +1,7 @@
 [package]
 name = "nettai-replay"
-version = "0.1.0"
+# Replay file format version (major.minor line): bumped when the `.nettaireplay` binary container or embedded `MTCH` format changes.
+version = "3.0.0"
 edition.workspace = true
 license.workspace = true
 description = "The replay file format: a set's match and every tick's input, written as they are played (no engine)"

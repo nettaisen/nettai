@@ -75,8 +75,17 @@ use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 ///
 /// A peer of another version is told from its first field, which every
 /// version's lobby messages and refusals start with, and nothing after it
-/// is read of such a peer.
-pub const VERSION: u16 = 1;
+/// is read of such a peer. Peers accept each other when their [`line`]
+/// (`major.minor`) matches.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The part of a protocol version two peers must share (`major.minor`, e.g. `"2.0"` of `"2.0.1"`).
+pub fn line(version: &str) -> &str {
+    match version.match_indices('.').nth(1) {
+        Some((i, _)) => &version[..i],
+        None => version,
+    }
+}
 
 /// The rollback horizon, in elements (ticks, besides the rare marker):
 /// the widest gap a player's stream may have at the other peer

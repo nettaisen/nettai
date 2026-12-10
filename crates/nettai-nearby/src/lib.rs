@@ -72,7 +72,7 @@ pub enum Event {
     /// The device asked is sending already, or asking its player of another.
     Busy { name: String },
     /// The device named runs another version of this (and of nettai): its version.
-    OtherVersion { name: String, version: u16 },
+    OtherVersion { name: String, version: String },
     /// A transfer with the device named failed, or discovery did (no name): why, for the log.
     Failed { name: String, why: String },
     /// Seeking stopped: the system doesn't allow the app to look on the local network (iOS: the player said no to

@@ -50,12 +50,13 @@ HYBRID_CHECKS = [
 ]
 
 
-def workspace_line() -> str:
-    """nettai's major and minor version, from the workspace's Cargo.toml."""
-    text = (ROOT / "Cargo.toml").read_text()
-    m = re.search(r'^\[workspace\.package\][^\[]*?^version\s*=\s*"(\d+)\.(\d+)\.', text, re.M | re.S)
+def ai_line() -> str:
+    """nettai-training's major and minor version, from crates/nettai-training/Cargo.toml."""
+    manifest = ROOT / "crates" / "nettai-training" / "Cargo.toml"
+    text = manifest.read_text()
+    m = re.search(r'^\[package\][^\[]*?^version\s*=\s*"(\d+)\.(\d+)\.', text, re.M | re.S)
     if not m:
-        raise SystemExit("publish: no [workspace.package] version in Cargo.toml")
+        raise SystemExit(f"publish: no [package] version in {manifest}")
     return f"{m[1]}.{m[2]}"
 
 
@@ -128,12 +129,12 @@ def prepare_weights(src: Path, exported: Path) -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("checkpoint", help="a .safetensors file, a .pt checkpoint, or a run directory")
-    ap.add_argument("--line", default=None, help="the nettai minor version it is for (default: the workspace's)")
+    ap.add_argument("--line", default=None, help="the nettai-training minor version it is for (default: crates/nettai-training/Cargo.toml's)")
     ap.add_argument("--out", default=FILE, help=f"where the checked file is written (default: {FILE})")
     ap.add_argument("--skip-check", action="store_true", help="skip cargo verification tests")
     ap.add_argument("--release", action="store_true", help="publish it as the line's next release of the repository")
     a = ap.parse_args()
-    line = a.line or workspace_line()
+    line = a.line or ai_line()
     if not re.fullmatch(r"\d+\.\d+", line):
         raise SystemExit(f"publish: --line {line!r} isn't a major.minor version")
     src = Path(a.checkpoint).resolve()

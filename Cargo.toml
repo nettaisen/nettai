@@ -4,8 +4,16 @@ members = ["crates/*"]
 exclude = ["crates/nettai-luau/wasm/libc"]
 
 [workspace.package]
-# The app's version, which nettai, nettai-frontend and nettai-extract take: the lobby and replays compare nettai-frontend's (builds of one minor version play together), and a pack's fingerprint has nettai-extract's line.
-version = "0.31.0"
+# The app's release version (tagged as `v<version>` by release.yml, shown in the UI).
+# Compatibility axes are versioned independently by the crates that own them; every axis
+# transmits its full crate version string and checks its `major.minor` line (patch bumps stay compatible):
+# - Simulation (replays & netplay determinism): `nettai-battle`
+# - Replay container / match layout: `nettai-replay`
+# - Netplay & lobby wire protocol: `nettai-netplay`
+# - Nearby transfer & signaling wire protocols: `nettai-nearby`, `nettai-signaling`
+# - Content packs & ROM extraction: `nettai-content`
+# - Hybrid NN AI weights (`nettaisen/nettai-ai`): `nettai-training`
+version = "0.31.1"
 edition = "2024"
 license = "MPL-2.0"
 

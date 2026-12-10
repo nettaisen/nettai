@@ -77,8 +77,7 @@ pub fn advertise(name: &str, port: u16) -> Result<Advertised, String> {
     let shown: String = name.chars().filter(|c| !c.is_control() && *c != '.').take(40).collect();
     let instance = format!("{shown} {tag}");
     let host = format!("nettai-{tag}.local.");
-    let version = protocol::VERSION.to_string();
-    let properties = [("v", version.as_str()), ("n", name)];
+    let properties = [("v", protocol::VERSION), ("n", name)];
     let info = ServiceInfo::new(&service_type(), &instance, &host, (), port, &properties[..])
         .map_err(|e| format!("the advertisement: {e}"))?
         .enable_addr_auto();

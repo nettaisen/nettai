@@ -82,9 +82,17 @@
 use serde::{Deserialize, Serialize};
 use web_time::Duration;
 
-/// The protocol's version, which a client says as it connects (`v=`): a
-/// server of another refuses it ([`Refusal::Version`]).
-pub const VERSION: u32 = 1;
+/// The protocol's version (`nettai-signaling`'s `Cargo.toml`), which a client says as it
+/// connects (`v=`): a server of another [`line`] (`major.minor`) refuses it ([`Refusal::Version`]).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The part of a signaling protocol version client and server must share (`major.minor`, e.g. `"1.0"` of `"1.0.2"`).
+pub fn line(version: &str) -> &str {
+    match version.match_indices('.').nth(1) {
+        Some((i, _)) => &version[..i],
+        None => version,
+    }
+}
 
 /// The characters of a room's code: capitals and digits, without `0` and
 /// `O`, and without `1`, `I` and `L`, so that none reads as another on a
@@ -337,10 +345,10 @@ mod tests {
         assert_eq!(normalize_code(" abc-234\n").as_deref(), Some("ABC234"));
         assert_eq!(normalize_code("ABC 234").as_deref(), Some("ABC234"));
         assert_eq!((normalize_code("ABC-23"), normalize_code("ABC-230"), normalize_code("")), (None, None, None));
-        assert_eq!(room_url("https://signal.example/", "ABC234", "p1"), "wss://signal.example/rooms/ABC234?peer=p1&v=1");
-        assert_eq!(room_url("ws://127.0.0.1:8787", "ABC234", "p1"), "ws://127.0.0.1:8787/rooms/ABC234?peer=p1&v=1");
-        assert_eq!(new_room_url("signal.example", "p1"), "wss://signal.example/rooms?peer=p1&v=1");
-        assert_eq!(new_room_url("http://127.0.0.1:8787/", "p1"), "ws://127.0.0.1:8787/rooms?peer=p1&v=1");
+        assert_eq!(room_url("https://signal.example/", "ABC234", "p1"), format!("wss://signal.example/rooms/ABC234?peer=p1&v={VERSION}"));
+        assert_eq!(room_url("ws://127.0.0.1:8787", "ABC234", "p1"), format!("ws://127.0.0.1:8787/rooms/ABC234?peer=p1&v={VERSION}"));
+        assert_eq!(new_room_url("signal.example", "p1"), format!("wss://signal.example/rooms?peer=p1&v={VERSION}"));
+        assert_eq!(new_room_url("http://127.0.0.1:8787/", "p1"), format!("ws://127.0.0.1:8787/rooms?peer=p1&v={VERSION}"));
     }
 
     #[test]
@@ -349,6 +357,6 @@ mod tests {
         assert!(valid_reconnect_code(code));
         assert!(!valid_reconnect_code(&code.to_uppercase()) && !valid_reconnect_code(&code[1..]) && !valid_reconnect_code(&format!("{code}0")));
         assert!(!valid_reconnect_code("0123456789abcdef0123456789abcdeg") && !valid_reconnect_code("ABC234"));
-        assert_eq!(reconnect_url("https://signal.example", code, "p1"), format!("wss://signal.example/reconnect/{code}?peer=p1&v=1"));
+        assert_eq!(reconnect_url("https://signal.example", code, "p1"), format!("wss://signal.example/reconnect/{code}?peer=p1&v={VERSION}"));
     }
 }

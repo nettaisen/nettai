@@ -148,8 +148,13 @@ interface Attachment {
 	replaced?: boolean;
 }
 
-/** The protocol's version: a client that says another is refused. */
-const VERSION = "1";
+/** The protocol's version (`nettai-signaling`'s): clients of another major.minor line are refused. */
+const VERSION = "1.0.0";
+
+function line(version: string): string {
+	const parts = version.split(".");
+	return parts.length >= 2 ? `${parts[0]}.${parts[1]}` : version;
+}
 /** A code's characters: capitals and digits, without 0, O, 1, I and L. */
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 6;
@@ -389,12 +394,12 @@ export default {
 		const invite = url.pathname.match(/^\/rooms(?:\/([^/]*))?\/?$/);
 		const reconnect = url.pathname.match(/^\/reconnect\/([^/]*)\/?$/);
 		if (!invite && !reconnect) {
-			return new Response("a new room is /rooms?peer=ID&v=1, a room /rooms/CODE?peer=ID&v=1, a reconnect room /reconnect/CODE?peer=ID&v=1\n", { status: 404 });
+			return new Response("a new room is /rooms?peer=ID&v=1.0.0, a room /rooms/CODE?peer=ID&v=1.0.0, a reconnect room /reconnect/CODE?peer=ID&v=1.0.0\n", { status: 404 });
 		}
 		if (request.headers.get("Upgrade") !== "websocket") {
 			return new Response("a room is a WebSocket\n", { status: 426 });
 		}
-		if (url.searchParams.get("v") !== VERSION) {
+		if (line(url.searchParams.get("v") ?? "") !== line(VERSION)) {
 			return refuse("version", `this server speaks version ${VERSION} of the signaling protocol`);
 		}
 		const peer = url.searchParams.get("peer") ?? "";

@@ -123,7 +123,7 @@ fn a_replay_holds_no_more_of_a_side_than_its_name_and_setup() {
         assert_eq!(&bytes[at..at + 4], tag);
         u32::from_le_bytes(bytes[at + 4..at + 8].try_into().unwrap()) as usize
     };
-    let mut at = 5;
+    let mut at = 4 + string(VERSION);
     assert_eq!(section(b"HEAD", at), head_len);
     at += 8 + head_len;
     assert_eq!(section(b"INFO", at), info_len);
@@ -161,12 +161,21 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert_eq!(Replay::read(b"PK\x03\x04").unwrap_err(), ReadError::NotAReplay);
     assert_eq!(refused(b"PK\x03\x04"), "not a replay (no \"NTRP\" at its start)");
     assert_eq!(Replay::read(b"").unwrap_err(), ReadError::NotAReplay);
-    for other in [0, 1, 3] {
-        let mut layout = bytes.clone();
-        layout[4] = other;
-        assert_eq!(Replay::read(&layout).unwrap_err(), ReadError::OtherLayout { layout: other });
-        assert_eq!(refused(&layout), format!("a replay of layout {other}; this reads layout 2"));
+    for other in ["1.0.0", "2.0.0", "3.1.0"] {
+        let mut layout = MAGIC.to_vec();
+        layout.push(other.len() as u8);
+        layout.extend_from_slice(other.as_bytes());
+        layout.extend_from_slice(&bytes[4 + 1 + VERSION.len()..]);
+        assert_eq!(Replay::read(&layout).unwrap_err(), ReadError::OtherLayout { layout: other.into() });
+        assert_eq!(refused(&layout), format!("a replay of format {other}; this reads {VERSION}"));
     }
+    // A patch release of the same format line reads cleanly.
+    let patched_ver = format!("{}.99", line(VERSION));
+    let mut patched = MAGIC.to_vec();
+    patched.push(patched_ver.len() as u8);
+    patched.extend_from_slice(patched_ver.as_bytes());
+    patched.extend_from_slice(&bytes[4 + 1 + VERSION.len()..]);
+    assert!(Replay::read(&patched).is_ok());
     let mut bits = bytes.clone();
     bits[start] |= 0x80;
     assert_eq!(Replay::read(&bits).unwrap_err(), ReadError::Damaged("tick 0: its record's bits 0xc3 are none a writer writes".into()));
@@ -174,7 +183,8 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     more.push(0);
     assert_eq!(refused(&more), "1 bytes after the set's end");
     let mut tag = bytes.clone();
-    tag[5..9].copy_from_slice(b"HEAP");
+    let head_at = 4 + 1 + VERSION.len();
+    tag[head_at..head_at + 4].copy_from_slice(b"HEAP");
     assert_eq!(refused(&tag), "no head where it goes (\"HEAP\" there)");
 }
 

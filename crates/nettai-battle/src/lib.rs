@@ -10,6 +10,9 @@
 
 #![forbid(unsafe_code)]
 
+/// The simulation's version (`nettai-battle`'s `Cargo.toml`): replays and netplay peers compare its line (`major.minor`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub mod actor;
 pub mod battle;
 pub mod collision;
