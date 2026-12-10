@@ -4,7 +4,7 @@
 //! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
 //! with no startup chip fingerprinting and with direct `ScreenChoice` screen state.
 
-use crate::hybrid::spec::{self, chips, forms, general, objects, panels, rules};
+use crate::hybrid::spec::{self, chips, forms, general, objects, opp_used, panels, rules};
 use crate::names;
 use crate::observe::AttackHistory;
 use nettai_ai::protocol::{self, ButtonEffect};
@@ -183,6 +183,249 @@ fn is_scalar(ty: &FieldType) -> bool {
     )
 }
 
+/// One publicly observed opponent chip remembered across the round (strictly via telop).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeenOppChip {
+    pub chip: ChipHandle,
+    pub count: u8,
+    pub last_seen_time: u32,
+    pub present: bool,
+}
+
+/// Strictly fair per-round public match memory and short temporal fight history.
+///
+/// Tracks only information visible on the viewer's console:
+/// - Opponent chips revealed by `Battle::used_chip_for(viewer)` (card counting across turns).
+/// - Recent own & visible opponent panel movement deltas and visible flashing duration.
+/// - 60-tick (~1s) own & visible opponent HP-fraction deltas.
+#[derive(Clone, Copy, Debug)]
+pub struct MatchMemory {
+    pub seen: [SeenOppChip; spec::OPP_USED_TOKENS],
+    pub opp_chips_seen: u16,
+    pub opp_mega_seen: u8,
+    pub opp_giga_seen: u8,
+    pub opp_dark_seen: u8,
+    pub opp_dimming_seen: u8,
+    pub opp_zero_dmg_seen: u8,
+    last_telop_chip: Option<ChipHandle>,
+    last_telop_ticks: u8,
+    last_dim_telop_chip: Option<ChipHandle>,
+    own_panel: Option<(u8, u8)>,
+    pub own_last_delta: [i8; 2],
+    pub own_move_age: u16,
+    enemy_panel: Option<(u8, u8)>,
+    pub enemy_delta1: [i8; 2],
+    pub enemy_delta2: [i8; 2],
+    pub enemy_move_age: u16,
+    pub enemy_flashing_ticks: u16,
+    hp_ring: [(f32, f32); 16],
+    hp_ring_idx: u8,
+    hp_ring_len: u8,
+    hp_sample_counter: u8,
+    last_own_hp: f32,
+    last_opp_hp: f32,
+}
+
+impl Default for MatchMemory {
+    fn default() -> MatchMemory {
+        MatchMemory {
+            seen: [SeenOppChip::default(); spec::OPP_USED_TOKENS],
+            opp_chips_seen: 0,
+            opp_mega_seen: 0,
+            opp_giga_seen: 0,
+            opp_dark_seen: 0,
+            opp_dimming_seen: 0,
+            opp_zero_dmg_seen: 0,
+            last_telop_chip: None,
+            last_telop_ticks: 0,
+            last_dim_telop_chip: None,
+            own_panel: None,
+            own_last_delta: [0, 0],
+            own_move_age: 0,
+            enemy_panel: None,
+            enemy_delta1: [0, 0],
+            enemy_delta2: [0, 0],
+            enemy_move_age: 0,
+            enemy_flashing_ticks: 0,
+            hp_ring: [(1.0, 1.0); 16],
+            hp_ring_idx: 0,
+            hp_ring_len: 0,
+            hp_sample_counter: 0,
+            last_own_hp: 1.0,
+            last_opp_hp: 1.0,
+        }
+    }
+}
+
+impl MatchMemory {
+    /// Reset short-term per-turn fight movement & HP history when entering custom screen,
+    /// while preserving full-round opponent chip card-counting memory.
+    pub fn clear_turn_temporal(&mut self) {
+        self.own_panel = None;
+        self.own_last_delta = [0, 0];
+        self.own_move_age = 0;
+        self.enemy_panel = None;
+        self.enemy_delta1 = [0, 0];
+        self.enemy_delta2 = [0, 0];
+        self.enemy_move_age = 0;
+        self.enemy_flashing_ticks = 0;
+        self.hp_ring_idx = 0;
+        self.hp_ring_len = 0;
+        self.hp_sample_counter = 0;
+    }
+
+    /// Advance match memory by one tick using strictly public console state for `viewer`.
+    pub fn push(&mut self, b: &Battle, viewer: u8) {
+        let me = viewer & 1;
+        let them = me ^ 1;
+        let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+
+        // 1. Publicly shown dimming chip telops (Mega/Giga/Navi/TimeFreeze; hidden chips stay `TelopName::Hidden`).
+        let mut active_dim_chip: Option<ChipHandle> = None;
+        for slot in b.telops_for(me).into_iter().flatten() {
+            let (t, _) = slot;
+            if t.remote
+                && let TelopName::Chip(chip) = t.name
+            {
+                active_dim_chip = Some(chip);
+                break;
+            }
+        }
+        if let Some(chip) = active_dim_chip {
+            if self.last_dim_telop_chip != Some(chip) {
+                self.last_dim_telop_chip = Some(chip);
+                self.record_opp_chip(b, chip);
+            }
+        } else {
+            self.last_dim_telop_chip = None;
+        }
+
+        // 2. Publicly shown non-dimming used chips (`used_chip_for` ticks count DOWN from `used_chip_ticks`).
+        if let Some(u) = b.used_chip_for(me) {
+            let is_new = self.last_telop_chip != Some(u.chip) || u.ticks > self.last_telop_ticks;
+            self.last_telop_chip = Some(u.chip);
+            self.last_telop_ticks = u.ticks;
+            if is_new && self.last_dim_telop_chip != Some(u.chip) {
+                self.record_opp_chip(b, u.chip);
+            }
+        } else {
+            self.last_telop_chip = None;
+            self.last_telop_ticks = 0;
+        }
+
+        if sim::fight_runs(b) && !b.is_dimmed() {
+            if let Some(op) = sim::navi_panel(b, me) {
+                let cur = (mirror_x(op.x), op.y);
+                if let Some(prev) = self.own_panel
+                    && prev != cur
+                {
+                    self.own_last_delta = [
+                        (cur.0 as i16 - prev.0 as i16).clamp(-5, 5) as i8,
+                        (cur.1 as i16 - prev.1 as i16).clamp(-2, 2) as i8,
+                    ];
+                    self.own_move_age = 0;
+                } else {
+                    self.own_move_age = self.own_move_age.saturating_add(1);
+                }
+                self.own_panel = Some(cur);
+            }
+            let other = b.player(them).filter(|&r| b.objects.is_allocated(r) && seen(b, me, r));
+            if let Some(r) = other {
+                let p = b.objects.get(r).panel;
+                let cur = (mirror_x(p.x), p.y);
+                if let Some(prev) = self.enemy_panel
+                    && prev != cur
+                {
+                    self.enemy_delta2 = self.enemy_delta1;
+                    self.enemy_delta1 = [
+                        (cur.0 as i16 - prev.0 as i16).clamp(-5, 5) as i8,
+                        (cur.1 as i16 - prev.1 as i16).clamp(-2, 2) as i8,
+                    ];
+                    self.enemy_move_age = 0;
+                } else {
+                    self.enemy_move_age = self.enemy_move_age.saturating_add(1);
+                }
+                self.enemy_panel = Some(cur);
+                let flashing = b.objects.get(r).collision.is_some_and(|ci| {
+                    b.collision.get(ci).f1.intersects(StatusFlags::FLASHING | StatusFlags::INVULNERABLE)
+                });
+                if flashing {
+                    self.enemy_flashing_ticks = self.enemy_flashing_ticks.saturating_add(1);
+                } else {
+                    self.enemy_flashing_ticks = 0;
+                }
+            } else {
+                self.enemy_move_age = self.enemy_move_age.saturating_add(1);
+                self.enemy_flashing_ticks = 0;
+            }
+
+            let own_frac = b.player(me).filter(|&r| b.objects.is_allocated(r)).map_or(self.last_own_hp, |r| {
+                let o = b.objects.get(r);
+                if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }
+            });
+            let opp_frac = other.map_or(self.last_opp_hp, |r| {
+                let o = b.objects.get(r);
+                if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }
+            });
+            self.last_own_hp = own_frac;
+            self.last_opp_hp = opp_frac;
+            if self.hp_sample_counter == 0 {
+                let idx = (self.hp_ring_idx as usize) % 16;
+                self.hp_ring[idx] = (own_frac, opp_frac);
+                self.hp_ring_idx = ((idx + 1) % 16) as u8;
+                if self.hp_ring_len < 16 {
+                    self.hp_ring_len += 1;
+                }
+            }
+            self.hp_sample_counter = (self.hp_sample_counter + 1) & 3;
+        }
+    }
+
+    fn record_opp_chip(&mut self, b: &Battle, chip: ChipHandle) {
+        if (chip.0 as usize) >= b.content.defs.chips.len() {
+            return;
+        }
+        if let Some(pos) = self.seen.iter().position(|e| e.present && e.chip == chip) {
+            self.seen[pos].count = self.seen[pos].count.saturating_add(1);
+            self.seen[pos].last_seen_time = b.round.battle_time;
+            self.seen[..=pos].rotate_right(1);
+        } else {
+            self.seen.rotate_right(1);
+            self.seen[0] = SeenOppChip { chip, count: 1, last_seen_time: b.round.battle_time, present: true };
+        }
+        let c = b.content.chip(chip);
+        self.opp_chips_seen = self.opp_chips_seen.saturating_add(1);
+        match c.class {
+            ChipClass::Mega => self.opp_mega_seen = self.opp_mega_seen.saturating_add(1),
+            ChipClass::Giga => self.opp_giga_seen = self.opp_giga_seen.saturating_add(1),
+            _ => {}
+        }
+        if c.flags.contains(ChipFlags::DARK) {
+            self.opp_dark_seen = self.opp_dark_seen.saturating_add(1);
+        }
+        if c.flags.contains(ChipFlags::DIMMING) {
+            self.opp_dimming_seen = self.opp_dimming_seen.saturating_add(1);
+        }
+        if c.damage == 0 {
+            self.opp_zero_dmg_seen = self.opp_zero_dmg_seen.saturating_add(1);
+        }
+    }
+
+    /// `(own_hp_delta_60, opp_hp_delta_60)` over up to the last 64 undimmed fight ticks.
+    pub fn hp_deltas_60(&self) -> (f32, f32) {
+        if self.hp_ring_len < 2 {
+            return (0.0, 0.0);
+        }
+        let oldest_idx = if self.hp_ring_len < 16 { 0 } else { (self.hp_ring_idx as usize) % 16 };
+        let (old_own, old_opp) = self.hp_ring[oldest_idx];
+        ((self.last_own_hp - old_own).clamp(-1.0, 1.0), (self.last_opp_hp - old_opp).clamp(-1.0, 1.0))
+    }
+
+    pub fn unique_seen_count(&self) -> usize {
+        self.seen.iter().filter(|e| e.present).count()
+    }
+}
+
 /// Viewer-side context outside the raw `Battle` struct.
 #[derive(Clone, Copy, Debug)]
 pub struct HybridExtra {
@@ -198,6 +441,8 @@ pub struct HybridExtra {
     pub enemy_stationary_ticks: u32,
     /// Ticks since our own navi last changed panels (breaks deterministic neutral-freeze loops).
     pub own_stationary_ticks: u32,
+    /// Fair per-round public opponent chip memory and short temporal history.
+    pub memory: MatchMemory,
 }
 
 impl Default for HybridExtra {
@@ -212,6 +457,7 @@ impl Default for HybridExtra {
             button_effects: [ButtonEffect::None; SLOTS],
             enemy_stationary_ticks: 0,
             own_stationary_ticks: 0,
+            memory: MatchMemory::default(),
         }
     }
 }
@@ -362,6 +608,7 @@ pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, 
     encode_chips(&v, extra, out);
     encode_rules(&v, out);
     encode_forms(&v, other, out);
+    encode_opp_used(&v, extra, out);
 }
 
 fn phase(b: &Battle) -> usize {
@@ -507,6 +754,34 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
         row[se + 3] = md as f32 / 8.0;
     }
     row[se + 4] = clip(extra.own_stationary_ticks as f32 / 60.0, 0.0, 3.0);
+
+    // Short temporal fight history (strictly public).
+    let tm = general::temporal;
+    let mem = &extra.memory;
+    row[tm] = mem.own_last_delta[0] as f32 / 5.0;
+    row[tm + 1] = mem.own_last_delta[1] as f32 / 2.0;
+    row[tm + 2] = clip(mem.own_move_age as f32 / 60.0, 0.0, 3.0);
+    row[tm + 3] = mem.enemy_delta1[0] as f32 / 5.0;
+    row[tm + 4] = mem.enemy_delta1[1] as f32 / 2.0;
+    row[tm + 5] = mem.enemy_delta2[0] as f32 / 5.0;
+    row[tm + 6] = mem.enemy_delta2[1] as f32 / 2.0;
+    row[tm + 7] = clip(mem.enemy_move_age as f32 / 60.0, 0.0, 3.0);
+    let (own_hd60, opp_hd60) = mem.hp_deltas_60();
+    row[tm + 8] = own_hd60;
+    row[tm + 9] = opp_hd60;
+    row[tm + 10] = (own_hd60 - opp_hd60).clamp(-1.0, 1.0);
+    row[tm + 11] = clip(mem.enemy_flashing_ticks as f32 / 120.0, 0.0, 2.0);
+
+    // Public opponent chip card-counting summary.
+    let om = general::opp_memory;
+    row[om] = clip(mem.opp_chips_seen as f32 / 15.0, 0.0, 2.0);
+    row[om + 1] = clip(mem.opp_mega_seen as f32 / 5.0, 0.0, 2.0);
+    row[om + 2] = clip(mem.opp_giga_seen as f32 / 2.0, 0.0, 2.0);
+    row[om + 3] = clip(mem.opp_dark_seen as f32 / 3.0, 0.0, 2.0);
+    row[om + 4] = clip(mem.opp_dimming_seen as f32 / 8.0, 0.0, 2.0);
+    row[om + 5] = clip(mem.opp_zero_dmg_seen as f32 / 8.0, 0.0, 2.0);
+    row[om + 6] = mem.unique_seen_count() as f32 / spec::OPP_USED_TOKENS as f32;
+    row[om + 7] = ((30.0 - mem.opp_chips_seen as f32).max(0.0)) / 30.0;
 
     put_ids(ids, 0, v.names.navis.get(b.stats[v.me as usize].navi.0 as usize).copied().unwrap_or_default());
     if other.is_some() {
@@ -1388,6 +1663,41 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
     }
 }
 
+fn encode_opp_used(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+    let content = &*v.b.content;
+    let now = v.b.round.battle_time;
+    let mut n = 0usize;
+    for (idx, entry) in extra.memory.seen.iter().enumerate() {
+        if !entry.present || (entry.chip.0 as usize) >= content.defs.chips.len() {
+            continue;
+        }
+        if n >= spec::OPP_USED_TOKENS {
+            break;
+        }
+        let c = content.chip(entry.chip);
+        let (row, ids) = out.token(spec::OPP_USED, n);
+        let class = match c.class {
+            ChipClass::Standard => 0,
+            ChipClass::Mega => 1,
+            ChipClass::Giga => 2,
+            ChipClass::Special => 3,
+            ChipClass::ProgramAdvance => 4,
+        };
+        one_hot(row, opp_used::class, 5, class);
+        one_hot(row, opp_used::element, 6, (c.element as usize).min(5));
+        let st = opp_used::stats;
+        row[st] = clip(c.damage as f32 / 400.0, 0.0, 5.0);
+        row[st + 1] = flag(c.flags.contains(ChipFlags::DIMMING));
+        row[st + 2] = flag(c.flags.contains(ChipFlags::DARK));
+        row[st + 3] = flag(c.damage == 0);
+        row[st + 4] = clip(entry.count as f32 / 4.0, 0.0, 2.0);
+        row[st + 5] = clip(now.saturating_sub(entry.last_seen_time) as f32 / 1800.0, 0.0, 2.0);
+        row[st + 6] = flag(idx == 0);
+        put_ids(ids, 0, v.names.chip(entry.chip));
+        n += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1462,7 +1772,14 @@ mod tests {
                 env.run(ticks);
                 for viewer in 0..2u8 {
                     let b = env.battle();
-                    let extra = HybridExtra { delay: 10, button_effects: probe_screen_buttons(b, viewer), ..HybridExtra::default() };
+                    let mut mem_clean = MatchMemory::default();
+                    mem_clean.push(b, viewer);
+                    let extra = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(b, viewer),
+                        memory: mem_clean,
+                        ..HybridExtra::default()
+                    };
                     let mut clean = HybridObs::new();
                     encode(b, viewer, &hnames, &extra, &mut clean);
                     for (s, buf) in spec::SETS.iter().zip(&clean.sets) {
@@ -1471,8 +1788,16 @@ mod tests {
                     }
                     let mut scrambled = b.clone();
                     scramble(&mut scrambled, viewer, &mut rng);
+                    let mut mem_after = MatchMemory::default();
+                    mem_after.push(&scrambled, viewer);
+                    let extra_after = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(&scrambled, viewer),
+                        memory: mem_after,
+                        ..HybridExtra::default()
+                    };
                     let mut after = HybridObs::new();
-                    encode(&scrambled, viewer, &hnames, &extra, &mut after);
+                    encode(&scrambled, viewer, &hnames, &extra_after, &mut after);
                     assert_eq!(clean, after, "{game} seed {seed} ticks {ticks} viewer {viewer}: hidden state leaked!");
                 }
             }

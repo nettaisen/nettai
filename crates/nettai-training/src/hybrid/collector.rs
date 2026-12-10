@@ -11,7 +11,7 @@ use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
 use crate::env;
 use crate::hybrid::net::{HybridKnobs, HybridNet, HybridScratch};
-use crate::hybrid::observe::{self, HybridExtra, HybridNames, HybridObs, legal_screen_actions, probe_screen_buttons};
+use crate::hybrid::observe::{self, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
 use crate::hybrid::search::{self, HybridFightCtx, ProtocolCache, screen_choice_to_action};
 use crate::hybrid::spec;
 use crate::observe::AttackHistory;
@@ -92,6 +92,32 @@ pub struct CollectOpts {
     /// Hybrid still executes its own actions (visiting its own state distribution), while
     /// the shadow teacher records what it would have pressed on those exact delayed states.
     pub teacher: Option<nettai_ai::Level>,
+}
+
+/// Options for pure self-play counterfactual Custom Screen rollouts ([`HybridCollector::collect_screen_cf`]).
+#[derive(Clone)]
+pub struct ScreenCfOpts {
+    pub rounds: usize,
+    pub agent: SeatAgent,
+    pub opponent: SeatAgent,
+    pub seed: u64,
+    pub max_candidates: usize,
+    pub rollout_ticks: u32,
+    pub cf_temp: f32,
+}
+
+/// Options for variance-reduced paired duplicate-deal self-play ([`HybridCollector::collect_paired_selfplay`]).
+#[derive(Clone)]
+pub struct PairedSelfPlayOpts {
+    pub deals: usize,
+    pub learner: SeatAgent,
+    pub opponent: SeatAgent,
+    pub seed: u64,
+    pub delay: (u16, u16),
+    pub k: u32,
+    pub fight_sample_rate: f32,
+    pub judged_cost: f32,
+    pub mirror: bool,
 }
 
 /// Compact CSR buffers for one token set across `N` collected samples.
@@ -347,6 +373,92 @@ impl HybridCollector {
         let mut merged = CollectedBatch::new();
         for res in std::mem::take(&mut *out_batches.lock().unwrap()) {
             merged.extend_from(res?);
+        }
+        merged.stats.seconds = t0.elapsed().as_secs_f64();
+        Ok(merged)
+    }
+
+    /// Collect pure self-play counterfactual Custom Screen rollouts (ZERO Heuristic Hard!).
+    ///
+    /// On each fresh Custom Screen (`selected == 0`) visited by `opts.agent`, branches `K`
+    /// distinct candidate opening clicks from the exact same battle state, completes each hand
+    /// against `opts.opponent` with a shared RNG seed, and simulates `opts.rollout_ticks`
+    /// undimmed fight ticks (~1-2 turns) using fast Hybrid search.
+    ///
+    /// Returns a compact CSR [`CollectedBatch`] containing:
+    /// - `phase == 1`: `fight_start` observations grouped by `search_value == group_id`, with
+    ///   `opp_action = cand_action`, `hp_delta = cf_return`, `outcome = cf_return - mean_cf`.
+    /// - `phase == 2`: root Custom Screen observations with `search_value == group_id`,
+    ///   `pi_screen` = counterfactual softmax over tested candidates, `hp_delta = best_cf - mean_cf`,
+    ///   `outcome = best_cf - worst_cf`, `opp_action = best_cand_action`.
+    pub fn collect_screen_cf(&self, opts: ScreenCfOpts) -> Result<CollectedBatch, String> {
+        let SeatAgent::Hybrid { ref net, ref knobs, .. } = opts.agent else {
+            return Err("collect_screen_cf requires a Hybrid agent".into());
+        };
+        let net = net.clone();
+        let knobs = knobs.clone();
+        let t0 = Instant::now();
+        let threads = self.cfg.threads.max(1).min(opts.rounds.max(1));
+        let next = Arc::new(AtomicUsize::new(0));
+        let next_gid = Arc::new(AtomicUsize::new(1));
+        let out_batches: Arc<Mutex<Vec<Result<CollectedBatch, String>>>> = Arc::new(Mutex::new(Vec::with_capacity(threads)));
+
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let games = self.games.clone();
+                let cfg = self.cfg.clone();
+                let net = net.clone();
+                let knobs = knobs.clone();
+                let opts = opts.clone();
+                let next = next.clone();
+                let next_gid = next_gid.clone();
+                let out_batches = out_batches.clone();
+                scope.spawn(move || {
+                    let res = collect_screen_cf_worker(&games, &cfg, &net, &knobs, &opts, &next, &next_gid);
+                    out_batches.lock().unwrap().push(res);
+                });
+            }
+        });
+
+        let mut merged = CollectedBatch::new();
+        for res in std::mem::take(&mut *out_batches.lock().unwrap()) {
+            merged.extend_from(res?);
+        }
+        merged.stats.seconds = t0.elapsed().as_secs_f64();
+        Ok(merged)
+    }
+
+    /// Collect variance-reduced paired duplicate-deal self-play against `opts.opponent` (ZERO Heuristic Hard!).
+    ///
+    /// For each deal, plays BOTH legs (`learner=seat0 vs opp=seat1` AND `opp=seat0 vs learner=seat1`)
+    /// on the exact same deal/folders/seed, recording `learner`'s decisions with deal-neutral paired
+    /// outcome `0.5 * (out_leg0 + out_leg1)` (`+1` won both, `-1` lost both, `0` split -> zero deal luck!).
+    pub fn collect_paired_selfplay(&self, opts: PairedSelfPlayOpts) -> Result<CollectedBatch, String> {
+        let t0 = Instant::now();
+        let threads = self.cfg.threads.max(1).min(opts.deals.max(1));
+        let next = Arc::new(AtomicUsize::new(0));
+        let out_batches: Arc<Mutex<Vec<Result<CollectedBatch, String>>>> = Arc::new(Mutex::new(Vec::with_capacity(threads)));
+
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                let games = self.games.clone();
+                let cfg = self.cfg.clone();
+                let opts = opts.clone();
+                let next = next.clone();
+                let out_batches = out_batches.clone();
+                scope.spawn(move || {
+                    let res = collect_paired_selfplay_worker(&games, &cfg, &opts, &next);
+                    out_batches.lock().unwrap().push(res);
+                });
+            }
+        });
+
+        let mut merged = CollectedBatch::new();
+        for res in std::mem::take(&mut *out_batches.lock().unwrap()) {
+            merged.extend_from(res?);
+        }
+        if merged.stats.completed > 0 {
+            merged.stats.avg_fight_ticks /= merged.stats.completed as f64;
         }
         merged.stats.seconds = t0.elapsed().as_secs_f64();
         Ok(merged)
@@ -654,6 +766,7 @@ fn collect_screen_rankings_worker(
             nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false),
         ];
         let mut attack_log = AttackHistory::default();
+        let mut memories = [MatchMemory::default(), MatchMemory::default()];
         let mut opener_at: Option<u32> = None;
         let mut opener_side: usize = 0;
         let mut captured_this_screen = [false; 2];
@@ -733,6 +846,7 @@ fn collect_screen_rankings_worker(
                         delay: knobs.delay,
                         log: attack_log,
                         button_effects: probe_screen_buttons(&b, s_u8),
+                        memory: memories[side],
                         ..HybridExtra::default()
                     };
                     observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
@@ -778,7 +892,7 @@ fn collect_screen_rankings_worker(
 
                     if !neg_battles.is_empty() {
                         let gid = next_gid.fetch_add(1, Ordering::Relaxed) as f32;
-                        let end_extra = HybridExtra { delay: knobs.delay, log: attack_log, ..HybridExtra::default() };
+                        let end_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[side], ..HybridExtra::default() };
                         let dummy = PendingSample {
                             obs: HybridObs::new(),
                             phase: 1,
@@ -833,11 +947,830 @@ fn collect_screen_rankings_worker(
             }
             if b.round.mode != mode::CUSTOM {
                 attack_log.push(&b);
+                memories[0].push(&b, 0);
+                memories[1].push(&b, 1);
+            } else {
+                memories[0].clear_turn_temporal();
+                memories[1].clear_turn_temporal();
             }
             total_ticks += 1;
         }
         batch.stats.rounds += 1;
         batch.stats.completed += 1;
+    }
+    Ok(batch)
+}
+
+fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
+    match spec {
+        SeatAgent::Hybrid { net, knobs, search_temp } => {
+            let mut fk = knobs.clone();
+            fk.candidates = fk.candidates.min(4);
+            fk.opp_branches = 0;
+            fk.horizon = fk.horizon.min(36);
+            fk.cap = fk.cap.min(280);
+            fk.two_ply = false;
+            fk.screen_lookahead = 0;
+            fk.greedy = true;
+            fk.epsilon = 0.0;
+            SeatAgent::Hybrid { net: net.clone(), knobs: fk, search_temp: *search_temp }
+        }
+        other => other.clone(),
+    }
+}
+
+/// Complete a custom screen on `b` where seat 0 starts with `first_action` and finishes greedily via `net`,
+/// while seat 1 finishes its own custom screen via `opp_spec` (synchronized by `branch_seed`).
+#[allow(clippy::too_many_arguments)]
+fn complete_cf_screen_pair(
+    b: &mut Battle,
+    first_action: usize,
+    game: &LoadedGame,
+    net: &Arc<HybridNet>,
+    knobs: &HybridKnobs,
+    opp_spec: &SeatAgent,
+    mem0: MatchMemory,
+    mem1: MatchMemory,
+    attack_log: AttackHistory,
+    branch_seed: u64,
+    obs: &mut HybridObs,
+    scratch0: &mut HybridScratch,
+    mut scratch1: Option<&mut HybridScratch>,
+) -> bool {
+    let mut opp_seat = RuntimeSeat::from_spec(opp_spec.clone(), branch_seed ^ 0x1111, None);
+    let mut rng0 = SplitMix64::new(branch_seed ^ 0x3333);
+    let mut first_sent = false;
+    let mut dec0: u16 = 0;
+    let mut ref_s0: u16 = 0;
+    let mut ref_f0: u8 = 0;
+    let mut btn_eff0 = [ButtonEffect::None; SLOTS];
+    let mut probed0 = false;
+    let mut last_sent0: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
+    let max_dec = net.screen_decisions();
+
+    for _ in 0..320u32 {
+        if b.round.mode != mode::CUSTOM {
+            return b.round_end().is_none();
+        }
+        let mut ticks = [PlayerTick::default(); 2];
+
+        // Seat 0: opening click `first_action`, then greedy `net` screen policy.
+        if let Some(scr) = b.custom.sides[0].screen.filter(|s| s.phase == Phase::Choosing) {
+            let cur_att = scr
+                .slots
+                .iter()
+                .enumerate()
+                .fold(0u16, |m, (i, sl)| if sl.attached.is_some() { m | (1 << i) } else { m });
+            if let Some((prev, sel0, form0, trade0, att0)) = last_sent0.take()
+                && scr.selected == sel0
+                && scr.form == form0
+                && scr.trade.is_some() == trade0
+                && cur_att == att0
+            {
+                match prev {
+                    ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => ref_s0 |= 1 << sl,
+                    ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => ref_f0 |= 1 << k,
+                    _ => {}
+                }
+            } else {
+                probed0 = false;
+            }
+            let choice = if !first_sent {
+                first_sent = true;
+                Some(search::action_to_screen_choice(first_action, &scr))
+            } else {
+                if !probed0 {
+                    btn_eff0 = probe_screen_buttons(b, 0);
+                    probed0 = true;
+                }
+                let only_ok = dec0 >= max_dec;
+                let legal = legal_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
+                let extra = HybridExtra {
+                    delay: knobs.delay,
+                    log: attack_log,
+                    refused_slots: ref_s0,
+                    refused_forms: ref_f0,
+                    screen_decisions: dec0,
+                    only_ok,
+                    button_effects: btn_eff0,
+                    memory: mem0,
+                    ..HybridExtra::default()
+                };
+                observe::encode(b, 0, &game.names, &extra, obs);
+                let out = net.forward(obs, crate::hybrid::net::HybridHeads::Screen, scratch0);
+                let mut logits = out.screen.unwrap();
+                for i in 0..spec::SCREEN_ACTIONS {
+                    if !legal[i] {
+                        logits[i] = f32::NEG_INFINITY;
+                    }
+                }
+                (0..spec::SCREEN_ACTIONS)
+                    .filter(|&i| logits[i].is_finite())
+                    .max_by(|&a, &bi| logits[a].total_cmp(&logits[bi]).then(bi.cmp(&a)))
+                    .map(|a| search::action_to_screen_choice(a, &scr))
+            };
+            if let Some(ch) = choice {
+                dec0 = dec0.saturating_add(1);
+                last_sent0 = Some((ch, scr.selected, scr.form, scr.trade.is_some(), cur_att));
+                ticks[0] = PlayerTick::default().with_choice(Some(ch));
+            }
+        }
+
+        // Seat 1: opponent screen decision (synchronized across all K branches).
+        match &mut opp_seat {
+            RuntimeSeat::Heuristic(f) => {
+                if b.custom.sides[1].screen.is_some_and(|s| s.phase == Phase::Choosing) {
+                    ticks[1] = PlayerTick::default().with_choice(f.screen_tick(b, 1));
+                }
+            }
+            RuntimeSeat::Bot(_) => {
+                if let Some(scr) = b.custom.sides[1].screen.filter(|s| s.phase == Phase::Choosing) {
+                    let ch = if scr.selected == 0 {
+                        scr.slots
+                            .iter()
+                            .enumerate()
+                            .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
+                            .map(|(i, _)| ScreenChoice::Pick(i as u8))
+                            .unwrap_or(ScreenChoice::Ok)
+                    } else {
+                        ScreenChoice::Ok
+                    };
+                    ticks[1] = PlayerTick::default().with_choice(Some(ch));
+                }
+            }
+            RuntimeSeat::Hybrid {
+                net: onet,
+                knobs: oknobs,
+                screen_decisions,
+                refused_slots,
+                refused_forms,
+                button_effects,
+                buttons_probed,
+                last_screen_sent,
+                rng: srng,
+                ..
+            } => {
+                if let Some(scr) = b.custom.sides[1].screen.filter(|s| s.phase == Phase::Choosing) {
+                    let cur_att = scr
+                        .slots
+                        .iter()
+                        .enumerate()
+                        .fold(0u16, |m, (i, sl)| if sl.attached.is_some() { m | (1 << i) } else { m });
+                    if let Some((prev, sel0, form0, trade0, att0)) = last_screen_sent.take()
+                        && scr.selected == sel0
+                        && scr.form == form0
+                        && scr.trade.is_some() == trade0
+                        && cur_att == att0
+                    {
+                        match prev {
+                            ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                            ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                            _ => {}
+                        }
+                    } else {
+                        *buttons_probed = false;
+                    }
+                    if !*buttons_probed {
+                        *button_effects = probe_screen_buttons(b, 1);
+                        *buttons_probed = true;
+                    }
+                    let only_ok = *screen_decisions >= onet.screen_decisions();
+                    let extra = HybridExtra {
+                        delay: oknobs.delay,
+                        log: attack_log,
+                        refused_slots: *refused_slots,
+                        refused_forms: *refused_forms,
+                        screen_decisions: *screen_decisions,
+                        only_ok,
+                        button_effects: *button_effects,
+                        memory: mem1,
+                        ..HybridExtra::default()
+                    };
+                    let sc1 = scratch1.as_deref_mut().expect("opp hybrid scratch");
+                    if let Some(dec) = search::decide_screen(b, 1, &extra, oknobs, 0.01, srng.next_u64(), &game.names, onet, obs, sc1) {
+                        *screen_decisions = screen_decisions.saturating_add(1);
+                        *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
+                        ticks[1] = PlayerTick::default().with_choice(Some(dec.choice));
+                    }
+                }
+            }
+        }
+        let _ = rng0.next_u64();
+        if !sim::step_ticks(b, ticks) {
+            return false;
+        }
+    }
+    b.round.mode != mode::CUSTOM && b.round_end().is_none()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_screen_cf_worker(
+    games: &[LoadedGame],
+    cfg: &CollectorConfig,
+    net: &Arc<HybridNet>,
+    knobs: &HybridKnobs,
+    opts: &ScreenCfOpts,
+    next: &AtomicUsize,
+    next_gid: &AtomicUsize,
+) -> Result<CollectedBatch, String> {
+    let mut batch = CollectedBatch::new();
+    let mut obs = HybridObs::new();
+    let mut scratch0 = net.scratch();
+    let mut scratch1 = match &opts.opponent {
+        SeatAgent::Hybrid { net: onet, .. } => Some(onet.scratch()),
+        _ => None,
+    };
+    let fast0 = fast_rollout_agent(&opts.agent);
+    let fast1 = fast_rollout_agent(&opts.opponent);
+    let mut cf_cfg = cfg.clone();
+    cf_cfg.max_fight_ticks = opts.rollout_ticks.max(120);
+
+    let hand_sig = |b: &Battle, side: usize| {
+        let h = &b.hands[side];
+        (h.ids, h.damage, h.attack_bonus, b.stats[side].form)
+    };
+    let hp_frac = |b: &Battle, side: u8| {
+        let max_hp = sim::navi_max_hp(b, side).max(1) as f32;
+        sim::navi_hp(b, side) as f32 / max_hp
+    };
+
+    loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        if idx >= opts.rounds {
+            break;
+        }
+        let r_seed = opts.seed.wrapping_add((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut rng = SplitMix64::new(r_seed);
+        let g_idx = (rng.next_u64() as usize) % games.len();
+        let game = &games[g_idx];
+
+        let mut picks = Picks::new(rng.next_u64() as u32);
+        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let m_seed = picks.next() as u32;
+        let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
+        let mut b = Set::of(&game.content, &m, m_seed).start();
+
+        let mut seats = [
+            RuntimeSeat::from_spec(fast0.clone(), rng.next_u64(), None),
+            RuntimeSeat::from_spec(fast1.clone(), rng.next_u64(), None),
+        ];
+        let mut attack_log = AttackHistory::default();
+        let mut memories = [MatchMemory::default(), MatchMemory::default()];
+        let mut opener_at: Option<u32> = None;
+        let mut opener_side: usize = 0;
+        let mut captured_this_screen = false;
+        let mut fight_ticks = 0u32;
+        let mut screen_ticks = 0u32;
+        let mut total_ticks = 0u32;
+        let max_total = cfg.max_fight_ticks * 4 + MAX_SCREEN_TICKS * 4;
+
+        loop {
+            if b.round_end().is_some()
+                || (b.round.mode == mode::FIGHTING && matches!(b.fight.state, fight::WIN | fight::LOSE | fight::DRAW))
+                || fight_ticks > cfg.max_fight_ticks
+                || screen_ticks > MAX_SCREEN_TICKS
+                || total_ticks > max_total
+            {
+                break;
+            }
+            let in_custom = b.round.mode == mode::CUSTOM;
+            let fighting = sim::fight_runs(&b);
+            if in_custom {
+                screen_ticks += 1;
+                opener_at = None;
+            } else {
+                screen_ticks = 0;
+                captured_this_screen = false;
+                if fighting && !b.is_dimmed() {
+                    fight_ticks += 1;
+                }
+            }
+
+            // Counterfactual Custom Screen branching on seat 0's fresh screen (`selected == 0`).
+            if in_custom
+                && !captured_this_screen
+                && let Some(scr) = b.custom.sides[0].screen.filter(|s| s.phase == Phase::Choosing && s.selected == 0)
+            {
+                captured_this_screen = true;
+                memories[0].clear_turn_temporal();
+                memories[1].clear_turn_temporal();
+                let legal = legal_screen_actions(&b, 0, 0, 0, false);
+                let legal_count = legal.iter().filter(|&&v| v).count();
+                if legal_count >= 2 {
+                    let root_extra = HybridExtra {
+                        delay: knobs.delay,
+                        log: attack_log,
+                        button_effects: probe_screen_buttons(&b, 0),
+                        memory: memories[0],
+                        ..HybridExtra::default()
+                    };
+                    let mut root_obs = HybridObs::new();
+                    observe::encode(&b, 0, &game.names, &root_extra, &mut root_obs);
+                    let out = net.forward(&root_obs, crate::hybrid::net::HybridHeads::Screen, &mut scratch0);
+                    let mut logits = out.screen.unwrap();
+                    for i in 0..spec::SCREEN_ACTIONS {
+                        if !legal[i] {
+                            logits[i] = f32::NEG_INFINITY;
+                        }
+                    }
+                    let mut order: Vec<usize> = (0..spec::SCREEN_ACTIONS).filter(|&i| logits[i].is_finite()).collect();
+                    order.sort_by(|&a, &bi| logits[bi].total_cmp(&logits[a]).then(a.cmp(&bi)));
+                    let max_k = opts.max_candidates.clamp(2, 8);
+                    let mut cands: Vec<usize> = order.iter().copied().take(2.min(max_k)).collect();
+                    if cands.len() < max_k
+                        && let Some(&best_btn) = order.iter().find(|&&i| i < SLOTS && matches!(scr.slots[i].kind, SlotKind::Button { .. }))
+                        && !cands.contains(&best_btn)
+                    {
+                        cands.push(best_btn);
+                    }
+                    if cands.len() < max_k
+                        && let Some(&best_form) = order.iter().find(|&&i| i >= SLOTS)
+                        && !cands.contains(&best_form)
+                    {
+                        cands.push(best_form);
+                    }
+                    // Include 1 random exploratory legal action (discovers hands beyond BC policy).
+                    let rem: Vec<usize> = order.iter().copied().filter(|a| !cands.contains(a)).collect();
+                    if cands.len() < max_k && !rem.is_empty() {
+                        let pick = rem[(rng.next_u64() as usize) % rem.len()];
+                        cands.push(pick);
+                    }
+                    for &a in &order {
+                        if cands.len() >= max_k {
+                            break;
+                        }
+                        if !cands.contains(&a) {
+                            cands.push(a);
+                        }
+                    }
+
+                    let branch_seed = rng.next_u64();
+                    let mut seen_sigs = Vec::with_capacity(cands.len());
+                    let mut branches: Vec<(usize, HybridObs, Battle)> = Vec::with_capacity(cands.len());
+                    let fs_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[0], ..HybridExtra::default() };
+                    for &a_k in &cands {
+                        let mut b_k = b.clone();
+                        if !complete_cf_screen_pair(
+                            &mut b_k,
+                            a_k,
+                            game,
+                            net,
+                            knobs,
+                            &fast1,
+                            memories[0],
+                            memories[1],
+                            attack_log,
+                            branch_seed,
+                            &mut obs,
+                            &mut scratch0,
+                            scratch1.as_mut(),
+                        ) {
+                            continue;
+                        }
+                        let sig = hand_sig(&b_k, 0);
+                        if seen_sigs.contains(&sig) {
+                            continue;
+                        }
+                        seen_sigs.push(sig);
+                        let mut fs_obs = HybridObs::new();
+                        observe::encode(&b_k, 0, &game.names, &fs_extra, &mut fs_obs);
+                        branches.push((a_k, fs_obs, b_k));
+                    }
+
+                    if branches.len() >= 2 {
+                        let mut rets: Vec<f32> = Vec::with_capacity(branches.len());
+                        for (_, _, b_k) in &mut branches {
+                            let own0 = hp_frac(b_k, 0);
+                            let opp0 = hp_frac(b_k, 1);
+                            let summary = play_round(
+                                b_k,
+                                game,
+                                &cf_cfg,
+                                [fast0.clone(), fast1.clone()],
+                                [false, false],
+                                branch_seed ^ 0x2222,
+                                (knobs.delay, knobs.delay),
+                                knobs.k,
+                                0.0,
+                                0.0,
+                                &mut obs,
+                                [Some(&mut scratch0), scratch1.as_mut()],
+                                None,
+                                g_idx as i8,
+                                None,
+                            );
+                            let own1 = hp_frac(b_k, 0);
+                            let opp1 = hp_frac(b_k, 1);
+                            let term = summary.result[0] as f32;
+                            let cf_ret = (own1 - own0) - (opp1 - opp0) + 0.50 * term;
+                            rets.push(cf_ret);
+                        }
+                        let mean_ret: f32 = rets.iter().sum::<f32>() / rets.len() as f32;
+                        let best_ret = rets.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                        let worst_ret = rets.iter().copied().fold(f32::INFINITY, f32::min);
+                        let spread = best_ret - worst_ret;
+                        if spread > 1e-4 {
+                            let gid = next_gid.fetch_add(1, Ordering::Relaxed) as f32;
+                            let best_idx = rets
+                                .iter()
+                                .enumerate()
+                                .max_by(|(_, a), (_, bi)| a.total_cmp(bi))
+                                .map(|(i, _)| i)
+                                .unwrap_or(0);
+                            let best_a = branches[best_idx].0;
+
+                            // Push fight_start counterfactual hand samples (phase == 1).
+                            for ((a_k, fs_obs, _), &cf_ret) in branches.iter().zip(&rets) {
+                                let rec = PendingSample {
+                                    obs: HybridObs::new(),
+                                    phase: 1,
+                                    legal_screen: [false; spec::SCREEN_ACTIONS],
+                                    pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                    pi_screen: [0.0; spec::SCREEN_ACTIONS],
+                                    opp_action: *a_k as i8,
+                                    search_value: gid,
+                                    fight_tick_idx: None,
+                                    own_hp_frac: 0.0,
+                                    opp_hp_frac: 0.0,
+                                };
+                                batch.push_sample(fs_obs, &rec, cf_ret - mean_ret, cf_ret, g_idx as i8);
+                            }
+
+                            // Push root screen distillation sample (phase == 2) with softmax over tested candidates.
+                            let inv_t = 1.0 / opts.cf_temp.max(1e-3);
+                            let mut pi_s = [0.0f32; spec::SCREEN_ACTIONS];
+                            let mut sum_e = 0.0f32;
+                            for ((a_k, _, _), &cf_ret) in branches.iter().zip(&rets) {
+                                let e = ((cf_ret - best_ret) * inv_t).exp();
+                                pi_s[*a_k] = e;
+                                sum_e += e;
+                            }
+                            if sum_e > 0.0 {
+                                for v in &mut pi_s {
+                                    *v /= sum_e;
+                                }
+                            }
+                            let root_rec = PendingSample {
+                                obs: HybridObs::new(),
+                                phase: 2,
+                                legal_screen: legal,
+                                pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                pi_screen: pi_s,
+                                opp_action: best_a as i8,
+                                search_value: gid,
+                                fight_tick_idx: None,
+                                own_hp_frac: 0.0,
+                                opp_hp_frac: 0.0,
+                            };
+                            batch.push_sample(&root_obs, &root_rec, spread, best_ret - mean_ret, g_idx as i8);
+                            batch.stats.screen_decisions += 1;
+                        }
+                    }
+                }
+            }
+
+            // Advance main self-play trajectory by one tick using fast Hybrid seats.
+            let mut opener_l = [false; 2];
+            if sim::may_open(&b) {
+                let at = *opener_at.get_or_insert_with(|| {
+                    opener_side = (rng.next_u64() & 1) as usize;
+                    total_ticks + env::opener_wait(rng.next_u64())
+                });
+                if sim::presses_l(total_ticks, at) {
+                    opener_l[opener_side] = true;
+                }
+            } else {
+                opener_at = None;
+            }
+            let mut ticks = [PlayerTick::default(); 2];
+            for side in 0..2usize {
+                let s_u8 = side as u8;
+                let sc_opt = if side == 0 { Some(&mut scratch0) } else { scratch1.as_mut() };
+                match &mut seats[side] {
+                    RuntimeSeat::Heuristic(f) => {
+                        if in_custom {
+                            ticks[side] = PlayerTick::default().with_choice(f.screen_tick(&b, s_u8));
+                        } else if fighting {
+                            let mut k = f.fight_tick(&b, s_u8);
+                            if opener_l[side] {
+                                k.insert(Keys::L);
+                            }
+                            ticks[side] = PlayerTick::buttons(k);
+                        }
+                    }
+                    RuntimeSeat::Bot(bot) => {
+                        if in_custom {
+                            if let Some(scr) = b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing) {
+                                let ch = if scr.selected == 0 {
+                                    scr.slots
+                                        .iter()
+                                        .enumerate()
+                                        .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
+                                        .map(|(i, _)| ScreenChoice::Pick(i as u8))
+                                        .unwrap_or(ScreenChoice::Ok)
+                                } else {
+                                    ScreenChoice::Ok
+                                };
+                                ticks[side] = PlayerTick::default().with_choice(Some(ch));
+                            }
+                        } else if fighting {
+                            let mut k = bot.fight(&b, s_u8);
+                            if opener_l[side] {
+                                k.insert(Keys::L);
+                            }
+                            ticks[side] = PlayerTick::buttons(k);
+                        }
+                    }
+                    RuntimeSeat::Hybrid {
+                        net: snet,
+                        knobs: sknobs,
+                        search_temp,
+                        ring,
+                        my_inputs,
+                        held_first,
+                        held_after,
+                        held_first_ticks,
+                        decision_age,
+                        cmd_queue,
+                        cmd_dimmed_only,
+                        enemy_last_panel,
+                        enemy_stationary_ticks,
+                        own_last_panel,
+                        own_stationary_ticks,
+                        protocol_cache,
+                        screen_decisions,
+                        refused_slots,
+                        refused_forms,
+                        button_effects,
+                        buttons_probed,
+                        last_screen_sent,
+                        in_screen,
+                        fight_ticks: ft,
+                        rng: srng,
+                    } => {
+                        let sc = sc_opt.expect("hybrid scratch");
+                        if in_custom {
+                            if !*in_screen {
+                                for sl in ring.iter_mut() {
+                                    sl.0 = None;
+                                    sl.1 = None;
+                                }
+                                *my_inputs = [Keys::empty(); INPUT_RING];
+                                *ft = 0;
+                                *held_first = Keys::empty();
+                                *held_after = Keys::empty();
+                                *held_first_ticks = 0;
+                                *decision_age = 0;
+                                cmd_queue.clear();
+                                *cmd_dimmed_only = false;
+                                *enemy_last_panel = None;
+                                *enemy_stationary_ticks = 0;
+                                *own_last_panel = None;
+                                *own_stationary_ticks = 0;
+                                memories[side].clear_turn_temporal();
+                                *in_screen = true;
+                                *screen_decisions = 0;
+                                *refused_slots = 0;
+                                *refused_forms = 0;
+                                *button_effects = [ButtonEffect::None; SLOTS];
+                                *buttons_probed = false;
+                                *last_screen_sent = None;
+                            }
+                            if let Some(scr) = b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing) {
+                                let cur_att = scr
+                                    .slots
+                                    .iter()
+                                    .enumerate()
+                                    .fold(0u16, |m, (i, sl)| if sl.attached.is_some() { m | (1 << i) } else { m });
+                                if let Some((prev, sel0, form0, trade0, att0)) = last_screen_sent.take()
+                                    && scr.selected == sel0
+                                    && scr.form == form0
+                                    && scr.trade.is_some() == trade0
+                                    && cur_att == att0
+                                {
+                                    match prev {
+                                        ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                                        ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                                        _ => {}
+                                    }
+                                } else {
+                                    *buttons_probed = false;
+                                }
+                                if !*buttons_probed {
+                                    *button_effects = probe_screen_buttons(&b, s_u8);
+                                    *buttons_probed = true;
+                                }
+                                let only_ok = *screen_decisions >= snet.screen_decisions();
+                                let extra = HybridExtra {
+                                    delay: sknobs.delay,
+                                    log: attack_log,
+                                    refused_slots: *refused_slots,
+                                    refused_forms: *refused_forms,
+                                    screen_decisions: *screen_decisions,
+                                    only_ok,
+                                    button_effects: *button_effects,
+                                    enemy_stationary_ticks: *enemy_stationary_ticks,
+                                    own_stationary_ticks: *own_stationary_ticks,
+                                    memory: memories[side],
+                                };
+                                if let Some(dec) = search::decide_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
+                                    *screen_decisions = screen_decisions.saturating_add(1);
+                                    *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
+                                    ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
+                                }
+                            }
+                        } else {
+                            *in_screen = false;
+                            if fighting {
+                                let cur_ft = *ft;
+                                let k = sknobs.k;
+                                let d = sknobs.delay as u32;
+                                if (cur_ft + d).is_multiple_of(k) {
+                                    let slot = (((cur_ft + d) / k) as usize) % ring.len();
+                                    ring[slot] = (Some(cur_ft), Some(Box::new(b.clone())), attack_log, memories[side]);
+                                }
+                                if cmd_queue.is_empty() && cur_ft.is_multiple_of(k) {
+                                    let want = cur_ft.checked_sub(d);
+                                    let slot = ((cur_ft / k) as usize) % ring.len();
+                                    let (snap_tick, snap, log0, mem0) = match (&ring[slot], want) {
+                                        ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
+                                        _ => (cur_ft, b.clone(), attack_log, memories[side]),
+                                    };
+                                    let mut past_inputs = Vec::with_capacity(cur_ft.saturating_sub(snap_tick) as usize);
+                                    for t in snap_tick..cur_ft {
+                                        past_inputs.push(my_inputs[(t as usize) % INPUT_RING]);
+                                    }
+                                    let ctx = HybridFightCtx {
+                                        snap,
+                                        side: s_u8,
+                                        past_inputs,
+                                        luck: srng.next_u64(),
+                                        knobs: sknobs.clone(),
+                                        attack_log: log0,
+                                        enemy_stationary_ticks: *enemy_stationary_ticks,
+                                        own_stationary_ticks: *own_stationary_ticks,
+                                        memory: mem0,
+                                        protocol_cache: protocol_cache.clone(),
+                                        search_temp: *search_temp,
+                                    };
+                                    let dec = search::decide_fight(ctx, &game.names, snet, &mut obs, sc);
+                                    *held_first = dec.first;
+                                    *held_after = dec.after;
+                                    *held_first_ticks = dec.first_ticks;
+                                    *decision_age = 0;
+                                    if !dec.cmd_queue.is_empty() {
+                                        *cmd_queue = dec.cmd_queue;
+                                        *cmd_dimmed_only = dec.cmd_dimmed_only;
+                                    }
+                                    *protocol_cache = dec.protocol_cache;
+                                }
+                                let mut out = if !cmd_queue.is_empty() {
+                                    let keys = cmd_queue[0].0;
+                                    if cmd_queue[0].1 <= 1 {
+                                        cmd_queue.remove(0);
+                                    } else {
+                                        cmd_queue[0].1 -= 1;
+                                    }
+                                    keys
+                                } else if *decision_age < *held_first_ticks as u32 {
+                                    *held_first
+                                } else {
+                                    *held_after
+                                };
+                                my_inputs[(cur_ft as usize) % INPUT_RING] = out & !(Keys::L | Keys::R);
+                                *decision_age = decision_age.saturating_add(1);
+                                *ft = ft.wrapping_add(1);
+                                if opener_l[side] {
+                                    out.insert(Keys::L);
+                                }
+                                ticks[side] = PlayerTick::buttons(out);
+                            }
+                        }
+                    }
+                }
+            }
+            if !sim::step_ticks(&mut b, ticks) {
+                break;
+            }
+            if b.round.mode != mode::CUSTOM {
+                attack_log.push(&b);
+                memories[0].push(&b, 0);
+                memories[1].push(&b, 1);
+            }
+            total_ticks += 1;
+        }
+        batch.stats.rounds += 1;
+        batch.stats.completed += 1;
+    }
+    Ok(batch)
+}
+
+fn collect_paired_selfplay_worker(
+    games: &[LoadedGame],
+    cfg: &CollectorConfig,
+    opts: &PairedSelfPlayOpts,
+    next: &AtomicUsize,
+) -> Result<CollectedBatch, String> {
+    let mut batch = CollectedBatch::new();
+    let mut obs = HybridObs::new();
+    let mut s_learn = match &opts.learner {
+        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        _ => None,
+    };
+    let mut s_opp = match &opts.opponent {
+        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        _ => None,
+    };
+
+    loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        if idx >= opts.deals {
+            break;
+        }
+        let d_seed = opts.seed.wrapping_add((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let mut rng = SplitMix64::new(d_seed);
+        let g_idx = (rng.next_u64() as usize) % games.len();
+        let game = &games[g_idx];
+
+        let mut picks = Picks::new(rng.next_u64() as u32);
+        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let b1 = if opts.mirror {
+            b0.clone()
+        } else {
+            game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?
+        };
+        let m_seed = picks.next() as u32;
+        let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
+        let leg_seed = rng.next_u64();
+
+        // Leg 0: learner on seat 0 vs opponent on seat 1.
+        let mut bat0 = Set::of(&game.content, &m, m_seed).start();
+        let mut b_leg0 = CollectedBatch::new();
+        let res0 = play_round(
+            &mut bat0,
+            game,
+            cfg,
+            [opts.learner.clone(), opts.opponent.clone()],
+            [true, false],
+            leg_seed,
+            opts.delay,
+            opts.k,
+            opts.fight_sample_rate,
+            opts.judged_cost,
+            &mut obs,
+            [s_learn.as_mut(), s_opp.as_mut()],
+            Some(&mut b_leg0),
+            g_idx as i8,
+            None,
+        );
+
+        // Leg 1: opponent on seat 0 vs learner on seat 1 (exact same deal/builds/seed!).
+        let mut bat1 = Set::of(&game.content, &m, m_seed).start();
+        let mut b_leg1 = CollectedBatch::new();
+        let res1 = play_round(
+            &mut bat1,
+            game,
+            cfg,
+            [opts.opponent.clone(), opts.learner.clone()],
+            [false, true],
+            leg_seed ^ 0x55AA_55AA,
+            opts.delay,
+            opts.k,
+            opts.fight_sample_rate,
+            opts.judged_cost,
+            &mut obs,
+            [s_opp.as_mut(), s_learn.as_mut()],
+            Some(&mut b_leg1),
+            g_idx as i8,
+            None,
+        );
+
+        batch.stats.rounds += 2;
+        if res0.truncated || res1.truncated {
+            batch.stats.truncated += (res0.truncated as usize) + (res1.truncated as usize);
+            continue;
+        }
+        let out0 = b_leg0.outcome.first().copied().unwrap_or(res0.result[0] as f32);
+        let out1 = b_leg1.outcome.first().copied().unwrap_or(res1.result[1] as f32);
+        // Deal-neutral paired advantage: +1 won both legs, -1 lost both, 0 split (zero deal luck!).
+        let paired_outcome = 0.5 * (out0 + out1);
+        b_leg0.outcome.fill(paired_outcome);
+        b_leg1.outcome.fill(paired_outcome);
+
+        for res_learner in [res0.result[0], res1.result[1]] {
+            batch.stats.completed += 1;
+            if res_learner > 0 {
+                batch.stats.seat0_wins += 1;
+            } else if res_learner < 0 {
+                batch.stats.seat1_wins += 1;
+            } else {
+                batch.stats.draws += 1;
+            }
+        }
+        batch.stats.avg_fight_ticks += (res0.fight_ticks + res1.fight_ticks) as f64;
+        batch.extend_from(b_leg0);
+        batch.extend_from(b_leg1);
     }
     Ok(batch)
 }
@@ -869,7 +1802,7 @@ enum RuntimeSeat {
         net: Arc<HybridNet>,
         knobs: HybridKnobs,
         search_temp: f32,
-        ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory)>,
+        ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
         my_inputs: [Keys; INPUT_RING],
         held_first: Keys,
         held_after: Keys,
@@ -908,7 +1841,7 @@ impl RuntimeSeat {
                     net,
                     knobs,
                     search_temp,
-                    ring: (0..ring_len).map(|_| (None, None, AttackHistory::default())).collect(),
+                    ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
                     my_inputs: [Keys::empty(); INPUT_RING],
                     held_first: Keys::empty(),
                     held_after: Keys::empty(),
@@ -941,7 +1874,7 @@ impl RuntimeSeat {
 struct HeuristicRecorder {
     delay: u16,
     k: u32,
-    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory)>,
+    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
     my_inputs: [Keys; INPUT_RING],
     enemy_last_panel: Option<PanelPos>,
     enemy_stationary_ticks: u32,
@@ -961,7 +1894,7 @@ impl HeuristicRecorder {
         HeuristicRecorder {
             delay,
             k,
-            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default())).collect(),
+            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
             my_inputs: [Keys::empty(); INPUT_RING],
             enemy_last_panel: None,
             enemy_stationary_ticks: 0,
@@ -1026,6 +1959,7 @@ fn play_round(
     let mut shadow_screen_diverged = [false; 2];
 
     let mut attack_log = AttackHistory::default();
+    let mut memories = [MatchMemory::default(), MatchMemory::default()];
     let mut opener_at: Option<u32> = None;
     let mut opener_side: usize = 0;
     let mut fight_ticks = 0u32;
@@ -1134,6 +2068,7 @@ fn play_round(
                     if in_custom {
                         if !hr.in_screen {
                             hr.reset_fight();
+                            memories[side].clear_turn_temporal();
                             hr.in_screen = true;
                             hr.screen_decisions = 0;
                             hr.buttons_probed = false;
@@ -1159,6 +2094,7 @@ fn play_round(
                                         screen_decisions: hr.screen_decisions,
                                         button_effects: hr.button_effects,
                                         enemy_stationary_ticks: hr.enemy_stationary_ticks,
+                                        memory: memories[side],
                                         ..HybridExtra::default()
                                     };
                                     let mut rec_obs = HybridObs::new();
@@ -1204,16 +2140,16 @@ fn play_round(
                             let d = hr.delay as u32;
                             if (ft + d).is_multiple_of(hr.k) {
                                 let slot = (((ft + d) / hr.k) as usize) % hr.ring.len();
-                                hr.ring[slot] = (Some(ft), Some(Box::new(b.clone())), attack_log);
+                                hr.ring[slot] = (Some(ft), Some(Box::new(b.clone())), attack_log, memories[side]);
                             }
                             if want_rec && ft.is_multiple_of(hr.k) && !b.is_dimmed() {
                                 let u = ((rng.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)) as f32;
                                 if u < fight_sample_rate {
                                     let want = ft.checked_sub(d);
                                     let slot = ((ft / hr.k) as usize) % hr.ring.len();
-                                    let (snap_tick, snap, log0) = match (&hr.ring[slot], want) {
-                                        ((Some(st), Some(saved), lg), Some(w)) if *st == w => (*st, (**saved).clone(), *lg),
-                                        _ => (ft, b.clone(), attack_log),
+                                    let (snap_tick, snap, log0, mem0) = match (&hr.ring[slot], want) {
+                                        ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
+                                        _ => (ft, b.clone(), attack_log, memories[side]),
                                     };
                                     let ep = if snap.sees(s_u8, s_u8 ^ 1) { sim::enemy_seen_panel(&snap, s_u8) } else { None };
                                     match (ep, hr.enemy_last_panel) {
@@ -1244,6 +2180,7 @@ fn play_round(
                                         log: sim_log,
                                         enemy_stationary_ticks: hr.enemy_stationary_ticks,
                                         own_stationary_ticks: hr.own_stationary_ticks,
+                                        memory: mem0,
                                         ..HybridExtra::default()
                                     };
                                     let mut rec_obs = HybridObs::new();
@@ -1322,6 +2259,7 @@ fn play_round(
                             *enemy_stationary_ticks = 0;
                             *own_last_panel = None;
                             *own_stationary_ticks = 0;
+                            memories[side].clear_turn_temporal();
                             *in_screen = true;
                             *screen_decisions = 0;
                             *refused_slots = 0;
@@ -1366,6 +2304,7 @@ fn play_round(
                                 button_effects: *button_effects,
                                 enemy_stationary_ticks: *enemy_stationary_ticks,
                                 own_stationary_ticks: *own_stationary_ticks,
+                                memory: memories[side],
                             };
                             let legal = legal_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
@@ -1476,7 +2415,7 @@ fn play_round(
                             let d = knobs.delay as u32;
                             if (cur_ft + d).is_multiple_of(k) {
                                 let slot = (((cur_ft + d) / k) as usize) % ring.len();
-                                ring[slot] = (Some(cur_ft), Some(Box::new(b.clone())), attack_log);
+                                ring[slot] = (Some(cur_ft), Some(Box::new(b.clone())), attack_log, memories[side]);
                             }
                             if !cmd_queue.is_empty() {
                                 let flinched = sim::navi_ref(b, s_u8)
@@ -1489,9 +2428,9 @@ fn play_round(
                             if cmd_queue.is_empty() && cur_ft.is_multiple_of(k) {
                                 let want = cur_ft.checked_sub(d);
                                 let slot = ((cur_ft / k) as usize) % ring.len();
-                                let (snap_tick, snap, log0) = match (&ring[slot], want) {
-                                    ((Some(st), Some(saved), lg), Some(w)) if *st == w => (*st, (**saved).clone(), *lg),
-                                    _ => (cur_ft, b.clone(), attack_log),
+                                let (snap_tick, snap, log0, mem0) = match (&ring[slot], want) {
+                                    ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
+                                    _ => (cur_ft, b.clone(), attack_log, memories[side]),
                                 };
                                 let ep = if snap.sees(s_u8, s_u8 ^ 1) { sim::enemy_seen_panel(&snap, s_u8) } else { None };
                                 match (ep, *enemy_last_panel) {
@@ -1530,6 +2469,7 @@ fn play_round(
                                         log: rlog,
                                         enemy_stationary_ticks: *enemy_stationary_ticks,
                                         own_stationary_ticks: *own_stationary_ticks,
+                                        memory: mem0,
                                         ..HybridExtra::default()
                                     };
                                     let mut ro = HybridObs::new();
@@ -1547,6 +2487,7 @@ fn play_round(
                                     attack_log: log0,
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
                                     own_stationary_ticks: *own_stationary_ticks,
+                                    memory: mem0,
                                     protocol_cache: protocol_cache.clone(),
                                     search_temp: *search_temp,
                                 };
@@ -1641,6 +2582,8 @@ fn play_round(
             break;
         }
         attack_log.push(b);
+        memories[0].push(b, 0);
+        memories[1].push(b, 1);
         total_ticks += 1;
     }
 

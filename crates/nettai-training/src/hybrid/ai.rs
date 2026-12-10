@@ -4,7 +4,7 @@
 //! while downloadable weights arrive.
 
 use crate::hybrid::net::{HybridKnobs, HybridNet, HybridScratch};
-use crate::hybrid::observe::{HybridExtra, HybridNames, HybridObs, probe_screen_buttons};
+use crate::hybrid::observe::{HybridExtra, HybridNames, HybridObs, MatchMemory, probe_screen_buttons};
 use crate::hybrid::search::{self, HybridFightCtx, HybridFightDecision, ProtocolCache};
 use crate::observe::AttackHistory;
 use nettai_ai::protocol::ButtonEffect;
@@ -202,7 +202,8 @@ struct RoundState {
     t: u32,
     fight_ticks: u32,
     attack_log: AttackHistory,
-    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory)>,
+    memory: MatchMemory,
+    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
     my_inputs: [Keys; INPUT_RING],
     held_first: Keys,
     held_after: Keys,
@@ -290,7 +291,8 @@ impl HybridAi {
             t: 0,
             fight_ticks: 0,
             attack_log: AttackHistory::default(),
-            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default())).collect(),
+            memory: MatchMemory::default(),
+            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
             my_inputs: [Keys::empty(); INPUT_RING],
             held_first: Keys::empty(),
             held_after: Keys::empty(),
@@ -332,6 +334,7 @@ impl HybridAi {
         r.enemy_stationary_ticks = 0;
         r.own_last_panel = None;
         r.own_stationary_ticks = 0;
+        r.memory.clear_turn_temporal();
     }
 
     fn ensure_round(&mut self, b: &Battle) -> RoundState {
@@ -402,6 +405,7 @@ impl HybridAi {
             button_effects: r.button_effects,
             enemy_stationary_ticks: r.enemy_stationary_ticks,
             own_stationary_ticks: r.own_stationary_ticks,
+            memory: r.memory,
         };
         let dec = search::decide_screen(
             b,
@@ -423,6 +427,7 @@ impl HybridAi {
     fn step_fight(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Keys {
         if r.t > 0 {
             r.attack_log.push(b);
+            r.memory.push(b, side);
         }
         let custom = b.round.mode == mode::CUSTOM;
         if custom && !r.in_screen {
@@ -454,7 +459,7 @@ impl HybridAi {
 
         if (ft + d).is_multiple_of(k) {
             let slot = (((ft + d) / k) as usize) % r.ring.len();
-            r.ring[slot] = (Some(ft), Some(Box::new(b.clone())), r.attack_log);
+            r.ring[slot] = (Some(ft), Some(Box::new(b.clone())), r.attack_log, r.memory);
         }
 
         if !r.cmd_queue.is_empty() {
@@ -526,9 +531,9 @@ impl HybridAi {
         let d = self.knobs.delay as u32;
         let want = due.checked_sub(d);
         let slot = ((due / k) as usize) % r.ring.len();
-        let (snap_tick, snap, attack_log) = match (&r.ring[slot], want) {
-            ((Some(st), Some(saved), log), Some(w)) if *st == w => (*st, (**saved).clone(), *log),
-            _ => (ft, b.clone(), r.attack_log),
+        let (snap_tick, snap, attack_log, memory) = match (&r.ring[slot], want) {
+            ((Some(st), Some(saved), log, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *log, *mem),
+            _ => (ft, b.clone(), r.attack_log, r.memory),
         };
         // Fair delayed enemy movement tracking.
         let ep = if snap.sees(side, side ^ 1) { sim::enemy_seen_panel(&snap, side) } else { None };
@@ -559,6 +564,7 @@ impl HybridAi {
             attack_log,
             enemy_stationary_ticks: r.enemy_stationary_ticks,
             own_stationary_ticks: r.own_stationary_ticks,
+            memory,
             protocol_cache: r.protocol_cache.clone(),
             search_temp: self.knobs.temperature,
         }

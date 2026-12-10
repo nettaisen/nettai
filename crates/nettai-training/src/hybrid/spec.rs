@@ -48,6 +48,8 @@ features! {
         navis: 3,
         spatial: 13,
         spatial_ext: 5,
+        temporal: 12,
+        opp_memory: 8,
     }
 }
 
@@ -132,6 +134,15 @@ features! {
     }
 }
 
+features! {
+    /// Publicly observed opponent chips used earlier in this round (card counting).
+    opp_used {
+        class: 5,
+        element: 6,
+        stats: 7,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Set {
     pub name: &'static str,
@@ -149,12 +160,14 @@ pub const CHIPS: usize = 3;
 pub const SLOTS: usize = 4;
 pub const RULES: usize = 5;
 pub const FORMS: usize = 6;
+pub const OPP_USED: usize = 7;
 
 pub const HAND_TOKENS: usize = 6;
 pub const USED_TOKEN: usize = HAND_TOKENS;
 pub const SLOT_TOKENS: usize = nettai_battle::custom::screen::SLOTS;
+pub const OPP_USED_TOKENS: usize = 8;
 
-pub const SETS: [Set; 7] = [
+pub const SETS: [Set; 8] = [
     Set { name: "general", count: 1, width: general::WIDTH, ids: 4, id_names: &["own_navi", "other_navi"], fields: general::FIELDS },
     Set { name: "panels", count: 18, width: panels::WIDTH, ids: 2, id_names: &["type"], fields: panels::FIELDS },
     Set { name: "objects", count: 48, width: objects::WIDTH, ids: 6, id_names: &["kind", "identity", "action"], fields: objects::FIELDS },
@@ -162,6 +175,7 @@ pub const SETS: [Set; 7] = [
     Set { name: "slots", count: SLOT_TOKENS, width: chips::WIDTH, ids: 2, id_names: &["chip"], fields: chips::FIELDS },
     Set { name: "rules", count: 96, width: rules::WIDTH, ids: 4, id_names: &["field", "value"], fields: rules::FIELDS },
     Set { name: "forms", count: 12, width: forms::WIDTH, ids: 2, id_names: &["form"], fields: forms::FIELDS },
+    Set { name: "opp_used", count: OPP_USED_TOKENS, width: opp_used::WIDTH, ids: 2, id_names: &["chip"], fields: opp_used::FIELDS },
 ];
 
 /// Joint fight actions: 5 directions (none, up, down, toward, away) × A × B.

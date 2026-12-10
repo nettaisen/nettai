@@ -259,6 +259,8 @@ class HybridModel(nn.Module):
         self.hp_scale = nn.Parameter(torch.tensor([2.5], dtype=torch.float32))
         self.hp1 = nn.Linear(z, cfg.head_hidden)
         self.hp2 = nn.Linear(cfg.head_hidden, 1)
+        self.vhand1 = nn.Linear(z, cfg.head_hidden)
+        self.vhand2 = nn.Linear(cfg.head_hidden, 1)
         self.fight1 = nn.Linear(z, cfg.head_hidden)
         self.fight2 = nn.Linear(cfg.head_hidden, spec.fight_actions)
         self.opp1 = nn.Linear(z, cfg.head_hidden)
@@ -267,7 +269,7 @@ class HybridModel(nn.Module):
         self.entry2 = nn.Linear(cfg.head_hidden, self.n_entries)
         self.ptr1 = nn.Linear(d + z, cfg.pointer_hidden)
         self.ptr2 = nn.Linear(cfg.pointer_hidden, 1)
-        for layer in (self.value2, self.hp2, self.fight2, self.opp2, self.entry2, self.ptr2):
+        for layer in (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2):
             nn.init.normal_(layer.weight, std=0.01)
             nn.init.zeros_(layer.bias)
 
@@ -338,6 +340,7 @@ class HybridModel(nn.Module):
         self._last_res_v = res_v
         value = torch.tanh(self.hp_scale[0] * hp_diff + res_v)
         hp_delta = self.hp2(F.relu(self.hp1(z))).squeeze(-1)
+        self._last_v_hand = self.vhand2(F.relu(self.vhand1(z))).squeeze(-1)
         fight = self.fight2(F.relu(self.fight1(z)))
         opp = self.opp2(F.relu(self.opp1(z)))
         entries = self.entry2(F.relu(self.entry1(z)))

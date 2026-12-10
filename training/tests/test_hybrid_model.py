@@ -143,6 +143,7 @@ def test_pytorch_rust_hybrid_parity(tmp_path: Path) -> None:
         rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
         assert abs(float(py_v[row]) - float(rs["value"])) < 1e-4
         assert abs(float(py_hp[row]) - float(rs["hp_delta"])) < 1e-4
+        assert abs(float(model._last_v_hand[row]) - float(rs["v_hand"])) < 1e-4
         assert np.max(np.abs(py_fight[row].numpy() - rs["fight"])) < 1e-4
         assert np.max(np.abs(py_opp[row].numpy() - rs["opp"])) < 1e-4
         py_sc = py_screen[row].numpy()

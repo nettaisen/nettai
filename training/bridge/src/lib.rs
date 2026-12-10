@@ -15,7 +15,9 @@
 
 use nettai_training::builds::{Holdout, HoldoutMode};
 use nettai_training::env::{Config, Controller};
-use nettai_training::hybrid::collector::{CollectOpts, CollectorConfig, HeuristicLevel, HybridCollector, SeatAgent};
+use nettai_training::hybrid::collector::{
+    CollectOpts, CollectedBatch, CollectorConfig, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
+};
 use nettai_training::hybrid::net::{HybridKnobs, HybridNet};
 use nettai_training::hybrid::spec as hspec;
 use nettai_training::pool::{Pool, PoolConfig};
@@ -460,6 +462,48 @@ impl PyHybridPool {
     }
 }
 
+fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let n = batch.n;
+    d.set_item("n", n)?;
+    let (offsets, pos, x, ids) = (PyDict::new(py), PyDict::new(py), PyDict::new(py), PyDict::new(py));
+    for (si, set) in hspec::SETS.iter().enumerate() {
+        let ps = &batch.sets[si];
+        let m = ps.pos.len();
+        offsets.set_item(set.name, Array1::from_vec(ps.offsets.clone()).into_pyarray(py))?;
+        pos.set_item(set.name, Array1::from_vec(ps.pos.clone()).into_pyarray(py))?;
+        x.set_item(set.name, Array2::from_shape_vec((m, set.width), ps.x.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+        ids.set_item(set.name, Array2::from_shape_vec((m, set.ids), ps.ids.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+    }
+    d.set_item("offsets", offsets)?;
+    d.set_item("pos", pos)?;
+    d.set_item("x", x)?;
+    d.set_item("ids", ids)?;
+    d.set_item("phase", Array1::from_vec(batch.phase).into_pyarray(py))?;
+    d.set_item("legal_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.legal_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+    d.set_item("pi_fight", Array2::from_shape_vec((n, hspec::FIGHT_ACTIONS), batch.pi_fight).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+    d.set_item("pi_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.pi_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+    d.set_item("opp_action", Array1::from_vec(batch.opp_action).into_pyarray(py))?;
+    d.set_item("hp_delta", Array1::from_vec(batch.hp_delta).into_pyarray(py))?;
+    d.set_item("outcome", Array1::from_vec(batch.outcome).into_pyarray(py))?;
+    d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
+    d.set_item("game", Array1::from_vec(batch.game).into_pyarray(py))?;
+
+    let st = PyDict::new(py);
+    st.set_item("rounds", batch.stats.rounds)?;
+    st.set_item("completed", batch.stats.completed)?;
+    st.set_item("truncated", batch.stats.truncated)?;
+    st.set_item("seat0_wins", batch.stats.seat0_wins)?;
+    st.set_item("seat1_wins", batch.stats.seat1_wins)?;
+    st.set_item("draws", batch.stats.draws)?;
+    st.set_item("fight_decisions", batch.stats.fight_decisions)?;
+    st.set_item("screen_decisions", batch.stats.screen_decisions)?;
+    st.set_item("avg_fight_ticks", batch.stats.avg_fight_ticks)?;
+    st.set_item("seconds", batch.stats.seconds)?;
+    d.set_item("stats", st)?;
+    Ok(d)
+}
+
 #[pymethods]
 impl PyHybridPool {
     #[new]
@@ -521,45 +565,7 @@ impl PyHybridPool {
             teacher: teacher_lvl,
         };
         let batch = py.detach(|| self.collector.collect(opts)).map_err(err)?;
-        let d = PyDict::new(py);
-        let n = batch.n;
-        d.set_item("n", n)?;
-        let (offsets, pos, x, ids) = (PyDict::new(py), PyDict::new(py), PyDict::new(py), PyDict::new(py));
-        for (si, set) in hspec::SETS.iter().enumerate() {
-            let ps = &batch.sets[si];
-            let m = ps.pos.len();
-            offsets.set_item(set.name, Array1::from_vec(ps.offsets.clone()).into_pyarray(py))?;
-            pos.set_item(set.name, Array1::from_vec(ps.pos.clone()).into_pyarray(py))?;
-            x.set_item(set.name, Array2::from_shape_vec((m, set.width), ps.x.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-            ids.set_item(set.name, Array2::from_shape_vec((m, set.ids), ps.ids.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        }
-        d.set_item("offsets", offsets)?;
-        d.set_item("pos", pos)?;
-        d.set_item("x", x)?;
-        d.set_item("ids", ids)?;
-        d.set_item("phase", Array1::from_vec(batch.phase).into_pyarray(py))?;
-        d.set_item("legal_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.legal_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("pi_fight", Array2::from_shape_vec((n, hspec::FIGHT_ACTIONS), batch.pi_fight).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("pi_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.pi_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("opp_action", Array1::from_vec(batch.opp_action).into_pyarray(py))?;
-        d.set_item("hp_delta", Array1::from_vec(batch.hp_delta).into_pyarray(py))?;
-        d.set_item("outcome", Array1::from_vec(batch.outcome).into_pyarray(py))?;
-        d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
-        d.set_item("game", Array1::from_vec(batch.game).into_pyarray(py))?;
-
-        let st = PyDict::new(py);
-        st.set_item("rounds", batch.stats.rounds)?;
-        st.set_item("completed", batch.stats.completed)?;
-        st.set_item("truncated", batch.stats.truncated)?;
-        st.set_item("seat0_wins", batch.stats.seat0_wins)?;
-        st.set_item("seat1_wins", batch.stats.seat1_wins)?;
-        st.set_item("draws", batch.stats.draws)?;
-        st.set_item("fight_decisions", batch.stats.fight_decisions)?;
-        st.set_item("screen_decisions", batch.stats.screen_decisions)?;
-        st.set_item("avg_fight_ticks", batch.stats.avg_fight_ticks)?;
-        st.set_item("seconds", batch.stats.seconds)?;
-        d.set_item("stats", st)?;
-        Ok(d)
+        batch_to_pydict(py, batch)
     }
 
     #[pyo3(signature = (rounds, agent, seed=1, max_candidates=8))]
@@ -573,37 +579,49 @@ impl PyHybridPool {
     ) -> PyResult<Bound<'py, PyDict>> {
         let ag = self.parse_agent(agent)?;
         let batch = py.detach(|| self.collector.collect_screen_rankings(rounds, ag, seed, max_candidates)).map_err(err)?;
-        let d = PyDict::new(py);
-        let n = batch.n;
-        d.set_item("n", n)?;
-        let (offsets, pos, x, ids) = (PyDict::new(py), PyDict::new(py), PyDict::new(py), PyDict::new(py));
-        for (si, set) in hspec::SETS.iter().enumerate() {
-            let ps = &batch.sets[si];
-            let m = ps.pos.len();
-            offsets.set_item(set.name, Array1::from_vec(ps.offsets.clone()).into_pyarray(py))?;
-            pos.set_item(set.name, Array1::from_vec(ps.pos.clone()).into_pyarray(py))?;
-            x.set_item(set.name, Array2::from_shape_vec((m, set.width), ps.x.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-            ids.set_item(set.name, Array2::from_shape_vec((m, set.ids), ps.ids.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        }
-        d.set_item("offsets", offsets)?;
-        d.set_item("pos", pos)?;
-        d.set_item("x", x)?;
-        d.set_item("ids", ids)?;
-        d.set_item("phase", Array1::from_vec(batch.phase).into_pyarray(py))?;
-        d.set_item("legal_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.legal_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("pi_fight", Array2::from_shape_vec((n, hspec::FIGHT_ACTIONS), batch.pi_fight).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("pi_screen", Array2::from_shape_vec((n, hspec::SCREEN_ACTIONS), batch.pi_screen).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        d.set_item("opp_action", Array1::from_vec(batch.opp_action).into_pyarray(py))?;
-        d.set_item("hp_delta", Array1::from_vec(batch.hp_delta).into_pyarray(py))?;
-        d.set_item("outcome", Array1::from_vec(batch.outcome).into_pyarray(py))?;
-        d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
-        d.set_item("game", Array1::from_vec(batch.game).into_pyarray(py))?;
-        let st = PyDict::new(py);
-        st.set_item("rounds", batch.stats.rounds)?;
-        st.set_item("screen_decisions", batch.stats.screen_decisions)?;
-        st.set_item("seconds", batch.stats.seconds)?;
-        d.set_item("stats", st)?;
-        Ok(d)
+        batch_to_pydict(py, batch)
+    }
+
+    #[pyo3(signature = (rounds, agent, opponent, seed=1, max_candidates=4, rollout_ticks=720, cf_temp=0.06))]
+    #[allow(clippy::too_many_arguments)]
+    fn collect_screen_cf<'py>(
+        &self,
+        py: Python<'py>,
+        rounds: usize,
+        agent: &Bound<'py, PyDict>,
+        opponent: &Bound<'py, PyDict>,
+        seed: u64,
+        max_candidates: usize,
+        rollout_ticks: u32,
+        cf_temp: f32,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let ag = self.parse_agent(agent)?;
+        let opp = self.parse_agent(opponent)?;
+        let opts = ScreenCfOpts { rounds, agent: ag, opponent: opp, seed, max_candidates, rollout_ticks, cf_temp };
+        let batch = py.detach(|| self.collector.collect_screen_cf(opts)).map_err(err)?;
+        batch_to_pydict(py, batch)
+    }
+
+    #[pyo3(signature = (deals, learner, opponent, seed=1, delay=(8, 8), k=4, fight_sample_rate=0.25, judged_cost=0.75, mirror=false))]
+    #[allow(clippy::too_many_arguments)]
+    fn collect_paired_selfplay<'py>(
+        &self,
+        py: Python<'py>,
+        deals: usize,
+        learner: &Bound<'py, PyDict>,
+        opponent: &Bound<'py, PyDict>,
+        seed: u64,
+        delay: (u16, u16),
+        k: u32,
+        fight_sample_rate: f32,
+        judged_cost: f32,
+        mirror: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let lrn = self.parse_agent(learner)?;
+        let opp = self.parse_agent(opponent)?;
+        let opts = PairedSelfPlayOpts { deals, learner: lrn, opponent: opp, seed, delay, k, fight_sample_rate, judged_cost, mirror };
+        let batch = py.detach(|| self.collector.collect_paired_selfplay(opts)).map_err(err)?;
+        batch_to_pydict(py, batch)
     }
 
     #[pyo3(signature = (deals_per_game, player_a, player_b, seed=1, mirror=true))]
@@ -679,6 +697,9 @@ fn hybrid_rust_forward<'py>(
     let res = PyDict::new(py);
     res.set_item("value", out.value)?;
     res.set_item("hp_delta", out.hp_delta.unwrap())?;
+    if let Some(vh) = out.v_hand {
+        res.set_item("v_hand", vh)?;
+    }
     res.set_item("fight", Array1::from_vec(out.fight.unwrap().to_vec()).into_pyarray(py))?;
     res.set_item("opp", Array1::from_vec(out.opp.unwrap().to_vec()).into_pyarray(py))?;
     res.set_item("screen", Array1::from_vec(out.screen.unwrap().to_vec()).into_pyarray(py))?;

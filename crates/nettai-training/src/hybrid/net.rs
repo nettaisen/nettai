@@ -157,6 +157,7 @@ pub enum HybridHeads {
 pub struct HybridOutput {
     pub value: f32,
     pub hp_delta: Option<f32>,
+    pub v_hand: Option<f32>,
     pub fight: Option<[f32; spec::FIGHT_ACTIONS]>,
     pub opp: Option<[f32; spec::FIGHT_ACTIONS]>,
     pub screen: Option<[f32; spec::SCREEN_ACTIONS]>,
@@ -208,6 +209,7 @@ pub struct HybridNet {
     pure_hp_value: bool,
     hp1: Linear,
     hp2: Linear,
+    vhand: Option<(Linear, Linear)>,
     fight1: Linear,
     fight2: Linear,
     opp1: Linear,
@@ -376,6 +378,11 @@ impl HybridNet {
             pure_hp_value: false,
             hp1: w.linear("hp1", m.head_hidden, summary)?,
             hp2: w.linear("hp2", 1, m.head_hidden)?,
+            vhand: if w.0.contains_key("vhand1.weight") {
+                Some((w.linear("vhand1", m.head_hidden, summary)?, w.linear("vhand2", 1, m.head_hidden)?))
+            } else {
+                None
+            },
             fight1: w.linear("fight1", m.head_hidden, summary)?,
             fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
             opp1: w.linear("opp1", m.head_hidden, summary)?,
@@ -652,6 +659,13 @@ impl HybridNet {
             let mut v = [0.0f32; 1];
             linear(&self.hp2, h, &mut v);
             out.hp_delta = Some(v[0]);
+            if let Some((vh1, vh2)) = &self.vhand {
+                let h = &mut s.hh[..vh1.rows];
+                linear_relu(vh1, &s.z, h);
+                let mut vh = [0.0f32; 1];
+                linear(vh2, h, &mut vh);
+                out.v_hand = Some(vh[0]);
+            }
         }
         if matches!(heads, HybridHeads::FightRoot | HybridHeads::All) {
             let h = &mut s.hh[..self.fight1.rows];

@@ -10,7 +10,7 @@
 
 use crate::act;
 use crate::hybrid::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch, choose};
-use crate::hybrid::observe::{self, HybridExtra, HybridNames, HybridObs, legal_screen_actions, probe_screen_buttons};
+use crate::hybrid::observe::{self, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
 use crate::hybrid::spec;
 use crate::observe::AttackHistory;
 use nettai_ai::protocol::{self, DIMMED_INTERACTIVE_KEYS};
@@ -102,6 +102,7 @@ pub struct HybridFightCtx {
     pub attack_log: AttackHistory,
     pub enemy_stationary_ticks: u32,
     pub own_stationary_ticks: u32,
+    pub memory: MatchMemory,
     pub protocol_cache: ProtocolCache,
     /// Exploration temperature for `pi_search` target (and sampling when `train_sample` is true).
     pub search_temp: f32,
@@ -171,11 +172,12 @@ fn eval_hp_delta(
     delay: u16,
     log: AttackHistory,
     enemy_stationary_ticks: u32,
+    memory: &MatchMemory,
     net: &HybridNet,
     obs: &mut HybridObs,
     scratch: &mut HybridScratch,
 ) -> f32 {
-    let extra = HybridExtra { delay, log, enemy_stationary_ticks, ..HybridExtra::default() };
+    let extra = HybridExtra { delay, log, enemy_stationary_ticks, memory: *memory, ..HybridExtra::default() };
     observe::encode(leaf, side, names, &extra, obs);
     net.forward(obs, HybridHeads::All, scratch).hp_delta.unwrap_or(0.0)
 }
@@ -898,7 +900,14 @@ pub fn decide_fight(
             }
         }
         // Passive wait while dimmed.
-        let root_extra = HybridExtra { delay: knobs.delay, log, enemy_stationary_ticks: ctx.enemy_stationary_ticks, ..HybridExtra::default() };
+        let root_extra = HybridExtra {
+            delay: knobs.delay,
+            log,
+            enemy_stationary_ticks: ctx.enemy_stationary_ticks,
+            own_stationary_ticks: ctx.own_stationary_ticks,
+            memory: ctx.memory,
+            ..HybridExtra::default()
+        };
         observe::encode(&sim, side, names, &root_extra, obs);
         let root_out = net.forward(obs, HybridHeads::Value, scratch);
         return HybridFightDecision {
@@ -920,6 +929,7 @@ pub fn decide_fight(
         log,
         enemy_stationary_ticks: ctx.enemy_stationary_ticks,
         own_stationary_ticks: ctx.own_stationary_ticks,
+        memory: ctx.memory,
         ..HybridExtra::default()
     };
     observe::encode(&sim, side, names, &root_extra, obs);
@@ -1384,12 +1394,124 @@ pub fn decide_fight(
         }
     }
 
+    // 6d. Pure-simulator Wait-Out-Invuln guard (zero heuristics):
+    // ONLY fires when the visibly observed opponent is flashing/invulnerable (`FLASHING | INVULNERABLE`),
+    // no immediate HP hit exists (`best_v_only <= stand_v + 0.02`), AND the current top action would
+    // actually fire a chip (`fire_a`) or release a full B-charge (`rel_b`) into invuln frames.
+    // Steps forward up to 36 undimmed ticks until visible invulnerability clears and tests firing then:
+    // if waiting deals strictly more HP damage than firing immediately, penalizes ONLY that specific
+    // wasted attack action (`-0.025`) — NEVER boosting `stand_action`, so movement/repositioning/dodging
+    // remain completely unobstructed!
+    let stand_v = primary_v[stand_action];
+    if knobs.candidates >= 6
+        && sim::navi_idle(&sim, side)
+        && best_v_only <= stand_v + 0.02
+    {
+        let fire_a = act::fight_action(Keys::A | keep_b) as usize;
+        let rel_b = act::fight_action(Keys::empty()) as usize;
+        let has_chip = !charging_a && sim.hands[side as usize].remaining() > 0 && primary_v[fire_a].is_finite();
+        let has_b_full = keep_b.contains(Keys::B) && b_full && primary_v[rel_b].is_finite();
+        let top_a_now = (0..spec::FIGHT_ACTIONS)
+            .filter(|&i| q_scores[i].is_finite())
+            .max_by(|&a, &b| q_scores[a].total_cmp(&q_scores[b]).then(b.cmp(&a)));
+        let about_to_fire_a = has_chip && top_a_now == Some(fire_a);
+        let about_to_rel_b = has_b_full && top_a_now == Some(rel_b);
+        if about_to_fire_a || about_to_rel_b {
+            let invuln_flags = nettai_battle::collision::StatusFlags::FLASHING | nettai_battle::collision::StatusFlags::INVULNERABLE;
+            let enemy_invuln = sim
+                .player(other)
+                .filter(|&r| sim.objects.is_allocated(r) && crate::observe::sees_object(&sim, side, r))
+                .is_some_and(|_| sim::navi_status(&sim, other).intersects(invuln_flags));
+            if enemy_invuln {
+                let own_hp0 = sim::navi_hp(&sim, side);
+                let me = side as usize;
+                let other_idx = other as usize;
+                let opp0_hold = opp0 & (Keys::B | Keys::A);
+                let mut wsim = sim.clone();
+                let mut wlog = log;
+                let mut wait_u = 0u32;
+                let mut cleared = false;
+                for _ in 0..48u32 {
+                    let mut press = [Keys::empty(); 2];
+                    press[me] = keep_hold;
+                    press[other_idx] = opp0_hold;
+                    if !sim::step_battle(&mut wsim, press) {
+                        break;
+                    }
+                    wlog.push(&wsim);
+                    if wsim.round_end().is_some() || !sim::fight_runs(&wsim) || wsim.is_dimmed() {
+                        break;
+                    }
+                    wait_u += 1;
+                    if sim::navi_hp(&wsim, side) < own_hp0 {
+                        break;
+                    }
+                    let still_inv = wsim
+                        .player(other)
+                        .filter(|&r| wsim.objects.is_allocated(r) && crate::observe::sees_object(&wsim, side, r))
+                        .is_some_and(|_| sim::navi_status(&wsim, other).intersects(invuln_flags));
+                    if !still_inv && sim::navi_idle(&wsim, side) {
+                        cleared = true;
+                        break;
+                    }
+                    if wait_u >= 36 {
+                        break;
+                    }
+                }
+                if cleared {
+                    let follow_h = knobs.horizon.saturating_sub(wait_u).max(28);
+                    if about_to_fire_a && wsim.hands[me].remaining() > 0 {
+                        let va = rollout_and_eval_attack(
+                            &wsim,
+                            side,
+                            Keys::A | keep_b,
+                            knobs.k,
+                            keep_b,
+                            opp0_hold,
+                            knobs,
+                            follow_h,
+                            wlog,
+                            ctx.enemy_stationary_ticks,
+                            names,
+                            net,
+                            obs,
+                            scratch,
+                        );
+                        if va > stand_v + 0.04 && primary_v[fire_a] < va - 0.04 {
+                            q_scores[fire_a] -= 0.025;
+                        }
+                    }
+                    if about_to_rel_b {
+                        let vb = rollout_and_eval_attack(
+                            &wsim,
+                            side,
+                            Keys::empty(),
+                            knobs.k,
+                            Keys::empty(),
+                            opp0_hold,
+                            knobs,
+                            follow_h,
+                            wlog,
+                            ctx.enemy_stationary_ticks,
+                            names,
+                            net,
+                            obs,
+                            scratch,
+                        );
+                        if vb > stand_v + 0.04 && primary_v[rel_b] < vb - 0.04 {
+                            q_scores[rel_b] -= 0.025;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 6c. Post-BFS zero-heuristic action-only future-HP tie-breaker (`hp_delta`):
     // ONLY fires when NO real HP hit exists anywhere in 1-ply, BFS3 (`dist=1..3`), or §6b 2-chip
     // combo (`best_v_only <= stand_v + 0.015`), and ONLY compares non-movement state-changing
     // actions (`Keys::A`, full B-release, B+Back) against `stand_action` using cached Pass-1
     // leaves (zero duplicate rollouts!) and the network's own learned 300-tick future HP head.
-    let stand_v = primary_v[stand_action];
     if knobs.candidates >= 6
         && best_v_only <= stand_v + 0.015
         && let Some((ref sleaf, slog)) = cached_leaves[stand_action]
@@ -1404,9 +1526,9 @@ pub fn decide_fight(
             }
             let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
             let shd = *stand_hd.get_or_insert_with(|| {
-                eval_hp_delta(sleaf, side, names, knobs.delay, slog, ctx.enemy_stationary_ticks, net, obs, scratch)
+                eval_hp_delta(sleaf, side, names, knobs.delay, slog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch)
             });
-            let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, net, obs, scratch);
+            let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
             let bonus = (HP_ALPHA * (ahd - shd)).clamp(-HP_CLAMP, HP_CLAMP);
             q_scores[a] += bonus;
         }
@@ -1642,6 +1764,7 @@ pub(crate) fn complete_screen_to_fight(
             button_effects: probe_screen_buttons(&cur, side),
             enemy_stationary_ticks: extra.enemy_stationary_ticks,
             own_stationary_ticks: extra.own_stationary_ticks,
+            memory: extra.memory,
         };
         observe::encode(&cur, side, names, &cur_extra, obs);
         let step_out = net.forward(obs, HybridHeads::Screen, scratch);
@@ -1818,11 +1941,13 @@ pub fn decide_screen(
             delay: knobs.delay,
             log: extra.log,
             enemy_stationary_ticks: extra.enemy_stationary_ticks,
+            own_stationary_ticks: extra.own_stationary_ticks,
+            memory: extra.memory,
             ..HybridExtra::default()
         };
         observe::encode(end_b, side, names, &end_extra, obs);
         let out_after = net.forward(obs, HybridHeads::All, scratch);
-        out_after.hp_delta.unwrap_or(out_after.value)
+        out_after.v_hand.or(out_after.hp_delta).unwrap_or(out_after.value)
     };
 
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
@@ -1856,7 +1981,41 @@ pub fn decide_screen(
     let pi_v = softmax_probs(&imp_logits, 1.0);
     let mut pi = [0.0f32; spec::SCREEN_ACTIONS];
     pi.copy_from_slice(&pi_v);
-    let a = choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?;
+    let enemy_has_elem = {
+        let other = side ^ 1;
+        sim::navi_ref(b, other)
+            .filter(|&r| sim::seen_to(b, r, side))
+            .is_some_and(|r| (b.objects.get(r).element & 0x0F) != 0)
+    };
+    let best_q_a = (0..spec::SCREEN_ACTIONS)
+        .filter(|&i| q_scores[i].is_finite())
+        .max_by(|&a, &b| q_scores[a].total_cmp(&q_scores[b]).then(b.cmp(&a)));
+    let opening_form_choice = screen.selected == 0
+        && screen.form.is_none()
+        && screen.trade.is_none()
+        && best_q_a.is_some_and(|a| a >= SLOTS)
+        && !enemy_has_elem;
+    let a = if opening_form_choice && knobs.candidates >= 4 {
+        let mut form_cands: Vec<(usize, f32)> = (SLOTS..spec::SCREEN_ACTIONS)
+            .filter(|&i| logits[i].is_finite())
+            .map(|i| (i, if q_scores[i].is_finite() { q_scores[i] } else { log_pi[i] }))
+            .collect();
+        form_cands.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let k_forms = form_cands.len().min(3);
+        if k_forms >= 2 {
+            let mx = form_cands[0].1;
+            let spread = (mx - form_cands[k_forms - 1].1).max(1.0);
+            let mut fl = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+            for &(i, v) in &form_cands[..k_forms] {
+                fl[i] = (v - mx) / spread;
+            }
+            choose(&fl, 0.90, 0.0, false, &mut rng)?
+        } else {
+            choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
+        }
+    } else {
+        choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
+    };
     Some(HybridScreenDecision {
         action: a,
         choice: action_to_screen_choice(a, screen),
