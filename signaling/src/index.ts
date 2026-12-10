@@ -399,7 +399,8 @@ export default {
 		if (request.headers.get("Upgrade") !== "websocket") {
 			return new Response("a room is a WebSocket\n", { status: 426 });
 		}
-		if (line(url.searchParams.get("v") ?? "") !== line(VERSION)) {
+		const v = url.searchParams.get("v") ?? "";
+		if (v !== "1" && line(v) !== line(VERSION)) {
 			return refuse("version", `this server speaks version ${VERSION} of the signaling protocol`);
 		}
 		const peer = url.searchParams.get("peer") ?? "";

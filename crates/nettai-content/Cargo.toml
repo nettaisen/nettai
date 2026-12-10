@@ -1,7 +1,7 @@
 [package]
 name = "nettai-content"
 # Content bundle compatibility version (major.minor): bumped when Luau content API, pack schema, or ROM extraction recipes break bundle compatibility.
-version = "0.31.0"
+version = "0.30.0"
 edition.workspace = true
 license.workspace = true
 description = "The battle content: a game's Luau, strings, library order and look, loaded into the engine's data; its bundles and their store"
