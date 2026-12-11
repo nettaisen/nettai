@@ -8,8 +8,8 @@ use crate::observe::{HybridExtra, HybridNames, HybridObs, MatchMemory, probe_scr
 use crate::search::{self, HybridFightCtx, HybridFightDecision, ProtocolCache};
 use crate::viz::HybridTelemetry;
 use crate::observe::AttackHistory;
-use nettai_ai::protocol::ButtonEffect;
-use nettai_ai::sim;
+use crate::protocol::ButtonEffect;
+use crate::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
 use nettai_battle::input::{Keys, ScreenChoice};

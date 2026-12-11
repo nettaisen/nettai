@@ -24,7 +24,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 nettai-ui = { path = "../nettai-ui" }
 nettai-frontend = { path = "../nettai-frontend" }
 # The practice dummy's Hybrid NN AI (its Action "Fights" at Easy, Normal or Hard), downloaded from nettaisen/nettai-ai.
-nettai-nn = { path = "../nettai-nn", features = ["live"] }
+nettai-ai = { path = "../nettai-ai", features = ["live"] }
 # SHA-256 verification of downloaded AI weights (`screens/practice/weights.rs`).
 sha2 = "0.10"
 # The games' content indexes (`contents.rs`), JSON.

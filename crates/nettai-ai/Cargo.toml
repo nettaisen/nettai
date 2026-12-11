@@ -1,21 +1,26 @@
 [package]
 name = "nettai-ai"
-version.workspace = true
+# Hybrid NN AI weights compatibility version (major.minor): bumped when observation spec, action space, or weight format changes.
+version = "0.33.0"
 edition.workspace = true
 license.workspace = true
-description = "Built-in AI player for nettai (EXE4, EXE5, EXE6 and any game the engine runs): delayed fair perception, combinatorial custom-screen planning, and tactical lookahead with dynamic chip-reach probing"
+description = "Hybrid Simulator + Neural Network AI for nettai: exact battle simulation & protocol helpers, observation encoding, search, stateless multi-head Transformer forward pass, telemetry, and live play (`live`)."
 
 [dependencies]
 nettai-battle.workspace = true
+# The handles the engine names content by, and the setup schemas' values.
 nettai-content-api = { path = "../nettai-content-api" }
-nettai-frontend = { path = "../nettai-frontend", optional = true }
+# Content-handle keys for observation name hashing (`observe.rs`).
+nettai-match = { path = "../nettai-match" }
+# A tick's input from buttons (`standin::tick_input`), and RNG (`SplitMix64`).
 nettai-netplay = { path = "../nettai-netplay" }
-nettai-threads = { path = "../nettai-threads" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Live play's AI plug (`driver::Ai`), for the app's player (`ai.rs`): the only
+# thing here that may pull in the frontend.
+nettai-frontend = { path = "../nettai-frontend", optional = true }
+nettai-threads = { path = "../nettai-threads", optional = true }
+nettai-files = { path = "../nettai-files", optional = true }
 
 [features]
-default = ["live"]
-live = ["dep:nettai-frontend"]
-
-[dev-dependencies]
-nettai-match = { path = "../nettai-match", features = ["testing"] }
-nettai-frontend = { path = "../nettai-frontend", features = ["testing"] }
+live = ["dep:nettai-frontend", "dep:nettai-threads", "dep:nettai-files"]

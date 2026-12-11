@@ -3,7 +3,7 @@ name = "nettai-training"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Headless self-play collector, build generator, scripted bots, and duplicate-deal evaluator for training nettai-nn."
+description = "Headless self-play collector, build generator, scripted bots, heuristic eval benchmark, and duplicate-deal evaluator for training nettai-ai."
 
 [dependencies]
 nettai-battle.workspace = true
@@ -15,10 +15,8 @@ nettai-match = { path = "../nettai-match" }
 nettai-netplay = { path = "../nettai-netplay" }
 # A game's battle content, loaded from its Luau (`pack::load_battle`).
 nettai-content = { path = "../nettai-content" }
-# Headless exact mechanics helpers & bootstrap heuristic opponent (no frontend).
-nettai-ai = { path = "../nettai-ai", default-features = false }
-# Pure neural-network inference, observation encoding, and simulator search.
-nettai-nn = { path = "../nettai-nn" }
+# Pure Hybrid NN AI inference, exact simulation helpers, and protocol discovery (no frontend).
+nettai-ai = { path = "../nettai-ai" }
 
 [features]
 # The test content of all three games (`nettai_match::testing`), for the

@@ -8,13 +8,14 @@
 
 use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
+use crate::heuristic;
+use nettai_ai::act;
+use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch};
+use nettai_ai::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
+use nettai_ai::search::{self, HybridFightCtx, ProtocolCache, opener_wait, screen_choice_to_action};
 use nettai_ai::sim;
-use nettai_nn::act;
-use nettai_nn::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch};
-use nettai_nn::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
-use nettai_nn::search::{self, HybridFightCtx, ProtocolCache, opener_wait, screen_choice_to_action};
-use nettai_nn::spec;
+use nettai_ai::spec;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS, SlotKind, SlotState};
 use nettai_battle::hud::CustomGauge;
@@ -49,12 +50,12 @@ const HP_DELTA_HORIZON: u32 = 300;
 const MAX_SCREEN_TICKS: u32 = 3600;
 
 /// Re-exported heuristic AI difficulty level for Stage 0 bootstrap & benchmarking.
-pub use nettai_ai::Level as HeuristicLevel;
+pub use heuristic::Level as HeuristicLevel;
 
 /// Controller specification for one seat of a collected or evaluated round.
 #[derive(Clone)]
 pub enum SeatAgent {
-    Heuristic(nettai_ai::Level),
+    Heuristic(heuristic::Level),
     Bot(BotKind),
     Hybrid {
         net: Arc<HybridNet>,
@@ -104,7 +105,7 @@ pub struct CollectOpts {
     /// Optional shadow teacher for on-policy DAgger labeling on [`SeatAgent::Hybrid`] seats:
     /// Hybrid still executes its own actions (visiting its own state distribution), while
     /// the shadow teacher records what it would have pressed on those exact delayed states.
-    pub teacher: Option<nettai_ai::Level>,
+    pub teacher: Option<heuristic::Level>,
 }
 
 /// Options for pure self-play counterfactual Custom Screen rollouts ([`HybridCollector::collect_screen_cf`]).
@@ -779,8 +780,8 @@ fn collect_screen_rankings_worker(
         let mut b = Set::of(&game.content, &m, m_seed).start();
 
         let mut fighters = [
-            nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false),
-            nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false),
+            heuristic::Fighter::inline(heuristic::Level::Hard, rng.next_u64()).with_open_custom(false),
+            heuristic::Fighter::inline(heuristic::Level::Hard, rng.next_u64()).with_open_custom(false),
         ];
         let mut attack_log = AttackHistory::default();
         let mut memories = [MatchMemory::default(), MatchMemory::default()];
@@ -830,7 +831,7 @@ fn collect_screen_rankings_worker(
 
                     // 1. Positive completed hand (Heuristic Hard's own screen choices -> mode::FIGHTING).
                     let mut teacher_b = sim::sanitize_battle(&b, s_u8, rng.next_u64());
-                    let mut tf = nettai_ai::Fighter::inline(nettai_ai::Level::Hard, rng.next_u64()).with_open_custom(false);
+                    let mut tf = heuristic::Fighter::inline(heuristic::Level::Hard, rng.next_u64()).with_open_custom(false);
                     let mut teacher_first: Option<usize> = None;
                     for _ in 0..24 {
                         if teacher_b.round.mode != mode::CUSTOM {
@@ -1922,7 +1923,7 @@ struct RoundSummary {
 }
 
 enum RuntimeSeat {
-    Heuristic(nettai_ai::Fighter),
+    Heuristic(heuristic::Fighter),
     Bot(Bot),
     Hybrid {
         net: Arc<HybridNet>,
@@ -1956,7 +1957,7 @@ enum RuntimeSeat {
 impl RuntimeSeat {
     fn from_spec(spec: SeatAgent, seed: u64, delay_override: Option<u16>) -> RuntimeSeat {
         match spec {
-            SeatAgent::Heuristic(level) => RuntimeSeat::Heuristic(nettai_ai::Fighter::inline(level, seed).with_open_custom(false)),
+            SeatAgent::Heuristic(level) => RuntimeSeat::Heuristic(heuristic::Fighter::inline(level, seed).with_open_custom(false)),
             SeatAgent::Bot(kind) => RuntimeSeat::Bot(Bot::new(kind, seed)),
             SeatAgent::Hybrid { net, mut knobs, search_temp } => {
                 if let Some(d) = delay_override {
@@ -2065,7 +2066,7 @@ fn play_round(
     mut scratches: [Option<&mut HybridScratch>; 2],
     mut out_batch: Option<&mut CollectedBatch>,
     game_idx: i8,
-    teacher: Option<nettai_ai::Level>,
+    teacher: Option<heuristic::Level>,
 ) -> RoundSummary {
     let mut rng = SplitMix64::new(seed);
     let draw_delay = |rng: &mut SplitMix64| -> u16 {
@@ -2078,9 +2079,9 @@ fn play_round(
         RuntimeSeat::from_spec(specs[1].clone(), rng.next_u64(), if out_batch.is_some() { Some(delays[1]) } else { None }),
     ];
     let mut h_rec = [HeuristicRecorder::new(delays[0], k_default), HeuristicRecorder::new(delays[1], k_default)];
-    let mut shadow_teacher: [Option<nettai_ai::Fighter>; 2] = [
-        teacher.filter(|_| record[0] && matches!(specs[0], SeatAgent::Hybrid { .. })).map(|lvl| nettai_ai::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
-        teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Hybrid { .. })).map(|lvl| nettai_ai::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+    let mut shadow_teacher: [Option<heuristic::Fighter>; 2] = [
+        teacher.filter(|_| record[0] && matches!(specs[0], SeatAgent::Hybrid { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+        teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Hybrid { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
     ];
     let mut shadow_screen_diverged = [false; 2];
 
@@ -2779,7 +2780,7 @@ mod tests {
         let batch = col
             .collect(CollectOpts {
                 rounds: 1,
-                seat0: SeatAgent::Heuristic(nettai_ai::Level::Normal),
+                seat0: SeatAgent::Heuristic(heuristic::Level::Normal),
                 seat1: SeatAgent::Bot(BotKind::Masher),
                 seed: 7,
                 delay: (8, 12),

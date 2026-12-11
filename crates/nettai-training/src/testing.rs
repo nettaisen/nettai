@@ -32,11 +32,11 @@ mod tests {
     use nettai_content_api::{ChipHandle, FieldType, PanelPos};
     use nettai_match::{Picks, Set};
     use nettai_netplay::rng::SplitMix64;
-    use nettai_nn::names;
-    use nettai_nn::observe::{
+    use nettai_ai::names;
+    use nettai_ai::observe::{
         HybridExtra, HybridNames, HybridObs, MatchMemory, encode, probe_screen_buttons, sees_object,
     };
-    use nettai_nn::spec;
+    use nettai_ai::spec;
 
     fn scramble(b: &mut Battle, viewer: u8, rng: &mut SplitMix64) {
         let them = (viewer ^ 1) as usize;

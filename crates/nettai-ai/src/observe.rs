@@ -34,8 +34,8 @@ pub fn sees_object(b: &Battle, viewer: u8, r: ObjectRef) -> bool {
     });
     blinks && b.sees(viewer, o.alliance)
 }
-use nettai_ai::protocol::{self, ButtonEffect};
-use nettai_ai::sim;
+use crate::protocol::{self, ButtonEffect};
+use crate::sim;
 use nettai_battle::actor::ActorStatus;
 use nettai_battle::battle::{BattleFlags, fight, mode};
 use nettai_battle::collision::{ATTACK_OF, CollisionTypes, StatusFlags};

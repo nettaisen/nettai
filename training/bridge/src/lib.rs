@@ -1,9 +1,9 @@
-//! `nettai_gym`: Python bridge to `nettai-training`'s Hybrid AI collector/evaluator and `nettai-nn`'s Rust forward pass.
+//! `nettai_gym`: Python bridge to `nettai-training`'s Hybrid AI collector/evaluator and `nettai-ai`'s Rust forward pass.
 
-use nettai_nn::names;
-use nettai_nn::net::{HybridHeads, HybridKnobs, HybridNet};
-use nettai_nn::observe::HybridObs;
-use nettai_nn::spec as hspec;
+use nettai_ai::names;
+use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet};
+use nettai_ai::observe::HybridObs;
+use nettai_ai::spec as hspec;
 use nettai_training::collector::{
     CollectOpts, CollectedBatch, CollectorConfig, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
 };

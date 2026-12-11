@@ -3,8 +3,8 @@
 //! matchup-aware form selection (Crosses / Beast Out / Beast Over / EXE4 & EXE5 Soul Unison),
 //! and generic button probing (re-deal, capsules), emitting direct [`ScreenChoice`]s.
 
-use crate::fight::LevelConfig;
-use crate::sim::{navi_hp, navi_max_hp, navi_ref, seen_to, step_ticks};
+use super::fight::LevelConfig;
+use nettai_ai::sim::{navi_hp, navi_max_hp, navi_ref, seen_to, step_ticks};
 use nettai_battle::battle::BattleFlags;
 use nettai_battle::content::{
     ButtonView, ChipClass, ChipCode, ChipData, ChipFlags, ChipMatch, ChipTraits, Content, Element, FormData, FormTraits, Recipe,

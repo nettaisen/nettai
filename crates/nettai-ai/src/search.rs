@@ -14,8 +14,8 @@ use crate::observe::{self, HybridExtra, HybridNames, HybridObs, MatchMemory, leg
 use crate::spec;
 use crate::viz::{HybridTelemetry, HybridTelemetrySnapshot, TOP_ACTIONS, VizAction, VizPhase};
 use crate::observe::AttackHistory;
-use nettai_ai::protocol::{self, DIMMED_INTERACTIVE_KEYS};
-use nettai_ai::sim;
+use crate::protocol::{self, DIMMED_INTERACTIVE_KEYS};
+use crate::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::content::ChipFlags;
 use nettai_battle::custom::screen::{Phase, SLOTS, Screen, SlotKind};

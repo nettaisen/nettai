@@ -3,7 +3,7 @@
 //! dimming cut-ins, persistent relative `(dx, dy)` chip-reach learning,
 //! 2-phase `Step → Fire` lookahead, Full Synchro awareness, and area/obstacle PvP tactics.
 
-use crate::sim::{
+use nettai_ai::sim::{
     a_chargeable, dir_key_for_delta, enemy_seen_panel, fight_runs, navi_barrier_hp, navi_barrier_threshold, navi_hp, navi_idle, navi_max_hp, navi_panel,
     navi_ref, navi_status, owned_panel_count, sanitize_battle, seen_to, step_battle, stepped_pos, walkable_panel,
 };

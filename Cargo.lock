@@ -3794,6 +3794,7 @@ dependencies = [
  "libc 0.2.190",
  "log",
  "ndk-context",
+ "nettai-ai",
  "nettai-audio",
  "nettai-battle",
  "nettai-content",
@@ -3805,7 +3806,6 @@ dependencies = [
  "nettai-gamepad",
  "nettai-match",
  "nettai-nearby",
- "nettai-nn",
  "nettai-render",
  "nettai-replay",
  "nettai-rtc",
@@ -3839,14 +3839,17 @@ dependencies = [
 
 [[package]]
 name = "nettai-ai"
-version = "0.31.0"
+version = "0.33.0"
 dependencies = [
  "nettai-battle",
  "nettai-content-api",
+ "nettai-files",
  "nettai-frontend",
  "nettai-match",
  "nettai-netplay",
  "nettai-threads",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -4070,22 +4073,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nettai-nn"
-version = "0.33.0"
-dependencies = [
- "nettai-ai",
- "nettai-battle",
- "nettai-content-api",
- "nettai-files",
- "nettai-frontend",
- "nettai-match",
- "nettai-netplay",
- "nettai-threads",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "nettai-render"
 version = "0.1.0"
 dependencies = [
@@ -4193,7 +4180,6 @@ dependencies = [
  "nettai-content-api",
  "nettai-match",
  "nettai-netplay",
- "nettai-nn",
 ]
 
 [[package]]

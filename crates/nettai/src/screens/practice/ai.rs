@@ -8,8 +8,8 @@ use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
-use nettai_nn::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
-use nettai_nn::viz::HybridTelemetry;
+use nettai_ai::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
+use nettai_ai::viz::HybridTelemetry;
 use nettai_ui::PracticeView;
 use slint::ComponentHandle;
 
