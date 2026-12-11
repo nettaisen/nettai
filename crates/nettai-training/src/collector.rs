@@ -1,5 +1,5 @@
 //! Multi-threaded Rust self-play data collector and duplicate-deal evaluator
-//! for `nettai-hybrid-ai` (Stage 0 heuristic bootstrap & Stage 1..N Expert Iteration).
+//! for `nettai-ai` (Stage 0 heuristic bootstrap & Stage 1..N Expert Iteration).
 //!
 //! Runs complete battles across persistent worker threads (each caching its
 //! Luau runtimes per game), packs present observation tokens into compact

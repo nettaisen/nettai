@@ -1,4 +1,4 @@
-"""Publish a trained Hybrid AI network (`nettai-hybrid-ai`) to github.com/nettaisen/nettai-ai.
+"""Publish a trained `nettai-ai` network to github.com/nettaisen/nettai-ai.
 
     uv run python -m nettai_ai.publish runs/hybrid1/best.safetensors [--line 0.33] [--out FILE] [--release]
     uv run python -m nettai_ai.publish runs/hybrid1/checkpoints/ckpt_005.pt [--line 0.33] [--out FILE] [--release]
@@ -35,7 +35,7 @@ FILE = "nettai-ai.safetensors"
 REPO = "nettaisen/nettai-ai"
 
 # Metadata nettai reads to play a network (provenance stripped before publishing).
-PLAYED = ("format", "format_version", "spec_hash", "architecture", "levels", "k", "screen_decisions")
+PLAYED = ("format_version", "spec_hash", "architecture", "levels", "k", "screen_decisions")
 
 CHECKS = [
     ["cargo", "test", "-p", "nettai-ai", "--features", "live", "--lib", "net::tests::weights_to_publish", "--", "--ignored"],
@@ -78,8 +78,8 @@ def prepare_weights(src: Path, exported: Path) -> None:
     if src.suffix == ".safetensors":
         with safe_open(str(src), "pt") as f:
             meta = f.metadata()
-        if meta.get("format") != "nettai-hybrid-ai":
-            raise SystemExit(f"publish: expected nettai-hybrid-ai format, got {meta.get('format')!r}")
+        if "format_version" not in meta or "spec_hash" not in meta:
+            raise SystemExit(f"publish: missing format_version/spec_hash metadata in {src}")
         save_file(load_file(str(src)), str(exported), metadata={k: meta[k] for k in PLAYED})
         return
 
@@ -95,8 +95,8 @@ def prepare_weights(src: Path, exported: Path) -> None:
         ckpt_path = pts[-1]
 
     state = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    if state.get("format") != "nettai-hybrid-ai":
-        raise SystemExit(f"publish: expected nettai-hybrid-ai checkpoint, got {state.get('format')!r}")
+    if "model" not in state or "spec" not in state:
+        raise SystemExit(f"publish: invalid checkpoint {ckpt_path}")
     spec = parse_hybrid_spec(state["spec"])
     mcfg_raw = dict(state["model_cfg"])
     mcfg_raw["pool_only"] = tuple(mcfg_raw["pool_only"])

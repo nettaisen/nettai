@@ -1,4 +1,4 @@
-//! Stateless multi-head forward pass for `nettai-hybrid-ai`:
+//! Stateless multi-head forward pass for `nettai-ai`:
 //! - Per-set normalized MLP + type embedding + summed dual-hash name embeddings
 //! - `L` pre-LayerNorm Transformer blocks over non-`pool_only` present tokens
 //! - Final LayerNorm + multi-head attention pool + direct single-token reads -> `z`
@@ -20,7 +20,6 @@ use nettai_netplay::rng::SplitMix64;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const FORMAT: &str = "nettai-hybrid-ai";
 pub const FORMAT_VERSION: u32 = 1;
 
 /// Per-difficulty inference & search parameters stored in weights metadata.
@@ -62,9 +61,7 @@ pub struct HybridKnobs {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Architecture {
-    format: String,
     format_version: u32,
     model: ModelArch,
     spec: SpecArch,
@@ -290,14 +287,13 @@ impl HybridNet {
         let file = safetensors::parse(bytes).map_err(|e| format!("the hybrid weights: {e}"))?;
         let meta = file.metadata;
         let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the hybrid weights have no metadata {k}"));
-        need(get("format")? == FORMAT, || format!("weights format is {}, expected {FORMAT}", meta["format"]))?;
         need(get("format_version")? == FORMAT_VERSION.to_string(), || {
             format!("weights format_version is {}, expected {FORMAT_VERSION}", meta["format_version"])
         })?;
         let ours = spec::hash();
         need(get("spec_hash")? == ours, || format!("weights spec_hash {} != encoder {ours}", meta["spec_hash"]))?;
         let arch: Architecture = serde_json::from_str(get("architecture")?).map_err(|e| format!("architecture JSON: {e}"))?;
-        need(arch.format == FORMAT && arch.format_version == FORMAT_VERSION, || "architecture format mismatch".into())?;
+        need(arch.format_version == FORMAT_VERSION, || "architecture format_version mismatch".into())?;
         need(arch.spec.hash == ours, || "architecture spec_hash mismatch".into())?;
         need(arch.activation == "relu", || format!("unsupported activation {}", arch.activation))?;
         need(arch.spec.buckets == names::BUCKETS as usize, || "bucket count mismatch".into())?;

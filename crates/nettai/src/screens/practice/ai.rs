@@ -1,5 +1,5 @@
 //! The dummy that fights (its Action Fights, at Easy / Normal / Hard): `HybridWaitingAi`
-//! backed by downloadable `nettai-hybrid-ai` weights (`weights.rs`), plugged into `LivePlayer`.
+//! backed by downloadable `nettai-ai` weights (`weights.rs`), plugged into `LivePlayer`.
 //! While weights are downloading (or unavailable), Practice mode waits (the dummy stands still).
 
 use super::viz::{self, AiVizState};

@@ -1,4 +1,4 @@
-"""Expert Iteration trainer for `nettai-hybrid-ai`.
+"""Expert Iteration trainer for `nettai-ai`.
 
 Stage 0: Bootstrap from heuristic `nettai-ai` self-play (fair delayed views,
          zero visibility mismatch) to initialize V, hp_delta, fight, opp, screen.
@@ -715,7 +715,6 @@ def main() -> None:
         save_hybrid_weights(model, run_dir / "latest.safetensors", levels=DEFAULT_LEVELS, k=cfg.k, extra_meta={"gen": str(gen)})
         torch.save(
             {
-                "format": "nettai-hybrid-ai",
                 "gen": gen,
                 "best_wr": best_wr,
                 "model": model.state_dict(),

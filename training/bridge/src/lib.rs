@@ -33,7 +33,7 @@ fn name_ids(name: &str) -> (i32, i32) {
     (a, b)
 }
 
-/// Observation spec dictionary for the stateless Hybrid AI (`nettai-hybrid-ai`).
+/// Observation spec dictionary for `nettai-ai`.
 #[pyfunction]
 fn hybrid_spec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);

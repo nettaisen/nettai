@@ -1,4 +1,4 @@
-//! Observation layout for the Hybrid AI (`nettai-hybrid-ai`):
+//! Observation layout for `nettai-ai`:
 //! - Zero startup chip fingerprinting (rollouts execute chips directly in the engine).
 //! - Direct `ScreenChoice` custom-screen encoding (no cursor navigator or key-probe).
 //! - Explicit 2D relative geometry `(dx, dy)` on panels, objects, and general tokens.

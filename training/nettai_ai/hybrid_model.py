@@ -1,4 +1,4 @@
-"""Stateless multi-head PyTorch model for `nettai-hybrid-ai`.
+"""Stateless multi-head PyTorch model for `nettai-ai`.
 
 Matches `crates/nettai-ai/src/net.rs` op-for-op (verified to <1e-4):
   1. Per-set normalized 2-layer MLP + type embedding + summed dual-hash name embeddings
@@ -25,7 +25,6 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 from torch import nn
 
-FORMAT = "nettai-hybrid-ai"
 FORMAT_VERSION = 1
 LN_EPS = 1e-5
 NAME_INIT_STD = 0.05
@@ -441,7 +440,6 @@ class HybridModel(nn.Module):
         m = dataclasses.asdict(self.cfg)
         m["pool_only"] = list(self.cfg.pool_only)
         return {
-            "format": FORMAT,
             "format_version": FORMAT_VERSION,
             "model": m,
             "activation": "relu",
@@ -471,7 +469,6 @@ def save_hybrid_weights(
     """Export `model` to `.safetensors` directly readable by `HybridNet::from_safetensors`."""
     tensors = {name: t.detach().to("cpu", dtype=torch.float32).contiguous() for name, t in model.state_dict().items()}
     meta = {
-        "format": FORMAT,
         "format_version": str(FORMAT_VERSION),
         "spec_hash": model.spec.hash,
         "architecture": json.dumps(model.architecture(), separators=(",", ":")),

@@ -97,7 +97,7 @@ impl Worker {
     fn start(net: Arc<HybridNet>) -> Result<Worker, String> {
         let shared = Arc::new(Shared::default());
         let s = shared.clone();
-        nettai_threads::spawn("nettai-hybrid-ai", move || work(&s, net))
+        nettai_threads::spawn("nettai-ai", move || work(&s, net))
             .map_err(|e| format!("failed to spawn hybrid AI worker thread: {e}"))?;
         Ok(Worker { shared, asked: 0 })
     }
