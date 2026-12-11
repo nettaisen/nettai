@@ -6,6 +6,7 @@
 use crate::hybrid::net::{HybridKnobs, HybridNet, HybridScratch};
 use crate::hybrid::observe::{HybridExtra, HybridNames, HybridObs, MatchMemory, probe_screen_buttons};
 use crate::hybrid::search::{self, HybridFightCtx, HybridFightDecision, ProtocolCache};
+use crate::hybrid::viz::HybridTelemetry;
 use crate::observe::AttackHistory;
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::sim;
@@ -239,6 +240,7 @@ pub struct HybridAi {
     obs: HybridObs,
     scratch: HybridScratch,
     error: Option<String>,
+    telemetry: Option<HybridTelemetry>,
 }
 
 impl HybridAi {
@@ -261,6 +263,7 @@ impl HybridAi {
             obs: HybridObs::new(),
             scratch,
             error: None,
+            telemetry: None,
         })
     }
 
@@ -272,6 +275,11 @@ impl HybridAi {
 
     pub fn with_open_custom(mut self, open: bool) -> HybridAi {
         self.open_custom = open;
+        self
+    }
+
+    pub fn with_telemetry(mut self, telemetry: HybridTelemetry) -> HybridAi {
+        self.telemetry = Some(telemetry);
         self
     }
 
@@ -407,7 +415,7 @@ impl HybridAi {
             own_stationary_ticks: r.own_stationary_ticks,
             memory: r.memory,
         };
-        let dec = search::decide_screen(
+        let dec = search::decide_screen_with_telemetry(
             b,
             side,
             &extra,
@@ -418,6 +426,7 @@ impl HybridAi {
             &self.net,
             &mut self.obs,
             &mut self.scratch,
+            self.telemetry.as_ref(),
         )?;
         r.screen_decisions = r.screen_decisions.saturating_add(1);
         r.last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
@@ -567,6 +576,7 @@ impl HybridAi {
             memory,
             protocol_cache: r.protocol_cache.clone(),
             search_temp: self.knobs.temperature,
+            telemetry: self.telemetry.clone(),
         }
     }
 }
@@ -635,6 +645,7 @@ pub struct HybridWaitingAi {
     live: Option<HybridAi>,
     error: Option<String>,
     stopped: HybridStopped,
+    telemetry: HybridTelemetry,
 }
 
 impl HybridWaitingAi {
@@ -647,6 +658,7 @@ impl HybridWaitingAi {
             live: None,
             error: None,
             stopped: HybridStopped::default(),
+            telemetry: HybridTelemetry::default(),
         }
     }
 
@@ -659,6 +671,10 @@ impl HybridWaitingAi {
         self.stopped.clone()
     }
 
+    pub fn telemetry(&self) -> HybridTelemetry {
+        self.telemetry.clone()
+    }
+
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref().or_else(|| self.live.as_ref().and_then(|ai| ai.error()))
     }
@@ -668,7 +684,7 @@ impl HybridWaitingAi {
             if let Some(res) = self.arriving.get() {
                 match res {
                     Ok(net) => match HybridAi::of(net.clone(), self.level, self.seed) {
-                        Ok(ai) => self.live = Some(ai.with_open_custom(self.open_custom)),
+                        Ok(ai) => self.live = Some(ai.with_open_custom(self.open_custom).with_telemetry(self.telemetry.clone())),
                         Err(e) => {
                             self.stopped.set(e.clone());
                             self.error = Some(e);

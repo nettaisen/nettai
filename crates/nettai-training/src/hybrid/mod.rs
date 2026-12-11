@@ -17,6 +17,7 @@ pub mod net;
 pub mod observe;
 pub mod search;
 pub mod spec;
+pub mod viz;
 
 #[cfg(feature = "live")]
 pub mod ai;

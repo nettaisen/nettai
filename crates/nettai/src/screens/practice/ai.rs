@@ -2,18 +2,24 @@
 //! backed by downloadable `nettai-hybrid-ai` weights (`weights.rs`), plugged into `LivePlayer`.
 //! While weights are downloading (or unavailable), Practice mode waits (the dummy stands still).
 
+use super::viz::{self, AiVizState};
 use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_training::hybrid::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
+use nettai_training::hybrid::viz::HybridTelemetry;
+use nettai_ui::PracticeView;
+use slint::ComponentHandle;
 
 pub(super) const LEVELS: [HybridLevel; LEVEL_COUNT] = [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard];
 
 pub(crate) struct Plugged {
     pub(crate) level: usize,
     pub(crate) stopped: HybridStopped,
+    pub(crate) telemetry: HybridTelemetry,
+    pub(crate) viz: AiVizState,
 }
 
 pub(crate) fn plug(
@@ -35,8 +41,9 @@ pub(crate) fn plug(
     // In practice mode, only the player opens the custom screen.
     let ai = HybridWaitingAi::new(weights(), LEVELS[level], seed as u64).with_open_custom(false);
     let stopped = ai.stopped();
+    let telemetry = ai.telemetry();
     live.set_ai(Some(Box::new(ai)));
-    Some(Plugged { level, stopped })
+    Some(Plugged { level, stopped, telemetry, viz: AiVizState::default() })
 }
 
 pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut Weights) {
@@ -44,9 +51,14 @@ pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut
 }
 
 /// If the plugged-in AI stopped (download failed, incompatible spec, or worker error), log it and unplug.
+/// Otherwise, sync its live neural-network telemetry into the `PracticeAiViz` overlay.
 pub(super) fn watch(shell: &mut Shell) {
+    let ui = shell.ui();
     let Some(session) = shell.practice.session.as_mut() else { return };
-    let Some(plugged) = session.ai.as_ref() else { return };
+    let Some(plugged) = session.ai.as_mut() else {
+        viz::hide(&ui);
+        return;
+    };
     if let Some(why) = plugged.stopped.why() {
         crate::errors::log("the practice dummy's AI", &why);
         session.ai = None;
@@ -55,7 +67,11 @@ pub(super) fn watch(shell: &mut Shell) {
         {
             live.set_ai(None);
         }
+        viz::hide(&ui);
+        return;
     }
+    let view = ui.global::<PracticeView>();
+    plugged.viz.sync(&view, &plugged.telemetry);
 }
 
 #[cfg(test)]

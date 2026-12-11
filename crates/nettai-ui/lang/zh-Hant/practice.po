@@ -134,3 +134,9 @@ msgstr "結束"
 # chips being looked at before it can play (a few seconds, the first time a folder's chips are met).
 msgid "Getting ready"
 msgstr "準備中"
+
+msgid "AI Brain"
+msgstr "AI分析"
+
+msgid "AI Neural Net"
+msgstr "AI神經網路"

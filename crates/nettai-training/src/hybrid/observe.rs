@@ -611,6 +611,31 @@ pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, 
     encode_opp_used(&v, extra, out);
 }
 
+/// Fast leaf observation encoder for `FastLeafValue` (skips the 96-token `rules` set).
+pub fn encode_fast_leaf(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
+    out.clear();
+    let me = viewer & 1;
+    let them = me ^ 1;
+    let (own, other) = navis(b, me, them);
+    let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+    let own_pos = own.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let enemy_pos = other.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let own_air_shoe = sim::navi_status(b, me).intersects(StatusFlags::AIRSHOE | StatusFlags::FLOATSHOE);
+    let v = View { b, names, me, them, sees: b.sees(me, them), own_pos, enemy_pos, own_air_shoe };
+    encode_general(&v, own, other, extra, out);
+    encode_panels(&v, extra, out);
+    encode_objects(&v, out);
+    encode_chips(&v, extra, out);
+    encode_forms(&v, other, out);
+    encode_opp_used(&v, extra, out);
+}
+
 fn phase(b: &Battle) -> usize {
     if b.round.mode == mode::CUSTOM {
         0
@@ -1228,6 +1253,64 @@ fn slots_compat(content: &Content, a: nettai_battle::custom::FolderChip, b: nett
         || b.code == ChipCode::ASTERISK
         || ca.traits.contains(ChipTraits::GOES_WITH_ANY)
         || cb.traits.contains(ChipTraits::GOES_WITH_ANY)
+}
+
+/// Enumerate legal Program Advance pick sequences (slot indices in exact recipe order) currently
+/// buildable on `viewer`'s custom screen, using strictly public dealt/selected slots and engine
+/// `content.program_advances()` recipes (zero heuristics, zero game-specific rules).
+pub(crate) fn find_legal_pa_sequences(b: &Battle, viewer: u8) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let side = &b.custom.sides[viewer as usize];
+    let Some(screen) = side.screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    let content = &*b.content;
+    let mut dealt_pool: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+    for sl in 0..SLOTS {
+        let st = &screen.slots[sl];
+        if matches!(st.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+            && matches!(st.state, SlotState::Selectable | SlotState::Selected)
+            && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+        {
+            dealt_pool.push((sl, fc));
+        }
+    }
+    if dealt_pool.len() < 3 {
+        return out;
+    }
+    let own_gauges = b.round.flags.contains(BattleFlags::OWN_GAUGES);
+    let once_pa = content.layout().program_advances.once_a_round;
+    let selected_prefix: Vec<usize> = screen.selection().iter().map(|&p| p as usize).collect();
+    for pa in content.program_advances() {
+        if pa.operation_battle_only && !own_gauges {
+            continue;
+        }
+        if pa.recipe.len() > MAX_SELECTIONS || pa.recipe.len() > dealt_pool.len() {
+            continue;
+        }
+        let pa_idx = content.advance_index(pa.result);
+        if once_pa && pa_idx < 64 && (side.program_advances.0 & (1u64 << pa_idx)) != 0 {
+            continue;
+        }
+        if let Some(seq) = find_pa_slot_indices(&dealt_pool, &pa.recipe) {
+            // If some chips are already selected, only keep PAs whose prefix matches the current selection
+            // (or can start after the current selection within MAX_SELECTIONS).
+            let matches_prefix = selected_prefix.is_empty()
+                || (seq.len() > selected_prefix.len() && seq[..selected_prefix.len()] == selected_prefix[..])
+                || (selected_prefix.len() + seq.len() <= MAX_SELECTIONS
+                    && seq.iter().all(|s| screen.slots[*s].state == SlotState::Selectable));
+            if matches_prefix && !out.contains(&seq) {
+                out.push(seq);
+                if out.len() >= 4 {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 fn find_pa_slot_indices(dealt: &[(usize, nettai_battle::custom::FolderChip)], recipe: &Recipe) -> Option<Vec<usize>> {

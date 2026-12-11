@@ -172,11 +172,12 @@ DEFAULT_LEVELS: dict[str, dict[str, Any]] = {
         "greedy": True,
         "candidates": 8,
         "opp_branches": 0,
-        "horizon": 80,
-        "cap": 600,
+        "horizon": 52,
+        "cap": 450,
         "prior": 0.0024,
         "two_ply": True,
         "screen_lookahead": 0,
+        "evade_weight": 0.35,
     },
 }
 
@@ -269,7 +270,28 @@ class HybridModel(nn.Module):
         self.entry2 = nn.Linear(cfg.head_hidden, self.n_entries)
         self.ptr1 = nn.Linear(d + z, cfg.pointer_hidden)
         self.ptr2 = nn.Linear(cfg.pointer_hidden, 1)
-        for layer in (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2):
+        # Optional ultra-fast HP-blind, name-embedded NNUE-style strategic leaf critic (`FastLeafValue v3`).
+        gw = spec.set("general").width
+        pw = spec.set("panels").width
+        ow = spec.set("objects").width
+        hw = spec.set("hand").width
+        fw = spec.set("forms").width
+        uw = spec.set("opp_used").width if "opp_used" in spec.names else 18
+        self._fl_has_opp = "opp_used" in spec.names
+        self.fl_names = nn.Embedding(spec.buckets + 1, 8, padding_idx=0)
+        nn.init.normal_(self.fl_names.weight, std=0.05)
+        with torch.no_grad():
+            self.fl_names.weight[0].zero_()
+        self.fl_panel = nn.Linear(pw, 24)
+        self.fl_obj = nn.Linear(ow, 32)
+        self.fl_hand = nn.Linear(hw, 32)
+        self.fl_form = nn.Linear(fw, 16)
+        self.fl_opp = nn.Linear(uw, 16)
+        fl_in = gw + 48 + 64 + 64 + 16 + 16
+        self.fl_fc1 = nn.Linear(fl_in, 256)
+        self.fl_fc2 = nn.Linear(256, 128)
+        self.fl_out = nn.Linear(128, 2)
+        for layer in (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.fl_out):
             nn.init.normal_(layer.weight, std=0.01)
             nn.init.zeros_(layer.bias)
 
@@ -350,6 +372,70 @@ class HybridModel(nn.Module):
         slots = self.ptr2(F.relu(u)).squeeze(-1).masked_fill(~slot_present, float("-inf"))
         screen = torch.cat([slots, entries], -1)
         return value, hp_delta, fight, opp, screen
+
+    def forward_fast_leaf(self, obs: dict[str, dict[str, torch.Tensor]]) -> torch.Tensor:
+        """HP-blind, name-embedded NNUE-style strategic leaf critic -> `[B, 2]`, matching Rust op-for-op."""
+        gen_x = obs["x"]["general"][:, 0].clamp(-5.0, 5.0).clone()
+        gen_x[:, 14:21] = 0.0  # Mask own_hp (14..17) & other_hp (17..21) -> zero mean-reversion confound!
+        gen_m = obs["mask"]["general"][:, 0:1].to(gen_x.dtype)
+        f_gen = gen_x * gen_m
+
+        def _proj_ids_relu(name: str, lin: nn.Linear, x_override: torch.Tensor | None = None) -> torch.Tensor:
+            x = (obs["x"][name] if x_override is None else x_override).clamp(-5.0, 5.0)
+            pre = lin(x)
+            ids = obs["ids"][name]
+            if ids.shape[-1] > 0:
+                emb = (self.fl_names(ids) * (ids != 0).unsqueeze(-1)).sum(dim=-2)
+                pre = torch.cat([pre[..., :8] + emb, pre[..., 8:]], dim=-1)
+            return F.relu(pre)
+
+        def _mean_max(name: str, lin: nn.Linear, x_override: torch.Tensor | None = None) -> torch.Tensor:
+            h = _proj_ids_relu(name, lin, x_override=x_override)
+            m = obs["mask"][name]
+            mf = m.unsqueeze(-1).to(h.dtype)
+            cnt = mf.sum(dim=1).clamp(min=1.0)
+            mean = (h * mf).sum(dim=1) / cnt
+            mx = h.masked_fill(~m.unsqueeze(-1), float("-inf")).max(dim=1).values
+            has = m.any(dim=1, keepdim=True)
+            mx = torch.where(has, mx, torch.zeros_like(mx))
+            return torch.cat([mean, mx], dim=-1)
+
+        f_panel = _mean_max("panels", self.fl_panel)
+
+        # Mask HP (24..28) on player objects only (keeps obstacle HP visible!)
+        ox = obs["x"]["objects"].clone()
+        is_player = (ox[..., 11] > 0.5) | (ox[..., 12] > 0.5)
+        ox[..., 24:28] = torch.where(is_player.unsqueeze(-1), torch.zeros_like(ox[..., 24:28]), ox[..., 24:28])
+        f_obj = _mean_max("objects", self.fl_obj, x_override=ox)
+
+        # hand: first valid token (tok0) + sum/5.0
+        hm = obs["mask"]["hand"]
+        hh = _proj_ids_relu("hand", self.fl_hand)
+        hmf = hm.unsqueeze(-1).to(hh.dtype)
+        has_h = hm.any(dim=1, keepdim=True)
+        first_idx = hm.to(torch.int64).argmax(dim=1, keepdim=True).unsqueeze(-1).expand(-1, 1, hh.shape[-1])
+        h_first = hh.gather(1, first_idx).squeeze(1) * has_h.to(hh.dtype)
+        h_sum = (hh * hmf).sum(dim=1) * 0.2
+        f_hand = torch.cat([h_first, h_sum], dim=-1)
+
+        # forms: max(16)
+        fm = obs["mask"]["forms"]
+        fh = _proj_ids_relu("forms", self.fl_form)
+        f_max = fh.masked_fill(~fm.unsqueeze(-1), float("-inf")).max(dim=1).values
+        f_form = torch.where(fm.any(dim=1, keepdim=True), f_max, torch.zeros_like(f_max))
+
+        # opp_used: sum/8.0(16)
+        if self._fl_has_opp:
+            um = obs["mask"]["opp_used"]
+            uh = _proj_ids_relu("opp_used", self.fl_opp)
+            f_opp = (uh * um.unsqueeze(-1).to(uh.dtype)).sum(dim=1) * 0.125
+        else:
+            f_opp = torch.zeros((f_gen.shape[0], 16), dtype=f_gen.dtype, device=f_gen.device)
+
+        feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp], dim=-1)
+        h1 = F.relu(self.fl_fc1(feat))
+        h2 = F.relu(self.fl_fc2(h1))
+        return self.fl_out(h2)
 
     def architecture(self) -> dict[str, Any]:
         m = dataclasses.asdict(self.cfg)

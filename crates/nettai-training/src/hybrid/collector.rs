@@ -963,28 +963,35 @@ fn collect_screen_rankings_worker(
 
 fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
     match spec {
-        SeatAgent::Hybrid { net, knobs, search_temp } => {
+        SeatAgent::Hybrid { net, knobs, search_temp, .. } => {
             let mut fk = knobs.clone();
             fk.candidates = fk.candidates.min(4);
             fk.opp_branches = 0;
             fk.horizon = fk.horizon.min(36);
             fk.cap = fk.cap.min(280);
             fk.two_ply = false;
+            fk.evade_weight = 0.0;
             fk.screen_lookahead = 0;
             fk.greedy = true;
             fk.epsilon = 0.0;
-            SeatAgent::Hybrid { net: net.clone(), knobs: fk, search_temp: *search_temp }
+            SeatAgent::Hybrid {
+                net: net.clone(),
+                knobs: fk,
+                search_temp: *search_temp,
+            }
         }
         other => other.clone(),
     }
 }
 
-/// Complete a custom screen on `b` where seat 0 starts with `first_action` and finishes greedily via `net`,
-/// while seat 1 finishes its own custom screen via `opp_spec` (synchronized by `branch_seed`).
+/// Complete a custom screen on `b` where seat 0 follows `prefix_actions` (opening click, PA sequence,
+/// or chip + FormOffer sacrifice) and then finishes via `net` (`maximal = true` extends legal chip
+/// chains before pressing `OK`), while seat 1 finishes via `opp_spec` (synchronized by `branch_seed`).
 #[allow(clippy::too_many_arguments)]
 fn complete_cf_screen_pair(
     b: &mut Battle,
-    first_action: usize,
+    prefix_actions: &[usize],
+    maximal: bool,
     game: &LoadedGame,
     net: &Arc<HybridNet>,
     knobs: &HybridKnobs,
@@ -999,7 +1006,7 @@ fn complete_cf_screen_pair(
 ) -> bool {
     let mut opp_seat = RuntimeSeat::from_spec(opp_spec.clone(), branch_seed ^ 0x1111, None);
     let mut rng0 = SplitMix64::new(branch_seed ^ 0x3333);
-    let mut first_sent = false;
+    let mut prefix_idx = 0usize;
     let mut dec0: u16 = 0;
     let mut ref_s0: u16 = 0;
     let mut ref_f0: u8 = 0;
@@ -1014,7 +1021,7 @@ fn complete_cf_screen_pair(
         }
         let mut ticks = [PlayerTick::default(); 2];
 
-        // Seat 0: opening click `first_action`, then greedy `net` screen policy.
+        // Seat 0: scripted `prefix_actions`, then greedy (or maximal chip-chain) `net` screen policy.
         if let Some(scr) = b.custom.sides[0].screen.filter(|s| s.phase == Phase::Choosing) {
             let cur_att = scr
                 .slots
@@ -1035,9 +1042,10 @@ fn complete_cf_screen_pair(
             } else {
                 probed0 = false;
             }
-            let choice = if !first_sent {
-                first_sent = true;
-                Some(search::action_to_screen_choice(first_action, &scr))
+            let choice = if prefix_idx < prefix_actions.len() {
+                let a = prefix_actions[prefix_idx];
+                prefix_idx += 1;
+                Some(search::action_to_screen_choice(a, &scr))
             } else {
                 if !probed0 {
                     btn_eff0 = probe_screen_buttons(b, 0);
@@ -1062,6 +1070,17 @@ fn complete_cf_screen_pair(
                 for i in 0..spec::SCREEN_ACTIONS {
                     if !legal[i] {
                         logits[i] = f32::NEG_INFINITY;
+                    }
+                }
+                if maximal && !only_ok {
+                    // When completing maximally, mask OK while another legal chip slot can still be added.
+                    let has_legal_chip = (0..SLOTS).any(|i| legal[i] && matches!(scr.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)));
+                    if has_legal_chip {
+                        for i in 0..spec::SCREEN_ACTIONS {
+                            if i >= SLOTS || !matches!(scr.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
+                                logits[i] = f32::NEG_INFINITY;
+                            }
+                        }
                     }
                 }
                 (0..spec::SCREEN_ACTIONS)
@@ -1306,14 +1325,46 @@ fn collect_screen_cf_worker(
                     }
 
                     let branch_seed = rng.next_u64();
-                    let mut seen_sigs = Vec::with_capacity(cands.len());
-                    let mut branches: Vec<(usize, HybridObs, Battle)> = Vec::with_capacity(cands.len());
+                    let mut seen_sigs = Vec::with_capacity(cands.len() + 4);
+                    let mut branches: Vec<(usize, HybridObs, Battle)> = Vec::with_capacity(cands.len() + 4);
                     let fs_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[0], ..HybridExtra::default() };
-                    for &a_k in &cands {
+                    // Build combinatorial candidate plans: (root_action, prefix_actions, maximal)
+                    let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 4);
+                    for (ci, &a_k) in cands.iter().enumerate() {
+                        plans.push((a_k, vec![a_k], true));
+                        if ci == 0 {
+                            // Also include NN's own greedy-stop hand so CRN directly compares early-OK vs maximal chain!
+                            plans.push((a_k, vec![a_k], false));
+                        }
+                        // If picking a chip unlocks a FormOffer (EXE4 Double Soul / EXE5 Soul Unison), add that branch too!
+                        if a_k < SLOTS && matches!(scr.slots[a_k].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
+                            let after_pick = search::preview_screen_choice(&b, 0, ScreenChoice::Pick(a_k as u8), branch_seed);
+                            if after_pick.round.mode == mode::CUSTOM {
+                                let effs = probe_screen_buttons(&after_pick, 0);
+                                if let Some(btn_sl) = effs.iter().position(|e| matches!(e, ButtonEffect::Form(_))) {
+                                    plans.push((a_k, vec![a_k, btn_sl], true));
+                                }
+                            }
+                        }
+                    }
+                    // Also include any legal Program Advance sequence (engine `content.program_advances()`, zero heuristics!).
+                    for pa_seq in observe::find_legal_pa_sequences(&b, 0).into_iter().take(2) {
+                        if let Some(&s0) = pa_seq.first()
+                            && s0 < SLOTS
+                            && legal[s0]
+                        {
+                            plans.push((s0, pa_seq, true));
+                        }
+                    }
+                    for (a_k, prefix, maximal) in plans {
+                        if branches.len() >= max_k + 2 {
+                            break;
+                        }
                         let mut b_k = b.clone();
                         if !complete_cf_screen_pair(
                             &mut b_k,
-                            a_k,
+                            &prefix,
+                            maximal,
                             game,
                             net,
                             knobs,
@@ -1508,6 +1559,7 @@ fn collect_screen_cf_worker(
                         in_screen,
                         fight_ticks: ft,
                         rng: srng,
+                        ..
                     } => {
                         let sc = sc_opt.expect("hybrid scratch");
                         if in_custom {
@@ -1613,6 +1665,7 @@ fn collect_screen_cf_worker(
                                         memory: mem0,
                                         protocol_cache: protocol_cache.clone(),
                                         search_temp: *search_temp,
+                                        telemetry: None,
                                     };
                                     let dec = search::decide_fight(ctx, &game.names, snet, &mut obs, sc);
                                     *held_first = dec.first;
@@ -2490,6 +2543,7 @@ fn play_round(
                                     memory: mem0,
                                     protocol_cache: protocol_cache.clone(),
                                     search_temp: *search_temp,
+                                    telemetry: None,
                                 };
                                 let dec = search::decide_fight(ctx, &game.names, net, obs_buf, scratch);
                                 *held_first = dec.first;

@@ -454,6 +454,10 @@ impl PyHybridPool {
                     if let Some(v) = ov.get_item("prior")? { knobs.prior = v.extract()?; }
                     if let Some(v) = ov.get_item("two_ply")? { knobs.two_ply = v.extract()?; }
                     if let Some(v) = ov.get_item("screen_lookahead")? { knobs.screen_lookahead = v.extract()?; }
+                    if let Some(v) = ov.get_item("evade_weight")? { knobs.evade_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("combo_4way")? { knobs.combo_4way = v.extract()?; }
+                    if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
                 }
                 Ok(SeatAgent::Hybrid { net, knobs, search_temp })
             }
@@ -699,6 +703,9 @@ fn hybrid_rust_forward<'py>(
     res.set_item("hp_delta", out.hp_delta.unwrap())?;
     if let Some(vh) = out.v_hand {
         res.set_item("v_hand", vh)?;
+    }
+    if let Some((fl_hp, fl_win)) = net.eval_fast_leaf(&obs) {
+        res.set_item("fast_leaf", Array1::from_vec(vec![fl_hp, fl_win]).into_pyarray(py))?;
     }
     res.set_item("fight", Array1::from_vec(out.fight.unwrap().to_vec()).into_pyarray(py))?;
     res.set_item("opp", Array1::from_vec(out.opp.unwrap().to_vec()).into_pyarray(py))?;

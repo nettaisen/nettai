@@ -47,6 +47,18 @@ pub struct HybridKnobs {
     pub two_ply: bool,
     /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
     pub screen_lookahead: usize,
+    /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
+    #[serde(default)]
+    pub evade_weight: f32,
+    /// Whether §6b 2-chip combo lookahead checks all 4 cardinal follow-up steps (`RIGHT/UP/DOWN/LEFT`).
+    #[serde(default)]
+    pub combo_4way: bool,
+    /// Weight on NNUE-style `FastLeafValue` strategic leaf residual (`0` = off).
+    #[serde(default)]
+    pub leaf_v_weight: f32,
+    /// Symmetric clamp on `FastLeafValue` leaf residual (defaults to `0.45` when `<= 0`).
+    #[serde(default)]
+    pub leaf_v_clamp: f32,
 }
 
 #[derive(Deserialize)]
@@ -188,6 +200,19 @@ pub struct HybridScratch {
     pu: Vec<f32>,
 }
 
+/// Ultra-fast HP-blind, name-embedded NNUE-style strategic leaf critic (`<0.06ms` on 1 CPU core).
+struct FastLeaf {
+    names: Vec<f32>,
+    panel: Linear,
+    obj: Linear,
+    hand: Linear,
+    form: Linear,
+    opp: Linear,
+    fc1: Linear,
+    fc2: Linear,
+    out: Linear,
+}
+
 /// Loaded stateless hybrid network.
 pub struct HybridNet {
     d: usize,
@@ -210,6 +235,7 @@ pub struct HybridNet {
     hp1: Linear,
     hp2: Linear,
     vhand: Option<(Linear, Linear)>,
+    fast_leaf: Option<FastLeaf>,
     fight1: Linear,
     fight2: Linear,
     opp1: Linear,
@@ -383,6 +409,28 @@ impl HybridNet {
             } else {
                 None
             },
+            fast_leaf: if w.0.contains_key("fl_names.weight") {
+                let gw = spec::SETS[spec::GENERAL].width;
+                let pw = spec::SETS[spec::PANELS].width;
+                let ow = spec::SETS[spec::OBJECTS].width;
+                let hw = spec::SETS[spec::CHIPS].width;
+                let fw = spec::SETS[spec::FORMS].width;
+                let uw = spec::SETS[spec::OPP_USED].width;
+                let fl_in = gw + 48 + 64 + 64 + 16 + 16;
+                Some(FastLeaf {
+                    names: w.take("fl_names.weight", &[arch.spec.buckets + 1, 8])?,
+                    panel: w.linear("fl_panel", 24, pw)?,
+                    obj: w.linear("fl_obj", 32, ow)?,
+                    hand: w.linear("fl_hand", 32, hw)?,
+                    form: w.linear("fl_form", 16, fw)?,
+                    opp: w.linear("fl_opp", 16, uw)?,
+                    fc1: w.linear("fl_fc1", 256, fl_in)?,
+                    fc2: w.linear("fl_fc2", 128, 256)?,
+                    out: w.linear("fl_out", 2, 128)?,
+                })
+            } else {
+                None
+            },
             fight1: w.linear("fight1", m.head_hidden, summary)?,
             fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
             opp1: w.linear("opp1", m.head_hidden, summary)?,
@@ -461,6 +509,241 @@ impl HybridNet {
     /// identity; returns `Some(hp_scale)` so `Value`-only leaf evaluations skip the transformer.
     pub fn pure_hp_value_scale(&self) -> Option<f32> {
         self.pure_hp_value.then_some(self.hp_scale)
+    }
+
+    pub fn has_fast_leaf(&self) -> bool {
+        self.fast_leaf.is_some()
+    }
+
+    /// Evaluate the HP-blind, name-embedded `FastLeafValue` strategic critic `(aux_hp300, strat_win_logit)` on `obs`.
+    /// Both Navis' HP features are masked out so negative HP correlation / mean-reversion distortion is impossible.
+    /// Zero heap allocations; runs in ~0.05ms on a single CPU core.
+    pub fn eval_fast_leaf(&self, obs: &HybridObs) -> Option<(f32, f32)> {
+        let fl = self.fast_leaf.as_ref()?;
+        let gw = spec::SETS[spec::GENERAL].width;
+        let fl_in = gw + 48 + 64 + 64 + 16 + 16;
+        let mut feat = [0.0f32; 384];
+        debug_assert!(fl_in <= feat.len());
+        let mut at = 0usize;
+
+        // 1. general (clamped to [-5, 5], with both players' HP features zeroed out!)
+        let gbuf = &obs.sets[spec::GENERAL];
+        if gbuf.mask[0] {
+            for j in 0..gw {
+                feat[j] = gbuf.x[j].clamp(-5.0, 5.0);
+            }
+            for j in spec::general::own_hp..(spec::general::own_hp + 3) {
+                feat[j] = 0.0;
+            }
+            for j in spec::general::other_hp..(spec::general::other_hp + 4) {
+                feat[j] = 0.0;
+            }
+        }
+        at += gw;
+
+        // Helper: project one token with [-5, 5] clamp + 8-dim dual-hash name embeddings + ReLU
+        #[inline]
+        fn proj_ids_relu(lin: &Linear, names: &[f32], x: &[f32], ids: &[i32], out: &mut [f32]) {
+            let mut emb = [0.0f32; 8];
+            for &id in ids {
+                if id > 0 {
+                    let e = &names[id as usize * 8..(id as usize + 1) * 8];
+                    for k in 0..8 {
+                        emb[k] += e[k];
+                    }
+                }
+            }
+            for r in 0..lin.rows {
+                let row = &lin.w[r * lin.cols..(r + 1) * lin.cols];
+                let mut acc = lin.b[r] + if r < 8 { emb[r] } else { 0.0 };
+                for c in 0..lin.cols {
+                    acc += row[c] * x[c].clamp(-5.0, 5.0);
+                }
+                out[r] = acc.max(0.0);
+            }
+        }
+
+        let mut tmp = [0.0f32; 32];
+
+        // 2. panels: mean(24) + max(24)
+        {
+            let buf = &obs.sets[spec::PANELS];
+            let w = spec::SETS[spec::PANELS].width;
+            let nid = spec::SETS[spec::PANELS].ids;
+            let mut sum = [0.0f32; 24];
+            let mut mx = [f32::NEG_INFINITY; 24];
+            let mut cnt = 0usize;
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.panel, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+                for j in 0..24 {
+                    sum[j] += tmp[j];
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                let inv = 1.0 / cnt as f32;
+                for j in 0..24 {
+                    feat[at + j] = sum[j] * inv;
+                    feat[at + 24 + j] = mx[j];
+                }
+            }
+            at += 48;
+        }
+
+        // 3. objects: mean(32) + max(32), masking HP on player objects only (keeps obstacle HP visible!)
+        {
+            let buf = &obs.sets[spec::OBJECTS];
+            let w = spec::SETS[spec::OBJECTS].width;
+            let nid = spec::SETS[spec::OBJECTS].ids;
+            let mut sum = [0.0f32; 32];
+            let mut mx = [f32::NEG_INFINITY; 32];
+            let mut cnt = 0usize;
+            let mut ox = [0.0f32; 160];
+            debug_assert!(w <= ox.len());
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                let src = &buf.x[i * w..(i + 1) * w];
+                let is_player = src[spec::objects::player] > 0.5 || src[spec::objects::player + 1] > 0.5;
+                if is_player {
+                    ox[..w].copy_from_slice(src);
+                    for j in spec::objects::hp..(spec::objects::hp + 4) {
+                        ox[j] = 0.0;
+                    }
+                    proj_ids_relu(&fl.obj, &fl.names, &ox[..w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                } else {
+                    proj_ids_relu(&fl.obj, &fl.names, src, &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                }
+                for j in 0..32 {
+                    sum[j] += tmp[j];
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                let inv = 1.0 / cnt as f32;
+                for j in 0..32 {
+                    feat[at + j] = sum[j] * inv;
+                    feat[at + 32 + j] = mx[j];
+                }
+            }
+            at += 64;
+        }
+
+        // 4. hand (CHIPS[0..6]): tok0(32) + sum/5.0(32)
+        {
+            let buf = &obs.sets[spec::CHIPS];
+            let w = spec::SETS[spec::CHIPS].width;
+            let nid = spec::SETS[spec::CHIPS].ids;
+            let mut sum = [0.0f32; 32];
+            let mut first = [0.0f32; 32];
+            let mut got_first = false;
+            for i in 0..spec::HAND_TOKENS {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.hand, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                if !got_first {
+                    first.copy_from_slice(&tmp[..32]);
+                    got_first = true;
+                }
+                for j in 0..32 {
+                    sum[j] += tmp[j];
+                }
+            }
+            for j in 0..32 {
+                feat[at + j] = first[j];
+                feat[at + 32 + j] = sum[j] * 0.2;
+            }
+            at += 64;
+        }
+
+        // 5. forms: max(16)
+        {
+            let buf = &obs.sets[spec::FORMS];
+            let w = spec::SETS[spec::FORMS].width;
+            let nid = spec::SETS[spec::FORMS].ids;
+            let mut mx = [f32::NEG_INFINITY; 16];
+            let mut cnt = 0usize;
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.form, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..16]);
+                for j in 0..16 {
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                for j in 0..16 {
+                    feat[at + j] = mx[j];
+                }
+            }
+            at += 16;
+        }
+
+        // 6. opp_used: sum/8.0(16)
+        {
+            let buf = &obs.sets[spec::OPP_USED];
+            let w = spec::SETS[spec::OPP_USED].width;
+            let nid = spec::SETS[spec::OPP_USED].ids;
+            let mut sum = [0.0f32; 16];
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.opp, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..16]);
+                for j in 0..16 {
+                    sum[j] += tmp[j];
+                }
+            }
+            for j in 0..16 {
+                feat[at + j] = sum[j] * 0.125;
+            }
+            at += 16;
+        }
+
+        // 2-layer MLP: fl_in -> 256 -> 128 -> 2
+        let mut h1 = [0.0f32; 256];
+        for r in 0..256 {
+            let row = &fl.fc1.w[r * at..(r + 1) * at];
+            let mut acc = fl.fc1.b[r];
+            for c in 0..at {
+                acc += row[c] * feat[c];
+            }
+            h1[r] = acc.max(0.0);
+        }
+        let mut h2 = [0.0f32; 128];
+        for r in 0..128 {
+            let row = &fl.fc2.w[r * 256..(r + 1) * 256];
+            let mut acc = fl.fc2.b[r];
+            for c in 0..256 {
+                acc += row[c] * h1[c];
+            }
+            h2[r] = acc.max(0.0);
+        }
+        let mut out = [0.0f32; 2];
+        for r in 0..2 {
+            let row = &fl.out.w[r * 128..(r + 1) * 128];
+            let mut acc = fl.out.b[r];
+            for c in 0..128 {
+                acc += row[c] * h2[c];
+            }
+            out[r] = acc;
+        }
+        Some((out[0], out[1]))
     }
 
     /// Run a stateless forward pass on `obs`, computing the requested `heads`.
@@ -620,6 +903,7 @@ impl HybridNet {
                 let dst = &mut s.pool_in[p * d..(p + 1) * d];
                 for i in 0..n {
                     let wt = s.scores[i * ph + p] * inv;
+                    s.scores[i * ph + p] = wt;
                     let ti = &s.t[i * d..(i + 1) * d];
                     for c in 0..d {
                         dst[c] += wt * ti[c];
@@ -707,6 +991,69 @@ impl HybridNet {
             out.screen = Some(sc);
         }
         out
+    }
+
+    /// Extract live screen-oriented 6×3 Transformer pooled attention and 32-cell `z` activations
+    /// from the scratch buffers of the most recent [`HybridNet::forward`] call (zero extra matmuls).
+    pub fn extract_viz(&self, obs: &HybridObs, side: u8, s: &HybridScratch) -> ([f32; 18], [f32; 32]) {
+        let mut panel_attn = [0.0f32; 18];
+        let ph = self.pool_heads.max(1);
+        let inv_ph = 1.0 / ph as f32;
+        for (i, &(si, local)) in s.at.iter().enumerate() {
+            let mut attn = 0.0f32;
+            for p in 0..ph {
+                attn += s.scores[i * ph + p];
+            }
+            attn *= inv_ph;
+            let set = &self.sets[si];
+            let src_idx = set.first + local;
+            if set.source == spec::PANELS && src_idx < 18 {
+                let my = src_idx / 6;
+                let mx = src_idx % 6;
+                let sx = if (side & 1) == 1 { 5 - mx } else { mx };
+                panel_attn[my * 6 + sx] += attn;
+            } else if set.source == spec::OBJECTS {
+                let buf = &obs.sets[spec::OBJECTS];
+                let w = spec::SETS[spec::OBJECTS].width;
+                let base = src_idx * w;
+                if base + spec::objects::panel + 1 < buf.x.len() {
+                    let mx_raw = (buf.x[base + spec::objects::panel] * 7.0).round() as i32;
+                    let y_raw = (buf.x[base + spec::objects::panel + 1] * 4.0).round() as i32;
+                    if (1..=6).contains(&mx_raw) && (1..=3).contains(&y_raw) {
+                        let sx = if (side & 1) == 1 { (6 - mx_raw) as usize } else { (mx_raw - 1) as usize };
+                        let sy = (y_raw - 1) as usize;
+                        panel_attn[sy * 6 + sx] += attn;
+                    }
+                }
+            }
+        }
+        let max_p = panel_attn.iter().copied().fold(0.0f32, f32::max);
+        if max_p > 1e-6 {
+            for v in &mut panel_attn {
+                *v = (*v / max_p).clamp(0.0, 1.0);
+            }
+        }
+
+        let mut act = [0.0f32; 32];
+        if !s.z.is_empty() {
+            let n = s.z.len();
+            let mut max_a = 0.25f32;
+            for (bi, dst) in act.iter_mut().enumerate() {
+                let st = bi * n / 32;
+                let en = ((bi + 1) * n / 32).max(st + 1).min(n);
+                let mut sum = 0.0f32;
+                for &v in &s.z[st..en] {
+                    sum += v.abs();
+                }
+                let avg = sum / (en - st) as f32;
+                *dst = avg;
+                max_a = max_a.max(avg);
+            }
+            for v in &mut act {
+                *v = (*v / max_a).clamp(0.0, 1.0);
+            }
+        }
+        (panel_attn, act)
     }
 }
 
