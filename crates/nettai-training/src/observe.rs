@@ -1,39 +1,63 @@
-//! What a side sees, as the observation's arrays (docs/design/training-ai.md
-//! §3): [`encode`] writes one viewer's view of a battle into an [`Obs`].
+//! Fair, mirrored observation encoder for the Hybrid AI.
 //!
-//! Every read goes through what the viewer's console shows: the objects
-//! [`Battle::visible_to`] it, the panels, its own HUD (`gauge_for`,
-//! `telops_for`, `used_chip_for`, `chip_hud_for`), its own custom screen,
-//! hand, navi stats and rules' state, and of the other side what shows on
-//! the field (its navi's HP and form while it is seen, its B charge's glow).
-//! Nothing reads the other side's hand, folder, custom screen, setup or
-//! rules' state, the battle's or the consoles' RNG. The fairness test
-//! (`tests`) scrambles all of those and an object hidden from the viewer,
-//! and checks the view stays the same byte for byte.
-//!
-//! The field is laid out from the viewer's side: its own area on the left
-//! (x mirrored for side 1, velocities, offsets, facing and regions with it),
-//! so both sides of a round are one problem.
+//! Reads strictly what the viewer's console shows (tested byte-for-byte against
+//! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
+//! with no startup chip fingerprinting and with direct `ScreenChoice` screen state.
 
+use crate::spec::{self, chips, forms, general, objects, opp_used, panels, rules};
 use crate::names;
-use crate::spec::{self, chips, forms, general, objects, panels, rules, LOG_TICKS};
-use nettai_battle::Battle;
-use nettai_battle::battle::{fight, mode};
+
+/// Rolling ring of the last `spec::LOG_TICKS` ticks' attacked-panel bitmasks (newest first).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttackHistory {
+    pub ticks: [[u64; 2]; spec::LOG_TICKS],
+}
+
+impl AttackHistory {
+    /// Record the tick just stepped.
+    pub fn push(&mut self, b: &Battle) {
+        self.ticks.copy_within(0..spec::LOG_TICKS - 1, 1);
+        self.ticks[0] = [b.attacked_panels(0), b.attacked_panels(1)];
+    }
+}
+
+/// Whether `viewer` sees object `r` in `b` (visible this tick, or blinking while flashing/invisible
+/// on a side `viewer` is not blind to).
+pub(crate) fn sees_object(b: &Battle, viewer: u8, r: ObjectRef) -> bool {
+    if b.visible_to(r, viewer) {
+        return true;
+    }
+    let o = b.objects.get(r);
+    let blinks = o.collision.is_some_and(|c| {
+        let f = b.collision.get(c).f1;
+        f.intersects(StatusFlags::FLASHING | StatusFlags::INVISIBLE) && !f.contains(StatusFlags::DEAD)
+    });
+    blinks && b.sees(viewer, o.alliance)
+}
+use nettai_ai::protocol::{self, ButtonEffect};
+use nettai_ai::sim;
+use nettai_battle::actor::ActorStatus;
+use nettai_battle::battle::{BattleFlags, fight, mode};
 use nettai_battle::collision::{ATTACK_OF, CollisionTypes, StatusFlags};
-use nettai_battle::content::{ChipClass, ChipFlags, ChipModifier, ChipTraits, ChipUsage, Content, DamageFormula, ExtraChipFlags, SecondaryElements, Trap};
-use nettai_battle::custom::builder::{self, Pick};
-use nettai_battle::custom::Layer;
-use nettai_battle::custom::layer::Sub;
-use nettai_battle::custom::screen::{MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
+use nettai_battle::content::{
+    ButtonView, ChipClass, ChipCode, ChipData, ChipFlags, ChipMatch, ChipModifier, ChipTraits, ChipUsage, Content,
+    DamageFormula, Element, ExtraChipFlags, FormData, Recipe, SecondaryElements, Trap,
+};
+use nettai_battle::custom::ButtonCell;
+use nettai_battle::custom::builder::{self, Marks, Pick};
+use nettai_battle::custom::library::Library;
+use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
+use nettai_battle::dimming::DimmingState;
 use nettai_battle::field::PanelFlags;
 use nettai_battle::hud::CustomGauge;
-use nettai_battle::kinds::player::NaviAction;
+use nettai_battle::input::ScreenChoice;
+use nettai_battle::kinds::player::{NaviAction, next_chip_doubles};
 use nettai_battle::object::ObjectRef;
 use nettai_battle::perspective::TelopName;
-use nettai_content_api::{ChipHandle, FieldType, FieldValue, Pool, Registry, Schema};
+use nettai_battle::{Battle, PlayerTick};
+use nettai_content_api::{ChipHandle, FieldType, FieldValue, PanelPos, Pool, Registry, Schema};
 
-/// One token set's arrays: `count` tokens of `width` features and `ids`
-/// name ids, and which tokens are there.
+/// One token set's preallocated arrays.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetBuf {
     pub x: Vec<f32>,
@@ -41,37 +65,33 @@ pub struct SetBuf {
     pub mask: Vec<bool>,
 }
 
-/// A side's view of a battle at a tick: each set's arrays, in
-/// [`spec::SETS`]' order.
+/// Preallocated observation container for [`encode`].
 #[derive(Clone, Debug, PartialEq)]
-pub struct Obs {
+pub struct HybridObs {
     pub sets: Vec<SetBuf>,
-    /// The chips the view describes whose fingerprints the names hadn't
-    /// (where they have fingerprints at all): their blocks are zeros.
-    pub unprinted: Vec<ChipHandle>,
 }
 
-impl Default for Obs {
-    fn default() -> Obs {
-        Obs::new()
+impl Default for HybridObs {
+    fn default() -> HybridObs {
+        HybridObs::new()
     }
 }
 
-impl Obs {
-    pub fn new() -> Obs {
-        Obs {
+impl HybridObs {
+    pub fn new() -> HybridObs {
+        HybridObs {
             sets: spec::SETS
                 .iter()
-                .map(|s| SetBuf { x: vec![0.0; s.count * s.width], ids: vec![0; s.count * s.ids], mask: vec![false; s.count] })
+                .map(|s| SetBuf {
+                    x: vec![0.0; s.count * s.width],
+                    ids: vec![0; s.count * s.ids],
+                    mask: vec![false; s.count],
+                })
                 .collect(),
-            unprinted: Vec::new(),
         }
     }
 
-    /// No token there: the tokens that were are zeroed (a token not there
-    /// is all zeros already).
     fn clear(&mut self) {
-        self.unprinted.clear();
         for (set, buf) in spec::SETS.iter().zip(&mut self.sets) {
             for i in 0..set.count {
                 if buf.mask[i] {
@@ -83,7 +103,6 @@ impl Obs {
         }
     }
 
-    /// Token `i` of set `set`: its features, its ids, and it marked there.
     fn token(&mut self, set: usize, i: usize) -> (&mut [f32], &mut [i32]) {
         let s = spec::SETS[set];
         let buf = &mut self.sets[set];
@@ -92,11 +111,9 @@ impl Obs {
     }
 }
 
-/// The ids of a content's names, made once for it ([`Names::of`]): a
-/// chip's, a kind's, a form's... by handle, and the scalars of its rules'
-/// state and its navis' stats of the game's own that a rules token holds.
+/// Precomputed hashed name IDs and rules-scalar schema for a game's `Content`.
 #[derive(Clone, Debug)]
-pub struct Names {
+pub struct HybridNames {
     chips: Vec<[i32; 2]>,
     kinds: Vec<[i32; 2]>,
     forms: Vec<[i32; 2]>,
@@ -105,19 +122,10 @@ pub struct Names {
     actions: Vec<[i32; 2]>,
     buttons: Vec<[i32; 2]>,
     panel_types: Vec<[i32; 2]>,
-    /// The registries' keys' ids, by registry, for a rules value that names
-    /// a definition.
     defs: Vec<(Registry, Vec<[i32; 2]>)>,
-    /// The scalars a rules token holds: the navi stats' first, then the
-    /// rules' state's.
     scalars: Vec<Scalar>,
-    /// The game's chips' fingerprints, where they were made.
-    fingerprints: Option<std::sync::Arc<crate::fingerprint::Fingerprints>>,
 }
 
-/// Where a rules token's scalar is: in the navi's stats of its game's own
-/// or in the rules' state, a top field, its record's field, its array's
-/// element.
 #[derive(Clone, Copy, Debug)]
 struct Scalar {
     stats: bool,
@@ -127,8 +135,8 @@ struct Scalar {
     name: [i32; 2],
 }
 
-impl Names {
-    pub fn of(content: &Content) -> Names {
+impl HybridNames {
+    pub fn of(content: &Content) -> HybridNames {
         let d = &content.defs;
         let keys = |it: &mut dyn Iterator<Item = &str>| it.map(names::ids).collect::<Vec<_>>();
         let mut scalars = Vec::new();
@@ -140,7 +148,7 @@ impl Names {
             .into_iter()
             .map(|r| (r, (0..u16::MAX).map_while(|h| nettai_match::ids::key_of(content, r, h)).map(names::ids).collect()))
             .collect();
-        Names {
+        HybridNames {
             chips: keys(&mut d.chips.iter().map(|c| c.key.as_str())),
             kinds: keys(&mut d.kinds.iter().map(|c| c.key.as_str())),
             forms: keys(&mut d.forms.iter().map(|c| c.key.as_str())),
@@ -151,29 +159,7 @@ impl Names {
             panel_types: content.rules.as_ref().map_or_else(Vec::new, |r| keys(&mut r.panels.names.iter().map(String::as_str))),
             defs,
             scalars,
-            fingerprints: None,
         }
-    }
-
-    /// The same, with the game's chips' fingerprints.
-    pub fn with_fingerprints(content: &Content, fingerprints: std::sync::Arc<crate::fingerprint::Fingerprints>) -> Names {
-        Names { fingerprints: Some(fingerprints), ..Names::of(content) }
-    }
-
-    /// The same names with other fingerprints (more of the game's chips').
-    pub fn set_fingerprints(&mut self, fingerprints: std::sync::Arc<crate::fingerprint::Fingerprints>) {
-        self.fingerprints = Some(fingerprints);
-    }
-
-    /// The fingerprints, where they were made.
-    pub fn fingerprints(&self) -> Option<&crate::fingerprint::Fingerprints> {
-        self.fingerprints.as_deref()
-    }
-
-    /// How many scalars a rules token could hold (more than the set's
-    /// count are left out, the last first).
-    pub fn rule_scalars(&self) -> usize {
-        self.scalars.len()
     }
 
     fn chip(&self, h: ChipHandle) -> [i32; 2] {
@@ -185,7 +171,6 @@ impl Names {
     }
 }
 
-/// A schema's scalars, one level of records deep, an array's elements each.
 fn scalars_of(schema: &Schema, stats: bool, out: &mut Vec<Scalar>) {
     for (top, f) in schema.fields().iter().enumerate() {
         match &f.ty {
@@ -225,40 +210,335 @@ fn is_scalar(ty: &FieldType) -> bool {
     )
 }
 
-/// The last ticks' panels attacked, by the battle's sides (§5): what an
-/// env keeps of `Battle::attacked_panels` each tick, the newest first.
+/// One publicly observed opponent chip remembered across the round (strictly via telop).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AttackHistory {
-    pub ticks: [[u64; 2]; LOG_TICKS],
+pub struct SeenOppChip {
+    pub chip: ChipHandle,
+    pub count: u8,
+    pub last_seen_time: u32,
+    pub present: bool,
 }
 
-impl AttackHistory {
-    /// The tick just run's.
-    pub fn push(&mut self, b: &Battle) {
-        self.ticks.copy_within(0..LOG_TICKS - 1, 1);
-        self.ticks[0] = [b.attacked_panels(0), b.attacked_panels(1)];
+/// Strictly fair per-round public match memory and short temporal fight history.
+///
+/// Tracks only information visible on the viewer's console:
+/// - Opponent chips revealed by `Battle::used_chip_for(viewer)` (card counting across turns).
+/// - Recent own & visible opponent panel movement deltas and visible flashing duration.
+/// - 60-tick (~1s) own & visible opponent HP-fraction deltas.
+#[derive(Clone, Copy, Debug)]
+pub struct MatchMemory {
+    pub seen: [SeenOppChip; spec::OPP_USED_TOKENS],
+    pub opp_chips_seen: u16,
+    pub opp_mega_seen: u8,
+    pub opp_giga_seen: u8,
+    pub opp_dark_seen: u8,
+    pub opp_dimming_seen: u8,
+    pub opp_zero_dmg_seen: u8,
+    last_telop_chip: Option<ChipHandle>,
+    last_telop_ticks: u8,
+    last_dim_telop_chip: Option<ChipHandle>,
+    own_panel: Option<(u8, u8)>,
+    pub own_last_delta: [i8; 2],
+    pub own_move_age: u16,
+    enemy_panel: Option<(u8, u8)>,
+    pub enemy_delta1: [i8; 2],
+    pub enemy_delta2: [i8; 2],
+    pub enemy_move_age: u16,
+    pub enemy_flashing_ticks: u16,
+    hp_ring: [(f32, f32); 16],
+    hp_ring_idx: u8,
+    hp_ring_len: u8,
+    hp_sample_counter: u8,
+    last_own_hp: f32,
+    last_opp_hp: f32,
+}
+
+impl Default for MatchMemory {
+    fn default() -> MatchMemory {
+        MatchMemory {
+            seen: [SeenOppChip::default(); spec::OPP_USED_TOKENS],
+            opp_chips_seen: 0,
+            opp_mega_seen: 0,
+            opp_giga_seen: 0,
+            opp_dark_seen: 0,
+            opp_dimming_seen: 0,
+            opp_zero_dmg_seen: 0,
+            last_telop_chip: None,
+            last_telop_ticks: 0,
+            last_dim_telop_chip: None,
+            own_panel: None,
+            own_last_delta: [0, 0],
+            own_move_age: 0,
+            enemy_panel: None,
+            enemy_delta1: [0, 0],
+            enemy_delta2: [0, 0],
+            enemy_move_age: 0,
+            enemy_flashing_ticks: 0,
+            hp_ring: [(1.0, 1.0); 16],
+            hp_ring_idx: 0,
+            hp_ring_len: 0,
+            hp_sample_counter: 0,
+            last_own_hp: 1.0,
+            last_opp_hp: 1.0,
+        }
     }
 }
 
-/// What a viewer's player knows that the battle doesn't hold for it: its
-/// reaction delay, the attacks of the last ticks, which keys open a window
-/// on its custom screen (the key probe, §4.2), the slots its screen
-/// refused, how many decisions it has made on the screen, and its own
-/// custom screen layer (where its cursor and the form list's are, what it
-/// has up over the chips; none: a fight's view, no screen up).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Extra {
-    pub delay: u16,
-    pub log: AttackHistory,
-    pub probe: Option<[bool; spec::PROBED_KEYS.len()]>,
-    pub refused: u16,
-    pub screen_decisions: u16,
-    /// Only OK may be pointed at (the screen's decisions are spent).
-    pub only_ok: bool,
-    pub layer: Option<Layer>,
+impl MatchMemory {
+    /// Reset short-term per-turn fight movement & HP history when entering custom screen,
+    /// while preserving full-round opponent chip card-counting memory.
+    pub fn clear_turn_temporal(&mut self) {
+        self.own_panel = None;
+        self.own_last_delta = [0, 0];
+        self.own_move_age = 0;
+        self.enemy_panel = None;
+        self.enemy_delta1 = [0, 0];
+        self.enemy_delta2 = [0, 0];
+        self.enemy_move_age = 0;
+        self.enemy_flashing_ticks = 0;
+        self.hp_ring_idx = 0;
+        self.hp_ring_len = 0;
+        self.hp_sample_counter = 0;
+    }
+
+    /// Advance match memory by one tick using strictly public console state for `viewer`.
+    pub fn push(&mut self, b: &Battle, viewer: u8) {
+        let me = viewer & 1;
+        let them = me ^ 1;
+        let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+
+        // 1. Publicly shown dimming chip telops (Mega/Giga/Navi/TimeFreeze; hidden chips stay `TelopName::Hidden`).
+        let mut active_dim_chip: Option<ChipHandle> = None;
+        for slot in b.telops_for(me).into_iter().flatten() {
+            let (t, _) = slot;
+            if t.remote
+                && let TelopName::Chip(chip) = t.name
+            {
+                active_dim_chip = Some(chip);
+                break;
+            }
+        }
+        if let Some(chip) = active_dim_chip {
+            if self.last_dim_telop_chip != Some(chip) {
+                self.last_dim_telop_chip = Some(chip);
+                self.record_opp_chip(b, chip);
+            }
+        } else {
+            self.last_dim_telop_chip = None;
+        }
+
+        // 2. Publicly shown non-dimming used chips (`used_chip_for` ticks count DOWN from `used_chip_ticks`).
+        if let Some(u) = b.used_chip_for(me) {
+            let is_new = self.last_telop_chip != Some(u.chip) || u.ticks > self.last_telop_ticks;
+            self.last_telop_chip = Some(u.chip);
+            self.last_telop_ticks = u.ticks;
+            if is_new && self.last_dim_telop_chip != Some(u.chip) {
+                self.record_opp_chip(b, u.chip);
+            }
+        } else {
+            self.last_telop_chip = None;
+            self.last_telop_ticks = 0;
+        }
+
+        if sim::fight_runs(b) && !b.is_dimmed() {
+            if let Some(op) = sim::navi_panel(b, me) {
+                let cur = (mirror_x(op.x), op.y);
+                if let Some(prev) = self.own_panel
+                    && prev != cur
+                {
+                    self.own_last_delta = [
+                        (cur.0 as i16 - prev.0 as i16).clamp(-5, 5) as i8,
+                        (cur.1 as i16 - prev.1 as i16).clamp(-2, 2) as i8,
+                    ];
+                    self.own_move_age = 0;
+                } else {
+                    self.own_move_age = self.own_move_age.saturating_add(1);
+                }
+                self.own_panel = Some(cur);
+            }
+            let other = b.player(them).filter(|&r| b.objects.is_allocated(r) && seen(b, me, r));
+            if let Some(r) = other {
+                let p = b.objects.get(r).panel;
+                let cur = (mirror_x(p.x), p.y);
+                if let Some(prev) = self.enemy_panel
+                    && prev != cur
+                {
+                    self.enemy_delta2 = self.enemy_delta1;
+                    self.enemy_delta1 = [
+                        (cur.0 as i16 - prev.0 as i16).clamp(-5, 5) as i8,
+                        (cur.1 as i16 - prev.1 as i16).clamp(-2, 2) as i8,
+                    ];
+                    self.enemy_move_age = 0;
+                } else {
+                    self.enemy_move_age = self.enemy_move_age.saturating_add(1);
+                }
+                self.enemy_panel = Some(cur);
+                let flashing = b.objects.get(r).collision.is_some_and(|ci| {
+                    b.collision.get(ci).f1.intersects(StatusFlags::FLASHING | StatusFlags::INVULNERABLE)
+                });
+                if flashing {
+                    self.enemy_flashing_ticks = self.enemy_flashing_ticks.saturating_add(1);
+                } else {
+                    self.enemy_flashing_ticks = 0;
+                }
+            } else {
+                self.enemy_move_age = self.enemy_move_age.saturating_add(1);
+                self.enemy_flashing_ticks = 0;
+            }
+
+            let own_frac = b.player(me).filter(|&r| b.objects.is_allocated(r)).map_or(self.last_own_hp, |r| {
+                let o = b.objects.get(r);
+                if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }
+            });
+            let opp_frac = other.map_or(self.last_opp_hp, |r| {
+                let o = b.objects.get(r);
+                if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }
+            });
+            self.last_own_hp = own_frac;
+            self.last_opp_hp = opp_frac;
+            if self.hp_sample_counter == 0 {
+                let idx = (self.hp_ring_idx as usize) % 16;
+                self.hp_ring[idx] = (own_frac, opp_frac);
+                self.hp_ring_idx = ((idx + 1) % 16) as u8;
+                if self.hp_ring_len < 16 {
+                    self.hp_ring_len += 1;
+                }
+            }
+            self.hp_sample_counter = (self.hp_sample_counter + 1) & 3;
+        }
+    }
+
+    fn record_opp_chip(&mut self, b: &Battle, chip: ChipHandle) {
+        if (chip.0 as usize) >= b.content.defs.chips.len() {
+            return;
+        }
+        if let Some(pos) = self.seen.iter().position(|e| e.present && e.chip == chip) {
+            self.seen[pos].count = self.seen[pos].count.saturating_add(1);
+            self.seen[pos].last_seen_time = b.round.battle_time;
+            self.seen[..=pos].rotate_right(1);
+        } else {
+            self.seen.rotate_right(1);
+            self.seen[0] = SeenOppChip { chip, count: 1, last_seen_time: b.round.battle_time, present: true };
+        }
+        let c = b.content.chip(chip);
+        self.opp_chips_seen = self.opp_chips_seen.saturating_add(1);
+        match c.class {
+            ChipClass::Mega => self.opp_mega_seen = self.opp_mega_seen.saturating_add(1),
+            ChipClass::Giga => self.opp_giga_seen = self.opp_giga_seen.saturating_add(1),
+            _ => {}
+        }
+        if c.flags.contains(ChipFlags::DARK) {
+            self.opp_dark_seen = self.opp_dark_seen.saturating_add(1);
+        }
+        if c.flags.contains(ChipFlags::DIMMING) {
+            self.opp_dimming_seen = self.opp_dimming_seen.saturating_add(1);
+        }
+        if c.damage == 0 {
+            self.opp_zero_dmg_seen = self.opp_zero_dmg_seen.saturating_add(1);
+        }
+    }
+
+    /// `(own_hp_delta_60, opp_hp_delta_60)` over up to the last 64 undimmed fight ticks.
+    pub fn hp_deltas_60(&self) -> (f32, f32) {
+        if self.hp_ring_len < 2 {
+            return (0.0, 0.0);
+        }
+        let oldest_idx = if self.hp_ring_len < 16 { 0 } else { (self.hp_ring_idx as usize) % 16 };
+        let (old_own, old_opp) = self.hp_ring[oldest_idx];
+        ((self.last_own_hp - old_own).clamp(-1.0, 1.0), (self.last_opp_hp - old_opp).clamp(-1.0, 1.0))
+    }
+
+    pub fn unique_seen_count(&self) -> usize {
+        self.seen.iter().filter(|e| e.present).count()
+    }
 }
 
-/// Viewer `me`'s side: its own, the other's, or neither.
+/// Viewer-side context outside the raw `Battle` struct.
+#[derive(Clone, Copy, Debug)]
+pub struct HybridExtra {
+    pub delay: u16,
+    pub log: AttackHistory,
+    pub refused_slots: u16,
+    pub refused_forms: u8,
+    pub screen_decisions: u16,
+    pub only_ok: bool,
+    /// Cached 1-tick probed button effects on the current custom screen (0..SLOTS).
+    pub button_effects: [ButtonEffect; SLOTS],
+    /// Ticks since the opponent was last observed changing panels (fair delayed tracking).
+    pub enemy_stationary_ticks: u32,
+    /// Ticks since our own navi last changed panels (breaks deterministic neutral-freeze loops).
+    pub own_stationary_ticks: u32,
+    /// Fair per-round public opponent chip memory and short temporal history.
+    pub memory: MatchMemory,
+}
+
+impl Default for HybridExtra {
+    fn default() -> HybridExtra {
+        HybridExtra {
+            delay: 0,
+            log: AttackHistory::default(),
+            refused_slots: 0,
+            refused_forms: 0,
+            screen_decisions: 0,
+            only_ok: false,
+            button_effects: [ButtonEffect::None; SLOTS],
+            enemy_stationary_ticks: 0,
+            own_stationary_ticks: 0,
+            memory: MatchMemory::default(),
+        }
+    }
+}
+
+/// Legal direct custom-screen actions (`[17]` = 12 slots + 5 form-list entries).
+pub fn legal_screen_actions(b: &Battle, viewer: u8, refused_slots: u16, refused_forms: u8, only_ok: bool) -> [bool; spec::SCREEN_ACTIONS] {
+    let mut out = [false; spec::SCREEN_ACTIONS];
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let Some(screen) = b.custom.sides[viewer as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    if only_ok {
+        for (i, s) in screen.slots.iter().enumerate() {
+            if matches!(s.kind, SlotKind::Ok) {
+                out[i] = true;
+            }
+        }
+        return out;
+    }
+    let ls = protocol::legal_slots(screen, refused_slots);
+    out[..SLOTS].copy_from_slice(&ls);
+    let lf = protocol::legal_forms(b, viewer, refused_forms);
+    out[SLOTS..SLOTS + FORM_LIST_ENTRIES].copy_from_slice(&lf);
+    // Safety: always ensure OK is legal if nothing else is.
+    if !out.iter().any(|&v| v) {
+        for (i, s) in screen.slots.iter().enumerate() {
+            if matches!(s.kind, SlotKind::Ok) {
+                out[i] = true;
+            }
+        }
+    }
+    out
+}
+
+/// Probe button effects for all currently selectable button slots on `viewer`'s custom screen.
+pub fn probe_screen_buttons(b: &Battle, viewer: u8) -> [ButtonEffect; SLOTS] {
+    let mut out = [ButtonEffect::None; SLOTS];
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let Some(screen) = b.custom.sides[viewer as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    let ls = protocol::legal_slots(screen, 0);
+    for (slot, &legal) in ls.iter().enumerate() {
+        if legal && matches!(screen.slots[slot].kind, SlotKind::Button { .. }) {
+            out[slot] = protocol::probe_button(b, viewer, slot as u8);
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Rel {
     Own,
@@ -266,23 +546,22 @@ enum Rel {
     Neutral,
 }
 
-/// One viewer's reading of a battle.
 struct View<'a> {
     b: &'a Battle,
-    names: &'a Names,
+    names: &'a HybridNames,
     me: u8,
     them: u8,
-    /// The viewer sees the other side's objects (it isn't blind).
     sees: bool,
+    own_pos: Option<(u8, u8)>,   // mirrored (mx, y)
+    enemy_pos: Option<(u8, u8)>, // mirrored (mx, y), only when visible
+    own_air_shoe: bool,
 }
 
 impl View<'_> {
-    /// A field column as the viewer lays it out (its own area left).
     fn x(&self, x: u8) -> u8 {
         if self.me == 1 { 7u8.wrapping_sub(x) } else { x }
     }
 
-    /// A horizontal amount as the viewer lays it out.
     fn dx(&self, v: f32) -> f32 {
         if self.me == 1 { -v } else { v }
     }
@@ -295,14 +574,10 @@ impl View<'_> {
         }
     }
 
-    /// The viewer's side's and the other side's bit of a pair of side bits
-    /// (side 0's, side 1's).
     fn sides(&self, pair: [CollisionTypes; 2], word: CollisionTypes) -> [bool; 2] {
         [word.intersects(pair[self.me as usize]), word.intersects(pair[self.them as usize])]
     }
 
-    /// A panel bit (`y * 8 + x`) of the viewer's layout's token: its
-    /// index among the 18.
     fn panel_token(&self, x: u8, y: u8) -> Option<usize> {
         let mx = self.x(x);
         ((1..=6).contains(&mx) && (1..=3).contains(&y)).then(|| (y as usize - 1) * 6 + (mx as usize - 1))
@@ -327,48 +602,67 @@ fn put_ids(ids: &mut [i32], at: usize, pair: [i32; 2]) {
     ids[at..at + 2].copy_from_slice(&pair);
 }
 
-/// Write viewer `viewer`'s view of `b` into `out` (§3).
-pub fn encode(b: &Battle, viewer: u8, names: &Names, extra: &Extra, out: &mut Obs) {
+fn seen(b: &Battle, viewer: u8, r: ObjectRef) -> bool {
+    sees_object(b, viewer, r)
+}
+
+fn navis(b: &Battle, me: u8, them: u8) -> (Option<ObjectRef>, Option<ObjectRef>) {
+    let own = b.player(me).filter(|&r| b.objects.is_allocated(r));
+    let other = b.player(them).filter(|&r| b.objects.is_allocated(r) && seen(b, me, r));
+    (own, other)
+}
+
+/// Encode `viewer`'s fair observation of `b` into `out`.
+pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
     out.clear();
     let me = viewer & 1;
-    let v = View { b, names, me, them: me ^ 1, sees: b.sees(me, me ^ 1) };
-    encode_general(&v, extra, out);
+    let them = me ^ 1;
+    let (own, other) = navis(b, me, them);
+    let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+    let own_pos = own.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let enemy_pos = other.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let own_air_shoe = sim::navi_status(b, me).intersects(StatusFlags::AIRSHOE | StatusFlags::FLOATSHOE);
+    let v = View { b, names, me, them, sees: b.sees(me, them), own_pos, enemy_pos, own_air_shoe };
+    encode_general(&v, own, other, extra, out);
     encode_panels(&v, extra, out);
     encode_objects(&v, out);
     encode_chips(&v, extra, out);
     encode_rules(&v, out);
-    encode_forms(&v, extra, out);
+    encode_forms(&v, other, out);
+    encode_opp_used(&v, extra, out);
 }
 
-/// Whether the viewer sees object `r`: it is shown to it this tick
-/// (`Battle::visible_to`), or it blinks (flashing, or invisible: shown two
-/// ticks of four, which a person sees as there) on a side the viewer isn't
-/// blind to.
-fn seen(v: &View, r: ObjectRef) -> bool {
-    sees_object(v.b, v.me, r)
-}
-
-/// Whether `viewer` sees object `r` in `b` ([`seen`]).
-pub(crate) fn sees_object(b: &Battle, viewer: u8, r: ObjectRef) -> bool {
-    if b.visible_to(r, viewer) {
-        return true;
-    }
-    let o = b.objects.get(r);
-    let blinks = o.collision.is_some_and(|c| {
-        let f = b.collision.get(c).f1;
-        f.intersects(StatusFlags::FLASHING | StatusFlags::INVISIBLE) && !f.contains(StatusFlags::DEAD)
+/// Fast leaf observation encoder for `FastLeafValue` (skips the 96-token `rules` set).
+pub fn encode_fast_leaf(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
+    out.clear();
+    let me = viewer & 1;
+    let them = me ^ 1;
+    let (own, other) = navis(b, me, them);
+    let mirror_x = |x: u8| if me == 1 { 7u8.wrapping_sub(x) } else { x };
+    let own_pos = own.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
     });
-    blinks && b.sees(viewer, o.alliance)
+    let enemy_pos = other.map(|r| {
+        let p: PanelPos = b.objects.get(r).panel;
+        (mirror_x(p.x), p.y)
+    });
+    let own_air_shoe = sim::navi_status(b, me).intersects(StatusFlags::AIRSHOE | StatusFlags::FLOATSHOE);
+    let v = View { b, names, me, them, sees: b.sees(me, them), own_pos, enemy_pos, own_air_shoe };
+    encode_general(&v, own, other, extra, out);
+    encode_panels(&v, extra, out);
+    encode_objects(&v, out);
+    encode_chips(&v, extra, out);
+    encode_forms(&v, other, out);
+    encode_opp_used(&v, extra, out);
 }
 
-/// The viewer's navi, and the other's while the viewer sees it.
-fn navis(v: &View) -> (Option<ObjectRef>, Option<ObjectRef>) {
-    let other = v.b.player(v.them).filter(|&r| v.b.objects.is_allocated(r) && seen(v, r));
-    (v.b.player(v.me).filter(|&r| v.b.objects.is_allocated(r)), other)
-}
-
-/// The round's phase as a player tells it: the custom screen, the fight
-/// running, dimmed, or between (the intro, banners, fades, the judge).
 fn phase(b: &Battle) -> usize {
     if b.round.mode == mode::CUSTOM {
         0
@@ -381,21 +675,16 @@ fn phase(b: &Battle) -> usize {
     }
 }
 
-fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
+fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, extra: &HybridExtra, out: &mut HybridObs) {
     let b = v.b;
-    let (own, other) = navis(v);
     let (row, ids) = out.token(spec::GENERAL, 0);
     one_hot(row, general::phase, 4, phase(b));
     let side = &b.custom.sides[v.me as usize];
     let screen = side.screen.filter(|_| b.round.mode == mode::CUSTOM);
     if let Some(s) = &screen {
-        // (The form list is a window of the original's; a description,
-        // SELECT's hiding and L's message are its states besides: the
-        // layer's, over a screen choosing.)
-        let up = extra.layer.map_or(Sub::None, |l| l.sub);
-        let i = match (s.phase, up) {
-            (Phase::Choosing, Sub::None) => 0,
-            (Phase::Choosing, Sub::List(_)) | (Phase::Window { .. }, _) => 1,
+        let i = match s.phase {
+            Phase::Choosing => 0,
+            Phase::Window { .. } => 1,
             _ if side.sent.is_some() => 3,
             _ => 2,
         };
@@ -409,22 +698,32 @@ fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
     row[general::turn + 1] = flag(late);
     row[general::turn + 2] = if late { clip(b.fight.turn_timer as f32 / 3600.0, 0.0, 2.0) } else { 0.0 };
     row[general::battle_time] = clip(b.round.battle_time as f32 / 3600.0, 0.0, 5.0);
+
     let hp = |r: ObjectRef| {
         let o = b.objects.get(r);
         [o.hp as f32 / 1000.0, o.max_hp as f32 / 1000.0, if o.max_hp > 0 { o.hp as f32 / o.max_hp as f32 } else { 0.0 }]
     };
+    let mut b_charge_full = false;
+    let mut a_charge_full = false;
+    let mut own_can_b_charge = false;
+    let mut is_tired = false;
+    let mut is_exhausted = false;
     if let Some(r) = own {
         row[general::own_hp..general::own_hp + 3].copy_from_slice(&hp(r));
         if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a)) {
             one_hot(row, general::own_charge, 3, a.charge_level as usize);
             one_hot(row, general::own_charge + 3, 3, a.charge_source as usize);
             row[general::own_charge + 6] = clip(a.charge_counter as f32 / 200.0, 0.0, 2.0);
+            b_charge_full = a.charge_level >= 2 && a.charge_source == 2;
+            a_charge_full = a.charge_level >= 2 && a.charge_source == 1;
+            own_can_b_charge = !a.status.contains(ActorStatus::NO_CHARGE) && (a.charge_shot.is_some() || a.b_charge_time.is_some());
+            is_tired = a.tired;
+            is_exhausted = a.exhausted;
         }
     }
     if let Some(r) = other {
         row[general::other_hp] = 1.0;
         row[general::other_hp + 1..general::other_hp + 4].copy_from_slice(&hp(r));
-        // (The other's charge shows by its glow, where the viewer sees it.)
         if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a))
             && a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me))
         {
@@ -461,12 +760,6 @@ fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
         row[general::used_chip + 1] = u.ticks as f32 / 60.0;
     }
     row[general::delay] = extra.delay as f32 / 30.0;
-    if let Some(p) = extra.probe {
-        row[general::probe] = 1.0;
-        for (k, opens) in p.iter().enumerate() {
-            row[general::probe + 1 + k] = flag(*opens);
-        }
-    }
     if let Some(s) = &screen {
         row[general::screen] = s.selected as f32 / MAX_SELECTIONS as f32;
         row[general::screen + 1] = flag(s.form.is_some());
@@ -478,24 +771,88 @@ fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
     row[general::navis] = flag(own.is_some());
     row[general::navis + 1] = flag(other.is_some());
     row[general::navis + 2] = flag(!v.sees);
+
+    // Explicit spatial & tactical summary (all strictly visible).
+    let sp = general::spatial;
+    if let (Some((ox, oy)), Some((ex, ey))) = (v.own_pos, v.enemy_pos) {
+        row[sp] = (ex as i32 - ox as i32) as f32 / 5.0;
+        row[sp + 1] = (ey as i32 - oy as i32) as f32 / 2.0;
+        row[sp + 2] = flag(oy == ey);
+    }
+    row[sp + 3] = sim::owned_panel_count(b, v.me) as f32 / 9.0;
+    row[sp + 4] = sim::owned_panel_count(b, v.them) as f32 / 9.0;
+    row[sp + 5] = clip(extra.enemy_stationary_ticks as f32 / 60.0, 0.0, 3.0);
+    row[sp + 6] = flag(b_charge_full);
+    row[sp + 7] = flag(a_charge_full);
+    row[sp + 8] = flag(sim::a_chargeable(b, v.me));
+    row[sp + 9] = flag(b.hands[v.me as usize].next_chip().is_some() && own.is_some_and(|r| next_chip_doubles(b, r)));
+    row[sp + 10] = flag(is_tired);
+    row[sp + 11] = flag(is_exhausted);
+    let can_cut_in = b.is_dimmed()
+        && matches!(b.dimming[v.me as usize].state, DimmingState::Idle | DimmingState::Waiting)
+        && !b.dimming[v.them as usize].no_cut_in
+        && b.dimming[v.them as usize].state == DimmingState::ShowingName
+        && b.hands[v.me as usize]
+            .next_chip()
+            .is_some_and(|c| b.content.chip(c).flags.contains(ChipFlags::DIMMING));
+    row[sp + 12] = flag(can_cut_in);
+
+    let se = general::spatial_ext;
+    row[se] = flag(own_can_b_charge);
+    row[se + 1] = flag(sim::navi_barrier_hp(b, v.me) > 0);
+    row[se + 2] = flag(other.is_some() && sim::navi_barrier_hp(b, v.them) > 0);
+    if let (Some((ox, oy)), Some((ex, ey))) = (v.own_pos, v.enemy_pos) {
+        let md = (ex as i32 - ox as i32).abs() + (ey as i32 - oy as i32).abs();
+        row[se + 3] = md as f32 / 8.0;
+    }
+    row[se + 4] = clip(extra.own_stationary_ticks as f32 / 60.0, 0.0, 3.0);
+
+    // Short temporal fight history (strictly public).
+    let tm = general::temporal;
+    let mem = &extra.memory;
+    row[tm] = mem.own_last_delta[0] as f32 / 5.0;
+    row[tm + 1] = mem.own_last_delta[1] as f32 / 2.0;
+    row[tm + 2] = clip(mem.own_move_age as f32 / 60.0, 0.0, 3.0);
+    row[tm + 3] = mem.enemy_delta1[0] as f32 / 5.0;
+    row[tm + 4] = mem.enemy_delta1[1] as f32 / 2.0;
+    row[tm + 5] = mem.enemy_delta2[0] as f32 / 5.0;
+    row[tm + 6] = mem.enemy_delta2[1] as f32 / 2.0;
+    row[tm + 7] = clip(mem.enemy_move_age as f32 / 60.0, 0.0, 3.0);
+    let (own_hd60, opp_hd60) = mem.hp_deltas_60();
+    row[tm + 8] = own_hd60;
+    row[tm + 9] = opp_hd60;
+    row[tm + 10] = (own_hd60 - opp_hd60).clamp(-1.0, 1.0);
+    row[tm + 11] = clip(mem.enemy_flashing_ticks as f32 / 120.0, 0.0, 2.0);
+
+    // Public opponent chip card-counting summary.
+    let om = general::opp_memory;
+    row[om] = clip(mem.opp_chips_seen as f32 / 15.0, 0.0, 2.0);
+    row[om + 1] = clip(mem.opp_mega_seen as f32 / 5.0, 0.0, 2.0);
+    row[om + 2] = clip(mem.opp_giga_seen as f32 / 2.0, 0.0, 2.0);
+    row[om + 3] = clip(mem.opp_dark_seen as f32 / 3.0, 0.0, 2.0);
+    row[om + 4] = clip(mem.opp_dimming_seen as f32 / 8.0, 0.0, 2.0);
+    row[om + 5] = clip(mem.opp_zero_dmg_seen as f32 / 8.0, 0.0, 2.0);
+    row[om + 6] = mem.unique_seen_count() as f32 / spec::OPP_USED_TOKENS as f32;
+    row[om + 7] = ((30.0 - mem.opp_chips_seen as f32).max(0.0)) / 30.0;
+
     put_ids(ids, 0, v.names.navis.get(b.stats[v.me as usize].navi.0 as usize).copied().unwrap_or_default());
     if other.is_some() {
         put_ids(ids, 2, v.names.navis.get(b.stats[v.them as usize].navi.0 as usize).copied().unwrap_or_default());
     }
 }
 
-/// The type bits of a panel that are its bodies, by side.
 const BODY_OF: [CollisionTypes; 2] = [CollisionTypes::BODY_SIDE0, CollisionTypes::BODY_SIDE1];
 
-fn encode_panels(v: &View, extra: &Extra, out: &mut Obs) {
+fn encode_panels(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
     let b = v.b;
     let rules = &b.game_rules().panels;
     for y in 1..=3u8 {
         for x in 1..=6u8 {
             let Some(t) = v.panel_token(x, y) else { continue };
+            let mx = v.x(x);
             let p = &b.field.panels[y as usize][x as usize];
             let (row, ids) = out.token(spec::PANELS, t);
-            row[panels::place] = (v.x(x) - 1) as f32 / 5.0;
+            row[panels::place] = (mx - 1) as f32 / 5.0;
             row[panels::place + 1] = (y - 1) as f32 / 2.0;
             if let Some(r) = rules.types.get(p.kind.0 as usize) {
                 let rule = [
@@ -523,7 +880,6 @@ fn encode_panels(v: &View, extra: &Extra, out: &mut Obs) {
             row[panels::state + 2] = clip(p.hole_timer as f32 / 600.0, 0.0, 2.0);
             row[panels::state + 3] = clip(p.timer as f32 / 1800.0, 0.0, 2.0);
             row[panels::state + 4] = flag(p.blink.is_some());
-            // (A stolen panel blinks as it goes back to its owner: shown.)
             row[panels::state + 5] = flag(p.return_blink & 0xFF != 0);
             row[panels::highlight] = flag(p.highlight != 0);
             let registered = b.collision.panel_self_flags(x, y);
@@ -546,11 +902,23 @@ fn encode_panels(v: &View, extra: &Extra, out: &mut Obs) {
                 row[panels::attacked + 2 * k] = flag(tick[v.me as usize] & bit != 0);
                 row[panels::attacked + 2 * k + 1] = flag(tick[v.them as usize] & bit != 0 && v.sees);
             }
+            // Explicit relative geometry.
+            let rel = panels::rel;
+            if let Some((ox, oy)) = v.own_pos {
+                row[rel] = (mx as i32 - ox as i32) as f32 / 5.0;
+                row[rel + 1] = (y as i32 - oy as i32) as f32 / 2.0;
+                row[rel + 4] = flag(y == oy);
+            }
+            if let Some((ex, ey)) = v.enemy_pos {
+                row[rel + 2] = (mx as i32 - ex as i32) as f32 / 5.0;
+                row[rel + 3] = (y as i32 - ey as i32) as f32 / 2.0;
+                row[rel + 5] = flag(y == ey);
+            }
+            row[rel + 6] = flag(sim::walkable_panel(b, v.me, x, y, v.own_air_shoe));
         }
     }
 }
 
-/// The status bits an object's token holds, in order.
 const STATUS_BITS: [StatusFlags; 21] = [
     StatusFlags::GUARD,
     StatusFlags::INVISIBLE,
@@ -575,17 +943,15 @@ const STATUS_BITS: [StatusFlags; 21] = [
     StatusFlags::BUBBLED,
 ];
 
-fn encode_objects(v: &View, out: &mut Obs) {
+fn encode_objects(v: &View, out: &mut HybridObs) {
     let b = v.b;
     let mut n = 0;
-    // (The actors first, then the attacks, then the effects, each in the
-    // update order, as many as the set holds.)
     for pool in [Pool::Actor, Pool::Attack, Pool::Effect] {
         for r in b.objects.in_order().filter(|r| r.pool == pool) {
             if n == spec::SETS[spec::OBJECTS].count {
                 return;
             }
-            if !seen(v, r) {
+            if !seen(b, v.me, r) {
                 continue;
             }
             encode_object(v, r, n, out);
@@ -594,7 +960,7 @@ fn encode_objects(v: &View, out: &mut Obs) {
     }
 }
 
-fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
+fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
     let b = v.b;
     let o = b.objects.get(r);
     let (row, ids) = out.token(spec::OBJECTS, i);
@@ -606,7 +972,8 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
     let (own_player, other_player) = (b.player(v.me) == Some(r), b.player(v.them) == Some(r));
     row[objects::player] = flag(own_player);
     row[objects::player + 1] = flag(other_player);
-    row[objects::panel] = v.x(o.panel.x) as f32 / 7.0;
+    let mx = v.x(o.panel.x);
+    row[objects::panel] = mx as f32 / 7.0;
     row[objects::panel + 1] = o.panel.y as f32 / 4.0;
     row[objects::panel + 2] = v.x(o.future_panel.x) as f32 / 7.0;
     row[objects::panel + 3] = o.future_panel.y as f32 / 4.0;
@@ -618,8 +985,6 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
     row[objects::velocity] = clip(v.dx(px(o.vel.x)) / 4.0, -4.0, 4.0);
     row[objects::velocity + 1] = clip(px(o.vel.y) / 4.0, -4.0, 4.0);
     row[objects::velocity + 2] = clip(px(o.vel.z) / 4.0, -4.0, 4.0);
-    // (Facing is alliance ^ flip, 0 to the right: toward the other side's
-    // area as the viewer lays the field out.)
     row[objects::facing] = flag((o.alliance ^ o.flip) & 1 == v.me);
     if o.max_hp > 0 {
         row[objects::hp] = 1.0;
@@ -656,7 +1021,6 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
         for (k, on) in kinds.into_iter().enumerate() {
             row[objects::collision + k] = flag(on);
         }
-        // (The panels it is registered on now.)
         for y in 1..=3u8 {
             for x in 1..=6u8 {
                 if b.collision.masks[(y * 8 + x) as usize] & c.bit != 0
@@ -669,8 +1033,6 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
         for (k, bit) in STATUS_BITS.iter().enumerate() {
             row[objects::status + k] = flag(c.f1.contains(*bit));
         }
-        // (A status's time left and a barrier's HP show to no one but its
-        // own side's player.)
         if rel == Rel::Own {
             for (k, t) in c.status_timers.iter().enumerate() {
                 row[objects::timers + k] = clip(*t as f32 / 120.0, 0.0, 4.0);
@@ -689,8 +1051,6 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
         if rel == Rel::Own {
             row[objects::actor + 3] = a.lockout as f32 / 60.0;
         }
-        // (Its chips show over its head to its own side, and to the other's
-        // whose console's icons have them: `ChipHud::opponent`.)
         if rel == Rel::Own || b.chip_hud_for(v.me).opponent {
             row[objects::actor + 4] = o.chips_held as f32 / 6.0;
             row[objects::actor + 5] = 1.0;
@@ -717,24 +1077,22 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Obs) {
         one_hot(row, objects::action, 11, action);
     }
     row[objects::anim] = o.anim as f32 / 64.0;
+    // Relative coords to own navi and visible enemy navi.
+    if let Some((ox, oy)) = v.own_pos {
+        row[objects::rel] = clip((mx as i32 - ox as i32) as f32 / 5.0, -2.0, 2.0);
+        row[objects::rel + 1] = clip((o.panel.y as i32 - oy as i32) as f32 / 2.0, -2.0, 2.0);
+    }
+    if let Some((ex, ey)) = v.enemy_pos {
+        row[objects::rel + 2] = clip((mx as i32 - ex as i32) as f32 / 5.0, -2.0, 2.0);
+        row[objects::rel + 3] = clip((o.panel.y as i32 - ey as i32) as f32 / 2.0, -2.0, 2.0);
+    }
     put_ids(ids, 0, v.names.kinds.get(o.kind.0 as usize).copied().unwrap_or_default());
     if let Some(h) = o.identity {
         put_ids(ids, 2, v.names.identities.get(h.0 as usize).copied().unwrap_or_default());
     }
 }
 
-/// What a chip's record says of it (§3: damage, element, class, codes, MB,
-/// the flag and trait bits, trap kind, modifier kind, damage formula kind,
-/// hit strength, lockout, how it's used), with this copy's code. Its
-/// fingerprint where the names have it; where they have fingerprints but
-/// not its, it goes in `unprinted`.
-fn chip_facts(content: &Content, names: &Names, h: ChipHandle, code: Option<u8>, row: &mut [f32], ids: &mut [i32], unprinted: &mut Vec<ChipHandle>) {
-    if let Some(f) = names.fingerprints() {
-        match f.of(h) {
-            Some(fp) => fingerprint(names, fp, &mut row[chips::fingerprint..chips::fingerprint + spec::FINGERPRINT], ids),
-            None => unprinted.push(h),
-        }
-    }
+fn chip_facts(content: &Content, h: ChipHandle, code: Option<u8>, row: &mut [f32]) {
     let def = &content.defs.chips[h.0 as usize];
     let c = &def.record;
     let mut at = chips::facts;
@@ -761,7 +1119,6 @@ fn chip_facts(content: &Content, names: &Names, h: ChipHandle, code: Option<u8>,
     };
     one_hot(row, at, 4, usage);
     at += 4;
-    // (The flags, in their bits' order.)
     let flags = [
         ChipFlags::DIMMING,
         ChipFlags::HAS_DAMAGE,
@@ -780,7 +1137,6 @@ fn chip_facts(content: &Content, names: &Names, h: ChipHandle, code: Option<u8>,
         row[at + k] = flag(c.extra_flags.contains(*bit));
     }
     at += 3;
-    // (The named traits, in their order.)
     let traits = [
         ChipTraits::NO_CHAIN,
         ChipTraits::AURA_BONUS,
@@ -838,69 +1194,6 @@ fn chip_facts(content: &Content, names: &Names, h: ChipHandle, code: Option<u8>,
     debug_assert_eq!(at + 3, chips::in_hand);
 }
 
-/// A chip's fingerprint into its token (`spec::fingerprint`'s features),
-/// and its names into the token's ids after the chip's own.
-fn fingerprint(names: &Names, fp: &crate::fingerprint::Fingerprint, row: &mut [f32], ids: &mut [i32]) {
-    use crate::fingerprint::{MAX_RATIO, STATUSES, top_change};
-    use crate::spec::fingerprint as f;
-    for (i, &(damage, first)) in fp.runs.iter().enumerate().take(9) {
-        row[f::positions + 3 * i] = flag(damage > 0);
-        row[f::positions + 3 * i + 1] = clip(damage as f32 / 400.0, 0.0, 4.0);
-        row[f::positions + 3 * i + 2] = first.map_or(0.0, |t| t as f32 / crate::fingerprint::TIME_SCALE as f32);
-    }
-    for k in 0..STATUSES {
-        row[f::statuses + k] = flag(fp.statuses & (1 << k) != 0);
-    }
-    let e = &fp.effect;
-    row[f::user] = clip(e.user_hp as f32 / 400.0, -4.0, 4.0);
-    row[f::user + 1] = clip(e.user_barrier as f32 / 200.0, 0.0, 4.0);
-    let own_area = |bits: u32| (0..18).filter(|&i| bits & (1 << i) != 0 && i % 6 < 3).count() as f32 / 9.0;
-    let other_area = |bits: u32| (0..18).filter(|&i| bits & (1 << i) != 0 && i % 6 >= 3).count() as f32 / 9.0;
-    row[f::panels] = own_area(e.changed);
-    row[f::panels + 1] = other_area(e.changed);
-    row[f::owners] = (e.owner_to_user.count_ones()) as f32 / 9.0;
-    row[f::owners + 1] = (e.owner_changed & !e.owner_to_user).count_ones() as f32 / 9.0;
-    row[f::owners + 2] = flag(fp.takes_front);
-    row[f::left] = e.left as f32 / 4.0;
-    row[f::left + 1] = e.left_own as f32 / 4.0;
-    row[f::left + 2] = e.left_other as f32 / 4.0;
-    row[f::left + 3] = e.longest.map_or(0.0, |(_, t)| t as f32 / crate::fingerprint::TIME_SCALE as f32);
-    row[f::duration] = e.ticks as f32 / crate::fingerprint::TIME_SCALE as f32;
-    for i in 0..18 {
-        row[f::changed + i] = flag(e.changed & (1 << i) != 0);
-        row[f::owner_changed + i] = flag(e.owner_changed & (1 << i) != 0);
-    }
-    for (k, r) in fp.status_ratios.iter().enumerate() {
-        if let Some(r) = r {
-            row[f::status_ratios + k] = r / MAX_RATIO;
-            row[f::status_conditioned + k] = 1.0;
-        }
-    }
-    let mut kinds = fp.kind_ratios.clone();
-    kinds.sort_by(|a, b| (b.1 - 1.0).abs().total_cmp(&(a.1 - 1.0).abs()).then(a.0.cmp(&b.0)));
-    for (k, (kind, r)) in kinds.iter().take(crate::fingerprint::KIND_CONDITIONS).enumerate() {
-        row[f::kind_ratios + k] = r / MAX_RATIO;
-        row[f::kind_conditioned + k] = 1.0;
-        put_ids(ids, 6 + 2 * k, names.panel_types.get(kind.0 as usize).copied().unwrap_or_default());
-    }
-    for (at, c) in [(f::stolen, fp.stolen), (f::advanced, fp.advanced)] {
-        if let Some((r, d)) = c {
-            row[at] = 1.0;
-            row[at + 1] = r / MAX_RATIO;
-            row[at + 2] = clip(d as f32 / 400.0, 0.0, 4.0);
-        }
-    }
-    if let Some(k) = top_change(e) {
-        put_ids(ids, 2, names.panel_types.get(k.0 as usize).copied().unwrap_or_default());
-    }
-    if let Some((kind, _)) = e.longest {
-        put_ids(ids, 4, names.kinds.get(kind.0 as usize).copied().unwrap_or_default());
-    }
-}
-
-/// The picks a screen's selection holds, with `extra` picked after them:
-/// what OK would build the hand from (the screen's own `confirm`, but for
-/// the invalid-chip rule and a button's chip).
 fn picks(b: &Battle, side: u8, screen: &Screen, extra: Option<u8>) -> Vec<Pick> {
     let folder = &b.custom.sides[side as usize].folder;
     screen
@@ -912,14 +1205,18 @@ fn picks(b: &Battle, side: u8, screen: &Screen, extra: Option<u8>) -> Vec<Pick> 
             let kind = screen.slots[slot as usize].kind;
             let chip = screen.chip_in(slot, folder)?;
             let offer = screen.offers[slot as usize].filter(|_| matches!(kind, SlotKind::Offered(_)));
-            let marks = screen.slots[slot as usize].marks | offer.map_or(nettai_battle::custom::builder::Marks::empty(), |o| o.marks);
-            Some(Pick { chip, regular: matches!(kind, SlotKind::Chip { regular: true, .. }), marks, listed: offer.is_none_or(|o| o.listed), coded: true })
+            let marks = screen.slots[slot as usize].marks | offer.map_or(Marks::empty(), |o| o.marks);
+            Some(Pick {
+                chip,
+                regular: matches!(kind, SlotKind::Chip { regular: true, .. }),
+                marks,
+                listed: offer.is_none_or(|o| o.listed),
+                coded: true,
+            })
         })
         .collect()
 }
 
-/// The hand OK would build from `picks` (its chips' damage their records',
-/// a formula's left out: it can read what the viewer doesn't see).
 fn would_build(b: &Battle, side: u8, picks: &[Pick]) -> builder::Built {
     let mut used = b.custom.sides[side as usize].program_advances;
     let own_gauges = b.round.flags.contains(nettai_battle::battle::BattleFlags::OWN_GAUGES);
@@ -930,11 +1227,172 @@ fn hand_damage(built: &builder::Built) -> f32 {
     (0..6).map_while(|i| built.hand.ids[i].map(|_| (built.hand.damage[i] + built.hand.attack_bonus[i]) as f32)).sum()
 }
 
-fn encode_chips(v: &View, extra: &Extra, out: &mut Obs) {
+fn beats_element(attacker: Element, defender: Element) -> bool {
+    matches!(
+        (attacker, defender),
+        (Element::Fire, Element::Wood)
+            | (Element::Wood, Element::Elec)
+            | (Element::Elec, Element::Aqua)
+            | (Element::Aqua, Element::Fire)
+    )
+}
+
+fn chip_matches_form(c: &ChipData, form: &FormData) -> bool {
+    let matches_m = |m: ChipMatch| match m {
+        ChipMatch::Element(e) => c.element == e,
+        ChipMatch::Family(f) => c.family == f,
+    };
+    if let Some(cb) = form.chip_bonus
+        && c.family == cb.family
+        && c.flags.contains(ChipFlags::HAS_DAMAGE)
+        && (cb.dimming_chips || !c.flags.contains(ChipFlags::DIMMING))
+    {
+        return true;
+    }
+    if form.null_bonus > 0 && c.element == Element::Null && c.flags.contains(ChipFlags::HAS_DAMAGE) {
+        return true;
+    }
+    if form.charged_chips.iter().any(|rule| {
+        (c.family == rule.family || (rule.element_swords && c.traits.contains(ChipTraits::ELEMENT_SWORD)))
+            && ((c.flags.contains(ChipFlags::HAS_DAMAGE) && !c.flags.contains(ChipFlags::DIMMING)) || !rule.damaging)
+            && ((!c.flags.contains(ChipFlags::DIMMING) && !c.flags.contains(ChipFlags::DARK)) || !rule.plain)
+    }) {
+        return true;
+    }
+    if form.chip_heals.is_some_and(matches_m) {
+        return true;
+    }
+    if form.paralyzing_chips.contains(&c.family) && c.flags.contains(ChipFlags::HAS_DAMAGE) {
+        return true;
+    }
+    false
+}
+
+fn slots_compat(content: &Content, a: nettai_battle::custom::FolderChip, b: nettai_battle::custom::FolderChip) -> bool {
+    let ca = content.chip(a.id);
+    let cb = content.chip(b.id);
+    if ca.traits.contains(ChipTraits::NO_CHAIN) || cb.traits.contains(ChipTraits::NO_CHAIN) {
+        return false;
+    }
+    a.id == b.id
+        || a.code == b.code
+        || a.code == ChipCode::ASTERISK
+        || b.code == ChipCode::ASTERISK
+        || ca.traits.contains(ChipTraits::GOES_WITH_ANY)
+        || cb.traits.contains(ChipTraits::GOES_WITH_ANY)
+}
+
+/// Enumerate legal Program Advance pick sequences (slot indices in exact recipe order) currently
+/// buildable on `viewer`'s custom screen, using strictly public dealt/selected slots and engine
+/// `content.program_advances()` recipes (zero heuristics, zero game-specific rules).
+pub(crate) fn find_legal_pa_sequences(b: &Battle, viewer: u8) -> Vec<Vec<usize>> {
+    let mut out = Vec::new();
+    if b.round.mode != mode::CUSTOM {
+        return out;
+    }
+    let side = &b.custom.sides[viewer as usize];
+    let Some(screen) = side.screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
+        return out;
+    };
+    let content = &*b.content;
+    let mut dealt_pool: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+    for sl in 0..SLOTS {
+        let st = &screen.slots[sl];
+        if matches!(st.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+            && matches!(st.state, SlotState::Selectable | SlotState::Selected)
+            && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+        {
+            dealt_pool.push((sl, fc));
+        }
+    }
+    if dealt_pool.len() < 3 {
+        return out;
+    }
+    let own_gauges = b.round.flags.contains(BattleFlags::OWN_GAUGES);
+    let once_pa = content.layout().program_advances.once_a_round;
+    let selected_prefix: Vec<usize> = screen.selection().iter().map(|&p| p as usize).collect();
+    for pa in content.program_advances() {
+        if pa.operation_battle_only && !own_gauges {
+            continue;
+        }
+        if pa.recipe.len() > MAX_SELECTIONS || pa.recipe.len() > dealt_pool.len() {
+            continue;
+        }
+        let pa_idx = content.advance_index(pa.result);
+        if once_pa && pa_idx < 64 && (side.program_advances.0 & (1u64 << pa_idx)) != 0 {
+            continue;
+        }
+        if let Some(seq) = find_pa_slot_indices(&dealt_pool, &pa.recipe) {
+            // If some chips are already selected, only keep PAs whose prefix matches the current selection
+            // (or can start after the current selection within MAX_SELECTIONS).
+            let matches_prefix = selected_prefix.is_empty()
+                || (seq.len() > selected_prefix.len() && seq[..selected_prefix.len()] == selected_prefix[..])
+                || (selected_prefix.len() + seq.len() <= MAX_SELECTIONS
+                    && seq.iter().all(|s| screen.slots[*s].state == SlotState::Selectable));
+            if matches_prefix && !out.contains(&seq) {
+                out.push(seq);
+                if out.len() >= 4 {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn find_pa_slot_indices(dealt: &[(usize, nettai_battle::custom::FolderChip)], recipe: &Recipe) -> Option<Vec<usize>> {
+    match recipe {
+        Recipe::Sequence(ids) => {
+            let mut used = [false; SLOTS];
+            let mut out = Vec::with_capacity(ids.len());
+            for &want in ids {
+                let idx = (0..dealt.len()).find(|&i| !used[i] && dealt[i].1.id == want)?;
+                used[idx] = true;
+                out.push(dealt[idx].0);
+            }
+            Some(out)
+        }
+        Recipe::CodeRun { chip, count } => {
+            let len = *count as usize;
+            let matches: Vec<(usize, u8)> = dealt.iter().filter(|(_, c)| c.id == *chip).map(|&(sl, c)| (sl, c.code.0)).collect();
+            if matches.len() < len {
+                return None;
+            }
+            let star = ChipCode::ASTERISK.0;
+            for start_code in 0..=26u8.saturating_sub(len as u8) {
+                let mut used = vec![false; matches.len()];
+                let mut out = Vec::with_capacity(len);
+                let mut stars = 0;
+                let mut ok = true;
+                for offset in 0..len {
+                    let want = start_code + offset as u8;
+                    if let Some(i) = (0..matches.len()).find(|&i| !used[i] && matches[i].1 == want) {
+                        used[i] = true;
+                        out.push(matches[i].0);
+                    } else if stars == 0
+                        && let Some(i) = (0..matches.len()).find(|&i| !used[i] && matches[i].1 == star)
+                    {
+                        used[i] = true;
+                        stars += 1;
+                        out.push(matches[i].0);
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    return Some(out);
+                }
+            }
+            None
+        }
+    }
+}
+
+fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
     let b = v.b;
     let content = &*b.content;
-    let mut unprinted = std::mem::take(&mut out.unprinted);
-    // The hand in the fight, the next chip first.
+    // Own hand in fight (next chip first).
     let hand = &b.hands[v.me as usize];
     for (k, i) in (hand.cursor as usize..6).enumerate() {
         let Some(id) = hand.ids[i] else { break };
@@ -942,26 +1400,109 @@ fn encode_chips(v: &View, extra: &Extra, out: &mut Obs) {
         row[chips::role] = 1.0;
         row[chips::hand_place] = k as f32 / 6.0;
         let code = hand.selection[i].filter(|s| s.id == id).map(|s| s.code.0);
-        chip_facts(content, v.names, id, code, row, ids, &mut unprinted);
+        chip_facts(content, id, code, row);
         row[chips::in_hand] = (hand.damage[i] + hand.attack_bonus[i]) as f32 / 400.0;
         row[chips::in_hand + 1] = hand.attack_bonus[i] as f32 / 100.0;
-        use nettai_battle::custom::builder::Marks;
         for (bit, mark) in [Marks::REGULAR, Marks::PARALYZE, Marks::UNINSTALL].into_iter().enumerate() {
             row[chips::in_hand + 2 + bit] = flag(hand.modifiers[i].contains(mark));
         }
         put_ids(ids, 0, v.names.chip(id));
     }
-    // The custom screen's slots.
+
+    // Custom screen slots (direct ScreenChoice).
     let side = &b.custom.sides[v.me as usize];
     if let Some(screen) = side.screen.filter(|_| b.round.mode == mode::CUSTOM) {
-        let layout = &b.game_rules().custom_screen;
-        let cursor = extra.layer.map_or(0, |l| l.cursor);
-        let choosing = screen.phase == Phase::Choosing && extra.layer.is_none_or(|l| !l.is_up());
-        let steps = crate::act::steps(&screen, cursor, layout);
-        let legal = crate::act::legal_slots(&screen, choosing, &steps, extra.refused, extra.only_ok);
+        let legal = legal_screen_actions(b, v.me, extra.refused_slots, extra.refused_forms, extra.only_ok);
         let base = picks(b, v.me, &screen, None);
         let base_built = would_build(b, v.me, &base);
         let base_damage = hand_damage(&base_built);
+
+        // Precompute purely public combinatorial facts over the visible dealt screen slots:
+        // compatible code/name groups, dealable Program Advances, FormOffer unlocks, and active-form match.
+        let mut dealt_sel: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+        let mut dealt_pool: Vec<(usize, nettai_battle::custom::FolderChip)> = Vec::with_capacity(10);
+        for sl in 0..SLOTS {
+            let st = &screen.slots[sl];
+            if matches!(st.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+            {
+                if st.state == SlotState::Selectable {
+                    dealt_sel.push((sl, fc));
+                    dealt_pool.push((sl, fc));
+                } else if st.state == SlotState::Selected {
+                    dealt_pool.push((sl, fc));
+                }
+            }
+        }
+        let mut in_pa = [false; SLOTS];
+        let mut pa_dmg = [0.0f32; SLOTS];
+        let own_gauges = b.round.flags.contains(BattleFlags::OWN_GAUGES);
+        let once_pa = content.layout().program_advances.once_a_round;
+        let max_total = MAX_SELECTIONS;
+        if dealt_pool.len() >= 3 {
+            for pa in content.program_advances() {
+                if pa.operation_battle_only && !own_gauges {
+                    continue;
+                }
+                if pa.recipe.len() > max_total || pa.recipe.len() > dealt_pool.len() {
+                    continue;
+                }
+                let pa_idx = content.advance_index(pa.result);
+                if once_pa && (pa_idx < 64 && (side.program_advances.0 & (1u64 << pa_idx)) != 0) {
+                    continue;
+                }
+                if let Some(pa_slots) = find_pa_slot_indices(&dealt_pool, &pa.recipe) {
+                    let dmg = content.chip(pa.result).damage as f32;
+                    for &sl in &pa_slots {
+                        in_pa[sl] = true;
+                        pa_dmg[sl] = pa_dmg[sl].max(dmg);
+                    }
+                }
+            }
+        }
+
+        // Purely public FormOffer unlock probe (only when base form, selected==0, and FormOffer button exists).
+        let mut unlocks_offer = [false; SLOTS];
+        let mut unlocks_alt = [false; SLOTS];
+        let offer_btn = (0..SLOTS).find(|&sl| {
+            matches!(
+                screen.slots[sl].kind,
+                SlotKind::Button { button, cell }
+                    if cell != ButtonCell::Right && content.defs.button(button).view == Some(ButtonView::FormOffer)
+            )
+        });
+        if let Some(btn_sl) = offer_btn
+            && screen.selected == 0
+            && screen.form.is_none()
+            && screen.trade.is_none()
+            && b.form(v.me as usize).base
+        {
+            let clean = sim::sanitize_battle(b, v.me, 0);
+            for &(sl, fc) in &dealt_sel {
+                if !legal[sl] || matches!(content.chip(fc.id).class, ChipClass::Giga | ChipClass::ProgramAdvance) {
+                    continue;
+                }
+                let mut copy = clean.clone();
+                let mut both = [PlayerTick::default(); 2];
+                both[v.me as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Pick(sl as u8)));
+                if sim::step_ticks(&mut copy, both)
+                    && copy.custom.sides[v.me as usize].screen.is_some_and(|after| after.slots[btn_sl].state == SlotState::Selectable)
+                    && let Some(offer) = copy.offer(v.me)
+                    && offer.form.is_some()
+                {
+                    unlocks_offer[sl] = true;
+                    unlocks_alt[sl] = offer.alternate;
+                }
+            }
+        }
+
+        let active_form = screen
+            .form
+            .or_else(|| b.offer(v.me).and_then(|o| o.form).filter(|_| screen.trade.is_some()))
+            .map(|h| content.form(h))
+            .unwrap_or_else(|| b.form(v.me as usize));
+        let rem_picks = MAX_SELECTIONS.saturating_sub(screen.selected as usize).max(1);
+
         for slot in 0..SLOTS {
             let s = &screen.slots[slot];
             let (row, ids) = out.token(spec::SLOTS, slot);
@@ -986,24 +1527,32 @@ fn encode_chips(v: &View, extra: &Extra, out: &mut Obs) {
                 SlotState::Selected => 2,
             };
             one_hot(row, at + 6, 3, state);
-            row[at + 9] = flag(cursor as usize == slot);
-            row[at + 10] = screen.selection().iter().position(|&p| p as usize == slot).map_or(0.0, |p| (p + 1) as f32 / 5.0);
-            row[at + 11] = s.uses_left as f32 / 3.0;
-            row[at + 12] = flag(!s.marks.is_empty());
-            row[at + 13] = flag(s.attached.is_some());
-            row[at + 14] = flag(matches!(s.kind, SlotKind::Chip { regular: true, .. }));
-            row[at + 15] = flag(screen.offers[slot].is_some_and(|o| o.shades));
+            row[at + 9] = screen.selection().iter().position(|&p| p as usize == slot).map_or(0.0, |p| (p + 1) as f32 / 5.0);
+            row[at + 10] = s.uses_left as f32 / 3.0;
+            row[at + 11] = flag(!s.marks.is_empty());
+            row[at + 12] = flag(s.attached.is_some());
+            row[at + 13] = flag(matches!(s.kind, SlotKind::Chip { regular: true, .. }));
+            row[at + 14] = flag(screen.offers[slot].is_some_and(|o| o.shades));
+
             row[chips::pointer] = flag(legal[slot]);
-            row[chips::pointer + 1] = flag(extra.refused & (1 << slot) != 0);
-            row[chips::pointer + 2] = steps[slot].map_or(1.0, |n| clip(n as f32 / 6.0, 0.0, 1.0));
-            let chip = screen.chip_in(slot as u8, &side.folder).or_else(|| s.face.map(|f| nettai_battle::custom::FolderChip::new(f, nettai_battle::content::ChipCode(0))));
+            row[chips::pointer + 1] = flag(extra.refused_slots & (1 << slot) != 0);
+
+            let eff_idx = match extra.button_effects[slot] {
+                ButtonEffect::None => 0,
+                ButtonEffect::Form(_) => 1,
+                ButtonEffect::Redeal => 2,
+                ButtonEffect::AttachedMark => 3,
+                ButtonEffect::Other => 4,
+            };
+            one_hot(row, chips::button_effect, 5, eff_idx);
+
+            let chip = screen
+                .chip_in(slot as u8, &side.folder)
+                .or_else(|| s.face.map(|f| nettai_battle::custom::FolderChip::new(f, nettai_battle::content::ChipCode(0))));
             if let Some(c) = chip {
-                chip_facts(content, v.names, c.id, matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)).then_some(c.code.0), row, ids, &mut unprinted);
+                chip_facts(content, c.id, matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)).then_some(c.code.0), row);
                 put_ids(ids, 0, v.names.chip(c.id));
             }
-            // What picking it would add (§4.2): a Program Advance it
-            // completes, the damage the hand gains, a modifier that would
-            // stand alone.
             if s.state == SlotState::Selectable
                 && matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
                 && let Some(c) = chip
@@ -1017,24 +1566,53 @@ fn encode_chips(v: &View, extra: &Extra, out: &mut Obs) {
                 row[chips::would_be + 2] = clip((hand_damage(&built) - base_damage) / 400.0, -5.0, 5.0);
                 let last = base.last().map(|p| p.chip.id);
                 row[chips::would_be + 3] = flag(builder::stays_unfolded(content, last, c.id));
+
+                // Purely public screen_synergy facts (zero heuristics).
+                let mut compat_dmgs: [f32; 10] = [0.0; 10];
+                let mut compat_n = 0usize;
+                let mut same_id_n = 0usize;
+                for &(osl, ofc) in &dealt_sel {
+                    if osl == slot {
+                        continue;
+                    }
+                    if ofc.id == c.id {
+                        same_id_n += 1;
+                    }
+                    if slots_compat(content, c, ofc) {
+                        compat_dmgs[compat_n] = content.chip(ofc.id).damage as f32;
+                        compat_n += 1;
+                    }
+                }
+                compat_dmgs[..compat_n].sort_by(|a, b| b.total_cmp(a));
+                let group_dmg = content.chip(c.id).damage as f32
+                    + compat_dmgs[..compat_n.min(rem_picks.saturating_sub(1))].iter().sum::<f32>();
+                let syn = chips::screen_synergy;
+                row[syn] = clip(compat_n as f32 / 5.0, 0.0, 2.0);
+                row[syn + 1] = clip(group_dmg / 600.0, 0.0, 3.0);
+                row[syn + 2] = clip(same_id_n as f32 / 4.0, 0.0, 2.0);
+                row[syn + 3] = flag(in_pa[slot]);
+                row[syn + 4] = clip(pa_dmg[slot] / 600.0, 0.0, 2.0);
+                row[syn + 5] = flag(unlocks_offer[slot]);
+                row[syn + 6] = flag(unlocks_alt[slot]);
+                row[syn + 7] = flag(chip_matches_form(content.chip(c.id), active_form));
             }
         }
     }
-    // The other side's last chip, as its telop named it.
+
+    // Other side's last used chip as shown by telop.
     if let Some(u) = b.used_chip_for(v.me) {
         let (row, ids) = out.token(spec::CHIPS, spec::USED_TOKEN);
         row[chips::role + 2] = 1.0;
-        chip_facts(content, v.names, u.chip, None, row, ids, &mut unprinted);
+        chip_facts(content, u.chip, None, row);
         row[chips::used] = 1.0;
         row[chips::used + 1] = u.damage as f32 / 400.0;
         row[chips::used + 2] = u.bonus as f32 / 100.0;
         row[chips::used + 3] = flag(u.doubled);
         put_ids(ids, 0, v.names.chip(u.chip));
     }
-    out.unprinted = unprinted;
 }
 
-fn encode_rules(v: &View, out: &mut Obs) {
+fn encode_rules(v: &View, out: &mut HybridObs) {
     let b = v.b;
     let defs = &b.content.defs;
     let Some(r) = defs.rules() else { return };
@@ -1056,8 +1634,6 @@ fn encode_rules(v: &View, out: &mut Obs) {
             place(schema, s).map(|p| (block.get_at(p), p.ty().zero()))
         };
         let Some((value, zero)) = value else { continue };
-        // (A field at its type's default, zero, has no token: absent is
-        // default.)
         if value == zero {
             continue;
         }
@@ -1103,7 +1679,6 @@ fn encode_rules(v: &View, out: &mut Obs) {
     }
 }
 
-/// Where a rules token's scalar is in a block of `schema`.
 fn place<'s>(schema: &'s Schema, s: &Scalar) -> Option<nettai_content_api::Place<'s>> {
     let mut p = schema.place(s.top);
     if let Some(j) = s.field {
@@ -1115,11 +1690,30 @@ fn place<'s>(schema: &'s Schema, s: &Scalar) -> Option<nettai_content_api::Place
     }
 }
 
-fn encode_forms(v: &View, extra: &Extra, out: &mut Obs) {
+fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
     let b = v.b;
     let content = &*b.content;
+    let side = &b.custom.sides[v.me as usize];
+    let enemy_elem = other.map(|_| content.form(b.stats[v.them as usize].form).element);
+    let mut dealt_chips: Vec<&ChipData> = Vec::new();
+    let mut folder_chips: Vec<&ChipData> = Vec::new();
+    if b.round.mode == mode::CUSTOM
+        && let Some(screen) = side.screen
+    {
+        for sl in 0..SLOTS {
+            if screen.slots[sl].state == SlotState::Selectable
+                && matches!(screen.slots[sl].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                && let Some(fc) = screen.chip_in(sl as u8, &side.folder)
+            {
+                dealt_chips.push(content.chip(fc.id));
+            }
+        }
+        for fc in side.folder.chips.iter().flatten() {
+            folder_chips.push(content.chip(fc.id));
+        }
+    }
     let mut n = 0;
-    let mut put = |out: &mut Obs, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 4]>| {
+    let mut put = |out: &mut HybridObs, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
         if n == spec::SETS[spec::FORMS].count {
             return;
         }
@@ -1127,7 +1721,7 @@ fn encode_forms(v: &View, extra: &Extra, out: &mut Obs) {
         n += 1;
         row[forms::role + role] = 1.0;
         if let Some(w) = window {
-            row[forms::window..forms::window + 4].copy_from_slice(&w);
+            row[forms::window..forms::window + 3].copy_from_slice(&w);
         }
         let f = content.form(form);
         let mut at = forms::facts;
@@ -1143,10 +1737,24 @@ fn encode_forms(v: &View, extra: &Extra, out: &mut Obs) {
         row[at + 2] = flag(f.chip_bonus.is_some());
         row[at + 3] = f.null_bonus as f32 / 50.0;
         row[at + 4] = f.charged_chips.len() as f32 / 4.0;
+        if role != 1 {
+            let fs = forms::form_synergy;
+            if !dealt_chips.is_empty() {
+                let dm = dealt_chips.iter().filter(|&&c| chip_matches_form(c, f)).count();
+                row[fs] = clip(dm as f32 / 5.0, 0.0, 2.0);
+            }
+            if !folder_chips.is_empty() {
+                let fm = folder_chips.iter().filter(|&&c| chip_matches_form(c, f)).count();
+                row[fs + 1] = clip(fm as f32 / 15.0, 0.0, 2.0);
+            }
+            if let Some(ee) = enemy_elem {
+                row[fs + 2] = flag(beats_element(f.element, ee));
+                row[fs + 3] = flag(beats_element(ee, f.element));
+            }
+        }
         put_ids(ids, 0, v.names.forms.get(form.0 as usize).copied().unwrap_or_default());
     };
     put(out, b.stats[v.me as usize].form, 0, None);
-    let (_, other) = navis(v);
     if other.is_some() {
         put(out, b.stats[v.them as usize].form, 1, None);
     }
@@ -1154,7 +1762,7 @@ fn encode_forms(v: &View, extra: &Extra, out: &mut Obs) {
         if let Some(list) = b.form_list(v.me) {
             for k in 0..(list.count as usize).min(list.forms.len()) {
                 if let Some(f) = list.forms[k] {
-                    let w = [k as f32 / 5.0, flag(list.marked[k]), flag(extra.layer.map_or(0, |l| l.list_cursor) as usize == k), flag(list.chosen == Some(k as u8))];
+                    let w = [k as f32 / 5.0, flag(list.marked[k]), flag(list.chosen == Some(k as u8))];
                     put(out, f, 2, Some(w));
                 }
             }
@@ -1165,5 +1773,167 @@ fn encode_forms(v: &View, extra: &Extra, out: &mut Obs) {
     }
 }
 
+fn encode_opp_used(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+    let content = &*v.b.content;
+    let now = v.b.round.battle_time;
+    let mut n = 0usize;
+    for (idx, entry) in extra.memory.seen.iter().enumerate() {
+        if !entry.present || (entry.chip.0 as usize) >= content.defs.chips.len() {
+            continue;
+        }
+        if n >= spec::OPP_USED_TOKENS {
+            break;
+        }
+        let c = content.chip(entry.chip);
+        let (row, ids) = out.token(spec::OPP_USED, n);
+        let class = match c.class {
+            ChipClass::Standard => 0,
+            ChipClass::Mega => 1,
+            ChipClass::Giga => 2,
+            ChipClass::Special => 3,
+            ChipClass::ProgramAdvance => 4,
+        };
+        one_hot(row, opp_used::class, 5, class);
+        one_hot(row, opp_used::element, 6, (c.element as usize).min(5));
+        let st = opp_used::stats;
+        row[st] = clip(c.damage as f32 / 400.0, 0.0, 5.0);
+        row[st + 1] = flag(c.flags.contains(ChipFlags::DIMMING));
+        row[st + 2] = flag(c.flags.contains(ChipFlags::DARK));
+        row[st + 3] = flag(c.damage == 0);
+        row[st + 4] = clip(entry.count as f32 / 4.0, 0.0, 2.0);
+        row[st + 5] = clip(now.saturating_sub(entry.last_seen_time) as f32 / 1800.0, 0.0, 2.0);
+        row[st + 6] = flag(idx == 0);
+        put_ids(ids, 0, v.names.chip(entry.chip));
+        n += 1;
+    }
+}
+
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::bots::{Bot, BotKind};
+    use crate::builds::{Combos, Holdout, Maker};
+    use crate::testing::GAMES;
+    use nettai_battle::Rng;
+    use nettai_match::{Picks, Set};
+    use nettai_netplay::rng::SplitMix64;
+
+    fn scramble(b: &mut Battle, viewer: u8, rng: &mut SplitMix64) {
+        let them = (viewer ^ 1) as usize;
+        let chips = b.content.defs.chips.len() as u64;
+        let chip = |rng: &mut SplitMix64| ChipHandle(rng.below(chips) as u16);
+        let h = &mut b.hands[them];
+        for i in 0..6 {
+            h.ids[i] = Some(chip(rng));
+            h.damage[i] = rng.below(400) as u16;
+            h.attack_bonus[i] = rng.below(50) as u16;
+            h.modifiers[i] = Marks::from_bits_retain(rng.below(8) as u8);
+        }
+        h.cursor = rng.below(5) as u8;
+        let side = &mut b.custom.sides[them];
+        side.folder.chips.rotate_left(1 + rng.below(28) as usize);
+        for c in side.folder.chips.iter_mut().take(5) {
+            *c = Some(nettai_battle::custom::FolderChip::new(chip(rng), nettai_battle::content::ChipCode(rng.below(26) as u8)));
+        }
+        side.folder.regular_pending ^= true;
+        side.program_advances.0 ^= rng.next_u64();
+        side.class_uses.standard = side.class_uses.standard.wrapping_add(3);
+        if let Some(screen) = &mut side.screen {
+            screen.form = None;
+        }
+        let setup = &mut b.setup.players[them];
+        setup.folder.chips.rotate_left(3);
+        setup.console.rng ^= rng.next_u64() as u32;
+        b.rng = Rng { state: rng.next_u64() as u32 };
+        for c in &mut b.consoles {
+            c.rng = Rng { state: rng.next_u64() as u32 };
+        }
+        if let Some(r) = b.content.defs.rules() {
+            let schema = b.content.defs.schema(r.state).clone();
+            if let Some(block) = b.rules[them].state.as_mut() {
+                for i in 0..schema.fields().len() {
+                    let v = match schema.field(i).ty {
+                        FieldType::Bool => nettai_content_api::Value::Bool(rng.chance(1, 2)),
+                        FieldType::U8 | FieldType::U16 => nettai_content_api::Value::Int(rng.below(200) as i64),
+                        _ => continue,
+                    };
+                    let _ = block.set(&schema, i, v);
+                }
+            }
+        }
+        let own = b.player(viewer);
+        let hidden: Vec<ObjectRef> = b.objects.in_order().filter(|&r| Some(r) != own && !seen(b, viewer, r)).collect();
+        for r in hidden {
+            let o = b.objects.get_mut(r);
+            o.hp = rng.below(1000) as u16;
+            o.damage = rng.below(300) as u16;
+            o.panel = PanelPos { x: 1 + rng.below(6) as u8, y: 1 + rng.below(3) as u8 };
+        }
+    }
+
+    #[test]
+    fn hybrid_obs_is_fair_and_well_formed() {
+        let mut rng = SplitMix64::new(0x5EED_FA12);
+        for game in GAMES {
+            let content = crate::testing::content(game);
+            let maker = Maker::new(&content).unwrap();
+            let hnames = HybridNames::of(&content);
+            for (seed, ticks) in [(1u64, 0u32), (2, 180), (3, 600), (4, 1400)] {
+                let mut picks = Picks::new(seed as u32);
+                let b0 = maker.random_with(&mut picks, &Holdout::default(), 0.75, 0.5, Combos::NONE).unwrap();
+                let b1 = maker.random_with(&mut picks, &Holdout::default(), 0.75, 0.5, Combos::NONE).unwrap();
+                let m = maker.round_with([b0.side, b1.side], None, picks.next() as u32).unwrap();
+                let mut battle = Set::of(&content, &m, seed as u32).start();
+                let mut bots = [Bot::new(BotKind::Masher, seed ^ 1), Bot::new(BotKind::Shooter, seed ^ 2)];
+                for _ in 0..ticks {
+                    if battle.round_end().is_some() {
+                        break;
+                    }
+                    let t0 = if battle.round.mode == mode::CUSTOM {
+                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                    } else {
+                        PlayerTick::buttons(bots[0].fight(&battle, 0))
+                    };
+                    let t1 = if battle.round.mode == mode::CUSTOM {
+                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                    } else {
+                        PlayerTick::buttons(bots[1].fight(&battle, 1))
+                    };
+                    if !sim::step_ticks(&mut battle, [t0, t1]) {
+                        break;
+                    }
+                }
+                for viewer in 0..2u8 {
+                    let b = &battle;
+                    let mut mem_clean = MatchMemory::default();
+                    mem_clean.push(b, viewer);
+                    let extra = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(b, viewer),
+                        memory: mem_clean,
+                        ..HybridExtra::default()
+                    };
+                    let mut clean = HybridObs::new();
+                    encode(b, viewer, &hnames, &extra, &mut clean);
+                    for (s, buf) in spec::SETS.iter().zip(&clean.sets) {
+                        assert!(buf.x.iter().all(|v| v.is_finite()), "{game} {} non-finite", s.name);
+                        assert!(buf.ids.iter().all(|&id| (0..names::BUCKETS as i32).contains(&id)));
+                    }
+                    let mut scrambled = b.clone();
+                    scramble(&mut scrambled, viewer, &mut rng);
+                    let mut mem_after = MatchMemory::default();
+                    mem_after.push(&scrambled, viewer);
+                    let extra_after = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(&scrambled, viewer),
+                        memory: mem_after,
+                        ..HybridExtra::default()
+                    };
+                    let mut after = HybridObs::new();
+                    encode(&scrambled, viewer, &hnames, &extra_after, &mut after);
+                    assert_eq!(clean, after, "{game} seed {seed} ticks {ticks} viewer {viewer}: hidden state leaked!");
+                }
+            }
+        }
+    }
+}

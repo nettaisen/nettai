@@ -17,8 +17,3 @@ pub fn content(game: &str) -> Arc<Content> {
 
 /// The three games of the test content.
 pub const GAMES: [&str; 3] = ["exe6", "exe5", "exe4"];
-
-/// The test content's games `names`, as a pool plays them.
-pub fn games(names: &[&str]) -> Arc<Vec<crate::env::Game>> {
-    Arc::new(names.iter().map(|g| crate::env::Game::new(content(g)).unwrap_or_else(|e| panic!("{e}"))).collect())
-}

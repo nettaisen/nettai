@@ -5,8 +5,8 @@
 //! `NETTAI_AI_WEIGHTS=<file>` for testing. While arriving, Practice mode waits (the dummy stands still).
 
 use nettai_threads::off_thread;
-use nettai_training::hybrid::ai::HybridArriving;
-use nettai_training::hybrid::net::HybridNet;
+use nettai_training::ai::HybridArriving;
+use nettai_training::net::HybridNet;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;

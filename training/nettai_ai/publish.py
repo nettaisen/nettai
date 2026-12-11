@@ -1,11 +1,9 @@
-"""Publish a trained network (hybrid or legacy) to github.com/nettaisen/nettai-ai.
+"""Publish a trained Hybrid AI network (`nettai-hybrid-ai`) to github.com/nettaisen/nettai-ai.
 
-    uv run python -m nettai_ai.publish runs/hybrid1/best.safetensors [--line 0.30] [--out FILE] [--release]
-    uv run python -m nettai_ai.publish runs/hybrid1/checkpoints/ckpt_005.pt [--line 0.30] [--out FILE] [--release]
-    uv run python -m nettai_ai.publish runs/NAME/checkpoints/ckpt_0002000.pt [--line 0.11] [--out FILE] [--release]
+    uv run python -m nettai_ai.publish runs/hybrid1/best.safetensors [--line 0.33] [--out FILE] [--release]
+    uv run python -m nettai_ai.publish runs/hybrid1/checkpoints/ckpt_005.pt [--line 0.33] [--out FILE] [--release]
 
-Auto-detects `nettai-hybrid-ai` (.safetensors or .pt checkpoint) vs legacy `nettai-ai` checkpoints,
-strips provenance metadata down to PLAYED keys, runs the Rust verification tests with
+Strips provenance metadata down to PLAYED keys, runs the Rust verification tests with
 NETTAI_AI_WEIGHTS pointing at the file, writes `--out`, and with `--release` publishes it as
 `<line>-r<revision>` on github.com/nettaisen/nettai-ai.
 """
@@ -24,7 +22,6 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
-from .export import export
 from .hybrid_model import (
     DEFAULT_LEVELS,
     HybridModel,
@@ -40,12 +37,8 @@ REPO = "nettaisen/nettai-ai"
 # Metadata nettai reads to play a network (provenance stripped before publishing).
 PLAYED = ("format", "format_version", "spec_hash", "architecture", "levels", "k", "screen_decisions")
 
-LEGACY_CHECKS = [
-    ["cargo", "test", "-p", "nettai-training", "--features", "legacy-live", "--lib", "ai::tests::weights_to_publish", "--", "--ignored"],
-]
-
-HYBRID_CHECKS = [
-    ["cargo", "test", "-p", "nettai-training", "--features", "live", "--lib", "hybrid::net::tests::weights_to_publish", "--", "--ignored"],
+CHECKS = [
+    ["cargo", "test", "-p", "nettai-training", "--features", "live", "--lib", "net::tests::weights_to_publish", "--", "--ignored"],
     ["cargo", "test", "-p", "nettai", "--lib", "the_dummy_that_fights_takes_hp_away", "--", "--ignored"],
 ]
 
@@ -60,9 +53,8 @@ def ai_line() -> str:
     return f"{m[1]}.{m[2]}"
 
 
-def check(weights: Path, hybrid: bool) -> None:
-    cmds = HYBRID_CHECKS if hybrid else LEGACY_CHECKS
-    for cmd in cmds:
+def check(weights: Path) -> None:
+    for cmd in CHECKS:
         print("check:", " ".join(cmd))
         r = subprocess.run(cmd, cwd=ROOT, env={**os.environ, "NETTAI_AI_WEIGHTS": str(weights)})
         if r.returncode != 0:
@@ -81,89 +73,76 @@ def next_revision(line: str) -> int:
     return max(revisions, default=0) + 1
 
 
-def prepare_weights(src: Path, exported: Path) -> bool:
-    """Export `src` (.safetensors or .pt checkpoint) to `exported`. Returns True if hybrid."""
+def prepare_weights(src: Path, exported: Path) -> None:
+    """Export `src` (.safetensors or .pt checkpoint) to `exported`."""
     if src.suffix == ".safetensors":
         with safe_open(str(src), "pt") as f:
             meta = f.metadata()
-        is_hybrid = meta.get("format") == "nettai-hybrid-ai"
+        if meta.get("format") != "nettai-hybrid-ai":
+            raise SystemExit(f"publish: expected nettai-hybrid-ai format, got {meta.get('format')!r}")
         save_file(load_file(str(src)), str(exported), metadata={k: meta[k] for k in PLAYED})
-        return is_hybrid
+        return
 
     ckpt_path = src
     if src.is_dir():
         best = src / "best.safetensors"
         if best.exists():
-            return prepare_weights(best, exported)
+            prepare_weights(best, exported)
+            return
         pts = sorted((src / "checkpoints").glob("ckpt_*.pt"))
         if not pts:
             raise SystemExit(f"publish: no checkpoints found in {src}")
         ckpt_path = pts[-1]
 
     state = torch.load(ckpt_path, map_location="cpu", weights_only=False)
-    if state.get("format") == "nettai-hybrid-ai":
-        spec = parse_hybrid_spec(state["spec"])
-        mcfg_raw = dict(state["model_cfg"])
-        mcfg_raw["pool_only"] = tuple(mcfg_raw["pool_only"])
-        model = HybridModel(spec, HybridModelConfig(**mcfg_raw))
-        model.load_state_dict(state["model"])
-        save_hybrid_weights(
-            model,
-            exported,
-            levels=state.get("levels", DEFAULT_LEVELS),
-            k=int(state.get("k", 4)),
-            screen_decisions=int(state.get("screen_decisions", 24)),
-        )
-        return True
-
-    # Legacy PPO checkpoint
-    with tempfile.TemporaryDirectory() as tmp:
-        raw = Path(tmp) / "exported.safetensors"
-        export(str(ckpt_path), raw, Path(tmp) / "fixture.safetensors")
-        with safe_open(str(raw), "pt") as f:
-            meta = f.metadata()
-        save_file(load_file(str(raw)), str(exported), metadata={k: meta[k] for k in PLAYED})
-    return False
+    if state.get("format") != "nettai-hybrid-ai":
+        raise SystemExit(f"publish: expected nettai-hybrid-ai checkpoint, got {state.get('format')!r}")
+    spec = parse_hybrid_spec(state["spec"])
+    mcfg_raw = dict(state["model_cfg"])
+    mcfg_raw["pool_only"] = tuple(mcfg_raw["pool_only"])
+    model = HybridModel(spec, HybridModelConfig(**mcfg_raw))
+    model.load_state_dict(state["model"])
+    save_hybrid_weights(
+        model,
+        exported,
+        levels=state.get("levels", DEFAULT_LEVELS),
+        k=int(state.get("k", 4)),
+        screen_decisions=int(state.get("screen_decisions", 24)),
+    )
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("checkpoint", help="a .safetensors file, a .pt checkpoint, or a run directory")
-    ap.add_argument("--line", default=None, help="the nettai-training minor version it is for (default: crates/nettai-training/Cargo.toml's)")
-    ap.add_argument("--out", default=FILE, help=f"where the checked file is written (default: {FILE})")
-    ap.add_argument("--skip-check", action="store_true", help="skip cargo verification tests")
-    ap.add_argument("--release", action="store_true", help="publish it as the line's next release of the repository")
-    a = ap.parse_args()
-    line = a.line or ai_line()
-    if not re.fullmatch(r"\d+\.\d+", line):
-        raise SystemExit(f"publish: --line {line!r} isn't a major.minor version")
-    src = Path(a.checkpoint).resolve()
+    p = argparse.ArgumentParser(description="Verify and publish a trained Hybrid AI weights file to github.com/nettaisen/nettai-ai.")
+    p.add_argument("source", type=Path, help="checkpoint (.pt), run directory, or exported .safetensors")
+    p.add_argument("--line", help="nettai-training major.minor line (default: read from Cargo.toml)")
+    p.add_argument("--out", type=Path, help="copy the verified weights file to this path")
+    p.add_argument("--release", action="store_true", help=f"create the next <line>-r<N> release on {REPO}")
+    p.add_argument("--notes", default="", help="release notes (with --release)")
+    args = p.parse_args()
+
+    line = args.line or ai_line()
     with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / FILE
-        is_hybrid = prepare_weights(src, out)
-        if not a.skip_check:
-            check(out, is_hybrid)
-        data = out.read_bytes()
-    out = Path(a.out).resolve()
-    out.write_bytes(data)
-    sha = hashlib.sha256(data).hexdigest()
-    kind = "hybrid" if is_hybrid else "legacy"
-    print(f"publish ({kind}): {out} ({len(data):,} bytes), SHA-256 {sha}")
-    if not a.release:
-        print("publish: not released (--release publishes it)")
-        return
-    tag = f"{line}-r{next_revision(line)}"
-    with tempfile.TemporaryDirectory() as tmp:
-        asset = Path(tmp) / FILE
-        asset.write_bytes(data)
-        notes = f"The hybrid neural network nettai {line}'s practice dummy plays.\n\nSHA-256 {sha}"
-        subprocess.run(
-            ["gh", "release", "create", tag, str(asset), "-R", REPO, "--target", "main", "--title", f"{line} {tag.split('-')[1]}", "--notes", notes],
-            check=True,
-        )
-    print(f"publish: released {tag}; the repository's Pages workflow puts it on the site")
+        exported = Path(tmp) / FILE
+        prepare_weights(args.source, exported)
+        digest = hashlib.sha256(exported.read_bytes()).hexdigest()
+        size = exported.stat().st_size
+        print(f"prepared {exported.name}: {size:,} bytes, sha256={digest}")
+        check(exported)
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_bytes(exported.read_bytes())
+            print("wrote:", args.out)
+        if args.release:
+            rev = next_revision(line)
+            tag = f"{line}-r{rev}"
+            cmd = ["gh", "release", "create", tag, str(exported), "-R", REPO, "--title", tag]
+            if args.notes:
+                cmd += ["--notes", args.notes]
+            else:
+                cmd += ["--notes", f"Hybrid AI weights for nettai-training {line} ({size:,} bytes, sha256 `{digest}`)."]
+            print("release:", " ".join(cmd))
+            subprocess.run(cmd, cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
-    torch.set_grad_enabled(False)
     main()

@@ -76,25 +76,22 @@ impl Holdout {
     }
 }
 
-/// A random build, and the pair of chips its folder was seeded with, if it
-/// was (§6.2).
+/// A random build.
 #[derive(Clone, Debug)]
 pub struct Build {
     pub side: Side,
-    pub pair: Option<crate::fingerprint::Pair>,
 }
 
-/// The pairs random folders may be seeded with (a game's, from its chips'
-/// fingerprints), and the chance a folder is.
+/// Optional folder seeding parameters.
 #[derive(Clone, Copy, Debug)]
 pub struct Combos<'a> {
-    pub pairs: &'a [crate::fingerprint::Pair],
+    pub _marker: std::marker::PhantomData<&'a ()>,
     pub rate: f64,
 }
 
 impl Combos<'_> {
     /// No folder seeded.
-    pub const NONE: Combos<'static> = Combos { pairs: &[], rate: 0.0 };
+    pub const NONE: Combos<'static> = Combos { _marker: std::marker::PhantomData, rate: 0.0 };
 }
 
 /// Tries at a build the rules accept before giving up.
@@ -163,54 +160,6 @@ fn set_list(content: &Content, side: &mut Side, field: &str, entries: &[Vec<(Str
         })
         .collect();
     side.set_fact(content, field, &values)
-}
-
-/// A folder's start seeded with a pair of `pairs` whose chips are both in
-/// `pool` (the chips the side may hold), drawn by the kind of effect its
-/// setup brings first (`Condition::category`), then within it: each chip in
-/// a code both come in (or `*`), two copies each where the side's rules
-/// (`battle`'s) take them; none found in a few tries, none.
-fn seed_pair(content: &Content, pool: &[ChipHandle], pairs: &[crate::fingerprint::Pair], battle: &mut Battle, picks: &mut Picks) -> (Vec<nettai_battle::custom::FolderChip>, Option<crate::fingerprint::Pair>) {
-    use nettai_battle::content::ChipCode;
-    use nettai_battle::custom::FolderChip;
-    // (A kind of effect first, of those the pairs the side may hold are of,
-    // then a pair of it: no one kind's many pairs crowd out the rest.)
-    let held: Vec<&crate::fingerprint::Pair> = pairs.iter().filter(|p| pool.contains(&p.setup) && pool.contains(&p.payoff)).collect();
-    let mut categories: Vec<&str> = held.iter().map(|p| p.condition.category()).collect();
-    categories.sort();
-    categories.dedup();
-    if categories.is_empty() {
-        return (Vec::new(), None);
-    }
-    for _ in 0..8 {
-        let category = categories[picks.below(categories.len())];
-        let of: Vec<&&crate::fingerprint::Pair> = held.iter().filter(|p| p.condition.category() == category).collect();
-        let p = **of[picks.below(of.len())];
-        let (a, b) = (&content.chip(p.setup).codes, &content.chip(p.payoff).codes);
-        let common: Vec<ChipCode> = a.iter().filter(|c| b.contains(c)).copied().collect();
-        let star = ChipCode::ASTERISK;
-        let (ca, cb) = if !common.is_empty() {
-            let c = common[picks.below(common.len())];
-            (c, c)
-        } else if a.contains(&star) && !b.is_empty() {
-            (star, b[picks.below(b.len())])
-        } else if b.contains(&star) && !a.is_empty() {
-            (a[picks.below(a.len())], star)
-        } else {
-            continue;
-        };
-        let mut start: Vec<FolderChip> = Vec::new();
-        for c in [FolderChip::new(p.setup, ca), FolderChip::new(p.payoff, cb), FolderChip::new(p.setup, ca), FolderChip::new(p.payoff, cb)] {
-            start.push(c);
-            if !battle.check_folder(0, &start, None, None, false).is_empty() {
-                start.pop();
-            }
-        }
-        if start.iter().any(|c| c.id == p.setup) && start.iter().any(|c| c.id == p.payoff) {
-            return (start, Some(p));
-        }
-    }
-    (Vec::new(), None)
 }
 
 /// Whether a fact's type names navis (a list of other navis: a side's
@@ -396,8 +345,8 @@ impl Maker {
         if pool.len() < 8 {
             return Err(format!("{}: {} chips are left to make a folder of", self.game, pool.len()));
         }
-        let (start, pair) = if chance(picks, combos.rate) { seed_pair(content, &pool, combos.pairs, &mut battle, picks) } else { (Vec::new(), None) };
-        let mut folder: nettai_match::Folder = folders::random_folder_from(content, &pool, &start, &mut battle, 0, picks).into();
+        let _ = combos;
+        let mut folder: nettai_match::Folder = folders::random_folder_from(content, &pool, &[], &mut battle, 0, picks).into();
         // (Tag chips half the time, where the rules take them: two entries
         // the rules accept as the pair.)
         if content.defs.fact_field(PlayerFact::TagChips).is_some() && picks.below(2) == 0 {
@@ -411,7 +360,7 @@ impl Maker {
             }
         }
         side.set_folder(content, &folder)?;
-        Ok(Build { side, pair })
+        Ok(Build { side })
     }
 
     /// What the build creator lets a player change that nothing above drew
@@ -815,12 +764,16 @@ mod tests {
                     }
                     let Ok(m) = maker.round(sides, 1000, i as u32) else { continue };
                     let mut b = nettai_match::Set::of(&c, &m, i as u32).start();
-                    let mut layers = [nettai_battle::custom::Layer::new(0, &b), nettai_battle::custom::Layer::new(1, &b)];
                     let mut rng = nettai_netplay::rng::SplitMix64::new(i as u64);
                     for _ in 0..3000 {
-                        use nettai_battle::input::Keys;
+                        use nettai_battle::input::{Keys, ScreenChoice};
                         let keys = [0u16, 1].map(|_| Keys::from_bits_retain(rng.next_u64() as u16) & Keys::BUTTONS - (Keys::SELECT | Keys::START));
-                        if !crate::env::step_layered(&mut b, &mut layers, keys) || b.is_battle_over() {
+                        let input = if b.round.mode == nettai_battle::battle::mode::CUSTOM {
+                            [nettai_battle::PlayerTick::default().with_choice(Some(ScreenChoice::Ok)); 2]
+                        } else {
+                            [nettai_battle::PlayerTick::buttons(keys[0]), nettai_battle::PlayerTick::buttons(keys[1])]
+                        };
+                        if !nettai_ai::sim::step_ticks(&mut b, input) || b.is_battle_over() {
                             break;
                         }
                         ticks += 1;

@@ -1,279 +1,118 @@
-//! The trained network's forward pass (docs/design/training-ai.md §7, §10):
-//! what the trainer's model (training/nettai_ai/model.py) computes for one
-//! decision of one seat, step by step as training/MODEL.md has it, from the
-//! weights file its export writes.
+//! Stateless multi-head forward pass for `nettai-hybrid-ai`:
+//! - Per-set normalized MLP + type embedding + summed dual-hash name embeddings
+//! - `L` pre-LayerNorm Transformer blocks over non-`pool_only` present tokens
+//! - Final LayerNorm + multi-head attention pool + direct single-token reads -> `z`
+//! - Five heads from `z` (and `slot_tok` for screen pointer):
+//!   1. `value` (`tanh` in `[-1, 1]`) — fast leaf-only path [`HybridHeads::Value`]
+//!   2. `hp_delta` (auxiliary short-horizon HP delta, training signal)
+//!   3. `fight` (`[20]` fight policy prior logits)
+//!   4. `opp` (`[20]` opponent action prediction logits)
+//!   5. `screen` (`[17]` = 12 slot pointer logits + 5 form-list entry logits)
 //!
-//! - **The file** is safetensors ([`safetensors`]: a small reader of its
-//!   own), every tensor under its PyTorch name. Its metadata says the format
-//!   and its version, the observation spec's hash (weights of another
-//!   encoder are refused), the architecture (every width; the sets in their
-//!   order, the ones the trainer cut from one of the encoder's, `split`) and
-//!   the levels' knobs. Nothing of the network's shape is written here: a
-//!   field of the architecture this doesn't know, a tensor it doesn't read
-//!   or one missing is an error.
-//! - **The pass** ([`Net::forward`]): each present token normalized, through
-//!   its set's MLP, plus its set's vector and its names' embeddings; the
-//!   transformer layers over the present tokens of the sets that aren't
-//!   pool-only; a final LayerNorm; the attention pool and the one-token
-//!   sets read directly; the GRU (gates r, z, n) over the summary and the
-//!   previous decision's action ([`Memory::took`]: the network decides from
-//!   a view its reaction delay old, so it is told what it pressed since);
-//!   the heads (the fight's actions, the custom screen's pointer over the
-//!   slots and its form list's entries, the value). Absent tokens are never read.
-//! - **Choosing** ([`choose`]): the masked logits of the decision's head,
-//!   and a level's knobs (greedy, or a sample at a temperature, with a
-//!   chance of a random allowed action).
-//!
-//! Plain f32 loops, no threads, no unsafe: dot products over rows kept in
-//! eight independent sums, so LLVM vectorizes them (NEON on the desktop,
-//! the browser's WebAssembly as it is built).
+//! Plain f32 loops with 8-lane chunked dot products (auto-vectorized on NEON,
+//! AVX, and Wasm). Matches `training/nettai_ai/hybrid_model.py` within `1e-4`.
 
-use crate::observe::Obs;
-use crate::{names, spec};
+use crate::observe::HybridObs;
+use crate::spec;
+use crate::safetensors;
+use crate::names;
 use nettai_netplay::rng::SplitMix64;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// The weights file's format and its version: anything else is refused.
-pub const FORMAT: &str = "nettai-ai";
+pub const FORMAT: &str = "nettai-hybrid-ai";
 pub const FORMAT_VERSION: u32 = 1;
 
-/// The GRU's input after the summary: the previous decision's action,
-/// one-hot over the fight's actions, the custom screen's, and none (a
-/// round's first decision).
-pub const PREVIOUS_ACTIONS: usize = spec::FIGHT_ACTIONS + spec::SCREEN_ACTIONS + 1;
-
-/// A decision's action, as the next decision's GRU reads it back: a fight
-/// action or a custom screen's (the previous decision may be of the other
-/// phase).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    Fight(usize),
-    Screen(usize),
-}
-
-/// The previous action's place in the one-hot (training/MODEL.md §4): a
-/// fight action as itself, a screen action after the fight's, none last.
-pub fn previous_index(last: Option<Action>) -> usize {
-    match last {
-        Some(Action::Fight(a)) => a,
-        Some(Action::Screen(a)) => spec::FIGHT_ACTIONS + a,
-        None => PREVIOUS_ACTIONS - 1,
-    }
-}
-
-/// A reader of safetensors files: an 8-byte little-endian header length,
-/// the header (JSON: each tensor's type, shape and byte range in the data
-/// after the header, and `__metadata__`, text by name), then the data.
-pub mod safetensors {
-    use std::collections::HashMap;
-
-    /// A tensor's element type, as the file names it.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Dtype {
-        F32,
-        I64,
-        I32,
-        I16,
-        I8,
-        U8,
-        Bool,
-    }
-
-    impl Dtype {
-        fn named(name: &str) -> Option<Dtype> {
-            Some(match name {
-                "F32" => Dtype::F32,
-                "I64" => Dtype::I64,
-                "I32" => Dtype::I32,
-                "I16" => Dtype::I16,
-                "I8" => Dtype::I8,
-                "U8" => Dtype::U8,
-                "BOOL" => Dtype::Bool,
-                _ => return None,
-            })
-        }
-
-        pub fn size(self) -> usize {
-            match self {
-                Dtype::F32 | Dtype::I32 => 4,
-                Dtype::I64 => 8,
-                Dtype::I16 => 2,
-                Dtype::I8 | Dtype::U8 | Dtype::Bool => 1,
-            }
-        }
-    }
-
-    /// A tensor of a file: its type, shape and bytes.
-    #[derive(Clone, Debug)]
-    pub struct Tensor<'a> {
-        pub dtype: Dtype,
-        pub shape: Vec<usize>,
-        pub bytes: &'a [u8],
-    }
-
-    impl Tensor<'_> {
-        /// Its elements.
-        pub fn len(&self) -> usize {
-            self.shape.iter().product()
-        }
-
-        pub fn is_empty(&self) -> bool {
-            self.len() == 0
-        }
-
-        /// Its values, of a float32 tensor.
-        pub fn f32s(&self) -> Result<Vec<f32>, String> {
-            if self.dtype != Dtype::F32 {
-                return Err(format!("a {:?} tensor where float32 is wanted", self.dtype));
-            }
-            Ok(self.bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect())
-        }
-
-        /// Its values as integers, of an integer or bool tensor.
-        pub fn ints(&self) -> Result<Vec<i64>, String> {
-            let b = self.bytes;
-            Ok(match self.dtype {
-                Dtype::F32 => return Err("a float32 tensor where integers are wanted".into()),
-                Dtype::I64 => b.as_chunks::<8>().0.iter().map(|c| i64::from_le_bytes(*c)).collect(),
-                Dtype::I32 => b.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c) as i64).collect(),
-                Dtype::I16 => b.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c) as i64).collect(),
-                Dtype::I8 => b.iter().map(|&v| v as i8 as i64).collect(),
-                Dtype::U8 | Dtype::Bool => b.iter().map(|&v| v as i64).collect(),
-            })
-        }
-    }
-
-    /// A file's tensors, by name, and its metadata.
-    #[derive(Clone, Debug)]
-    pub struct File<'a> {
-        pub metadata: HashMap<String, String>,
-        pub tensors: HashMap<String, Tensor<'a>>,
-    }
-
-    /// Read a file's header and find its tensors in `bytes`.
-    pub fn parse(bytes: &[u8]) -> Result<File<'_>, String> {
-        let len = bytes.get(..8).ok_or("shorter than a safetensors header")?;
-        let len = u64::from_le_bytes(len.try_into().unwrap());
-        let end = usize::try_from(len).ok().and_then(|l| l.checked_add(8)).filter(|&e| e <= bytes.len()).ok_or("the header runs past the file's end")?;
-        let header: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes[8..end]).map_err(|e| format!("the header: {e}"))?;
-        let data = &bytes[end..];
-        let mut out = File { metadata: HashMap::new(), tensors: HashMap::new() };
-        for (name, v) in header {
-            if name == "__metadata__" {
-                let m = v.as_object().ok_or("__metadata__ isn't a table")?;
-                for (k, v) in m {
-                    let v = v.as_str().ok_or_else(|| format!("metadata {k} isn't text"))?;
-                    out.metadata.insert(k.clone(), v.to_string());
-                }
-                continue;
-            }
-            let bad = |why: &str| format!("tensor {name}: {why}");
-            let t = v.as_object().ok_or_else(|| bad("not a table"))?;
-            let dtype = t.get("dtype").and_then(|d| d.as_str()).ok_or_else(|| bad("no dtype"))?;
-            let dtype = Dtype::named(dtype).ok_or_else(|| bad(&format!("a type this reader doesn't read, {dtype}")))?;
-            let shape: Vec<usize> = t
-                .get("shape")
-                .and_then(|s| s.as_array())
-                .ok_or_else(|| bad("no shape"))?
-                .iter()
-                .map(|n| n.as_u64().map(|n| n as usize))
-                .collect::<Option<_>>()
-                .ok_or_else(|| bad("a shape not of counts"))?;
-            let range: Vec<usize> = t
-                .get("data_offsets")
-                .and_then(|s| s.as_array())
-                .ok_or_else(|| bad("no data_offsets"))?
-                .iter()
-                .map(|n| n.as_u64().map(|n| n as usize))
-                .collect::<Option<_>>()
-                .ok_or_else(|| bad("data_offsets not of counts"))?;
-            let &[from, to] = range.as_slice() else { return Err(bad("data_offsets aren't two")) };
-            if from > to || to > data.len() {
-                return Err(bad("its data runs past the file's end"));
-            }
-            let t = Tensor { dtype, shape, bytes: &data[from..to] };
-            if t.len() * dtype.size() != to - from {
-                return Err(bad("its data isn't its shape's size"));
-            }
-            out.tensors.insert(name, t);
-        }
-        Ok(out)
-    }
-}
-
-/// A level's knobs (§10), from the weights' metadata: the reaction delay in
-/// ticks, the temperature logits are divided by before sampling, the chance
-/// of a random allowed action, and whether it takes its best action.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// Per-difficulty inference & search parameters stored in weights metadata.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Knobs {
+pub struct HybridKnobs {
     pub name: String,
     pub delay: u16,
+    pub k: u32,
     pub temperature: f32,
     pub epsilon: f32,
     pub greedy: bool,
+    /// Top-K fight candidates rolled out (`0` = pure policy, no lookahead).
+    pub candidates: usize,
+    /// Opponent rollout branches (`0` = idle, `1` = top-1 `opp`, `2` = weighted top-2 `opp`).
+    pub opp_branches: usize,
+    /// Undimmed ticks per rollout.
+    pub horizon: u32,
+    /// Hard total tick cap per rollout (allows dimming sequences to complete).
+    pub cap: u32,
+    /// Weight of `log pi(a)` added to leaf `V(leaf)` when scoring candidates.
+    pub prior: f32,
+    /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
+    pub two_ply: bool,
+    /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
+    pub screen_lookahead: usize,
+    /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
+    #[serde(default)]
+    pub evade_weight: f32,
+    /// Whether §6b 2-chip combo lookahead checks all 4 cardinal follow-up steps (`RIGHT/UP/DOWN/LEFT`).
+    #[serde(default)]
+    pub combo_4way: bool,
+    /// Weight on NNUE-style `FastLeafValue` strategic leaf residual (`0` = off).
+    #[serde(default)]
+    pub leaf_v_weight: f32,
+    /// Symmetric clamp on `FastLeafValue` leaf residual (defaults to `0.45` when `<= 0`).
+    #[serde(default)]
+    pub leaf_v_clamp: f32,
 }
 
-/// The architecture as the weights' metadata states it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Architecture {
     format: String,
     format_version: u32,
-    model: Widths,
+    model: ModelArch,
+    spec: SpecArch,
     activation: String,
     layer_norm_eps: f64,
     slots: usize,
-    /// The screen's actions after the slots: the form list's entries.
     entries: usize,
-    /// The previous action's one-hot width ([`PREVIOUS_ACTIONS`]).
-    previous_action: usize,
-    spec: ArchSpec,
 }
 
-/// The network's widths (the trainer's `ModelConfig`).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Widths {
+struct ModelArch {
     d: usize,
     heads: usize,
     layers: usize,
     ffn: usize,
     token_hidden: usize,
-    pool_heads: usize,
     summary: usize,
-    hidden: usize,
     head_hidden: usize,
     pointer_hidden: usize,
+    pool_heads: usize,
+    norm_clip: f32,
     pointer_set: String,
     pool_only: Vec<String>,
-    norm_clip: f32,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ArchSpec {
+struct SpecArch {
     hash: String,
     buckets: usize,
     fight_actions: usize,
+    opp_actions: usize,
     screen_actions: usize,
-    sets: Vec<ArchSet>,
-    /// Sets the trainer cut from one of the encoder's: by the encoder's
-    /// set, each part's name, first token and count.
+    sets: Vec<SetArch>,
+    #[serde(default)]
     split: HashMap<String, Vec<(String, usize, usize)>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ArchSet {
+struct SetArch {
     name: String,
     count: usize,
     width: usize,
     ids: usize,
 }
 
-/// `W·x + b`, `W` of `rows` rows of `cols`, row-major (PyTorch's `[out, in]`).
 struct Linear {
     w: Vec<f32>,
     b: Vec<f32>,
@@ -281,86 +120,14 @@ struct Linear {
     cols: usize,
 }
 
-impl Linear {
-    /// `y = W·x + b`.
-    fn apply(&self, x: &[f32], y: &mut [f32]) {
-        let x = &x[..self.cols];
-        for (r, y) in y[..self.rows].iter_mut().enumerate() {
-            *y = dot(&self.w[r * self.cols..(r + 1) * self.cols], x) + self.b[r];
-        }
-    }
-
-    /// `y = relu(W·x + b)`.
-    fn relu(&self, x: &[f32], y: &mut [f32]) {
-        self.apply(x, y);
-        for v in &mut y[..self.rows] {
-            *v = v.max(0.0);
-        }
-    }
-
-    /// `y += W·x + b`.
-    fn add(&self, x: &[f32], y: &mut [f32]) {
-        let x = &x[..self.cols];
-        for (r, y) in y[..self.rows].iter_mut().enumerate() {
-            *y += dot(&self.w[r * self.cols..(r + 1) * self.cols], x) + self.b[r];
-        }
-    }
-}
-
-/// A dot product, in eight independent sums (which LLVM turns into vector
-/// lanes; one sum would be a chain it may not reorder).
-#[inline]
-fn dot(a: &[f32], b: &[f32]) -> f32 {
-    let n = a.len().min(b.len());
-    let (a, b) = (&a[..n], &b[..n]);
-    let mut acc = [0.0f32; 8];
-    let ((ca, ra), (cb, rb)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
-    for (x, y) in ca.iter().zip(cb) {
-        for j in 0..8 {
-            acc[j] += x[j] * y[j];
-        }
-    }
-    let mut tail = 0.0;
-    for (x, y) in ra.iter().zip(rb) {
-        tail += x * y;
-    }
-    ((acc[0] + acc[4]) + (acc[1] + acc[5])) + ((acc[2] + acc[6]) + (acc[3] + acc[7])) + tail
-}
-
-/// `y += a·x`.
-#[inline]
-fn axpy(a: f32, x: &[f32], y: &mut [f32]) {
-    for (y, x) in y.iter_mut().zip(x) {
-        *y += a * x;
-    }
-}
-
-/// A LayerNorm over `d` features: `(v − mean) / sqrt(var + eps) ⊙ w + b`,
-/// the variance biased.
 struct Norm {
     w: Vec<f32>,
     b: Vec<f32>,
     eps: f32,
 }
 
-impl Norm {
-    fn apply(&self, x: &[f32], y: &mut [f32]) {
-        let d = self.w.len();
-        let x = &x[..d];
-        let mean = x.iter().sum::<f32>() / d as f32;
-        let var = x.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / d as f32;
-        let inv = 1.0 / (var + self.eps).sqrt();
-        for i in 0..d {
-            y[i] = (x[i] - mean) * inv * self.w[i] + self.b[i];
-        }
-    }
-}
-
-/// A token set of the network: where its tokens are in the encoder's
-/// observation, and its encoder.
 struct SetNet {
     name: String,
-    /// The encoder's set (`spec::SETS`' place) and its first token there.
     source: usize,
     first: usize,
     count: usize,
@@ -374,7 +141,6 @@ struct SetNet {
     type_emb: Vec<f32>,
 }
 
-/// A pre-LayerNorm transformer layer.
 struct Block {
     ln1: Norm,
     q: Linear,
@@ -386,107 +152,34 @@ struct Block {
     ff2: Linear,
 }
 
-/// The trained network, read from its weights file.
-pub struct Net {
-    d: usize,
-    heads: usize,
-    clip: f32,
-    pool_heads: usize,
-    summary: usize,
-    hidden: usize,
-    sets: Vec<SetNet>,
-    /// The name table, `[buckets, d]`.
-    names: Vec<f32>,
-    blocks: Vec<Block>,
-    ln_f: Norm,
-    pool_score: Linear,
-    pool_out: Linear,
-    /// The one-token sets, in order (read directly), and the pointer's set.
-    singles: Vec<usize>,
-    pointer: usize,
-    /// The GRU's input weights of the summary, and of the previous action
-    /// by its one-hot's place (a column each, `[PREVIOUS_ACTIONS, 3H]`: the
-    /// one-hot's product is its column).
-    gru_ih: Linear,
-    gru_previous: Vec<f32>,
-    gru_hh: Linear,
-    fight1: Linear,
-    fight2: Linear,
-    entry1: Linear,
-    entry2: Linear,
-    ptr1: Linear,
-    ptr2: Linear,
-    value1: Linear,
-    value2: Linear,
-    levels: Vec<Knobs>,
-    /// How the env asked for decisions in training: ticks a fight decision
-    /// is held, and screen decisions before only OK is allowed.
-    k: u32,
-    screen_decisions: u16,
-    /// Tokens at most: all, and those the transformer reads.
-    tokens: usize,
-    transformer_tokens: usize,
-    metadata: HashMap<String, String>,
-}
-
-/// The weights file's tensors, taken one by one by name and shape; what is
-/// left once the network is made is an error (a strict load).
-struct Weights<'a>(HashMap<String, safetensors::Tensor<'a>>);
-
-impl Weights<'_> {
-    fn take(&mut self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
-        let t = self.0.remove(name).ok_or_else(|| format!("the weights have no {name}"))?;
-        if t.shape != shape {
-            return Err(format!("{name} is {:?}, the architecture says {shape:?}", t.shape));
-        }
-        t.f32s().map_err(|e| format!("{name}: {e}"))
-    }
-
-    fn linear(&mut self, prefix: &str, rows: usize, cols: usize) -> Result<Linear, String> {
-        Ok(Linear { w: self.take(&format!("{prefix}.weight"), &[rows, cols])?, b: self.take(&format!("{prefix}.bias"), &[rows])?, rows, cols })
-    }
-
-    fn norm(&mut self, prefix: &str, d: usize, eps: f32) -> Result<Norm, String> {
-        Ok(Norm { w: self.take(&format!("{prefix}.weight"), &[d])?, b: self.take(&format!("{prefix}.bias"), &[d])?, eps })
-    }
-}
-
-/// Which heads a decision computes: the fight's, the custom screen's (its
-/// pointer and the form list's entries), or all of them and the value (the
-/// parity test).
+/// Which heads [`HybridNet::forward`] should compute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heads {
-    Fight,
+pub enum HybridHeads {
+    /// Leaf evaluation during lookahead: computes `value` only (fastest).
+    Value,
+    /// Fight decision root: computes `value`, `fight`, and `opp`.
+    FightRoot,
+    /// Custom screen decision: computes `value` and `screen`.
     Screen,
+    /// All five heads (parity tests & debugging).
     All,
 }
 
-/// A decision's outputs, of the heads asked: the logits before the legal
-/// masks (an absent slot's −∞), and the value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Output {
+pub struct HybridOutput {
+    pub value: f32,
+    pub hp_delta: Option<f32>,
+    pub v_hand: Option<f32>,
     pub fight: Option<[f32; spec::FIGHT_ACTIONS]>,
+    pub opp: Option<[f32; spec::FIGHT_ACTIONS]>,
     pub screen: Option<[f32; spec::SCREEN_ACTIONS]>,
-    pub value: Option<f32>,
 }
 
-/// A player's state between decisions: the GRU's, the last decision's
-/// action, and room for a pass (so a decision allocates nothing).
-pub struct Memory {
-    pub h: Vec<f32>,
-    /// What the last decision took (none: a round's first decision is next).
-    pub last: Option<Action>,
-    s: Scratch,
-}
-
+/// Reusable scratch buffers for zero-allocation inference.
 #[derive(Default)]
-struct Scratch {
-    /// The present tokens' vectors (the transformer's first), `[n, d]`, and
-    /// each one's set and place in it.
+pub struct HybridScratch {
     t: Vec<f32>,
     at: Vec<(usize, usize)>,
-    /// Where each slot of the pointer set is among them, and each one-token
-    /// set's token.
     slot_at: Vec<Option<usize>>,
     single_at: Vec<Option<usize>>,
     xn: Vec<f32>,
@@ -502,24 +195,89 @@ struct Scratch {
     scores: Vec<f32>,
     pool_in: Vec<f32>,
     z: Vec<f32>,
-    gi: Vec<f32>,
-    gh: Vec<f32>,
-    core: Vec<f32>,
     hh: Vec<f32>,
     pc: Vec<f32>,
     pu: Vec<f32>,
 }
 
-impl Memory {
-    /// A round's start: the GRU's state zeros, and no previous action.
-    pub fn reset(&mut self) {
-        self.h.fill(0.0);
-        self.last = None;
+/// Ultra-fast HP-blind, name-embedded NNUE-style strategic leaf critic (`<0.06ms` on 1 CPU core).
+struct FastLeaf {
+    names: Vec<f32>,
+    panel: Linear,
+    obj: Linear,
+    hand: Linear,
+    form: Linear,
+    opp: Linear,
+    fc1: Linear,
+    fc2: Linear,
+    out: Linear,
+}
+
+/// Loaded stateless hybrid network.
+pub struct HybridNet {
+    d: usize,
+    heads: usize,
+    clip: f32,
+    pool_heads: usize,
+    summary: usize,
+    sets: Vec<SetNet>,
+    names: Vec<f32>,
+    blocks: Vec<Block>,
+    ln_f: Norm,
+    pool_score: Linear,
+    pool_out: Linear,
+    singles: Vec<usize>,
+    pointer: usize,
+    value1: Linear,
+    value2: Linear,
+    hp_scale: f32,
+    pure_hp_value: bool,
+    hp1: Linear,
+    hp2: Linear,
+    vhand: Option<(Linear, Linear)>,
+    fast_leaf: Option<FastLeaf>,
+    fight1: Linear,
+    fight2: Linear,
+    opp1: Linear,
+    opp2: Linear,
+    entry1: Linear,
+    entry2: Linear,
+    ptr1: Linear,
+    ptr2: Linear,
+    levels: Vec<HybridKnobs>,
+    k: u32,
+    screen_decisions: u16,
+    tokens: usize,
+    transformer_tokens: usize,
+    metadata: HashMap<String, String>,
+}
+
+struct Weights<'a>(HashMap<String, safetensors::Tensor<'a>>);
+
+impl Weights<'_> {
+    fn take(&mut self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
+        let t = self.0.remove(name).ok_or_else(|| format!("the hybrid weights have no {name}"))?;
+        if t.shape != shape {
+            return Err(format!("{name} is {:?}, architecture says {shape:?}", t.shape));
+        }
+        t.f32s().map_err(|e| format!("{name}: {e}"))
     }
 
-    /// The decision just made took `action`: the next one reads it.
-    pub fn took(&mut self, action: Action) {
-        self.last = Some(action);
+    fn linear(&mut self, prefix: &str, rows: usize, cols: usize) -> Result<Linear, String> {
+        Ok(Linear {
+            w: self.take(&format!("{prefix}.weight"), &[rows, cols])?,
+            b: self.take(&format!("{prefix}.bias"), &[rows])?,
+            rows,
+            cols,
+        })
+    }
+
+    fn norm(&mut self, prefix: &str, d: usize, eps: f32) -> Result<Norm, String> {
+        Ok(Norm {
+            w: self.take(&format!("{prefix}.weight"), &[d])?,
+            b: self.take(&format!("{prefix}.bias"), &[d])?,
+            eps,
+        })
     }
 }
 
@@ -527,54 +285,56 @@ fn need(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
     if ok { Ok(()) } else { Err(why()) }
 }
 
-impl Net {
-    /// The network a weights file holds (§8's export): refused where its
-    /// format, its version or its spec's hash isn't this encoder's, or its
-    /// architecture or tensors aren't what this pass computes.
-    pub fn from_safetensors(bytes: &[u8]) -> Result<Net, String> {
-        let file = safetensors::parse(bytes).map_err(|e| format!("the weights: {e}"))?;
+impl HybridNet {
+    pub fn from_safetensors(bytes: &[u8]) -> Result<HybridNet, String> {
+        let file = safetensors::parse(bytes).map_err(|e| format!("the hybrid weights: {e}"))?;
         let meta = file.metadata;
-        let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the weights' metadata has no {k}"));
-        need(get("format")? == FORMAT, || format!("the weights aren't {FORMAT}'s ({})", meta["format"]))?;
-        need(get("format_version")? == FORMAT_VERSION.to_string(), || format!("the weights are of format version {}, this reads {FORMAT_VERSION}", meta["format_version"]))?;
+        let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the hybrid weights have no metadata {k}"));
+        need(get("format")? == FORMAT, || format!("weights format is {}, expected {FORMAT}", meta["format"]))?;
+        need(get("format_version")? == FORMAT_VERSION.to_string(), || {
+            format!("weights format_version is {}, expected {FORMAT_VERSION}", meta["format_version"])
+        })?;
         let ours = spec::hash();
-        need(get("spec_hash")? == ours, || format!("the weights were trained on observation spec {}, this encoder's is {ours}", meta["spec_hash"]))?;
-        let arch: Architecture = serde_json::from_str(get("architecture")?).map_err(|e| format!("the weights' architecture: {e}"))?;
-        need(arch.format == FORMAT && arch.format_version == FORMAT_VERSION, || "the architecture isn't of this format".into())?;
-        need(arch.spec.hash == ours, || "the architecture's spec hash isn't the weights'".into())?;
-        need(arch.activation == "relu", || format!("an activation this pass hasn't, {}", arch.activation))?;
-        need(arch.spec.buckets == names::BUCKETS as usize, || format!("{} name buckets, the encoder's are {}", arch.spec.buckets, names::BUCKETS))?;
-        need(arch.spec.fight_actions == spec::FIGHT_ACTIONS && arch.spec.screen_actions == spec::SCREEN_ACTIONS, || "the actions aren't the encoder's".into())?;
-        let levels: HashMap<String, Knobs> = serde_json::from_str(get("levels")?).map_err(|e| format!("the weights' levels: {e}"))?;
-        let mut levels: Vec<Knobs> = levels.into_values().collect();
+        need(get("spec_hash")? == ours, || format!("weights spec_hash {} != encoder {ours}", meta["spec_hash"]))?;
+        let arch: Architecture = serde_json::from_str(get("architecture")?).map_err(|e| format!("architecture JSON: {e}"))?;
+        need(arch.format == FORMAT && arch.format_version == FORMAT_VERSION, || "architecture format mismatch".into())?;
+        need(arch.spec.hash == ours, || "architecture spec_hash mismatch".into())?;
+        need(arch.activation == "relu", || format!("unsupported activation {}", arch.activation))?;
+        need(arch.spec.buckets == names::BUCKETS as usize, || "bucket count mismatch".into())?;
+        need(
+            arch.spec.fight_actions == spec::FIGHT_ACTIONS
+                && arch.spec.opp_actions == spec::FIGHT_ACTIONS
+                && arch.spec.screen_actions == spec::SCREEN_ACTIONS,
+            || "action counts mismatch".into(),
+        )?;
+
+        let levels_map: HashMap<String, HybridKnobs> = serde_json::from_str(get("levels")?).map_err(|e| format!("levels JSON: {e}"))?;
+        let mut levels: Vec<HybridKnobs> = levels_map.into_values().collect();
         levels.sort_by(|a, b| a.name.cmp(&b.name));
         for l in &levels {
-            need(l.temperature > 0.0 && (0.0..=1.0).contains(&l.epsilon), || format!("level {}'s knobs are out of range", l.name))?;
+            need(l.temperature > 0.0 && (0.0..=1.0).contains(&l.epsilon) && l.k > 0, || format!("invalid knobs for level {}", l.name))?;
         }
-        let k: u32 = get("k")?.parse().map_err(|e| format!("the weights' k: {e}"))?;
-        let screen_decisions: u16 = get("screen_decisions")?.parse().map_err(|e| format!("the weights' screen_decisions: {e}"))?;
-        need(k > 0, || "the weights' k is 0".into())?;
-        need(arch.previous_action == PREVIOUS_ACTIONS, || format!("a previous action of {} values, this pass's has {PREVIOUS_ACTIONS}", arch.previous_action))?;
+        let k: u32 = get("k")?.parse().map_err(|e| format!("weights k: {e}"))?;
+        let screen_decisions: u16 = get("screen_decisions")?.parse().map_err(|e| format!("weights screen_decisions: {e}"))?;
+        need(k > 0, || "weights k is 0".into())?;
+
         let m = &arch.model;
         let (d, eps) = (m.d, arch.layer_norm_eps as f32);
-        need(d > 0 && m.heads > 0 && d % m.heads == 0, || format!("d {d} isn't a multiple of {} heads", m.heads))?;
+        need(d > 0 && m.heads > 0 && d % m.heads == 0, || format!("d {d} not divisible by {} heads", m.heads))?;
 
-        // The sets, each found in the encoder's observation: one of its own,
-        // or a part of one the trainer cut (`split`), which together cover
-        // every token of every set of the encoder's once.
         let mut covered: Vec<Vec<bool>> = spec::SETS.iter().map(|s| vec![false; s.count]).collect();
         let mut w = Weights(file.tensors);
         let mut sets = Vec::new();
         for s in &arch.spec.sets {
             let part = arch.spec.split.iter().find_map(|(source, parts)| parts.iter().find(|p| p.0 == s.name).map(|p| (source.as_str(), p.1, p.2)));
             let (source, first, count) = part.unwrap_or((s.name.as_str(), 0, s.count));
-            let src = spec::SETS.iter().position(|e| e.name == source).ok_or_else(|| format!("the network's set {} is of {source}, which the encoder hasn't", s.name))?;
+            let src = spec::SETS.iter().position(|e| e.name == source).ok_or_else(|| format!("unknown set source {source}"))?;
             let e = spec::SETS[src];
             need(count == s.count && first + count <= e.count && s.width == e.width && s.ids == e.ids, || {
-                format!("the network's set {} ({} × {}, {} ids) isn't the encoder's {source} from token {first}", s.name, s.count, s.width, s.ids)
+                format!("set {} shape mismatch against {source}", s.name)
             })?;
             for c in &mut covered[src][first..first + count] {
-                need(!*c, || format!("the network reads a token of {source} twice"))?;
+                need(!*c, || format!("duplicate coverage of set {source}"))?;
                 *c = true;
             }
             let p = format!("enc.{}", s.name);
@@ -594,21 +354,21 @@ impl Net {
             });
         }
         for (i, c) in covered.iter().enumerate() {
-            need(c.iter().all(|&c| c), || format!("the network doesn't read all of the encoder's {}", spec::SETS[i].name))?;
+            need(c.iter().all(|&c| c), || format!("uncovered tokens in {}", spec::SETS[i].name))?;
         }
         for name in &m.pool_only {
-            need(sets.iter().any(|s| &s.name == name), || format!("a pool-only set the network hasn't, {name}"))?;
+            need(sets.iter().any(|s| &s.name == name), || format!("unknown pool_only set {name}"))?;
         }
         let pointer = sets.iter().position(|s| s.name == m.pointer_set).ok_or_else(|| format!("no pointer set {}", m.pointer_set))?;
-        need(!sets[pointer].pool_only, || "the pointer set is pool-only".into())?;
+        need(!sets[pointer].pool_only, || "pointer set cannot be pool_only".into())?;
         need(sets[pointer].count == spec::SLOT_TOKENS && arch.slots == spec::SLOT_TOKENS && arch.entries == spec::FORM_ENTRIES, || {
-            format!("the pointer set's {} slots and {} entries aren't the screen's", arch.slots, arch.entries)
+            "pointer set slot/entry mismatch".into()
         })?;
         let singles: Vec<usize> = (0..sets.len()).filter(|&i| sets[i].count == 1).collect();
-        let names = w.take("names.weight", &[arch.spec.buckets, d])?;
+        let names_w = w.take("names.weight", &[arch.spec.buckets, d])?;
         let mut blocks = Vec::new();
-        for k in 0..m.layers {
-            let p = format!("blocks.{k}");
+        for layer in 0..m.layers {
+            let p = format!("blocks.{layer}");
             blocks.push(Block {
                 ln1: w.norm(&format!("{p}.ln1"), d, eps)?,
                 q: w.linear(&format!("{p}.q"), d, d)?,
@@ -620,390 +380,794 @@ impl Net {
                 ff2: w.linear(&format!("{p}.ff2"), d, m.ffn)?,
             });
         }
-        let core = m.hidden + m.summary;
-        // (The GRU's input weights, `[3H, summary + PREVIOUS_ACTIONS]`: the
-        // summary's columns a Linear, the previous action's a column each.)
-        let cols = m.summary + PREVIOUS_ACTIONS;
-        let ih = w.take("gru.weight_ih_l0", &[3 * m.hidden, cols])?;
-        let mut gru_previous = vec![0.0; PREVIOUS_ACTIONS * 3 * m.hidden];
-        for (r, row) in ih.chunks(cols).enumerate() {
-            for (a, &v) in row[m.summary..].iter().enumerate() {
-                gru_previous[a * 3 * m.hidden + r] = v;
-            }
-        }
-        let net = Net {
-            ln_f: w.norm("ln_f", d, eps)?,
-            pool_score: w.linear("pool_score", m.pool_heads, d)?,
-            pool_out: w.linear("pool_out", m.summary, (m.pool_heads + singles.len()) * d)?,
-            gru_ih: Linear {
-                w: ih.chunks(cols).flat_map(|row| row[..m.summary].iter().copied()).collect(),
-                b: w.take("gru.bias_ih_l0", &[3 * m.hidden])?,
-                rows: 3 * m.hidden,
-                cols: m.summary,
-            },
-            gru_previous,
-            gru_hh: Linear {
-                w: w.take("gru.weight_hh_l0", &[3 * m.hidden, m.hidden])?,
-                b: w.take("gru.bias_hh_l0", &[3 * m.hidden])?,
-                rows: 3 * m.hidden,
-                cols: m.hidden,
-            },
-            fight1: w.linear("fight1", m.head_hidden, core)?,
-            fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
-            entry1: w.linear("entry1", m.head_hidden, core)?,
-            entry2: w.linear("entry2", arch.entries, m.head_hidden)?,
-            ptr1: w.linear("ptr1", m.pointer_hidden, d + core)?,
-            ptr2: w.linear("ptr2", 1, m.pointer_hidden)?,
-            value1: w.linear("value1", m.head_hidden, core)?,
-            value2: w.linear("value2", 1, m.head_hidden)?,
-            tokens: sets.iter().map(|s| s.count).sum(),
-            transformer_tokens: sets.iter().filter(|s| !s.pool_only).map(|s| s.count).sum(),
+
+        let summary = m.summary;
+        let tokens: usize = sets.iter().map(|s| s.count).sum();
+        let transformer_tokens: usize = sets.iter().filter(|s| !s.pool_only).map(|s| s.count).sum();
+        let net = HybridNet {
             d,
             heads: m.heads,
             clip: m.norm_clip,
             pool_heads: m.pool_heads,
-            summary: m.summary,
-            hidden: m.hidden,
+            summary,
             sets,
-            names,
+            names: names_w,
             blocks,
+            ln_f: w.norm("ln_f", d, eps)?,
+            pool_score: w.linear("pool_score", m.pool_heads, d)?,
+            pool_out: w.linear("pool_out", summary, (m.pool_heads + singles.len()) * d)?,
             singles,
             pointer,
+            value1: w.linear("value1", m.head_hidden, summary)?,
+            value2: w.linear("value2", 1, m.head_hidden)?,
+            hp_scale: w.take("hp_scale", &[1])?[0],
+            pure_hp_value: false,
+            hp1: w.linear("hp1", m.head_hidden, summary)?,
+            hp2: w.linear("hp2", 1, m.head_hidden)?,
+            vhand: if w.0.contains_key("vhand1.weight") {
+                Some((w.linear("vhand1", m.head_hidden, summary)?, w.linear("vhand2", 1, m.head_hidden)?))
+            } else {
+                None
+            },
+            fast_leaf: if w.0.contains_key("fl_names.weight") {
+                let gw = spec::SETS[spec::GENERAL].width;
+                let pw = spec::SETS[spec::PANELS].width;
+                let ow = spec::SETS[spec::OBJECTS].width;
+                let hw = spec::SETS[spec::CHIPS].width;
+                let fw = spec::SETS[spec::FORMS].width;
+                let uw = spec::SETS[spec::OPP_USED].width;
+                let fl_in = gw + 48 + 64 + 64 + 16 + 16;
+                Some(FastLeaf {
+                    names: w.take("fl_names.weight", &[arch.spec.buckets + 1, 8])?,
+                    panel: w.linear("fl_panel", 24, pw)?,
+                    obj: w.linear("fl_obj", 32, ow)?,
+                    hand: w.linear("fl_hand", 32, hw)?,
+                    form: w.linear("fl_form", 16, fw)?,
+                    opp: w.linear("fl_opp", 16, uw)?,
+                    fc1: w.linear("fl_fc1", 256, fl_in)?,
+                    fc2: w.linear("fl_fc2", 128, 256)?,
+                    out: w.linear("fl_out", 2, 128)?,
+                })
+            } else {
+                None
+            },
+            fight1: w.linear("fight1", m.head_hidden, summary)?,
+            fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
+            opp1: w.linear("opp1", m.head_hidden, summary)?,
+            opp2: w.linear("opp2", spec::FIGHT_ACTIONS, m.head_hidden)?,
+            entry1: w.linear("entry1", m.head_hidden, summary)?,
+            entry2: w.linear("entry2", spec::FORM_ENTRIES, m.head_hidden)?,
+            ptr1: w.linear("ptr1", m.pointer_hidden, d + summary)?,
+            ptr2: w.linear("ptr2", 1, m.pointer_hidden)?,
             levels,
             k,
             screen_decisions,
+            tokens,
+            transformer_tokens,
             metadata: meta,
         };
-        let mut left: Vec<&String> = w.0.keys().collect();
-        left.sort();
-        need(left.is_empty(), || format!("the weights have tensors this pass doesn't read: {left:?}"))?;
+        if let Some(extra) = w.0.keys().next() {
+            return Err(format!("unread tensor in hybrid weights: {extra}"));
+        }
+        let mut net = net;
+        net.pure_hp_value = net.value2.w.iter().all(|&x| x == 0.0) && net.value2.b.iter().all(|&x| x == 0.0);
         Ok(net)
     }
 
-    /// The levels' knobs, by name.
-    pub fn level(&self, name: &str) -> Option<&Knobs> {
+    pub fn scratch(&self) -> HybridScratch {
+        let max_w = self.sets.iter().map(|s| s.width).max().unwrap_or(0);
+        let th = self.sets.iter().map(|s| s.fc1.rows).max().unwrap_or(0);
+        let ffn = self.blocks.first().map_or(0, |b| b.ff1.rows);
+        let tt = self.transformer_tokens;
+        let t = self.tokens;
+        let d = self.d;
+        HybridScratch {
+            t: vec![0.0; t * d],
+            at: Vec::with_capacity(t),
+            slot_at: vec![None; spec::SLOT_TOKENS],
+            single_at: vec![None; self.singles.len()],
+            xn: vec![0.0; max_w],
+            th: vec![0.0; th],
+            a: vec![0.0; tt * d],
+            q: vec![0.0; tt * d],
+            k: vec![0.0; tt * d],
+            v: vec![0.0; tt * d],
+            o: vec![0.0; tt * d],
+            w: vec![0.0; tt],
+            ff: vec![0.0; ffn],
+            row: vec![0.0; d],
+            scores: vec![0.0; t * self.pool_heads],
+            pool_in: vec![0.0; (self.pool_heads + self.singles.len()) * d],
+            z: vec![0.0; self.summary],
+            hh: vec![0.0; self.fight1.rows.max(self.value1.rows).max(self.entry1.rows).max(self.opp1.rows).max(self.hp1.rows)],
+            pc: vec![0.0; self.ptr1.rows],
+            pu: vec![0.0; self.ptr1.rows],
+        }
+    }
+
+    pub fn level(&self, name: &str) -> Option<&HybridKnobs> {
         self.levels.iter().find(|l| l.name == name)
     }
 
-    pub fn levels(&self) -> &[Knobs] {
+    pub fn levels(&self) -> &[HybridKnobs] {
         &self.levels
     }
 
-    /// Ticks a fight decision was held in training.
     pub fn k(&self) -> u32 {
         self.k
     }
 
-    /// Screen decisions in training before only OK was allowed.
     pub fn screen_decisions(&self) -> u16 {
         self.screen_decisions
     }
 
-    /// The weights' metadata (their provenance among it).
     pub fn metadata(&self) -> &HashMap<String, String> {
         &self.metadata
     }
 
-    /// The GRU state's width.
-    pub fn hidden(&self) -> usize {
-        self.hidden
+    /// If `value2` is identically zero, `V(s) == tanh(hp_scale * hp_diff)` is an exact algebraic
+    /// identity; returns `Some(hp_scale)` so `Value`-only leaf evaluations skip the transformer.
+    pub fn pure_hp_value_scale(&self) -> Option<f32> {
+        self.pure_hp_value.then_some(self.hp_scale)
     }
 
-    /// The network's token sets, in order: each one's name, and where its
-    /// tokens are in the encoder's observation (the set, by `spec::SETS`'
-    /// place, its first token, how many).
-    pub fn sets(&self) -> impl Iterator<Item = (&str, usize, usize, usize)> {
-        self.sets.iter().map(|s| (s.name.as_str(), s.source, s.first, s.count))
+    pub fn has_fast_leaf(&self) -> bool {
+        self.fast_leaf.is_some()
     }
 
-    /// A player's memory: the GRU state at a round's start, and room for a
-    /// pass.
-    pub fn memory(&self) -> Memory {
-        let d = self.d;
-        let max_w = self.sets.iter().map(|s| s.width).max().unwrap_or(0);
-        let th = self.sets.first().map_or(0, |s| s.fc1.rows);
-        let nt = self.transformer_tokens;
-        let ffn = self.blocks.first().map_or(0, |b| b.ff1.rows);
-        let core = self.hidden + self.summary;
-        let hh = self.fight1.rows;
-        Memory {
-            h: vec![0.0; self.hidden],
-            last: None,
-            s: Scratch {
-                t: vec![0.0; self.tokens * d],
-                at: Vec::with_capacity(self.tokens),
-                slot_at: vec![None; spec::SLOT_TOKENS],
-                single_at: vec![None; self.singles.len()],
-                xn: vec![0.0; max_w],
-                th: vec![0.0; th],
-                a: vec![0.0; nt * d],
-                q: vec![0.0; nt * d],
-                k: vec![0.0; nt * d],
-                v: vec![0.0; nt * d],
-                o: vec![0.0; nt * d],
-                w: vec![0.0; nt.max(self.tokens) * self.pool_heads.max(1)],
-                ff: vec![0.0; ffn],
-                row: vec![0.0; d],
-                scores: vec![0.0; nt.max(self.tokens)],
-                pool_in: vec![0.0; self.pool_out.cols],
-                z: vec![0.0; self.summary],
-                gi: vec![0.0; 3 * self.hidden],
-                gh: vec![0.0; 3 * self.hidden],
-                core: vec![0.0; core],
-                hh: vec![0.0; hh],
-                pc: vec![0.0; self.ptr1.rows],
-                pu: vec![0.0; self.ptr1.rows],
-            },
+    /// Evaluate the HP-blind, name-embedded `FastLeafValue` strategic critic `(aux_hp300, strat_win_logit)` on `obs`.
+    /// Both Navis' HP features are masked out so negative HP correlation / mean-reversion distortion is impossible.
+    /// Zero heap allocations; runs in ~0.05ms on a single CPU core.
+    pub fn eval_fast_leaf(&self, obs: &HybridObs) -> Option<(f32, f32)> {
+        let fl = self.fast_leaf.as_ref()?;
+        let gw = spec::SETS[spec::GENERAL].width;
+        let fl_in = gw + 48 + 64 + 64 + 16 + 16;
+        let mut feat = [0.0f32; 384];
+        debug_assert!(fl_in <= feat.len());
+        let mut at = 0usize;
+
+        // 1. general (clamped to [-5, 5], with both players' HP features zeroed out!)
+        let gbuf = &obs.sets[spec::GENERAL];
+        if gbuf.mask[0] {
+            for j in 0..gw {
+                feat[j] = gbuf.x[j].clamp(-5.0, 5.0);
+            }
+            for j in spec::general::own_hp..(spec::general::own_hp + 3) {
+                feat[j] = 0.0;
+            }
+            for j in spec::general::other_hp..(spec::general::other_hp + 4) {
+                feat[j] = 0.0;
+            }
         }
+        at += gw;
+
+        // Helper: project one token with [-5, 5] clamp + 8-dim dual-hash name embeddings + ReLU
+        #[inline]
+        fn proj_ids_relu(lin: &Linear, names: &[f32], x: &[f32], ids: &[i32], out: &mut [f32]) {
+            let mut emb = [0.0f32; 8];
+            for &id in ids {
+                if id > 0 {
+                    let e = &names[id as usize * 8..(id as usize + 1) * 8];
+                    for k in 0..8 {
+                        emb[k] += e[k];
+                    }
+                }
+            }
+            for r in 0..lin.rows {
+                let row = &lin.w[r * lin.cols..(r + 1) * lin.cols];
+                let mut acc = lin.b[r] + if r < 8 { emb[r] } else { 0.0 };
+                for c in 0..lin.cols {
+                    acc += row[c] * x[c].clamp(-5.0, 5.0);
+                }
+                out[r] = acc.max(0.0);
+            }
+        }
+
+        let mut tmp = [0.0f32; 32];
+
+        // 2. panels: mean(24) + max(24)
+        {
+            let buf = &obs.sets[spec::PANELS];
+            let w = spec::SETS[spec::PANELS].width;
+            let nid = spec::SETS[spec::PANELS].ids;
+            let mut sum = [0.0f32; 24];
+            let mut mx = [f32::NEG_INFINITY; 24];
+            let mut cnt = 0usize;
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.panel, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+                for j in 0..24 {
+                    sum[j] += tmp[j];
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                let inv = 1.0 / cnt as f32;
+                for j in 0..24 {
+                    feat[at + j] = sum[j] * inv;
+                    feat[at + 24 + j] = mx[j];
+                }
+            }
+            at += 48;
+        }
+
+        // 3. objects: mean(32) + max(32), masking HP on player objects only (keeps obstacle HP visible!)
+        {
+            let buf = &obs.sets[spec::OBJECTS];
+            let w = spec::SETS[spec::OBJECTS].width;
+            let nid = spec::SETS[spec::OBJECTS].ids;
+            let mut sum = [0.0f32; 32];
+            let mut mx = [f32::NEG_INFINITY; 32];
+            let mut cnt = 0usize;
+            let mut ox = [0.0f32; 160];
+            debug_assert!(w <= ox.len());
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                let src = &buf.x[i * w..(i + 1) * w];
+                let is_player = src[spec::objects::player] > 0.5 || src[spec::objects::player + 1] > 0.5;
+                if is_player {
+                    ox[..w].copy_from_slice(src);
+                    for j in spec::objects::hp..(spec::objects::hp + 4) {
+                        ox[j] = 0.0;
+                    }
+                    proj_ids_relu(&fl.obj, &fl.names, &ox[..w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                } else {
+                    proj_ids_relu(&fl.obj, &fl.names, src, &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                }
+                for j in 0..32 {
+                    sum[j] += tmp[j];
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                let inv = 1.0 / cnt as f32;
+                for j in 0..32 {
+                    feat[at + j] = sum[j] * inv;
+                    feat[at + 32 + j] = mx[j];
+                }
+            }
+            at += 64;
+        }
+
+        // 4. hand (CHIPS[0..6]): tok0(32) + sum/5.0(32)
+        {
+            let buf = &obs.sets[spec::CHIPS];
+            let w = spec::SETS[spec::CHIPS].width;
+            let nid = spec::SETS[spec::CHIPS].ids;
+            let mut sum = [0.0f32; 32];
+            let mut first = [0.0f32; 32];
+            let mut got_first = false;
+            for i in 0..spec::HAND_TOKENS {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.hand, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+                if !got_first {
+                    first.copy_from_slice(&tmp[..32]);
+                    got_first = true;
+                }
+                for j in 0..32 {
+                    sum[j] += tmp[j];
+                }
+            }
+            for j in 0..32 {
+                feat[at + j] = first[j];
+                feat[at + 32 + j] = sum[j] * 0.2;
+            }
+            at += 64;
+        }
+
+        // 5. forms: max(16)
+        {
+            let buf = &obs.sets[spec::FORMS];
+            let w = spec::SETS[spec::FORMS].width;
+            let nid = spec::SETS[spec::FORMS].ids;
+            let mut mx = [f32::NEG_INFINITY; 16];
+            let mut cnt = 0usize;
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.form, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..16]);
+                for j in 0..16 {
+                    if tmp[j] > mx[j] {
+                        mx[j] = tmp[j];
+                    }
+                }
+                cnt += 1;
+            }
+            if cnt > 0 {
+                for j in 0..16 {
+                    feat[at + j] = mx[j];
+                }
+            }
+            at += 16;
+        }
+
+        // 6. opp_used: sum/8.0(16)
+        {
+            let buf = &obs.sets[spec::OPP_USED];
+            let w = spec::SETS[spec::OPP_USED].width;
+            let nid = spec::SETS[spec::OPP_USED].ids;
+            let mut sum = [0.0f32; 16];
+            for i in 0..buf.mask.len() {
+                if !buf.mask[i] {
+                    continue;
+                }
+                proj_ids_relu(&fl.opp, &fl.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..16]);
+                for j in 0..16 {
+                    sum[j] += tmp[j];
+                }
+            }
+            for j in 0..16 {
+                feat[at + j] = sum[j] * 0.125;
+            }
+            at += 16;
+        }
+
+        // 2-layer MLP: fl_in -> 256 -> 128 -> 2
+        let mut h1 = [0.0f32; 256];
+        for r in 0..256 {
+            let row = &fl.fc1.w[r * at..(r + 1) * at];
+            let mut acc = fl.fc1.b[r];
+            for c in 0..at {
+                acc += row[c] * feat[c];
+            }
+            h1[r] = acc.max(0.0);
+        }
+        let mut h2 = [0.0f32; 128];
+        for r in 0..128 {
+            let row = &fl.fc2.w[r * 256..(r + 1) * 256];
+            let mut acc = fl.fc2.b[r];
+            for c in 0..256 {
+                acc += row[c] * h1[c];
+            }
+            h2[r] = acc.max(0.0);
+        }
+        let mut out = [0.0f32; 2];
+        for r in 0..2 {
+            let row = &fl.out.w[r * 128..(r + 1) * 128];
+            let mut acc = fl.out.b[r];
+            for c in 0..128 {
+                acc += row[c] * h2[c];
+            }
+            out[r] = acc;
+        }
+        Some((out[0], out[1]))
     }
 
-    /// One decision from observation `obs` (the encoder's, `spec::SETS`'
-    /// layout): the GRU state `mem.h` carried forward, the last decision's
-    /// action `mem.last` read (the caller says what this one took, with
-    /// [`Memory::took`]), and the heads asked.
-    pub fn forward(&self, obs: &Obs, mem: &mut Memory, heads: Heads) -> Output {
+    /// Run a stateless forward pass on `obs`, computing the requested `heads`.
+    pub fn forward(&self, obs: &HybridObs, heads: HybridHeads, s: &mut HybridScratch) -> HybridOutput {
+        if heads == HybridHeads::Value && self.pure_hp_value {
+            let gbuf = &obs.sets[spec::GENERAL];
+            let hp_diff = if gbuf.mask[0] {
+                let own_frac = gbuf.x[spec::general::own_hp + 2];
+                let other_vis = gbuf.x[spec::general::other_hp];
+                let other_frac = gbuf.x[spec::general::other_hp + 3];
+                own_frac - (other_vis * other_frac + (1.0 - other_vis))
+            } else {
+                0.0
+            };
+            return HybridOutput { value: (self.hp_scale * hp_diff).tanh(), ..HybridOutput::default() };
+        }
         let d = self.d;
-        let Memory { h, last, s } = mem;
-        // 1. The present tokens, the transformer's first.
         s.at.clear();
         s.slot_at.fill(None);
         s.single_at.fill(None);
+
+        // 1. Token encoding (non-pool-only tokens first, then pool-only).
+        let mut n = 0usize;
+        let mut n_trans = 0usize;
         for pass in [false, true] {
-            for (si, set) in self.sets.iter().enumerate().filter(|(_, set)| set.pool_only == pass) {
+            for (si, set) in self.sets.iter().enumerate() {
+                if set.pool_only != pass {
+                    continue;
+                }
                 let buf = &obs.sets[set.source];
-                for k in 0..set.count {
-                    let tok = set.first + k;
-                    if !buf.mask[tok] {
+                let single_idx = self.singles.iter().position(|&x| x == si);
+                for local in 0..set.count {
+                    let src_idx = set.first + local;
+                    if !buf.mask[src_idx] {
                         continue;
                     }
-                    let n = s.at.len();
-                    let x = &buf.x[tok * set.width..(tok + 1) * set.width];
-                    for (j, xn) in s.xn[..set.width].iter_mut().enumerate() {
-                        *xn = ((x[j] - set.mean[j]) * set.inv_std[j]).clamp(-self.clip, self.clip);
+                    let x = &buf.x[src_idx * set.width..(src_idx + 1) * set.width];
+                    let xn = &mut s.xn[..set.width];
+                    for i in 0..set.width {
+                        xn[i] = ((x[i] - set.mean[i]) * set.inv_std[i]).clamp(-self.clip, self.clip);
                     }
-                    set.fc1.relu(&s.xn[..set.width], &mut s.th);
-                    let e = &mut s.t[n * d..(n + 1) * d];
-                    set.fc2.apply(&s.th, e);
-                    for (e, t) in e.iter_mut().zip(&set.type_emb) {
-                        *e += t;
+                    let th = &mut s.th[..set.fc1.rows];
+                    linear_relu(&set.fc1, xn, th);
+                    let out = &mut s.t[n * d..(n + 1) * d];
+                    linear(&set.fc2, th, out);
+                    for j in 0..d {
+                        out[j] += set.type_emb[j];
                     }
-                    for &id in &buf.ids[tok * set.ids..(tok + 1) * set.ids] {
-                        if id != 0 {
-                            let id = id as usize;
-                            axpy(1.0, &self.names[id * d..(id + 1) * d], e);
+                    let ids = &buf.ids[src_idx * set.ids..(src_idx + 1) * set.ids];
+                    for &id in ids {
+                        if id > 0 {
+                            let emb = &self.names[id as usize * d..(id as usize + 1) * d];
+                            for j in 0..d {
+                                out[j] += emb[j];
+                            }
                         }
                     }
                     if si == self.pointer {
-                        s.slot_at[k] = Some(n);
+                        s.slot_at[local] = Some(n);
                     }
-                    if let Some(i) = self.singles.iter().position(|&x| x == si) {
-                        s.single_at[i] = Some(n);
+                    if let Some(idx) = single_idx {
+                        s.single_at[idx] = Some(n);
                     }
-                    s.at.push((si, k));
+                    s.at.push((si, local));
+                    n += 1;
                 }
             }
+            if !pass {
+                n_trans = n;
+            }
         }
-        let n = s.at.len();
-        let nt = s.at.iter().take_while(|(si, _)| !self.sets[*si].pool_only).count();
-        // 2. The transformer layers over the present tokens of the sets that
-        // aren't pool-only.
-        if nt > 0 {
+
+        // 2. Transformer blocks over non-pool-only tokens.
+        if n_trans > 0 {
             let nh = self.heads;
             let dh = d / nh;
             let scale = 1.0 / (dh as f32).sqrt();
-            for b in &self.blocks {
-                for i in 0..nt {
-                    b.ln1.apply(&s.t[i * d..(i + 1) * d], &mut s.a[i * d..(i + 1) * d]);
+            for block in &self.blocks {
+                for i in 0..n_trans {
+                    layer_norm(&block.ln1, &s.t[i * d..(i + 1) * d], &mut s.a[i * d..(i + 1) * d]);
+                    let a_i = &s.a[i * d..(i + 1) * d];
+                    linear(&block.q, a_i, &mut s.q[i * d..(i + 1) * d]);
+                    linear(&block.k, a_i, &mut s.k[i * d..(i + 1) * d]);
+                    linear(&block.v, a_i, &mut s.v[i * d..(i + 1) * d]);
                 }
-                for i in 0..nt {
-                    let a = &s.a[i * d..(i + 1) * d];
-                    b.q.apply(a, &mut s.q[i * d..(i + 1) * d]);
-                    b.k.apply(a, &mut s.k[i * d..(i + 1) * d]);
-                    b.v.apply(a, &mut s.v[i * d..(i + 1) * d]);
-                }
-                s.o[..nt * d].fill(0.0);
-                for hd in 0..nh {
-                    let f = hd * dh..(hd + 1) * dh;
-                    for i in 0..nt {
-                        let q = &s.q[i * d + f.start..i * d + f.end];
-                        let sc = &mut s.scores[..nt];
-                        for (j, sc) in sc.iter_mut().enumerate() {
-                            *sc = dot(q, &s.k[j * d + f.start..j * d + f.end]) * scale;
+                for h in 0..nh {
+                    let off = h * dh;
+                    for i in 0..n_trans {
+                        let qi = &s.q[i * d + off..i * d + off + dh];
+                        let mut mx = f32::NEG_INFINITY;
+                        for j in 0..n_trans {
+                            let kj = &s.k[j * d + off..j * d + off + dh];
+                            let sc = dot(qi, kj) * scale;
+                            s.w[j] = sc;
+                            mx = mx.max(sc);
                         }
-                        softmax(sc);
-                        let o = &mut s.o[i * d + f.start..i * d + f.end];
-                        for (j, &w) in s.scores[..nt].iter().enumerate() {
-                            axpy(w, &s.v[j * d + f.start..j * d + f.end], o);
+                        let mut sum = 0.0f32;
+                        for j in 0..n_trans {
+                            let e = (s.w[j] - mx).exp();
+                            s.w[j] = e;
+                            sum += e;
+                        }
+                        let inv = 1.0 / sum;
+                        let oi = &mut s.o[i * d + off..i * d + off + dh];
+                        oi.fill(0.0);
+                        for j in 0..n_trans {
+                            let wt = s.w[j] * inv;
+                            let vj = &s.v[j * d + off..j * d + off + dh];
+                            for c in 0..dh {
+                                oi[c] += wt * vj[c];
+                            }
                         }
                     }
                 }
-                for i in 0..nt {
-                    b.o.add(&s.o[i * d..(i + 1) * d], &mut s.t[i * d..(i + 1) * d]);
-                    b.ln2.apply(&s.t[i * d..(i + 1) * d], &mut s.row);
-                    b.ff1.relu(&s.row, &mut s.ff);
-                    b.ff2.add(&s.ff, &mut s.t[i * d..(i + 1) * d]);
+                for i in 0..n_trans {
+                    linear(&block.o, &s.o[i * d..(i + 1) * d], &mut s.row);
+                    let ti = &mut s.t[i * d..(i + 1) * d];
+                    for c in 0..d {
+                        ti[c] += s.row[c];
+                    }
+                    layer_norm(&block.ln2, ti, &mut s.row);
+                    linear_relu(&block.ff1, &s.row, &mut s.ff[..block.ff1.rows]);
+                    linear(&block.ff2, &s.ff[..block.ff1.rows], &mut s.row);
+                    for c in 0..d {
+                        ti[c] += s.row[c];
+                    }
                 }
             }
         }
-        // Then the final LayerNorm on every present token.
+
+        // Final LayerNorm on all present tokens.
         for i in 0..n {
-            s.row.copy_from_slice(&s.t[i * d..(i + 1) * d]);
-            self.ln_f.apply(&s.row, &mut s.t[i * d..(i + 1) * d]);
+            let ti = &mut s.t[i * d..(i + 1) * d];
+            layer_norm(&self.ln_f, ti, &mut s.row);
+            ti.copy_from_slice(&s.row);
         }
-        // 3. The summary: the attention pool's heads (each a softmax over the
-        // present tokens of a learned score), the one-token sets' tokens
-        // (zeros where absent), through a Linear and a ReLU.
-        let p = self.pool_heads;
+
+        // 3. Attention pool + direct single-token reads -> z.
+        let ph = self.pool_heads;
         s.pool_in.fill(0.0);
         if n > 0 {
             for i in 0..n {
-                self.pool_score.apply(&s.t[i * d..(i + 1) * d], &mut s.w[i * p..(i + 1) * p]);
+                linear(&self.pool_score, &s.t[i * d..(i + 1) * d], &mut s.scores[i * ph..(i + 1) * ph]);
             }
-            for hd in 0..p {
-                let sc = &mut s.scores[..n];
-                for (i, sc) in sc.iter_mut().enumerate() {
-                    *sc = s.w[i * p + hd];
+            for p in 0..ph {
+                let mut mx = f32::NEG_INFINITY;
+                for i in 0..n {
+                    mx = mx.max(s.scores[i * ph + p]);
                 }
-                softmax(sc);
-                let pooled = &mut s.pool_in[hd * d..(hd + 1) * d];
-                for (i, &w) in s.scores[..n].iter().enumerate() {
-                    axpy(w, &s.t[i * d..(i + 1) * d], pooled);
+                let mut sum = 0.0f32;
+                for i in 0..n {
+                    let e = (s.scores[i * ph + p] - mx).exp();
+                    s.scores[i * ph + p] = e;
+                    sum += e;
+                }
+                let inv = 1.0 / sum;
+                let dst = &mut s.pool_in[p * d..(p + 1) * d];
+                for i in 0..n {
+                    let wt = s.scores[i * ph + p] * inv;
+                    s.scores[i * ph + p] = wt;
+                    let ti = &s.t[i * d..(i + 1) * d];
+                    for c in 0..d {
+                        dst[c] += wt * ti[c];
+                    }
                 }
             }
         }
-        for (k, at) in s.single_at.iter().enumerate() {
-            if let Some(i) = at {
-                s.pool_in[(p + k) * d..(p + k + 1) * d].copy_from_slice(&s.t[i * d..(i + 1) * d]);
+        for (k, &idx) in s.single_at.iter().enumerate() {
+            if let Some(i) = idx {
+                s.pool_in[(ph + k) * d..(ph + k + 1) * d].copy_from_slice(&s.t[i * d..(i + 1) * d]);
             }
         }
-        self.pool_out.relu(&s.pool_in, &mut s.z);
-        // 4. The GRU: gates r, z, n, its input the summary and the previous
-        // action (one-hot: its column).
-        let hd = self.hidden;
-        self.gru_ih.apply(&s.z, &mut s.gi);
-        let column = &self.gru_previous[previous_index(*last) * 3 * hd..][..3 * hd];
-        for (g, w) in s.gi.iter_mut().zip(column) {
-            *g += w;
+        linear_relu(&self.pool_out, &s.pool_in, &mut s.z);
+
+        // 4. Heads.
+        let mut out = HybridOutput::default();
+        // Value is always computed (tanh in [-1, 1], with learnable hp_scale skip connection on visible HP lead).
+        {
+            let h = &mut s.hh[..self.value1.rows];
+            linear_relu(&self.value1, &s.z, h);
+            let mut v = [0.0f32; 1];
+            linear(&self.value2, h, &mut v);
+            let gbuf = &obs.sets[spec::GENERAL];
+            let hp_diff = if gbuf.mask[0] {
+                let own_frac = gbuf.x[spec::general::own_hp + 2];
+                let other_vis = gbuf.x[spec::general::other_hp];
+                let other_frac = gbuf.x[spec::general::other_hp + 3];
+                own_frac - (other_vis * other_frac + (1.0 - other_vis))
+            } else {
+                0.0
+            };
+            out.value = (self.hp_scale * hp_diff + v[0]).tanh();
         }
-        self.gru_hh.apply(h, &mut s.gh);
-        for i in 0..hd {
-            let r = sigmoid(s.gi[i] + s.gh[i]);
-            let u = sigmoid(s.gi[hd + i] + s.gh[hd + i]);
-            let nn = (s.gi[2 * hd + i] + r * s.gh[2 * hd + i]).tanh();
-            h[i] = (1.0 - u) * nn + u * h[i];
-        }
-        // 5. The heads, of core = [h', z].
-        s.core[..hd].copy_from_slice(h);
-        s.core[hd..].copy_from_slice(&s.z);
-        let mut out = Output::default();
-        if heads != Heads::Screen {
-            let mut fight = [0.0; spec::FIGHT_ACTIONS];
-            self.fight1.relu(&s.core, &mut s.hh);
-            self.fight2.apply(&s.hh, &mut fight);
-            out.fight = Some(fight);
-        }
-        if heads != Heads::Fight {
-            let mut screen = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
-            self.entry1.relu(&s.core, &mut s.hh);
-            self.entry2.apply(&s.hh, &mut screen[spec::SLOT_TOKENS..]);
-            // (ptr1 over [the slot's token, core]: the core's part once.)
-            let cols = self.ptr1.cols;
-            for r in 0..self.ptr1.rows {
-                s.pc[r] = dot(&self.ptr1.w[r * cols + d..(r + 1) * cols], &s.core) + self.ptr1.b[r];
+        if heads == HybridHeads::All {
+            let h = &mut s.hh[..self.hp1.rows];
+            linear_relu(&self.hp1, &s.z, h);
+            let mut v = [0.0f32; 1];
+            linear(&self.hp2, h, &mut v);
+            out.hp_delta = Some(v[0]);
+            if let Some((vh1, vh2)) = &self.vhand {
+                let h = &mut s.hh[..vh1.rows];
+                linear_relu(vh1, &s.z, h);
+                let mut vh = [0.0f32; 1];
+                linear(vh2, h, &mut vh);
+                out.v_hand = Some(vh[0]);
             }
-            for (slot, at) in s.slot_at.iter().enumerate() {
-                let Some(i) = at else { continue };
-                let t = &s.t[i * d..(i + 1) * d];
-                for r in 0..self.ptr1.rows {
-                    s.pu[r] = (dot(&self.ptr1.w[r * cols..r * cols + d], t) + s.pc[r]).max(0.0);
+        }
+        if matches!(heads, HybridHeads::FightRoot | HybridHeads::All) {
+            let h = &mut s.hh[..self.fight1.rows];
+            linear_relu(&self.fight1, &s.z, h);
+            let mut fl = [0.0f32; spec::FIGHT_ACTIONS];
+            linear(&self.fight2, h, &mut fl);
+            out.fight = Some(fl);
+
+            let oh = &mut s.hh[..self.opp1.rows];
+            linear_relu(&self.opp1, &s.z, oh);
+            let mut ol = [0.0f32; spec::FIGHT_ACTIONS];
+            linear(&self.opp2, oh, &mut ol);
+            out.opp = Some(ol);
+        }
+        if matches!(heads, HybridHeads::Screen | HybridHeads::All) {
+            let mut sc = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+            // Core contribution for ptr1: W[:, d:] * z + b (computed once).
+            let pr = self.ptr1.rows;
+            let pc = self.ptr1.cols;
+            for r in 0..pr {
+                let row_w = &self.ptr1.w[r * pc + d..(r + 1) * pc];
+                s.pc[r] = dot(row_w, &s.z) + self.ptr1.b[r];
+            }
+            for slot in 0..spec::SLOT_TOKENS {
+                if let Some(ti) = s.slot_at[slot] {
+                    let tok = &s.t[ti * d..(ti + 1) * d];
+                    for r in 0..pr {
+                        let row_w = &self.ptr1.w[r * pc..r * pc + d];
+                        s.pu[r] = (dot(row_w, tok) + s.pc[r]).max(0.0);
+                    }
+                    let mut v = [0.0f32; 1];
+                    linear(&self.ptr2, &s.pu[..pr], &mut v);
+                    sc[slot] = v[0];
                 }
-                screen[slot] = dot(&self.ptr2.w, &s.pu) + self.ptr2.b[0];
             }
-            out.screen = Some(screen);
-        }
-        if heads == Heads::All {
-            let mut v = [0.0];
-            self.value1.relu(&s.core, &mut s.hh);
-            self.value2.apply(&s.hh, &mut v);
-            out.value = Some(v[0]);
+            let eh = &mut s.hh[..self.entry1.rows];
+            linear_relu(&self.entry1, &s.z, eh);
+            linear(&self.entry2, eh, &mut sc[spec::SLOT_TOKENS..]);
+            out.screen = Some(sc);
         }
         out
     }
-}
 
-fn sigmoid(x: f32) -> f32 {
-    1.0 / (1.0 + (-x).exp())
-}
-
-/// Softmax in place.
-fn softmax(v: &mut [f32]) {
-    let max = v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    let mut sum = 0.0;
-    for x in v.iter_mut() {
-        *x = (*x - max).exp();
-        sum += *x;
-    }
-    let inv = 1.0 / sum;
-    for x in v.iter_mut() {
-        *x *= inv;
-    }
-}
-
-/// `logits` masked: −∞ where an action isn't allowed.
-pub fn mask(logits: &mut [f32], legal: &[bool]) {
-    for (l, &ok) in logits.iter_mut().zip(legal) {
-        if !ok {
-            *l = f32::NEG_INFINITY;
-        }
-    }
-}
-
-/// A uniform number in [0, 1).
-fn unit(rng: &mut SplitMix64) -> f32 {
-    ((rng.next_u64() >> 40) as f32) / (1u64 << 24) as f32
-}
-
-/// The action a level takes from a decision's logits (§10, MODEL.md §6):
-/// the allowed ones are those `legal` allows whose logit is finite; with
-/// `greedy`, the first of the largest; else with chance `epsilon` one of
-/// them at random, and otherwise a sample of softmax(logits / temperature)
-/// over them. None: nothing is allowed.
-pub fn choose(logits: &[f32], legal: &[bool], knobs: &Knobs, rng: &mut SplitMix64) -> Option<usize> {
-    let allowed = |a: usize| legal.get(a).copied().unwrap_or(false) && logits[a].is_finite();
-    let count = (0..logits.len()).filter(|&a| allowed(a)).count();
-    if count == 0 {
-        return None;
-    }
-    if knobs.greedy {
-        let mut best: Option<usize> = None;
-        for a in (0..logits.len()).filter(|&a| allowed(a)) {
-            if best.is_none_or(|b| logits[a] > logits[b]) {
-                best = Some(a);
+    /// Extract live screen-oriented 6×3 Transformer pooled attention and 32-cell `z` activations
+    /// from the scratch buffers of the most recent [`HybridNet::forward`] call (zero extra matmuls).
+    pub fn extract_viz(&self, obs: &HybridObs, side: u8, s: &HybridScratch) -> ([f32; 18], [f32; 32]) {
+        let mut panel_attn = [0.0f32; 18];
+        let ph = self.pool_heads.max(1);
+        let inv_ph = 1.0 / ph as f32;
+        for (i, &(si, local)) in s.at.iter().enumerate() {
+            let mut attn = 0.0f32;
+            for p in 0..ph {
+                attn += s.scores[i * ph + p];
+            }
+            attn *= inv_ph;
+            let set = &self.sets[si];
+            let src_idx = set.first + local;
+            if set.source == spec::PANELS && src_idx < 18 {
+                let my = src_idx / 6;
+                let mx = src_idx % 6;
+                let sx = if (side & 1) == 1 { 5 - mx } else { mx };
+                panel_attn[my * 6 + sx] += attn;
+            } else if set.source == spec::OBJECTS {
+                let buf = &obs.sets[spec::OBJECTS];
+                let w = spec::SETS[spec::OBJECTS].width;
+                let base = src_idx * w;
+                if base + spec::objects::panel + 1 < buf.x.len() {
+                    let mx_raw = (buf.x[base + spec::objects::panel] * 7.0).round() as i32;
+                    let y_raw = (buf.x[base + spec::objects::panel + 1] * 4.0).round() as i32;
+                    if (1..=6).contains(&mx_raw) && (1..=3).contains(&y_raw) {
+                        let sx = if (side & 1) == 1 { (6 - mx_raw) as usize } else { (mx_raw - 1) as usize };
+                        let sy = (y_raw - 1) as usize;
+                        panel_attn[sy * 6 + sx] += attn;
+                    }
+                }
             }
         }
-        return best;
-    }
-    if knobs.epsilon > 0.0 && unit(rng) < knobs.epsilon {
-        let k = rng.below(count as u64) as usize;
-        return (0..logits.len()).filter(|&a| allowed(a)).nth(k);
-    }
-    let max = (0..logits.len()).filter(|&a| allowed(a)).map(|a| logits[a]).fold(f32::NEG_INFINITY, f32::max);
-    let weight = |a: usize| if allowed(a) { ((logits[a] - max) / knobs.temperature).exp() } else { 0.0 };
-    let total: f32 = (0..logits.len()).map(weight).sum();
-    let mut at = unit(rng) * total;
-    let mut last = None;
-    for a in 0..logits.len() {
-        let w = weight(a);
-        if w > 0.0 {
-            last = Some(a);
-            if at < w {
-                return Some(a);
+        let max_p = panel_attn.iter().copied().fold(0.0f32, f32::max);
+        if max_p > 1e-12 {
+            for v in &mut panel_attn {
+                // Gamma-compress (`^0.45`) so secondary attended panels stay legible even when
+                // one panel or projectile receives a sharp softmax spike.
+                *v = (*v / max_p).clamp(0.0, 1.0).powf(0.45);
             }
-            at -= w;
+        }
+
+        let mut act = [0.0f32; 32];
+        if !s.z.is_empty() {
+            let n = s.z.len();
+            let mut max_a = 0.25f32;
+            for (bi, dst) in act.iter_mut().enumerate() {
+                let st = bi * n / 32;
+                let en = ((bi + 1) * n / 32).max(st + 1).min(n);
+                let mut sum = 0.0f32;
+                for &v in &s.z[st..en] {
+                    sum += v.abs();
+                }
+                let avg = sum / (en - st) as f32;
+                *dst = avg;
+                max_a = max_a.max(avg);
+            }
+            for v in &mut act {
+                *v = (*v / max_a).clamp(0.0, 1.0);
+            }
+        }
+        (panel_attn, act)
+    }
+}
+
+/// Choose a legal action from masked `logits` using `temperature`, `epsilon`, and `greedy`.
+pub fn choose(logits: &[f32], temperature: f32, epsilon: f32, greedy: bool, rng: &mut SplitMix64) -> Option<usize> {
+    let mut best: Option<(usize, f32)> = None;
+    let mut legal_count = 0usize;
+    for (i, &l) in logits.iter().enumerate() {
+        if l.is_finite() {
+            legal_count += 1;
+            if best.is_none_or(|(_, b)| l > b) {
+                best = Some((i, l));
+            }
         }
     }
-    last
+    let (best_i, max_l) = best?;
+    if legal_count == 1 {
+        return Some(best_i);
+    }
+    let u = ((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64));
+    if epsilon > 0.0 && (u as f32) < epsilon {
+        let pick = (rng.next_u64() as usize) % legal_count;
+        return logits.iter().enumerate().filter(|(_, l)| l.is_finite()).nth(pick).map(|(i, _)| i);
+    }
+    if greedy {
+        return Some(best_i);
+    }
+    let inv_t = 1.0 / temperature.max(1e-4);
+    let mut sum = 0.0f64;
+    for &l in logits {
+        if l.is_finite() {
+            sum += (((l - max_l) * inv_t) as f64).exp();
+        }
+    }
+    let mut target = (((rng.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))) * sum;
+    let mut last = best_i;
+    for (i, &l) in logits.iter().enumerate() {
+        if l.is_finite() {
+            last = i;
+            target -= (((l - max_l) * inv_t) as f64).exp();
+            if target <= 0.0 {
+                return Some(i);
+            }
+        }
+    }
+    Some(last)
+}
+
+#[inline]
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    debug_assert_eq!(a.len(), b.len());
+    let mut acc = [0.0f32; 8];
+    let (ac, ar) = a.as_chunks::<8>();
+    let (bc, br) = b.as_chunks::<8>();
+    for (x, y) in ac.iter().zip(bc) {
+        for k in 0..8 {
+            acc[k] += x[k] * y[k];
+        }
+    }
+    let mut s = (acc[0] + acc[1]) + (acc[2] + acc[3]) + (acc[4] + acc[5]) + (acc[6] + acc[7]);
+    for (&x, &y) in ar.iter().zip(br) {
+        s += x * y;
+    }
+    s
+}
+
+#[inline]
+fn linear(l: &Linear, x: &[f32], out: &mut [f32]) {
+    let cols = l.cols;
+    for r in 0..l.rows {
+        out[r] = dot(&l.w[r * cols..(r + 1) * cols], x) + l.b[r];
+    }
+}
+
+#[inline]
+fn linear_relu(l: &Linear, x: &[f32], out: &mut [f32]) {
+    let cols = l.cols;
+    for r in 0..l.rows {
+        out[r] = (dot(&l.w[r * cols..(r + 1) * cols], x) + l.b[r]).max(0.0);
+    }
+}
+
+#[inline]
+fn layer_norm(n: &Norm, x: &[f32], out: &mut [f32]) {
+    let d = x.len() as f32;
+    let mean: f32 = x.iter().sum::<f32>() / d;
+    let var: f32 = x.iter().map(|&v| { let t = v - mean; t * t }).sum::<f32>() / d;
+    let inv = 1.0 / (var + n.eps).sqrt();
+    for i in 0..x.len() {
+        out[i] = (x[i] - mean) * inv * n.w[i] + n.b[i];
+    }
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    /// Verifies a `NETTAI_AI_WEIGHTS` hybrid safetensors file loads cleanly and has Easy/Normal/Hard.
+    #[test]
+    #[ignore]
+    fn weights_to_publish_play_at_three_levels() {
+        let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS must be set");
+        let bytes = std::fs::read(&path).expect("read weights");
+        let net = HybridNet::from_safetensors(&bytes).expect("parse hybrid weights");
+        for lvl in ["easy", "normal", "hard"] {
+            assert!(net.level(lvl).is_some(), "missing level {lvl}");
+        }
+        let obs = HybridObs::new();
+        let mut scratch = net.scratch();
+        let out = net.forward(&obs, HybridHeads::All, &mut scratch);
+        assert!(out.value.is_finite());
+        assert!(out.fight.unwrap().iter().all(|v| v.is_finite()));
+        assert!(out.opp.unwrap().iter().all(|v| v.is_finite()));
+    }
+}

@@ -1,46 +1,37 @@
-//! The learned training AI's Rust side (docs/design/training-ai.md): what a
-//! side sees, what it presses, and the episodes a trainer learns from, for
-//! any game the engine runs. Nothing here names a game or a game's feature:
-//! what it reads goes through the engine's per-viewer views and the
-//! content's own descriptions (its rules' schemas and roles, its builds'
-//! data), so a game added later is played by the same code.
+//! Hybrid Simulator + Neural Network AI (`nettai-hybrid-ai`) for nettai.
 //!
-//! - [`observe`]: a side's view as fixed-size token sets ([`spec`]), names
-//!   as hashed ids ([`names`]), mirrored to the viewer's side, tested for
-//!   fairness (nothing it must not see changes it).
-//! - [`act`]: the fight's 20 joint actions; the custom screen's pointer and
-//!   the navigator that presses the way there.
-//! - [`builds`]: random builds the rules accept.
-//! - [`env`]: a round as an episode: the reaction delay, decisions every
-//!   `k` ticks, who opens the custom screen, the practice options, rewards.
-//! - [`pool`]: many envs on persistent worker threads, stepped as a batch
-//!   into buffers the bridge (training/bridge) shows Python without a copy.
-//! - [`bots`]: the scripted players; [`stats`]: §9's measures.
-//!
-//! - [`net`]: the trained network's forward pass, from its weights file.
+//! Architecture:
+//! - The battle engine handles exact physics/hitboxes (cloned-`Battle` rollouts),
+//!   exact input-protocol discovery (`dimmed_key_reads` & held-A commands), and
+//!   exact direct `ScreenChoice` legality.
+//! - A stateless multi-head neural network ([`net::HybridNet`]) replaces all
+//!   hand-tuned scoring/tactical heuristics:
+//!   - `value`: win expectation in `[-1, 1]` used to evaluate rollout leaves;
+//!   - `hp_delta`: auxiliary strategic leaf value head;
+//!   - `v_hand`: complete-hand evaluator;
+//!   - `fight`: 20-action fight policy prior;
+//!   - `opp`: 20-action opponent move predictor;
+//!   - `screen`: 17-action direct custom-screen choice policy (12 slot pointers + 5 form entries).
 //!
 //! With the `live` feature (the app's), [`ai`] is the player for live play
-//! (`NetAi`, the frontend's `driver::Ai`) and the fingerprints made on the
-//! app's threads; without it nothing pulls in the frontend, the renderer or
-//! the sound, so the bridge builds on a server.
+//! (`HybridWaitingAi`, `HybridAi`); without it nothing pulls in the frontend,
+//! the renderer, or sound, so the Python bridge builds headlessly on a server.
 
 /// The AI weights compatibility version (`nettai-training`'s `Cargo.toml`): published weights in `nettaisen/nettai-ai` are keyed by its line (`major.minor`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod act;
-#[cfg(feature = "legacy-live")]
+#[cfg(feature = "live")]
 pub mod ai;
 pub mod bots;
 pub mod builds;
-pub mod env;
-pub mod fingerprint;
-pub mod hybrid;
+pub mod collector;
 pub mod names;
 pub mod net;
 pub mod observe;
-pub mod pool;
+pub mod safetensors;
 pub mod search;
 pub mod spec;
-pub mod stats;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod viz;

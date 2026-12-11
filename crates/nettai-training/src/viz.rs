@@ -2,8 +2,8 @@
 //!
 //! Captures real activations, 4-head pooled Transformer attention mapped onto the 6×3
 //! battle arena, raw policy priors vs. post-search Q-values, opponent movement
-//! predictions, and timing directly from [`crate::hybrid::net::HybridNet`] and
-//! [`crate::hybrid::search`].
+//! predictions, and timing directly from [`crate::net::HybridNet`] and
+//! [`crate::search`].
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -109,7 +109,7 @@ struct Inner {
     latest: Mutex<Option<HybridTelemetrySnapshot>>,
 }
 
-/// Cloneable handle shared between [`crate::hybrid::ai::HybridWaitingAi`] and the host UI.
+/// Cloneable handle shared between [`crate::ai::HybridWaitingAi`] and the host UI.
 ///
 /// When disabled (`enabled == false`), [`HybridTelemetry::is_enabled`] is a single relaxed
 /// atomic load, so live telemetry adds zero work unless the visualizer is active.

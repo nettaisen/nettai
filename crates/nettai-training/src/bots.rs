@@ -167,7 +167,7 @@ impl Bot {
             let mine = if t < press { first } else { then };
             let mut held = [Keys::empty(); 2];
             held[side as usize] = mine;
-            if !crate::env::step_battle(&mut c, held) || c.is_battle_over() || c.round.mode != b.round.mode {
+            if !nettai_ai::sim::step_battle(&mut c, held) || c.is_battle_over() || c.round.mode != b.round.mode {
                 break;
             }
         }

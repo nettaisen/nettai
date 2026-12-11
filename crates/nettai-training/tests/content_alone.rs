@@ -1,6 +1,6 @@
 //! A headless host's battles need no assets (docs/design/content-model-v2.md §6.3): each game's real content
-//! (content/), loaded alone as the training pool loads it, plays a battle (a random match, both sides mashing) with
-//! no error. (The battle counts a sprite's steps; how long a frame shows is the sheet's, drawing's alone.)
+//! (content/), loaded alone as the training collector loads it, plays a battle (a random match, both sides mashing)
+//! with no error.
 
 use nettai_battle::RoundEnd;
 use nettai_netplay::standin::Masher;
@@ -8,7 +8,7 @@ use nettai_netplay::standin::Masher;
 #[test]
 fn each_game_plays_from_its_content_alone() {
     for game in ["exe4", "exe5", "exe6"] {
-        let content = nettai_training::pool::load_game(None, game).unwrap_or_else(|e| panic!("{e}"));
+        let content = nettai_training::collector::load_game(None, game).unwrap_or_else(|e| panic!("{e}"));
         assert!(!content.assets.sprites.is_empty(), "{game}: no sprite");
         let m = nettai_match::pick::live(&content, game, 7, None).unwrap_or_else(|e| panic!("{game}: {e}"));
         let mut b = nettai_match::Set::of(&content, &m, 7).start();
@@ -19,7 +19,7 @@ fn each_game_plays_from_its_content_alone() {
         let mut ticks = 0;
         while ticks < 3600 {
             let input = [sides[0].input(&b, 0), sides[1].input(&b, 1)];
-            if !nettai_training::env::step_ticks(&mut b, input) {
+            if !nettai_ai::sim::step_ticks(&mut b, input) {
                 break;
             }
             ticks += 1;

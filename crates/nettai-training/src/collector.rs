@@ -9,13 +9,10 @@
 use crate::act;
 use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
-use crate::env;
-use crate::hybrid::net::{HybridKnobs, HybridNet, HybridScratch};
-use crate::hybrid::observe::{self, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
-use crate::hybrid::search::{self, HybridFightCtx, ProtocolCache, screen_choice_to_action};
-use crate::hybrid::spec;
-use crate::observe::AttackHistory;
-use crate::pool::load_game;
+use crate::net::{HybridKnobs, HybridNet, HybridScratch};
+use crate::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
+use crate::search::{self, HybridFightCtx, ProtocolCache, screen_choice_to_action};
+use crate::spec;
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::sim;
 use nettai_battle::battle::{fight, mode};
@@ -26,10 +23,32 @@ use nettai_battle::{Battle, Content, PlayerTick};
 use nettai_content_api::PanelPos;
 use nettai_match::{Picks, Set};
 use nettai_netplay::rng::SplitMix64;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+/// Load one game's battle content headlessly (no graphics/sound assets needed).
+pub fn load_game(content: Option<&Path>, game: &str) -> Result<Arc<Content>, String> {
+    let dir = content.map(Path::to_path_buf).unwrap_or_else(nettai_content::index::content);
+    let (content, _) = nettai_content::load::load_battle(&dir, game).map_err(|r| format!("{game}: {r}"))?;
+    Ok(Arc::new(content))
+}
+
+/// Suppress redundant panic-hook stderr spam when headless rollouts catch engine failures.
+pub fn quiet_engine_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+    });
+}
+
+/// Randomized delay (0..600 ticks, quadratic) before opening the custom screen once full.
+pub fn opener_wait(draw: u64) -> u32 {
+    let u = (draw >> 11) as f64 / (1u64 << 53) as f64;
+    (600.0 * u * u) as u32
+}
 
 const INPUT_RING: usize = 64;
 const HP_DELTA_HORIZON: u32 = 300;
@@ -284,7 +303,7 @@ pub struct HybridCollector {
 
 impl HybridCollector {
     pub fn new(cfg: CollectorConfig) -> Result<HybridCollector, String> {
-        env::quiet_engine_panics();
+        quiet_engine_panics();
         let mut games = Vec::with_capacity(cfg.games.len());
         for name in &cfg.games {
             let content = load_game(cfg.content.as_deref(), name)?;
@@ -296,7 +315,7 @@ impl HybridCollector {
     }
 
     pub fn with_contents(cfg: CollectorConfig, contents: Vec<(String, Arc<Content>)>) -> Result<HybridCollector, String> {
-        env::quiet_engine_panics();
+        quiet_engine_panics();
         let mut games = Vec::with_capacity(contents.len());
         for (name, content) in contents {
             let maker = Maker::new(&content)?;
@@ -854,7 +873,7 @@ fn collect_screen_rankings_worker(
                         ..HybridExtra::default()
                     };
                     observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
-                    let out = net.forward(&obs, crate::hybrid::net::HybridHeads::Screen, &mut scratch);
+                    let out = net.forward(&obs, crate::net::HybridHeads::Screen, &mut scratch);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -925,7 +944,7 @@ fn collect_screen_rankings_worker(
             if sim::may_open(&b) {
                 let at = *opener_at.get_or_insert_with(|| {
                     opener_side = (rng.next_u64() & 1) as usize;
-                    total_ticks + env::opener_wait(rng.next_u64())
+                    total_ticks + opener_wait(rng.next_u64())
                 });
                 if sim::presses_l(total_ticks, at) {
                     opener_l[opener_side] = true;
@@ -1076,7 +1095,7 @@ fn complete_cf_screen_pair(
                 Some(a)
             } else {
                 observe::encode(b, 0, &game.names, &extra, obs);
-                let out = net.forward(obs, crate::hybrid::net::HybridHeads::Screen, scratch0);
+                let out = net.forward(obs, crate::net::HybridHeads::Screen, scratch0);
                 let mut logits = out.screen.unwrap();
                 for i in 0..spec::SCREEN_ACTIONS {
                     if !legal[i] {
@@ -1304,7 +1323,7 @@ fn collect_screen_cf_worker(
                     };
                     let mut root_obs = HybridObs::new();
                     observe::encode(&b, 0, &game.names, &root_extra, &mut root_obs);
-                    let out = net.forward(&root_obs, crate::hybrid::net::HybridHeads::Screen, &mut scratch0);
+                    let out = net.forward(&root_obs, crate::net::HybridHeads::Screen, &mut scratch0);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1545,7 +1564,7 @@ fn collect_screen_cf_worker(
             if sim::may_open(&b) {
                 let at = *opener_at.get_or_insert_with(|| {
                     opener_side = (rng.next_u64() & 1) as usize;
-                    total_ticks + env::opener_wait(rng.next_u64())
+                    total_ticks + opener_wait(rng.next_u64())
                 });
                 if sim::presses_l(total_ticks, at) {
                     opener_l[opener_side] = true;
@@ -2134,7 +2153,7 @@ fn play_round(
         if sim::may_open(b) {
             let at = *opener_at.get_or_insert_with(|| {
                 opener_side = (rng.next_u64() & 1) as usize;
-                total_ticks + env::opener_wait(rng.next_u64())
+                total_ticks + opener_wait(rng.next_u64())
             });
             if sim::presses_l(total_ticks, at) {
                 opener_l[opener_side] = true;
