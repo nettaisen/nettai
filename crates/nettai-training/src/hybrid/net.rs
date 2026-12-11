@@ -1028,9 +1028,11 @@ impl HybridNet {
             }
         }
         let max_p = panel_attn.iter().copied().fold(0.0f32, f32::max);
-        if max_p > 1e-6 {
+        if max_p > 1e-12 {
             for v in &mut panel_attn {
-                *v = (*v / max_p).clamp(0.0, 1.0);
+                // Gamma-compress (`^0.45`) so secondary attended panels stay legible even when
+                // one panel or projectile receives a sharp softmax spike.
+                *v = (*v / max_p).clamp(0.0, 1.0).powf(0.45);
             }
         }
 

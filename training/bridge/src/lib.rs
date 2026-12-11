@@ -491,6 +491,7 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
     d.set_item("hp_delta", Array1::from_vec(batch.hp_delta).into_pyarray(py))?;
     d.set_item("outcome", Array1::from_vec(batch.outcome).into_pyarray(py))?;
     d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
+    d.set_item("safe_fight_mask", Array1::from_vec(batch.safe_fight_mask).into_pyarray(py))?;
     d.set_item("game", Array1::from_vec(batch.game).into_pyarray(py))?;
 
     let st = PyDict::new(py);

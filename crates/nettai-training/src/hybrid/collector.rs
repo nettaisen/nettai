@@ -157,6 +157,7 @@ pub struct CollectedBatch {
     pub hp_delta: Vec<f32>,
     pub outcome: Vec<f32>,
     pub search_value: Vec<f32>,
+    pub safe_fight_mask: Vec<u32>,
     pub game: Vec<i8>,
     pub stats: CollectStats,
 }
@@ -176,6 +177,7 @@ impl CollectedBatch {
             hp_delta: Vec::new(),
             outcome: Vec::new(),
             search_value: Vec::new(),
+            safe_fight_mask: Vec::new(),
             game: Vec::new(),
             stats: CollectStats::default(),
         }
@@ -203,6 +205,7 @@ impl CollectedBatch {
         self.hp_delta.push(hp_delta);
         self.outcome.push(outcome);
         self.search_value.push(rec.search_value);
+        self.safe_fight_mask.push(rec.safe_fight_mask);
         self.game.push(game);
     }
 
@@ -235,6 +238,7 @@ impl CollectedBatch {
         self.hp_delta.extend_from_slice(&other.hp_delta);
         self.outcome.extend_from_slice(&other.outcome);
         self.search_value.extend_from_slice(&other.search_value);
+        self.safe_fight_mask.extend_from_slice(&other.safe_fight_mask);
         self.game.extend_from_slice(&other.game);
         self.stats.rounds += other.stats.rounds;
         self.stats.completed += other.stats.completed;
@@ -901,6 +905,7 @@ fn collect_screen_rankings_worker(
                             pi_screen: [0.0; spec::SCREEN_ACTIONS],
                             opp_action: -1,
                             search_value: gid,
+                            safe_fight_mask: 0,
                             fight_tick_idx: None,
                             own_hp_frac: 0.0,
                             opp_hp_frac: 0.0,
@@ -1003,6 +1008,7 @@ fn complete_cf_screen_pair(
     obs: &mut HybridObs,
     scratch0: &mut HybridScratch,
     mut scratch1: Option<&mut HybridScratch>,
+    out_steps: &mut Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)>,
 ) -> bool {
     let mut opp_seat = RuntimeSeat::from_spec(opp_spec.clone(), branch_seed ^ 0x1111, None);
     let mut rng0 = SplitMix64::new(branch_seed ^ 0x3333);
@@ -1042,28 +1048,33 @@ fn complete_cf_screen_pair(
             } else {
                 probed0 = false;
             }
-            let choice = if prefix_idx < prefix_actions.len() {
+            if !probed0 {
+                btn_eff0 = probe_screen_buttons(b, 0);
+                probed0 = true;
+            }
+            let only_ok = dec0 >= max_dec;
+            let legal = legal_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
+            let extra = HybridExtra {
+                delay: knobs.delay,
+                log: attack_log,
+                refused_slots: ref_s0,
+                refused_forms: ref_f0,
+                screen_decisions: dec0,
+                only_ok,
+                button_effects: btn_eff0,
+                memory: mem0,
+                ..HybridExtra::default()
+            };
+            let chosen_action: Option<usize> = if prefix_idx < prefix_actions.len() {
                 let a = prefix_actions[prefix_idx];
                 prefix_idx += 1;
-                Some(search::action_to_screen_choice(a, &scr))
-            } else {
-                if !probed0 {
-                    btn_eff0 = probe_screen_buttons(b, 0);
-                    probed0 = true;
+                if dec0 >= 1 && a < spec::SCREEN_ACTIONS && legal[a] {
+                    let mut step_obs = HybridObs::new();
+                    observe::encode(b, 0, &game.names, &extra, &mut step_obs);
+                    out_steps.push((step_obs, legal, a));
                 }
-                let only_ok = dec0 >= max_dec;
-                let legal = legal_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
-                let extra = HybridExtra {
-                    delay: knobs.delay,
-                    log: attack_log,
-                    refused_slots: ref_s0,
-                    refused_forms: ref_f0,
-                    screen_decisions: dec0,
-                    only_ok,
-                    button_effects: btn_eff0,
-                    memory: mem0,
-                    ..HybridExtra::default()
-                };
+                Some(a)
+            } else {
                 observe::encode(b, 0, &game.names, &extra, obs);
                 let out = net.forward(obs, crate::hybrid::net::HybridHeads::Screen, scratch0);
                 let mut logits = out.screen.unwrap();
@@ -1083,12 +1094,19 @@ fn complete_cf_screen_pair(
                         }
                     }
                 }
-                (0..spec::SCREEN_ACTIONS)
+                let pick = (0..spec::SCREEN_ACTIONS)
                     .filter(|&i| logits[i].is_finite())
-                    .max_by(|&a, &bi| logits[a].total_cmp(&logits[bi]).then(bi.cmp(&a)))
-                    .map(|a| search::action_to_screen_choice(a, &scr))
+                    .max_by(|&a, &bi| logits[a].total_cmp(&logits[bi]).then(bi.cmp(&a)));
+                if let Some(a) = pick
+                    && dec0 >= 1
+                    && legal.iter().filter(|&&v| v).count() >= 2
+                {
+                    out_steps.push((obs.clone(), legal, a));
+                }
+                pick
             };
-            if let Some(ch) = choice {
+            if let Some(a) = chosen_action {
+                let ch = search::action_to_screen_choice(a, &scr);
                 dec0 = dec0.saturating_add(1);
                 last_sent0 = Some((ch, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                 ticks[0] = PlayerTick::default().with_choice(Some(ch));
@@ -1325,24 +1343,32 @@ fn collect_screen_cf_worker(
                     }
 
                     let branch_seed = rng.next_u64();
-                    let mut seen_sigs = Vec::with_capacity(cands.len() + 4);
-                    let mut branches: Vec<(usize, HybridObs, Battle)> = Vec::with_capacity(cands.len() + 4);
+                    let mut seen_sigs = Vec::with_capacity(cands.len() + 6);
+                    let mut branches: Vec<(usize, HybridObs, Battle, Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)>)> =
+                        Vec::with_capacity(cands.len() + 6);
                     let fs_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[0], ..HybridExtra::default() };
                     // Build combinatorial candidate plans: (root_action, prefix_actions, maximal)
-                    let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 4);
+                    let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 6);
                     for (ci, &a_k) in cands.iter().enumerate() {
                         plans.push((a_k, vec![a_k], true));
-                        if ci == 0 {
+                        if ci < 2 {
                             // Also include NN's own greedy-stop hand so CRN directly compares early-OK vs maximal chain!
                             plans.push((a_k, vec![a_k], false));
                         }
-                        // If picking a chip unlocks a FormOffer (EXE4 Double Soul / EXE5 Soul Unison), add that branch too!
+                    }
+                    // Check ALL legal chip slots for unlocked FormOffer (EXE4 Double Soul / EXE5 Soul Unison).
+                    let mut form_offers_added = 0usize;
+                    for &a_k in &order {
+                        if form_offers_added >= 2 {
+                            break;
+                        }
                         if a_k < SLOTS && matches!(scr.slots[a_k].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
                             let after_pick = search::preview_screen_choice(&b, 0, ScreenChoice::Pick(a_k as u8), branch_seed);
                             if after_pick.round.mode == mode::CUSTOM {
                                 let effs = probe_screen_buttons(&after_pick, 0);
                                 if let Some(btn_sl) = effs.iter().position(|e| matches!(e, ButtonEffect::Form(_))) {
                                     plans.push((a_k, vec![a_k, btn_sl], true));
+                                    form_offers_added += 1;
                                 }
                             }
                         }
@@ -1357,10 +1383,11 @@ fn collect_screen_cf_worker(
                         }
                     }
                     for (a_k, prefix, maximal) in plans {
-                        if branches.len() >= max_k + 2 {
+                        if branches.len() >= max_k + 3 {
                             break;
                         }
                         let mut b_k = b.clone();
+                        let mut step_trace: Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)> = Vec::with_capacity(6);
                         if !complete_cf_screen_pair(
                             &mut b_k,
                             &prefix,
@@ -1376,6 +1403,7 @@ fn collect_screen_cf_worker(
                             &mut obs,
                             &mut scratch0,
                             scratch1.as_mut(),
+                            &mut step_trace,
                         ) {
                             continue;
                         }
@@ -1386,12 +1414,12 @@ fn collect_screen_cf_worker(
                         seen_sigs.push(sig);
                         let mut fs_obs = HybridObs::new();
                         observe::encode(&b_k, 0, &game.names, &fs_extra, &mut fs_obs);
-                        branches.push((a_k, fs_obs, b_k));
+                        branches.push((a_k, fs_obs, b_k, step_trace));
                     }
 
                     if branches.len() >= 2 {
                         let mut rets: Vec<f32> = Vec::with_capacity(branches.len());
-                        for (_, _, b_k) in &mut branches {
+                        for (_, _, b_k, _) in &mut branches {
                             let own0 = hp_frac(b_k, 0);
                             let opp0 = hp_frac(b_k, 1);
                             let summary = play_round(
@@ -1432,7 +1460,7 @@ fn collect_screen_cf_worker(
                             let best_a = branches[best_idx].0;
 
                             // Push fight_start counterfactual hand samples (phase == 1).
-                            for ((a_k, fs_obs, _), &cf_ret) in branches.iter().zip(&rets) {
+                            for ((a_k, fs_obs, _, _), &cf_ret) in branches.iter().zip(&rets) {
                                 let rec = PendingSample {
                                     obs: HybridObs::new(),
                                     phase: 1,
@@ -1441,6 +1469,7 @@ fn collect_screen_cf_worker(
                                     pi_screen: [0.0; spec::SCREEN_ACTIONS],
                                     opp_action: *a_k as i8,
                                     search_value: gid,
+                                    safe_fight_mask: 0,
                                     fight_tick_idx: None,
                                     own_hp_frac: 0.0,
                                     opp_hp_frac: 0.0,
@@ -1448,14 +1477,22 @@ fn collect_screen_cf_worker(
                                 batch.push_sample(fs_obs, &rec, cf_ret - mean_ret, cf_ret, g_idx as i8);
                             }
 
-                            // Push root screen distillation sample (phase == 2) with softmax over tested candidates.
+                            // Push root screen distillation sample (phase == 2) using MAX return per unique root action.
                             let inv_t = 1.0 / opts.cf_temp.max(1e-3);
+                            let mut max_ret_per_a = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+                            for ((a_k, _, _, _), &cf_ret) in branches.iter().zip(&rets) {
+                                if cf_ret > max_ret_per_a[*a_k] {
+                                    max_ret_per_a[*a_k] = cf_ret;
+                                }
+                            }
                             let mut pi_s = [0.0f32; spec::SCREEN_ACTIONS];
                             let mut sum_e = 0.0f32;
-                            for ((a_k, _, _), &cf_ret) in branches.iter().zip(&rets) {
-                                let e = ((cf_ret - best_ret) * inv_t).exp();
-                                pi_s[*a_k] = e;
-                                sum_e += e;
+                            for a_k in 0..spec::SCREEN_ACTIONS {
+                                if max_ret_per_a[a_k].is_finite() {
+                                    let e = ((max_ret_per_a[a_k] - best_ret) * inv_t).exp();
+                                    pi_s[a_k] = e;
+                                    sum_e += e;
+                                }
                             }
                             if sum_e > 0.0 {
                                 for v in &mut pi_s {
@@ -1470,11 +1507,33 @@ fn collect_screen_cf_worker(
                                 pi_screen: pi_s,
                                 opp_action: best_a as i8,
                                 search_value: gid,
+                                safe_fight_mask: 0,
                                 fight_tick_idx: None,
                                 own_hp_frac: 0.0,
                                 opp_hp_frac: 0.0,
                             };
                             batch.push_sample(&root_obs, &root_rec, spread, best_ret - mean_ret, g_idx as i8);
+
+                            // Push full-sequence winning-branch follow-up steps (phase == 3, selected >= 1 -> OK)
+                            // so `screen_logits` learns multi-chip chains, FormOffer Soul clicks, PAs, and when to OK!
+                            for (step_obs, step_legal, step_a) in &branches[best_idx].3 {
+                                let mut pi_step = [0.0f32; spec::SCREEN_ACTIONS];
+                                pi_step[*step_a] = 1.0;
+                                let step_rec = PendingSample {
+                                    obs: HybridObs::new(),
+                                    phase: 3,
+                                    legal_screen: *step_legal,
+                                    pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                    pi_screen: pi_step,
+                                    opp_action: *step_a as i8,
+                                    search_value: gid,
+                                    safe_fight_mask: 0,
+                                    fight_tick_idx: None,
+                                    own_hp_frac: 0.0,
+                                    opp_hp_frac: 0.0,
+                                };
+                                batch.push_sample(step_obs, &step_rec, spread, best_ret - mean_ret, g_idx as i8);
+                            }
                             batch.stats.screen_decisions += 1;
                         }
                     }
@@ -1836,6 +1895,7 @@ struct PendingSample {
     pi_screen: [f32; spec::SCREEN_ACTIONS],
     opp_action: i8,
     search_value: f32,
+    safe_fight_mask: u32,
     fight_tick_idx: Option<usize>,
     own_hp_frac: f32,
     opp_hp_frac: f32,
@@ -2164,6 +2224,7 @@ fn play_round(
                                         pi_screen: pi_s,
                                         opp_action: -1,
                                         search_value: f32::NAN,
+                                        safe_fight_mask: 0,
                                         fight_tick_idx: Some(hp_timeline.len()),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,
@@ -2251,6 +2312,7 @@ fn play_round(
                                         pi_screen: [0.0; spec::SCREEN_ACTIONS],
                                         opp_action: -1,
                                         search_value: f32::NAN,
+                                        safe_fight_mask: 0,
                                         fight_tick_idx: Some(hp_timeline.len().saturating_sub(1)),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,
@@ -2409,7 +2471,8 @@ fn play_round(
                                                 pi_screen,
                                                 opp_action: -1,
                                                 search_value: f32::NAN,
-                                                fight_tick_idx: Some(hp_timeline.len()),
+                                                safe_fight_mask: 0,
+                                        fight_tick_idx: Some(hp_timeline.len()),
                                                 own_hp_frac: own_hp,
                                                 opp_hp_frac: opp_hp,
                                             });
@@ -2437,7 +2500,8 @@ fn play_round(
                                             pi_screen,
                                             opp_action: -1,
                                             search_value: dec.v_search,
-                                            fight_tick_idx: Some(hp_timeline.len()),
+                                            safe_fight_mask: 0,
+                                        fight_tick_idx: Some(hp_timeline.len()),
                                             own_hp_frac: own_hp,
                                             opp_hp_frac: opp_hp,
                                         });
@@ -2587,6 +2651,7 @@ fn play_round(
                                         pi_screen: [0.0; spec::SCREEN_ACTIONS],
                                         opp_action: -1,
                                         search_value: sv,
+                                        safe_fight_mask: if teacher_fight_keys.is_some() { 0 } else { dec.onpolicy_safe_mask },
                                         fight_tick_idx: Some(hp_timeline.len().saturating_sub(1)),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,

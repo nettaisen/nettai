@@ -123,11 +123,19 @@ impl AiVizState {
 
         let activations: Vec<f32> = snap.activations.to_vec();
 
+        let chosen_label = snap
+            .top_actions
+            .iter()
+            .find(|a| a.chosen)
+            .map(|a| a.label.as_str())
+            .unwrap_or("");
+
         AiVizData {
             shown: true,
             phase: phase.into(),
             mode: snap.mode_tag.as_str().into(),
             latency: latency.into(),
+            chosen_label: chosen_label.into(),
             win_pct,
             eval_pos,
             eval_text: eval_text.into(),

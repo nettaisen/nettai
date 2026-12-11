@@ -101,6 +101,7 @@ export struct AiVizData {
     phase: string,
     mode: string,
     latency: string,
+    chosen-label: string,
     win-pct: int,
     eval-pos: float,
     eval-text: string,
@@ -577,74 +578,236 @@ export component PracticeGettingReady inherits Rectangle {
     }
 }
 
-// ---- The live Neural Network visualizer --------------------------------------------------------------------
+// ---- The live Neural Network visualizer (full-screen translucent HUD overlay) ------------------------------
 
-// Floating live Neural Network + Simulator Search inspector (`LinkPanel`-style), opened by clicking the AI
-// corner badge during a Practice battle against the Hybrid AI.
-component AiVizPanel inherits Rectangle {
+// Translucent, click-through full-screen Neural Network + Simulator Search HUD overlaid directly across the
+// live battle screen:
+//   1. Live 6x3 Transformer Attention heatmap aligned pixel-for-pixel onto the actual GBA battle panels
+//   2. Opponent movement prediction arrows anchored directly around P1's panel on the field
+//   3. AI chosen-action + Search-Override callout floating right over the AI Navi's panel
+//   4. Top translucent Eval + 80-decision V(s) sparkline + fixed-width latency strip
+//   5. Bottom translucent Policy π vs Search Q + 32-cell Transformer `z` strip (shifts right during Custom)
+component AiVizHud inherits Rectangle {
     property <AiVizData> d: PracticeView.ai-viz;
     property <color> tone: d.win-pct >= 56 ? Theme.good : d.win-pct <= 44 ? Theme.bad : Theme.cursor;
+    property <bool> is-custom: d.phase == "CUSTOM";
+    property <bool> has-picture: Shell.picture-shown && Shell.picture-height > 0 && Shell.picture-rows > 0;
+    // Exact GBA pixel scale and centered 240x160 viewport inside `Shell.picture`.
+    // Panels `gx = 0..6, gy = 0..3` sit at `x = gx * 40`, `y = 72 + gy * 24`, size `40 x 24` GBA pixels.
+    property <length> gba-px: root.has-picture ? Shell.picture-height / Shell.picture-rows : 0px;
+    property <length> gba-w: 240 * root.gba-px;
+    property <length> gba-h: 160 * root.gba-px;
+    property <length> gba-x: Shell.picture-x + (Shell.picture-width - root.gba-w) / 2;
+    property <length> gba-y: Shell.picture-y + (Shell.picture-height - root.gba-h) / 2;
+    property <length> panel-w: 40 * root.gba-px;
+    property <length> panel-h: 24 * root.gba-px;
+    property <length> picture-bottom: Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
+
     arrive := Tween {
         duration: Theme.brisk;
     }
 
-    height: 342px;
-    Rectangle {
-        x: 0;
-        y: (1 - arrive.t) * 8px;
-        opacity: arrive.t;
-        Cut {
-            cut: 12px;
-            background: Theme.panel;
-        }
+    opacity: arrive.t;
 
-        TouchArea {
-            clicked => {
-                if Theme.handheld {
-                    PracticeView.ai-viz-open = false;
+    // 1. Live 6x3 Transformer Attention Heatmap + On-Field P1 Predict Arrows + AI Intent Callout
+    //    (auto-hides during Custom Screen so it never obstructs chip selection).
+    if root.has-picture && !root.is-custom: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        for cell[idx] in root.d.cells: Rectangle {
+            property <int> gx: mod(idx, 6);
+            property <int> gy: floor(idx / 6);
+            property <float> a: clamp(cell.attn, 0.0, 1.0);
+            property <float> opp-hold: clamp(1.0 - root.d.opp-up - root.d.opp-down - root.d.opp-left - root.d.opp-right, 0.0, 1.0);
+            property <color> heat: a >= 0.65 ? #ffdd33 : #33e6ff;
+            x: root.gba-x + gx * root.panel-w;
+            y: root.gba-y + (72 + gy * 24) * root.gba-px;
+            width: root.panel-w;
+            height: root.panel-h;
+
+            // High-contrast attention heat fill + dark-haloed bright frame directly on the battle panel
+            if a >= 0.05: Rectangle {
+                x: 1px;
+                y: 1px;
+                width: max(0px, parent.width - 2px);
+                height: max(0px, parent.height - 2px);
+                background: heat.with-alpha(a * 0.42);
+                border-width: 2px;
+                border-color: #000000.with-alpha(0.30 + a * 0.55);
+
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: max(0px, parent.width - 4px);
+                    height: max(0px, parent.height - 4px);
+                    border-width: a >= 0.55 ? 2.5px : 1.5px;
+                    border-color: heat.with-alpha(0.30 + a * 0.70);
+                }
+            }
+
+            // Crisp dark-backed attention percentage pill on strongly attended panels
+            if a >= 0.25: Rectangle {
+                width: 36px;
+                height: 16px;
+                x: max(2px, parent.width - self.width - 4px);
+                y: max(2px, parent.height - self.height - 4px);
+                background: #060a12.with-alpha(0.84);
+                border-width: 1px;
+                border-color: heat.with-alpha(0.85);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "\{round(a * 100)}%";
+                    color: #ffffff;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Opponent HOLD badge directly on P1's panel when AI predicts P1 staying put
+            if cell.marker == 1 && opp-hold >= 0.15: Rectangle {
+                width: 66px;
+                height: 20px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: #060a12.with-alpha(0.90);
+                border-width: 1.5px;
+                border-color: #ffaa22.with-alpha(0.45 + opp-hold * 0.55);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "HOLD \{round(opp-hold * 100)}%";
+                    color: #ffdd66;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Opponent movement prediction arrows directly around P1's live panel (bold dark pills)
+            if cell.marker == 1 && root.d.opp-up >= 0.05: Rectangle {
+                width: 50px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: -25px;
+                background: #060a12.with-alpha(0.92);
+                border-width: 2px;
+                border-color: #ffaa22.with-alpha(0.55 + clamp(root.d.opp-up, 0.0, 1.0) * 0.45);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "▲ \{round(root.d.opp-up * 100)}%";
+                    color: #ffdd66;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if cell.marker == 1 && root.d.opp-down >= 0.05: Rectangle {
+                width: 50px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: parent.height + 3px;
+                background: #060a12.with-alpha(0.92);
+                border-width: 2px;
+                border-color: #ffaa22.with-alpha(0.55 + clamp(root.d.opp-down, 0.0, 1.0) * 0.45);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "▼ \{round(root.d.opp-down * 100)}%";
+                    color: #ffdd66;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if cell.marker == 1 && root.d.opp-left >= 0.05: Rectangle {
+                width: 50px;
+                height: 22px;
+                x: -53px;
+                y: (parent.height - self.height) / 2;
+                background: #060a12.with-alpha(0.92);
+                border-width: 2px;
+                border-color: #ffaa22.with-alpha(0.55 + clamp(root.d.opp-left, 0.0, 1.0) * 0.45);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "◀ \{round(root.d.opp-left * 100)}%";
+                    color: #ffdd66;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if cell.marker == 1 && root.d.opp-right >= 0.05: Rectangle {
+                width: 50px;
+                height: 22px;
+                x: parent.width + 3px;
+                y: (parent.height - self.height) / 2;
+                background: #060a12.with-alpha(0.92);
+                border-width: 2px;
+                border-color: #ffaa22.with-alpha(0.55 + clamp(root.d.opp-right, 0.0, 1.0) * 0.45);
+                Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "▶ \{round(root.d.opp-right * 100)}%";
+                    color: #ffdd66;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Live AI chosen-action + Search Override callout centered on AI Navi's panel (matching P1 HOLD badge)
+            if cell.marker == 2 && root.d.chosen-label != "": Rectangle {
+                width: max(76px, ai-tag.preferred-width + 16px);
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: #060a12.with-alpha(0.92);
+                border-width: 2px;
+                border-color: root.d.search-override ? #ffaa22 : #33e6ff;
+                ai-tag := Mono {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.d.search-override ? "⚡ \{root.d.chosen-label}" : root.d.chosen-label;
+                    color: root.d.search-override ? #ffdd66 : #77f2ff;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                 }
             }
         }
+    }
 
-        // 1. Header: title, phase/search mode badge, and fixed-width compute latency (no layout jitter)
-        Label {
-            x: 12px;
-            y: 10px;
-            height: 18px;
-            text: I18n.upper(@tr("AI Neural Net"));
-            color: Theme.text;
-        }
+    // 2. Top-of-Screen High-Contrast Telemetry Strip (Win-Rate Bar + V(s) Sparkline + Mode + Fixed-Width Latency)
+    Rectangle {
+        width: min(700px, parent.width - 24px);
+        height: 54px;
+        x: (parent.width - self.width) / 2;
+        y: 8px;
+        background: #070b14.with-alpha(0.92);
+        border-width: 1.5px;
+        border-color: Theme.cursor.with-alpha(0.65);
 
-        Mono {
-            x: 12px;
-            y: 10px;
-            width: parent.width - 24px - 66px;
-            height: 18px;
-            text: "\{root.d.phase} · \{root.d.mode}";
-            color: Theme.muted;
-            font-size: 11px;
-            horizontal-alignment: right;
-            overflow: elide;
-        }
-
-        Mono {
-            x: parent.width - 12px - 60px;
-            y: 10px;
-            width: 60px;
-            height: 18px;
-            text: root.d.latency;
-            color: Theme.text;
-            font-size: 11px;
-            horizontal-alignment: right;
-        }
-
-        // 2. Win-probability tug-of-war bar + eval text
+        // Left block: Win-probability tug-of-war bar + phase/mode tag
         Rectangle {
             x: 12px;
-            y: 33px;
-            width: parent.width - 24px;
-            height: 14px;
-            background: Theme.inset;
+            y: 8px;
+            width: min(230px, parent.width * 0.36);
+            height: 20px;
+            background: #141c2c;
             border-width: 1px;
             border-color: Theme.line;
             Rectangle {
@@ -652,49 +815,53 @@ component AiVizPanel inherits Rectangle {
                 y: 1px;
                 width: max(0px, (parent.width - 2px) * clamp(root.d.eval-pos, 0.0, 1.0));
                 height: parent.height - 2px;
-                background: root.tone.with-alpha(0.55);
+                background: root.tone.with-alpha(0.75);
             }
-            // Center 50% marker
             Rectangle {
                 x: parent.width / 2;
                 y: 0;
-                width: 1px;
+                width: 1.5px;
                 height: parent.height;
-                background: Theme.text.with-alpha(0.5);
+                background: #ffffff.with-alpha(0.75);
             }
             Mono {
-                x: 6px;
+                x: 7px;
                 y: 0;
                 height: parent.height;
-                text: "AI \{root.d.win-pct}%  (\{root.d.eval-text})";
-                color: Theme.text;
-                font-size: 10px;
-            }
-            Mono {
-                x: 6px;
-                y: 0;
-                width: parent.width - 12px;
-                height: parent.height;
-                text: root.d.strat-text;
-                color: Theme.action;
-                font-size: 10px;
-                horizontal-alignment: right;
+                text: "AI \{root.d.win-pct}% (\{root.d.eval-text})";
+                color: #ffffff;
+                font-size: 12px;
+                font-weight: 700;
             }
         }
 
-        // 3. Live V(s) sparkline (last 80 decisions)
-        Rectangle {
+        property <string> hud-title: I18n.upper(@tr("AI Neural Net"));
+        Mono {
             x: 12px;
-            y: 52px;
-            width: parent.width - 24px;
-            height: 44px;
-            background: Theme.inset;
+            y: 32px;
+            width: min(230px, parent.width * 0.36);
+            height: 16px;
+            text: "\{parent.hud-title} · \{root.d.phase} · \{root.d.mode}";
+            color: #c8d6eb;
+            font-size: 11px;
+            overflow: elide;
+        }
+
+        // Center block: Live 80-decision V(s) sparkline
+        Rectangle {
+            x: 20px + min(230px, parent.width * 0.36);
+            y: 8px;
+            width: max(60px, parent.width - self.x - 116px);
+            height: 38px;
+            background: #101726;
+            border-width: 1px;
+            border-color: Theme.line;
             Rectangle {
                 x: 0;
                 y: parent.height / 2;
                 width: parent.width;
                 height: 1px;
-                background: Theme.line;
+                background: #ffffff.with-alpha(0.25);
             }
             Path {
                 x: 0;
@@ -702,7 +869,7 @@ component AiVizPanel inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 commands: root.d.graph-area;
-                fill: root.tone.with-alpha(0.18);
+                fill: root.tone.with-alpha(0.28);
                 viewbox-width: 99;
                 viewbox-height: 100;
                 fit: fill;
@@ -714,249 +881,140 @@ component AiVizPanel inherits Rectangle {
                 height: parent.height;
                 commands: root.d.graph;
                 stroke: root.tone;
-                stroke-width: 1.5px;
+                stroke-width: 2px;
                 viewbox-width: 99;
                 viewbox-height: 100;
                 fit: fill;
             }
         }
 
-        // 4. 6x3 Transformer Attention Arena (left) + Opponent Move Predictor Compass (right)
+        // Right block: Fixed-width latency (zero layout jitter) + Search Override indicator
         Mono {
-            x: 12px;
-            y: 102px;
-            height: 14px;
-            text: "ATTENTION (6×3 ARENA)";
-            color: Theme.muted;
-            font-size: 10px;
-        }
-        Mono {
-            x: parent.width - 12px - 108px;
-            y: 102px;
-            width: 108px;
-            height: 14px;
-            text: "OPP PREDICT";
-            color: Theme.muted;
-            font-size: 10px;
-            horizontal-alignment: center;
+            x: parent.width - 106px;
+            y: 8px;
+            width: 94px;
+            height: 20px;
+            text: root.d.latency;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 700;
+            horizontal-alignment: right;
         }
 
-        // 6x3 grid: each cell 31x22, 2px gap -> 196x70
-        Rectangle {
-            x: 12px;
-            y: 118px;
-            width: 198px;
-            height: 72px;
-            background: Theme.inset;
-            border-width: 1px;
-            border-color: Theme.line;
-            for cell[idx] in root.d.cells: Rectangle {
-                property <int> gx: mod(idx, 6);
-                property <int> gy: floor(idx / 6);
-                x: 2px + gx * 32.5px;
-                y: 2px + gy * 23px;
-                width: 30.5px;
-                height: 21px;
-                background: cell.owner == 2 ? Theme.inset : cell.owner == 1 ? Theme.p2-tint : Theme.p1-tint;
-                border-width: 1px;
-                border-color: cell.attn > 0.65 ? Theme.cursor : (cell.owner == 1 ? Theme.p2.with-alpha(0.45) : cell.owner == 0 ? Theme.p1.with-alpha(0.45) : Theme.line.with-alpha(0.4));
-                // Glowing Transformer attention overlay
-                Rectangle {
-                    x: 1px;
-                    y: 1px;
-                    width: parent.width - 2px;
-                    height: parent.height - 2px;
-                    background: Theme.cursor.with-alpha(clamp(cell.attn, 0.0, 1.0) * 0.72);
-                }
-                if cell.marker > 0: Mono {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    text: cell.marker == 2 ? "AI" : "P1";
-                    color: Theme.text;
-                    font-size: 10px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
+        Mono {
+            x: parent.width - 106px;
+            y: 32px;
+            width: 94px;
+            height: 16px;
+            text: root.d.search-override ? "⚡ OVERRIDE" : root.d.strat-text;
+            color: root.d.search-override ? #ffdd66 : #9eb2cc;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: right;
         }
+    }
 
-        // Opponent movement compass (4 directional cells)
-        Rectangle {
-            x: parent.width - 12px - 108px;
-            y: 118px;
-            width: 108px;
-            height: 72px;
-            background: Theme.inset;
-            border-width: 1px;
-            border-color: Theme.line;
-            // UP
-            Rectangle {
-                x: 37px;
-                y: 4px;
-                width: 34px;
-                height: 20px;
-                background: Theme.action.with-alpha(0.12 + clamp(root.d.opp-up, 0.0, 1.0) * 0.78);
-                border-width: 1px;
-                border-color: Theme.action.with-alpha(0.35 + clamp(root.d.opp-up, 0.0, 1.0) * 0.65);
-                Mono {
-                    width: parent.width;
-                    height: parent.height;
-                    text: "▲\{round(root.d.opp-up * 100)}";
-                    font-size: 9px;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-            // LEFT
-            Rectangle {
-                x: 4px;
-                y: 26px;
-                width: 34px;
-                height: 20px;
-                background: Theme.action.with-alpha(0.12 + clamp(root.d.opp-left, 0.0, 1.0) * 0.78);
-                border-width: 1px;
-                border-color: Theme.action.with-alpha(0.35 + clamp(root.d.opp-left, 0.0, 1.0) * 0.65);
-                Mono {
-                    width: parent.width;
-                    height: parent.height;
-                    text: "◀\{round(root.d.opp-left * 100)}";
-                    font-size: 9px;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-            // RIGHT
-            Rectangle {
-                x: 70px;
-                y: 26px;
-                width: 34px;
-                height: 20px;
-                background: Theme.action.with-alpha(0.12 + clamp(root.d.opp-right, 0.0, 1.0) * 0.78);
-                border-width: 1px;
-                border-color: Theme.action.with-alpha(0.35 + clamp(root.d.opp-right, 0.0, 1.0) * 0.65);
-                Mono {
-                    width: parent.width;
-                    height: parent.height;
-                    text: "▶\{round(root.d.opp-right * 100)}";
-                    font-size: 9px;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-            // DOWN
-            Rectangle {
-                x: 37px;
-                y: 48px;
-                width: 34px;
-                height: 20px;
-                background: Theme.action.with-alpha(0.12 + clamp(root.d.opp-down, 0.0, 1.0) * 0.78);
-                border-width: 1px;
-                border-color: Theme.action.with-alpha(0.35 + clamp(root.d.opp-down, 0.0, 1.0) * 0.65);
-                Mono {
-                    width: parent.width;
-                    height: parent.height;
-                    text: "▼\{round(root.d.opp-down * 100)}";
-                    font-size: 9px;
-                    color: Theme.text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-        }
+    // 3. Bottom High-Contrast Policy π vs Search Q + Transformer `z` Strip
+    //    (bottom-left during Fight so the arena stays clear; shifts to right side during Custom Screen so
+    //    it never covers the Custom Screen chip picker on the left!).
+    Rectangle {
+        width: min(344px, parent.width - 24px);
+        height: 170px;
+        x: root.is-custom ? parent.width - self.width - (Theme.phone ? Theme.margin : 56px) : 16px;
+        y: root.is-custom ? max(68px, root.picture-bottom - self.height - 56px) : max(68px, root.picture-bottom - self.height - 16px);
+        background: #070b14.with-alpha(0.92);
+        border-width: 1.5px;
+        border-color: Theme.cursor.with-alpha(0.65);
 
-        // 5. Top-5 Policy Prior (π) vs. Simulator Search (Q)
         Mono {
             x: 12px;
-            y: 196px;
-            height: 14px;
+            y: 8px;
+            height: 16px;
             text: "POLICY π  vs  SEARCH Q";
-            color: Theme.muted;
-            font-size: 10px;
+            color: #c8d6eb;
+            font-size: 11px;
+            font-weight: 700;
         }
         if root.d.search-override: Mono {
             x: 12px;
-            y: 196px;
+            y: 8px;
             width: parent.width - 24px;
-            height: 14px;
-            text: "SEARCH OVERRIDE";
-            color: Theme.action;
-            font-size: 10px;
+            height: 16px;
+            text: "⚡ SEARCH OVERRIDE";
+            color: #ffdd66;
+            font-size: 11px;
+            font-weight: 700;
             horizontal-alignment: right;
         }
 
         for act[ai] in root.d.actions: Rectangle {
             x: 12px;
-            y: 213px + ai * 17px;
+            y: 28px + ai * 20px;
             width: parent.width - 24px;
-            height: 15px;
+            height: 18px;
             Mono {
                 x: 0;
                 y: 0;
-                width: 66px;
+                width: 76px;
                 height: parent.height;
                 text: act.label;
-                color: act.chosen ? Theme.action : Theme.text;
-                font-size: 11px;
-                font-weight: act.chosen ? 700 : 400;
+                color: act.chosen ? #ffdd66 : #f0f5ff;
+                font-size: 12px;
+                font-weight: act.chosen ? 700 : 500;
                 overflow: elide;
             }
-            // Dual bar: upper dim bar = NN prior π, lower bright bar = post-search Q
             Rectangle {
-                x: 70px;
+                x: 80px;
                 y: 2px;
-                width: max(40px, parent.width - 122px);
-                height: 11px;
-                background: Theme.inset;
-                // Raw NN prior bar (top 4px)
+                width: max(40px, parent.width - 138px);
+                height: 14px;
+                background: #141c2c;
+                // Raw NN prior bar (top 5px)
                 Rectangle {
                     x: 0;
                     y: 0;
                     width: parent.width * clamp(act.prior, 0.0, 1.0);
-                    height: 4px;
-                    background: Theme.muted.with-alpha(0.65);
+                    height: 5px;
+                    background: #8fa4c4;
                 }
-                // Post-search bar (bottom 6px)
+                // Post-search bar (bottom 8px)
                 Rectangle {
                     x: 0;
-                    y: 5px;
+                    y: 6px;
                     width: parent.width * clamp(act.search, 0.0, 1.0);
-                    height: 6px;
-                    background: act.chosen ? Theme.action : (act.searched ? Theme.cursor : Theme.muted);
+                    height: 8px;
+                    background: act.chosen ? #ffaa22 : (act.searched ? #33e6ff : #6c7f9e);
                 }
             }
             Mono {
-                x: parent.width - 48px;
+                x: parent.width - 54px;
                 y: 0;
-                width: 48px;
+                width: 54px;
                 height: parent.height;
                 text: act.q-text;
-                color: act.chosen ? Theme.action : Theme.muted;
-                font-size: 10px;
+                color: act.chosen ? #ffdd66 : #c8d6eb;
+                font-size: 11px;
+                font-weight: act.chosen ? 700 : 400;
                 horizontal-alignment: right;
             }
         }
 
-        // 6. Live 32-cell Transformer pooled representation `z` activation strip
+        // Compact 32-cell Transformer pooled `z` activation strip along the foot
         Mono {
             x: 12px;
-            y: 303px;
+            y: 132px;
             height: 13px;
-            text: "TRANSFORMER z (320-D POOL)";
-            color: Theme.muted;
-            font-size: 9px;
+            text: "TRANSFORMER z (320-D)";
+            color: #9eb2cc;
+            font-size: 10px;
+            font-weight: 700;
         }
         Rectangle {
             x: 12px;
-            y: 318px;
+            y: 147px;
             width: parent.width - 24px;
             height: 14px;
-            background: Theme.inset;
+            background: #101726;
             border-width: 1px;
             border-color: Theme.line;
             for val[vi] in root.d.activations: Rectangle {
@@ -965,17 +1023,24 @@ component AiVizPanel inherits Rectangle {
                 y: 1px;
                 width: max(1px, step - 1px);
                 height: parent.height - 2px;
-                background: val > 0.65 ? Theme.action.with-alpha(0.3 + clamp(val, 0.0, 1.0) * 0.7) : Theme.cursor.with-alpha(0.08 + clamp(val, 0.0, 1.0) * 0.85);
+                background: val > 0.65 ? #ffaa22.with-alpha(0.4 + clamp(val, 0.0, 1.0) * 0.6) : #33e6ff.with-alpha(0.15 + clamp(val, 0.0, 1.0) * 0.85);
             }
         }
     }
 }
 
-// Clickable corner badge (`AI 54%`) + expandable live Neural Network inspector panel over the Practice battle.
+// Clickable corner badge (`AI Brain 54%`) + click-through full-screen live Neural Network HUD overlay over the Practice battle.
 export component PracticeAiViz inherits Rectangle {
     property <AiVizData> d: PracticeView.ai-viz;
     property <length> picture-height: Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
     property <color> tone: d.win-pct >= 56 ? Theme.good : d.win-pct <= 44 ? Theme.bad : Theme.cursor;
+
+    if PracticeView.ai-viz-open: AiVizHud {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+    }
 
     badge := Rectangle {
         width: 148px;
@@ -1024,11 +1089,5 @@ export component PracticeAiViz inherits Rectangle {
                 PracticeView.ai-viz-open = !PracticeView.ai-viz-open;
             }
         }
-    }
-
-    if PracticeView.ai-viz-open: AiVizPanel {
-        width: min(356px, parent.width - 2 * Theme.margin);
-        x: badge.x + badge.width - self.width;
-        y: max(8px, badge.y - self.height - 8px);
     }
 }

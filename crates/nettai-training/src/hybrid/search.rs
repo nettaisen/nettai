@@ -58,6 +58,9 @@ pub struct HybridFightDecision {
     pub pi_search: [f32; spec::FIGHT_ACTIONS],
     /// Root search value estimate in `[-1, 1]` (`max_a Q(a)` or `V_root`).
     pub v_search: f32,
+    /// Bitmask of safe actions when this decision was sampled strictly on-policy from `fight_logits`
+    /// on a neutral fight frame (`0` whenever search chose greedily or tactically).
+    pub onpolicy_safe_mask: u32,
     pub protocol_cache: ProtocolCache,
 }
 
@@ -515,6 +518,7 @@ fn evasion_checked_attack(
     opp_hold: Keys,
     v_stat: f32,
     baseline_v: f32,
+    evade_w: f32,
     knobs: &HybridKnobs,
     horizon: u32,
     log: AttackHistory,
@@ -525,7 +529,7 @@ fn evasion_checked_attack(
     obs: &mut HybridObs,
     scratch: &mut HybridScratch,
 ) -> f32 {
-    let w = knobs.evade_weight;
+    let w = evade_w;
     if w <= 0.0 || v_stat <= baseline_v + 0.025 {
         return v_stat;
     }
@@ -1088,6 +1092,7 @@ pub fn decide_fight(
             cmd_dimmed_only: false,
             pi_search: fallback_pi,
             v_search: 0.0,
+            onpolicy_safe_mask: 0,
             protocol_cache: ctx.protocol_cache,
         };
     }
@@ -1121,7 +1126,8 @@ pub fn decide_fight(
                     cmd_dimmed_only: true,
                     pi_search: pi,
                     v_search: v,
-                    protocol_cache: ctx.protocol_cache,
+                    onpolicy_safe_mask: 0,
+            protocol_cache: ctx.protocol_cache,
                 };
             }
             // Counter cut-in check via V(leaf).
@@ -1154,7 +1160,8 @@ pub fn decide_fight(
                         cmd_dimmed_only: false,
                         pi_search: pi,
                         v_search: v_cut,
-                        protocol_cache: ctx.protocol_cache,
+                        onpolicy_safe_mask: 0,
+            protocol_cache: ctx.protocol_cache,
                     };
                 }
                 return HybridFightDecision {
@@ -1166,7 +1173,8 @@ pub fn decide_fight(
                     cmd_dimmed_only: false,
                     pi_search: pi,
                     v_search: v_base,
-                    protocol_cache: ctx.protocol_cache,
+                    onpolicy_safe_mask: 0,
+            protocol_cache: ctx.protocol_cache,
                 };
             }
         }
@@ -1190,6 +1198,7 @@ pub fn decide_fight(
             cmd_dimmed_only: false,
             pi_search: fallback_pi,
             v_search: root_out.value,
+            onpolicy_safe_mask: 0,
             protocol_cache: ctx.protocol_cache,
         };
     }
@@ -1240,6 +1249,7 @@ pub fn decide_fight(
             cmd_dimmed_only: false,
             pi_search: pi,
             v_search: root.value,
+            onpolicy_safe_mask: 0,
             protocol_cache: ctx.protocol_cache,
         };
     }
@@ -1385,18 +1395,22 @@ pub fn decide_fight(
 
     // Pass 1b: adversarial evasion check on immediate non-dimming attacking candidates (`fire_a`, full `B` release)
     // so whiffable slow/telegraphed attacks are discounted symmetrically against unavoidable/punish hits.
+    // Precious Battle Chips (`Keys::A`) use full `evade_weight`, while free renewable B-charge caps at `0.35`.
     let next_is_dimming = sim.hands[side as usize]
         .next_chip()
         .is_some_and(|c| sim.content.chip(c).flags.contains(ChipFlags::DIMMING));
+    let chip_evade_w = knobs.evade_weight;
+    let b_evade_w = knobs.evade_weight.min(0.35);
     if knobs.evade_weight > 0.0 && primary_v[stand_action].is_finite() {
         let base_s = primary_v[stand_action];
         for &a in &cands {
             let (held, fticks, after) = action_plan(a);
-            let is_atk = (held.contains(Keys::A) && !next_is_dimming)
-                || (keep_b.contains(Keys::B) && !held.contains(Keys::B) && b_full);
-            if !is_atk || primary_v[a] <= base_s + 0.025 {
+            let is_chip_atk = held.contains(Keys::A) && !next_is_dimming;
+            let is_b_atk = keep_b.contains(Keys::B) && !held.contains(Keys::B) && b_full;
+            if (!is_chip_atk && !is_b_atk) || primary_v[a] <= base_s + 0.025 {
                 continue;
             }
+            let ew = if is_chip_atk { chip_evade_w } else { b_evade_w };
             let ve = evasion_checked_attack(
                 &sim,
                 side,
@@ -1406,6 +1420,7 @@ pub fn decide_fight(
                 opp0 & (Keys::B | Keys::A),
                 primary_v[a],
                 base_s,
+                ew,
                 knobs,
                 knobs.horizon,
                 log,
@@ -1419,6 +1434,32 @@ pub fn decide_fight(
             primary_v[a] = ve;
             best_v_per_a[a] = ve;
             q_scores[a] = ve + knobs.prior * log_pi[a];
+        }
+        best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
+    }
+
+    // Pass 1c: Unified 6-layer Transformer strategic leaf critic (`V_strat` via `eval_hp_delta`) when
+    // `leaf_v_weight > 0.0`: evaluates non-HP strategic value delta (AreaGrab, LifeAura/Invis/Barrier,
+    // enemy Aura-break, AND finite-chip conservation cost) across ALL cached state-changing actions
+    // BEFORE §6 BFS so Pass-1 and §6 BFS (`step -> fire_a`) stay 100% consistent with zero dance loops!
+    let strat_active = knobs.candidates >= 6 && knobs.leaf_v_weight > 0.0 && cached_leaves[stand_action].is_some();
+    let strat_clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.30 };
+    let mut stand_strat_hd: Option<f32> = None;
+    if strat_active {
+        let base_s = primary_v[stand_action];
+        let (ref sleaf, slog) = *cached_leaves[stand_action].as_ref().unwrap();
+        let shd = eval_hp_delta(sleaf, side, names, knobs.delay, slog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
+        stand_strat_hd = Some(shd);
+        for &a in &cands {
+            if a == stand_action || best_v_per_a[a] < base_s - 0.015 {
+                continue;
+            }
+            let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
+            let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
+            let bonus = (knobs.leaf_v_weight * (ahd - shd)).clamp(-strat_clamp, strat_clamp);
+            primary_v[a] += bonus;
+            best_v_per_a[a] += bonus;
+            q_scores[a] += bonus;
         }
         best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
     }
@@ -1446,7 +1487,12 @@ pub fn decide_fight(
         && let Some(start_panel) = sim::navi_panel(&sim, side)
     {
         let root_v = eval_leaf(&sim, side, names, knobs, log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
-        let under_threat = best_v_only < root_v - 0.01;
+        let stand_in_danger = primary_v[stand_action] < root_v - 0.01;
+        let no_1step_escape = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT].iter().all(|&d| {
+            let ma = act::fight_action(d | keep_hold) as usize;
+            !primary_v[ma].is_finite() || primary_v[ma] < root_v - 0.01
+        });
+        let under_threat = stand_in_danger && no_1step_escape;
         let has_chip = sim.hands[side as usize].remaining() > 0;
         let b_mid_or_full = keep_b.contains(Keys::B)
             && sim::navi_ref(&sim, side)
@@ -1560,13 +1606,8 @@ pub fn decide_fight(
                         2 => 0.92,
                         _ => 0.88,
                     };
-                    let fl_active = knobs.candidates >= 6
-                        && knobs.leaf_v_weight > 0.0
-                        && net.has_fast_leaf()
-                        && cached_leaves[stand_action].is_some();
-                    let fl_clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.30 };
                     for &follow_keys in &follow_keys_list[..n_follow] {
-                        let want_fl = fl_active && follow_keys.contains(Keys::A);
+                        let want_strat = strat_active && follow_keys.contains(Keys::A);
                         let mut fleaf_slot: Option<(Battle, AttackHistory)> = None;
                         let v_raw = rollout_and_eval_attack_delayed_leaf(
                             &mid,
@@ -1585,15 +1626,16 @@ pub fn decide_fight(
                             net,
                             obs,
                             scratch,
-                            if want_fl { Some(&mut fleaf_slot) } else { None },
+                            if want_strat { Some(&mut fleaf_slot) } else { None },
                         );
-                        let is_follow_atk = (follow_keys.contains(Keys::A) && !next_is_dimming)
-                            || (keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full);
+                        let is_follow_chip = follow_keys.contains(Keys::A) && !next_is_dimming;
+                        let is_follow_b = keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full;
+                        let is_follow_atk = is_follow_chip || is_follow_b;
                         // Exact branch-and-bound: evasion check can only lower `v_raw`, so skip it
-                        // whenever `v_raw` (even with max FastLeaf bonus) cannot beat `q_scores[move_a]`.
+                        // whenever `v_raw` (even with max `V_strat` bonus) cannot beat `q_scores[move_a]`.
                         // Runs symmetrically across all BFS depths (`ndist = 1..=3`) so `ndist >= 2`
                         // never gets an undiscounted stationary score that beats immediate `fire_a`!
-                        let v_upper = v_raw + if want_fl { fl_clamp } else { 0.0 };
+                        let v_upper = v_raw + if want_strat { strat_clamp } else { 0.0 };
                         let vd_upper = if v_upper > primary_v[move_a] {
                             primary_v[move_a] + gamma * (v_upper - primary_v[move_a])
                         } else {
@@ -1604,6 +1646,7 @@ pub fn decide_fight(
                             && knobs.evade_weight > 0.0
                             && q_upper > q_scores[move_a]
                         {
+                            let ew = if is_follow_chip { chip_evade_w } else { b_evade_w };
                             evasion_checked_attack(
                                 &mid,
                                 side,
@@ -1613,6 +1656,7 @@ pub fn decide_fight(
                                 opp0_hold,
                                 v_raw,
                                 primary_v[move_a],
+                                ew,
                                 knobs,
                                 follow_horizon,
                                 mid_log,
@@ -1626,30 +1670,14 @@ pub fn decide_fight(
                         } else {
                             v_raw
                         };
-                        // Keep 2-ply `step -> fire_a` strictly consistent with Pass-1 §6c `FastLeafValue`
-                        // so chip-conservation penalties never cause `step -> fire` to beat immediate `fire`.
-                        if let (Some((fl_b, fl_log)), Some((sl_b, sl_log))) =
-                            (fleaf_slot.as_ref(), cached_leaves[stand_action].as_ref())
+                        // Keep 2-ply `step -> fire_a` strictly consistent with Pass-1c 6-layer Transformer
+                        // `V_strat` (`eval_hp_delta`) ONLY when branch-and-bound passes so chip conservation
+                        // never creates a `step -> fire` dance loop!
+                        if q_upper > q_scores[move_a]
+                            && let (Some((fl_b, fl_log)), Some(shd)) = (fleaf_slot.as_ref(), stand_strat_hd)
                         {
-                            let s_extra = HybridExtra {
-                                delay: knobs.delay,
-                                log: *sl_log,
-                                enemy_stationary_ticks: ctx.enemy_stationary_ticks,
-                                memory: ctx.memory,
-                                ..HybridExtra::default()
-                            };
-                            observe::encode_fast_leaf(sl_b, side, names, &s_extra, obs);
-                            let sfl = net.eval_fast_leaf(obs).map_or(0.0, |(_, w)| w);
-                            let f_extra = HybridExtra {
-                                delay: knobs.delay,
-                                log: *fl_log,
-                                enemy_stationary_ticks: ctx.enemy_stationary_ticks,
-                                memory: ctx.memory,
-                                ..HybridExtra::default()
-                            };
-                            observe::encode_fast_leaf(fl_b, side, names, &f_extra, obs);
-                            let afl = net.eval_fast_leaf(obs).map_or(0.0, |(_, w)| w);
-                            v_step += (knobs.leaf_v_weight * (afl - sfl)).clamp(-fl_clamp, fl_clamp);
+                            let fhd = eval_hp_delta(fl_b, side, names, knobs.delay, *fl_log, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
+                            v_step += (knobs.leaf_v_weight * (fhd - shd)).clamp(-strat_clamp, strat_clamp);
                         }
                         let vd = if v_step > primary_v[move_a] {
                             primary_v[move_a] + gamma * (v_step - primary_v[move_a])
@@ -1921,63 +1949,29 @@ pub fn decide_fight(
         }
     }
 
-    // 6c. Post-BFS zero-heuristic action-only strategic leaf critic:
-    // NEVER adds noise to pure movement actions (`UP/DOWN/LEFT/RIGHT`), preserving crisp `fight_logits`
-    // dodge/positioning priors. Compares ONLY cached Pass-1 non-movement state-changing actions
-    // (`Keys::A`, full B-release, B+Back) against `stand_action` with zero duplicate rollouts!
-    // - When `leaf_v_weight > 0` and HP-blind name-embedded `FastLeafValue v3` is present:
-    //   evaluates pure non-HP strategic win-logit delta `(afl - sfl)` across ALL cached state-changing
-    //   actions (AreaGrab, Barrier/Aura, Invis, Enemy Aura-Break, Obstacles, AND Chip Conservation
-    //   penalties on whiffs!) with mathematically ZERO mean-reversion confound!
-    // - Otherwise: preserves the exact `0.32-r1` 6-layer Transformer `eval_hp_delta` tie-breaker.
+    // 6c. Post-BFS zero-heuristic action-only strategic leaf critic (fallback when `leaf_v_weight == 0.0`):
+    // Preserves the exact `0.33-r1` 6-layer Transformer `eval_hp_delta` tie-breaker when unified
+    // Pass-1c + BFS `V_strat` (`strat_active`) is disabled.
     if knobs.candidates >= 6
+        && !strat_active
+        && best_v_only <= stand_v + 0.015
         && let Some((ref sleaf, slog)) = cached_leaves[stand_action]
     {
-        if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf() {
-            let eval_fl = |lf: &Battle, lg: AttackHistory, obs: &mut HybridObs| -> f32 {
-                let extra = HybridExtra {
-                    delay: knobs.delay,
-                    log: lg,
-                    enemy_stationary_ticks: ctx.enemy_stationary_ticks,
-                    memory: ctx.memory,
-                    ..HybridExtra::default()
-                };
-                observe::encode_fast_leaf(lf, side, names, &extra, obs);
-                net.eval_fast_leaf(obs).map_or(0.0, |(_, win_logit)| win_logit)
-            };
-            let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.30 };
-            let mut stand_fl: Option<f32> = None;
-            for &a in &cands {
-                if a == stand_action {
-                    continue;
-                }
-                // Never boost an action that actively takes immediate HP damage relative to standing.
-                if best_v_per_a[a] < stand_v - 0.015 {
-                    continue;
-                }
-                let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
-                let sfl = *stand_fl.get_or_insert_with(|| eval_fl(sleaf, slog, obs));
-                let afl = eval_fl(aleaf, alog, obs);
-                let bonus = (knobs.leaf_v_weight * (afl - sfl)).clamp(-clamp, clamp);
-                q_scores[a] += bonus;
+        let mut stand_hd: Option<f32> = None;
+        for &a in &cands {
+            if a == stand_action {
+                continue;
             }
-        } else if best_v_only <= stand_v + 0.015 {
-            let mut stand_hd: Option<f32> = None;
-            for &a in &cands {
-                if a == stand_action {
-                    continue;
-                }
-                if (best_v_per_a[a] - stand_v).abs() > 0.015 {
-                    continue;
-                }
-                let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
-                let shd = *stand_hd.get_or_insert_with(|| {
-                    eval_hp_delta(sleaf, side, names, knobs.delay, slog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch)
-                });
-                let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
-                let bonus = (HP_ALPHA * (ahd - shd)).clamp(-HP_CLAMP, HP_CLAMP);
-                q_scores[a] += bonus;
+            if (best_v_per_a[a] - stand_v).abs() > 0.015 {
+                continue;
             }
+            let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
+            let shd = *stand_hd.get_or_insert_with(|| {
+                eval_hp_delta(sleaf, side, names, knobs.delay, slog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch)
+            });
+            let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
+            let bonus = (HP_ALPHA * (ahd - shd)).clamp(-HP_CLAMP, HP_CLAMP);
+            q_scores[a] += bonus;
         }
     }
 
@@ -2037,7 +2031,30 @@ pub fn decide_fight(
         }
     }
 
-    let chosen_a = choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action);
+    let mut onpolicy_safe_mask = 0u32;
+    let chosen_a = if !knobs.greedy && best_v_only <= stand_v + 0.015 {
+        // Pure neutral on-policy fight exploration (exact ratio=1.0 GRPO, clip < 0.03):
+        // sample directly from `fight_logits` masked to safe non-damaged candidates!
+        let mut safe_logits = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+        let mut mask = 0u32;
+        for &a in &cands {
+            if q_scores[a].is_finite()
+                && primary_v[a] >= stand_v - 0.01
+                && (a == stand_action || q_scores[a] >= stand_v - 0.015)
+            {
+                safe_logits[a] = fight_logits[a];
+                mask |= 1u32 << a;
+            }
+        }
+        if mask.count_ones() >= 2 {
+            onpolicy_safe_mask = mask;
+            choose(&safe_logits, knobs.temperature.max(0.50), 0.0, false, &mut rng).unwrap_or(stand_action)
+        } else {
+            choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
+        }
+    } else {
+        choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
+    };
     let chosen_q = q_scores[chosen_a];
 
     // Record exact executed action (`one_hot(chosen_a)`), matching `decide_screen`:
@@ -2068,6 +2085,7 @@ pub fn decide_fight(
             cmd_dimmed_only: false,
             pi_search,
             v_search: cmd_v,
+            onpolicy_safe_mask: 0,
             protocol_cache: ctx.protocol_cache,
         };
     }
@@ -2085,7 +2103,7 @@ pub fn decide_fight(
             let (leaf, llog) = rollout_battle(&sim, side, Keys::A, knobs.k, Keys::A, opp0, knobs.k, knobs.horizon, knobs.cap, log);
             let v_ac_raw = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
             let base_v = primary_v[stand_action];
-            let v_ac = if knobs.evade_weight > 0.0 {
+            let v_ac = if chip_evade_w > 0.0 {
                 evasion_checked_attack(
                     &sim,
                     side,
@@ -2095,6 +2113,7 @@ pub fn decide_fight(
                     opp0 & (Keys::B | Keys::A),
                     v_ac_raw,
                     base_v,
+                    chip_evade_w,
                     knobs,
                     knobs.horizon,
                     log,
@@ -2129,7 +2148,8 @@ pub fn decide_fight(
                     cmd_dimmed_only: false,
                     pi_search: pi_ac,
                     v_search: vd_ac,
-                    protocol_cache: ctx.protocol_cache,
+                    onpolicy_safe_mask: 0,
+            protocol_cache: ctx.protocol_cache,
                 };
             }
         }
@@ -2159,6 +2179,7 @@ pub fn decide_fight(
         cmd_dimmed_only: false,
         pi_search,
         v_search: if best_v_only.is_finite() { best_v_only } else { root.value },
+        onpolicy_safe_mask,
         protocol_cache: ctx.protocol_cache,
     }
 }
@@ -2514,7 +2535,7 @@ pub fn decide_screen_with_telemetry(
             && best_a.is_some_and(|a| a >= SLOTS)
             && !enemy_has_elem;
         let scr_temp = if knobs.greedy { knobs.temperature } else { search_temp.max(knobs.temperature) };
-        let a = if opening_form_choice && knobs.candidates >= 4 {
+        let a = if opening_form_choice && knobs.greedy && knobs.candidates >= 4 {
             let mut form_cands: Vec<(usize, f32)> = (SLOTS..spec::SCREEN_ACTIONS)
                 .filter(|&i| logits[i].is_finite())
                 .map(|i| (i, logits[i]))
