@@ -16,6 +16,7 @@ name = "nettai_gym"
 crate-type = ["cdylib"]
 
 [dependencies]
+nettai-nn = { path = "../../crates/nettai-nn" }
 nettai-training = { path = "../../crates/nettai-training" }
 pyo3 = "0.30"
 numpy = "0.30"

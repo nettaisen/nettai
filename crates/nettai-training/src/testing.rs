@@ -17,3 +17,152 @@ pub fn content(game: &str) -> Arc<Content> {
 
 /// The three games of the test content.
 pub const GAMES: [&str; 3] = ["exe6", "exe5", "exe4"];
+
+#[cfg(test)]
+mod tests {
+    use super::{GAMES, content};
+    use crate::bots::{Bot, BotKind};
+    use crate::builds::{Combos, Holdout, Maker};
+    use nettai_ai::sim;
+    use nettai_battle::battle::mode;
+    use nettai_battle::custom::builder::Marks;
+    use nettai_battle::input::ScreenChoice;
+    use nettai_battle::object::ObjectRef;
+    use nettai_battle::{Battle, PlayerTick, Rng};
+    use nettai_content_api::{ChipHandle, FieldType, PanelPos};
+    use nettai_match::{Picks, Set};
+    use nettai_netplay::rng::SplitMix64;
+    use nettai_nn::names;
+    use nettai_nn::observe::{
+        HybridExtra, HybridNames, HybridObs, MatchMemory, encode, probe_screen_buttons, sees_object,
+    };
+    use nettai_nn::spec;
+
+    fn scramble(b: &mut Battle, viewer: u8, rng: &mut SplitMix64) {
+        let them = (viewer ^ 1) as usize;
+        let chips = b.content.defs.chips.len() as u64;
+        let chip = |rng: &mut SplitMix64| ChipHandle(rng.below(chips) as u16);
+        let h = &mut b.hands[them];
+        for i in 0..6 {
+            h.ids[i] = Some(chip(rng));
+            h.damage[i] = rng.below(400) as u16;
+            h.attack_bonus[i] = rng.below(50) as u16;
+            h.modifiers[i] = Marks::from_bits_retain(rng.below(8) as u8);
+        }
+        h.cursor = rng.below(5) as u8;
+        let side = &mut b.custom.sides[them];
+        side.folder.chips.rotate_left(1 + rng.below(28) as usize);
+        for c in side.folder.chips.iter_mut().take(5) {
+            *c = Some(nettai_battle::custom::FolderChip::new(
+                chip(rng),
+                nettai_battle::content::ChipCode(rng.below(26) as u8),
+            ));
+        }
+        side.folder.regular_pending ^= true;
+        side.program_advances.0 ^= rng.next_u64();
+        side.class_uses.standard = side.class_uses.standard.wrapping_add(3);
+        if let Some(screen) = &mut side.screen {
+            screen.form = None;
+        }
+        let setup = &mut b.setup.players[them];
+        setup.folder.chips.rotate_left(3);
+        setup.console.rng ^= rng.next_u64() as u32;
+        b.rng = Rng { state: rng.next_u64() as u32 };
+        for c in &mut b.consoles {
+            c.rng = Rng { state: rng.next_u64() as u32 };
+        }
+        if let Some(r) = b.content.defs.rules() {
+            let schema = b.content.defs.schema(r.state).clone();
+            if let Some(block) = b.rules[them].state.as_mut() {
+                for i in 0..schema.fields().len() {
+                    let v = match schema.field(i).ty {
+                        FieldType::Bool => nettai_content_api::Value::Bool(rng.chance(1, 2)),
+                        FieldType::U8 | FieldType::U16 => {
+                            nettai_content_api::Value::Int(rng.below(200) as i64)
+                        }
+                        _ => continue,
+                    };
+                    let _ = block.set(&schema, i, v);
+                }
+            }
+        }
+        let own = b.player(viewer);
+        let hidden: Vec<ObjectRef> = b
+            .objects
+            .in_order()
+            .filter(|&r| Some(r) != own && !sees_object(b, viewer, r))
+            .collect();
+        for r in hidden {
+            let o = b.objects.get_mut(r);
+            o.hp = rng.below(1000) as u16;
+            o.damage = rng.below(300) as u16;
+            o.panel = PanelPos { x: 1 + rng.below(6) as u8, y: 1 + rng.below(3) as u8 };
+        }
+    }
+
+    #[test]
+    fn hybrid_obs_is_fair_and_well_formed() {
+        let mut rng = SplitMix64::new(0x5EED_FA12);
+        for game in GAMES {
+            let content = content(game);
+            let maker = Maker::new(&content).unwrap();
+            let hnames = HybridNames::of(&content);
+            for (seed, ticks) in [(1u64, 0u32), (2, 180), (3, 600), (4, 1400)] {
+                let mut picks = Picks::new(seed as u32);
+                let b0 = maker.random_with(&mut picks, &Holdout::default(), 0.75, 0.5, Combos::NONE).unwrap();
+                let b1 = maker.random_with(&mut picks, &Holdout::default(), 0.75, 0.5, Combos::NONE).unwrap();
+                let m = maker.round_with([b0.side, b1.side], None, picks.next() as u32).unwrap();
+                let mut battle = Set::of(&content, &m, seed as u32).start();
+                let mut bots = [Bot::new(BotKind::Masher, seed ^ 1), Bot::new(BotKind::Shooter, seed ^ 2)];
+                for _ in 0..ticks {
+                    if battle.round_end().is_some() {
+                        break;
+                    }
+                    let t0 = if battle.round.mode == mode::CUSTOM {
+                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                    } else {
+                        PlayerTick::buttons(bots[0].fight(&battle, 0))
+                    };
+                    let t1 = if battle.round.mode == mode::CUSTOM {
+                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                    } else {
+                        PlayerTick::buttons(bots[1].fight(&battle, 1))
+                    };
+                    if !sim::step_ticks(&mut battle, [t0, t1]) {
+                        break;
+                    }
+                }
+                for viewer in 0..2u8 {
+                    let b = &battle;
+                    let mut mem_clean = MatchMemory::default();
+                    mem_clean.push(b, viewer);
+                    let extra = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(b, viewer),
+                        memory: mem_clean,
+                        ..HybridExtra::default()
+                    };
+                    let mut clean = HybridObs::new();
+                    encode(b, viewer, &hnames, &extra, &mut clean);
+                    for (s, buf) in spec::SETS.iter().zip(&clean.sets) {
+                        assert!(buf.x.iter().all(|v| v.is_finite()), "{game} {} non-finite", s.name);
+                        assert!(buf.ids.iter().all(|&id| (0..names::BUCKETS as i32).contains(&id)));
+                    }
+                    let mut scrambled = b.clone();
+                    scramble(&mut scrambled, viewer, &mut rng);
+                    let mut mem_after = MatchMemory::default();
+                    mem_after.push(&scrambled, viewer);
+                    let extra_after = HybridExtra {
+                        delay: 10,
+                        button_effects: probe_screen_buttons(&scrambled, viewer),
+                        memory: mem_after,
+                        ..HybridExtra::default()
+                    };
+                    let mut after = HybridObs::new();
+                    encode(&scrambled, viewer, &hnames, &extra_after, &mut after);
+                    assert_eq!(clean, after, "{game} seed {seed} ticks {ticks} viewer {viewer}: hidden state leaked!");
+                }
+            }
+        }
+    }
+}

@@ -3805,12 +3805,12 @@ dependencies = [
  "nettai-gamepad",
  "nettai-match",
  "nettai-nearby",
+ "nettai-nn",
  "nettai-render",
  "nettai-replay",
  "nettai-rtc",
  "nettai-signaling",
  "nettai-threads",
- "nettai-training",
  "nettai-ui",
  "nettai-updater",
  "nettai-video",
@@ -4070,6 +4070,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "nettai-nn"
+version = "0.33.0"
+dependencies = [
+ "nettai-ai",
+ "nettai-battle",
+ "nettai-content-api",
+ "nettai-files",
+ "nettai-frontend",
+ "nettai-match",
+ "nettai-netplay",
+ "nettai-threads",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nettai-render"
 version = "0.1.0"
 dependencies = [
@@ -4169,20 +4185,15 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.33.0"
+version = "0.31.0"
 dependencies = [
  "nettai-ai",
  "nettai-battle",
  "nettai-content",
  "nettai-content-api",
- "nettai-files",
- "nettai-frontend",
  "nettai-match",
  "nettai-netplay",
- "nettai-replay",
- "nettai-threads",
- "serde",
- "serde_json",
+ "nettai-nn",
 ]
 
 [[package]]

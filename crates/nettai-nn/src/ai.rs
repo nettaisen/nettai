@@ -510,7 +510,7 @@ impl HybridAi {
         };
 
         if self.open_custom && sim::may_open(b) {
-            let at = *r.opener_at.get_or_insert_with(|| ft + crate::collector::opener_wait(self.rng.next_u64()));
+            let at = *r.opener_at.get_or_insert_with(|| ft + crate::search::opener_wait(self.rng.next_u64()));
             if sim::presses_l(ft, at) {
                 out.insert(Keys::L);
             }

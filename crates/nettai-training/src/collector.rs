@@ -6,15 +6,15 @@
 //! CSR arrays for zero-overhead transfer to Python, and backfills exact round
 //! outcomes and realized 40-tick HP deltas onto every recorded decision.
 
-use crate::act;
 use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
-use crate::net::{HybridKnobs, HybridNet, HybridScratch};
-use crate::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
-use crate::search::{self, HybridFightCtx, ProtocolCache, screen_choice_to_action};
-use crate::spec;
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::sim;
+use nettai_nn::act;
+use nettai_nn::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch};
+use nettai_nn::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
+use nettai_nn::search::{self, HybridFightCtx, ProtocolCache, opener_wait, screen_choice_to_action};
+use nettai_nn::spec;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS, SlotKind, SlotState};
 use nettai_battle::hud::CustomGauge;
@@ -42,12 +42,6 @@ pub fn quiet_engine_panics() {
         let _ = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
     });
-}
-
-/// Randomized delay (0..600 ticks, quadratic) before opening the custom screen once full.
-pub fn opener_wait(draw: u64) -> u32 {
-    let u = (draw >> 11) as f64 / (1u64 << 53) as f64;
-    (600.0 * u * u) as u32
 }
 
 const INPUT_RING: usize = 64;
@@ -873,7 +867,7 @@ fn collect_screen_rankings_worker(
                         ..HybridExtra::default()
                     };
                     observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
-                    let out = net.forward(&obs, crate::net::HybridHeads::Screen, &mut scratch);
+                    let out = net.forward(&obs, HybridHeads::Screen, &mut scratch);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1095,7 +1089,7 @@ fn complete_cf_screen_pair(
                 Some(a)
             } else {
                 observe::encode(b, 0, &game.names, &extra, obs);
-                let out = net.forward(obs, crate::net::HybridHeads::Screen, scratch0);
+                let out = net.forward(obs, HybridHeads::Screen, scratch0);
                 let mut logits = out.screen.unwrap();
                 for i in 0..spec::SCREEN_ACTIONS {
                     if !legal[i] {
@@ -1323,7 +1317,7 @@ fn collect_screen_cf_worker(
                     };
                     let mut root_obs = HybridObs::new();
                     observe::encode(&b, 0, &game.names, &root_extra, &mut root_obs);
-                    let out = net.forward(&root_obs, crate::net::HybridHeads::Screen, &mut scratch0);
+                    let out = net.forward(&root_obs, HybridHeads::Screen, &mut scratch0);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {

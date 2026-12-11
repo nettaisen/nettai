@@ -1088,8 +1088,8 @@ mod tests {
         let live = b.stage.player.live_mut().expect("live play");
         let plugged = crate::screens::practice::ai::plug(live, opponent, 2, 11, None, || {
             let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS: the weights to check");
-            let net = nettai_training::net::HybridNet::from_safetensors(&std::fs::read(path).unwrap()).map(std::sync::Arc::new);
-            nettai_training::ai::HybridArriving::arrived(net)
+            let net = nettai_nn::net::HybridNet::from_safetensors(&std::fs::read(path).unwrap()).map(std::sync::Arc::new);
+            nettai_nn::ai::HybridArriving::arrived(net)
         })
         .expect("plugged in");
         assert_eq!(plugged.level, 2);

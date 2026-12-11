@@ -1,10 +1,9 @@
 [package]
 name = "nettai-training"
-# Hybrid NN AI weights compatibility version (major.minor): bumped when observation spec, action space, or weight format changes.
-version = "0.33.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Hybrid Simulator + Neural Network AI for nettai: observation encoding, search, collector, stateless multi-head network forward pass, and live play integration (`live`)."
+description = "Headless self-play collector, build generator, scripted bots, and duplicate-deal evaluator for training nettai-nn."
 
 [dependencies]
 nettai-battle.workspace = true
@@ -18,16 +17,10 @@ nettai-netplay = { path = "../nettai-netplay" }
 nettai-content = { path = "../nettai-content" }
 # Headless exact mechanics helpers & bootstrap heuristic opponent (no frontend).
 nettai-ai = { path = "../nettai-ai", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-# Live play's AI plug (`driver::Ai`), for the app's player (`ai.rs`): the only
-# thing here that may pull in the frontend.
-nettai-frontend = { path = "../nettai-frontend", optional = true }
-nettai-threads = { path = "../nettai-threads", optional = true }
-nettai-files = { path = "../nettai-files", optional = true }
+# Pure neural-network inference, observation encoding, and simulator search.
+nettai-nn = { path = "../nettai-nn" }
 
 [features]
-live = ["dep:nettai-frontend", "dep:nettai-threads", "dep:nettai-files"]
 # The test content of all three games (`nettai_match::testing`), for the
 # bridge's and other crates' tests.
 testing = ["nettai-match/testing"]

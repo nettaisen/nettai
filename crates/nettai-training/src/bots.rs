@@ -5,7 +5,7 @@
 //! what the learner can't). In
 //! the fight none opens the custom screen (the env does, §6.3: the env
 //! strips their L and R); on the screen each picks the chips it can in slot
-//! order and presses OK ([`crate::act::scripted_pointer`]).
+//! order and presses OK ([`nettai_nn::act::scripted_pointer`]).
 
 use nettai_battle::Battle;
 use nettai_battle::input::Keys;

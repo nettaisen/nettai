@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 
-use nettai_training::viz::{HybridTelemetry, HybridTelemetrySnapshot, VizPhase};
+use nettai_nn::viz::{HybridTelemetry, HybridTelemetrySnapshot, VizPhase};
 use nettai_ui::{AiVizAction, AiVizCell, AiVizData, PracticeView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 

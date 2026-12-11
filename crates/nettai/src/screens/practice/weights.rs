@@ -5,8 +5,8 @@
 //! `NETTAI_AI_WEIGHTS=<file>` for testing. While arriving, Practice mode waits (the dummy stands still).
 
 use nettai_threads::off_thread;
-use nettai_training::ai::HybridArriving;
-use nettai_training::net::HybridNet;
+use nettai_nn::ai::HybridArriving;
+use nettai_nn::net::HybridNet;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,7 +38,7 @@ fn line_of(version: &str) -> String {
 }
 
 fn line() -> String {
-    line_of(nettai_training::VERSION)
+    line_of(nettai_nn::VERSION)
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
@@ -138,7 +138,7 @@ mod tests {
     fn a_versions_line_is_its_major_and_minor() {
         assert_eq!(line_of("0.30.3"), "0.30");
         assert_eq!(line_of("1.2.13"), "1.2");
-        assert_eq!(line(), line_of(nettai_training::VERSION));
+        assert_eq!(line(), line_of(nettai_nn::VERSION));
     }
 
     #[test]

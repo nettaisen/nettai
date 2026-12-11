@@ -12,7 +12,7 @@ exclude = ["crates/nettai-luau/wasm/libc"]
 # - Netplay & lobby wire protocol: `nettai-netplay`
 # - Nearby transfer & signaling wire protocols: `nettai-nearby`, `nettai-signaling`
 # - Content packs & ROM extraction: `nettai-content`
-# - Hybrid NN AI weights (`nettaisen/nettai-ai`): `nettai-training`
+# - Hybrid NN AI weights (`nettaisen/nettai-ai`): `nettai-nn`
 version = "0.31.0"
 edition = "2024"
 license = "MPL-2.0"

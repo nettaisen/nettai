@@ -679,6 +679,7 @@ dependencies = [
 name = "nettai-gym"
 version = "0.1.0"
 dependencies = [
+ "nettai-nn",
  "nettai-training",
  "numpy",
  "pyo3",
@@ -717,6 +718,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nettai-nn"
+version = "0.33.0"
+dependencies = [
+ "nettai-ai",
+ "nettai-battle",
+ "nettai-content-api",
+ "nettai-match",
+ "nettai-netplay",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nettai-threads"
 version = "0.1.0"
 dependencies = [
@@ -730,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.33.0"
+version = "0.31.0"
 dependencies = [
  "nettai-ai",
  "nettai-battle",
@@ -738,8 +752,7 @@ dependencies = [
  "nettai-content-api",
  "nettai-match",
  "nettai-netplay",
- "serde",
- "serde_json",
+ "nettai-nn",
 ]
 
 [[package]]

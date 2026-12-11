@@ -25,6 +25,12 @@ use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::ChipHandle;
 use nettai_netplay::rng::SplitMix64;
 
+/// Randomized delay (0..600 ticks, quadratic) before opening the custom screen once full.
+pub fn opener_wait(draw: u64) -> u32 {
+    let u = (draw >> 11) as f64 / (1u64 << 53) as f64;
+    (600.0 * u * u) as u32
+}
+
 /// Reusable per-round protocol cache (purely discovered held-A command codes, zero heuristics).
 #[derive(Clone, Debug, Default)]
 pub struct ProtocolCache {
@@ -2187,7 +2193,7 @@ pub fn decide_fight(
 /// Step a cloned battle after applying a direct `ScreenChoice` on `side`.
 /// If `choice == ScreenChoice::Ok`, also sends `Ok` for the sanitized opponent and steps
 /// until fight start (up to 60 ticks) so `V(after)` evaluates the built hand/PA/form!
-pub(crate) fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u64) -> Battle {
+pub fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u64) -> Battle {
     let mut c = sim::sanitize_battle(b, side, luck);
     let other = (side ^ 1) as usize;
     if matches!(choice, ScreenChoice::Ok) {
@@ -2244,7 +2250,7 @@ pub(crate) fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, 
 /// using `net`'s own screen policy so every candidate hand is evaluated in the exact same
 /// post-screen fight-start distribution (zero heuristics!).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn complete_screen_to_fight(
+pub fn complete_screen_to_fight(
     mut cur: Battle,
     side: u8,
     extra: &HybridExtra,

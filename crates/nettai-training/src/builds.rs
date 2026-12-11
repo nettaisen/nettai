@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Chips held out of training (§6.6's `chip_holdout`): those a folder may
-/// hold whose key, with `seed`, is below `fraction` ([`crate::names::unit`]).
+/// hold whose key, with `seed`, is below `fraction` ([`nettai_nn::names::unit`]).
 /// Random builds leave them out (`Exclude`), or lean toward them (`Favor`:
 /// about half a folder's draws are theirs), for evaluation.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,7 +53,7 @@ impl Default for Holdout {
 impl Holdout {
     /// Whether the chip of key `key` is held out.
     pub fn holds(&self, key: &str) -> bool {
-        self.fraction > 0.0 && crate::names::unit(self.seed, key) < self.fraction
+        self.fraction > 0.0 && nettai_nn::names::unit(self.seed, key) < self.fraction
     }
 
     /// The chips a random folder is drawn from, of `pool` (those the rules

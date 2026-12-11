@@ -1,11 +1,12 @@
-//! `nettai_gym`: Python bridge to `nettai-training`'s Hybrid AI collector, evaluator, and Rust forward pass.
+//! `nettai_gym`: Python bridge to `nettai-training`'s Hybrid AI collector/evaluator and `nettai-nn`'s Rust forward pass.
 
+use nettai_nn::names;
+use nettai_nn::net::{HybridHeads, HybridKnobs, HybridNet};
+use nettai_nn::observe::HybridObs;
+use nettai_nn::spec as hspec;
 use nettai_training::collector::{
     CollectOpts, CollectedBatch, CollectorConfig, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
 };
-use nettai_training::names;
-use nettai_training::net::{HybridKnobs, HybridNet};
-use nettai_training::spec as hspec;
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArrayDyn};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
@@ -365,7 +366,7 @@ fn hybrid_rust_forward<'py>(
 ) -> PyResult<Bound<'py, PyDict>> {
     let bytes = std::fs::read(weights_path).map_err(|e| PyValueError::new_err(format!("{weights_path}: {e}")))?;
     let net = HybridNet::from_safetensors(&bytes).map_err(PyValueError::new_err)?;
-    let mut obs = nettai_training::observe::HybridObs::new();
+    let mut obs = HybridObs::new();
     let offsets = batch.get_item("offsets")?.unwrap().cast_into::<PyDict>()?;
     let pos = batch.get_item("pos")?.unwrap().cast_into::<PyDict>()?;
     let x = batch.get_item("x")?.unwrap().cast_into::<PyDict>()?;
@@ -390,7 +391,7 @@ fn hybrid_rust_forward<'py>(
         }
     }
     let mut scratch = net.scratch();
-    let out = net.forward(&obs, nettai_training::net::HybridHeads::All, &mut scratch);
+    let out = net.forward(&obs, HybridHeads::All, &mut scratch);
     let res = PyDict::new(py);
     res.set_item("value", out.value)?;
     res.set_item("hp_delta", out.hp_delta.unwrap())?;

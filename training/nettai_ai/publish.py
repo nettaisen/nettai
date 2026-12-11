@@ -38,14 +38,14 @@ REPO = "nettaisen/nettai-ai"
 PLAYED = ("format", "format_version", "spec_hash", "architecture", "levels", "k", "screen_decisions")
 
 CHECKS = [
-    ["cargo", "test", "-p", "nettai-training", "--features", "live", "--lib", "net::tests::weights_to_publish", "--", "--ignored"],
+    ["cargo", "test", "-p", "nettai-nn", "--features", "live", "--lib", "net::tests::weights_to_publish", "--", "--ignored"],
     ["cargo", "test", "-p", "nettai", "--lib", "the_dummy_that_fights_takes_hp_away", "--", "--ignored"],
 ]
 
 
 def ai_line() -> str:
-    """nettai-training's major and minor version, from crates/nettai-training/Cargo.toml."""
-    manifest = ROOT / "crates" / "nettai-training" / "Cargo.toml"
+    """nettai-nn's major and minor version, from crates/nettai-nn/Cargo.toml."""
+    manifest = ROOT / "crates" / "nettai-nn" / "Cargo.toml"
     text = manifest.read_text()
     m = re.search(r'^\[package\][^\[]*?^version\s*=\s*"(\d+)\.(\d+)\.', text, re.M | re.S)
     if not m:
@@ -114,7 +114,7 @@ def prepare_weights(src: Path, exported: Path) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description="Verify and publish a trained Hybrid AI weights file to github.com/nettaisen/nettai-ai.")
     p.add_argument("source", type=Path, help="checkpoint (.pt), run directory, or exported .safetensors")
-    p.add_argument("--line", help="nettai-training major.minor line (default: read from Cargo.toml)")
+    p.add_argument("--line", help="nettai-nn major.minor line (default: read from Cargo.toml)")
     p.add_argument("--out", type=Path, help="copy the verified weights file to this path")
     p.add_argument("--release", action="store_true", help=f"create the next <line>-r<N> release on {REPO}")
     p.add_argument("--notes", default="", help="release notes (with --release)")
@@ -139,7 +139,7 @@ def main() -> None:
             if args.notes:
                 cmd += ["--notes", args.notes]
             else:
-                cmd += ["--notes", f"Hybrid AI weights for nettai-training {line} ({size:,} bytes, sha256 `{digest}`)."]
+                cmd += ["--notes", f"Hybrid AI weights for nettai-nn {line} ({size:,} bytes, sha256 `{digest}`)."]
             print("release:", " ".join(cmd))
             subprocess.run(cmd, cwd=ROOT, check=True)
 

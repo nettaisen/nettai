@@ -1,6 +1,6 @@
 """Stateless multi-head PyTorch model for `nettai-hybrid-ai`.
 
-Matches `crates/nettai-training/src/hybrid/net.rs` op-for-op (verified to <1e-4):
+Matches `crates/nettai-nn/src/net.rs` op-for-op (verified to <1e-4):
   1. Per-set normalized 2-layer MLP + type embedding + summed dual-hash name embeddings
   2. L pre-LayerNorm Transformer blocks over non-pool_only present tokens
   3. Final LayerNorm + P-head attention pool + direct reads of single-token sets -> summary z
