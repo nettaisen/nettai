@@ -511,6 +511,12 @@ impl HybridNet {
         self.fast_leaf.is_some()
     }
 
+    /// Whether `fl_out[1]` carries a calibrated fast non-HP fight leaf critic (`2.0 + V_strat`),
+    /// distinguished from legacy screen-only `fl_*` weights (`b[1] == 1.0`).
+    pub fn has_fast_leaf_fight(&self) -> bool {
+        self.fast_leaf.as_ref().is_some_and(|fl| fl.out.b[1] > 1.5)
+    }
+
     /// Evaluate the HP-blind, name-embedded `FastLeafValue` strategic critic `(aux_hp300, strat_win_logit)` on `obs`.
     /// Both Navis' HP features are masked out so negative HP correlation / mean-reversion distortion is impossible.
     /// Zero heap allocations; runs in ~0.05ms on a single CPU core.

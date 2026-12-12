@@ -5,7 +5,7 @@ use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet};
 use nettai_ai::observe::HybridObs;
 use nettai_ai::spec as hspec;
 use nettai_training::collector::{
-    CollectOpts, CollectedBatch, CollectorConfig, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
+    CollectOpts, CollectedBatch, CollectorConfig, FightCfOpts, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
 };
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArrayDyn};
@@ -152,7 +152,22 @@ impl PyHybridPool {
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
                 }
-                Ok(SeatAgent::Hybrid { net, knobs, search_temp })
+                let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
+                    let Some(v) = spec.get_item(key)? else { return Ok(None) };
+                    if v.is_none() {
+                        return Ok(None);
+                    }
+                    let s: String = v.extract()?;
+                    match s.as_str() {
+                        "easy" => Ok(Some(HeuristicLevel::Easy)),
+                        "normal" => Ok(Some(HeuristicLevel::Normal)),
+                        "hard" => Ok(Some(HeuristicLevel::Hard)),
+                        _ => Err(PyValueError::new_err(format!("unknown heuristic level {s:?}"))),
+                    }
+                };
+                let screen_override = parse_h("screen_heuristic")?;
+                let fight_override = parse_h("fight_heuristic")?;
+                Ok(SeatAgent::Hybrid { net, knobs, search_temp, screen_override, fight_override })
             }
             _ => Err(PyValueError::new_err(format!("unknown agent kind {kind:?}"))),
         }
@@ -297,6 +312,26 @@ impl PyHybridPool {
         let opp = self.parse_agent(opponent)?;
         let opts = ScreenCfOpts { rounds, agent: ag, opponent: opp, seed, max_candidates, rollout_ticks, cf_temp };
         let batch = py.detach(|| self.collector.collect_screen_cf(opts)).map_err(err)?;
+        batch_to_pydict(py, batch)
+    }
+
+    #[pyo3(signature = (rounds, agent, opponent, seed=1, sample_every=72, leaf_horizon=44, rollout_ticks=360))]
+    #[allow(clippy::too_many_arguments)]
+    fn collect_fight_cf<'py>(
+        &self,
+        py: Python<'py>,
+        rounds: usize,
+        agent: &Bound<'py, PyDict>,
+        opponent: &Bound<'py, PyDict>,
+        seed: u64,
+        sample_every: u32,
+        leaf_horizon: u32,
+        rollout_ticks: u32,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let ag = self.parse_agent(agent)?;
+        let opp = self.parse_agent(opponent)?;
+        let opts = FightCfOpts { rounds, agent: ag, opponent: opp, seed, sample_every, leaf_horizon, rollout_ticks };
+        let batch = py.detach(|| self.collector.collect_fight_cf(opts)).map_err(err)?;
         batch_to_pydict(py, batch)
     }
 

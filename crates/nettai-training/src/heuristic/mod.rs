@@ -385,6 +385,25 @@ impl Fighter {
         self.round = Some(r);
         choice
     }
+
+    /// Notify a screen-only override fighter that the battle has returned to fight mode
+    /// so its next custom-screen visit resets the planner cleanly.
+    pub fn notify_fight(&mut self) {
+        if let Some(r) = &mut self.round {
+            r.in_screen = false;
+        }
+    }
+
+    /// Notify a fight-only override fighter that the battle entered custom screen
+    /// so its delayed fight ring resets cleanly before the next turn.
+    pub fn notify_screen(&mut self) {
+        if let Some(r) = &mut self.round
+            && !r.in_screen
+        {
+            Self::clear_fight_ring(r);
+            r.in_screen = true;
+        }
+    }
 }
 
 fn apply_decision(r: &mut RoundState, dec: FightDecision) {
