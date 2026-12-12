@@ -209,6 +209,14 @@ fn count_side_attacks(b: &Battle, side: u8) -> u8 {
     n
 }
 
+/// Whether `side`'s navi is still executing a content-defined chip action (e.g. multi-phase
+/// attacks like GroundMan's RC Brakr that dig before spawning rocks), used for pure quiescence.
+fn chip_action_active(b: &Battle, side: u8) -> bool {
+    sim::navi_ref(b, side)
+        .and_then(|r| b.objects.get(r).actor)
+        .is_some_and(|aid| matches!(b.actors.get(aid).navi_action, nettai_battle::kinds::player::NaviAction::Content(_)))
+}
+
 /// Roll out `(first, first_ticks, after)` for `side` against `opp_keys` (held for `k` ticks then idle)
 /// for `horizon` undimmed ticks (capped at `cap` total ticks), with pure quiescence extension when
 /// an attack spawned by this action is still in flight at `horizon`.
@@ -370,7 +378,9 @@ fn rollout_and_eval_attack_delayed_leaf(
     let mut llog = log;
     let mut undimmed = 0u32;
     let mut t = 0u32;
-    while undimmed < horizon && t < knobs.cap {
+    // Allow long dimming chips (e.g. GroundMan off-row rockfall, Gregar/Falzar) to finish cleanly.
+    let eff_cap = if knobs.candidates >= 4 { knobs.cap.max(540) } else { knobs.cap };
+    while undimmed < horizon && t < eff_cap {
         let mut press = [Keys::empty(); 2];
         press[me] = if t < first_ticks { first } else { after };
         press[other] = if t >= opp_delay && t < opp_delay + knobs.k { opp_keys } else { opp_after };
@@ -382,17 +392,17 @@ fn rollout_and_eval_attack_delayed_leaf(
         if !c.is_dimmed() {
             undimmed += 1;
         }
-        // Interactive dimming chip detected via engine protocol (`dimmed_key_reads`): probe timed A|B confirms!
+        // Interactive dimming chip detected via engine protocol (`dimmed_key_reads`): probe timed A|B confirms
+        // across the full ~78-tick cycle (so 4-element cycles like ElementMan at 16 ticks/element reach Wood!).
         if t >= 4 && c.is_dimmed() && c.dimmed_key_reads(side, Keys::A) != reads_a0 {
-            let aim_cap = knobs.cap.saturating_sub(t).clamp(160, 260);
+            let aim_cap = eff_cap.saturating_sub(t).clamp(240, 360);
             let (base_leaf, base_log) = rollout_battle(&c, side, Keys::empty(), 2, Keys::empty(), Keys::empty(), knobs.k, 10, aim_cap, llog);
             let mut best_v = eval_leaf(&base_leaf, side, names, knobs, base_log, enemy_stat, Some(memory), net, obs, scratch);
             let mut best_leaf = base_leaf;
             let mut best_log = base_log;
             let mut future = c;
             let mut flog = llog;
-            let step = 6u32;
-            let max_steps = if knobs.candidates >= 6 { 8u32 } else { 5u32 };
+            let (step, max_steps) = if knobs.candidates >= 6 { (6u32, 14u32) } else { (8u32, 10u32) };
             for si in 0..max_steps {
                 if si > 0 {
                     let mut ok = true;
@@ -427,11 +437,12 @@ fn rollout_and_eval_attack_delayed_leaf(
     if horizon >= 24
         && c.round_end().is_none()
         && sim::fight_runs(&c)
-        && count_side_attacks(&c, side) > attacks0
+        && (count_side_attacks(&c, side) > attacks0 || chip_action_active(&c, side))
     {
         let own_hp_h = sim::navi_hp(&c, side);
-        let ext_horizon = undimmed + 32;
-        let ext_cap = knobs.cap.max(t + 64);
+        let max_ext = if knobs.candidates >= 6 { 140u32 } else { 96u32 };
+        let ext_horizon = undimmed + max_ext;
+        let ext_cap = eff_cap.max(t + max_ext + 48);
         while undimmed < ext_horizon && t < ext_cap {
             let mut press = [Keys::empty(); 2];
             press[me] = after;
@@ -446,7 +457,7 @@ fn rollout_and_eval_attack_delayed_leaf(
             }
             if c.round_end().is_some()
                 || !sim::fight_runs(&c)
-                || count_side_attacks(&c, side) <= attacks0
+                || (count_side_attacks(&c, side) <= attacks0 && !chip_action_active(&c, side))
             {
                 break;
             }
@@ -718,12 +729,13 @@ fn try_interactive_dimming(
 
     // Case 1: Timed single-button aiming (Magnum, EraseMan, ElementMan, etc.)
     if reads_a && !reads_dirs && !reads_lb && !reads_rb {
-        let aim_cap = knobs.cap.clamp(180, 260);
+        let aim_cap = knobs.cap.clamp(240, 360);
         let (base_leaf, base_log) = rollout_battle(sim, side, Keys::empty(), 2, Keys::empty(), Keys::empty(), knobs.k, 8, aim_cap, log);
         let base_v = eval_leaf(&base_leaf, side, names, knobs, base_log, enemy_stat, None, net, obs, scratch);
 
-        let step = 5u32;
-        let max_steps = if knobs.candidates >= 6 { 12u32 } else { 6u32 };
+        // Cover ~72-78 dimmed ticks so full 4-element cycles (e.g. ElementMan 16 ticks/element -> Wood at 48..63)
+        // are always sampled cleanly on both Normal and Hard.
+        let (step, max_steps) = if knobs.candidates >= 6 { (6u32, 14u32) } else { (6u32, 12u32) };
         let mut future = sim.clone();
         let mut flog = log;
         let mut best_v = base_v;
