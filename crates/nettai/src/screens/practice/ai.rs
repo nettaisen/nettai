@@ -1,15 +1,15 @@
-//! The dummy that fights (its Action Fights, at Easy / Normal / Hard): `HybridWaitingAi`
+//! The dummy that fights (Fights or AI vs AI, at Easy / Normal / Hard): `HybridWaitingAi`
 //! backed by downloadable `nettai-ai` weights (`weights.rs`), plugged into `LivePlayer`.
-//! While weights are downloading (or unavailable), Practice mode waits (the dummy stands still).
+//! While weights are downloading (or unavailable), Practice mode waits cleanly.
 
 use super::viz::{self, AiVizState};
 use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
-use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ai::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
 use nettai_ai::viz::HybridTelemetry;
+use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ui::PracticeView;
 use slint::ComponentHandle;
 
@@ -17,41 +17,81 @@ pub(super) const LEVELS: [HybridLevel; LEVEL_COUNT] = [HybridLevel::Easy, Hybrid
 
 pub(crate) struct Plugged {
     pub(crate) level: usize,
+    pub(crate) your_level: Option<usize>,
+    pub(crate) open_custom: bool,
     pub(crate) stopped: HybridStopped,
+    pub(crate) local_stopped: Option<HybridStopped>,
     pub(crate) telemetry: HybridTelemetry,
     pub(crate) viz: AiVizState,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn plug(
     live: &mut LivePlayer,
     opponent: Opponent,
     level: usize,
+    ai_vs_ai: bool,
+    your_level: usize,
+    open_custom: bool,
     seed: u32,
     plugged: Option<Plugged>,
-    weights: impl FnOnce() -> HybridArriving,
+    mut weights: impl FnMut() -> HybridArriving,
 ) -> Option<Plugged> {
-    let wanted = (opponent.in_fight == InFight::Ai || opponent.on_custom_screen == OnCustomScreen::Ai).then_some(level);
-    if wanted == plugged.as_ref().map(|p| p.level) {
-        return plugged;
-    }
-    let Some(level) = wanted else {
-        live.set_ai(None);
+    let want_dummy = (opponent.in_fight == InFight::Ai || opponent.on_custom_screen == OnCustomScreen::Ai).then_some(level);
+    let want_local = (want_dummy.is_some() && ai_vs_ai).then_some(your_level);
+    let current = plugged.as_ref().map(|p| (p.level, p.your_level, p.open_custom));
+    let Some(level) = want_dummy else {
+        if plugged.is_some() {
+            live.set_ai(None);
+            live.set_local_ai(None);
+        }
         return None;
     };
-    // In practice mode, only the player opens the custom screen.
-    let ai = HybridWaitingAi::new(weights(), LEVELS[level], seed as u64).with_open_custom(false);
-    let stopped = ai.stopped();
-    let telemetry = ai.telemetry();
-    live.set_ai(Some(Box::new(ai)));
-    Some(Plugged { level, stopped, telemetry, viz: AiVizState::default() })
+    if current == Some((level, want_local, open_custom)) {
+        return plugged;
+    }
+    let dummy_ai = HybridWaitingAi::new(weights(), LEVELS[level], seed as u64).with_open_custom(open_custom);
+    let stopped = dummy_ai.stopped();
+    let telemetry = dummy_ai.telemetry();
+    live.set_ai(Some(Box::new(dummy_ai)));
+
+    let local_stopped = if let Some(yl) = want_local {
+        let local_ai = HybridWaitingAi::new(weights(), LEVELS[yl], (seed as u64) ^ 0xA100_0001).with_open_custom(open_custom);
+        let st = local_ai.stopped();
+        live.set_local_ai(Some(Box::new(local_ai)));
+        Some(st)
+    } else {
+        live.set_local_ai(None);
+        None
+    };
+
+    Some(Plugged {
+        level,
+        your_level: want_local,
+        open_custom,
+        stopped,
+        local_stopped,
+        telemetry,
+        viz: AiVizState::default(),
+    })
 }
 
 pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut Weights) {
-    session.ai = plug(live, session.opponent, session.level, session.seed, session.ai.take(), || weights.wanted());
+    session.ai = plug(
+        live,
+        session.opponent,
+        session.level,
+        session.ai_vs_ai,
+        session.your_level,
+        session.ai_opens_custom,
+        session.seed,
+        session.ai.take(),
+        || weights.wanted(),
+    );
 }
 
-/// If the plugged-in AI stopped (download failed, incompatible spec, or worker error), log it and unplug.
-/// Otherwise, sync its live neural-network telemetry into the `PracticeAiViz` overlay.
+/// If a plugged-in AI stopped (download failed, incompatible spec, or worker error), log it and unplug.
+/// Otherwise, sync the dummy AI's live neural-network telemetry into the `PracticeAiViz` overlay.
 pub(super) fn watch(shell: &mut Shell) {
     let ui = shell.ui();
     let Some(session) = shell.practice.session.as_mut() else { return };
@@ -59,13 +99,15 @@ pub(super) fn watch(shell: &mut Shell) {
         viz::hide(&ui);
         return;
     };
-    if let Some(why) = plugged.stopped.why() {
-        crate::errors::log("the practice dummy's AI", &why);
+    let failure = plugged.stopped.why().or_else(|| plugged.local_stopped.as_ref().and_then(HybridStopped::why));
+    if let Some(why) = failure {
+        crate::errors::log("the practice AI", &why);
         session.ai = None;
         if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice)
             && let Some(live) = b.stage.player.live_mut()
         {
             live.set_ai(None);
+            live.set_local_ai(None);
         }
         viz::hide(&ui);
         return;
@@ -94,18 +136,20 @@ mod tests {
         let still = Opponent::default();
         let fights = Opponent { in_fight: InFight::Ai, ..still };
         let picks = Opponent { on_custom_screen: OnCustomScreen::Ai, ..still };
-        let level = |p: &Option<Plugged>| p.as_ref().map(|p| p.level);
+        let state = |p: &Option<Plugged>| p.as_ref().map(|p| (p.level, p.your_level, p.open_custom));
         let pending = || HybridArriving::default();
 
-        let plugged = plug(&mut live, still, NORMAL, 3, None, pending);
-        assert_eq!(level(&plugged), None);
-        let plugged = plug(&mut live, fights, NORMAL, 3, plugged, pending);
-        assert_eq!(level(&plugged), Some(NORMAL));
-        let plugged = plug(&mut live, fights, 2, 3, plugged, pending);
-        assert_eq!(level(&plugged), Some(2), "another level: another AI");
-        let plugged = plug(&mut live, picks, 2, 3, plugged, pending);
-        assert_eq!(level(&plugged), Some(2), "the custom screen alone");
-        let plugged = plug(&mut live, still, 2, 3, plugged, pending);
-        assert_eq!(level(&plugged), None, "taken out");
+        let plugged = plug(&mut live, still, NORMAL, false, NORMAL, false, 3, None, pending);
+        assert_eq!(state(&plugged), None);
+        let plugged = plug(&mut live, fights, NORMAL, false, NORMAL, false, 3, plugged, pending);
+        assert_eq!(state(&plugged), Some((NORMAL, None, false)));
+        let plugged = plug(&mut live, fights, 2, false, NORMAL, false, 3, plugged, pending);
+        assert_eq!(state(&plugged), Some((2, None, false)), "another level: another AI");
+        let plugged = plug(&mut live, fights, 2, true, 0, true, 3, plugged, pending);
+        assert_eq!(state(&plugged), Some((2, Some(0), true)), "AI vs AI with custom opening enabled");
+        let plugged = plug(&mut live, picks, 2, false, NORMAL, false, 3, plugged, pending);
+        assert_eq!(state(&plugged), Some((2, None, false)), "the custom screen alone");
+        let plugged = plug(&mut live, still, 2, false, NORMAL, false, 3, plugged, pending);
+        assert_eq!(state(&plugged), None, "taken out");
     }
 }

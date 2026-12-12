@@ -57,13 +57,25 @@ msgstr "四处移动"
 msgid "Fights"
 msgstr "战斗"
 
+# Both sides are played by AI.
+msgid "AI vs AI"
+msgstr "AI vs AI"
+
 # The dummy is played on a second connected gamepad.
 msgid "A second pad"
 msgstr "第二个手柄"
 
+# How well the local AI fights in AI vs AI mode.
+msgid "Your level"
+msgstr "己方强度"
+
 # How well the dummy fights: a row under the Action while it is Fights.
 msgid "Level"
 msgstr "强度"
+
+# Whether the AI may open the custom screen when the gauge fills.
+msgid "AI opens custom"
+msgstr "AI开启自定义"
 
 msgctxt "level"
 msgid "Easy"

@@ -558,6 +558,8 @@ pub struct LivePlayer {
     second_pad: Option<Keys>,
     /// The host's AI, for an opponent whose choices are its.
     ai: Option<Box<dyn Ai>>,
+    /// Optional host AI playing the local side (AI vs AI mode in Practice).
+    local_ai: Option<Box<dyn Ai>>,
     /// The player's input delay, in ticks (`Driver::set_input_delay`), and the player's ticks waiting it out,
     /// the oldest first: a tick's input reaches the battle `delay` ticks after it was given.
     delay: u32,
@@ -624,6 +626,7 @@ impl LivePlayer {
             arranged: [ChipDraw::Shuffled; 2],
             second_pad: None,
             ai: None,
+            local_ai: None,
             delay: 0,
             delayed: Default::default(),
             layers: None,
@@ -635,6 +638,13 @@ impl LivePlayer {
     /// (none: there it stands still, and picks the first chip it can).
     pub fn set_ai(&mut self, ai: Option<Box<dyn Ai>>) {
         self.ai = ai;
+    }
+
+    /// Optional host AI playing the local side (AI vs AI mode): replaces local
+    /// player inputs from the next tick while keeping L/R pass-through so the
+    /// user can still open the custom screen manually if desired.
+    pub fn set_local_ai(&mut self, ai: Option<Box<dyn Ai>>) {
+        self.local_ai = ai;
     }
 
     /// What a second pad of the host's holds from the next tick, while it
@@ -823,6 +833,9 @@ impl Driver for LivePlayer {
         if let Some(ai) = &mut self.ai {
             ai.reset();
         }
+        if let Some(ai) = &mut self.local_ai {
+            ai.reset();
+        }
         self.refill = Default::default();
         self.arranged = [ChipDraw::Shuffled; 2];
         self.delayed.clear();
@@ -849,11 +862,23 @@ impl Driver for LivePlayer {
         self.ticks += 1;
         let mut layers = self.layers.take().unwrap_or_else(|| [Layer::new(0, b), Layer::new(1, b)]);
         let local = b.setup.local_side as usize;
-        // The player's input through their layer, as they see the battle; it reaches the battle the input delay's
-        // ticks after it was given: nothing until the first comes.
-        let given = layers[local].input(input, b);
-        self.delayed.push_back(given);
-        let mine = if self.delayed.len() > self.delay as usize { self.delayed.pop_front().unwrap_or_default() } else { PlayerTick::default() };
+        // Local side: either the local AI (AI vs AI mode, keeping human L/R pass-through so the
+        // player can still open the custom screen manually when AI custom-opening is off) or the
+        // local player's delayed pad input.
+        let mine = if let Some(ai) = &mut self.local_ai {
+            let raw = if b.round.mode == mode::CUSTOM {
+                PlayerTick::default().with_choice(ai.custom_screen(b, local as u8))
+            } else {
+                let mut keys = ai.fight(b, local as u8, Keys::empty());
+                keys |= input.held & (Keys::L | Keys::R);
+                PlayerTick::buttons(keys)
+            };
+            layers[local].input(if self.held { PlayerTick::default() } else { raw }, b)
+        } else {
+            let given = layers[local].input(input, b);
+            self.delayed.push_back(given);
+            if self.delayed.len() > self.delay as usize { self.delayed.pop_front().unwrap_or_default() } else { PlayerTick::default() }
+        };
         // (Held, the opponent's presses are made as ever, and go nowhere.)
         let other = 1 - local;
         let theirs = self.opponent_input(b, other, mine.held, &layers[other]);

@@ -32,8 +32,12 @@ export enum PracticeOption {
     edit-dummy,
     // A label and a value between arrows.
     action,
-    // How well the dummy fights: under the Action while it is Fights.
+    // How well the local AI fights: under Action while it is AI vs AI.
+    your-level,
+    // How well the dummy fights: under Action while it is Fights or AI vs AI.
     level,
+    // Whether the AI may press L to open the custom screen when the gauge fills (default Off).
+    ai-custom,
     // Their values are the content's arenas and backgrounds after Random: the row's text is the one chosen (an
     // arena's place, "12 / 47"; a background's name; none: Random).
     arena,
@@ -172,8 +176,14 @@ export global PracticeView {
         if option == PracticeOption.action {
             return @tr("Action");
         }
+        if option == PracticeOption.your-level {
+            return @tr("Your level");
+        }
         if option == PracticeOption.level {
             return @tr("Level");
+        }
+        if option == PracticeOption.ai-custom {
+            return @tr("AI opens custom");
         }
         if option == PracticeOption.arena {
             return @tr("Arena");
@@ -206,10 +216,16 @@ export global PracticeView {
     }
     pure public function value(option: PracticeOption, value: int) -> string {
         if option == PracticeOption.action {
-            return value == 0 ? @tr("Stands still") : (value == 1 ? @tr("Moves around") : (value == 2 && PracticeView.fights ? @tr("Fights") : @tr("A second pad")));
+            return value == 0 ? @tr("Stands still")
+                : (value == 1 ? @tr("Moves around")
+                : (value == 2 && PracticeView.fights ? @tr("Fights")
+                : (value == 3 && PracticeView.fights ? @tr("AI vs AI") : @tr("A second pad"))));
         }
-        if option == PracticeOption.level {
+        if option == PracticeOption.level || option == PracticeOption.your-level {
             return value == 0 ? @tr("level" => "Easy") : (value == 1 ? @tr("level" => "Normal") : @tr("level" => "Hard"));
+        }
+        if option == PracticeOption.ai-custom {
+            return value == 0 ? @tr("Off") : @tr("On");
         }
         if option == PracticeOption.hp {
             return value == 0 ? @tr("Normal") : @tr("Refills");

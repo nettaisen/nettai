@@ -1086,7 +1086,7 @@ mod tests {
         let opponent = Opponent { in_fight: InFight::Ai, on_custom_screen: OnCustomScreen::Ai };
         let mut b = practice(&content, &m, 11, opponent);
         let live = b.stage.player.live_mut().expect("live play");
-        let plugged = crate::screens::practice::ai::plug(live, opponent, 2, 11, None, || {
+        let plugged = crate::screens::practice::ai::plug(live, opponent, 2, false, 1, false, 11, None, || {
             let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS: the weights to check");
             let net = nettai_ai::net::HybridNet::from_safetensors(&std::fs::read(path).unwrap()).map(std::sync::Arc::new);
             nettai_ai::ai::HybridArriving::arrived(net)
