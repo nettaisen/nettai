@@ -1,5 +1,5 @@
 //! Observation layout for `nettai-ai`:
-//! - Zero startup chip fingerprinting (rollouts execute chips directly in the engine).
+//! - Automatic 24-dim sandbox behavioral chip fingerprinting (`probe.rs`, cached per `ContentHash`).
 //! - Direct `ScreenChoice` custom-screen encoding (no cursor navigator or key-probe).
 //! - Explicit 2D relative geometry `(dx, dy)` on panels, objects, and general tokens.
 //! - Versioned by an FNV-1a 64-bit `spec_hash` checked strictly on weight load.
@@ -97,8 +97,8 @@ features! {
 
 features! {
     /// A chip in hand / enemy's last used chip (`chips`), or a custom screen
-    /// slot (`slots`). Compact: static record facts + PA/damage delta + button
-    /// effect + dual-hash name id, with no sandbox fingerprint block.
+    /// slot (`slots`). Carries static record facts, PA/damage delta, button
+    /// effect, dual-hash name id, and 24-dim automatic sandbox behavioral fingerprint (`probe.rs`).
     chips {
         role: 3,
         hand_place: 1,
@@ -111,6 +111,7 @@ features! {
         would_be: 4,
         used: 4,
         screen_synergy: 8,
+        probe: crate::probe::PROBE_WIDTH,
     }
 }
 
@@ -140,6 +141,7 @@ features! {
         class: 5,
         element: 6,
         stats: 7,
+        probe: crate::probe::PROBE_WIDTH,
     }
 }
 

@@ -340,6 +340,23 @@ impl HybridCollector {
         self.games.iter().map(|g| g.name.clone()).collect()
     }
 
+    /// Return `(game_name, Vec<([id0, id1], [f32; PROBE_WIDTH])>)` for every chip across loaded games.
+    pub fn chip_profiles_by_ids(&self) -> Vec<(String, Vec<([i32; 2], [f32; nettai_ai::probe::PROBE_WIDTH])>)> {
+        self.games
+            .iter()
+            .map(|g| {
+                let pairs = g
+                    .names
+                    .chip_ids()
+                    .iter()
+                    .copied()
+                    .zip(g.names.all_chip_profiles().iter().copied())
+                    .collect();
+                (g.name.clone(), pairs)
+            })
+            .collect()
+    }
+
     /// Collect `opts.rounds` completed rounds in parallel across worker threads.
     pub fn collect(&self, opts: CollectOpts) -> Result<CollectedBatch, String> {
         let t0 = Instant::now();

@@ -377,7 +377,9 @@ class HybridModel(nn.Module):
         screen = torch.cat([slots, entries], -1)
         return value, hp_delta, fight, opp, screen
 
-    def forward_fast_leaf(self, obs: dict[str, dict[str, torch.Tensor]]) -> torch.Tensor:
+    def forward_fast_leaf(
+        self, obs: dict[str, dict[str, torch.Tensor]], name_dropout: float = 0.0
+    ) -> torch.Tensor:
         """HP-blind, name-embedded NNUE-style strategic leaf critic -> `[B, 2]`, matching Rust op-for-op."""
         gen_x = obs["x"]["general"][:, 0].clamp(-5.0, 5.0).clone()
         gen_x[:, 14:21] = 0.0  # Mask own_hp (14..17) & other_hp (17..21) -> zero mean-reversion confound!
@@ -389,6 +391,9 @@ class HybridModel(nn.Module):
             pre = lin(x)
             ids = obs["ids"][name]
             if ids.shape[-1] > 0:
+                if name_dropout > 0.0 and self.training:
+                    keep = (torch.rand(ids.shape[:-1], device=ids.device) >= name_dropout).unsqueeze(-1)
+                    ids = ids * keep.to(ids.dtype)
                 emb = (self.fl_names(ids) * (ids != 0).unsqueeze(-1)).sum(dim=-2)
                 pre = torch.cat([pre[..., :8] + emb, pre[..., 8:]], dim=-1)
             return F.relu(pre)

@@ -185,7 +185,7 @@ fn eval_leaf(
                 memory: memory.copied().unwrap_or_default(),
                 ..HybridExtra::default()
             };
-            observe::encode(leaf, side, names, &extra, obs);
+            observe::encode_fast_leaf(leaf, side, names, &extra, obs);
             if let Some((_, fl_s)) = net.eval_fast_leaf(obs) {
                 let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.40 };
                 v += (knobs.leaf_v_weight * (fl_s - 2.0)).clamp(-clamp, clamp);
@@ -2102,6 +2102,30 @@ pub fn decide_fight(
             best_cmd = Some((queue, v, act_idx));
         }
     }
+    // Pure-simulator sub-cadence timed B-release probe (`dt = 1..k`):
+    // When full B-charge is held and immediate `t = 0` release did not beat standing (e.g. narrow
+    // timed-window B-charge mechanics like EXE5 Chaos Unison), probe releasing on ticks `1..k`
+    // inside the decision cadence, scored purely by V(leaf) with a conservative discount (`0.88`).
+    if knobs.candidates >= 6
+        && keep_b.contains(Keys::B)
+        && b_full
+        && sim::navi_idle(&sim, side)
+        && (!primary_v[0].is_finite() || primary_v[0] <= stand_v + 0.02)
+    {
+        let opp0 = opp_branches[0].0;
+        let max_dt = (knobs.k.min(4)) as u8;
+        for dt in 1..max_dt {
+            let queue = vec![(Keys::B, dt), (Keys::empty(), 2)];
+            let (leaf, llog) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, knobs.horizon, knobs.cap, log);
+            let v_raw = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+            if v_raw > stand_v + 0.05 {
+                let vd = stand_v + 0.88 * (v_raw - stand_v);
+                if best_cmd.as_ref().is_none_or(|(_, bv, _)| vd > *bv) {
+                    best_cmd = Some((queue, vd, 0));
+                }
+            }
+        }
+    }
 
     let mut onpolicy_safe_mask = 0u32;
     let chosen_a = if !knobs.greedy && best_v_only <= stand_v + 0.015 {
@@ -2896,14 +2920,17 @@ pub fn decide_screen_with_telemetry(
             memory: extra.memory,
             ..HybridExtra::default()
         };
-        observe::encode(end_b, side, names, &end_extra, obs);
         // Use dedicated CRN `fl_*` hand critic (`eval_fast_leaf` channel 0 when channel 1 flag > 0.5):
         // 100% disjoint from Fight Transformer, direct access to all 6 hand chips & forms, 20x faster!
-        if let Some((fl_vh, fl_flag)) = net.eval_fast_leaf(obs)
-            && fl_flag > 0.5
-        {
-            return fl_vh;
+        if net.has_fast_leaf() {
+            observe::encode_fast_leaf(end_b, side, names, &end_extra, obs);
+            if let Some((fl_vh, fl_flag)) = net.eval_fast_leaf(obs)
+                && fl_flag > 0.5
+            {
+                return fl_vh;
+            }
         }
+        observe::encode(end_b, side, names, &end_extra, obs);
         let out_after = net.forward(obs, HybridHeads::All, scratch);
         out_after.v_hand.or(out_after.hp_delta).unwrap_or(out_after.value)
     };

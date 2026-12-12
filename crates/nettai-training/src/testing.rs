@@ -165,4 +165,52 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn probe_chip_profiles_capture_real_physics() {
+        for game in ["exe6", "exe5", "exe4"] {
+            let Some(content) = crate::collector::load_game(None, game).ok() else {
+                continue;
+            };
+            let t0 = std::time::Instant::now();
+            let profiles = nettai_ai::probe::chip_profiles(&content);
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(profiles.len(), content.defs.chips.len());
+            let mut dmg_chips = 0usize;
+            let mut stole_chips = 0usize;
+            let mut invis_chips = 0usize;
+            let mut bar_chips = 0usize;
+            let mut heal_chips = 0usize;
+            let mut obs_chips = 0usize;
+            let mut gauge_chips = 0usize;
+            for (i, p) in profiles.iter().enumerate() {
+                assert!(p.iter().all(|v| v.is_finite()), "{game} chip {i} non-finite");
+                if p[0] > 0.0 || p[1] > 0.0 || p[2] > 0.0 { dmg_chips += 1; }
+                if p[7] > 0.0 { stole_chips += 1; }
+                if p[10] > 0.5 { invis_chips += 1; }
+                if p[11] > 0.0 { bar_chips += 1; }
+                if p[12] > 0.0 { heal_chips += 1; }
+                if p[15] > 0.5 { obs_chips += 1; }
+                if p[16].abs() > 0.1 { gauge_chips += 1; }
+            }
+            eprintln!(
+                "[{game}] probed {} chips in {ms:.0}ms | dmg={dmg_chips} stole={stole_chips} invis={invis_chips} bar={bar_chips} heal={heal_chips} obs={obs_chips} gauge={gauge_chips}",
+                profiles.len()
+            );
+            for key_sub in ["area", "invis", "aura", "wide", "recov", "cube", "fast", "uninst", "anti", "ground"] {
+                if let Some((i, c)) = content.defs.chips.iter().enumerate().find(|(_, c)| c.key.to_ascii_lowercase().contains(key_sub)) {
+                    let p = profiles[i];
+                    eprintln!(
+                        "  {:<22} close={:.2} far={:.2} off={:.2} hits={:.2} area={:.2} stole={:.2} crk={:.2} pchg={:.2} inv={:.0} bar={:.2} heal={:.2} stun={:.0} obs={:.0} gge={:+.2} trap={:.0} strip={:.0}",
+                        c.key, p[0], p[1], p[2], p[3], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[15], p[16], p[21], p[23]
+                    );
+                }
+            }
+            assert!(dmg_chips >= 50, "{game}: expected >=50 damaging chips probed, got {dmg_chips}");
+            assert!(stole_chips >= 1, "{game}: expected >=1 panel-stealing chip probed");
+            assert!(invis_chips >= 1, "{game}: expected >=1 invis chip probed");
+            assert!(bar_chips >= 1, "{game}: expected >=1 barrier/aura chip probed");
+            assert!(heal_chips >= 1, "{game}: expected >=1 healing chip probed");
+        }
+    }
 }

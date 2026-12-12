@@ -2,10 +2,13 @@
 //!
 //! Reads strictly what the viewer's console shows (tested byte-for-byte against
 //! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
-//! with no startup chip fingerprinting and with direct `ScreenChoice` screen state.
+//! with automatic 24-dim sandbox behavioral chip fingerprinting (`probe.rs`)
+//! and direct `ScreenChoice` screen state.
 
-use crate::spec::{self, chips, forms, general, objects, opp_used, panels, rules};
 use crate::names;
+use crate::probe::{self, PROBE_WIDTH};
+use crate::spec::{self, chips, forms, general, objects, opp_used, panels, rules};
+use std::sync::Arc;
 
 /// Rolling ring of the last `spec::LOG_TICKS` ticks' attacked-panel bitmasks (newest first).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,10 +114,11 @@ impl HybridObs {
     }
 }
 
-/// Precomputed hashed name IDs and rules-scalar schema for a game's `Content`.
+/// Precomputed hashed name IDs, behavioral chip fingerprints, and rules-scalar schema for a game's `Content`.
 #[derive(Clone, Debug)]
 pub struct HybridNames {
     chips: Vec<[i32; 2]>,
+    chip_profiles: Arc<Vec<[f32; PROBE_WIDTH]>>,
     kinds: Vec<[i32; 2]>,
     forms: Vec<[i32; 2]>,
     navis: Vec<[i32; 2]>,
@@ -136,7 +140,7 @@ struct Scalar {
 }
 
 impl HybridNames {
-    pub fn of(content: &Content) -> HybridNames {
+    pub fn of(content: &Arc<Content>) -> HybridNames {
         let d = &content.defs;
         let keys = |it: &mut dyn Iterator<Item = &str>| it.map(names::ids).collect::<Vec<_>>();
         let mut scalars = Vec::new();
@@ -150,6 +154,7 @@ impl HybridNames {
             .collect();
         HybridNames {
             chips: keys(&mut d.chips.iter().map(|c| c.key.as_str())),
+            chip_profiles: probe::chip_profiles(content),
             kinds: keys(&mut d.kinds.iter().map(|c| c.key.as_str())),
             forms: keys(&mut d.forms.iter().map(|c| c.key.as_str())),
             navis: keys(&mut d.navis.iter().map(|c| c.key.as_str())),
@@ -160,6 +165,18 @@ impl HybridNames {
             defs,
             scalars,
         }
+    }
+
+    pub fn chip_profile(&self, h: ChipHandle) -> [f32; PROBE_WIDTH] {
+        self.chip_profiles.get(h.0 as usize).copied().unwrap_or([0.0; PROBE_WIDTH])
+    }
+
+    pub fn chip_ids(&self) -> &[[i32; 2]] {
+        &self.chips
+    }
+
+    pub fn all_chip_profiles(&self) -> &[[f32; PROBE_WIDTH]] {
+        &self.chip_profiles
     }
 
     fn chip(&self, h: ChipHandle) -> [i32; 2] {
@@ -1406,6 +1423,7 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
         for (bit, mark) in [Marks::REGULAR, Marks::PARALYZE, Marks::UNINSTALL].into_iter().enumerate() {
             row[chips::in_hand + 2 + bit] = flag(hand.modifiers[i].contains(mark));
         }
+        row[chips::probe..chips::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(id));
         put_ids(ids, 0, v.names.chip(id));
     }
 
@@ -1551,6 +1569,7 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
                 .or_else(|| s.face.map(|f| nettai_battle::custom::FolderChip::new(f, nettai_battle::content::ChipCode(0))));
             if let Some(c) = chip {
                 chip_facts(content, c.id, matches!(s.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)).then_some(c.code.0), row);
+                row[chips::probe..chips::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(c.id));
                 put_ids(ids, 0, v.names.chip(c.id));
             }
             if s.state == SlotState::Selectable
@@ -1608,6 +1627,7 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
         row[chips::used + 1] = u.damage as f32 / 400.0;
         row[chips::used + 2] = u.bonus as f32 / 100.0;
         row[chips::used + 3] = flag(u.doubled);
+        row[chips::probe..chips::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(u.chip));
         put_ids(ids, 0, v.names.chip(u.chip));
     }
 }
@@ -1803,6 +1823,7 @@ fn encode_opp_used(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
         row[st + 4] = clip(entry.count as f32 / 4.0, 0.0, 2.0);
         row[st + 5] = clip(now.saturating_sub(entry.last_seen_time) as f32 / 1800.0, 0.0, 2.0);
         row[st + 6] = flag(idx == 0);
+        row[opp_used::probe..opp_used::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(entry.chip));
         put_ids(ids, 0, v.names.chip(entry.chip));
         n += 1;
     }

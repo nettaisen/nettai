@@ -335,6 +335,17 @@ impl PyHybridPool {
         batch_to_pydict(py, batch)
     }
 
+    /// Return `{ (id0, id1): [f32; 24] }` for every chip across all loaded games (for dataset backfilling & name-dropout tests).
+    fn chip_profiles<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let out = PyDict::new(py);
+        for (_game, pairs) in self.collector.chip_profiles_by_ids() {
+            for ([a, b], prof) in pairs {
+                out.set_item((a, b), prof.to_vec())?;
+            }
+        }
+        Ok(out)
+    }
+
     #[pyo3(signature = (deals, learner, opponent, seed=1, delay=(8, 8), k=4, fight_sample_rate=0.25, judged_cost=0.75, mirror=false))]
     #[allow(clippy::too_many_arguments)]
     fn collect_paired_selfplay<'py>(

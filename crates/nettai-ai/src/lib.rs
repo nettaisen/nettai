@@ -27,6 +27,7 @@ pub mod ai;
 pub mod names;
 pub mod net;
 pub mod observe;
+pub mod probe;
 pub mod protocol;
 pub mod safetensors;
 pub mod search;
