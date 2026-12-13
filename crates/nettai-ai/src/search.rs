@@ -1098,8 +1098,26 @@ pub fn decide_fight(
     };
 
     // 1. Fair sanitized delayed snapshot + replay our own recorded inputs.
-    // Hold opponent's publicly visible B-charge during replay so we never hallucinate
-    // a phantom opponent charge-shot release on tick 0!
+    // Record publicly visible opponent charge / held-weapon threat from the delayed snapshot
+    // BEFORE sanitization & replay (100% public visual info, zero private input leakage!).
+    let opp_vis_b_charge_full = sim::navi_ref(&ctx.snap, other)
+        .filter(|&r| sim::seen_to(&ctx.snap, r, side))
+        .and_then(|r| ctx.snap.objects.get(r).actor)
+        .is_some_and(|aid| {
+            let a = ctx.snap.actors.get(aid);
+            a.charge_source == 2
+                && a.charge_level >= 2
+                && a.charge_shot.is_some()
+                && a.charge_glow.is_some_and(|g| ctx.snap.objects.is_allocated(g) && ctx.snap.visible_to(g, side))
+        });
+    let opp_vis_buster_held = sim::navi_ref(&ctx.snap, other)
+        .filter(|&r| sim::seen_to(&ctx.snap, r, side))
+        .and_then(|r| ctx.snap.objects.get(r).actor)
+        .is_some_and(|aid| {
+            let a = ctx.snap.actors.get(aid);
+            a.buster.is_some_and(|w| ctx.snap.content.weapon(w).held)
+        });
+
     let mut sim = sim::sanitize_battle(&ctx.snap, side, rng.next_u64());
     let opp_replay_hold = sim::opp_visible_hold(&sim, side);
     let mut log = ctx.attack_log;
@@ -1532,6 +1550,70 @@ pub fn decide_fight(
         best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
     }
 
+    // Pass 1d: Pure-simulator Defensive Threat Minimax (100% fair, zero heuristics):
+    // When the opponent is visibly glowing full B-charge (`charge_glow` visible in delayed `ctx.snap`)
+    // or visibly in a continuous held-buster form (e.g. Beast Out), evaluate firing that publicly
+    // visible weapon at `t = 0` across `cands` and defensively penalize actions that take damage
+    // (`vt < primary_v[a] - 0.02`).
+    let threat_w = knobs.threat_weight;
+    if threat_w > 0.0
+        && knobs.candidates >= 6
+        && sim::navi_idle(&sim, other)
+        && sim::navi_ref(&sim, other).is_some_and(|r| sim::seen_to(&sim, r, side))
+        && (opp_vis_b_charge_full || opp_vis_buster_held)
+    {
+        let mut threat_sim_opt: Option<(Battle, Keys)> = None;
+        if opp_vis_b_charge_full {
+            let mut tsim = sim.clone();
+            if let Some(r) = sim::navi_ref(&tsim, other)
+                && let Some(aid) = tsim.objects.get(r).actor
+                && tsim.actors.get(aid).charge_shot.is_some()
+            {
+                let a = tsim.actors.get_mut(aid);
+                a.charge_source = 2;
+                a.charge_level = 2;
+                a.requests.insert(nettai_battle::actor::Requests::B_HELD);
+                a.pad.held.insert(Keys::B);
+                a.pad.previous.insert(Keys::B);
+                threat_sim_opt = Some((tsim, Keys::empty()));
+            }
+        } else if opp_vis_buster_held {
+            threat_sim_opt = Some((sim.clone(), Keys::B));
+        }
+        if let Some((threat_sim, threat_opp_keys)) = threat_sim_opt {
+            for &a in &cands {
+                if !primary_v[a].is_finite() {
+                    continue;
+                }
+                let (held, fticks, after) = action_plan(a);
+                let vt = rollout_and_eval_attack(
+                    &threat_sim,
+                    side,
+                    held,
+                    fticks,
+                    after,
+                    threat_opp_keys,
+                    knobs,
+                    knobs.horizon,
+                    log,
+                    ctx.enemy_stationary_ticks,
+                    &ctx.memory,
+                    names,
+                    net,
+                    obs,
+                    scratch,
+                );
+                if vt < primary_v[a] - 0.02 {
+                    let vd = (1.0 - threat_w) * primary_v[a] + threat_w * vt;
+                    primary_v[a] = vd;
+                    best_v_per_a[a] = vd;
+                    q_scores[a] = vd + knobs.prior * log_pi[a];
+                }
+            }
+            best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
+        }
+    }
+
     // Pass 2: refine only the top-3 candidates against secondary opponent branch (prunes wasted rollouts).
     if opp_branches.len() >= 2 {
         let (opp1, wt1) = opp_branches[1];
@@ -1825,11 +1907,12 @@ pub fn decide_fight(
             }
             if ready_for_c2 && mid.hands[me].remaining() > 0 && sim::navi_hp(&mid, side) >= own_hp0 {
                 let follow_h = knobs.horizon.saturating_sub(12).max(28);
+                let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
                 let mut best_c2 = rollout_and_eval_attack(
                     &mid,
                     side,
                     Keys::A | keep_b,
-                    knobs.k,
+                    a_fticks,
                     keep_b,
                     opp0_hold,
                     knobs,
@@ -1880,7 +1963,7 @@ pub fn decide_fight(
                                     &mid2,
                                     side,
                                     Keys::A | keep_b,
-                                    knobs.k,
+                                    a_fticks,
                                     keep_b,
                                     opp0_hold,
                                     knobs,
@@ -1978,11 +2061,12 @@ pub fn decide_fight(
                 if cleared {
                     let follow_h = knobs.horizon.saturating_sub(wait_u).max(28);
                     if about_to_fire_a && wsim.hands[me].remaining() > 0 {
+                        let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
                         let va = rollout_and_eval_attack(
                             &wsim,
                             side,
                             Keys::A | keep_b,
-                            knobs.k,
+                            a_fticks,
                             keep_b,
                             opp0_hold,
                             knobs,

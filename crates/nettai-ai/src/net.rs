@@ -58,6 +58,9 @@ pub struct HybridKnobs {
     /// Symmetric clamp on `FastLeafValue` leaf residual (defaults to `0.45` when `<= 0`).
     #[serde(default)]
     pub leaf_v_clamp: f32,
+    /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent full B-charge / held-buster threat (`0` = off).
+    #[serde(default)]
+    pub threat_weight: f32,
 }
 
 #[derive(Deserialize)]

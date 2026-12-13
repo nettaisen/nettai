@@ -151,6 +151,7 @@ impl PyHybridPool {
                     if let Some(v) = ov.get_item("combo_4way")? { knobs.combo_4way = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
+                    if let Some(v) = ov.get_item("threat_weight")? { knobs.threat_weight = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
