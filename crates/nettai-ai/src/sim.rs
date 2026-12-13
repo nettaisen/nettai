@@ -111,14 +111,22 @@ pub fn navi_max_hp(b: &Battle, side: u8) -> u16 {
     navi_ref(b, side).map_or(1, |r| b.objects.get(r).max_hp.max(1))
 }
 
-/// Current barrier HP of `side`'s navi (0 if none).
+/// Whether a collision slot currently holds an active (unpopped) barrier or aura.
+/// Mirrors `nettai_battle::kinds::player::chip_use`: `0` is none, `0x10` is popped (e.g. blown
+/// away by wind), and `8` (BubbleWrap) is inactive once `barrier_hp == 0`.
+#[inline]
+pub fn barrier_active(barrier: u8, barrier_hp: u8) -> bool {
+    (1..0x10).contains(&barrier) && (barrier != 8 || barrier_hp != 0)
+}
+
+/// Current barrier HP of `side`'s navi (0 if none or popped).
 pub fn navi_barrier_hp(b: &Battle, side: u8) -> u16 {
     navi_ref(b, side)
         .and_then(|r| b.objects.get(r).collision)
         .filter(|&c| b.collision.in_use(c))
         .map_or(0, |c| {
             let cd = b.collision.get(c);
-            if cd.barrier != 0 {
+            if barrier_active(cd.barrier, cd.barrier_hp) {
                 (cd.barrier_hp as u16).max(cd.barrier_threshold as u16).max(1)
             } else {
                 0
@@ -126,14 +134,14 @@ pub fn navi_barrier_hp(b: &Battle, side: u8) -> u16 {
         })
 }
 
-/// Minimum single-hit damage required to break `side`'s Aura (0 if no threshold Aura is active).
+/// Minimum single-hit damage required to break `side`'s Aura (0 if no active threshold Aura).
 pub fn navi_barrier_threshold(b: &Battle, side: u8) -> u16 {
     navi_ref(b, side)
         .and_then(|r| b.objects.get(r).collision)
         .filter(|&c| b.collision.in_use(c))
         .map_or(0, |c| {
             let cd = b.collision.get(c);
-            if cd.barrier != 0 { cd.barrier_threshold as u16 } else { 0 }
+            if barrier_active(cd.barrier, cd.barrier_hp) { cd.barrier_threshold as u16 } else { 0 }
         })
 }
 

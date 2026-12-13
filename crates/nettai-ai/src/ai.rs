@@ -78,9 +78,27 @@ struct Shared {
     wake: Condvar,
     answer: Mutex<Option<Answer>>,
     done: Condvar,
+    screen_answer: Mutex<Option<ScreenAnswer>>,
 }
 
 type Answer = (u64, Result<HybridFightDecision, String>);
+type ScreenAnswer = (u64, Result<ScreenOutcome, String>);
+
+#[derive(Clone)]
+struct ScreenOutcome {
+    choice: Option<ScreenChoice>,
+    button_effects: [ButtonEffect; SLOTS],
+}
+
+struct ScreenJob {
+    snap: Battle,
+    side: u8,
+    extra: HybridExtra,
+    probe_buttons: bool,
+    knobs: HybridKnobs,
+    luck: u64,
+    telemetry: Option<HybridTelemetry>,
+}
 
 #[derive(Default)]
 struct Queue {
@@ -91,6 +109,7 @@ struct Queue {
 enum Job {
     Load(Arc<Content>),
     Decide(u64, Box<HybridFightCtx>),
+    DecideScreen(u64, Box<ScreenJob>),
 }
 
 impl Worker {
@@ -118,6 +137,22 @@ impl Worker {
         id
     }
 
+    fn ask_screen(&mut self, job: ScreenJob) -> u64 {
+        self.asked += 1;
+        let id = self.asked;
+        self.push(Job::DecideScreen(id, Box::new(job)));
+        id
+    }
+
+    fn poll_screen(&self, id: u64) -> Option<Result<ScreenOutcome, String>> {
+        let mut ans = nettai_threads::lock(&self.shared.screen_answer).unwrap_or_else(|p| p.into_inner());
+        match ans.as_ref() {
+            Some((got, _)) if *got == id => ans.take().map(|(_, r)| r),
+            Some((_, Err(_))) => ans.take().map(|(_, r)| r),
+            _ => None,
+        }
+    }
+
     fn wait_timeout(&self, id: u64, timeout: std::time::Duration) -> Option<Result<HybridFightDecision, String>> {
         let answer = nettai_threads::lock(&self.shared.answer).unwrap_or_else(|p| p.into_inner());
         let check = |ans: &Option<Answer>| match ans {
@@ -143,6 +178,12 @@ impl Drop for Worker {
     }
 }
 
+enum WorkReply {
+    None,
+    Fight(u64, HybridFightDecision),
+    Screen(u64, ScreenOutcome),
+}
+
 fn work(s: &Shared, net: Arc<HybridNet>) {
     let mut names: Option<(u64, HybridNames)> = None;
     let mut obs = HybridObs::new();
@@ -166,7 +207,7 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
                 if names.as_ref().is_none_or(|(ch, _)| *ch != h) {
                     names = Some((h, HybridNames::of(&content)));
                 }
-                nettai_battle::behavior::Behaviors::for_content(&content).map(|_| None).map_err(|e| e.to_string())
+                nettai_battle::behavior::Behaviors::for_content(&content).map(|_| WorkReply::None).map_err(|e| e.to_string())
             }
             Job::Decide(id, ctx) => {
                 let h = ctx.snap.content.hash().0;
@@ -174,20 +215,60 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
                     names = Some((h, HybridNames::of(&ctx.snap.content)));
                 }
                 let n = &names.as_ref().unwrap().1;
-                Ok(Some((id, search::decide_fight(*ctx, n, &net, &mut obs, &mut scratch))))
+                Ok(WorkReply::Fight(id, search::decide_fight(*ctx, n, &net, &mut obs, &mut scratch)))
+            }
+            Job::DecideScreen(id, mut sj) => {
+                let h = sj.snap.content.hash().0;
+                if names.as_ref().is_none_or(|(ch, _)| *ch != h) {
+                    names = Some((h, HybridNames::of(&sj.snap.content)));
+                }
+                if sj.probe_buttons {
+                    sj.extra.button_effects = probe_screen_buttons(&sj.snap, sj.side);
+                }
+                let n = &names.as_ref().unwrap().1;
+                let choice = search::decide_screen_with_telemetry(
+                    &sj.snap,
+                    sj.side,
+                    &sj.extra,
+                    &sj.knobs,
+                    sj.knobs.temperature,
+                    sj.luck,
+                    n,
+                    &net,
+                    &mut obs,
+                    &mut scratch,
+                    sj.telemetry.as_ref(),
+                )
+                .map(|d| d.choice);
+                Ok(WorkReply::Screen(
+                    id,
+                    ScreenOutcome { choice, button_effects: sj.extra.button_effects },
+                ))
             }
         }));
-        let answer = match done {
-            Ok(Ok(None)) => continue,
-            Ok(Ok(Some((id, dec)))) => (id, Ok(dec)),
-            Ok(Err(why)) => (0, Err(format!("hybrid AI worker failed: {why}"))),
-            Err(_) => (0, Err("hybrid AI worker panicked".into())),
-        };
-        let stopped = answer.1.is_err();
-        *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some(answer);
-        s.done.notify_all();
-        if stopped {
-            return;
+        match done {
+            Ok(Ok(WorkReply::None)) => continue,
+            Ok(Ok(WorkReply::Fight(id, dec))) => {
+                *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Ok(dec)));
+                s.done.notify_all();
+            }
+            Ok(Ok(WorkReply::Screen(id, out))) => {
+                *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Ok(out)));
+            }
+            Ok(Err(why)) => {
+                let msg = format!("hybrid AI worker failed: {why}");
+                *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
+                *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
+                s.done.notify_all();
+                return;
+            }
+            Err(_) => {
+                let msg = "hybrid AI worker panicked".to_string();
+                *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
+                *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
+                s.done.notify_all();
+                return;
+            }
         }
     }
 }
@@ -199,7 +280,7 @@ struct Pending {
 
 struct RoundState {
     key: (u64, SetScore),
-    names: HybridNames,
+    names: Option<HybridNames>,
     t: u32,
     fight_ticks: u32,
     attack_log: AttackHistory,
@@ -224,6 +305,7 @@ struct RoundState {
     button_effects: [ButtonEffect; SLOTS],
     buttons_probed: bool,
     last_screen_sent: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+    pending_screen: Option<(u64, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
     opener_at: Option<u32>,
 }
 
@@ -249,7 +331,7 @@ impl HybridAi {
             .level(level.name())
             .ok_or_else(|| format!("hybrid weights have no level {}", level.name()))?
             .clone();
-        let worker = if knobs.candidates > 0 { Worker::start(net.clone()).ok() } else { None };
+        let worker = Worker::start(net.clone()).ok();
         let scratch = net.scratch();
         Ok(HybridAi {
             net,
@@ -290,12 +372,16 @@ impl HybridAi {
     fn start_round(&mut self, b: &Battle, key: (u64, SetScore)) -> RoundState {
         let ring_len = (self.knobs.delay as u32 / self.knobs.k.max(1)) as usize + 3;
         self.pending = None;
-        if let Some(w) = &self.worker {
+        let names = if let Some(w) = &self.worker {
+            // Warm chip profiles and Luau behaviors strictly off the main thread!
             w.load(b.content.clone());
-        }
+            None
+        } else {
+            Some(HybridNames::of(&b.content))
+        };
         RoundState {
             key,
-            names: HybridNames::of(&b.content),
+            names,
             t: 0,
             fight_ticks: 0,
             attack_log: AttackHistory::default(),
@@ -320,6 +406,7 @@ impl HybridAi {
             button_effects: [ButtonEffect::None; SLOTS],
             buttons_probed: false,
             last_screen_sent: None,
+            pending_screen: None,
             opener_at: None,
         }
     }
@@ -368,11 +455,13 @@ impl HybridAi {
             r.button_effects = [ButtonEffect::None; SLOTS];
             r.buttons_probed = false;
             r.last_screen_sent = None;
+            r.pending_screen = None;
         }
         let s = &b.custom.sides[side as usize];
         let screen = s.screen.as_ref().filter(|_| s.in_custom)?;
         if screen.phase != Phase::Choosing {
             r.last_screen_sent = None;
+            r.pending_screen = None;
             return None;
         }
 
@@ -381,6 +470,36 @@ impl HybridAi {
             .iter()
             .enumerate()
             .fold(0u16, |m, (i, sl)| if sl.attached.is_some() { m | (1 << i) } else { m });
+
+        // Non-blocking worker path: custom screen search & chip profiling never stall the UI/game thread!
+        if let Some((job_id, sel0, form0, trade0, att0)) = r.pending_screen {
+            if screen.selected != sel0 || screen.form != form0 || screen.trade.is_some() != trade0 || cur_att != att0 {
+                // Screen changed while worker was computing; discard stale request and re-evaluate.
+                r.pending_screen = None;
+            } else if let Some(w) = &self.worker {
+                match w.poll_screen(job_id) {
+                    Some(Ok(out)) => {
+                        r.pending_screen = None;
+                        r.button_effects = out.button_effects;
+                        r.buttons_probed = true;
+                        let choice = out.choice?;
+                        r.screen_decisions = r.screen_decisions.saturating_add(1);
+                        r.last_screen_sent = Some((choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
+                        return Some(choice);
+                    }
+                    Some(Err(why)) => {
+                        r.pending_screen = None;
+                        self.error = Some(why);
+                        self.worker = None;
+                        return None;
+                    }
+                    None => return None,
+                }
+            } else {
+                r.pending_screen = None;
+            }
+        }
+
         if let Some((prev, sel0, form0, trade0, att0)) = r.last_screen_sent.take()
             && screen.selected == sel0
             && screen.form == form0
@@ -397,11 +516,6 @@ impl HybridAi {
             r.buttons_probed = false;
         }
 
-        if !r.buttons_probed {
-            r.button_effects = probe_screen_buttons(b, side);
-            r.buttons_probed = true;
-        }
-
         let only_ok = r.screen_decisions >= self.net.screen_decisions();
         let extra = HybridExtra {
             delay: self.knobs.delay,
@@ -415,6 +529,28 @@ impl HybridAi {
             own_stationary_ticks: r.own_stationary_ticks,
             memory: r.memory,
         };
+
+        if let Some(w) = &mut self.worker {
+            let job_id = w.ask_screen(ScreenJob {
+                snap: b.clone(),
+                side,
+                extra,
+                probe_buttons: !r.buttons_probed,
+                knobs: self.knobs.clone(),
+                luck: self.rng.next_u64(),
+                telemetry: self.telemetry.clone(),
+            });
+            r.pending_screen = Some((job_id, screen.selected, screen.form, screen.trade.is_some(), cur_att));
+            return None;
+        }
+
+        if !r.buttons_probed {
+            r.button_effects = probe_screen_buttons(b, side);
+            r.buttons_probed = true;
+        }
+        let mut extra = extra;
+        extra.button_effects = r.button_effects;
+        let names = r.names.get_or_insert_with(|| HybridNames::of(&b.content));
         let dec = search::decide_screen_with_telemetry(
             b,
             side,
@@ -422,7 +558,7 @@ impl HybridAi {
             &self.knobs,
             self.knobs.temperature,
             self.rng.next_u64(),
-            &r.names,
+            names,
             &self.net,
             &mut self.obs,
             &mut self.scratch,
@@ -490,7 +626,8 @@ impl HybridAi {
                     self.pending = Some(Pending { at: due, job_id });
                 }
             } else {
-                let dec = search::decide_fight(ctx, &r.names, &self.net, &mut self.obs, &mut self.scratch);
+                let names = r.names.get_or_insert_with(|| HybridNames::of(&b.content));
+                let dec = search::decide_fight(ctx, names, &self.net, &mut self.obs, &mut self.scratch);
                 apply_decision(r, dec);
             }
         }

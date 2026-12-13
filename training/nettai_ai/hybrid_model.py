@@ -236,10 +236,11 @@ def masked_softmax(scores: torch.Tensor, mask: torch.Tensor, dim: int) -> torch.
 
 
 class HybridModel(nn.Module):
-    def __init__(self, spec: HybridSpec, cfg: HybridModelConfig):
+    def __init__(self, spec: HybridSpec, cfg: HybridModelConfig, use_fl2: bool = False):
         super().__init__()
         self.spec = spec
         self.cfg = cfg
+        self.use_fl2 = use_fl2
         pointer = spec.set(cfg.pointer_set)
         self.n_slots = pointer.count
         self.n_entries = spec.screen_actions - self.n_slots
@@ -282,20 +283,38 @@ class HybridModel(nn.Module):
         fw = spec.set("forms").width
         uw = spec.set("opp_used").width if "opp_used" in spec.names else 18
         self._fl_has_opp = "opp_used" in spec.names
-        self.fl_names = nn.Embedding(spec.buckets + 1, 8, padding_idx=0)
-        nn.init.normal_(self.fl_names.weight, std=0.05)
-        with torch.no_grad():
-            self.fl_names.weight[0].zero_()
-        self.fl_panel = nn.Linear(pw, 24)
-        self.fl_obj = nn.Linear(ow, 32)
-        self.fl_hand = nn.Linear(hw, 32)
-        self.fl_form = nn.Linear(fw, 16)
-        self.fl_opp = nn.Linear(uw, 16)
-        fl_in = gw + 48 + 64 + 64 + 16 + 16
-        self.fl_fc1 = nn.Linear(fl_in, 256)
-        self.fl_fc2 = nn.Linear(256, 128)
-        self.fl_out = nn.Linear(128, 2)
-        for layer in (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.fl_out):
+        if use_fl2:
+            self.fl2_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
+            nn.init.normal_(self.fl2_names.weight, std=0.05)
+            with torch.no_grad():
+                self.fl2_names.weight[0].zero_()
+            self.fl2_panel = nn.Linear(pw, 16)
+            self.fl2_obj = nn.Linear(ow, 48)
+            self.fl2_hand = nn.Linear(hw, 32)
+            self.fl2_form = nn.Linear(fw, 24)
+            self.fl2_opp = nn.Linear(uw, 24)
+            fl2_in = gw + 320 + 96 + 160 + 48 + 24
+            self.fl2_fc1 = nn.Linear(fl2_in, 512)
+            self.fl2_fc2 = nn.Linear(512, 256)
+            self.fl2_fc3 = nn.Linear(256, 256)
+            self.fl2_out = nn.Linear(256, 2)
+            out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.fl2_out)
+        else:
+            self.fl_names = nn.Embedding(spec.buckets + 1, 8, padding_idx=0)
+            nn.init.normal_(self.fl_names.weight, std=0.05)
+            with torch.no_grad():
+                self.fl_names.weight[0].zero_()
+            self.fl_panel = nn.Linear(pw, 24)
+            self.fl_obj = nn.Linear(ow, 32)
+            self.fl_hand = nn.Linear(hw, 32)
+            self.fl_form = nn.Linear(fw, 16)
+            self.fl_opp = nn.Linear(uw, 16)
+            fl_in = gw + 48 + 64 + 64 + 16 + 16
+            self.fl_fc1 = nn.Linear(fl_in, 256)
+            self.fl_fc2 = nn.Linear(256, 128)
+            self.fl_out = nn.Linear(128, 2)
+            out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.fl_out)
+        for layer in out_layers:
             nn.init.normal_(layer.weight, std=0.01)
             nn.init.zeros_(layer.bias)
 
@@ -446,6 +465,90 @@ class HybridModel(nn.Module):
         h2 = F.relu(self.fl_fc2(h1))
         return self.fl_out(h2)
 
+    def forward_fast_leaf_v2(
+        self,
+        obs: dict[str, dict[str, torch.Tensor]],
+        name_dropout: float = 0.0,
+        mlp_drop: float = 0.0,
+    ) -> torch.Tensor:
+        """Spatial-Interaction NNUE strategic leaf critic (`fl2_*`) -> `[B, 2]`, matching Rust `eval_fast_leaf_v2` op-for-op."""
+        gen_x = obs["x"]["general"][:, 0].clamp(-5.0, 5.0).clone()
+        gen_x[:, 14:21] = 0.0
+        gen_m = obs["mask"]["general"][:, 0:1].to(gen_x.dtype)
+        f_gen = gen_x * gen_m
+        B = f_gen.shape[0]
+        dev = f_gen.device
+        dt = f_gen.dtype
+
+        def _proj12_relu(name: str, lin: nn.Linear, x_override: torch.Tensor | None = None) -> torch.Tensor:
+            x = (obs["x"][name] if x_override is None else x_override).clamp(-5.0, 5.0)
+            pre = lin(x)
+            ids = obs["ids"][name]
+            if ids.shape[-1] > 0:
+                if name_dropout > 0.0 and self.training:
+                    keep = (torch.rand(ids.shape[:-1], device=ids.device) >= name_dropout).unsqueeze(-1)
+                    ids = ids * keep.to(ids.dtype)
+                emb = (self.fl2_names(ids) * (ids != 0).unsqueeze(-1)).sum(dim=-2)
+                pre = torch.cat([pre[..., :12] + emb, pre[..., 12:]], dim=-1)
+            return F.relu(pre)
+
+        # 2. panels: exact 3x6 spatial grid (18 * 16 = 288) + mean(16) + max(16) = 320
+        pm = obs["mask"]["panels"]  # [B, 18]
+        ph = _proj12_relu("panels", self.fl2_panel) * pm.unsqueeze(-1).to(dt)  # [B, 18, 16]
+        p_grid = ph.reshape(B, 18 * 16)
+        pmf = pm.unsqueeze(-1).to(dt)
+        p_mean = ph.sum(dim=1) / pmf.sum(dim=1).clamp(min=1.0)
+        p_mx = ph.masked_fill(~pm.unsqueeze(-1), float("-inf")).max(dim=1).values
+        p_mx = torch.where(pm.any(dim=1, keepdim=True), p_mx, torch.zeros_like(p_mx))
+        f_panel = torch.cat([p_grid, p_mean, p_mx], dim=-1)
+
+        # 3. objects: mean(48) + max(48) = 96, masking HP on player objects only
+        ox = obs["x"]["objects"].clone()
+        is_player = (ox[..., 11] > 0.5) | (ox[..., 12] > 0.5)
+        ox[..., 24:28] = torch.where(is_player.unsqueeze(-1), torch.zeros_like(ox[..., 24:28]), ox[..., 24:28])
+        om = obs["mask"]["objects"]
+        oh = _proj12_relu("objects", self.fl2_obj, x_override=ox)
+        omf = om.unsqueeze(-1).to(dt)
+        o_mean = (oh * omf).sum(dim=1) / omf.sum(dim=1).clamp(min=1.0)
+        o_mx = oh.masked_fill(~om.unsqueeze(-1), float("-inf")).max(dim=1).values
+        o_mx = torch.where(om.any(dim=1, keepdim=True), o_mx, torch.zeros_like(o_mx))
+        f_obj = torch.cat([o_mean, o_mx], dim=-1)
+
+        # 4. hand: tok0(32) + tok1(32) + tok2(32) + sum/5.0(32) + used(32) = 160
+        hm = obs["mask"]["hand"]  # [B, 6]
+        hh = _proj12_relu("hand", self.fl2_hand) * hm.unsqueeze(-1).to(dt)  # [B, 6, 32]
+        h_top3 = hh[:, :3, :].reshape(B, 3 * 32)
+        h_sum = hh.sum(dim=1) * 0.2
+        um_used = obs["mask"]["used"]  # [B, 1]
+        uh_used = _proj12_relu("used", self.fl2_hand) * um_used.unsqueeze(-1).to(dt)
+        f_hand = torch.cat([h_top3, h_sum, uh_used[:, 0, :]], dim=-1)
+
+        # 5. forms: separate own_form(24) + enemy_form(24) = 48
+        fm = obs["mask"]["forms"]
+        fx = obs["x"]["forms"]
+        fh = _proj12_relu("forms", self.fl2_form)
+        own_m = fm & (fx[..., 0] > 0.5)
+        opp_m = fm & (fx[..., 1] > 0.5)
+        own_mx = fh.masked_fill(~own_m.unsqueeze(-1), float("-inf")).max(dim=1).values
+        own_mx = torch.where(own_m.any(dim=1, keepdim=True), own_mx, torch.zeros((B, 24), dtype=dt, device=dev))
+        opp_mx = fh.masked_fill(~opp_m.unsqueeze(-1), float("-inf")).max(dim=1).values
+        opp_mx = torch.where(opp_m.any(dim=1, keepdim=True), opp_mx, torch.zeros((B, 24), dtype=dt, device=dev))
+        f_form = torch.cat([own_mx, opp_mx], dim=-1)
+
+        # 6. opp_used: sum/8.0(24)
+        if self._fl_has_opp:
+            oum = obs["mask"]["opp_used"]
+            ouh = _proj12_relu("opp_used", self.fl2_opp)
+            f_opp = (ouh * oum.unsqueeze(-1).to(dt)).sum(dim=1) * 0.125
+        else:
+            f_opp = torch.zeros((B, 24), dtype=dt, device=dev)
+
+        feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp], dim=-1)
+        h1 = F.dropout(F.relu(self.fl2_fc1(feat)), p=mlp_drop, training=self.training)
+        h2 = F.dropout(F.relu(self.fl2_fc2(h1)), p=mlp_drop, training=self.training)
+        h3 = F.dropout(F.relu(self.fl2_fc3(h2) + h2), p=mlp_drop, training=self.training)
+        return self.fl2_out(h3)
+
     def architecture(self) -> dict[str, Any]:
         m = dataclasses.asdict(self.cfg)
         m["pool_only"] = list(self.cfg.pool_only)
@@ -537,8 +640,8 @@ def unpack_csr_batch(
     for s in spec.sets:
         lens, row_ids, in_row, flat_idx, p_flat, x_all, ids_all = raw_cache[s.source]
         first, last = s.first, s.first + s.count
-        # Keep exact slot positions for pointer set & single-token sets; pack others tightly!
-        keep_pos = s.name == "slots" or s.count == 1
+        # Keep exact slot positions for pointer set, spatial panels, hand draw order, & single-token sets; pack others tightly!
+        keep_pos = s.name in ("slots", "panels", "hand") or s.count == 1
         unfiltered = first == 0 and s.source == s.name
 
         if len(flat_idx) == 0:

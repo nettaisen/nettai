@@ -1570,7 +1570,7 @@ pub fn decide_fight(
                     a.charge_source == 2 && a.charge_level >= 1
                 });
         let ready_a = charging_a;
-        if has_chip || b_mid_or_full || ready_a || under_threat {
+        if has_chip || b_mid_or_full || buster_held || ready_a || under_threat {
             let max_dist: u8 = if knobs.candidates >= 6 { 3 } else { 1 };
             let me = side as usize;
             let other_idx = other as usize;
@@ -1649,7 +1649,7 @@ pub fn decide_fight(
                             let a = mid.actors.get(aid);
                             (a.charge_level >= 2 && a.charge_source == 2, a.charge_level >= 2 && a.charge_source == 1)
                         });
-                    let mut follow_keys_list = [Keys::empty(); 3];
+                    let mut follow_keys_list = [Keys::empty(); 4];
                     let mut n_follow = 0usize;
                     if under_threat && ndist >= 2 {
                         follow_keys_list[n_follow] = keep_hold;
@@ -1665,6 +1665,11 @@ pub fn decide_fight(
                         }
                         if keep_b.contains(Keys::B) && mid_b_full {
                             follow_keys_list[n_follow] = Keys::empty();
+                            n_follow += 1;
+                        } else if buster_held && ndist <= 2 {
+                            // Continuous held rapid-fire buster (e.g. Beast Out `weapon.held == true`):
+                            // test stepping onto an aligned panel and holding `B`!
+                            follow_keys_list[n_follow] = Keys::B;
                             n_follow += 1;
                         }
                     }
@@ -1700,7 +1705,8 @@ pub fn decide_fight(
                             if want_strat { Some(&mut fleaf_slot) } else { None },
                         );
                         let is_follow_chip = follow_keys.contains(Keys::A) && !next_is_dimming;
-                        let is_follow_b = keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full;
+                        let is_follow_b = (keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full)
+                            || (buster_held && follow_keys == Keys::B);
                         let is_follow_atk = is_follow_chip || is_follow_b;
                         // Exact branch-and-bound: evasion check can only lower `v_raw`, so skip it
                         // whenever `v_raw` (even with max `V_strat` bonus) cannot beat `q_scores[move_a]`.
@@ -2128,6 +2134,10 @@ pub fn decide_fight(
     }
 
     let mut onpolicy_safe_mask = 0u32;
+    // `q_scores` is in HP-fraction units (~0.05-0.25), NOT logit units: scale Q-sampling temperature
+    // so non-greedy RL/GRPO collection never blunders tactical attacks or dodges while still sampling
+    // strictly on-policy from `fight_logits` on neutral frames (`onpolicy_safe_mask != 0`).
+    let q_temp = if knobs.greedy { knobs.temperature } else { (knobs.temperature * 0.015).max(0.005) };
     let chosen_a = if !knobs.greedy && best_v_only <= stand_v + 0.015 {
         // Pure neutral on-policy fight exploration (exact ratio=1.0 GRPO, clip < 0.03):
         // sample directly from `fight_logits` masked to safe non-damaged candidates!
@@ -2146,10 +2156,10 @@ pub fn decide_fight(
             onpolicy_safe_mask = mask;
             choose(&safe_logits, knobs.temperature.max(0.50), 0.0, false, &mut rng).unwrap_or(stand_action)
         } else {
-            choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
+            choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
         }
     } else {
-        choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
+        choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
     };
     let chosen_q = q_scores[chosen_a];
 
@@ -2982,9 +2992,12 @@ pub fn decide_screen_with_telemetry(
                 alt_branch_v = alt_branch_v.max(score_fight_start(&end_soul, obs, scratch));
             }
         }
-        // For form-list choices (e.g. EXE6 Crosses), evaluate pairing the form with all distinct
-        // compatible legal code-group plans (up to 4) so every Cross is judged with its best hand!
-        if matches!(choice, ScreenChoice::ChooseForm(_)) && after_first.round.mode == mode::CUSTOM {
+        // For form-list choices (e.g. EXE6 Crosses) and non-Redeal buttons (e.g. Beast Out /
+        // Soul / Capsule), evaluate pairing the action with all distinct compatible legal
+        // code-group plans (up to 4) so forms & buttons are judged with their best hand!
+        if matches!(choice, ScreenChoice::ChooseForm(_) | ScreenChoice::Press(_))
+            && after_first.round.mode == mode::CUSTOM
+        {
             for plan in code_plans.iter().take(4) {
                 let end_fc = run_plan_to_fight(after_first.clone(), plan, &mut rng);
                 alt_branch_v = alt_branch_v.max(score_fight_start(&end_fc, obs, scratch));
@@ -3067,6 +3080,9 @@ pub fn decide_screen_with_telemetry(
         && screen.trade.is_none()
         && best_q_a.is_some_and(|a| a >= SLOTS)
         && !enemy_has_elem;
+    // `q_scores` is in `v_hand` HP-delta units (~0.02-0.15), NOT logit units: scale non-greedy
+    // sampling temperature so RL/GRPO collection explores close hands without randomizing picks.
+    let scr_q_temp = if knobs.greedy { knobs.temperature } else { (knobs.temperature * 0.03).max(0.008) };
     let a = if !knobs.greedy && opening_form_choice && knobs.candidates >= 4 {
         let mut form_cands: Vec<(usize, f32)> = (SLOTS..spec::SCREEN_ACTIONS)
             .filter(|&i| logits[i].is_finite())
@@ -3083,10 +3099,10 @@ pub fn decide_screen_with_telemetry(
             }
             choose(&fl, 0.90, 0.0, false, &mut rng)?
         } else {
-            choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
+            choose(&q_scores, scr_q_temp, knobs.epsilon, knobs.greedy, &mut rng)?
         }
     } else {
-        choose(&q_scores, knobs.temperature, knobs.epsilon, knobs.greedy, &mut rng)?
+        choose(&q_scores, scr_q_temp, knobs.epsilon, knobs.greedy, &mut rng)?
     };
     let v_out = if best_v.is_finite() { best_v } else { out.value };
     emit_screen_viz(a, &q_scores, v_out, true);

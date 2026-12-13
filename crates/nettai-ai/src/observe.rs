@@ -1050,13 +1050,15 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
         for (k, bit) in STATUS_BITS.iter().enumerate() {
             row[objects::status + k] = flag(c.f1.contains(*bit));
         }
+        let b_up = sim::barrier_active(c.barrier, c.barrier_hp);
+        let b_amt = if b_up { (c.barrier_hp as u16).max(c.barrier_threshold as u16).max(1) } else { 0 };
         if rel == Rel::Own {
             for (k, t) in c.status_timers.iter().enumerate() {
                 row[objects::timers + k] = clip(*t as f32 / 120.0, 0.0, 4.0);
             }
-            row[objects::barrier + 1] = clip(c.barrier_hp as f32 / 200.0, 0.0, 2.0);
+            row[objects::barrier + 1] = clip(b_amt as f32 / 200.0, 0.0, 2.0);
         }
-        row[objects::barrier] = flag(c.barrier_hp > 0);
+        row[objects::barrier] = flag(b_up);
     }
     if let Some(a) = o.actor.map(|a| b.actors.get(a)) {
         row[objects::actor] = 1.0;
