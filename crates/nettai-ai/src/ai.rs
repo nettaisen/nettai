@@ -79,6 +79,7 @@ struct Shared {
     answer: Mutex<Option<Answer>>,
     done: Condvar,
     screen_answer: Mutex<Option<ScreenAnswer>>,
+    screen_done: Condvar,
 }
 
 type Answer = (u64, Result<HybridFightDecision, String>);
@@ -144,12 +145,20 @@ impl Worker {
         id
     }
 
-    fn poll_screen(&self, id: u64) -> Option<Result<ScreenOutcome, String>> {
+    fn poll_screen_timeout(&self, id: u64, timeout: std::time::Duration) -> Option<Result<ScreenOutcome, String>> {
         let mut ans = nettai_threads::lock(&self.shared.screen_answer).unwrap_or_else(|p| p.into_inner());
-        match ans.as_ref() {
-            Some((got, _)) if *got == id => ans.take().map(|(_, r)| r),
-            Some((_, Err(_))) => ans.take().map(|(_, r)| r),
-            _ => None,
+        let ready = |a: &Option<ScreenAnswer>| matches!(a, Some((got, _)) if *got == id) || matches!(a, Some((_, Err(_))));
+        if ready(&ans) {
+            return ans.take().map(|(_, r)| r);
+        }
+        if timeout.is_zero() {
+            return None;
+        }
+        let (mut guard, _) = self.shared.screen_done.wait_timeout(ans, timeout).unwrap_or_else(|p| p.into_inner());
+        if ready(&guard) {
+            guard.take().map(|(_, r)| r)
+        } else {
+            None
         }
     }
 
@@ -254,12 +263,14 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
             }
             Ok(Ok(WorkReply::Screen(id, out))) => {
                 *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Ok(out)));
+                s.screen_done.notify_all();
             }
             Ok(Err(why)) => {
                 let msg = format!("hybrid AI worker failed: {why}");
                 *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
                 *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
                 s.done.notify_all();
+                s.screen_done.notify_all();
                 return;
             }
             Err(_) => {
@@ -267,6 +278,7 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
                 *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
                 *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
                 s.done.notify_all();
+                s.screen_done.notify_all();
                 return;
             }
         }
@@ -477,7 +489,7 @@ impl HybridAi {
                 // Screen changed while worker was computing; discard stale request and re-evaluate.
                 r.pending_screen = None;
             } else if let Some(w) = &self.worker {
-                match w.poll_screen(job_id) {
+                match w.poll_screen_timeout(job_id, std::time::Duration::from_millis(2)) {
                     Some(Ok(out)) => {
                         r.pending_screen = None;
                         r.button_effects = out.button_effects;
