@@ -2937,18 +2937,6 @@ pub fn decide_screen_with_telemetry(
 
     let max_dec = net.screen_decisions();
     let code_plans = enumerate_legal_code_plans(b, side, &legal, &logits);
-    let best_code_plan: Option<&[usize]> = code_plans
-        .iter()
-        .max_by(|a, b| {
-            a.len()
-                .cmp(&b.len())
-                .then_with(|| {
-                    let sa: f32 = a.iter().map(|&i| logits[i]).sum();
-                    let sb: f32 = b.iter().map(|&i| logits[i]).sum();
-                    sa.total_cmp(&sb)
-                })
-        })
-        .map(Vec::as_slice);
     let run_plan_to_fight = |mut cur: Battle, plan: &[usize], rng: &mut SplitMix64| -> Battle {
         for &sl in plan {
             if cur.round.mode != mode::CUSTOM {
@@ -2994,14 +2982,13 @@ pub fn decide_screen_with_telemetry(
                 alt_branch_v = alt_branch_v.max(score_fight_start(&end_soul, obs, scratch));
             }
         }
-        // For form-list choices (e.g. EXE6 Crosses), also evaluate pairing the form with the longest
-        // legal code-group plan so every Cross is judged alongside a full compatible hand!
-        if matches!(choice, ScreenChoice::ChooseForm(_))
-            && after_first.round.mode == mode::CUSTOM
-            && let Some(plan) = best_code_plan
-        {
-            let end_fc = run_plan_to_fight(after_first.clone(), plan, &mut rng);
-            alt_branch_v = alt_branch_v.max(score_fight_start(&end_fc, obs, scratch));
+        // For form-list choices (e.g. EXE6 Crosses), evaluate pairing the form with all distinct
+        // compatible legal code-group plans (up to 4) so every Cross is judged with its best hand!
+        if matches!(choice, ScreenChoice::ChooseForm(_)) && after_first.round.mode == mode::CUSTOM {
+            for plan in code_plans.iter().take(4) {
+                let end_fc = run_plan_to_fight(after_first.clone(), plan, &mut rng);
+                alt_branch_v = alt_branch_v.max(score_fight_start(&end_fc, obs, scratch));
+            }
         }
         let end_b = if matches!(choice, ScreenChoice::Ok) {
             after_first
@@ -3080,7 +3067,7 @@ pub fn decide_screen_with_telemetry(
         && screen.trade.is_none()
         && best_q_a.is_some_and(|a| a >= SLOTS)
         && !enemy_has_elem;
-    let a = if opening_form_choice && knobs.candidates >= 4 {
+    let a = if !knobs.greedy && opening_form_choice && knobs.candidates >= 4 {
         let mut form_cands: Vec<(usize, f32)> = (SLOTS..spec::SCREEN_ACTIONS)
             .filter(|&i| logits[i].is_finite())
             .map(|i| (i, if q_scores[i].is_finite() { q_scores[i] } else { log_pi[i] }))
