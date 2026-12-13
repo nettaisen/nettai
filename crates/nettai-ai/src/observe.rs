@@ -1056,9 +1056,10 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
             for (k, t) in c.status_timers.iter().enumerate() {
                 row[objects::timers + k] = clip(*t as f32 / 120.0, 0.0, 4.0);
             }
-            row[objects::barrier + 1] = clip(b_amt as f32 / 200.0, 0.0, 2.0);
         }
+        // Barrier tier (Barrier10 / Barrier100 / Barrier200 / LifeAura) is visually public to both players.
         row[objects::barrier] = flag(b_up);
+        row[objects::barrier + 1] = clip(b_amt as f32 / 200.0, 0.0, 2.0);
     }
     if let Some(a) = o.actor.map(|a| b.actors.get(a)) {
         row[objects::actor] = 1.0;
