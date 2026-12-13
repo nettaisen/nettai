@@ -197,6 +197,8 @@ pub fn update(b: &mut Battle, r: ObjectRef) {
 /// `object_genericDestroy`: drop reservations, free collision, free.
 pub fn generic_destroy(b: &mut Battle, r: ObjectRef) {
     b.release_reservations(r);
+    b.field.objects.unregister(r);
+    b.field.objects.leave_stage(r);
     if let Some(c) = b.objects.get(r).collision {
         b.collision.free(c);
     }

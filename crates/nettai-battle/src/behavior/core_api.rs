@@ -1465,14 +1465,21 @@ impl CoreApi for Battle {
     }
 
     fn all_field_objects(&self) -> Vec<ObjectRef> {
-        self.field.objects.slots.iter().flatten().copied().collect()
+        self.field
+            .objects
+            .slots
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&r| self.objects.is_allocated(r))
+            .collect()
     }
 
     fn field_object_slot(&self, side: u8, i: u8) -> Option<ObjectRef> {
         if i >= 3 {
             return None;
         }
-        self.field.objects.slots[(side as usize & 1) * 3 + i as usize]
+        self.field.objects.slots[(side as usize & 1) * 3 + i as usize].filter(|&r| self.objects.is_allocated(r))
     }
 
     fn battle_time(&self) -> u32 {
@@ -1481,7 +1488,12 @@ impl CoreApi for Battle {
 
     fn side_field_objects(&self, side: u8) -> Vec<ObjectRef> {
         let first = (side as usize & 1) * 3;
-        self.field.objects.slots[first..first + 3].iter().flatten().copied().collect()
+        self.field.objects.slots[first..first + 3]
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&r| self.objects.is_allocated(r))
+            .collect()
     }
 
     fn panel_center(&self, p: PanelPos) -> (i32, i32) {
@@ -1694,6 +1706,8 @@ impl CoreApi for Battle {
     }
 
     fn free(&mut self, o: ObjectRef) {
+        self.field.objects.unregister(o);
+        self.field.objects.leave_stage(o);
         self.objects.free(o);
     }
 

@@ -302,6 +302,9 @@ pub fn absorb(b: &mut Battle, obj: ObjectRef, absorber: ObjectRef) {
 pub fn absorb_all(b: &mut Battle, absorber: ObjectRef) {
     for i in 0..b.field.objects.slots.len() {
         let Some(obj) = b.field.objects.slots[i] else { continue };
+        if !b.objects.is_allocated(obj) {
+            continue;
+        }
         let o = b.objects.get(obj);
         if !b.content.identity(o.identity).absorbable {
             continue;
