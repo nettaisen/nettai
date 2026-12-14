@@ -56,6 +56,8 @@ uv run --no-sync python -m nettai_ai.evaluate "$CANDIDATE" \
   --against "$BASE" --both-orders --threads 16
 ```
 
+To compare a 0.34 release with the current controller, first run `uv run --no-sync python -m nettai_ai.upgrade_034 "$OLD_WEIGHTS" "$BASE"` with a new output path. This gives the extra observation columns zero weight while preserving the original search settings, including `combo_4way`. Both policies then use the current simulator and delay rules. Record that distinction when comparing scores with historical releases.
+
 The first comparison uses 120 mirrored games across EXE6, EXE5 and EXE4. Swapping policies again with `--both-orders` checks whether the random streams favor one ordering. The repeated deals are dependent. Use `--suite sp` to stop after the head-to-head comparison.
 
 With the current bridge, both player orders share one work queue. After the candidate wins, a separate queue interleaves all three confirmation suites. Each suite keeps its own seeds, game counts and scores. Rebuild the bridge to enable this. Older builds run the groups in sequence.

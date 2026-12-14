@@ -23,6 +23,12 @@ The live player is `AiController`. Practice uses `WaitingController` while the w
 
 The live worker previously skipped tick zero because its first scheduled job targeted a later tick. It now starts during the turn banner from the same sanitized snapshot as inline play. The snapshot must have been visible for the full delay. The worker sends no buttons during the banner. The opening regression test confirms matching first buttons, hold durations and command queues in all three games.
 
+## Comparing published weights
+
+The original release scores against Heuristic Hard were [0.34-r3](https://github.com/nettaisen/nettai-ai/releases/tag/0.34-r3) at 730–470–0 (1576 Elo) and 0.35-r1 at 785–415–0 (1611 Elo). Their 35-point difference is historical. The earlier head-to-head result of 66–53–1 (+38 Elo) used a converted 0.34-r3 opponent with four-direction combo search disabled. That comparison did not preserve all the settings of 0.34-r3.
+
+The new [conversion tool](nettai_ai/upgrade_034.py) retains the official settings and inserts zero weights for the new observations. All 212 tensors were verified against the downloaded 0.34-r3 release. Its SHA-256 digest is `0e90f1cbe5a3f84b40a4819384646278d02059d869577150db05ba674376a48b`. A fresh evaluation uses these settings and the same delayed controller as the reference.
+
 ## Comparisons
 
 The published controller originally scored 785–415–0 (1611 Elo). The opening fallback could use fresh observations. With delayed history and private inputs cleared during freezes, the same weights scored 759–441–0 (1594 Elo), including 315–165–0 on UNSEEN480 (1612 Elo). Compare new candidates with the corrected controller on both neural seats. Keep the historical Heuristic Hard opponent fixed at 1500.
@@ -84,6 +90,7 @@ The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 
 |---|---|---|---|---|
 | Corrected reference | 258–142–0 (1604) | 235–165–0 (1561) | 266–134–0 (1619) | 759–441–0 (1594) |
 | Reduced policy weight | 247–153–0 (1583) | 229–171–0 (1551) | 258–142–0 (1604) | 734–466–0 (1579) |
+| Policy from paired actions | 248–152–0 (1585) | 240–160–0 (1570) | 252–148–0 (1592) | 740–460–0 (1583) |
 
 The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. With identical weights it scored 59–61–0 (−6 Elo), then 110–130–0 (−29 Elo) across both orders. Keep the release profiles for existing weights. Revisit before retraining the chip encoder.
 
@@ -91,9 +98,13 @@ The chip measurement sandbox could retain collisions at a player's previous pane
 
 The action trial drew 1,000 ordinary deals across the three games. In 965 deals, two different inputs were available at an idle decision in the sampling window. Both continuations started from the same observation with matching random streams. Over the next 300 active ticks, the original choice produced a higher score in 328 cases, tied in 312 and scored lower in 325. These are short comparisons of HP lead or a terminal outcome. No Elo applies. The policy fit used 724 pairs. Its loss improvement on the remaining 241 pairs was 0.0032 with a standard error of 0.0153.
 
-The paired-action policy went 64–56–0 (+23 Elo) on SP120, then 121–119–0 (+3 Elo) over both orders. The tactical test gained two clears and lost two clears on different hands. Early WindRack use was unchanged on all matched hands. TenguCross selection and HP trade decisions remain unmeasured for this trial.
+The paired-action policy went 64–56–0 (+23 Elo) on SP120, then 121–119–0 (+3 Elo) over both orders. It fell short on the full test, including 298–182–0 (1586 Elo) on UNSEEN480. Keep the corrected reference. The tactical test gained two clears and lost two clears on different hands. Early WindRack use was unchanged on all matched hands. TenguCross selection and HP trade decisions remain unmeasured for this trial.
 
 An offline analysis changed only the fight output of FastLeaf. It used the same delayed neural self-play archive as the ordinary-start model, keeping mirrored games together. Of 480 deals, 288 were used for fitting, 96 for selecting the regularization strength and 96 for testing. The test mean squared error for discounted HP changes fell from 0.04989 to 0.04866. This improved prediction in each game. The archived experiment guidance warns that this type of fit can hurt actual play. The queued match was canceled before starting. Keep this analysis separate from candidate weights and keep the fight output frozen. Its separate EXE6 diagnostic shared 186 eligible hands with the reference. It spent WindRack early in 48 instead of 39 and cleared 108 instead of 128. Releases in the middle from an edge start stayed at 55/66. Moving-target hits from a middle start rose from 73 to 80 of 120.
+
+### Current training
+
+The next run began at 10:41 a.m. Pacific on December 14 with seed 81741035. It collects 320 paired deals in four batches from the corrected reference against neural opponents only. Each batch saves the complete pairs and the sampled decisions. The policy update uses match outcomes and keeps FastLeaf frozen. Compare the new weights with the reference in both orders and run the full test if they pass.
 
 ### Training and evaluation speed
 
