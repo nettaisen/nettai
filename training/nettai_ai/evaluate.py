@@ -1,4 +1,4 @@
-"""Mirrored duplicate deals for the three-game hybrid AI ladder."""
+"""Mirrored duplicate deals for the three-game AI ladder."""
 
 from __future__ import annotations
 

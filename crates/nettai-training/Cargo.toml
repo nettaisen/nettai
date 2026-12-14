@@ -15,7 +15,7 @@ nettai-match = { path = "../nettai-match" }
 nettai-netplay = { path = "../nettai-netplay" }
 # A game's battle content, loaded from its Luau (`pack::load_battle`).
 nettai-content = { path = "../nettai-content" }
-# Pure Hybrid NN AI inference, exact simulation helpers, and protocol discovery (no frontend).
+# Pure AI inference, exact simulation helpers, and protocol discovery (no frontend).
 nettai-ai = { path = "../nettai-ai" }
 
 [features]

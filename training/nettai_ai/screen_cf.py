@@ -19,7 +19,7 @@ from .paired_grpo import load_policy
 
 
 def collect(pool, path, weights, seed, rounds):
-    """Collect only from hybrid self-play. Preserve seed boundaries on disk."""
+    """Collect only from neural self-play. Preserve seed boundaries on disk."""
     policy = agent(weights)
     batch = pool.collect_screen_cf(rounds, policy, policy, seed, 6, 720, 0.08)
     arrays = {k: batch[k] for k in ("phase", "outcome", "search_value")}

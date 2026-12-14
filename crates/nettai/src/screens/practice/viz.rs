@@ -1,11 +1,11 @@
 //! Live Neural Network + Search visualizer state for Practice mode (`PracticeAiViz`, `practice.slint`).
 //!
-//! Reads [`HybridTelemetry`] snapshots produced by the Hybrid AI worker thread, keeps an 80-point
+//! Reads [`Telemetry`] snapshots produced by the AI worker thread, keeps an 80-point
 //! rolling history of `V(s)` for the SVG sparkline, and projects everything into Slint's [`AiVizData`].
 
 use std::collections::VecDeque;
 
-use nettai_ai::viz::{HybridTelemetry, HybridTelemetrySnapshot, VizPhase};
+use nettai_ai::viz::{Telemetry, TelemetrySnapshot, VizPhase};
 use nettai_ui::{AiVizAction, AiVizCell, AiVizData, PracticeView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -24,9 +24,9 @@ pub(crate) struct AiVizState {
 
 impl AiVizState {
     /// Sync telemetry from `telemetry` into `PracticeView`, enabling telemetry collection
-    /// whenever the Hybrid AI is plugged in (corner badge shows live win %; full panel updates
+    /// whenever the AI is plugged in (corner badge shows live win %; full panel updates
     /// only when new decisions arrive).
-    pub(crate) fn sync(&mut self, view: &PracticeView<'_>, telemetry: &HybridTelemetry) {
+    pub(crate) fn sync(&mut self, view: &PracticeView<'_>, telemetry: &Telemetry) {
         let open = view.get_ai_viz_open();
         telemetry.set_enabled(true);
         let seq = telemetry.seq();
@@ -59,7 +59,7 @@ impl AiVizState {
         }
     }
 
-    fn build_data(&self, snap: &HybridTelemetrySnapshot, detailed: bool) -> AiVizData {
+    fn build_data(&self, snap: &TelemetrySnapshot, detailed: bool) -> AiVizData {
         let eval_pos = (0.5 * (snap.value + 1.0)).clamp(0.0, 1.0);
         let win_pct = (eval_pos * 100.0).round() as i32;
         if !detailed {

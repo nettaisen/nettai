@@ -1,4 +1,4 @@
-//! Fair, mirrored observation encoder for the Hybrid AI.
+//! Fair, mirrored observation encoder for the AI.
 //!
 //! Reads strictly what the viewer's console shows (tested byte-for-byte against
 //! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
@@ -70,19 +70,19 @@ pub struct SetBuf {
 
 /// Preallocated observation container for [`encode`].
 #[derive(Clone, Debug, PartialEq)]
-pub struct HybridObs {
+pub struct Observation {
     pub sets: Vec<SetBuf>,
 }
 
-impl Default for HybridObs {
-    fn default() -> HybridObs {
-        HybridObs::new()
+impl Default for Observation {
+    fn default() -> Observation {
+        Observation::new()
     }
 }
 
-impl HybridObs {
-    pub fn new() -> HybridObs {
-        HybridObs {
+impl Observation {
+    pub fn new() -> Observation {
+        Observation {
             sets: spec::SETS
                 .iter()
                 .map(|s| SetBuf {
@@ -116,7 +116,7 @@ impl HybridObs {
 
 /// Precomputed hashed name IDs, behavioral chip fingerprints, and rules-scalar schema for a game's `Content`.
 #[derive(Clone, Debug)]
-pub struct HybridNames {
+pub struct Names {
     chips: Vec<[i32; 2]>,
     chip_profiles: Arc<Vec<[f32; PROBE_WIDTH]>>,
     kinds: Vec<[i32; 2]>,
@@ -139,8 +139,8 @@ struct Scalar {
     name: [i32; 2],
 }
 
-impl HybridNames {
-    pub fn of(content: &Arc<Content>) -> HybridNames {
+impl Names {
+    pub fn of(content: &Arc<Content>) -> Names {
         let d = &content.defs;
         let keys = |it: &mut dyn Iterator<Item = &str>| it.map(names::ids).collect::<Vec<_>>();
         let mut scalars = Vec::new();
@@ -152,7 +152,7 @@ impl HybridNames {
             .into_iter()
             .map(|r| (r, (0..u16::MAX).map_while(|h| nettai_match::ids::key_of(content, r, h)).map(names::ids).collect()))
             .collect();
-        HybridNames {
+        Names {
             chips: keys(&mut d.chips.iter().map(|c| c.key.as_str())),
             chip_profiles: probe::chip_profiles(content),
             kinds: keys(&mut d.kinds.iter().map(|c| c.key.as_str())),
@@ -472,7 +472,7 @@ impl MatchMemory {
 
 /// Viewer-side context outside the raw `Battle` struct.
 #[derive(Clone, Copy, Debug)]
-pub struct HybridExtra {
+pub struct ObservationExtras {
     pub delay: u16,
     pub log: AttackHistory,
     pub refused_slots: u16,
@@ -489,9 +489,9 @@ pub struct HybridExtra {
     pub memory: MatchMemory,
 }
 
-impl Default for HybridExtra {
-    fn default() -> HybridExtra {
-        HybridExtra {
+impl Default for ObservationExtras {
+    fn default() -> ObservationExtras {
+        ObservationExtras {
             delay: 0,
             log: AttackHistory::default(),
             refused_slots: 0,
@@ -565,7 +565,7 @@ enum Rel {
 
 struct View<'a> {
     b: &'a Battle,
-    names: &'a HybridNames,
+    names: &'a Names,
     me: u8,
     them: u8,
     sees: bool,
@@ -630,7 +630,7 @@ fn navis(b: &Battle, me: u8, them: u8) -> (Option<ObjectRef>, Option<ObjectRef>)
 }
 
 /// Encode `viewer`'s fair observation of `b` into `out`.
-pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
+pub fn encode(b: &Battle, viewer: u8, names: &Names, extra: &ObservationExtras, out: &mut Observation) {
     out.clear();
     let me = viewer & 1;
     let them = me ^ 1;
@@ -656,7 +656,7 @@ pub fn encode(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, 
 }
 
 /// Fast leaf observation encoder for `FastLeafValue` (skips the 96-token `rules` set).
-pub fn encode_fast_leaf(b: &Battle, viewer: u8, names: &HybridNames, extra: &HybridExtra, out: &mut HybridObs) {
+pub fn encode_fast_leaf(b: &Battle, viewer: u8, names: &Names, extra: &ObservationExtras, out: &mut Observation) {
     out.clear();
     let me = viewer & 1;
     let them = me ^ 1;
@@ -692,7 +692,7 @@ fn phase(b: &Battle) -> usize {
     }
 }
 
-fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, extra: &HybridExtra, out: &mut HybridObs) {
+fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, extra: &ObservationExtras, out: &mut Observation) {
     let b = v.b;
     let (row, ids) = out.token(spec::GENERAL, 0);
     one_hot(row, general::phase, 4, phase(b));
@@ -860,7 +860,7 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
 
 const BODY_OF: [CollisionTypes; 2] = [CollisionTypes::BODY_SIDE0, CollisionTypes::BODY_SIDE1];
 
-fn encode_panels(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+fn encode_panels(v: &View, extra: &ObservationExtras, out: &mut Observation) {
     let b = v.b;
     let rules = &b.game_rules().panels;
     for y in 1..=3u8 {
@@ -960,7 +960,7 @@ const STATUS_BITS: [StatusFlags; 21] = [
     StatusFlags::BUBBLED,
 ];
 
-fn encode_objects(v: &View, out: &mut HybridObs) {
+fn encode_objects(v: &View, out: &mut Observation) {
     let b = v.b;
     let mut n = 0;
     for pool in [Pool::Actor, Pool::Attack, Pool::Effect] {
@@ -977,7 +977,7 @@ fn encode_objects(v: &View, out: &mut HybridObs) {
     }
 }
 
-fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
+fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Observation) {
     let b = v.b;
     let o = b.objects.get(r);
     let (row, ids) = out.token(spec::OBJECTS, i);
@@ -1411,7 +1411,7 @@ fn find_pa_slot_indices(dealt: &[(usize, nettai_battle::custom::FolderChip)], re
     }
 }
 
-fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+fn encode_chips(v: &View, extra: &ObservationExtras, out: &mut Observation) {
     let b = v.b;
     let content = &*b.content;
     // Own hand in fight (next chip first).
@@ -1637,7 +1637,7 @@ fn encode_chips(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
     }
 }
 
-fn encode_rules(v: &View, out: &mut HybridObs) {
+fn encode_rules(v: &View, out: &mut Observation) {
     let b = v.b;
     let defs = &b.content.defs;
     let Some(r) = defs.rules() else { return };
@@ -1715,7 +1715,7 @@ fn place<'s>(schema: &'s Schema, s: &Scalar) -> Option<nettai_content_api::Place
     }
 }
 
-fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
+fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut Observation) {
     let b = v.b;
     let content = &*b.content;
     let side = &b.custom.sides[v.me as usize];
@@ -1738,7 +1738,7 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
         }
     }
     let mut n = 0;
-    let mut put = |out: &mut HybridObs, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
+    let mut put = |out: &mut Observation, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
         if n == spec::SETS[spec::FORMS].count {
             return;
         }
@@ -1798,7 +1798,7 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut HybridObs) {
     }
 }
 
-fn encode_opp_used(v: &View, extra: &HybridExtra, out: &mut HybridObs) {
+fn encode_opp_used(v: &View, extra: &ObservationExtras, out: &mut Observation) {
     let content = &*v.b.content;
     let now = v.b.round.battle_time;
     let mut n = 0usize;

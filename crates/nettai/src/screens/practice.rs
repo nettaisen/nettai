@@ -170,7 +170,7 @@ pub struct Shared {
     /// What the menu of a session another screen started was left at when that screen stopped it for a while
     /// ([`stop`]: a phone's STOP PRACTICE): its next session in the same wait starts on it. [`end`] forgets it.
     waiting: Option<Kept>,
-    /// Downloadable Hybrid NN weights, asked for when Fights is first picked.
+    /// Downloadable neural network weights, asked for when Fights is first picked.
     weights: weights::Weights,
 }
 

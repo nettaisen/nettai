@@ -187,9 +187,10 @@ pub const FORM_ENTRIES: usize = nettai_battle::custom::screen::FORM_LIST_ENTRIES
 /// Direct custom-screen actions: 12 slot pointers + 5 form-list entries.
 pub const SCREEN_ACTIONS: usize = SLOT_TOKENS + FORM_ENTRIES;
 
-/// Canonical text description of the hybrid observation layout.
+/// Canonical text description of the observation layout.
 pub fn text() -> String {
     let mut out = format!(
+        // The original header is part of the observation hash stored in published weights.
         "nettai hybrid observation v1\nnames {} buckets {}\nfight actions {FIGHT_ACTIONS}\nopp actions {FIGHT_ACTIONS}\nscreen actions {SCREEN_ACTIONS} form entries {FORM_ENTRIES}\n",
         names::DESCRIPTION,
         names::BUCKETS,

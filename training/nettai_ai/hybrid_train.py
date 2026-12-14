@@ -125,14 +125,14 @@ def load_config(path: str | None, overrides: list[str]) -> HybridTrainConfig:
         raw = tomllib.loads(Path(path).read_text())
         for k, v in raw.items():
             if not hasattr(cfg, k):
-                raise ValueError(f"unknown hybrid config key {k!r}")
+                raise ValueError(f"unknown training config key {k!r}")
             setattr(cfg, k, v)
     for item in overrides:
         if "=" not in item:
             raise ValueError(f"--set expects key=value, got {item!r}")
         k, val = item.split("=", 1)
         if not hasattr(cfg, k):
-            raise ValueError(f"unknown hybrid config key {k!r}")
+            raise ValueError(f"unknown training config key {k!r}")
         cur = getattr(cfg, k)
         if isinstance(cur, bool):
             parsed: Any = val.lower() in ("1", "true", "yes")
@@ -815,7 +815,7 @@ def main() -> None:
 
         prev_weights = snapshots[-1] if snapshots else (run_dir / "latest.safetensors")
         t0 = time.time()
-        print(f"\n[Gen {gen}/{cfg.iterations}] Collecting {cfg.rounds_per_iter} Hybrid self-play rounds (lr={lr:.2e})...")
+        print(f"\n[Gen {gen}/{cfg.iterations}] Collecting {cfg.rounds_per_iter} self-play rounds (lr={lr:.2e})...")
         batch = collect_expert_iteration(pool, prev_weights, snapshots[:-1], cfg, gen, seed=cfg.seed * 100_000 + gen * 1000, rng=rng)
         print(f"  collected {batch['n']:,} decisions in {time.time() - t0:.1f}s")
 

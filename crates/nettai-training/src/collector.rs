@@ -10,10 +10,10 @@ use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
 use crate::heuristic;
 use nettai_ai::act;
-use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch};
-use nettai_ai::observe::{self, AttackHistory, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
+use nettai_ai::net::{Heads, Network, Scratch, SearchConfig};
+use nettai_ai::observe::{self, AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_screen_actions, probe_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
-use nettai_ai::search::{self, HybridFightCtx, ProtocolCache, opener_wait, screen_choice_to_action};
+use nettai_ai::search::{self, FightContext, ProtocolCache, opener_wait, screen_choice_to_action};
 use nettai_ai::sim;
 use nettai_ai::spec;
 use nettai_battle::battle::{fight, mode};
@@ -57,9 +57,9 @@ pub use heuristic::Level as HeuristicLevel;
 pub enum SeatAgent {
     Heuristic(heuristic::Level),
     Bot(BotKind),
-    Hybrid {
-        net: Arc<HybridNet>,
-        knobs: HybridKnobs,
+    Neural {
+        net: Arc<Network>,
+        knobs: SearchConfig,
         search_temp: f32,
         /// Optional diagnostic-only overrides: swap screen or fight with heuristic to isolate bottlenecks.
         screen_override: Option<heuristic::Level>,
@@ -67,7 +67,7 @@ pub enum SeatAgent {
     },
 }
 
-/// Configuration for [`HybridCollector`].
+/// Configuration for [`Collector`].
 #[derive(Clone, Debug)]
 pub struct CollectorConfig {
     pub games: Vec<String>,
@@ -93,7 +93,7 @@ impl Default for CollectorConfig {
     }
 }
 
-/// Options for one [`HybridCollector::collect`] batch.
+/// Options for one [`Collector::collect`] batch.
 #[derive(Clone)]
 pub struct CollectOpts {
     pub rounds: usize,
@@ -105,13 +105,13 @@ pub struct CollectOpts {
     pub record_seats: [bool; 2],
     pub fight_sample_rate: f32,
     pub judged_cost: f32,
-    /// Optional shadow teacher for on-policy DAgger labeling on [`SeatAgent::Hybrid`] seats:
-    /// Hybrid still executes its own actions (visiting its own state distribution), while
+    /// Optional shadow teacher for on-policy DAgger labeling on [`SeatAgent::Neural`] seats:
+    /// The neural policy still executes its own actions (visiting its own state distribution), while
     /// the shadow teacher records what it would have pressed on those exact delayed states.
     pub teacher: Option<heuristic::Level>,
 }
 
-/// Options for pure self-play counterfactual Custom Screen rollouts ([`HybridCollector::collect_screen_cf`]).
+/// Options for pure self-play counterfactual Custom Screen rollouts ([`Collector::collect_screen_cf`]).
 #[derive(Clone)]
 pub struct ScreenCfOpts {
     pub rounds: usize,
@@ -124,7 +124,7 @@ pub struct ScreenCfOpts {
 }
 
 /// Options for causal pairwise Common-Random-Numbers (CRN) fight counterfactual
-/// collection ([`HybridCollector::collect_fight_cf`]).
+/// collection ([`Collector::collect_fight_cf`]).
 #[derive(Clone)]
 pub struct FightCfOpts {
     pub rounds: usize,
@@ -136,7 +136,7 @@ pub struct FightCfOpts {
     pub rollout_ticks: u32,
 }
 
-/// Options for variance-reduced paired duplicate-deal self-play ([`HybridCollector::collect_paired_selfplay`]).
+/// Options for variance-reduced paired duplicate-deal self-play ([`Collector::collect_paired_selfplay`]).
 #[derive(Clone)]
 pub struct PairedSelfPlayOpts {
     pub deals: usize,
@@ -226,7 +226,7 @@ impl CollectedBatch {
         }
     }
 
-    fn push_sample(&mut self, obs: &HybridObs, rec: &PendingSample, outcome: f32, hp_delta: f32, game: i8) {
+    fn push_sample(&mut self, obs: &Observation, rec: &PendingSample, outcome: f32, hp_delta: f32, game: i8) {
         self.n += 1;
         for (si, set) in spec::SETS.iter().enumerate() {
             let src = &obs.sets[si];
@@ -327,37 +327,37 @@ struct LoadedGame {
     name: String,
     content: Arc<Content>,
     maker: Maker,
-    names: HybridNames,
+    names: Names,
 }
 
 /// Multi-threaded game runner holding loaded game contents & build makers.
-pub struct HybridCollector {
+pub struct Collector {
     cfg: CollectorConfig,
     games: Arc<Vec<LoadedGame>>,
 }
 
-impl HybridCollector {
-    pub fn new(cfg: CollectorConfig) -> Result<HybridCollector, String> {
+impl Collector {
+    pub fn new(cfg: CollectorConfig) -> Result<Collector, String> {
         quiet_engine_panics();
         let mut games = Vec::with_capacity(cfg.games.len());
         for name in &cfg.games {
             let content = load_game(cfg.content.as_deref(), name)?;
             let maker = Maker::new(&content)?;
-            let names = HybridNames::of(&content);
+            let names = Names::of(&content);
             games.push(LoadedGame { name: name.clone(), content, maker, names });
         }
-        Ok(HybridCollector { cfg, games: Arc::new(games) })
+        Ok(Collector { cfg, games: Arc::new(games) })
     }
 
-    pub fn with_contents(cfg: CollectorConfig, contents: Vec<(String, Arc<Content>)>) -> Result<HybridCollector, String> {
+    pub fn with_contents(cfg: CollectorConfig, contents: Vec<(String, Arc<Content>)>) -> Result<Collector, String> {
         quiet_engine_panics();
         let mut games = Vec::with_capacity(contents.len());
         for (name, content) in contents {
             let maker = Maker::new(&content)?;
-            let names = HybridNames::of(&content);
+            let names = Names::of(&content);
             games.push(LoadedGame { name, content, maker, names });
         }
-        Ok(HybridCollector { cfg, games: Arc::new(games) })
+        Ok(Collector { cfg, games: Arc::new(games) })
     }
 
     pub fn games(&self) -> Vec<String> {
@@ -420,8 +420,8 @@ impl HybridCollector {
     /// built by Heuristic Hard) and 1..K distinct negative completed hands (`outcome == -1.0`,
     /// built by rolling out `agent`'s other candidate first clicks via `complete_screen_to_fight`).
     pub fn collect_screen_rankings(&self, rounds: usize, agent: SeatAgent, seed: u64, max_candidates: usize) -> Result<CollectedBatch, String> {
-        let SeatAgent::Hybrid { net, knobs, .. } = agent else {
-            return Err("collect_screen_rankings requires a Hybrid agent".into());
+        let SeatAgent::Neural { net, knobs, .. } = agent else {
+            return Err("collect_screen_rankings requires a neural agent".into());
         };
         let t0 = Instant::now();
         let threads = self.cfg.threads.max(1).min(rounds.max(1));
@@ -458,7 +458,7 @@ impl HybridCollector {
     /// On each fresh Custom Screen (`selected == 0`) visited by `opts.agent`, branches `K`
     /// distinct candidate opening clicks from the exact same battle state, completes each hand
     /// against `opts.opponent` with a shared RNG seed, and simulates `opts.rollout_ticks`
-    /// undimmed fight ticks (~1-2 turns) using fast Hybrid search.
+    /// undimmed fight ticks (~1-2 turns) using fast neural search.
     ///
     /// Returns a compact CSR [`CollectedBatch`] containing:
     /// - `phase == 1`: `fight_start` observations grouped by `search_value == group_id`, with
@@ -467,8 +467,8 @@ impl HybridCollector {
     ///   `pi_screen` = counterfactual softmax over tested candidates, `hp_delta = best_cf - mean_cf`,
     ///   `outcome = best_cf - worst_cf`, `opp_action = best_cand_action`.
     pub fn collect_screen_cf(&self, opts: ScreenCfOpts) -> Result<CollectedBatch, String> {
-        let SeatAgent::Hybrid { ref net, ref knobs, .. } = opts.agent else {
-            return Err("collect_screen_cf requires a Hybrid agent".into());
+        let SeatAgent::Neural { ref net, ref knobs, .. } = opts.agent else {
+            return Err("collect_screen_cf requires a neural agent".into());
         };
         let net = net.clone();
         let knobs = knobs.clone();
@@ -515,8 +515,8 @@ impl HybridCollector {
     /// `opp_action = branch_tag` (`0=stand, 1=fire_a, 2=move/special`), `hp_delta = future_ret`,
     /// `outcome = hp_lead_leaf`, and `search_value = future_ret - stand_ret`.
     pub fn collect_fight_cf(&self, opts: FightCfOpts) -> Result<CollectedBatch, String> {
-        let SeatAgent::Hybrid { ref net, ref knobs, .. } = opts.agent else {
-            return Err("collect_fight_cf requires a Hybrid agent".into());
+        let SeatAgent::Neural { ref net, ref knobs, .. } = opts.agent else {
+            return Err("collect_fight_cf requires a neural agent".into());
         };
         let net = net.clone();
         let knobs = knobs.clone();
@@ -637,13 +637,13 @@ impl HybridCollector {
                 let next = next.clone();
                 let results = results.clone();
                 scope.spawn(move || {
-                    let mut obs = HybridObs::new();
+                    let mut obs = Observation::new();
                     let mut s0 = match &pa {
-                        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+                        SeatAgent::Neural { net, .. } => Some(net.scratch()),
                         _ => None,
                     };
                     let mut s1 = match &pb {
-                        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+                        SeatAgent::Neural { net, .. } => Some(net.scratch()),
                         _ => None,
                     };
                     loop {
@@ -746,9 +746,9 @@ fn run_duplicate_leg(
     deal_seed: u64,
     leg: usize,
     mirror: bool,
-    obs: &mut HybridObs,
-    sa: Option<&mut HybridScratch>,
-    sb: Option<&mut HybridScratch>,
+    obs: &mut Observation,
+    sa: Option<&mut Scratch>,
+    sb: Option<&mut Scratch>,
 ) -> Result<DuelLegOutcome, String> {
     let mut picks = Picks::new(deal_seed as u32);
     let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
@@ -821,13 +821,13 @@ fn collect_worker(
     next: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
-    let mut obs = HybridObs::new();
+    let mut obs = Observation::new();
     let mut s0 = match &opts.seat0 {
-        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        SeatAgent::Neural { net, .. } => Some(net.scratch()),
         _ => None,
     };
     let mut s1 = match &opts.seat1 {
-        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        SeatAgent::Neural { net, .. } => Some(net.scratch()),
         _ => None,
     };
 
@@ -893,8 +893,8 @@ fn collect_worker(
 fn collect_screen_rankings_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
-    net: &Arc<HybridNet>,
-    knobs: &HybridKnobs,
+    net: &Arc<Network>,
+    knobs: &SearchConfig,
     rounds: usize,
     seed: u64,
     max_candidates: usize,
@@ -902,7 +902,7 @@ fn collect_screen_rankings_worker(
     next_gid: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
-    let mut obs = HybridObs::new();
+    let mut obs = Observation::new();
     let mut scratch = net.scratch();
 
     let hand_sig = |b: &Battle, side: usize| {
@@ -965,7 +965,7 @@ fn collect_screen_rankings_worker(
 
             // On fresh custom screen (`selected == 0`, once per screen visit per side), build
             // one contrastive group: 1 positive (Heuristic Hard completed hand) + 1..K distinct
-            // negatives (Hybrid's other candidate first clicks completed via `complete_screen_to_fight`).
+            // negatives (the neural policy's other candidate first clicks completed via `complete_screen_to_fight`).
             if in_custom {
                 for side in 0..2usize {
                     let s_u8 = side as u8;
@@ -1006,17 +1006,17 @@ fn collect_screen_rankings_worker(
                     }
                     let pos_sig = hand_sig(&teacher_b, side);
 
-                    // 2. Candidate negatives from Hybrid's legal openings completed via `complete_screen_to_fight`.
+                    // 2. Candidate negatives from the neural policy's legal openings completed via `complete_screen_to_fight`.
                     let legal = legal_screen_actions(&b, s_u8, 0, 0, false);
-                    let root_extra = HybridExtra {
+                    let root_extra = ObservationExtras {
                         delay: knobs.delay,
                         log: attack_log,
                         button_effects: probe_screen_buttons(&b, s_u8),
                         memory: memories[side],
-                        ..HybridExtra::default()
+                        ..ObservationExtras::default()
                     };
                     observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
-                    let out = net.forward(&obs, HybridHeads::Screen, &mut scratch);
+                    let out = net.forward(&obs, Heads::Screen, &mut scratch);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1058,9 +1058,9 @@ fn collect_screen_rankings_worker(
 
                     if !neg_battles.is_empty() {
                         let gid = next_gid.fetch_add(1, Ordering::Relaxed) as f32;
-                        let end_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[side], ..HybridExtra::default() };
+                        let end_extra = ObservationExtras { delay: knobs.delay, log: attack_log, memory: memories[side], ..ObservationExtras::default() };
                         let dummy = PendingSample {
-                            obs: HybridObs::new(),
+                            obs: Observation::new(),
                             phase: 1,
                             legal_screen: [false; spec::SCREEN_ACTIONS],
                             pi_fight: [0.0; spec::FIGHT_ACTIONS],
@@ -1131,7 +1131,7 @@ fn collect_screen_rankings_worker(
 
 fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
     match spec {
-        SeatAgent::Hybrid { net, knobs, search_temp, .. } => {
+        SeatAgent::Neural { net, knobs, search_temp, .. } => {
             let mut fk = knobs.clone();
             fk.k = fk.k.max(6);
             fk.candidates = fk.candidates.min(3);
@@ -1143,7 +1143,7 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.screen_lookahead = if net.has_fast_leaf() { knobs.screen_lookahead } else { 0 };
             fk.greedy = true;
             fk.epsilon = 0.0;
-            SeatAgent::Hybrid {
+            SeatAgent::Neural {
                 net: net.clone(),
                 knobs: fk,
                 search_temp: *search_temp,
@@ -1164,17 +1164,17 @@ fn complete_cf_screen_pair(
     prefix_actions: &[usize],
     maximal: bool,
     game: &LoadedGame,
-    net: &Arc<HybridNet>,
-    knobs: &HybridKnobs,
+    net: &Arc<Network>,
+    knobs: &SearchConfig,
     opp_spec: &SeatAgent,
     mem0: MatchMemory,
     mem1: MatchMemory,
     attack_log: AttackHistory,
     branch_seed: u64,
-    obs: &mut HybridObs,
-    scratch0: &mut HybridScratch,
-    mut scratch1: Option<&mut HybridScratch>,
-    out_steps: &mut Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)>,
+    obs: &mut Observation,
+    scratch0: &mut Scratch,
+    mut scratch1: Option<&mut Scratch>,
+    out_steps: &mut Vec<(Observation, [bool; spec::SCREEN_ACTIONS], usize)>,
 ) -> bool {
     let mut opp_seat = RuntimeSeat::from_spec(opp_spec.clone(), branch_seed ^ 0x1111, None);
     let mut rng0 = SplitMix64::new(branch_seed ^ 0x3333);
@@ -1220,7 +1220,7 @@ fn complete_cf_screen_pair(
             }
             let only_ok = dec0 >= max_dec;
             let legal = legal_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
-            let extra = HybridExtra {
+            let extra = ObservationExtras {
                 delay: knobs.delay,
                 log: attack_log,
                 refused_slots: ref_s0,
@@ -1229,20 +1229,20 @@ fn complete_cf_screen_pair(
                 only_ok,
                 button_effects: btn_eff0,
                 memory: mem0,
-                ..HybridExtra::default()
+                ..ObservationExtras::default()
             };
             let chosen_action: Option<usize> = if prefix_idx < prefix_actions.len() {
                 let a = prefix_actions[prefix_idx];
                 prefix_idx += 1;
                 if dec0 >= 1 && a < spec::SCREEN_ACTIONS && legal[a] {
-                    let mut step_obs = HybridObs::new();
+                    let mut step_obs = Observation::new();
                     observe::encode(b, 0, &game.names, &extra, &mut step_obs);
                     out_steps.push((step_obs, legal, a));
                 }
                 Some(a)
             } else {
                 observe::encode(b, 0, &game.names, &extra, obs);
-                let out = net.forward(obs, HybridHeads::Screen, scratch0);
+                let out = net.forward(obs, Heads::Screen, scratch0);
                 let mut logits = out.screen.unwrap();
                 for i in 0..spec::SCREEN_ACTIONS {
                     if !legal[i] {
@@ -1301,7 +1301,7 @@ fn complete_cf_screen_pair(
                     ticks[1] = PlayerTick::default().with_choice(Some(ch));
                 }
             }
-            RuntimeSeat::Hybrid {
+            RuntimeSeat::Neural {
                 net: onet,
                 knobs: oknobs,
                 screen_decisions,
@@ -1338,7 +1338,7 @@ fn complete_cf_screen_pair(
                         *buttons_probed = true;
                     }
                     let only_ok = *screen_decisions >= onet.screen_decisions();
-                    let extra = HybridExtra {
+                    let extra = ObservationExtras {
                         delay: oknobs.delay,
                         log: attack_log,
                         refused_slots: *refused_slots,
@@ -1347,9 +1347,9 @@ fn complete_cf_screen_pair(
                         only_ok,
                         button_effects: *button_effects,
                         memory: mem1,
-                        ..HybridExtra::default()
+                        ..ObservationExtras::default()
                     };
-                    let sc1 = scratch1.as_deref_mut().expect("opp hybrid scratch");
+                    let sc1 = scratch1.as_deref_mut().expect("opp network scratch");
                     if let Some(dec) = search::decide_screen(b, 1, &extra, oknobs, 0.01, srng.next_u64(), &game.names, onet, obs, sc1) {
                         *screen_decisions = screen_decisions.saturating_add(1);
                         *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
@@ -1388,17 +1388,17 @@ fn screen_training_preview(before: &Battle, exchanged: &Battle, seed: u64) -> Op
 fn collect_screen_cf_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
-    net: &Arc<HybridNet>,
-    knobs: &HybridKnobs,
+    net: &Arc<Network>,
+    knobs: &SearchConfig,
     opts: &ScreenCfOpts,
     next: &AtomicUsize,
     next_gid: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
-    let mut obs = HybridObs::new();
+    let mut obs = Observation::new();
     let mut scratch0 = net.scratch();
     let mut scratch1 = match &opts.opponent {
-        SeatAgent::Hybrid { net: onet, .. } => Some(onet.scratch()),
+        SeatAgent::Neural { net: onet, .. } => Some(onet.scratch()),
         _ => None,
     };
     let fast0 = fast_rollout_agent(&opts.agent);
@@ -1479,16 +1479,16 @@ fn collect_screen_cf_worker(
                 let legal = legal_screen_actions(&b, 0, 0, 0, false);
                 let legal_count = legal.iter().filter(|&&v| v).count();
                 if legal_count >= 2 {
-                    let root_extra = HybridExtra {
+                    let root_extra = ObservationExtras {
                         delay: knobs.delay,
                         log: attack_log,
                         button_effects: probe_screen_buttons(&b, 0),
                         memory: memories[0],
-                        ..HybridExtra::default()
+                        ..ObservationExtras::default()
                     };
-                    let mut root_obs = HybridObs::new();
+                    let mut root_obs = Observation::new();
                     observe::encode(&b, 0, &game.names, &root_extra, &mut root_obs);
-                    let out = net.forward(&root_obs, HybridHeads::Screen, &mut scratch0);
+                    let out = net.forward(&root_obs, Heads::Screen, &mut scratch0);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1535,9 +1535,9 @@ fn collect_screen_cf_worker(
 
                     let branch_seed = rng.next_u64();
                     let mut seen_sigs = Vec::with_capacity(cands.len() + 6);
-                    let mut branches: Vec<(usize, HybridObs, Battle, Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)>)> =
+                    let mut branches: Vec<(usize, Observation, Battle, Vec<(Observation, [bool; spec::SCREEN_ACTIONS], usize)>)> =
                         Vec::with_capacity(cands.len() + 6);
-                    let fs_extra = HybridExtra { delay: knobs.delay, log: attack_log, memory: memories[0], ..HybridExtra::default() };
+                    let fs_extra = ObservationExtras { delay: knobs.delay, log: attack_log, memory: memories[0], ..ObservationExtras::default() };
                     // Build combinatorial candidate plans: (root_action, prefix_actions, maximal)
                     let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 6);
                     for (ci, &a_k) in cands.iter().enumerate() {
@@ -1587,7 +1587,7 @@ fn collect_screen_cf_worker(
                             break;
                         }
                         let mut b_k = b.clone();
-                        let mut step_trace: Vec<(HybridObs, [bool; spec::SCREEN_ACTIONS], usize)> = Vec::with_capacity(6);
+                        let mut step_trace: Vec<(Observation, [bool; spec::SCREEN_ACTIONS], usize)> = Vec::with_capacity(6);
                         if !complete_cf_screen_pair(
                             &mut b_k,
                             &prefix,
@@ -1615,7 +1615,7 @@ fn collect_screen_cf_worker(
                             continue;
                         }
                         seen_sigs.push(sig);
-                        let mut fs_obs = HybridObs::new();
+                        let mut fs_obs = Observation::new();
                         observe::encode(&preview, 0, &game.names, &fs_extra, &mut fs_obs);
                         branches.push((a_k, fs_obs, b_k, step_trace));
                     }
@@ -1665,7 +1665,7 @@ fn collect_screen_cf_worker(
                             // Push fight_start counterfactual hand samples (phase == 1).
                             for ((a_k, fs_obs, _, _), &cf_ret) in branches.iter().zip(&rets) {
                                 let rec = PendingSample {
-                                    obs: HybridObs::new(),
+                                    obs: Observation::new(),
                                     phase: 1,
                                     legal_screen: [false; spec::SCREEN_ACTIONS],
                                     pi_fight: [0.0; spec::FIGHT_ACTIONS],
@@ -1704,7 +1704,7 @@ fn collect_screen_cf_worker(
                                 }
                             }
                             let root_rec = PendingSample {
-                                obs: HybridObs::new(),
+                                obs: Observation::new(),
                                 phase: 2,
                                 legal_screen: legal,
                                 pi_fight: [0.0; spec::FIGHT_ACTIONS],
@@ -1725,7 +1725,7 @@ fn collect_screen_cf_worker(
                                 let mut pi_step = [0.0f32; spec::SCREEN_ACTIONS];
                                 pi_step[*step_a] = 1.0;
                                 let step_rec = PendingSample {
-                                    obs: HybridObs::new(),
+                                    obs: Observation::new(),
                                     phase: 3,
                                     legal_screen: *step_legal,
                                     pi_fight: [0.0; spec::FIGHT_ACTIONS],
@@ -1746,7 +1746,7 @@ fn collect_screen_cf_worker(
                 }
             }
 
-            // Advance main self-play trajectory by one tick using fast Hybrid seats.
+            // Advance main self-play trajectory by one tick using fast neural seats.
             let mut opener_l = [false; 2];
             if sim::may_open(&b) {
                 let at = *opener_at.get_or_insert_with(|| {
@@ -1798,7 +1798,7 @@ fn collect_screen_cf_worker(
                             ticks[side] = PlayerTick::buttons(k);
                         }
                     }
-                    RuntimeSeat::Hybrid {
+                    RuntimeSeat::Neural {
                         net: snet,
                         knobs: sknobs,
                         search_temp,
@@ -1826,7 +1826,7 @@ fn collect_screen_cf_worker(
                         rng: srng,
                         ..
                     } => {
-                        let sc = sc_opt.expect("hybrid scratch");
+                        let sc = sc_opt.expect("network scratch");
                         ring.banner(&b, s_u8, srng, attack_log, memories[side]);
                         if in_custom {
                             if !*in_screen {
@@ -1877,7 +1877,7 @@ fn collect_screen_cf_worker(
                                     *buttons_probed = true;
                                 }
                                 let only_ok = *screen_decisions >= snet.screen_decisions();
-                                let extra = HybridExtra {
+                                let extra = ObservationExtras {
                                     delay: sknobs.delay,
                                     log: attack_log,
                                     refused_slots: *refused_slots,
@@ -1908,7 +1908,7 @@ fn collect_screen_cf_worker(
                                     for t in snap_tick..cur_ft {
                                         past_inputs.push(my_inputs[(t as usize) % INPUT_RING]);
                                     }
-                                    let ctx = HybridFightCtx {
+                                    let ctx = FightContext {
                                         snap,
                                         side: s_u8,
                                         past_inputs,
@@ -1978,17 +1978,17 @@ fn collect_screen_cf_worker(
 fn collect_fight_cf_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
-    net: &Arc<HybridNet>,
-    knobs: &HybridKnobs,
+    net: &Arc<Network>,
+    knobs: &SearchConfig,
     opts: &FightCfOpts,
     next: &AtomicUsize,
     next_gid: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
-    let mut obs = HybridObs::new();
+    let mut obs = Observation::new();
     let mut scratch0 = net.scratch();
     let mut scratch1 = match &opts.opponent {
-        SeatAgent::Hybrid { net: onet, .. } => Some(onet.scratch()),
+        SeatAgent::Neural { net: onet, .. } => Some(onet.scratch()),
         _ => None,
     };
     let fast0 = fast_rollout_agent(&opts.agent);
@@ -2121,7 +2121,7 @@ fn collect_fight_cf_worker(
             let mut mem0 = MatchMemory::default();
             mem0.push(&b, 0);
 
-            let mut results: Vec<(i8, HybridObs, f32, f32)> = Vec::with_capacity(cands.len());
+            let mut results: Vec<(i8, Observation, f32, f32)> = Vec::with_capacity(cands.len());
             for &(tag, first_k, after_k) in &cands {
                 let mut b_k = b.clone();
                 let mut log_k = AttackHistory::default();
@@ -2146,13 +2146,13 @@ fn collect_fight_cf_worker(
                 let own_leaf = hp_frac(&b_k, 0);
                 let opp_leaf = hp_frac(&b_k, 1);
                 let hp_lead_leaf = own_leaf - opp_leaf;
-                let leaf_extra = HybridExtra {
+                let leaf_extra = ObservationExtras {
                     delay: knobs.delay,
                     log: log_k,
                     memory: mem0,
-                    ..HybridExtra::default()
+                    ..ObservationExtras::default()
                 };
-                let mut leaf_obs = HybridObs::new();
+                let mut leaf_obs = Observation::new();
                 observe::encode(&b_k, 0, &game.names, &leaf_extra, &mut leaf_obs);
 
                 let future_ret = if b_k.round_end().is_some() {
@@ -2190,7 +2190,7 @@ fn collect_fight_cf_worker(
                     let gid = next_gid.fetch_add(1, Ordering::Relaxed) as u32;
                     for (tag, leaf_obs, future_ret, hp_lead_leaf) in results {
                         let rec = PendingSample {
-                            obs: HybridObs::new(),
+                            obs: Observation::new(),
                             phase: 1,
                             legal_screen: [false; spec::SCREEN_ACTIONS],
                             pi_fight: [0.0; spec::FIGHT_ACTIONS],
@@ -2247,13 +2247,13 @@ fn collect_paired_selfplay_worker(
     work: &Mutex<PairedWork>,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
-    let mut obs = HybridObs::new();
+    let mut obs = Observation::new();
     let mut s_learn = match &opts.learner {
-        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        SeatAgent::Neural { net, .. } => Some(net.scratch()),
         _ => None,
     };
     let mut scratches: Vec<_> = opponents.iter().map(|agent| match agent {
-        SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
+        SeatAgent::Neural { net, .. } => Some(net.scratch()),
         _ => None,
     }).collect();
 
@@ -2352,7 +2352,7 @@ fn collect_paired_selfplay_worker(
 }
 
 struct PendingSample {
-    obs: HybridObs,
+    obs: Observation,
     phase: i8,
     legal_screen: [bool; spec::SCREEN_ACTIONS],
     pi_fight: [f32; spec::FIGHT_ACTIONS],
@@ -2377,9 +2377,9 @@ struct RoundSummary {
 enum RuntimeSeat {
     Heuristic(heuristic::Fighter),
     Bot(Bot),
-    Hybrid {
-        net: Arc<HybridNet>,
-        knobs: HybridKnobs,
+    Neural {
+        net: Arc<Network>,
+        knobs: SearchConfig,
         search_temp: f32,
         ring: search::FightHistory,
         my_inputs: [Keys; INPUT_RING],
@@ -2413,11 +2413,11 @@ impl RuntimeSeat {
         match spec {
             SeatAgent::Heuristic(level) => RuntimeSeat::Heuristic(heuristic::Fighter::inline(level, seed).with_open_custom(false)),
             SeatAgent::Bot(kind) => RuntimeSeat::Bot(Bot::new(kind, seed)),
-            SeatAgent::Hybrid { net, mut knobs, search_temp, screen_override, fight_override } => {
+            SeatAgent::Neural { net, mut knobs, search_temp, screen_override, fight_override } => {
                 if let Some(d) = delay_override {
                     knobs.delay = d;
                 }
-                RuntimeSeat::Hybrid {
+                RuntimeSeat::Neural {
                     net,
                     ring: search::FightHistory::new(knobs.delay, knobs.k),
                     knobs,
@@ -2452,7 +2452,7 @@ impl RuntimeSeat {
 }
 
 /// Recording state for a Heuristic seat (tracks its own delayed ring so the recorded
-/// observation matches the exact delayed view that HybridAi sees in live play!).
+/// observation matches the exact delayed view that AiController sees in live play!).
 struct HeuristicRecorder {
     delay: u16,
     k: u32,
@@ -2538,8 +2538,8 @@ fn play_round(
     k_default: u32,
     fight_sample_rate: f32,
     judged_cost: f32,
-    obs_buf: &mut HybridObs,
-    mut scratches: [Option<&mut HybridScratch>; 2],
+    obs_buf: &mut Observation,
+    mut scratches: [Option<&mut Scratch>; 2],
     mut out_batch: Option<&mut CollectedBatch>,
     game_idx: i8,
     teacher: Option<heuristic::Level>,
@@ -2556,8 +2556,8 @@ fn play_round(
     ];
     let mut h_rec = [HeuristicRecorder::new(delays[0], k_default), HeuristicRecorder::new(delays[1], k_default)];
     let mut shadow_teacher: [Option<heuristic::Fighter>; 2] = [
-        teacher.filter(|_| record[0] && matches!(specs[0], SeatAgent::Hybrid { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
-        teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Hybrid { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+        teacher.filter(|_| record[0] && matches!(specs[0], SeatAgent::Neural { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
+        teacher.filter(|_| record[1] && matches!(specs[1], SeatAgent::Neural { .. })).map(|lvl| heuristic::Fighter::inline(lvl, rng.next_u64()).with_open_custom(false)),
     ];
     let mut shadow_screen_diverged = [false; 2];
 
@@ -2701,16 +2701,16 @@ fn play_round(
                             {
                                 let legal = legal_screen_actions(b, s_u8, 0, 0, false);
                                 if legal[a_idx] {
-                                    let extra = HybridExtra {
+                                    let extra = ObservationExtras {
                                         delay: hr.delay,
                                         log: attack_log,
                                         screen_decisions: hr.screen_decisions,
                                         button_effects: hr.button_effects,
                                         enemy_stationary_ticks: hr.enemy_stationary_ticks,
                                         memory: memories[side],
-                                        ..HybridExtra::default()
+                                        ..ObservationExtras::default()
                                     };
-                                    let mut rec_obs = HybridObs::new();
+                                    let mut rec_obs = Observation::new();
                                     observe::encode(b, s_u8, &game.names, &extra, &mut rec_obs);
                                     let mut pi_s = [0.0f32; spec::SCREEN_ACTIONS];
                                     pi_s[a_idx] = 1.0;
@@ -2784,15 +2784,15 @@ fn play_round(
                                             break;
                                         }
                                     }
-                                    let extra = HybridExtra {
+                                    let extra = ObservationExtras {
                                         delay: hr.delay,
                                         log: sim_log,
                                         enemy_stationary_ticks: hr.enemy_stationary_ticks,
                                         own_stationary_ticks: hr.own_stationary_ticks,
                                         memory: mem0,
-                                        ..HybridExtra::default()
+                                        ..ObservationExtras::default()
                                     };
-                                    let mut rec_obs = HybridObs::new();
+                                    let mut rec_obs = Observation::new();
                                     observe::encode(&sim_b, s_u8, &game.names, &extra, &mut rec_obs);
                                     let a_idx = act::fight_action(fight_keys_raw[side]) as usize;
                                     let mut pi_f = [0.0f32; spec::FIGHT_ACTIONS];
@@ -2824,7 +2824,7 @@ fn play_round(
                         ticks[side] = PlayerTick::buttons(k);
                     }
                 }
-                RuntimeSeat::Hybrid {
+                RuntimeSeat::Neural {
                     net,
                     knobs,
                     search_temp,
@@ -2853,7 +2853,7 @@ fn play_round(
                     screen_override,
                     fight_override,
                 } => {
-                    let scratch = scratches[side].as_deref_mut().expect("hybrid scratch");
+                    let scratch = scratches[side].as_deref_mut().expect("network scratch");
                     ring.banner(b, s_u8, srng, attack_log, memories[side]);
                     if in_custom {
                         if let Some(hf) = fight_override.as_mut() {
@@ -2929,7 +2929,7 @@ fn play_round(
                                 *buttons_probed = true;
                             }
                             let only_ok = *screen_decisions >= net.screen_decisions();
-                            let extra = HybridExtra {
+                            let extra = ObservationExtras {
                                 delay: knobs.delay,
                                 log: attack_log,
                                 refused_slots: *refused_slots,
@@ -2943,7 +2943,7 @@ fn play_round(
                             };
                             let legal = legal_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
-                                let mut ro = HybridObs::new();
+                                let mut ro = Observation::new();
                                 observe::encode(b, s_u8, &game.names, &extra, &mut ro);
                                 Some(ro)
                             } else {
@@ -3093,8 +3093,8 @@ fn play_round(
                                 let luck = srng.next_u64();
                                 // Build the exact root obs if recording this fight decision.
                                 let record_now = want_rec && !b.is_dimmed() && (((srng.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)) as f32) < fight_sample_rate;
-                                let mut rec_obs = record_now.then(HybridObs::new);
-                                let ctx = HybridFightCtx {
+                                let mut rec_obs = record_now.then(Observation::new);
+                                let ctx = FightContext {
                                     snap,
                                     side: s_u8,
                                     past_inputs,
@@ -3271,7 +3271,7 @@ mod tests {
             max_fight_ticks: 1,
             ..CollectorConfig::default()
         };
-        let mut pool = HybridCollector::with_contents(cfg, vec![("exe6".into(), content("exe6"))]).unwrap();
+        let mut pool = Collector::with_contents(cfg, vec![("exe6".into(), content("exe6"))]).unwrap();
         let a = SeatAgent::Bot(BotKind::Shooter);
         let b = SeatAgent::Bot(BotKind::Masher);
         let seeds = [17421, 7818];
@@ -3429,7 +3429,7 @@ mod tests {
     #[test]
     fn collector_runs_heuristic_bootstrap_round() {
         let cfg = CollectorConfig { games: vec!["exe6".into()], threads: 1, max_fight_ticks: 3600, ..CollectorConfig::default() };
-        let col = HybridCollector::with_contents(cfg, vec![("exe6".into(), content("exe6"))]).unwrap();
+        let col = Collector::with_contents(cfg, vec![("exe6".into(), content("exe6"))]).unwrap();
         let batch = col
             .collect(CollectOpts {
                 rounds: 1,

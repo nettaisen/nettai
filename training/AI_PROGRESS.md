@@ -17,6 +17,10 @@ Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4
 | [ ] | **Speed up training and testing.** | Time collection, optimization and evaluation separately. Compare fixed seeds and full outputs, including truncated games, before accepting a scheduling change. Measure games per second and per dollar on the target CPU. |
 | [ ] | **Keep EXE5 removal faithful to the original game.** | The linked-game checks found that GyroSoul's charged shot and NorthWind strip LifeAura. WindRack and several other wind attacks did not. The proposed EXE5 content correction is separate and has not been applied to the content repository. |
 
+## Controller naming
+
+The live player is `AiController`. Practice uses `WaitingController` while the weights download. The training collector calls neural seats `SeatAgent::Neural` to distinguish them from scripted opponents. The old observation hash header and Python training API stay compatible with 0.35-r1. The renamed Rust player loaded the published weights in a live practice battle.
+
 ## Comparisons
 
 The published controller originally scored 785–415–0 (1611 Elo). The opening fallback could use fresh observations. With delayed history and private inputs cleared during freezes, the same weights scored 759–441–0 (1594 Elo), including 315–165–0 on UNSEEN480 (1612 Elo). Compare new candidates with the corrected controller on both neural seats. Keep the historical Heuristic Hard opponent fixed at 1500.

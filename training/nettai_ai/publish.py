@@ -112,7 +112,7 @@ def prepare_weights(src: Path, exported: Path) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="Verify and publish a trained Hybrid AI weights file to github.com/nettaisen/nettai-ai.")
+    p = argparse.ArgumentParser(description="Verify and publish a trained AI weights file to github.com/nettaisen/nettai-ai.")
     p.add_argument("source", type=Path, help="checkpoint (.pt), run directory, or exported .safetensors")
     p.add_argument("--line", help="nettai-ai major.minor line (default: read from Cargo.toml)")
     p.add_argument("--out", type=Path, help="copy the verified weights file to this path")
@@ -139,7 +139,7 @@ def main() -> None:
             if args.notes:
                 cmd += ["--notes", args.notes]
             else:
-                cmd += ["--notes", f"Hybrid AI weights for nettai-ai {line} ({size:,} bytes, sha256 `{digest}`)."]
+                cmd += ["--notes", f"AI weights for nettai-ai {line} ({size:,} bytes, sha256 `{digest}`)."]
             print("release:", " ".join(cmd))
             subprocess.run(cmd, cwd=ROOT, check=True)
 

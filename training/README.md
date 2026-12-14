@@ -19,7 +19,7 @@ Rebuild the bridge after changing the engine or observation layout. Use `--no-sy
 
 ## Paired self-play
 
-Start with hybrid safetensors files matching the bridge's observation hash. In the examples, `BASE` is the incumbent and `OLDER` is an earlier neural checkpoint on the same observation layout. Use a fresh output directory.
+Start with safetensors files matching the bridge's observation hash. In the examples, `BASE` is the incumbent and `OLDER` is an earlier neural checkpoint on the same observation layout. Use a fresh output directory.
 
 ```sh
 uv run --no-sync python -m nettai_ai.paired_grpo "$BASE" runs/league \

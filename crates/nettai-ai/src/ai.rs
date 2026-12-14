@@ -1,12 +1,12 @@
-//! Live-play Hybrid AI (`driver::Ai`): runs [`crate::search`] off the
+//! Live-play AI (`driver::Ai`): runs [`crate::search`] off the
 //! battle's main thread via `nettai-threads`, with async arriving weights
-//! ([`HybridArriving`] / [`HybridWaitingAi`]) so practice mode waits cleanly
+//! ([`PendingWeights`] / [`WaitingController`]) so practice mode waits cleanly
 //! while downloadable weights arrive.
 
-use crate::net::{HybridKnobs, HybridNet, HybridScratch};
-use crate::observe::{HybridExtra, HybridNames, HybridObs, MatchMemory, probe_screen_buttons};
-use crate::search::{self, HybridFightCtx, HybridFightDecision, ProtocolCache};
-use crate::viz::HybridTelemetry;
+use crate::net::{Network, Scratch, SearchConfig};
+use crate::observe::{MatchMemory, Names, Observation, ObservationExtras, probe_screen_buttons};
+use crate::search::{self, FightContext, FightDecision, ProtocolCache};
+use crate::viz::Telemetry;
 use crate::observe::AttackHistory;
 use crate::protocol::ButtonEffect;
 use crate::sim;
@@ -24,43 +24,43 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 const WORKER_LEAD: u32 = 2;
 const INPUT_RING: usize = 64;
 
-/// Difficulty levels for the Hybrid AI (matching Practice mode's Easy / Normal / Hard).
+/// Difficulty levels for the AI (matching Practice mode's Easy / Normal / Hard).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum HybridLevel {
+pub enum Difficulty {
     Easy,
     #[default]
     Normal,
     Hard,
 }
 
-impl HybridLevel {
-    pub const ALL: [HybridLevel; 3] = [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard];
+impl Difficulty {
+    pub const ALL: [Difficulty; 3] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard];
 
     pub fn name(self) -> &'static str {
         match self {
-            HybridLevel::Easy => "easy",
-            HybridLevel::Normal => "normal",
-            HybridLevel::Hard => "hard",
+            Difficulty::Easy => "easy",
+            Difficulty::Normal => "normal",
+            Difficulty::Hard => "hard",
         }
     }
 }
 
 /// Async arriving weights handle (shared across practice sessions).
 #[derive(Clone, Default)]
-pub struct HybridArriving(Arc<OnceLock<Result<Arc<HybridNet>, String>>>);
+pub struct PendingWeights(Arc<OnceLock<Result<Arc<Network>, String>>>);
 
-impl HybridArriving {
-    pub fn arrived(net: Result<Arc<HybridNet>, String>) -> HybridArriving {
-        let a = HybridArriving::default();
+impl PendingWeights {
+    pub fn arrived(net: Result<Arc<Network>, String>) -> PendingWeights {
+        let a = PendingWeights::default();
         a.arrive(net);
         a
     }
 
-    pub fn arrive(&self, net: Result<Arc<HybridNet>, String>) {
+    pub fn arrive(&self, net: Result<Arc<Network>, String>) {
         let _ = self.0.set(net);
     }
 
-    pub fn get(&self) -> Option<&Result<Arc<HybridNet>, String>> {
+    pub fn get(&self) -> Option<&Result<Arc<Network>, String>> {
         self.0.get()
     }
 }
@@ -82,7 +82,7 @@ struct Shared {
     screen_done: Condvar,
 }
 
-type Answer = (u64, Result<HybridFightDecision, String>);
+type Answer = (u64, Result<FightDecision, String>);
 type ScreenAnswer = (u64, Result<ScreenOutcome, String>);
 
 #[derive(Clone)]
@@ -94,11 +94,11 @@ struct ScreenOutcome {
 struct ScreenJob {
     snap: Battle,
     side: u8,
-    extra: HybridExtra,
+    extra: ObservationExtras,
     probe_buttons: bool,
-    knobs: HybridKnobs,
+    knobs: SearchConfig,
     luck: u64,
-    telemetry: Option<HybridTelemetry>,
+    telemetry: Option<Telemetry>,
 }
 
 #[derive(Default)]
@@ -109,16 +109,16 @@ struct Queue {
 
 enum Job {
     Load(Arc<Content>),
-    Decide(u64, Box<HybridFightCtx>),
+    Decide(u64, Box<FightContext>),
     DecideScreen(u64, Box<ScreenJob>),
 }
 
 impl Worker {
-    fn start(net: Arc<HybridNet>) -> Result<Worker, String> {
+    fn start(net: Arc<Network>) -> Result<Worker, String> {
         let shared = Arc::new(Shared::default());
         let s = shared.clone();
         nettai_threads::spawn("nettai-ai", move || work(&s, net))
-            .map_err(|e| format!("failed to spawn hybrid AI worker thread: {e}"))?;
+            .map_err(|e| format!("failed to spawn AI worker thread: {e}"))?;
         Ok(Worker { shared, asked: 0 })
     }
 
@@ -131,7 +131,7 @@ impl Worker {
         self.push(Job::Load(content));
     }
 
-    fn ask(&mut self, ctx: HybridFightCtx) -> u64 {
+    fn ask(&mut self, ctx: FightContext) -> u64 {
         self.asked += 1;
         let id = self.asked;
         self.push(Job::Decide(id, Box::new(ctx)));
@@ -162,7 +162,7 @@ impl Worker {
         }
     }
 
-    fn wait_timeout(&self, id: u64, timeout: std::time::Duration) -> Option<Result<HybridFightDecision, String>> {
+    fn wait_timeout(&self, id: u64, timeout: std::time::Duration) -> Option<Result<FightDecision, String>> {
         let answer = nettai_threads::lock(&self.shared.answer).unwrap_or_else(|p| p.into_inner());
         let check = |ans: &Option<Answer>| match ans {
             Some((got, res)) if *got == id => Some(res.clone()),
@@ -189,13 +189,13 @@ impl Drop for Worker {
 
 enum WorkReply {
     None,
-    Fight(u64, HybridFightDecision),
+    Fight(u64, FightDecision),
     Screen(u64, ScreenOutcome),
 }
 
-fn work(s: &Shared, net: Arc<HybridNet>) {
-    let mut names: Option<(u64, HybridNames)> = None;
-    let mut obs = HybridObs::new();
+fn work(s: &Shared, net: Arc<Network>) {
+    let mut names: Option<(u64, Names)> = None;
+    let mut obs = Observation::new();
     let mut scratch = net.scratch();
     loop {
         let job = {
@@ -214,14 +214,14 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
             Job::Load(content) => {
                 let h = content.hash().0;
                 if names.as_ref().is_none_or(|(ch, _)| *ch != h) {
-                    names = Some((h, HybridNames::of(&content)));
+                    names = Some((h, Names::of(&content)));
                 }
                 nettai_battle::behavior::Behaviors::for_content(&content).map(|_| WorkReply::None).map_err(|e| e.to_string())
             }
             Job::Decide(id, ctx) => {
                 let h = ctx.snap.content.hash().0;
                 if names.as_ref().is_none_or(|(ch, _)| *ch != h) {
-                    names = Some((h, HybridNames::of(&ctx.snap.content)));
+                    names = Some((h, Names::of(&ctx.snap.content)));
                 }
                 let n = &names.as_ref().unwrap().1;
                 Ok(WorkReply::Fight(id, search::decide_fight(*ctx, n, &net, &mut obs, &mut scratch)))
@@ -229,7 +229,7 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
             Job::DecideScreen(id, mut sj) => {
                 let h = sj.snap.content.hash().0;
                 if names.as_ref().is_none_or(|(ch, _)| *ch != h) {
-                    names = Some((h, HybridNames::of(&sj.snap.content)));
+                    names = Some((h, Names::of(&sj.snap.content)));
                 }
                 if sj.probe_buttons {
                     sj.extra.button_effects = probe_screen_buttons(&sj.snap, sj.side);
@@ -266,7 +266,7 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
                 s.screen_done.notify_all();
             }
             Ok(Err(why)) => {
-                let msg = format!("hybrid AI worker failed: {why}");
+                let msg = format!("AI worker failed: {why}");
                 *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
                 *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
                 s.done.notify_all();
@@ -274,7 +274,7 @@ fn work(s: &Shared, net: Arc<HybridNet>) {
                 return;
             }
             Err(_) => {
-                let msg = "hybrid AI worker panicked".to_string();
+                let msg = "AI worker panicked".to_string();
                 *s.answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg.clone())));
                 *s.screen_answer.lock().unwrap_or_else(|p| p.into_inner()) = Some((0, Err(msg)));
                 s.done.notify_all();
@@ -292,7 +292,7 @@ struct Pending {
 
 struct RoundState {
     key: (u64, SetScore),
-    names: Option<HybridNames>,
+    names: Option<Names>,
     t: u32,
     fight_ticks: u32,
     attack_log: AttackHistory,
@@ -321,31 +321,31 @@ struct RoundState {
     opener_at: Option<u32>,
 }
 
-/// Live-play Hybrid AI player.
-pub struct HybridAi {
-    net: Arc<HybridNet>,
-    knobs: HybridKnobs,
+/// Live-play AI player.
+pub struct AiController {
+    net: Arc<Network>,
+    knobs: SearchConfig,
     seed: u64,
     open_custom: bool,
     rng: SplitMix64,
     round: Option<RoundState>,
     worker: Option<Worker>,
     pending: Option<Pending>,
-    obs: HybridObs,
-    scratch: HybridScratch,
+    obs: Observation,
+    scratch: Scratch,
     error: Option<String>,
-    telemetry: Option<HybridTelemetry>,
+    telemetry: Option<Telemetry>,
 }
 
-impl HybridAi {
-    pub fn of(net: Arc<HybridNet>, level: HybridLevel, seed: u64) -> Result<HybridAi, String> {
+impl AiController {
+    pub fn of(net: Arc<Network>, level: Difficulty, seed: u64) -> Result<AiController, String> {
         let knobs = net
             .level(level.name())
-            .ok_or_else(|| format!("hybrid weights have no level {}", level.name()))?
+            .ok_or_else(|| format!("weights have no level {}", level.name()))?
             .clone();
         let worker = Worker::start(net.clone()).ok();
         let scratch = net.scratch();
-        Ok(HybridAi {
+        Ok(AiController {
             net,
             knobs,
             seed,
@@ -354,25 +354,25 @@ impl HybridAi {
             round: None,
             worker,
             pending: None,
-            obs: HybridObs::new(),
+            obs: Observation::new(),
             scratch,
             error: None,
             telemetry: None,
         })
     }
 
-    pub fn inline(net: Arc<HybridNet>, level: HybridLevel, seed: u64) -> Result<HybridAi, String> {
-        let mut ai = HybridAi::of(net, level, seed)?;
+    pub fn inline(net: Arc<Network>, level: Difficulty, seed: u64) -> Result<AiController, String> {
+        let mut ai = AiController::of(net, level, seed)?;
         ai.worker = None;
         Ok(ai)
     }
 
-    pub fn with_open_custom(mut self, open: bool) -> HybridAi {
+    pub fn with_open_custom(mut self, open: bool) -> AiController {
         self.open_custom = open;
         self
     }
 
-    pub fn with_telemetry(mut self, telemetry: HybridTelemetry) -> HybridAi {
+    pub fn with_telemetry(mut self, telemetry: Telemetry) -> AiController {
         self.telemetry = Some(telemetry);
         self
     }
@@ -388,7 +388,7 @@ impl HybridAi {
             w.load(b.content.clone());
             None
         } else {
-            Some(HybridNames::of(&b.content))
+            Some(Names::of(&b.content))
         };
         RoundState {
             key,
@@ -525,7 +525,7 @@ impl HybridAi {
         }
 
         let only_ok = r.screen_decisions >= self.net.screen_decisions();
-        let extra = HybridExtra {
+        let extra = ObservationExtras {
             delay: self.knobs.delay,
             log: r.attack_log,
             refused_slots: r.refused_slots,
@@ -558,7 +558,7 @@ impl HybridAi {
         }
         let mut extra = extra;
         extra.button_effects = r.button_effects;
-        let names = r.names.get_or_insert_with(|| HybridNames::of(&b.content));
+        let names = r.names.get_or_insert_with(|| Names::of(&b.content));
         let dec = search::decide_screen_with_telemetry(
             b,
             side,
@@ -633,7 +633,7 @@ impl HybridAi {
                     self.pending = Some(Pending { at: due, job_id });
                 }
             } else {
-                let names = r.names.get_or_insert_with(|| HybridNames::of(&b.content));
+                let names = r.names.get_or_insert_with(|| Names::of(&b.content));
                 let dec = search::decide_fight(ctx, names, &self.net, &mut self.obs, &mut self.scratch);
                 apply_decision(r, dec);
             }
@@ -679,7 +679,7 @@ impl HybridAi {
         out
     }
 
-    fn build_ctx(&mut self, side: u8, r: &mut RoundState, ft: u32, due: u32, lead: u32) -> Option<HybridFightCtx> {
+    fn build_ctx(&mut self, side: u8, r: &mut RoundState, ft: u32, due: u32, lead: u32) -> Option<FightContext> {
         let k = self.knobs.k;
         let (snap_tick, snap, attack_log, memory) = r.ring.take(due)?;
         // Fair delayed enemy movement tracking.
@@ -702,7 +702,7 @@ impl HybridAi {
             past_inputs.push(if age < r.held_first_ticks as u32 { r.held_first } else { r.held_after });
         }
 
-        Some(HybridFightCtx {
+        Some(FightContext {
             snap,
             side,
             past_inputs,
@@ -719,7 +719,7 @@ impl HybridAi {
     }
 }
 
-fn apply_decision(r: &mut RoundState, dec: HybridFightDecision) {
+fn apply_decision(r: &mut RoundState, dec: FightDecision) {
     r.held_first = dec.first;
     r.held_after = dec.after;
     r.held_first_ticks = dec.first_ticks;
@@ -731,7 +731,7 @@ fn apply_decision(r: &mut RoundState, dec: HybridFightDecision) {
     r.protocol_cache = dec.protocol_cache;
 }
 
-impl Ai for HybridAi {
+impl Ai for AiController {
     fn fight(&mut self, b: &Battle, side: u8, _theirs: Keys) -> Keys {
         let mut r = self.ensure_round(b);
         let keys = self.step_fight(b, side, &mut r);
@@ -755,11 +755,11 @@ impl Ai for HybridAi {
     }
 }
 
-/// Shared error reporter for [`HybridWaitingAi`] so the host app can log download/load failures.
+/// Shared error reporter for [`WaitingController`] so the host app can log download/load failures.
 #[derive(Clone, Default)]
-pub struct HybridStopped(Arc<Mutex<Option<String>>>);
+pub struct AiFailure(Arc<Mutex<Option<String>>>);
 
-impl HybridStopped {
+impl AiFailure {
     pub fn why(&self) -> Option<String> {
         nettai_threads::lock(&self.0).unwrap_or_else(|p| p.into_inner()).clone()
     }
@@ -774,42 +774,42 @@ impl HybridStopped {
 
 /// Wrapper plugged into `LivePlayer` while downloadable weights are arriving.
 /// Stands still and waits on the custom screen until weights finish loading,
-/// then seamlessly hands off to [`HybridAi`].
-pub struct HybridWaitingAi {
-    arriving: HybridArriving,
-    level: HybridLevel,
+/// then seamlessly hands off to [`AiController`].
+pub struct WaitingController {
+    arriving: PendingWeights,
+    level: Difficulty,
     seed: u64,
     open_custom: bool,
-    live: Option<HybridAi>,
+    live: Option<AiController>,
     error: Option<String>,
-    stopped: HybridStopped,
-    telemetry: HybridTelemetry,
+    stopped: AiFailure,
+    telemetry: Telemetry,
 }
 
-impl HybridWaitingAi {
-    pub fn new(arriving: HybridArriving, level: HybridLevel, seed: u64) -> HybridWaitingAi {
-        HybridWaitingAi {
+impl WaitingController {
+    pub fn new(arriving: PendingWeights, level: Difficulty, seed: u64) -> WaitingController {
+        WaitingController {
             arriving,
             level,
             seed,
             open_custom: true,
             live: None,
             error: None,
-            stopped: HybridStopped::default(),
-            telemetry: HybridTelemetry::default(),
+            stopped: AiFailure::default(),
+            telemetry: Telemetry::default(),
         }
     }
 
-    pub fn with_open_custom(mut self, open: bool) -> HybridWaitingAi {
+    pub fn with_open_custom(mut self, open: bool) -> WaitingController {
         self.open_custom = open;
         self
     }
 
-    pub fn stopped(&self) -> HybridStopped {
+    pub fn stopped(&self) -> AiFailure {
         self.stopped.clone()
     }
 
-    pub fn telemetry(&self) -> HybridTelemetry {
+    pub fn telemetry(&self) -> Telemetry {
         self.telemetry.clone()
     }
 
@@ -817,11 +817,11 @@ impl HybridWaitingAi {
         self.error.as_deref().or_else(|| self.live.as_ref().and_then(|ai| ai.error()))
     }
 
-    fn ready(&mut self) -> Option<&mut HybridAi> {
+    fn ready(&mut self) -> Option<&mut AiController> {
         if self.live.is_none() && self.error.is_none() {
             if let Some(res) = self.arriving.get() {
                 match res {
-                    Ok(net) => match HybridAi::of(net.clone(), self.level, self.seed) {
+                    Ok(net) => match AiController::of(net.clone(), self.level, self.seed) {
                         Ok(ai) => self.live = Some(ai.with_open_custom(self.open_custom).with_telemetry(self.telemetry.clone())),
                         Err(e) => {
                             self.stopped.set(e.clone());
@@ -845,7 +845,7 @@ impl HybridWaitingAi {
     }
 }
 
-impl Ai for HybridWaitingAi {
+impl Ai for WaitingController {
     fn fight(&mut self, b: &Battle, side: u8, theirs: Keys) -> Keys {
         match self.ready() {
             Some(ai) => ai.fight(b, side, theirs),

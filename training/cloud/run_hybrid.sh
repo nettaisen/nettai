@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch a Hybrid NN Expert Iteration training run in tmux on the cloud machine,
+# Launch a neural network Expert Iteration training run in tmux on the cloud machine,
 # auto-detecting Vast.ai container CPU quota (cgroup v2) unless `--set threads=...`
 # is explicitly passed, with TensorBoard on localhost:6006.
 #

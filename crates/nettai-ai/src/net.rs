@@ -3,7 +3,7 @@
 //! - `L` pre-LayerNorm Transformer blocks over non-`pool_only` present tokens
 //! - Final LayerNorm + multi-head attention pool + direct single-token reads -> `z`
 //! - Five heads from `z` (and `slot_tok` for screen pointer):
-//!   1. `value` (`tanh` in `[-1, 1]`) — fast leaf-only path [`HybridHeads::Value`]
+//!   1. `value` (`tanh` in `[-1, 1]`) — fast leaf-only path [`Heads::Value`]
 //!   2. `hp_delta` (auxiliary short-horizon HP delta, training signal)
 //!   3. `fight` (`[20]` fight policy prior logits)
 //!   4. `opp` (`[20]` opponent action prediction logits)
@@ -12,7 +12,7 @@
 //! Plain f32 loops with 8-lane chunked dot products (auto-vectorized on NEON,
 //! AVX, and Wasm). Matches `training/nettai_ai/hybrid_model.py` within `1e-4`.
 
-use crate::observe::HybridObs;
+use crate::observe::Observation;
 use crate::spec;
 use crate::safetensors;
 use crate::names;
@@ -25,7 +25,7 @@ pub const FORMAT_VERSION: u32 = 1;
 /// Per-difficulty inference & search parameters stored in weights metadata.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct HybridKnobs {
+pub struct SearchConfig {
     pub name: String,
     pub delay: u16,
     pub k: u32,
@@ -152,9 +152,9 @@ struct Block {
     ff2: Linear,
 }
 
-/// Which heads [`HybridNet::forward`] should compute.
+/// Which heads [`Network::forward`] should compute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HybridHeads {
+pub enum Heads {
     /// Leaf evaluation during lookahead: computes `value` only (fastest).
     Value,
     /// Fight decision root: computes `value`, `fight`, and `opp`.
@@ -166,7 +166,7 @@ pub enum HybridHeads {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct HybridOutput {
+pub struct Output {
     pub value: f32,
     pub hp_delta: Option<f32>,
     pub v_hand: Option<f32>,
@@ -177,7 +177,7 @@ pub struct HybridOutput {
 
 /// Reusable scratch buffers for zero-allocation inference.
 #[derive(Default)]
-pub struct HybridScratch {
+pub struct Scratch {
     t: Vec<f32>,
     at: Vec<(usize, usize)>,
     slot_at: Vec<Option<usize>>,
@@ -269,8 +269,8 @@ struct FastLeafV2 {
     out: Linear,
 }
 
-/// Loaded stateless hybrid network.
-pub struct HybridNet {
+/// Loaded stateless network.
+pub struct Network {
     d: usize,
     heads: usize,
     clip: f32,
@@ -301,7 +301,7 @@ pub struct HybridNet {
     entry2: Linear,
     ptr1: Linear,
     ptr2: Linear,
-    levels: Vec<HybridKnobs>,
+    levels: Vec<SearchConfig>,
     k: u32,
     screen_decisions: u16,
     tokens: usize,
@@ -313,7 +313,7 @@ struct Weights<'a>(HashMap<String, safetensors::Tensor<'a>>);
 
 impl Weights<'_> {
     fn take(&mut self, name: &str, shape: &[usize]) -> Result<Vec<f32>, String> {
-        let t = self.0.remove(name).ok_or_else(|| format!("the hybrid weights have no {name}"))?;
+        let t = self.0.remove(name).ok_or_else(|| format!("the weights have no {name}"))?;
         if t.shape != shape {
             return Err(format!("{name} is {:?}, architecture says {shape:?}", t.shape));
         }
@@ -342,11 +342,11 @@ fn need(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
     if ok { Ok(()) } else { Err(why()) }
 }
 
-impl HybridNet {
-    pub fn from_safetensors(bytes: &[u8]) -> Result<HybridNet, String> {
-        let file = safetensors::parse(bytes).map_err(|e| format!("the hybrid weights: {e}"))?;
+impl Network {
+    pub fn from_safetensors(bytes: &[u8]) -> Result<Network, String> {
+        let file = safetensors::parse(bytes).map_err(|e| format!("the weights: {e}"))?;
         let meta = file.metadata;
-        let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the hybrid weights have no metadata {k}"));
+        let get = |k: &str| meta.get(k).map(String::as_str).ok_or_else(|| format!("the weights have no metadata {k}"));
         need(get("format_version")? == FORMAT_VERSION.to_string(), || {
             format!("weights format_version is {}, expected {FORMAT_VERSION}", meta["format_version"])
         })?;
@@ -364,8 +364,8 @@ impl HybridNet {
             || "action counts mismatch".into(),
         )?;
 
-        let levels_map: HashMap<String, HybridKnobs> = serde_json::from_str(get("levels")?).map_err(|e| format!("levels JSON: {e}"))?;
-        let mut levels: Vec<HybridKnobs> = levels_map.into_values().collect();
+        let levels_map: HashMap<String, SearchConfig> = serde_json::from_str(get("levels")?).map_err(|e| format!("levels JSON: {e}"))?;
+        let mut levels: Vec<SearchConfig> = levels_map.into_values().collect();
         levels.sort_by(|a, b| a.name.cmp(&b.name));
         for l in &levels {
             need(l.temperature > 0.0 && (0.0..=1.0).contains(&l.epsilon) && l.k > 0, || format!("invalid knobs for level {}", l.name))?;
@@ -440,7 +440,7 @@ impl HybridNet {
         let summary = m.summary;
         let tokens: usize = sets.iter().map(|s| s.count).sum();
         let transformer_tokens: usize = sets.iter().filter(|s| !s.pool_only).map(|s| s.count).sum();
-        let net = HybridNet {
+        let net = Network {
             d,
             heads: m.heads,
             clip: m.norm_clip,
@@ -527,21 +527,21 @@ impl HybridNet {
             metadata: meta,
         };
         if let Some(extra) = w.0.keys().next() {
-            return Err(format!("unread tensor in hybrid weights: {extra}"));
+            return Err(format!("unread tensor in weights: {extra}"));
         }
         let mut net = net;
         net.pure_hp_value = net.value2.w.iter().all(|&x| x == 0.0) && net.value2.b.iter().all(|&x| x == 0.0);
         Ok(net)
     }
 
-    pub fn scratch(&self) -> HybridScratch {
+    pub fn scratch(&self) -> Scratch {
         let max_w = self.sets.iter().map(|s| s.width).max().unwrap_or(0);
         let th = self.sets.iter().map(|s| s.fc1.rows).max().unwrap_or(0);
         let ffn = self.blocks.first().map_or(0, |b| b.ff1.rows);
         let tt = self.transformer_tokens;
         let t = self.tokens;
         let d = self.d;
-        HybridScratch {
+        Scratch {
             t: vec![0.0; t * d],
             at: Vec::with_capacity(t),
             slot_at: vec![None; spec::SLOT_TOKENS],
@@ -565,11 +565,11 @@ impl HybridNet {
         }
     }
 
-    pub fn level(&self, name: &str) -> Option<&HybridKnobs> {
+    pub fn level(&self, name: &str) -> Option<&SearchConfig> {
         self.levels.iter().find(|l| l.name == name)
     }
 
-    pub fn levels(&self) -> &[HybridKnobs] {
+    pub fn levels(&self) -> &[SearchConfig] {
         &self.levels
     }
 
@@ -606,7 +606,7 @@ impl HybridNet {
 
     /// Evaluate the HP-blind, name-embedded NNUE strategic leaf critic `(v_screen, 2.0 + v_fight_strat)` on `obs`.
     /// Dispatches to `FastLeafV2` (Spatial-Interaction NNUE) when present, else legacy `FastLeaf`.
-    pub fn eval_fast_leaf(&self, obs: &HybridObs) -> Option<(f32, f32)> {
+    pub fn eval_fast_leaf(&self, obs: &Observation) -> Option<(f32, f32)> {
         if let Some(fl2) = self.fast_leaf_v2.as_ref() {
             return Some(eval_fast_leaf_v2(fl2, obs));
         }
@@ -819,7 +819,7 @@ impl HybridNet {
 
 /// Evaluate `FastLeafV2` (Spatial-Interaction NNUE): exact 3×6 spatial panel grid, top-3 individual hand chips +
 /// enemy used chip, separate own/enemy form slots, wider object/opp encoders, and residual `512→256→256→2` MLP.
-fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &HybridObs) -> (f32, f32) {
+fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
     let gw = spec::SETS[spec::GENERAL].width;
     let fl2_in = gw + 320 + 96 + 160 + 48 + 24;
     let mut feat = [0.0f32; 896];
@@ -1078,10 +1078,10 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &HybridObs) -> (f32, f32) {
     (out[0], out[1])
 }
 
-impl HybridNet {
+impl Network {
     /// Run a stateless forward pass on `obs`, computing the requested `heads`.
-    pub fn forward(&self, obs: &HybridObs, heads: HybridHeads, s: &mut HybridScratch) -> HybridOutput {
-        if heads == HybridHeads::Value && self.pure_hp_value {
+    pub fn forward(&self, obs: &Observation, heads: Heads, s: &mut Scratch) -> Output {
+        if heads == Heads::Value && self.pure_hp_value {
             let gbuf = &obs.sets[spec::GENERAL];
             let hp_diff = if gbuf.mask[0] {
                 let own_frac = gbuf.x[spec::general::own_hp + 2];
@@ -1091,7 +1091,7 @@ impl HybridNet {
             } else {
                 0.0
             };
-            return HybridOutput { value: (self.hp_scale * hp_diff).tanh(), ..HybridOutput::default() };
+            return Output { value: (self.hp_scale * hp_diff).tanh(), ..Output::default() };
         }
         let d = self.d;
         s.at.clear();
@@ -1257,7 +1257,7 @@ impl HybridNet {
         linear_relu(&self.pool_out, &s.pool_in, &mut s.z);
 
         // 4. Heads.
-        let mut out = HybridOutput::default();
+        let mut out = Output::default();
         // Value is always computed (tanh in [-1, 1], with learnable hp_scale skip connection on visible HP lead).
         {
             let h = &mut s.hh[..self.value1.rows];
@@ -1275,7 +1275,7 @@ impl HybridNet {
             };
             out.value = (self.hp_scale * hp_diff + v[0]).tanh();
         }
-        if heads == HybridHeads::All {
+        if heads == Heads::All {
             let h = &mut s.hh[..self.hp1.rows];
             linear_relu(&self.hp1, &s.z, h);
             let mut v = [0.0f32; 1];
@@ -1289,7 +1289,7 @@ impl HybridNet {
                 out.v_hand = Some(vh[0]);
             }
         }
-        if matches!(heads, HybridHeads::FightRoot | HybridHeads::All) {
+        if matches!(heads, Heads::FightRoot | Heads::All) {
             let h = &mut s.hh[..self.fight1.rows];
             linear_relu(&self.fight1, &s.z, h);
             let mut fl = [0.0f32; spec::FIGHT_ACTIONS];
@@ -1302,7 +1302,7 @@ impl HybridNet {
             linear(&self.opp2, oh, &mut ol);
             out.opp = Some(ol);
         }
-        if matches!(heads, HybridHeads::Screen | HybridHeads::All) {
+        if matches!(heads, Heads::Screen | Heads::All) {
             let mut sc = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
             // Core contribution for ptr1: W[:, d:] * z + b (computed once).
             let pr = self.ptr1.rows;
@@ -1332,8 +1332,8 @@ impl HybridNet {
     }
 
     /// Extract live screen-oriented 6×3 Transformer pooled attention and 32-cell `z` activations
-    /// from the scratch buffers of the most recent [`HybridNet::forward`] call (zero extra matmuls).
-    pub fn extract_viz(&self, obs: &HybridObs, side: u8, s: &HybridScratch) -> ([f32; 18], [f32; 32]) {
+    /// from the scratch buffers of the most recent [`Network::forward`] call (zero extra matmuls).
+    pub fn extract_viz(&self, obs: &Observation, side: u8, s: &Scratch) -> ([f32; 18], [f32; 32]) {
         let mut panel_attn = [0.0f32; 18];
         let ph = self.pool_heads.max(1);
         let inv_ph = 1.0 / ph as f32;
@@ -1584,19 +1584,19 @@ mod tests {
         check::<128>(256, &[]);
     }
 
-    /// Verifies a `NETTAI_AI_WEIGHTS` hybrid safetensors file loads cleanly and has Easy/Normal/Hard.
+    /// Verifies a `NETTAI_AI_WEIGHTS` safetensors file loads cleanly and has Easy/Normal/Hard.
     #[test]
     #[ignore]
     fn weights_to_publish_play_at_three_levels() {
         let path = std::env::var("NETTAI_AI_WEIGHTS").expect("NETTAI_AI_WEIGHTS must be set");
         let bytes = std::fs::read(&path).expect("read weights");
-        let net = HybridNet::from_safetensors(&bytes).expect("parse hybrid weights");
+        let net = Network::from_safetensors(&bytes).expect("parse weights");
         for lvl in ["easy", "normal", "hard"] {
             assert!(net.level(lvl).is_some(), "missing level {lvl}");
         }
-        let obs = HybridObs::new();
+        let obs = Observation::new();
         let mut scratch = net.scratch();
-        let out = net.forward(&obs, HybridHeads::All, &mut scratch);
+        let out = net.forward(&obs, Heads::All, &mut scratch);
         assert!(out.value.is_finite());
         assert!(out.fight.unwrap().iter().all(|v| v.is_finite()));
         assert!(out.opp.unwrap().iter().all(|v| v.is_finite()));

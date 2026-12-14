@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up a fresh Vast.ai (or Ubuntu) cloud machine for Hybrid NN training:
+# Sets up a fresh Vast.ai (or Ubuntu) cloud machine for neural network training:
 # build tools, Rust, uv, Python deps, the release `nettai_gym` bridge, CUDA check,
 # cgroup CPU quota check, and the PyTorch<->Rust parity test.
 #

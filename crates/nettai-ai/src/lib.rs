@@ -1,10 +1,10 @@
-//! Hybrid Simulator + Neural Network AI (`nettai-ai`) for nettai.
+//! Neural network and battle simulation (`nettai-ai`) for nettai.
 //!
 //! Architecture:
 //! - The battle engine handles exact physics/hitboxes (cloned-`Battle` rollouts
 //!   in [`sim`]), exact input-protocol discovery ([`protocol`]: `dimmed_key_reads`
 //!   & held-A commands), and exact direct `ScreenChoice` legality.
-//! - A stateless multi-head Transformer ([`net::HybridNet`]) replaces all
+//! - A stateless multi-head Transformer ([`net::Network`]) replaces all
 //!   hand-tuned scoring/tactical heuristics:
 //!   - `value`: win expectation in `[-1, 1]` used to evaluate rollout leaves;
 //!   - `hp_delta`: auxiliary strategic leaf value head;
@@ -14,7 +14,7 @@
 //!   - `screen`: 17-action direct custom-screen choice policy (12 slot pointers + 5 form entries).
 //!
 //! With the `live` feature (the app's), [`ai`] is the player for live play
-//! (`HybridWaitingAi`, `HybridAi`); without it nothing pulls in the frontend,
+//! (`WaitingController`, `AiController`); without it nothing pulls in the frontend,
 //! the renderer, or sound, so `nettai-training` and the Python bridge build
 //! headlessly on a server.
 

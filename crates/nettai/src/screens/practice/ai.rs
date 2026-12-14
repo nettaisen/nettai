@@ -1,4 +1,4 @@
-//! The dummy that fights (Fights or AI vs AI, at Easy / Normal / Hard): `HybridWaitingAi`
+//! The dummy that fights (Fights or AI vs AI, at Easy / Normal / Hard): `WaitingController`
 //! backed by downloadable `nettai-ai` weights (`weights.rs`), plugged into `LivePlayer`.
 //! While weights are downloading (or unavailable), Practice mode waits cleanly.
 
@@ -7,21 +7,21 @@ use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
-use nettai_ai::ai::{HybridArriving, HybridLevel, HybridStopped, HybridWaitingAi};
-use nettai_ai::viz::HybridTelemetry;
+use nettai_ai::ai::{AiFailure, Difficulty, PendingWeights, WaitingController};
+use nettai_ai::viz::Telemetry;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ui::PracticeView;
 use slint::ComponentHandle;
 
-pub(super) const LEVELS: [HybridLevel; LEVEL_COUNT] = [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard];
+pub(super) const LEVELS: [Difficulty; LEVEL_COUNT] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard];
 
 pub(crate) struct Plugged {
     pub(crate) level: usize,
     pub(crate) your_level: Option<usize>,
     pub(crate) open_custom: bool,
-    pub(crate) stopped: HybridStopped,
-    pub(crate) local_stopped: Option<HybridStopped>,
-    pub(crate) telemetry: HybridTelemetry,
+    pub(crate) stopped: AiFailure,
+    pub(crate) local_stopped: Option<AiFailure>,
+    pub(crate) telemetry: Telemetry,
     pub(crate) viz: AiVizState,
 }
 
@@ -35,7 +35,7 @@ pub(crate) fn plug(
     open_custom: bool,
     seed: u32,
     plugged: Option<Plugged>,
-    mut weights: impl FnMut() -> HybridArriving,
+    mut weights: impl FnMut() -> PendingWeights,
 ) -> Option<Plugged> {
     let want_dummy = (opponent.in_fight == InFight::Ai || opponent.on_custom_screen == OnCustomScreen::Ai).then_some(level);
     let want_local = (want_dummy.is_some() && ai_vs_ai).then_some(your_level);
@@ -50,13 +50,13 @@ pub(crate) fn plug(
     if current == Some((level, want_local, open_custom)) {
         return plugged;
     }
-    let dummy_ai = HybridWaitingAi::new(weights(), LEVELS[level], seed as u64).with_open_custom(open_custom);
+    let dummy_ai = WaitingController::new(weights(), LEVELS[level], seed as u64).with_open_custom(open_custom);
     let stopped = dummy_ai.stopped();
     let telemetry = dummy_ai.telemetry();
     live.set_ai(Some(Box::new(dummy_ai)));
 
     let local_stopped = if let Some(yl) = want_local {
-        let local_ai = HybridWaitingAi::new(weights(), LEVELS[yl], (seed as u64) ^ 0xA100_0001).with_open_custom(open_custom);
+        let local_ai = WaitingController::new(weights(), LEVELS[yl], (seed as u64) ^ 0xA100_0001).with_open_custom(open_custom);
         let st = local_ai.stopped();
         live.set_local_ai(Some(Box::new(local_ai)));
         Some(st)
@@ -99,7 +99,7 @@ pub(super) fn watch(shell: &mut Shell) {
         viz::hide(&ui);
         return;
     };
-    let failure = plugged.stopped.why().or_else(|| plugged.local_stopped.as_ref().and_then(HybridStopped::why));
+    let failure = plugged.stopped.why().or_else(|| plugged.local_stopped.as_ref().and_then(AiFailure::why));
     if let Some(why) = failure {
         crate::errors::log("the practice AI", &why);
         session.ai = None;
@@ -124,8 +124,8 @@ mod tests {
 
     #[test]
     fn the_levels_are_easy_normal_and_hard() {
-        assert_eq!(LEVELS, [HybridLevel::Easy, HybridLevel::Normal, HybridLevel::Hard]);
-        assert_eq!(LEVELS[NORMAL], HybridLevel::Normal, "Normal at first");
+        assert_eq!(LEVELS, [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard]);
+        assert_eq!(LEVELS[NORMAL], Difficulty::Normal, "Normal at first");
     }
 
     #[test]
@@ -137,7 +137,7 @@ mod tests {
         let fights = Opponent { in_fight: InFight::Ai, ..still };
         let picks = Opponent { on_custom_screen: OnCustomScreen::Ai, ..still };
         let state = |p: &Option<Plugged>| p.as_ref().map(|p| (p.level, p.your_level, p.open_custom));
-        let pending = || HybridArriving::default();
+        let pending = || PendingWeights::default();
 
         let plugged = plug(&mut live, still, NORMAL, false, NORMAL, false, 3, None, pending);
         assert_eq!(state(&plugged), None);

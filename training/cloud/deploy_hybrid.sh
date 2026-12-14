@@ -76,7 +76,7 @@ if [ -n "$run_name" ]; then
     if [ -n "$size" ]; then
         size_arg="--size $size"
     fi
-    echo "== launching hybrid run '$run_name' on $host"
+    echo "== launching training run '$run_name' on $host"
     ssh "${ssh_opts[@]}" "$host" "cd '$remote' && bash training/cloud/run_hybrid.sh '$run_name' --config configs/hybrid_cloud.toml $size_arg"
 fi
 

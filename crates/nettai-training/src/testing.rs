@@ -34,7 +34,7 @@ mod tests {
     use nettai_netplay::rng::SplitMix64;
     use nettai_ai::names;
     use nettai_ai::observe::{
-        HybridExtra, HybridNames, HybridObs, MatchMemory, encode, probe_screen_buttons, sees_object,
+        MatchMemory, Names, Observation, ObservationExtras, encode, probe_screen_buttons, sees_object,
     };
     use nettai_ai::spec;
 
@@ -101,12 +101,12 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_obs_is_fair_and_well_formed() {
+    fn observation_is_fair_and_well_formed() {
         let mut rng = SplitMix64::new(0x5EED_FA12);
         for game in GAMES {
             let content = content(game);
             let maker = Maker::new(&content).unwrap();
-            let hnames = HybridNames::of(&content);
+            let hnames = Names::of(&content);
             for (seed, ticks) in [(1u64, 0u32), (2, 180), (3, 600), (4, 1400)] {
                 let mut picks = Picks::new(seed as u32);
                 let b0 = maker.random_with(&mut picks, &Holdout::default(), 0.75, 0.5, Combos::NONE).unwrap();
@@ -136,13 +136,13 @@ mod tests {
                     let b = &battle;
                     let mut mem_clean = MatchMemory::default();
                     mem_clean.push(b, viewer);
-                    let extra = HybridExtra {
+                    let extra = ObservationExtras {
                         delay: 10,
                         button_effects: probe_screen_buttons(b, viewer),
                         memory: mem_clean,
-                        ..HybridExtra::default()
+                        ..ObservationExtras::default()
                     };
-                    let mut clean = HybridObs::new();
+                    let mut clean = Observation::new();
                     encode(b, viewer, &hnames, &extra, &mut clean);
                     for (s, buf) in spec::SETS.iter().zip(&clean.sets) {
                         assert!(buf.x.iter().all(|v| v.is_finite()), "{game} {} non-finite", s.name);
@@ -152,13 +152,13 @@ mod tests {
                     scramble(&mut scrambled, viewer, &mut rng);
                     let mut mem_after = MatchMemory::default();
                     mem_after.push(&scrambled, viewer);
-                    let extra_after = HybridExtra {
+                    let extra_after = ObservationExtras {
                         delay: 10,
                         button_effects: probe_screen_buttons(&scrambled, viewer),
                         memory: mem_after,
-                        ..HybridExtra::default()
+                        ..ObservationExtras::default()
                     };
-                    let mut after = HybridObs::new();
+                    let mut after = Observation::new();
                     encode(&scrambled, viewer, &hnames, &extra_after, &mut after);
                     assert_eq!(clean, after, "{game} seed {seed} ticks {ticks} viewer {viewer}: hidden state leaked!");
                 }

@@ -59,7 +59,7 @@ class HybridSpec:
         for s in self.sets:
             if s.name == name:
                 return s
-        raise KeyError(f"unknown hybrid set {name!r}")
+        raise KeyError(f"unknown observation set {name!r}")
 
 
 def parse_hybrid_spec(raw: dict[str, Any]) -> HybridSpec:
@@ -587,7 +587,7 @@ def save_hybrid_weights(
     screen_decisions: int = 24,
     extra_meta: dict[str, str] | None = None,
 ) -> None:
-    """Export `model` to `.safetensors` directly readable by `HybridNet::from_safetensors`."""
+    """Export `model` to `.safetensors` directly readable by `Network::from_safetensors`."""
     tensors = {name: t.detach().to("cpu", dtype=torch.float32).contiguous() for name, t in model.state_dict().items()}
     meta = {
         "format_version": str(FORMAT_VERSION),

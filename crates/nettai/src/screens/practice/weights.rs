@@ -1,12 +1,12 @@
-//! Downloadable weights for the Hybrid NN practice dummy (`github.com/nettaisen/nettai-ai`).
+//! Downloadable weights for the neural network practice dummy (`github.com/nettaisen/nettai-ai`).
 //!
 //! Asked for when Fights is first picked ([`Weights::wanted`]), cached in `<data>/ai/<line>/nettai-ai.safetensors`,
 //! SHA-256 verified against the published `index.json` (found via `catalog.json`), or overridden locally via
 //! `NETTAI_AI_WEIGHTS=<file>` for testing. While arriving, Practice mode waits (the dummy stands still).
 
 use nettai_threads::off_thread;
-use nettai_ai::ai::HybridArriving;
-use nettai_ai::net::HybridNet;
+use nettai_ai::ai::PendingWeights;
+use nettai_ai::net::Network;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -17,10 +17,10 @@ const MAX_INDEX: u64 = 1 << 20;
 pub(crate) const OVERRIDE: &str = "NETTAI_AI_WEIGHTS";
 
 #[derive(Default)]
-pub(crate) struct Weights(Option<(HybridArriving, Option<slint::JoinHandle<()>>)>);
+pub(crate) struct Weights(Option<(PendingWeights, Option<slint::JoinHandle<()>>)>);
 
 impl Weights {
-    pub(crate) fn wanted(&mut self) -> HybridArriving {
+    pub(crate) fn wanted(&mut self) -> PendingWeights {
         self.0.get_or_insert_with(fetch).0.clone()
     }
 }
@@ -67,11 +67,11 @@ fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn read(bytes: &[u8]) -> Result<Arc<HybridNet>, String> {
-    HybridNet::from_safetensors(bytes).map(Arc::new).map_err(|why| format!("the AI's weights: {why}"))
+fn read(bytes: &[u8]) -> Result<Arc<Network>, String> {
+    Network::from_safetensors(bytes).map(Arc::new).map_err(|why| format!("the AI's weights: {why}"))
 }
 
-fn checked(bytes: &[u8], entry: &Entry) -> Result<Arc<HybridNet>, String> {
+fn checked(bytes: &[u8], entry: &Entry) -> Result<Arc<Network>, String> {
     if sha256(bytes) != entry.sha256 {
         return Err(format!("the AI's weights ({}) aren't the index's: another SHA-256", entry.url));
     }
@@ -82,8 +82,8 @@ fn kept() -> PathBuf {
     crate::paths::data().join("ai").join(line()).join("nettai-ai.safetensors")
 }
 
-fn fetch() -> (HybridArriving, Option<slint::JoinHandle<()>>) {
-    let arriving = HybridArriving::default();
+fn fetch() -> (PendingWeights, Option<slint::JoinHandle<()>>) {
+    let arriving = PendingWeights::default();
     let done = arriving.clone();
     match slint::spawn_local(async move { done.arrive(network().await) }) {
         Ok(bringing) => (arriving, Some(bringing)),
@@ -94,7 +94,7 @@ fn fetch() -> (HybridArriving, Option<slint::JoinHandle<()>>) {
     }
 }
 
-async fn network() -> Result<Arc<HybridNet>, String> {
+async fn network() -> Result<Arc<Network>, String> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = std::env::var_os(OVERRIDE).map(PathBuf::from) {
         ::log::info!(target: "nettai", "the dummy's AI plays {} ({OVERRIDE})", path.display());

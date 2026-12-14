@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="2380" viewBox="0 0 1120 2380" role="img" aria-labelledby="title desc">
 <title id="title">How Nettai chooses a controller input</title>
-<desc id="desc">LivePlayer asks HybridAi for input. A transformer ranks candidates from a delayed battle snapshot or the current Custom Screen. A worker runs copies of the battle through the same engine. FastLeaf scores each simulated position. Search combines the score with the policy prior. The controller translates a fight decision into held keys, or sends one screen choice. LivePlayer combines both seats into a step and advances the real battle.</desc>
+<desc id="desc">LivePlayer asks AiController for input. A transformer ranks candidates from a delayed battle snapshot or the current Custom Screen. A worker runs copies of the battle through the same engine. FastLeaf scores each simulated position. Search combines the score with the policy prior. The controller translates a fight decision into held keys, or sends one screen choice. LivePlayer combines both seats into a step and advances the real battle.</desc>
 <style>
 text {font-family:Helvetica,Arial,sans-serif;fill:#18344a;font-size:20px}
 .title{font-size:38px;font-weight:700;letter-spacing:-1px}
@@ -79,7 +79,7 @@ text {font-family:Helvetica,Arial,sans-serif;fill:#18344a;font-size:20px}
 <path class="edge" d="M548 201H651"/>
 <text x="599" y="187" class="code center">Ai</text>
 <rect x="662" y="158" width="389" height="88" rx="12" class="control"/>
-<text x="856" y="194" class="head center">HybridAi controller</text>
+<text x="856" y="194" class="head center">AI controller</text>
 <text x="856" y="222" class="small center">Keeps input history and queued commands</text>
 <path d="M856 256V277H318V302 M856 277H805V302" class="edge"/>
 <path d="M318 288V302" class="edge"/>
@@ -231,7 +231,7 @@ text {font-family:Helvetica,Arial,sans-serif;fill:#18344a;font-size:20px}
 <text x="1022" y="2108" class="m end teal b">0.082</text>
 <text x="338" y="2149" class="s">Other picks share 20%. NorthWind wins because its hand scores higher.</text>
 <path d="M805 2160V2184" class="edge"/>
-<text x="561" y="2180" class="label center">BACK TO HYBRIDAI</text>
+<text x="561" y="2180" class="label center">BACK TO CONTROLLER</text>
 <g transform="translate(0 1010)">
 <rect x="100" y="1185" width="436" height="82" rx="12" class="control"/>
 <rect x="587" y="1185" width="436" height="82" rx="12" class="control"/>

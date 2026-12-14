@@ -1,18 +1,18 @@
-//! Hybrid Simulator + Neural Network search engine.
+//! Neural search with battle simulation.
 //!
 //! Zero hand-tuned scoring heuristics:
 //! - Exact engine rollouts answer "what happens if I press X?"
-//! - [`HybridNet`] answers "how good is that resulting leaf state (`V`),
+//! - [`Network`] answers "how good is that resulting leaf state (`V`),
 //!   which actions are worth trying (`fight`/`screen`), and what will the
 //!   opponent likely press (`opp`)?"
 //! - Interactive dimming chips (`dimmed_key_reads`) and held-A command chips
 //!   (`probe_held_a_commands`) use exact protocol discovery, scored by `V(leaf)`.
 
 use crate::act;
-use crate::net::{HybridHeads, HybridKnobs, HybridNet, HybridScratch, choose};
-use crate::observe::{self, HybridExtra, HybridNames, HybridObs, MatchMemory, legal_screen_actions, probe_screen_buttons};
+use crate::net::{Heads, Network, Scratch, SearchConfig, choose};
+use crate::observe::{self, MatchMemory, Names, Observation, ObservationExtras, legal_screen_actions, probe_screen_buttons};
 use crate::spec;
-use crate::viz::{HybridTelemetry, HybridTelemetrySnapshot, TOP_ACTIONS, VizAction, VizPhase};
+use crate::viz::{Telemetry, TelemetrySnapshot, TOP_ACTIONS, VizAction, VizPhase};
 use crate::observe::AttackHistory;
 use crate::protocol::{self, DIMMED_INTERACTIVE_KEYS};
 use crate::sim;
@@ -52,9 +52,9 @@ impl ProtocolCache {
     }
 }
 
-/// Output of a hybrid fight decision (both for live play and for Expert Iteration self-play).
+/// Output of a fight decision (both for live play and for Expert Iteration self-play).
 #[derive(Clone, Debug)]
-pub struct HybridFightDecision {
+pub struct FightDecision {
     pub action: usize,
     pub first: Keys,
     pub after: Keys,
@@ -71,9 +71,9 @@ pub struct HybridFightDecision {
     pub protocol_cache: ProtocolCache,
 }
 
-/// Output of a hybrid custom-screen decision.
+/// Output of a custom-screen decision.
 #[derive(Clone, Debug)]
-pub struct HybridScreenDecision {
+pub struct ScreenDecision {
     pub action: usize,
     pub choice: ScreenChoice,
     pub pi_search: [f32; spec::SCREEN_ACTIONS],
@@ -178,13 +178,13 @@ impl FightHistory {
     }
 }
 
-/// Inputs for one fair delayed hybrid fight decision.
-pub struct HybridFightCtx {
+/// Inputs for one fair delayed fight decision.
+pub struct FightContext {
     pub snap: Battle,
     pub side: u8,
     pub past_inputs: Vec<Keys>,
     pub luck: u64,
-    pub knobs: HybridKnobs,
+    pub knobs: SearchConfig,
     pub attack_log: AttackHistory,
     pub enemy_stationary_ticks: u32,
     pub own_stationary_ticks: u32,
@@ -193,7 +193,7 @@ pub struct HybridFightCtx {
     /// Exploration temperature for `pi_search` target (and sampling when `train_sample` is true).
     pub search_temp: f32,
     /// Optional live telemetry sink (zero overhead when `None` or disabled).
-    pub telemetry: Option<HybridTelemetry>,
+    pub telemetry: Option<Telemetry>,
 }
 
 /// Evaluate a battle leaf state with `V(leaf)` (zero heuristics!).
@@ -201,14 +201,14 @@ pub struct HybridFightCtx {
 fn eval_leaf(
     leaf: &Battle,
     side: u8,
-    names: &HybridNames,
-    knobs: &HybridKnobs,
+    names: &Names,
+    knobs: &SearchConfig,
     log: AttackHistory,
     enemy_stationary_ticks: u32,
     memory: Option<&MatchMemory>,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> f32 {
     let term_v = net.pure_hp_value_scale().map_or(1.0, |s| s + 1.0);
     // Exact terminal outcomes take precedence over non-terminal HP evaluation.
@@ -253,12 +253,12 @@ fn eval_leaf(
         // scores chip conservation, AreaGrab/panel control, buffs/barriers, and positioning
         // symmetrically across every rollout leaf (Pass 1 moves/attacks, Evasion, Pass 2, BFS, combos).
         if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
-            let extra = HybridExtra {
+            let extra = ObservationExtras {
                 delay: knobs.delay,
                 log,
                 enemy_stationary_ticks,
                 memory: memory.copied().unwrap_or_default(),
-                ..HybridExtra::default()
+                ..ObservationExtras::default()
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
             if let Some((_, fl_s)) = net.eval_fast_leaf(obs) {
@@ -268,9 +268,9 @@ fn eval_leaf(
         }
         return v;
     }
-    let extra = HybridExtra { delay: knobs.delay, log, enemy_stationary_ticks, ..HybridExtra::default() };
+    let extra = ObservationExtras { delay: knobs.delay, log, enemy_stationary_ticks, ..ObservationExtras::default() };
     observe::encode(leaf, side, names, &extra, obs);
-    net.forward(obs, HybridHeads::Value, scratch).value
+    net.forward(obs, Heads::Value, scratch).value
 }
 
 /// Evaluate the neural network's learned 300-tick future HP return head (`hp_delta`) on a leaf state.
@@ -278,18 +278,18 @@ fn eval_leaf(
 fn eval_hp_delta(
     leaf: &Battle,
     side: u8,
-    names: &HybridNames,
+    names: &Names,
     delay: u16,
     log: AttackHistory,
     enemy_stationary_ticks: u32,
     memory: &MatchMemory,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> f32 {
-    let extra = HybridExtra { delay, log, enemy_stationary_ticks, memory: *memory, ..HybridExtra::default() };
+    let extra = ObservationExtras { delay, log, enemy_stationary_ticks, memory: *memory, ..ObservationExtras::default() };
     observe::encode(leaf, side, names, &extra, obs);
-    net.forward(obs, HybridHeads::All, scratch).hp_delta.unwrap_or(0.0)
+    net.forward(obs, Heads::All, scratch).hp_delta.unwrap_or(0.0)
 }
 
 /// Count active `Pool::Attack` objects belonging to `side` (for pure quiescence extension).
@@ -445,15 +445,15 @@ fn rollout_and_eval_attack_delayed_leaf(
     after: Keys,
     opp_keys: Keys,
     opp_delay: u32,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     horizon: u32,
     log: AttackHistory,
     enemy_stat: u32,
     memory: &MatchMemory,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
     out_leaf: Option<&mut Option<(Battle, AttackHistory)>>,
 ) -> f32 {
     if !first.contains(Keys::A) || after.contains(Keys::A) || sim.is_dimmed() || knobs.candidates < 4 {
@@ -602,15 +602,15 @@ fn rollout_and_eval_attack_delayed(
     after: Keys,
     opp_keys: Keys,
     opp_delay: u32,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     horizon: u32,
     log: AttackHistory,
     enemy_stat: u32,
     memory: &MatchMemory,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> f32 {
     rollout_and_eval_attack_delayed_leaf(
         sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs, horizon, log, enemy_stat, memory, names, net, obs, scratch, None,
@@ -625,15 +625,15 @@ fn rollout_and_eval_attack(
     first_ticks: u32,
     after: Keys,
     opp_keys: Keys,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     horizon: u32,
     log: AttackHistory,
     enemy_stat: u32,
     memory: &MatchMemory,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> f32 {
     rollout_and_eval_attack_delayed(sim, side, first, first_ticks, after, opp_keys, 0, knobs, horizon, log, enemy_stat, memory, names, net, obs, scratch)
 }
@@ -653,15 +653,15 @@ fn evasion_checked_attack(
     v_stat: f32,
     baseline_v: f32,
     evade_w: f32,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     horizon: u32,
     log: AttackHistory,
     enemy_stat: u32,
     memory: &MatchMemory,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> f32 {
     let w = evade_w;
     if w <= 0.0 || v_stat <= baseline_v + 0.025 {
@@ -806,13 +806,13 @@ fn try_interactive_dimming(
     side: u8,
     held_ab_before: bool,
     snap_was_dimmed: bool,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     log: AttackHistory,
     enemy_stat: u32,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> Option<(Keys, u8, Keys, Vec<(Keys, u8)>, f32)> {
     let mut probe = sim.clone();
     let r0_all = probe.dimmed_key_reads(side, DIMMED_INTERACTIVE_KEYS);
@@ -1052,10 +1052,10 @@ fn viz_board_state(b: &Battle, side: u8) -> ([u8; 18], Option<(u8, u8)>, Option<
 
 #[allow(clippy::too_many_arguments)]
 fn publish_fight_viz(
-    telemetry: &HybridTelemetry,
+    telemetry: &Telemetry,
     sim: &Battle,
     side: u8,
-    knobs: &HybridKnobs,
+    knobs: &SearchConfig,
     think_us: u32,
     phase: VizPhase,
     root_val: f32,
@@ -1125,7 +1125,7 @@ fn publish_fight_viz(
         })
         .collect();
     let v_disp = if v_search.is_finite() { (v_search / 3.0).tanh() } else { root_val };
-    telemetry.publish(HybridTelemetrySnapshot {
+    telemetry.publish(TelemetrySnapshot {
         seq: 0,
         phase,
         level: knobs.name.clone(),
@@ -1146,14 +1146,14 @@ fn publish_fight_viz(
     });
 }
 
-/// Execute one fair delayed hybrid fight decision.
+/// Execute one fair delayed fight decision.
 pub fn decide_fight(
-    ctx: HybridFightCtx,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
-) -> HybridFightDecision {
+    ctx: FightContext,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
+) -> FightDecision {
     decide_fight_recording(ctx, names, net, obs, scratch, None, None)
 }
 
@@ -1169,14 +1169,14 @@ pub struct FightDraw {
 /// As [`decide_fight`], optionally retaining the exact delayed, sanitized root used by the policy.
 /// The collector must not replay the delay separately with a different random stream.
 pub fn decide_fight_recording(
-    mut ctx: HybridFightCtx,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
-    mut record: Option<&mut HybridObs>,
+    mut ctx: FightContext,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
+    mut record: Option<&mut Observation>,
     draw: Option<&mut FightDraw>,
-) -> HybridFightDecision {
+) -> FightDecision {
     let mut rng = SplitMix64::new(ctx.luck ^ 0xA1_B2C3_D4E5);
     let side = ctx.side;
     let other = side ^ 1;
@@ -1259,13 +1259,13 @@ pub fn decide_fight_recording(
         p
     };
 
-    let root_extra = HybridExtra {
+    let root_extra = ObservationExtras {
         delay: knobs.delay,
         log,
         enemy_stationary_ticks: ctx.enemy_stationary_ticks,
         own_stationary_ticks: ctx.own_stationary_ticks,
         memory: ctx.memory,
-        ..HybridExtra::default()
+        ..ObservationExtras::default()
     };
     let inactive = !sim::fight_runs(&sim) || sim::navi_ref(&sim, side).is_none();
     if (inactive || sim.is_dimmed()) && let Some(dst) = record.as_deref_mut() {
@@ -1273,7 +1273,7 @@ pub fn decide_fight_recording(
         observe::encode(&sim, side, names, &root_extra, dst);
     }
     if inactive {
-        return HybridFightDecision {
+        return FightDecision {
             action: stand_action,
             first: keep_b,
             after: keep_b,
@@ -1307,7 +1307,7 @@ pub fn decide_fight_recording(
                 let a = act::fight_action(first) as usize;
                 let mut pi = [0.0f32; spec::FIGHT_ACTIONS];
                 pi[a] = 1.0;
-                return HybridFightDecision {
+                return FightDecision {
                     action: a,
                     first,
                     after,
@@ -1341,7 +1341,7 @@ pub fn decide_fight_recording(
                 let mut pi = [0.0f32; spec::FIGHT_ACTIONS];
                 pi.copy_from_slice(&pi_v);
                 if !c_leaf.is_dimmed() && v_cut > v_base + 0.01 {
-                    return HybridFightDecision {
+                    return FightDecision {
                         action: cut_action,
                         first: Keys::A | keep_b,
                         after: keep_b,
@@ -1354,7 +1354,7 @@ pub fn decide_fight_recording(
             protocol_cache: ctx.protocol_cache,
                     };
                 }
-                return HybridFightDecision {
+                return FightDecision {
                     action: stand_action,
                     first: keep_b | keep_a,
                     after: keep_b | keep_a,
@@ -1373,8 +1373,8 @@ pub fn decide_fight_recording(
             observe::encode(&sim, side, names, &root_extra, obs);
             obs
         });
-        let root_out = net.forward(root_obs, HybridHeads::Value, scratch);
-        return HybridFightDecision {
+        let root_out = net.forward(root_obs, Heads::Value, scratch);
+        return FightDecision {
             action: stand_action,
             first: keep_b | keep_a,
             after: keep_b | keep_a,
@@ -1391,7 +1391,7 @@ pub fn decide_fight_recording(
     // 3. Normal fight: root NN pass -> (V_root, fight prior, opponent action predictor).
     let root_obs = record.unwrap_or(&mut *obs);
     observe::encode(&sim, side, names, &root_extra, root_obs);
-    let root = net.forward(root_obs, HybridHeads::FightRoot, scratch);
+    let root = net.forward(root_obs, Heads::FightRoot, scratch);
     let fight_logits = root.fight.unwrap();
     let opp_logits = root.opp.unwrap();
     let viz_root = viz_sink.map(|_| {
@@ -1418,7 +1418,7 @@ pub fn decide_fight_recording(
                 &fight_logits, &opp_logits, &empty_q, a, "POLICY",
             );
         }
-        return HybridFightDecision {
+        return FightDecision {
             action: a,
             first: held,
             after: held & (Keys::B | Keys::A),
@@ -2387,7 +2387,7 @@ pub fn decide_fight_recording(
             );
         }
         let (first, first_ticks) = queue[0];
-        return HybridFightDecision {
+        return FightDecision {
             action: cmd_a,
             first,
             after: keep_b,
@@ -2450,7 +2450,7 @@ pub fn decide_fight_recording(
                 }
                 let mut pi_ac = [0.0f32; spec::FIGHT_ACTIONS];
                 pi_ac[ac_act] = 1.0;
-                return HybridFightDecision {
+                return FightDecision {
                     action: ac_act,
                     first: Keys::A,
                     after: Keys::A,
@@ -2481,7 +2481,7 @@ pub fn decide_fight_recording(
         );
     }
     let (held, fticks, after) = action_plan(chosen_a);
-    HybridFightDecision {
+    FightDecision {
         action: chosen_a,
         first: held,
         after,
@@ -2558,13 +2558,13 @@ pub fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u
 pub fn complete_screen_to_fight(
     mut cur: Battle,
     side: u8,
-    extra: &HybridExtra,
-    knobs: &HybridKnobs,
+    extra: &ObservationExtras,
+    knobs: &SearchConfig,
     rng: &mut SplitMix64,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
 ) -> Battle {
     let max_dec = net.screen_decisions();
     let mut ref_s = extra.refused_slots;
@@ -2582,7 +2582,7 @@ pub fn complete_screen_to_fight(
         if !cur_legal.iter().any(|&v| v) {
             break;
         }
-        let cur_extra = HybridExtra {
+        let cur_extra = ObservationExtras {
             delay: knobs.delay,
             log: extra.log,
             refused_slots: ref_s,
@@ -2595,7 +2595,7 @@ pub fn complete_screen_to_fight(
             memory: extra.memory,
         };
         observe::encode(&cur, side, names, &cur_extra, obs);
-        let step_out = net.forward(obs, HybridHeads::Screen, scratch);
+        let step_out = net.forward(obs, Heads::Screen, scratch);
         let mut step_logits = step_out.screen.unwrap();
         for i in 0..spec::SCREEN_ACTIONS {
             if !cur_legal[i] {
@@ -2658,7 +2658,7 @@ pub(crate) fn complete_hand_fast_maximal(
     mut cur: Battle,
     side: u8,
     root_logits: &[f32; spec::SCREEN_ACTIONS],
-    extra: &HybridExtra,
+    extra: &ObservationExtras,
     rng: &mut SplitMix64,
     max_dec: u16,
 ) -> Battle {
@@ -2875,20 +2875,20 @@ pub fn enumerate_legal_code_plans(
     plans
 }
 
-/// Execute one direct custom-screen decision using the Hybrid Network (+ optional complete-hand search).
+/// Execute one direct custom-screen decision using the network (+ optional complete-hand search).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_screen(
     b: &Battle,
     side: u8,
-    extra: &HybridExtra,
-    knobs: &HybridKnobs,
+    extra: &ObservationExtras,
+    knobs: &SearchConfig,
     search_temp: f32,
     luck: u64,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
-) -> Option<HybridScreenDecision> {
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
+) -> Option<ScreenDecision> {
     decide_screen_with_telemetry(b, side, extra, knobs, search_temp, luck, names, net, obs, scratch, None)
 }
 
@@ -2897,16 +2897,16 @@ pub fn decide_screen(
 pub fn decide_screen_with_telemetry(
     b: &Battle,
     side: u8,
-    extra: &HybridExtra,
-    knobs: &HybridKnobs,
+    extra: &ObservationExtras,
+    knobs: &SearchConfig,
     search_temp: f32,
     luck: u64,
-    names: &HybridNames,
-    net: &HybridNet,
-    obs: &mut HybridObs,
-    scratch: &mut HybridScratch,
-    telemetry: Option<&HybridTelemetry>,
-) -> Option<HybridScreenDecision> {
+    names: &Names,
+    net: &Network,
+    obs: &mut Observation,
+    scratch: &mut Scratch,
+    telemetry: Option<&Telemetry>,
+) -> Option<ScreenDecision> {
     let screen = b.custom.sides[side as usize].screen.as_ref().filter(|s| b.round.mode == mode::CUSTOM && s.phase == Phase::Choosing)?;
     let legal = legal_screen_actions(b, side, extra.refused_slots, extra.refused_forms, extra.only_ok);
     if !legal.iter().any(|&v| v) {
@@ -2928,7 +2928,7 @@ pub fn decide_screen_with_telemetry(
     };
 
     observe::encode(b, side, names, extra, obs);
-    let out = net.forward(obs, HybridHeads::Screen, scratch);
+    let out = net.forward(obs, Heads::Screen, scratch);
     let mut logits = out.screen.unwrap();
     for i in 0..spec::SCREEN_ACTIONS {
         if !legal[i] {
@@ -2971,7 +2971,7 @@ pub fn decide_screen_with_telemetry(
                     searched: searched && scores[a].is_finite(),
                 })
                 .collect();
-            sink.publish(HybridTelemetrySnapshot {
+            sink.publish(TelemetrySnapshot {
                 seq: 0,
                 phase: VizPhase::Custom,
                 level: knobs.name.clone(),
@@ -3042,7 +3042,7 @@ pub fn decide_screen_with_telemetry(
         let mut pi = [0.0f32; spec::SCREEN_ACTIONS];
         pi[a] = 1.0;
         emit_screen_viz(a, &logits, out.value, false);
-        return Some(HybridScreenDecision {
+        return Some(ScreenDecision {
             action: a,
             choice: action_to_screen_choice(a, screen),
             pi_search: pi,
@@ -3126,14 +3126,14 @@ pub fn decide_screen_with_telemetry(
         }
     }
 
-    let score_fight_start = |end_b: &Battle, obs: &mut HybridObs, scratch: &mut HybridScratch| -> f32 {
-        let end_extra = HybridExtra {
+    let score_fight_start = |end_b: &Battle, obs: &mut Observation, scratch: &mut Scratch| -> f32 {
+        let end_extra = ObservationExtras {
             delay: knobs.delay,
             log: extra.log,
             enemy_stationary_ticks: extra.enemy_stationary_ticks,
             own_stationary_ticks: extra.own_stationary_ticks,
             memory: extra.memory,
-            ..HybridExtra::default()
+            ..ObservationExtras::default()
         };
         // Use dedicated CRN `fl_*` hand critic (`eval_fast_leaf` channel 0 when channel 1 flag > 0.5):
         // 100% disjoint from Fight Transformer, direct access to all 6 hand chips & forms, 20x faster!
@@ -3146,7 +3146,7 @@ pub fn decide_screen_with_telemetry(
             }
         }
         observe::encode(end_b, side, names, &end_extra, obs);
-        let out_after = net.forward(obs, HybridHeads::All, scratch);
+        let out_after = net.forward(obs, Heads::All, scratch);
         out_after.v_hand.or(out_after.hp_delta).unwrap_or(out_after.value)
     };
 
@@ -3311,7 +3311,7 @@ pub fn decide_screen_with_telemetry(
     };
     let v_out = if best_v.is_finite() { best_v } else { out.value };
     emit_screen_viz(a, &q_scores, v_out, true);
-    Some(HybridScreenDecision {
+    Some(ScreenDecision {
         action: a,
         choice: action_to_screen_choice(a, screen),
         pi_search: pi,

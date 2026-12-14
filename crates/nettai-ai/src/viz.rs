@@ -2,7 +2,7 @@
 //!
 //! Captures real activations, 4-head pooled Transformer attention mapped onto the 6×3
 //! battle arena, raw policy priors vs. post-search Q-values, opponent movement
-//! predictions, and timing directly from [`crate::net::HybridNet`] and
+//! predictions, and timing directly from [`crate::net::Network`] and
 //! [`crate::search`].
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,7 +15,7 @@ pub const ACT_CELLS: usize = 32;
 /// Number of top candidate actions exported to the HUD.
 pub const TOP_ACTIONS: usize = 5;
 
-/// Which decision phase produced a [`HybridTelemetrySnapshot`].
+/// Which decision phase produced a [`TelemetrySnapshot`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VizPhase {
     #[default]
@@ -40,9 +40,9 @@ pub struct VizAction {
     pub searched: bool,
 }
 
-/// One immutable frame of live Hybrid NN + Search telemetry for the UI.
+/// One immutable frame of live neural network and search telemetry for the UI.
 #[derive(Clone, Debug)]
-pub struct HybridTelemetrySnapshot {
+pub struct TelemetrySnapshot {
     /// Monotonically increasing decision sequence number.
     pub seq: u64,
     pub phase: VizPhase,
@@ -78,7 +78,7 @@ pub struct HybridTelemetrySnapshot {
     pub activations: [f32; ACT_CELLS],
 }
 
-impl Default for HybridTelemetrySnapshot {
+impl Default for TelemetrySnapshot {
     fn default() -> Self {
         Self {
             seq: 0,
@@ -106,17 +106,17 @@ impl Default for HybridTelemetrySnapshot {
 struct Inner {
     enabled: AtomicBool,
     seq: AtomicU64,
-    latest: Mutex<Option<HybridTelemetrySnapshot>>,
+    latest: Mutex<Option<TelemetrySnapshot>>,
 }
 
-/// Cloneable handle shared between [`crate::ai::HybridWaitingAi`] and the host UI.
+/// Cloneable handle shared between [`crate::ai::WaitingController`] and the host UI.
 ///
-/// When disabled (`enabled == false`), [`HybridTelemetry::is_enabled`] is a single relaxed
+/// When disabled (`enabled == false`), [`Telemetry::is_enabled`] is a single relaxed
 /// atomic load, so live telemetry adds zero work unless the visualizer is active.
 #[derive(Clone, Default)]
-pub struct HybridTelemetry(Arc<Inner>);
+pub struct Telemetry(Arc<Inner>);
 
-impl HybridTelemetry {
+impl Telemetry {
     pub fn set_enabled(&self, on: bool) {
         self.0.enabled.store(on, Ordering::Relaxed);
     }
@@ -126,7 +126,7 @@ impl HybridTelemetry {
         self.0.enabled.load(Ordering::Relaxed)
     }
 
-    pub fn publish(&self, mut snap: HybridTelemetrySnapshot) {
+    pub fn publish(&self, mut snap: TelemetrySnapshot) {
         snap.seq = self.0.seq.fetch_add(1, Ordering::Relaxed) + 1;
         let mut g = self.lock_latest();
         *g = Some(snap);
@@ -136,7 +136,7 @@ impl HybridTelemetry {
         self.0.seq.load(Ordering::Relaxed)
     }
 
-    pub fn latest(&self) -> Option<HybridTelemetrySnapshot> {
+    pub fn latest(&self) -> Option<TelemetrySnapshot> {
         self.lock_latest().clone()
     }
 
@@ -145,7 +145,7 @@ impl HybridTelemetry {
         *g = None;
     }
 
-    fn lock_latest(&self) -> std::sync::MutexGuard<'_, Option<HybridTelemetrySnapshot>> {
+    fn lock_latest(&self) -> std::sync::MutexGuard<'_, Option<TelemetrySnapshot>> {
         #[cfg(feature = "live")]
         {
             nettai_threads::lock(&self.0.latest).unwrap_or_else(|p| p.into_inner())

@@ -141,7 +141,7 @@ export component AppWindow inherits Window {
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
-        // (Live Hybrid NN + Search visualizer badge and expandable panel, in the same corner once ready.)
+        // (Live neural network and search visualizer badge and expandable panel, in the same corner once ready.)
         PracticeAiViz {
             visible: root.in-battle && Shell.battle == BattleKind.practice && PracticeView.ai-viz.shown && !PracticeView.getting-ready.shown;
 

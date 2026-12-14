@@ -96,7 +96,7 @@ def test_hybrid_model_forward_and_export(tmp_path: Path) -> None:
 
 
 def test_pytorch_rust_hybrid_parity(tmp_path: Path) -> None:
-    """Verify HybridModel (PyTorch) matches HybridNet (Rust) within 1e-4 on real EXE6 observations."""
+    """Verify HybridModel (PyTorch) matches Network (Rust) within 1e-4 on real EXE6 observations."""
     nettai_gym = pytest.importorskip("nettai_gym")
     if not hasattr(nettai_gym, "hybrid_spec"):
         pytest.skip("nettai_gym built without hybrid bindings")

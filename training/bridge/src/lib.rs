@@ -1,11 +1,11 @@
-//! `nettai_gym`: Python bridge to `nettai-training`'s Hybrid AI collector/evaluator and `nettai-ai`'s Rust forward pass.
+//! `nettai_gym`: Python bridge to `nettai-training`'s AI collector/evaluator and `nettai-ai`'s Rust forward pass.
 
 use nettai_ai::names;
-use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet};
-use nettai_ai::observe::HybridObs;
+use nettai_ai::net::{Heads, Network, SearchConfig};
+use nettai_ai::observe::Observation;
 use nettai_ai::spec as hspec;
 use nettai_training::collector::{
-    CollectOpts, CollectedBatch, CollectorConfig, FightCfOpts, GameDuelStats, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
+    CollectOpts, CollectedBatch, Collector, CollectorConfig, FightCfOpts, GameDuelStats, HeuristicLevel, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
 };
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArrayDyn};
@@ -61,15 +61,15 @@ fn hybrid_spec<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
     Ok(d)
 }
 
-/// Multi-threaded Hybrid self-play collector and duplicate-deal evaluator.
+/// Multi-threaded self-play collector and duplicate-deal evaluator.
 #[pyclass(name = "HybridPool", module = "nettai_gym")]
-struct PyHybridPool {
-    collector: HybridCollector,
-    net_cache: Mutex<HashMap<String, (std::time::SystemTime, Arc<HybridNet>)>>,
+struct PyPool {
+    collector: Collector,
+    net_cache: Mutex<HashMap<String, (std::time::SystemTime, Arc<Network>)>>,
 }
 
-impl PyHybridPool {
-    fn load_net(&self, path: &str) -> PyResult<Arc<HybridNet>> {
+impl PyPool {
+    fn load_net(&self, path: &str) -> PyResult<Arc<Network>> {
         let meta = std::fs::metadata(path).map_err(|e| PyValueError::new_err(format!("{path}: {e}")))?;
         let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
         let mut cache = self.net_cache.lock().unwrap_or_else(|p| p.into_inner());
@@ -79,7 +79,7 @@ impl PyHybridPool {
             return Ok(net.clone());
         }
         let bytes = std::fs::read(path).map_err(|e| PyValueError::new_err(format!("{path}: {e}")))?;
-        let net = Arc::new(HybridNet::from_safetensors(&bytes).map_err(PyValueError::new_err)?);
+        let net = Arc::new(Network::from_safetensors(&bytes).map_err(PyValueError::new_err)?);
         cache.insert(path.to_string(), (mtime, net.clone()));
         Ok(net)
     }
@@ -116,7 +116,7 @@ impl PyHybridPool {
             "hybrid" => {
                 let path: String = spec
                     .get_item("weights")?
-                    .ok_or_else(|| PyValueError::new_err("hybrid agent missing 'weights'"))?
+                    .ok_or_else(|| PyValueError::new_err("neural agent missing 'weights'"))?
                     .extract()?;
                 let lvl: String = spec
                     .get_item("level")?
@@ -129,7 +129,7 @@ impl PyHybridPool {
                     .transpose()?
                     .unwrap_or(0.15);
                 let net = self.load_net(&path)?;
-                let mut knobs: HybridKnobs = net
+                let mut knobs: SearchConfig = net
                     .level(&lvl)
                     .ok_or_else(|| PyValueError::new_err(format!("weights {path} have no level {lvl:?}")))?
                     .clone();
@@ -168,7 +168,7 @@ impl PyHybridPool {
                 };
                 let screen_override = parse_h("screen_heuristic")?;
                 let fight_override = parse_h("fight_heuristic")?;
-                Ok(SeatAgent::Hybrid { net, knobs, search_temp, screen_override, fight_override })
+                Ok(SeatAgent::Neural { net, knobs, search_temp, screen_override, fight_override })
             }
             _ => Err(PyValueError::new_err(format!("unknown agent kind {kind:?}"))),
         }
@@ -224,7 +224,7 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
 }
 
 #[pymethods]
-impl PyHybridPool {
+impl PyPool {
     #[new]
     #[pyo3(signature = (games, threads=8, content=None, randomize=0.75, full_lists=0.5, max_fight_ticks=18000, practice=0.25))]
     fn new(
@@ -236,10 +236,10 @@ impl PyHybridPool {
         full_lists: f64,
         max_fight_ticks: u32,
         practice: f64,
-    ) -> PyResult<PyHybridPool> {
+    ) -> PyResult<PyPool> {
         let cfg = CollectorConfig { games, threads, content, randomize, full_lists, max_fight_ticks, practice };
-        let collector = py.detach(|| HybridCollector::new(cfg)).map_err(err)?;
-        Ok(PyHybridPool { collector, net_cache: Mutex::new(HashMap::new()) })
+        let collector = py.detach(|| Collector::new(cfg)).map_err(err)?;
+        Ok(PyPool { collector, net_cache: Mutex::new(HashMap::new()) })
     }
 
     fn games(&self) -> Vec<String> {
@@ -449,7 +449,7 @@ fn duel_rows(py: Python<'_>, stats: Vec<GameDuelStats>) -> PyResult<Bound<'_, Py
     Ok(out)
 }
 
-/// Run the Rust `HybridNet::forward` on one sample from a CSR batch (for PyTorch <-> Rust parity tests).
+/// Run the Rust `Network::forward` on one sample from a CSR batch (for PyTorch <-> Rust parity tests).
 #[pyfunction]
 fn hybrid_rust_forward<'py>(
     py: Python<'py>,
@@ -458,8 +458,8 @@ fn hybrid_rust_forward<'py>(
     index: usize,
 ) -> PyResult<Bound<'py, PyDict>> {
     let bytes = std::fs::read(weights_path).map_err(|e| PyValueError::new_err(format!("{weights_path}: {e}")))?;
-    let net = HybridNet::from_safetensors(&bytes).map_err(PyValueError::new_err)?;
-    let mut obs = HybridObs::new();
+    let net = Network::from_safetensors(&bytes).map_err(PyValueError::new_err)?;
+    let mut obs = Observation::new();
     let offsets = batch.get_item("offsets")?.unwrap().cast_into::<PyDict>()?;
     let pos = batch.get_item("pos")?.unwrap().cast_into::<PyDict>()?;
     let x = batch.get_item("x")?.unwrap().cast_into::<PyDict>()?;
@@ -484,7 +484,7 @@ fn hybrid_rust_forward<'py>(
         }
     }
     let mut scratch = net.scratch();
-    let out = net.forward(&obs, HybridHeads::All, &mut scratch);
+    let out = net.forward(&obs, Heads::All, &mut scratch);
     let res = PyDict::new(py);
     res.set_item("value", out.value)?;
     res.set_item("hp_delta", out.hp_delta.unwrap())?;
@@ -502,7 +502,7 @@ fn hybrid_rust_forward<'py>(
 
 #[pymodule]
 fn nettai_gym(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyHybridPool>()?;
+    m.add_class::<PyPool>()?;
     m.add_function(wrap_pyfunction!(hybrid_spec, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_rust_forward, m)?)?;
     m.add_function(wrap_pyfunction!(name_ids, m)?)?;
