@@ -1,6 +1,6 @@
 # Nettai AI checklist
 
-Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4. The working reference is **1594 Elo** with [0.35-r1](https://github.com/nettaisen/nettai-ai/releases/tag/0.35-r1) weights and the corrected eight-tick controller. No new weights have replaced the reference.
+Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4. The published reference is **1594 Elo** with [0.35-r1](https://github.com/nettaisen/nettai-ai/releases/tag/0.35-r1) weights and the corrected eight-tick controller. The highest new full-test score is **1599 Elo** for the equal-build self-play candidate, saved locally. Its seven extra wins were concentrated in EXE5. The gain has not been established on fresh deals.
 
 **How to decide**. Prefer the strategy that wins more reliably across the three games under the same fair conditions. The suggestions below are hypotheses. A stronger policy can spend WindRack earlier, avoid the middle or decline a favorable-looking HP trade. Report what changed and why. Avoid selecting, rewarding or rejecting a policy based on a named example.
 
@@ -23,6 +23,14 @@ The live player is `AiController`. Practice uses `WaitingController` while the w
 
 The live worker previously skipped tick zero because its first scheduled job targeted a later tick. It now starts during the turn banner from the same sanitized snapshot as inline play. The snapshot must have been visible for the full delay. The worker sends no buttons during the banner. The opening regression test confirms matching first buttons, hold durations and command queues in all three games.
 
+## What changed since the incoming handoff
+
+The previous handoff identified `runs/v035_r1_clean_grpo/grpo_iter2.safetensors` as its best experimental model. Its SHA-256 digest is `3a489bef3d201cc3b50c2800110e4bb6e1810aa9fe43a4c7812fc7225c60d204`. Use it for evaluation only. The inherited training job included a scripted Duelist. The later 0.35-r1 release came from a separate neural-only run. Both have identical Hard settings. The release went 63–57–0 (+17 Elo) against the incoming checkpoint on SP120 and 57–63–0 (−17 Elo) with the policies exchanged. Combined they tied 120–120–0 (0 Elo). See `rolling/handoff-sp.log` in the local experiment directory.
+
+Against the same Hard benchmark the incoming checkpoint scored **748–452–0 (1587.5 Elo)**. The release gained 6.8 points and the equal-build candidate gained 11.2 points. On UNSEEN480 the incoming model scored 314–166–0 (1611 Elo), the release 315–165–0 (1612 Elo) and the equal-build model 310–170–0 (1604 Elo). The four-player Bradley–Terry fit with Hard at 1500, the three full results and only the first SP120 for each matchup gives 1590.4 for the incoming model, 1594.6 for the release and 1595.5 for the equal-build candidate. The samples do not establish a reliable new winner. See `rolling/handoff-direct.log` and `mirror/handoff-sp.log`.
+
+**Next step.** Review losses on fresh neural deals and separate cases where the best action was absent, simulated incorrectly or ranked poorly. Save per-deal results for paired comparisons. Keep the equal-build candidate local. The new local handoff is `training/runs/v035_work/HANDOFF.md`. All evaluation jobs finished and the Vast instance was destroyed. The service reported zero instances.
+
 ## Comparing published weights
 
 The original release scores against Heuristic Hard were [0.34-r3](https://github.com/nettaisen/nettai-ai/releases/tag/0.34-r3) at 730–470–0 (1576 Elo) and 0.35-r1 at 785–415–0 (1611 Elo). Their 35-point difference is historical. The earlier head-to-head result of 66–53–1 (+38 Elo) used a converted 0.34-r3 opponent with four-direction combo search disabled. That comparison did not preserve all the settings of 0.34-r3.
@@ -39,6 +47,7 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 
 | Candidate | WindRack spent early / 187 | Aura cleared / 187 | Moved from edge and released in middle / 66 | Hit moving target from a middle start / 120 |
 |---|---:|---:|---:|---:|
+| Incoming experimental checkpoint | 42 | 129 | 55 | 73 |
 | 0.35-r1 with corrected controller | 40 | 128 | 55 | 73 |
 | New policy from ordinary self-play | 39 | 128 | 55 | 75 |
 | Same new policy with half the action prior | 39 | 119 | 56 | 86 |
@@ -46,6 +55,7 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 | Simultaneous movement prediction | 40 | 128 | 55 | 73 |
 | Policy from paired actions | 40 | 128 | 55 | 73 |
 | Match outcomes, seed 81741035 | 40 | 127 | 55 | 74 |
+| Same training seeds, identical builds | 40 | 127 | 56 | 72 |
 | Opponent panel forecast at 12 ticks | 42 | 127 | 55 | 72 |
 
 Read early spending alongside clears, HP exchanges and wins. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
@@ -84,10 +94,11 @@ The league trainer writes `iterN.exposure.json` automatically. For each situatio
 | Ordinary starts | 292 | 16 | 9 | 0 | 0 | 0 | 0 |
 | Varied starts, EXE6 only | 960 | 205 | 119 | 39 | 50 | 2 | 30 |
 | Ordinary starts, seed 81741035 | 216 | 14 | 8 | 1 | 1 | 3 | 1 |
+| Same seeds, identical builds | 216 | 6 | 5 | 0 | 0 | 0 | 1 |
 
 The ordinary run predates exact game lengths. Turn and clock resets identified all 960 legs across the three games. Both legs of every deal matched on opponent and paired result. Future runs store the game boundaries directly. A choice counts when both pressing and withholding A had more than 1% probability. “Last removal” refers to chips in hand that the probe identified as dispels.
 
-## In progress
+## Experiment results
 
 The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. That model went 58–62–0 (−12 Elo) on SP120 and 120–120–0 (0 Elo) across both orders.
 
@@ -96,7 +107,9 @@ The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 
 | Model | EXE6 | EXE5 | EXE4 | Total |
 |---|---|---|---|---|
 | 0.34-r3 with published settings and corrected delay | 241–159–0 (1572) | 231–169–0 (1554) | 256–144–0 (1600) | 728–472–0 (1575) |
+| Incoming experimental checkpoint | 248–152–0 (1585) | 237–163–0 (1565) | 263–137–0 (1613) | 748–452–0 (1588) |
 | Corrected reference | 258–142–0 (1604) | 235–165–0 (1561) | 266–134–0 (1619) | 759–441–0 (1594) |
+| Equal-build self-play | 257–143–0 (1602) | 244–156–0 (1578) | 265–135–0 (1617) | 766–434–0 (1599) |
 | Reduced policy weight | 247–153–0 (1583) | 229–171–0 (1551) | 258–142–0 (1604) | 734–466–0 (1579) |
 | Policy from paired actions | 248–152–0 (1585) | 240–160–0 (1570) | 252–148–0 (1592) | 740–460–0 (1583) |
 | Opponent panel forecast at 12 ticks | 249–151–0 (1587) | 225–175–0 (1544) | 272–128–0 (1631) | 746–454–0 (1586) |
@@ -119,11 +132,15 @@ A separate experiment predicts which adjacent panel the opponent will occupy 12 
 
 The forecast won 64–56–0 (+23 Elo) on SP120 and 123–117–0 (+9 Elo) across both orders. It lost 13 wins on the full test, including nine on UNSEEN480, where it scored 306–174–0 (1598 Elo). In consecutive opening runs on the Mac, median EXE4 fight latency rose from 14.62 to 16.48 ms. The 95th percentile rose from 28.73 to 34.06 ms. The two policies can visit different positions. Keep the current reference. HP trades and TenguCross selection remain unmeasured for the forecast.
 
-The follow-up uses `--mirror` for 320 self-play deals with the same training seeds, opponents and update as the previous match-outcome run. Both players start with identical builds. It began at 12:11 p.m. Pacific. Compare both orders and test all 1,200 games if it wins.
+The follow-up used `--mirror` for 320 self-play deals with the same training seeds, opponents and update as the previous match-outcome run. Both players started with identical builds. Changing how the second build is drawn also changes the battle RNG. All 640 games finished, with 252,317 sampled decisions. The players split 188 of the 320 pairs, down from 251. Collection took about 24 minutes, followed by 39 seconds for the update. The candidate won 62–58–0 (+12 Elo) on SP120 and 123–117–0 (+9 Elo) across both orders. TenguCross selection and HP trades remain unmeasured for this candidate.
+
+The equal-build candidate scored 239–121–0 (1618 Elo) on HARD360, 217–143–0 (1572 Elo) on REST360 and 310–170–0 (1604 Elo) on UNSEEN480. The total gain was 4.4 direct Elo over the release. It lost five wins on UNSEEN480. The Mac opening test had median fight times of 6.78, 3.87 and 15.94 ms for EXE6, EXE5 and EXE4. Check `mirror/iter1-confirm.log`, `mirror/latency.log` and `motion/mirror.txt`. The original weights in `mirror/iter1.safetensors` have SHA-256 digest `14e427a3c9003b662e605c5b761ed667520180a6648a4bcb742cb81df7e36322`.
+
+Against the incoming checkpoint, the equal-build candidate lost 54–66–0 (−35 Elo) on SP120 and 113–127–0 (−20 Elo) over both orders. The comparison is in `mirror/handoff-sp.log`. Its local export at `mirror/verified/nettai-ai.safetensors` passed the Rust loader and live practice checks. All 212 tensors and six runtime metadata fields match. Keep it unpublished. The three models shared all 187 eligible WindRack hands. Spending early two fewer times than the incoming model did not lead to better total removal. The original checkpoint's TenguCross decisions and HP trades remain unmeasured.
 
 ### Training and evaluation speed
 
-The varied-start run spent 3,401 seconds collecting 960 games and 84 seconds updating and saving. The current Vast host has 32 physical CPU cores with two hardware threads each. The GPU serves training. The CPU runs full games including the Transformer policy. Check the [speed guidance](README.md#evaluation) before adding parallel jobs.
+The varied-start run spent 3,401 seconds collecting 960 games and 84 seconds updating and saving. The Vast host used for these tests had 32 physical CPU cores with two hardware threads each. The GPU serves training. The CPU runs full games including the Transformer policy. Check the [speed guidance](README.md#evaluation) before adding parallel jobs.
 
 Concurrent legs reproduced all 3,155 stored decisions from four mirrored training deals. Grouping evaluation jobs reproduced every returned field across 18 complete matches and 55,507 active ticks. Timings dropped from 398 to 173 seconds in the training test and 603 to 194 seconds in the evaluation test. Competing CPU loads differed, so these samples cannot isolate how much time the scheduling changes saved.
 
