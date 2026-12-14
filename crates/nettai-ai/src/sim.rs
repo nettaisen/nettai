@@ -52,7 +52,7 @@ pub fn opp_visible_hold(_b: &Battle, _viewer: u8) -> Keys {
 
 /// Sanitize a cloned `Battle` before running lookahead for `side`:
 /// - Re-seeds the battle RNG and both console RNGs from `luck` so the AI can never foresee luck.
-/// - Clears the opponent's hidden hand (when undimmed), custom screen, and private pad state so
+/// - Clears the opponent's hidden hand, custom screen, and private pad state so
 ///   hidden state never leaks and delayed replay never phantom-releases an opponent's B-charge.
 pub fn sanitize_battle(b: &Battle, side: u8, luck: u64) -> Battle {
     sanitize_snapshot(b.clone(), side, luck)
@@ -66,23 +66,34 @@ pub(crate) fn sanitize_snapshot(mut c: Battle, side: u8, luck: u64) -> Battle {
     c.consoles[1].rng = Rng::new(hi ^ 0x85EB_CA6B);
     let other = (side ^ 1) as usize;
     let vis_hold = opp_visible_hold(&c, side);
-    if !c.is_dimmed() {
-        c.hands[other] = ChipHand::empty(&c.content);
-        if let Some(r) = navi_ref(&c, other as u8) {
-            c.objects.get_mut(r).chips_held = 0;
-            c.objects.get_mut(r).chip = None;
-            if let Some(a) = c.objects.get(r).actor {
-                let actor = c.actors.get_mut(a);
-                actor
-                    .requests
-                    .remove(Requests::CHIP | Requests::CHARGED_CHIP | Requests::ALT_CHIP | Requests::CUT_IN | Requests::BUSTER | Requests::CHARGED_SHOT);
-                actor.pad.held = vis_hold;
-                actor.pad.previous = vis_hold;
-                actor.pad.pressed = Keys::empty();
-                actor.pad.released = Keys::empty();
-                actor.dimmed_pad = Default::default();
-            }
+    // A cut-in simulation can outlast the freeze. The next chip and buffered
+    // inputs are private even while an already-started attack is public.
+    c.inputs[other] = Default::default();
+    c.switch_inputs[other] = None;
+    c.mic_levels[other] = 0;
+    c.screen_choices[other] = None;
+    c.hands[other] = ChipHand::empty(&c.content);
+    if let Some(r) = navi_ref(&c, other as u8) {
+        c.objects.get_mut(r).chips_held = 0;
+        c.objects.get_mut(r).chip = None;
+        if let Some(a) = c.objects.get(r).actor {
+            let actor = c.actors.get_mut(a);
+            actor.requests.remove(Requests::CHIP | Requests::CHARGED_CHIP | Requests::ALT_CHIP | Requests::CUT_IN | Requests::BUSTER | Requests::CHARGED_SHOT);
+            actor.pad.held = vis_hold;
+            actor.pad.previous = vis_hold;
+            actor.pad.pressed = Keys::empty();
+            actor.pad.released = Keys::empty();
+            actor.dimmed_pad = Default::default();
+            actor.switch_input = None;
         }
+    }
+    if let Some(built) = &mut c.custom.sides[other].built {
+        *built = (None, nettai_battle::transform::TransformRequest::NONE);
+    }
+    if let Some(sent) = &mut c.custom.sides[other].sent {
+        sent.result.hand = None;
+        sent.result.navi_stats = c.stats[other];
+        sent.result.transform = nettai_battle::transform::TransformRequest::NONE;
     }
     c.custom.sides[other].screen = None;
     c

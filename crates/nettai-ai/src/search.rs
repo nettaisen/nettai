@@ -103,6 +103,81 @@ pub fn screen_choice_to_action(choice: ScreenChoice, screen: &Screen) -> Option<
     }
 }
 
+struct Snapshot {
+    tick: u32,
+    battle: Box<Battle>,
+    log: AttackHistory,
+    memory: MatchMemory,
+}
+
+/// Delayed public observations for both the live controller and the collector.
+/// During startup we can plan from the turn banner. Never substitute a newer
+/// fight state if the requested observation isn't available.
+pub struct FightHistory {
+    delay: u32,
+    cadence: u32,
+    slots: Vec<Option<Snapshot>>,
+    opening: Option<Snapshot>,
+}
+
+impl FightHistory {
+    pub fn new(delay: u16, cadence: u32) -> Self {
+        let delay = u32::from(delay);
+        let cadence = cadence.max(1);
+        Self { delay, cadence, slots: (0..delay / cadence + 2).map(|_| None).collect(), opening: None }
+    }
+
+    pub fn clear(&mut self) {
+        self.slots.fill_with(|| None);
+        self.opening = None;
+    }
+
+    /// Save the first banner frame and count how long it has been visible.
+    /// Replay only that sanitized frame, with no knowledge of actual inputs.
+    pub fn banner(&mut self, b: &Battle, side: u8, rng: &SplitMix64, log: AttackHistory, memory: MatchMemory) {
+        if self.delay == 0 || b.round.mode != mode::FIGHTING || b.fight.state != nettai_battle::battle::fight::START_BANNER {
+            return;
+        }
+        let opening = self.opening.get_or_insert_with(|| Snapshot {
+            tick: 0,
+            battle: Box::new(sim::sanitize_battle(b, side, rng.clone().next_u64())),
+            log,
+            memory,
+        });
+        opening.tick += 1;
+        if !sim::fight_runs(&opening.battle) {
+            if !sim::step_battle(&mut opening.battle, [Keys::empty(); 2]) {
+                self.opening = None;
+                return;
+            }
+            opening.log.push(&opening.battle);
+        }
+    }
+
+    pub fn record(&mut self, tick: u32, b: &Battle, log: AttackHistory, memory: MatchMemory) {
+        let due = tick + self.delay;
+        if due.is_multiple_of(self.cadence) {
+            let slot = (due / self.cadence) as usize % self.slots.len();
+            self.slots[slot] = Some(Snapshot { tick, battle: Box::new(b.clone()), log, memory });
+        }
+    }
+
+    /// `due` is when the buttons will be applied, including any worker lead.
+    /// Return the first fight tick whose own inputs still need replaying.
+    pub fn take(&mut self, due: u32) -> Option<(u32, Battle, AttackHistory, MatchMemory)> {
+        if due < self.delay {
+            let start = self.opening.as_ref()?;
+            if start.tick < self.delay - due || !sim::fight_runs(&start.battle) {
+                return None;
+            }
+            return Some((0, (*start.battle).clone(), start.log, start.memory));
+        }
+        let slot = (due / self.cadence) as usize % self.slots.len();
+        let snap = self.slots[slot].take_if(|s| s.tick == due - self.delay)?;
+        Some((snap.tick, *snap.battle, snap.log, snap.memory))
+    }
+}
+
 /// Inputs for one fair delayed hybrid fight decision.
 pub struct HybridFightCtx {
     pub snap: Battle,

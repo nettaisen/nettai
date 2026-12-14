@@ -4,7 +4,7 @@
 //! Runs complete battles across persistent worker threads (each caching its
 //! Luau runtimes per game), packs present observation tokens into compact
 //! CSR arrays for zero-overhead transfer to Python, and backfills exact round
-//! outcomes and realized 40-tick HP deltas onto every recorded decision.
+//! outcomes and realized 300-tick HP deltas onto every recorded decision.
 
 use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
@@ -46,7 +46,7 @@ pub fn quiet_engine_panics() {
 }
 
 const INPUT_RING: usize = 64;
-const HP_DELTA_HORIZON: u32 = 300;
+const HP_DELTA_HORIZON: usize = 300;
 const MAX_SCREEN_TICKS: u32 = 3600;
 
 /// Re-exported heuristic AI difficulty level for Stage 0 bootstrap & benchmarking.
@@ -1802,12 +1802,10 @@ fn collect_screen_cf_worker(
                         ..
                     } => {
                         let sc = sc_opt.expect("hybrid scratch");
+                        ring.banner(&b, s_u8, srng, attack_log, memories[side]);
                         if in_custom {
                             if !*in_screen {
-                                for sl in ring.iter_mut() {
-                                    sl.0 = None;
-                                    sl.1 = None;
-                                }
+                                ring.clear();
                                 *my_inputs = [Keys::empty(); INPUT_RING];
                                 *ft = 0;
                                 *held_first = Keys::empty();
@@ -1877,18 +1875,10 @@ fn collect_screen_cf_worker(
                             if fighting {
                                 let cur_ft = *ft;
                                 let k = sknobs.k;
-                                let d = sknobs.delay as u32;
-                                if (cur_ft + d).is_multiple_of(k) {
-                                    let slot = (((cur_ft + d) / k) as usize) % ring.len();
-                                    ring[slot] = (Some(cur_ft), Some(Box::new(b.clone())), attack_log, memories[side]);
-                                }
-                                if cmd_queue.is_empty() && cur_ft.is_multiple_of(k) {
-                                    let want = cur_ft.checked_sub(d);
-                                    let slot = ((cur_ft / k) as usize) % ring.len();
-                                    let (snap_tick, snap, log0, mem0) = match (&ring[slot], want) {
-                                        ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
-                                        _ => (cur_ft, b.clone(), attack_log, memories[side]),
-                                    };
+                                ring.record(cur_ft, &b, attack_log, memories[side]);
+                                if cmd_queue.is_empty() && cur_ft.is_multiple_of(k)
+                                    && let Some((snap_tick, snap, log0, mem0)) = ring.take(cur_ft)
+                                {
                                     let mut past_inputs = Vec::with_capacity(cur_ft.saturating_sub(snap_tick) as usize);
                                     for t in snap_tick..cur_ft {
                                         past_inputs.push(my_inputs[(t as usize) % INPUT_RING]);
@@ -2353,7 +2343,7 @@ enum RuntimeSeat {
         net: Arc<HybridNet>,
         knobs: HybridKnobs,
         search_temp: f32,
-        ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
+        ring: search::FightHistory,
         my_inputs: [Keys; INPUT_RING],
         held_first: Keys,
         held_after: Keys,
@@ -2389,12 +2379,11 @@ impl RuntimeSeat {
                 if let Some(d) = delay_override {
                     knobs.delay = d;
                 }
-                let ring_len = (knobs.delay as u32 / knobs.k.max(1)) as usize + 3;
                 RuntimeSeat::Hybrid {
                     net,
+                    ring: search::FightHistory::new(knobs.delay, knobs.k),
                     knobs,
                     search_temp,
-                    ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
                     my_inputs: [Keys::empty(); INPUT_RING],
                     held_first: Keys::empty(),
                     held_after: Keys::empty(),
@@ -2429,7 +2418,7 @@ impl RuntimeSeat {
 struct HeuristicRecorder {
     delay: u16,
     k: u32,
-    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
+    ring: search::FightHistory,
     my_inputs: [Keys; INPUT_RING],
     enemy_last_panel: Option<PanelPos>,
     enemy_stationary_ticks: u32,
@@ -2445,11 +2434,10 @@ struct HeuristicRecorder {
 
 impl HeuristicRecorder {
     fn new(delay: u16, k: u32) -> HeuristicRecorder {
-        let ring_len = (delay as u32 / k.max(1)) as usize + 3;
         HeuristicRecorder {
             delay,
             k,
-            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
+            ring: search::FightHistory::new(delay, k),
             my_inputs: [Keys::empty(); INPUT_RING],
             enemy_last_panel: None,
             enemy_stationary_ticks: 0,
@@ -2465,10 +2453,7 @@ impl HeuristicRecorder {
     }
 
     fn reset_fight(&mut self) {
-        for slot in &mut self.ring {
-            slot.0 = None;
-            slot.1 = None;
-        }
+        self.ring.clear();
         self.my_inputs = [Keys::empty(); INPUT_RING];
         self.fight_ticks = 0;
         self.enemy_last_panel = None;
@@ -2476,6 +2461,31 @@ impl HeuristicRecorder {
         self.own_last_panel = None;
         self.own_stationary_ticks = 0;
     }
+}
+
+fn hp_lead(b: &Battle) -> f32 {
+    let frac = |side| sim::navi_hp(b, side) as f32 / sim::navi_max_hp(b, side).max(1) as f32;
+    frac(0) - frac(1)
+}
+
+/// Lead at each tick plus discounted changes through its remaining horizon.
+/// Subtract the decision's own initial lead separately, since multiple screen
+/// decisions can share a first fight tick. One backward pass covers both seats.
+fn discounted_leads(hp: &[f32]) -> Vec<f32> {
+    const GAMMA: f64 = 0.992;
+    let mut values = vec![0.0; hp.len()];
+    let tail = GAMMA.powi(HP_DELTA_HORIZON as i32);
+    let mut value = f64::from(hp.last().copied().unwrap_or_default());
+    for i in (0..hp.len()).rev() {
+        let lead = f64::from(hp[i]);
+        value = lead + GAMMA * (value - lead);
+        let end = i + HP_DELTA_HORIZON;
+        if end < hp.len() {
+            value -= tail * (f64::from(hp[end]) - f64::from(hp[end - 1]));
+        }
+        values[i] = value as f32;
+    }
+    values
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2524,7 +2534,7 @@ fn play_round(
 
     // At round creation the two navi objects may not yet exist.
     let mut init_hp = None;
-    let mut hp_timeline: Vec<[f32; 2]> = Vec::new();
+    let mut hp_timeline = Vec::new();
     let mut pending: [Vec<PendingSample>; 2] = [Vec::new(), Vec::new()];
 
     let mut result = [0i8; 2];
@@ -2573,9 +2583,7 @@ fn play_round(
             if fighting && !b.is_dimmed() {
                 fight_ticks += 1;
                 if out_batch.is_some() {
-                    let hp0 = sim::navi_hp(b, 0) as f32 / sim::navi_max_hp(b, 0) as f32;
-                    let hp1 = sim::navi_hp(b, 1) as f32 / sim::navi_max_hp(b, 1) as f32;
-                    hp_timeline.push([hp0, hp1]);
+                    hp_timeline.push(hp_lead(b));
                 }
             }
         }
@@ -2629,6 +2637,9 @@ fn play_round(
                 }
                 RuntimeSeat::Heuristic(fighter) => {
                     let hr = &mut h_rec[side];
+                    if want_rec {
+                        hr.ring.banner(b, s_u8, &rng, attack_log, memories[side]);
+                    }
                     if in_custom {
                         if !hr.in_screen {
                             hr.reset_fight();
@@ -2703,20 +2714,14 @@ fn play_round(
                                 }
                             }
                             let ft = hr.fight_ticks;
-                            let d = hr.delay as u32;
-                            if (ft + d).is_multiple_of(hr.k) {
-                                let slot = (((ft + d) / hr.k) as usize) % hr.ring.len();
-                                hr.ring[slot] = (Some(ft), Some(Box::new(b.clone())), attack_log, memories[side]);
+                            if want_rec {
+                                hr.ring.record(ft, b, attack_log, memories[side]);
                             }
                             if want_rec && ft.is_multiple_of(hr.k) && !b.is_dimmed() {
                                 let u = ((rng.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)) as f32;
-                                if u < fight_sample_rate {
-                                    let want = ft.checked_sub(d);
-                                    let slot = ((ft / hr.k) as usize) % hr.ring.len();
-                                    let (snap_tick, snap, log0, mem0) = match (&hr.ring[slot], want) {
-                                        ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
-                                        _ => (ft, b.clone(), attack_log, memories[side]),
-                                    };
+                                if u < fight_sample_rate
+                                    && let Some((snap_tick, snap, log0, mem0)) = hr.ring.take(ft)
+                                {
                                     let ep = if snap.sees(s_u8, s_u8 ^ 1) { sim::enemy_seen_panel(&snap, s_u8) } else { None };
                                     match (ep, hr.enemy_last_panel) {
                                         (Some(cur), Some(prev)) if cur == prev => hr.enemy_stationary_ticks = hr.enemy_stationary_ticks.saturating_add(hr.k),
@@ -2811,16 +2816,14 @@ fn play_round(
                     fight_override,
                 } => {
                     let scratch = scratches[side].as_deref_mut().expect("hybrid scratch");
+                    ring.banner(b, s_u8, srng, attack_log, memories[side]);
                     if in_custom {
                         if let Some(hf) = fight_override.as_mut() {
                             hf.notify_screen();
                         }
                         if let Some(hf) = screen_override.as_mut() {
                             if !*in_screen {
-                                for sl in ring.iter_mut() {
-                                    sl.0 = None;
-                                    sl.1 = None;
-                                }
+                                ring.clear();
                                 *my_inputs = [Keys::empty(); INPUT_RING];
                                 *ft = 0;
                                 *held_first = Keys::empty();
@@ -2840,10 +2843,7 @@ fn play_round(
                             continue;
                         }
                         if !*in_screen {
-                            for sl in ring.iter_mut() {
-                                sl.0 = None;
-                                sl.1 = None;
-                            }
+                            ring.clear();
                             *my_inputs = [Keys::empty(); INPUT_RING];
                             *ft = 0;
                             *held_first = Keys::empty();
@@ -3027,11 +3027,7 @@ fn play_round(
                             }
                             let cur_ft = *ft;
                             let k = knobs.k;
-                            let d = knobs.delay as u32;
-                            if (cur_ft + d).is_multiple_of(k) {
-                                let slot = (((cur_ft + d) / k) as usize) % ring.len();
-                                ring[slot] = (Some(cur_ft), Some(Box::new(b.clone())), attack_log, memories[side]);
-                            }
+                            ring.record(cur_ft, b, attack_log, memories[side]);
                             if !cmd_queue.is_empty() {
                                 let flinched = sim::navi_ref(b, s_u8)
                                     .and_then(|nr| b.objects.get(nr).actor)
@@ -3040,13 +3036,9 @@ fn play_round(
                                     cmd_queue.clear();
                                 }
                             }
-                            if cmd_queue.is_empty() && cur_ft.is_multiple_of(k) {
-                                let want = cur_ft.checked_sub(d);
-                                let slot = ((cur_ft / k) as usize) % ring.len();
-                                let (snap_tick, snap, log0, mem0) = match (&ring[slot], want) {
-                                    ((Some(st), Some(saved), lg, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *lg, *mem),
-                                    _ => (cur_ft, b.clone(), attack_log, memories[side]),
-                                };
+                            if cmd_queue.is_empty() && cur_ft.is_multiple_of(k)
+                                && let Some((snap_tick, snap, log0, mem0)) = ring.take(cur_ft)
+                            {
                                 let ep = if snap.sees(s_u8, s_u8 ^ 1) { sim::enemy_seen_panel(&snap, s_u8) } else { None };
                                 match (ep, *enemy_last_panel) {
                                     (Some(cur), Some(prev)) if cur == prev => *enemy_stationary_ticks = enemy_stationary_ticks.saturating_add(k),
@@ -3174,6 +3166,11 @@ fn play_round(
             truncated = true;
             break;
         }
+        // A finishing hit can end the fight (including during a freeze)
+        // before there is another active tick to record the resulting HP.
+        if out_batch.is_some() && fighting && b.is_battle_over() {
+            hp_timeline.push(hp_lead(b));
+        }
         attack_log.push(b);
         memories[0].push(b, 0);
         memories[1].push(b, 1);
@@ -3188,6 +3185,7 @@ fn play_round(
     if !truncated
         && let Some(batch) = out_batch.as_mut()
     {
+        let values = discounted_leads(&hp_timeline);
         for side in 0..2usize {
             let outcome = if by_limit {
                 -1.0
@@ -3202,17 +3200,10 @@ fn play_round(
                 // for melee/swords, dodge slow attacks, conserve chips, and value buffs/panels/forms.
                 let hp_delta = if let Some(ti) = rec.fight_tick_idx {
                     let start = if rec.phase == 2 { ti } else { ti + 1 };
-                    let end = (start + HP_DELTA_HORIZON as usize).min(hp_timeline.len());
-                    let mut g = 0.0f32;
-                    let mut w = 1.0f32;
-                    let mut prev_lead = rec.own_hp_frac - rec.opp_hp_frac;
-                    for &[f0, f1] in &hp_timeline[start..end] {
-                        let lead = if side == 0 { f0 - f1 } else { f1 - f0 };
-                        g += w * (lead - prev_lead);
-                        prev_lead = lead;
-                        w *= 0.992;
-                    }
-                    g
+                    values.get(start).map_or(0.0, |&lead| {
+                        let forward = if side == 0 { lead } else { -lead };
+                        forward - (rec.own_hp_frac - rec.opp_hp_frac)
+                    })
                 } else {
                     f32::NAN
                 };
@@ -3281,6 +3272,79 @@ mod tests {
         assert_eq!(both.b_hp_dealt, first.b_hp_dealt + second.b_hp_dealt);
         assert!(both.a_hp_dealt + both.b_hp_dealt > 0.0);
         assert_eq!(both.avg_fight_ticks, (first.avg_fight_ticks + second.avg_fight_ticks) / 2.0);
+    }
+
+    #[test]
+    fn discounted_hp_matches_each_window_including_a_finishing_hit() {
+        assert!(discounted_leads(&[]).is_empty());
+        let mut hp: Vec<_> = (0..720).map(|i| (i % 29) as f32 / 100.0).collect();
+        hp.push(0.71);
+        let values = discounted_leads(&hp);
+        for (i, &value) in values.iter().enumerate() {
+            let mut expected = hp[i];
+            let mut weight = 1.0;
+            for pair in hp[i..].windows(2).take(HP_DELTA_HORIZON - 1) {
+                weight *= 0.992;
+                expected += weight * (pair[1] - pair[0]);
+            }
+            assert!((value - expected).abs() < 1e-6, "tick {i}: {value} vs {expected}");
+        }
+        assert_eq!(values.last(), hp.last());
+    }
+
+    #[test]
+    fn opening_uses_the_banner_until_fight_observations_are_old_enough() {
+        let game = content("exe6");
+        let maker = Maker::new(&game).unwrap();
+        let side = maker.default_build().unwrap();
+        let m = maker.round_with([side.clone(), side], None, 7).unwrap();
+        let mut b = Set::of(&game, &m, 7).start();
+        let ok = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+        let mut ring = search::FightHistory::new(8, 4);
+        let log = AttackHistory::default();
+        let memory = MatchMemory::default();
+        let rng = SplitMix64::new(17);
+        for _ in 0..1200 {
+            if sim::fight_runs(&b) {
+                break;
+            }
+            ring.banner(&b, 0, &rng, log, memory);
+            assert!(sim::step_ticks(&mut b, [ok, ok]));
+        }
+        assert!(sim::fight_runs(&b));
+        let other = b.player(1).unwrap();
+        let original = b.objects.get(other).hp;
+        for t in 0..=12 {
+            b.objects.get_mut(other).hp = original - 1 - t as u16;
+            ring.record(t, &b, log, memory);
+            if t.is_multiple_of(4) {
+                let (start, snapshot, _, _) = ring.take(t).expect("banner or delayed fight frame");
+                assert_eq!(start, t.saturating_sub(8));
+                let expected = if t < 8 { original } else { original - 1 - start as u16 };
+                assert_eq!(sim::navi_hp(&snapshot, 1), expected);
+            }
+        }
+        ring.clear();
+        ring.record(0, &b, log, memory);
+        assert!(ring.take(0).is_none());
+        assert!(ring.take(4).is_none());
+        assert!(ring.take(12).is_none());
+        assert!(ring.take(8).is_some());
+        assert!(ring.take(8).is_none());
+
+        for dimmed in [false, true] {
+            b.round.flags.set(nettai_battle::battle::BattleFlags::DIMMED, dimmed);
+            b.inputs[1].update(Keys::A);
+            let a = b.objects.get(other).actor.unwrap();
+            b.actors.get_mut(a).pad.update(Keys::B);
+            b.actors.get_mut(a).dimmed_pad.update(Keys::A);
+            b.hands[1].ids[0] = Some(nettai_content_api::ChipHandle(1));
+            let safe = sim::sanitize_battle(&b, 0, 42);
+            assert!(safe.hands[1].ids.iter().all(Option::is_none));
+            assert!(safe.inputs[1].held.is_empty());
+            assert!(safe.actors.get(a).pad.held.is_empty());
+            assert!(safe.actors.get(a).dimmed_pad.held.is_empty());
+        }
     }
 
     #[test]

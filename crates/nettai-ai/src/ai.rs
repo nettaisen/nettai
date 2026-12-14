@@ -297,7 +297,7 @@ struct RoundState {
     fight_ticks: u32,
     attack_log: AttackHistory,
     memory: MatchMemory,
-    ring: Vec<(Option<u32>, Option<Box<Battle>>, AttackHistory, MatchMemory)>,
+    ring: search::FightHistory,
     my_inputs: [Keys; INPUT_RING],
     held_first: Keys,
     held_after: Keys,
@@ -382,7 +382,6 @@ impl HybridAi {
     }
 
     fn start_round(&mut self, b: &Battle, key: (u64, SetScore)) -> RoundState {
-        let ring_len = (self.knobs.delay as u32 / self.knobs.k.max(1)) as usize + 3;
         self.pending = None;
         let names = if let Some(w) = &self.worker {
             // Warm chip profiles and Luau behaviors strictly off the main thread!
@@ -398,7 +397,7 @@ impl HybridAi {
             fight_ticks: 0,
             attack_log: AttackHistory::default(),
             memory: MatchMemory::default(),
-            ring: (0..ring_len).map(|_| (None, None, AttackHistory::default(), MatchMemory::default())).collect(),
+            ring: search::FightHistory::new(self.knobs.delay, self.knobs.k),
             my_inputs: [Keys::empty(); INPUT_RING],
             held_first: Keys::empty(),
             held_after: Keys::empty(),
@@ -424,10 +423,7 @@ impl HybridAi {
     }
 
     fn clear_fight(r: &mut RoundState) {
-        for slot in &mut r.ring {
-            slot.0 = None;
-            slot.1 = None;
-        }
+        r.ring.clear();
         r.my_inputs = [Keys::empty(); INPUT_RING];
         r.fight_ticks = 0;
         r.held_first = Keys::empty();
@@ -592,6 +588,7 @@ impl HybridAi {
             self.pending = None;
         }
         r.in_screen = custom;
+        r.ring.banner(b, side, &self.rng, r.attack_log, r.memory);
         if custom || !sim::fight_runs(b) || b.player(side).is_none() {
             self.pending = None;
             return Keys::empty();
@@ -614,10 +611,7 @@ impl HybridAi {
             }
         }
 
-        if (ft + d).is_multiple_of(k) {
-            let slot = (((ft + d) / k) as usize) % r.ring.len();
-            r.ring[slot] = (Some(ft), Some(Box::new(b.clone())), r.attack_log, r.memory);
-        }
+        r.ring.record(ft, b, r.attack_log, r.memory);
 
         if !r.cmd_queue.is_empty() {
             let flinched = sim::navi_ref(b, side)
@@ -630,8 +624,9 @@ impl HybridAi {
 
         let lead = if self.worker.is_some() { WORKER_LEAD.min(k.saturating_sub(1)).min(d) } else { 0 };
         let due = ft + lead;
-        if r.cmd_queue.is_empty() && due.is_multiple_of(k) && (lead == 0 || self.pending.is_none()) {
-            let ctx = self.build_ctx(b, side, r, ft, due, lead);
+        if r.cmd_queue.is_empty() && due.is_multiple_of(k) && (lead == 0 || self.pending.is_none())
+            && let Some(ctx) = self.build_ctx(side, r, ft, due, lead)
+        {
             if lead > 0 {
                 if let Some(w) = &mut self.worker {
                     let job_id = w.ask(ctx);
@@ -684,15 +679,9 @@ impl HybridAi {
         out
     }
 
-    fn build_ctx(&mut self, b: &Battle, side: u8, r: &mut RoundState, ft: u32, due: u32, lead: u32) -> HybridFightCtx {
+    fn build_ctx(&mut self, side: u8, r: &mut RoundState, ft: u32, due: u32, lead: u32) -> Option<HybridFightCtx> {
         let k = self.knobs.k;
-        let d = self.knobs.delay as u32;
-        let want = due.checked_sub(d);
-        let slot = ((due / k) as usize) % r.ring.len();
-        let (snap_tick, snap, attack_log, memory) = match (&r.ring[slot], want) {
-            ((Some(st), Some(saved), log, mem), Some(w)) if *st == w => (*st, (**saved).clone(), *log, *mem),
-            _ => (ft, b.clone(), r.attack_log, r.memory),
-        };
+        let (snap_tick, snap, attack_log, memory) = r.ring.take(due)?;
         // Fair delayed enemy movement tracking.
         let ep = if snap.sees(side, side ^ 1) { sim::enemy_seen_panel(&snap, side) } else { None };
         match (ep, r.enemy_last_panel) {
@@ -713,7 +702,7 @@ impl HybridAi {
             past_inputs.push(if age < r.held_first_ticks as u32 { r.held_first } else { r.held_after });
         }
 
-        HybridFightCtx {
+        Some(HybridFightCtx {
             snap,
             side,
             past_inputs,
@@ -726,7 +715,7 @@ impl HybridAi {
             protocol_cache: r.protocol_cache.clone(),
             search_temp: self.knobs.temperature,
             telemetry: self.telemetry.clone(),
-        }
+        })
     }
 }
 

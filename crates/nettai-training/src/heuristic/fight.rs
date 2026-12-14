@@ -5,7 +5,7 @@
 
 use nettai_ai::sim::{
     a_chargeable, dir_key_for_delta, enemy_seen_panel, fight_runs, navi_barrier_hp, navi_barrier_threshold, navi_hp, navi_idle, navi_max_hp, navi_panel,
-    navi_ref, navi_status, owned_panel_count, sanitize_battle, seen_to, step_battle, stepped_pos, walkable_panel,
+    navi_ref, navi_status, owned_panel_count, seen_to, step_battle, stepped_pos, walkable_panel,
 };
 use nettai_battle::actor::ActorStatus;
 use nettai_battle::collision::StatusFlags;
@@ -17,6 +17,40 @@ use nettai_battle::kinds::player::next_chip_doubles;
 use nettai_battle::Battle;
 use nettai_content_api::{ChipHandle, PanelPos};
 use nettai_netplay::rng::SplitMix64;
+
+// Freeze the reference opponent's original rollout semantics so changes to
+// the neural controller's view don't silently move the 1500 rating anchor.
+fn sanitize_battle(b: &Battle, side: u8, luck: u64) -> Battle {
+    use nettai_ai::sim::opp_visible_hold;
+    use nettai_battle::{Rng, actor::Requests, hand::ChipHand};
+    let mut c = b.clone();
+    c.rng = Rng::new(luck as u32);
+    let hi = (luck >> 32) as u32;
+    c.consoles[0].rng = Rng::new(hi ^ 0x9E37_79B9);
+    c.consoles[1].rng = Rng::new(hi ^ 0x85EB_CA6B);
+    let other = (side ^ 1) as usize;
+    let vis_hold = opp_visible_hold(&c, side);
+    if !c.is_dimmed() {
+        c.hands[other] = ChipHand::empty(&c.content);
+        if let Some(r) = navi_ref(&c, other as u8) {
+            c.objects.get_mut(r).chips_held = 0;
+            c.objects.get_mut(r).chip = None;
+            if let Some(a) = c.objects.get(r).actor {
+                let actor = c.actors.get_mut(a);
+                actor
+                    .requests
+                    .remove(Requests::CHIP | Requests::CHARGED_CHIP | Requests::ALT_CHIP | Requests::CUT_IN | Requests::BUSTER | Requests::CHARGED_SHOT);
+                actor.pad.held = vis_hold;
+                actor.pad.previous = vis_hold;
+                actor.pad.pressed = Keys::empty();
+                actor.pad.released = Keys::empty();
+                actor.dimmed_pad = Default::default();
+            }
+        }
+    }
+    c.custom.sides[other].screen = None;
+    c
+}
 
 /// Number of recent ticks tracked in [`AttackLog`].
 const LOG_TICKS: usize = 8;

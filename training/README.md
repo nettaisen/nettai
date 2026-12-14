@@ -1,5 +1,7 @@
 # Training the Nettai opponent
 
+See the [AI checklist and latest measurements](AI_PROGRESS.md) for the open gameplay requests and the current rating reference.
+
 The controller runs a Rust implementation of the model in `crates/nettai-ai`. Python trains and evaluates the weights through the `nettai_gym` bridge. The [controller diagram](../docs/design/nettai-ai.svg) follows a delayed observation through the Transformer, search, FastLeaf and the final input. Its example scores are illustrative.
 
 ## Setup
@@ -26,9 +28,11 @@ uv run --no-sync python -m nettai_ai.paired_grpo "$BASE" runs/league \
 
 Each deal runs twice with the same builds and the learner in opposite seats. Both agents play with an eight-tick delay. Workers share a queue of deals across opponents. Each opponent keeps its own sequence of seeds so a single matchup can be reproduced separately. A rejected iteration restarts from the incumbent. The league uses neural opponents only. The separate `hybrid_train` bootstrap workflow can use scripted opponents.
 
+After each custom screen, the neural controller predicts the turn opening from the first turn banner frame. It clears the opponent's hand and inputs, replaces the random streams and simulates the banner with neutral buttons. If that frame is too recent or absent, it waits. Once fight observations are old enough it uses the exact delayed frame and replays its own inputs. The live worker measures the delay at the tick when the buttons are due. The benchmark keeps the historical Heuristic Hard controller fixed.
+
 With `--terminal`, the trainer uses the final match result for both tactical and neutral decisions. The collector records the sampled action and its distribution before the controller can override it with a command sequence. The optimizer holds the simulated outcomes fixed and updates the policy's contribution to that distribution. It estimates how much the other leg explains the result using separate seeds. This lets a split deal contribute evidence about each game's decisions.
 
-Without `--terminal`, the trainer updates neutral decisions using a paired outcome and discounted HP changes, with an auxiliary opponent prediction loss. Both modes freeze FastLeaf.
+Without `--terminal`, the trainer updates neutral decisions using a paired outcome and discounted HP changes, with an auxiliary opponent prediction loss. The HP target tracks changes in the difference between both players' remaining HP fractions over the next 300 active ticks, including a finishing hit. Each successive change gets 0.992 times the previous weight. Both modes freeze FastLeaf.
 
 If a training game is interrupted by a simulator limit or error, the collector drops both legs. It tries up to three fresh deals against the same opponent and reports any discarded games. An incomplete batch stops the update. Evaluation always uses the original deals.
 
