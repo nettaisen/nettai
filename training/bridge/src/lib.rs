@@ -201,6 +201,7 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
     d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
     d.set_item("shard", Array1::from_vec(batch.shard).into_pyarray(py))?;
     d.set_item("leg_result", Array1::from_vec(batch.leg_result).into_pyarray(py))?;
+    d.set_item("leg_lengths", Array1::from_vec(batch.leg_lengths).into_pyarray(py))?;
     d.set_item("draw_action", Array1::from_vec(batch.draw_action).into_pyarray(py))?;
     d.set_item("draw_scale", Array1::from_vec(batch.draw_scale).into_pyarray(py))?;
     d.set_item("draw_logits", Array2::from_shape_vec((n, hspec::FIGHT_ACTIONS), batch.draw_logits).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;

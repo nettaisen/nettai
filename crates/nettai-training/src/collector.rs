@@ -187,6 +187,8 @@ pub struct CollectedBatch {
     pub hp_delta: Vec<f32>,
     pub outcome: Vec<f32>,
     pub leg_result: Vec<f32>,
+    /// Sample counts in paired play, in batch order (even for empty legs).
+    pub leg_lengths: Vec<usize>,
     pub shard: Vec<u32>,
     pub search_value: Vec<f32>,
     pub safe_fight_mask: Vec<u32>,
@@ -212,6 +214,7 @@ impl CollectedBatch {
             hp_delta: Vec::new(),
             outcome: Vec::new(),
             leg_result: Vec::new(),
+            leg_lengths: Vec::new(),
             shard: Vec::new(),
             search_value: Vec::new(),
             safe_fight_mask: Vec::new(),
@@ -255,6 +258,7 @@ impl CollectedBatch {
     }
 
     fn extend_from(&mut self, other: CollectedBatch) {
+        self.leg_lengths.extend(other.leg_lengths);
         if other.n == 0 {
             self.stats.rounds += other.stats.rounds;
             self.stats.completed += other.stats.completed;
@@ -2295,6 +2299,7 @@ fn collect_paired_selfplay_worker(
         b_leg1.shard.fill(shard as u32);
         b_leg0.outcome.fill(paired_outcome);
         b_leg1.outcome.fill(paired_outcome);
+        batch.leg_lengths.extend([b_leg0.n, b_leg1.n]);
 
         for res_learner in [res0.result[0], res1.result[1]] {
             batch.stats.completed += 1;
@@ -3254,13 +3259,17 @@ mod tests {
             judged_cost: 0.0,
             mirror: true,
         };
-        let failed = pool.collect_paired_league(opts, &[], 2).unwrap();
+        let failed = pool.collect_paired_league(opts.clone(), &[], 2).unwrap();
         assert_eq!(failed.stats.rounds, 6);
         assert_eq!(failed.stats.truncated, 6);
         assert_eq!(failed.stats.completed, 0);
         assert_eq!(failed.n, 0);
+        assert!(failed.leg_lengths.is_empty());
 
         pool.cfg.max_fight_ticks = 72_000;
+        // Bots don't record decisions, but a completed pair still has two legs.
+        let paired = pool.collect_paired_selfplay(opts).unwrap();
+        assert_eq!(paired.leg_lengths, [0, 0]);
         let run = |seeds: &[u64]| pool.duel_seeds(1, a.clone(), b.clone(), seeds, true).unwrap().remove(0);
         let both = run(&seeds);
         let first = run(&seeds[..1]);

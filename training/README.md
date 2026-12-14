@@ -36,6 +36,8 @@ Without `--terminal`, the trainer updates neutral decisions using a paired outco
 
 If a training game is interrupted by a simulator limit or error, the collector drops both legs. It tries up to three fresh deals against the same opponent and reports any discarded games. An incomplete batch stops the update. Evaluation always uses the original deals.
 
+Each league iteration writes `iterN.exposure.json` alongside its checkpoint. Each pair counts distinct games and sampled decisions in the incumbent's EXE6 self-play data. The report checks WindRack, visible 200-threshold auras, TenguCross and charged SlashCross positions. “A optional” means the sampled distribution assigned more than 1% each to pressing and withholding A. “Last dispel” counts chips identified by the removal probe in the current hand. Other ways to clear the aura can still exist. Only a later observation in the same game counts as a later aura. These counts measure training opportunities. Use the [separate gameplay comparisons](AI_PROGRESS.md) to judge how the resulting policy plays.
+
 On CUDA, the trainer reuses sparse observations on the GPU across epochs when the data and lookup tables fit within half of the free memory. Larger collections use the same minibatch packing as CPU training. The cache lasts for one policy update.
 
 ## Custom Screen

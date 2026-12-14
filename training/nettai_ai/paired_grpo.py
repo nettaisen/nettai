@@ -13,6 +13,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file, save_file
 
 from .evaluate import GAMES, SP, agent, evaluate
+from .exposure import exposure
 from .hybrid_model import HybridModel, HybridModelConfig, parse_hybrid_spec
 from .observations import gatherer
 
@@ -267,6 +268,11 @@ def main():
         model, meta = load_policy(incumbent, spec, device)
         cadence = json.loads(meta["levels"])["hard"]["k"]
         batch = collect(pool, incumbent, league, seed, args.deals, cadence, terminal=args.terminal)
+        counts = exposure(batch, GAMES.index("exe6"))
+        print("EXE6 sampled opportunities (legs, decisions)", counts, flush=True)
+        candidate.with_suffix(".exposure.json").write_text(
+            json.dumps(dict(seed=seed, incumbent=str(incumbent), legs_and_decisions=counts), indent=2) + "\n"
+        )
         if args.terminal:
             update_terminal(model, batch, seed)
         else:

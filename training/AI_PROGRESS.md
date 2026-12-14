@@ -28,9 +28,23 @@ The early-spend count should fall while clears increase. Clearing can use any me
 
 The SlashCross test uses normal movement and a full B charge. In 20 builds a middle release dealt at least 100 damage against each of six stationary enemy panels. The 66 outer starts are the subset where shooting immediately would miss the stationary target. The moving test starts the opponent crossing rows during the reaction delay and counts at least 100 damage as a hit. Builds contribute repeated trials. These are controlled comparisons, not match win rates.
 
+## Training opportunities
+
+The league trainer writes `iterN.exposure.json` automatically. For each situation it records distinct games and sampled decisions **before** the policy update. The counts describe what the learner could see. Gameplay comparisons above test the resulting behavior.
+
+| Self-play sample | EXE6 games | Games with WindRack next | Last removal with both A choices | Of those, later visible aura | WindRack next vs aura | TenguCross vs aura | SlashCross with extra column |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ordinary starts | 292 | 16 | 9 | 0 | 0 | 0 | 0 |
+
+The ordinary run predates exact game lengths. Turn and clock resets identified all 960 legs across the three games. Both legs of every deal matched on opponent and paired result. Future runs store the game boundaries directly. A choice counts when both pressing and withholding A had more than 1% probability. “Last removal” refers to chips in hand that the probe identified as dispels.
+
 ## In progress
 
 The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. Of 292 sampled BN6 games, none contained a recorded decision with both SlashCross and the extra column, or WindRack next against an active aura. A new run varies the initial forms, territory and legal opening chips. Check exposure, run both tactical tests and compare the model against the reference using unchanged search.
+
+The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 Elo) across both orders. It lost nine net clears in the WindRack test. An experiment giving tactical decisions entirely to rollout scores went 118–122–0 (−6 Elo) across both orders. Keep the current controller until full results are available.
+
+The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. Compare with identical weights before adopting it.
 
 ## Release and handoff
 
