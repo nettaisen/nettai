@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 import torch
 
-from nettai_ai.evaluate import GAMES, SP, ratings, reciprocal_sp
+from nettai_ai.evaluate import CONFIRM, GAMES, SP, evaluate_groups, ratings, reciprocal_sp
 from nettai_ai.hybrid_model import HybridModel, MODEL_SIZES, parse_hybrid_spec
 from nettai_ai.paired_grpo import collect, draw_logprob, paired_returns, update, update_terminal
 from nettai_ai.screen_cf import center, check_seeds, fit, merge
@@ -34,6 +34,25 @@ def test_reciprocal_preserves_the_gate_and_cancels_player_order():
     assert calls == [(a, b), (b, a)]
     assert first == [45, 72, 3]
     assert combined == [117, 117, 6]
+
+
+def test_pooled_suites_preserve_order_sizes_and_truncation_checks():
+    class Pool:
+        truncated = False
+
+        def duel_groups(self, deals, candidate, opponent, groups, mirror):
+            assert mirror and not any(swapped for _, swapped in groups)
+            return [[dict(game=g, a_wins=deals * len(seeds), b_wins=deals * len(seeds),
+                          draws=0, truncated=self.truncated and i == 2) for g in GAMES]
+                    for i, (seeds, _) in enumerate(groups)]
+
+    pool = Pool()
+    suites = [(label, seeds, False) for label, seeds in CONFIRM]
+    args = (pool, dict(kind="hybrid"), dict(kind="heuristic"), suites, 20)
+    assert evaluate_groups(*args) == [[180, 180, 0], [180, 180, 0], [240, 240, 0]]
+    pool.truncated = True
+    with pytest.raises(RuntimeError, match="incomplete UNSEEN480"):
+        evaluate_groups(*args)
 
 
 @pytest.mark.parametrize("terminal", [False, True])

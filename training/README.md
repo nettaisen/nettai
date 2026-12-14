@@ -58,6 +58,10 @@ uv run --no-sync python -m nettai_ai.evaluate "$CANDIDATE" \
 
 The first comparison uses 120 mirrored games across EXE6, EXE5 and EXE4. Swapping policies again with `--both-orders` checks whether the random streams favor one ordering. The repeated deals are dependent. Use `--suite sp` to stop after the head-to-head comparison.
 
+With the current bridge, both player orders share one work queue. After the candidate wins, a separate queue interleaves all three confirmation suites. Each suite keeps its own seeds, game counts and scores. Rebuild the bridge to enable this. Older builds run the groups in sequence.
+
+The CPU runs the battle engine, search and per-move neural inference. CUDA handles the model update. On a dedicated training host, build the release bridge with `RUSTFLAGS="-C target-cpu=native"` for that host. Budget `--threads` across concurrent jobs and measure completed games per second on fixed deals. Start with one worker per physical core and compare with the logical CPU count. Keep a single job's worker count within the available CPU quota.
+
 The full evaluation plays 360 HARD, 360 REST and 480 held-out games against Heuristic Hard. Artificial tick limits invalidate a score. Report wins, losses and draws with the rating. Heuristic Hard anchors the ladder at 1500. A head-to-head Elo difference describes one matchup. Use `nettai_ai.evaluate.ratings` for a joint fit across opponents, counting each result once.
 
 Set `NETTAI_AI_WEIGHTS` to an exported file to test it locally. The publishing tool runs the Rust loading and live battle checks before creating a release with `--release`.

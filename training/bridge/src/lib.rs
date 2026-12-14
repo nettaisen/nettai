@@ -5,7 +5,7 @@ use nettai_ai::net::{HybridHeads, HybridKnobs, HybridNet};
 use nettai_ai::observe::HybridObs;
 use nettai_ai::spec as hspec;
 use nettai_training::collector::{
-    CollectOpts, CollectedBatch, CollectorConfig, FightCfOpts, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
+    CollectOpts, CollectedBatch, CollectorConfig, FightCfOpts, GameDuelStats, HeuristicLevel, HybridCollector, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
 };
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArrayDyn};
@@ -403,25 +403,50 @@ impl PyHybridPool {
         let pa = self.parse_agent(player_a)?;
         let pb = self.parse_agent(player_b)?;
         let stats = py.detach(|| self.collector.duel_seeds(deals_per_seed, pa, pb, &seeds, mirror)).map_err(err)?;
+        duel_rows(py, stats)
+    }
+
+    #[pyo3(signature = (deals_per_seed, player_a, player_b, groups, mirror=true))]
+    fn duel_groups<'py>(
+        &self,
+        py: Python<'py>,
+        deals_per_seed: usize,
+        player_a: &Bound<'py, PyDict>,
+        player_b: &Bound<'py, PyDict>,
+        groups: Vec<(Vec<u64>, bool)>,
+        mirror: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let pa = self.parse_agent(player_a)?;
+        let pb = self.parse_agent(player_b)?;
+        let groups: Vec<_> = groups.iter().map(|(seeds, swap)| (seeds.as_slice(), *swap)).collect();
+        let stats = py.detach(|| self.collector.duel_groups(deals_per_seed, pa, pb, &groups, mirror)).map_err(err)?;
         let out = PyList::empty(py);
-        for s in stats {
-            let d = PyDict::new(py);
-            d.set_item("game", s.game)?;
-            d.set_item("deals", s.deals)?;
-            d.set_item("a_both", s.a_both)?;
-            d.set_item("b_both", s.b_both)?;
-            d.set_item("split", s.split)?;
-            d.set_item("draws", s.draws)?;
-            d.set_item("a_wins", s.a_wins)?;
-            d.set_item("b_wins", s.b_wins)?;
-            d.set_item("truncated", s.truncated)?;
-            d.set_item("a_hp_dealt", s.a_hp_dealt)?;
-            d.set_item("b_hp_dealt", s.b_hp_dealt)?;
-            d.set_item("avg_fight_ticks", s.avg_fight_ticks)?;
-            out.append(d)?;
+        for rows in stats {
+            out.append(duel_rows(py, rows)?)?;
         }
         Ok(out)
     }
+}
+
+fn duel_rows(py: Python<'_>, stats: Vec<GameDuelStats>) -> PyResult<Bound<'_, PyList>> {
+    let out = PyList::empty(py);
+    for s in stats {
+        let d = PyDict::new(py);
+        d.set_item("game", s.game)?;
+        d.set_item("deals", s.deals)?;
+        d.set_item("a_both", s.a_both)?;
+        d.set_item("b_both", s.b_both)?;
+        d.set_item("split", s.split)?;
+        d.set_item("draws", s.draws)?;
+        d.set_item("a_wins", s.a_wins)?;
+        d.set_item("b_wins", s.b_wins)?;
+        d.set_item("truncated", s.truncated)?;
+        d.set_item("a_hp_dealt", s.a_hp_dealt)?;
+        d.set_item("b_hp_dealt", s.b_hp_dealt)?;
+        d.set_item("avg_fight_ticks", s.avg_fight_ticks)?;
+        out.append(d)?;
+    }
+    Ok(out)
 }
 
 /// Run the Rust `HybridNet::forward` on one sample from a CSR batch (for PyTorch <-> Rust parity tests).

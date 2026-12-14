@@ -65,18 +65,39 @@ def report(label: str, wins: int, losses: int, draws: int, *, anchor: bool) -> N
 def evaluate(pool, candidate, opponent, label, seeds, deals):
     start = time.monotonic()
     rows = pool.duel_seeds(deals, candidate, opponent, seeds, mirror=True)
+    return summarize(rows, label, len(seeds) * deals * 2, opponent["kind"] == "heuristic", time.monotonic() - start)
+
+
+def summarize(rows, label, expected, anchor, seconds=None):
     totals = [0, 0, 0]
     if [row["game"] for row in rows] != list(GAMES):
         raise ValueError("unexpected games or game order")
-    anchor = opponent["kind"] == "heuristic"
     for row in rows:
         counts = [row[key] for key in ("a_wins", "b_wins", "draws")]
-        if row["truncated"] or sum(counts) != 2 * deals * len(seeds):
+        if row["truncated"] or sum(counts) != expected:
             raise RuntimeError(f"incomplete {label} results: {row}")
         report(f"  {row['game']}", *counts, anchor=anchor)
         totals = [a + b for a, b in zip(totals, counts)]
-    report(f"{label} ({time.monotonic() - start:.1f}s)", *totals, anchor=anchor)
+    report(label if seconds is None else f"{label} ({seconds:.1f}s)", *totals, anchor=anchor)
     return totals
+
+
+def evaluate_groups(pool, candidate, opponent, groups, deals):
+    """Share one worker queue while retaining separate, complete scorecards."""
+    if not hasattr(pool, "duel_groups"):  # Older bridge
+        results = []
+        for label, seeds, swap in groups:
+            a, b = (opponent, candidate) if swap else (candidate, opponent)
+            results.append(evaluate(pool, a, b, label, seeds, deals))
+        return results
+    start = time.monotonic()
+    rows = pool.duel_groups(deals, candidate, opponent, [(seeds, swap) for _, seeds, swap in groups], mirror=True)
+    results = []
+    for (label, seeds, swap), suite in zip(groups, rows, strict=True):
+        anchor = (candidate if swap else opponent)["kind"] == "heuristic"
+        results.append(summarize(suite, label, len(seeds) * deals * 2, anchor))
+    print(f"Combined wall time {time.monotonic() - start:.1f}s", flush=True)
+    return results
 
 
 def reciprocal_sp(pool, candidate, opponent):
@@ -86,8 +107,8 @@ def reciprocal_sp(pool, candidate, opponent):
     Reverse the perspective of the second record before adding it. These are
     repeat plays of the same deals, not an independent sample of 240 games.
     """
-    first = evaluate(pool, candidate, opponent, "SP120", SP, 10)
-    w, l, d = evaluate(pool, opponent, candidate, "SP120 reverse (opponent first)", SP, 10)
+    groups = [("SP120", SP, False), ("SP120 reverse (opponent first)", SP, True)]
+    first, (w, l, d) = evaluate_groups(pool, candidate, opponent, groups, 10)
     combined = [first[0] + l, first[1] + w, first[2] + d]
     report("Both orders (candidate first)", *combined, anchor=False)
     return first, combined
@@ -126,10 +147,9 @@ def main() -> None:
         return
     heuristic = dict(kind="heuristic", level="hard")
     if args.suite == "diagnostic":
-        evaluate(pool, candidate, heuristic, "REST180", REST, 10)
-        evaluate(pool, candidate, heuristic, "HARD180", HARD, 10)
+        evaluate_groups(pool, candidate, heuristic, [("REST180", REST, False), ("HARD180", HARD, False)], 10)
         return
-    results = [evaluate(pool, candidate, heuristic, label, seeds, 20) for label, seeds in CONFIRM]
+    results = evaluate_groups(pool, candidate, heuristic, [(label, seeds, False) for label, seeds in CONFIRM], 20)
     report("TOTAL", *map(sum, zip(*results)), anchor=True)
 
 

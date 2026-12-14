@@ -165,6 +165,8 @@ def test_duel_seeds_matches_separate_mirrored_deals():
     seeds = [1137, 7331]
     separate = [pool.duel(2, a, b, seed, True) for seed in seeds]
     together = pool.duel_seeds(2, a, b, seeds, True)
+    groups = pool.duel_groups(2, a, b, [(seeds, False), (seeds[:1], True)], True)
+    assert groups == [together, pool.duel(2, b, a, seeds[0], True)]
     for i, row in enumerate(together):
         assert row["deals"] == 4
         for field in ("a_both", "b_both", "split", "a_wins", "b_wins", "draws", "truncated", "a_hp_dealt", "b_hp_dealt"):

@@ -307,7 +307,7 @@ impl CollectedBatch {
 }
 
 /// Per-game duplicate-deal duel results.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GameDuelStats {
     pub game: String,
     pub deals: usize,
@@ -605,15 +605,29 @@ impl HybridCollector {
     pub fn duel_seeds(
         &self, deals_per_seed: usize, player_a: SeatAgent, player_b: SeatAgent, seeds: &[u64], mirror: bool,
     ) -> Result<Vec<GameDuelStats>, String> {
-        if seeds.is_empty() || deals_per_seed == 0 {
-            return Err("duel requires at least one seed and one deal per seed".into());
+        let mut groups = self.duel_groups(deals_per_seed, player_a, player_b, &[(seeds, false)], mirror)?;
+        Ok(groups.pop().unwrap())
+    }
+
+    /// Run suites on one work queue. Each group supplies seeds and whether
+    /// to exchange policies before assigning seats and drawing policy RNGs.
+    /// Group and queue order never enter the deal seed.
+    pub fn duel_groups(
+        &self, deals_per_seed: usize, player_a: SeatAgent, player_b: SeatAgent, groups: &[(&[u64], bool)], mirror: bool,
+    ) -> Result<Vec<Vec<GameDuelStats>>, String> {
+        if groups.is_empty() || groups.iter().any(|(seeds, _)| seeds.is_empty()) || deals_per_seed == 0 {
+            return Err("duel requires at least one seed and one deal per seed in each group".into());
         }
+        let seeds: Vec<_> = groups.iter().enumerate().flat_map(|(group, &(seeds, swap))| {
+            seeds.iter().map(move |&seed| (group, seed, swap))
+        }).collect();
         let deals_per_game = seeds.len().checked_mul(deals_per_seed).ok_or("too many deals")?;
         let total_legs = self.games.len().checked_mul(deals_per_game).and_then(|n| n.checked_mul(2)).ok_or("too many legs")?;
         let threads = self.cfg.threads.max(1).min(total_legs.max(1));
         let next = Arc::new(AtomicUsize::new(0));
         let results: Arc<Mutex<Vec<Result<(usize, usize, DuelLegOutcome), String>>>> = Arc::new(Mutex::new(Vec::with_capacity(total_legs)));
 
+        let seeds = &seeds;
         std::thread::scope(|scope| {
             for _ in 0..threads {
                 let games = self.games.clone();
@@ -639,20 +653,27 @@ impl HybridCollector {
                         }
                         let deal_job = leg_job / 2;
                         let leg = leg_job % 2;
-                        let g_idx = deal_job / deals_per_game;
-                        let deal_idx = deal_job % deals_per_game;
-                        let seed = seeds[deal_idx / deals_per_seed];
+                        // Interleave the games and seeds, including the two
+                        // policy orders. Keep the duplicate legs together.
+                        let g_idx = deal_job % games.len();
+                        let deal_idx = deal_job / games.len();
+                        let (_, seed, swap) = seeds[deal_idx % seeds.len()];
+                        let (a, b, sa, sb) = if swap {
+                            (&pb, &pa, s1.as_mut(), s0.as_mut())
+                        } else {
+                            (&pa, &pb, s0.as_mut(), s1.as_mut())
+                        };
                         let r = run_duplicate_leg(
                             &games[g_idx],
                             &cfg,
-                            &pa,
-                            &pb,
-                            seed.wrapping_add((g_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_add((deal_idx % deals_per_seed) as u64),
+                            a,
+                            b,
+                            seed.wrapping_add((g_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_add((deal_idx / seeds.len()) as u64),
                             leg,
                             mirror,
                             &mut obs,
-                            s0.as_mut(),
-                            s1.as_mut(),
+                            sa,
+                            sb,
                         );
                         results.lock().unwrap().push(r.map(|o| (g_idx, deal_idx, o)));
                     }
@@ -660,16 +681,16 @@ impl HybridCollector {
             }
         });
 
-        let mut per_game: Vec<GameDuelStats> = self
-            .games
-            .iter()
-            .map(|g| GameDuelStats { game: g.name.clone(), deals: deals_per_game, ..GameDuelStats::default() })
-            .collect();
-        let mut counts = vec![0usize; self.games.len()];
-        let mut deal_scores: Vec<Vec<(usize, usize, usize)>> = vec![vec![(0, 0, 0); deals_per_game]; self.games.len()];
+        let mut suites: Vec<Vec<_>> = groups.iter().map(|(group, _)| {
+            self.games.iter().map(|g| GameDuelStats {
+                game: g.name.clone(), deals: group.len() * deals_per_seed, ..GameDuelStats::default()
+            }).collect()
+        }).collect();
+        let mut deal_scores = vec![vec![(0, 0, 0); deals_per_game]; self.games.len()];
         for item in std::mem::take(&mut *results.lock().unwrap()) {
             let (gi, di, d) = item?;
-            let st = &mut per_game[gi];
+            let group = seeds[di % seeds.len()].0;
+            let st = &mut suites[group][gi];
             st.a_wins += d.a_wins;
             st.b_wins += d.b_wins;
             st.draws += d.draws;
@@ -677,29 +698,32 @@ impl HybridCollector {
             st.a_hp_dealt += d.a_hp_dealt;
             st.b_hp_dealt += d.b_hp_dealt;
             st.avg_fight_ticks += d.fight_ticks as f64;
-            counts[gi] += d.completed;
             let ds = &mut deal_scores[gi][di];
             ds.0 += d.a_wins;
             ds.1 += d.b_wins;
             ds.2 += d.truncated;
         }
-        for (gi, st) in per_game.iter_mut().enumerate() {
-            for &(aw, bw, tr) in &deal_scores[gi] {
-                if tr == 0 {
-                    if aw == 2 {
-                        st.a_both += 1;
-                    } else if bw == 2 {
-                        st.b_both += 1;
-                    } else if aw == 1 && bw == 1 {
-                        st.split += 1;
-                    }
+        for (gi, scores) in deal_scores.iter().enumerate() {
+            for (di, &(aw, bw, tr)) in scores.iter().enumerate() {
+                if tr != 0 {
+                    continue;
+                }
+                let st = &mut suites[seeds[di % seeds.len()].0][gi];
+                match (aw, bw) {
+                    (2, 0) => st.a_both += 1,
+                    (0, 2) => st.b_both += 1,
+                    (1, 1) => st.split += 1,
+                    _ => {}
                 }
             }
-            if counts[gi] > 0 {
-                st.avg_fight_ticks /= counts[gi] as f64;
+        }
+        for st in suites.iter_mut().flatten() {
+            let completed = st.a_wins + st.b_wins + st.draws;
+            if completed > 0 {
+                st.avg_fight_ticks /= completed as f64;
             }
         }
-        Ok(per_game)
+        Ok(suites)
     }
 }
 
@@ -708,7 +732,6 @@ struct DuelLegOutcome {
     b_wins: usize,
     draws: usize,
     truncated: usize,
-    completed: usize,
     a_hp_dealt: f64,
     b_hp_dealt: f64,
     fight_ticks: u64,
@@ -767,7 +790,6 @@ fn run_duplicate_leg(
         b_wins: 0,
         draws: 0,
         truncated: 0,
-        completed: 0,
         a_hp_dealt: 0.0,
         b_hp_dealt: 0.0,
         fight_ticks: 0,
@@ -777,7 +799,6 @@ fn run_duplicate_leg(
     if res.truncated || res.by_limit {
         out.truncated = 1;
     } else {
-        out.completed = 1;
         out.fight_ticks = res.fight_ticks as u64;
         let a_res = res.result[a_seat];
         if a_res > 0 {
@@ -3274,6 +3295,10 @@ mod tests {
         let both = run(&seeds);
         let first = run(&seeds[..1]);
         let second = run(&seeds[1..]);
+        let groups = pool.duel_groups(1, a.clone(), b.clone(), &[(&seeds, false), (&seeds[..1], true)], true).unwrap();
+        assert_eq!(groups[0], [both.clone()]);
+        assert_eq!(groups[1], pool.duel(1, b.clone(), a.clone(), seeds[0], true).unwrap());
+        assert!(pool.duel_groups(1, a.clone(), b.clone(), &[(&[], false)], true).is_err());
         assert_eq!(both.truncated + first.truncated + second.truncated, 0);
         assert_eq!(both.a_wins, first.a_wins + second.a_wins);
         assert_eq!(both.b_wins, first.b_wins + second.b_wins);
