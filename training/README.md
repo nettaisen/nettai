@@ -26,7 +26,7 @@ uv run --no-sync python -m nettai_ai.paired_grpo "$BASE" runs/league \
   --league "$OLDER" --threads 16 --deals 320 --iterations 3 --terminal
 ```
 
-Each deal runs twice with the same builds and the learner in opposite seats. Both agents play with an eight-tick delay. Workers share a queue of deals across opponents. Each opponent keeps its own sequence of seeds so a single matchup can be reproduced separately. A rejected iteration restarts from the incumbent. The league uses neural opponents only. The separate `hybrid_train` bootstrap workflow can use scripted opponents.
+Each deal runs twice with the same builds and the learner in opposite seats. Both agents play with an eight-tick delay. Workers can run the two games concurrently. The collector rejoins them in seat order before calculating paired outcomes. Each opponent keeps its own sequence of seeds so a single matchup can be reproduced separately. A rejected iteration restarts from the incumbent. The league uses neural opponents only. The separate `hybrid_train` bootstrap workflow can use scripted opponents.
 
 After each custom screen, the neural controller predicts the turn opening from the first turn banner frame. It clears the opponent's hand and inputs, replaces the random streams and simulates the banner with neutral buttons. If that frame is too recent or absent, it waits. Once fight observations are old enough it uses the exact delayed frame and replays its own inputs. The live worker measures the delay at the tick when the buttons are due. The benchmark keeps the historical Heuristic Hard controller fixed.
 
@@ -61,6 +61,14 @@ The first comparison uses 120 mirrored games across EXE6, EXE5 and EXE4. Swappin
 With the current bridge, both player orders share one work queue. After the candidate wins, a separate queue interleaves all three confirmation suites. Each suite keeps its own seeds, game counts and scores. Rebuild the bridge to enable this. Older builds run the groups in sequence.
 
 The CPU runs the battle engine, search and per-move neural inference. CUDA handles the model update. On a dedicated training host, build the release bridge with `RUSTFLAGS="-C target-cpu=native"` for that host. Budget `--threads` across concurrent jobs and measure completed games per second on fixed deals. Start with one worker per physical core and compare with the logical CPU count. Keep a single job's worker count within the available CPU quota.
+
+For example, on a 32-core host with 60 CPU threads available, run the following on an otherwise idle machine. Supply the current hourly price to compare rental costs.
+
+```sh
+uv run --no-sync python -m nettai_ai.benchmark "$BASE" --threads 32 48 60 --hourly 0.56
+```
+
+The benchmark times a fixed batch of 120 mirrored game openings with a 240-tick cap. Unfinished rounds are expected. It never produces Elo or training samples. Use `--repeats 3` for a median, or `--ticks 72000` to compare full games. Compare hosts with identical weights, content, seeds and limits. The cloud setup script enables native CPU instructions by default when `RUSTFLAGS` is unset.
 
 The full evaluation plays 360 HARD, 360 REST and 480 held-out games against Heuristic Hard. Artificial tick limits invalidate a score. Report wins, losses and draws with the rating. Heuristic Hard anchors the ladder at 1500. A head-to-head Elo difference describes one matchup. Use `nettai_ai.evaluate.ratings` for a joint fit across opponents, counting each result once.
 

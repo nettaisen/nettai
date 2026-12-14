@@ -42,6 +42,9 @@ cd "$training"
 uv sync
 
 echo "== building nettai_gym (release)"
+# This bridge stays on the training host. Preserve explicit flags, including
+# an empty RUSTFLAGS when someone needs a portable build.
+export RUSTFLAGS="${RUSTFLAGS--C target-cpu=native}"
 uv run maturin develop --release --uv --manifest-path bridge/Cargo.toml
 
 echo "== hardware & parity check"

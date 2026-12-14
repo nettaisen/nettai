@@ -14,6 +14,7 @@ Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4
 | [ ] | **Take favorable HP trades** when they help win. | Compare damage dealt and taken, survival and eventual wins against the alternatives. Check both profitable trades and cases where the immediate trade would lose the game. |
 | [ ] | **Learn these decisions through self-play.** | Track how often the relevant state and alternative actions occur in training. Vary starting positions and legal hands. Keep named scenarios in diagnostics. No chip, form, row or trade-specific bonuses or controller rules. |
 | [ ] | **Reach 2160 Elo** and keep optimizing. | Track W–L–D and Elo, including the per-game breakdown. Compare held-out play, controller latency and training throughput. Surface any tactical regression even when the aggregate score improves. |
+| [ ] | **Speed up training and testing.** | Time collection, optimization and evaluation separately. Compare fixed seeds and full outputs, including truncated games, before accepting a scheduling change. Measure games per second and per dollar on the target CPU. |
 | [ ] | **Keep EXE5 removal faithful to the original game.** | The linked-game checks found that GyroSoul's charged shot and NorthWind strip LifeAura. WindRack and several other wind attacks did not. The proposed EXE5 content correction is separate and has not been applied to the content repository. |
 
 ## Comparisons
@@ -25,6 +26,8 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 | 0.35-r1 with corrected controller | 40 | 128 | 55 | 73 |
 | New policy from ordinary self-play | 39 | 128 | 55 | 75 |
 | Same new policy with half the action prior | 39 | 119 | 56 | 86 |
+| New policy from varied EXE6 starts | 41 | 128 | 55 | 72 |
+| Simultaneous movement prediction | 40 | 128 | 55 | 73 |
 
 Read early spending alongside clears, HP exchanges and wins. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
 
@@ -66,11 +69,18 @@ The ordinary run predates exact game lengths. Turn and clock resets identified a
 
 ## In progress
 
-The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. The model is being compared across all three games. Use ordinary starts for the next broad training comparison.
+The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. That model went 58–62–0 (−12 Elo) on SP120 and 120–120–0 (0 Elo) across both orders. The next experiment compares two possible actions from the same observation on ordinary deals across all three games.
 
-The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 Elo) across both orders. It lost nine net clears in the WindRack test. An experiment giving tactical decisions entirely to rollout scores went 118–122–0 (−6 Elo) across both orders. Keep the current controller until full results are available.
+The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 Elo) across both orders. It lost nine net clears in the WindRack test. The full benchmark also favored the reference in each game. An experiment giving tactical decisions entirely to rollout scores went 118–122–0 (−6 Elo) across both orders. Keep the current controller.
 
-The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. Compare with identical weights before adopting it.
+| Model | EXE6 | EXE5 | EXE4 | Total |
+|---|---|---|---|---|
+| Corrected reference | 258–142–0 (1604) | 235–165–0 (1561) | 266–134–0 (1619) | 759–441–0 (1594) |
+| Reduced policy weight | 247–153–0 (1583) | 229–171–0 (1551) | 258–142–0 (1604) | 734–466–0 (1579) |
+
+The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. With identical weights it scored 59–61–0 (−6 Elo), then 110–130–0 (−29 Elo) across both orders. Keep the release profiles for existing weights. Revisit before retraining the chip encoder.
+
+The varied-start run spent 3,401 seconds collecting 960 games and 84 seconds updating and saving. The current Vast host has 32 physical CPU cores with two hardware threads each. The GPU serves training. The CPU runs full games including the Transformer policy. Check the [speed guidance](README.md#evaluation) before adding parallel jobs.
 
 ## Release and handoff
 

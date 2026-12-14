@@ -162,3 +162,22 @@ def test_terminal_update_trains_tactical_draws_without_hp_targets():
     for key, tensor in model.state_dict().items():
         if key.startswith(("fl_", "opp")):
             assert torch.equal(tensor, before[key])
+
+
+def test_benchmark_reuses_the_same_workload_without_counting_a_cutoff_as_a_draw():
+    from nettai_ai.benchmark import benchmark
+
+    calls = []
+
+    class Pool:
+        def __init__(self, games, threads, max_fight_ticks):
+            assert games == GAMES and max_fight_ticks == 240
+            self.threads = threads
+
+        def duel(self, deals, a, b, seed, mirror):
+            assert a == b and a["overrides"]["delay"] == 8 and mirror
+            calls.append((self.threads, seed))
+            return [dict(game=g, a_wins=0, b_wins=0, draws=0, truncated=deals * 2) for g in GAMES]
+
+    assert set(benchmark(Pool, "base", [1, 4], 3, 240, 2, 100)) == {1, 4}
+    assert calls == [(n, seed) for n in (1, 4) for seed in (103, 100, 100)]

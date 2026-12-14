@@ -566,8 +566,8 @@ impl HybridCollector {
         let opponents = std::iter::once(opts.opponent.clone()).chain(additional.iter().cloned()).collect::<Vec<_>>();
         let opponents = opponents.as_slice();
         let t0 = Instant::now();
-        let threads = self.cfg.threads.max(1).min(opts.deals.max(1));
-        let next = Arc::new(AtomicUsize::new(0));
+        let threads = self.cfg.threads.max(1).min(opts.deals.saturating_mul(2).max(1));
+        let work = Mutex::new(PairedWork::new(opts.deals));
         let out_batches: Arc<Mutex<Vec<Result<CollectedBatch, String>>>> = Arc::new(Mutex::new(Vec::with_capacity(threads)));
 
         std::thread::scope(|scope| {
@@ -575,10 +575,10 @@ impl HybridCollector {
                 let games = self.games.clone();
                 let cfg = self.cfg.clone();
                 let opts = opts.clone();
-                let next = next.clone();
+                let work = &work;
                 let out_batches = out_batches.clone();
                 scope.spawn(move || {
-                    let res = collect_paired_selfplay_worker(&games, &cfg, &opts, opponents, retries, &next);
+                    let res = collect_paired_selfplay_worker(&games, &cfg, &opts, opponents, retries, work);
                     out_batches.lock().unwrap().push(res);
                 });
             }
@@ -2215,13 +2215,36 @@ fn collect_fight_cf_worker(
     Ok(batch)
 }
 
+// Hand each leg to the next available worker. The second worker to finish
+// joins the pair in learner-seat order before computing its training targets.
+// The queue lock never spans simulation or copying samples into a batch.
+struct PairedWork {
+    jobs: Vec<(usize, usize, u8)>,
+    waiting: std::collections::HashMap<usize, (RoundSummary, CollectedBatch)>,
+}
+
+impl PairedWork {
+    fn new(deals: usize) -> Self {
+        let mut work = Self { jobs: Vec::new(), waiting: Default::default() };
+        for idx in (0..deals).rev() {
+            work.enqueue(idx, 0);
+        }
+        work
+    }
+
+    fn enqueue(&mut self, idx: usize, attempt: u8) {
+        self.jobs.push((idx, 1, attempt));
+        self.jobs.push((idx, 0, attempt));
+    }
+}
+
 fn collect_paired_selfplay_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
     opts: &PairedSelfPlayOpts,
     opponents: &[SeatAgent],
     retries: u8,
-    next: &AtomicUsize,
+    work: &Mutex<PairedWork>,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
     let mut obs = HybridObs::new();
@@ -2234,12 +2257,9 @@ fn collect_paired_selfplay_worker(
         _ => None,
     }).collect();
 
-    let mut retry = None;
     loop {
-        let (idx, attempt) = retry.take().unwrap_or_else(|| (next.fetch_add(1, Ordering::Relaxed), 0u8));
-        if idx >= opts.deals {
-            break;
-        }
+        let job = work.lock().unwrap().jobs.pop();
+        let Some((idx, seat, attempt)) = job else { break };
         let shard = idx % opponents.len();
         let opponent = &opponents[shard];
         let s_opp = &mut scratches[shard];
@@ -2262,52 +2282,44 @@ fn collect_paired_selfplay_worker(
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let leg_seed = rng.next_u64();
 
-        // Leg 0: learner on seat 0 vs opponent on seat 1.
-        let mut bat0 = Set::of(&game.content, &m, m_seed).start();
-        let mut b_leg0 = CollectedBatch::new();
-        let res0 = play_round(
-            &mut bat0,
+        let mut battle = Set::of(&game.content, &m, m_seed).start();
+        let mut samples = CollectedBatch::new();
+        let mut agents = [opts.learner.clone(), opponent.clone()];
+        let mut scratches = [s_learn.as_mut(), s_opp.as_mut()];
+        agents.swap(0, seat);
+        scratches.swap(0, seat);
+        let result = play_round(
+            &mut battle,
             game,
             cfg,
-            [opts.learner.clone(), opponent.clone()],
-            [true, false],
-            leg_seed,
+            agents,
+            [seat == 0, seat == 1],
+            if seat == 0 { leg_seed } else { leg_seed ^ 0x55AA_55AA },
             opts.delay,
             opts.k,
             opts.fight_sample_rate,
             opts.judged_cost,
             &mut obs,
-            [s_learn.as_mut(), s_opp.as_mut()],
-            Some(&mut b_leg0),
+            scratches,
+            Some(&mut samples),
             g_idx as i8,
             None,
         );
 
-        // Leg 1: opponent on seat 0 vs learner on seat 1 (exact same deal/builds/seed!).
-        let mut bat1 = Set::of(&game.content, &m, m_seed).start();
-        let mut b_leg1 = CollectedBatch::new();
-        let res1 = play_round(
-            &mut bat1,
-            game,
-            cfg,
-            [opponent.clone(), opts.learner.clone()],
-            [false, true],
-            leg_seed ^ 0x55AA_55AA,
-            opts.delay,
-            opts.k,
-            opts.fight_sample_rate,
-            opts.judged_cost,
-            &mut obs,
-            [s_opp.as_mut(), s_learn.as_mut()],
-            Some(&mut b_leg1),
-            g_idx as i8,
-            None,
-        );
-
+        let current = (result, samples);
+        let other = {
+            let mut queue = work.lock().unwrap();
+            let Some(other) = queue.waiting.remove(&idx) else {
+                queue.waiting.insert(idx, current);
+                continue;
+            };
+            other
+        };
+        let ((res0, mut b_leg0), (res1, mut b_leg1)) = if seat == 0 { (current, other) } else { (other, current) };
         batch.stats.rounds += 2;
         if res0.truncated || res1.truncated || res0.by_limit || res1.by_limit {
             if attempt < retries {
-                retry = Some((idx, attempt + 1));
+                work.lock().unwrap().enqueue(idx, attempt + 1);
             }
             batch.stats.truncated += ((res0.truncated || res0.by_limit) as usize) + ((res1.truncated || res1.by_limit) as usize);
             continue;
