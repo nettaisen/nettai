@@ -2,6 +2,8 @@
 
 Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4. The working reference is **1594 Elo** with [0.35-r1](https://github.com/nettaisen/nettai-ai/releases/tag/0.35-r1) weights and the corrected eight-tick controller. No new weights have replaced the reference.
 
+**How to decide**. Prefer the strategy that wins more reliably across the three games under the same fair conditions. The suggestions below are hypotheses. A stronger policy can spend WindRack earlier, avoid the middle or decline a favorable-looking HP trade. Report what changed and why. Avoid selecting, rewarding or rejecting a policy based on a named example.
+
 ## Open requests
 
 | | Requested behavior | Evidence to keep with each candidate |
@@ -24,9 +26,32 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 | New policy from ordinary self-play | 39 | 128 | 55 | 75 |
 | Same new policy with half the action prior | 39 | 119 | 56 | 86 |
 
-The early-spend count should fall while clears increase. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
+Read early spending alongside clears, HP exchanges and wins. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
+
+### What early WindRack use cost the reference
+
+In 38 of 40 early spends the AI had no other chip flagged as a dispel when LifeAura went up. In 35 it also lacked TenguCross and a remaining chip with at least 200 listed damage. Of those 35, it failed to clear 23. A pending attack can still clear, and these checks do not cover every combination.
+
+Replaying the same 40 starts while blocking A only when WindRack was next before tick 120 changed the results below. The player never used this restriction in training or rated matches. Net HP is damage dealt minus damage taken through tick 360.
+
+| Stationary opponent | Normal clears | Clears with early hold | Normal mean net HP | Mean net HP with early hold |
+|---|---:|---:|---:|---:|
+| Raised LifeAura later | 14/40 | 36/40 | +290.2 | +320.8 |
+| Never raised LifeAura | — | — | +412.7 | +413.8 |
+
+Holding gained 23 clears and lost one. With no aura it improved net damage in 14 starts and hurt it in 18, so the small average difference hides individual costs. The normal player spent WindRack at the same tick in both versions of all 40 starts.
+
+### When LifeAura was already visible
+
+In 195 paired custom screens with WindRack available, the reference took it 181 times against an active aura and 180 times with no opening aura. It spent WindRack in 100 of the active cases and cleared by any method in 134, with a median of 29.5 active ticks among clears. In a separate 54 matched TenguCross offers it picked TenguCross three times with the aura and seven without. In all three active-aura picks it triggered the back special and cleared within four ticks. The selection sample is small. Only pairs reaching the opening banner in both conditions count. See the local `answers/control.log` and `answers/report.py`.
 
 The SlashCross test uses normal movement and a full B charge. In 20 builds a middle release dealt at least 100 damage against each of six stationary enemy panels. The 66 outer starts are the subset where shooting immediately would miss the stationary target. The moving test starts the opponent crossing rows during the reaction delay and counts at least 100 damage as a hit. Builds contribute repeated trials. These are controlled comparisons, not match win rates.
+
+### HP trades and survival
+
+In 48 EXE6 neural self-play games, seven had a qualifying choice in the stationary-opponent rollouts. The reference chose the costlier line in five. Replaying those five games with the cheaper first action changed two wins to losses and one loss to a win. Only one realized exchange cost more HP and improved net damage over the alternative during the following 52 ticks. This small sample cannot establish a general preference.
+
+The controlled SlashCross test gave both players full B charge, set the player at the front middle with an extra column and varied the opposing release by 0, 4 or 8 ticks. In 71 paired starts across 16 builds, immediate fire won the net HP trade over a dodge at normal health but was lethal at 30 HP, with a survivable dodge available. The reference fired immediately in 14 at normal health and one at 30 HP. It still died in 22 of the low-HP sequences. The trial measures 52 ticks with no more inputs after release. See `trades/control.log` and `exchange/base.log`.
 
 ## Training opportunities
 
@@ -35,12 +60,13 @@ The league trainer writes `iterN.exposure.json` automatically. For each situatio
 | Self-play sample | EXE6 games | Games with WindRack next | Last removal with both A choices | Of those, later visible aura | WindRack next vs aura | TenguCross vs aura | SlashCross with extra column |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Ordinary starts | 292 | 16 | 9 | 0 | 0 | 0 | 0 |
+| Varied starts, EXE6 only | 960 | 205 | 119 | 39 | 50 | 2 | 30 |
 
 The ordinary run predates exact game lengths. Turn and clock resets identified all 960 legs across the three games. Both legs of every deal matched on opponent and paired result. Future runs store the game boundaries directly. A choice counts when both pressing and withholding A had more than 1% probability. “Last removal” refers to chips in hand that the probe identified as dispels.
 
 ## In progress
 
-The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. Of 292 sampled BN6 games, none contained a recorded decision with both SlashCross and the extra column, or WindRack next against an active aura. A new run varies the initial forms, territory and legal opening chips. Check exposure, run both tactical tests and compare the model against the reference using unchanged search.
+The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. The model is being compared across all three games. Use ordinary starts for the next broad training comparison.
 
 The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 Elo) across both orders. It lost nine net clears in the WindRack test. An experiment giving tactical decisions entirely to rollout scores went 118–122–0 (−6 Elo) across both orders. Keep the current controller until full results are available.
 
