@@ -145,7 +145,24 @@ impl FightHistory {
             memory,
         });
         opening.tick += 1;
-        if !sim::fight_runs(&opening.battle) {
+        self.advance_banner(1);
+    }
+
+    /// Give the live worker a head start on tick zero. Only simulate the saved
+    /// banner once it is old enough. Extra simulated ticks never age the snapshot.
+    #[cfg(feature = "live")]
+    pub(crate) fn prime_opening(&mut self, lead: u32) {
+        if self.opening.as_ref().is_some_and(|s| s.tick == self.delay) {
+            self.advance_banner(lead);
+        }
+    }
+
+    fn advance_banner(&mut self, ticks: u32) {
+        let Some(opening) = self.opening.as_mut() else { return };
+        for _ in 0..ticks {
+            if sim::fight_runs(&opening.battle) {
+                break;
+            }
             if !sim::step_battle(&mut opening.battle, [Keys::empty(); 2]) {
                 self.opening = None;
                 return;

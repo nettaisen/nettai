@@ -21,6 +21,8 @@ Updated December 14, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4
 
 The live player is `AiController`. Practice uses `WaitingController` while the weights download. The training collector calls neural seats `SeatAgent::Neural` to distinguish them from scripted opponents. The old observation hash header and Python training API stay compatible with 0.35-r1. The renamed Rust player loaded the published weights in a live practice battle.
 
+The live worker previously skipped tick zero because its first scheduled job targeted a later tick. It now starts during the turn banner from the same sanitized snapshot as inline play. The snapshot must have been visible for the full delay. The worker sends no buttons during the banner. The opening regression test confirms matching first buttons, hold durations and command queues in all three games.
+
 ## Comparisons
 
 The published controller originally scored 785–415–0 (1611 Elo). The opening fallback could use fresh observations. With delayed history and private inputs cleared during freezes, the same weights scored 759–441–0 (1594 Elo), including 315–165–0 on UNSEEN480 (1612 Elo). Compare new candidates with the corrected controller on both neural seats. Keep the historical Heuristic Hard opponent fixed at 1500.
@@ -32,6 +34,7 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 | Same new policy with half the action prior | 39 | 119 | 56 | 86 |
 | New policy from varied EXE6 starts | 41 | 128 | 55 | 72 |
 | Simultaneous movement prediction | 40 | 128 | 55 | 73 |
+| Policy from paired actions | 40 | 128 | 55 | 73 |
 
 Read early spending alongside clears, HP exchanges and wins. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
 
@@ -73,7 +76,7 @@ The ordinary run predates exact game lengths. Turn and clock resets identified a
 
 ## In progress
 
-The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. That model went 58–62–0 (−12 Elo) on SP120 and 120–120–0 (0 Elo) across both orders. The next experiment compares two possible actions from the same observation on ordinary deals across all three games.
+The ordinary self-play model went 65–55–0 (+29 Elo) against the reference, then 119–121–0 (−3 Elo) across both orders of those deals. In the varied-start batch, 22 games had a fully charged SlashCross at the front of the extra column, with 12 reaching the middle there. That model went 58–62–0 (−12 Elo) on SP120 and 120–120–0 (0 Elo) across both orders.
 
 The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 Elo) across both orders. It lost nine net clears in the WindRack test. The full benchmark also favored the reference in each game. An experiment giving tactical decisions entirely to rollout scores went 118–122–0 (−6 Elo) across both orders. Keep the current controller.
 
@@ -84,7 +87,23 @@ The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 
 
 The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. With identical weights it scored 59–61–0 (−6 Elo), then 110–130–0 (−29 Elo) across both orders. Keep the release profiles for existing weights. Revisit before retraining the chip encoder.
 
+### Paired actions and FastLeaf
+
+The action trial drew 1,000 ordinary deals across the three games. In 965 deals, two different inputs were available at an idle decision in the sampling window. Both continuations started from the same observation with matching random streams. Over the next 300 active ticks, the original choice produced a higher score in 328 cases, tied in 312 and scored lower in 325. These are short comparisons of HP lead or a terminal outcome. No Elo applies. The policy fit used 724 pairs. Its loss improvement on the remaining 241 pairs was 0.0032 with a standard error of 0.0153.
+
+The paired-action policy went 64–56–0 (+23 Elo) on SP120, then 121–119–0 (+3 Elo) over both orders. The tactical test gained two clears and lost two clears on different hands. Early WindRack use was unchanged on all matched hands. TenguCross selection and HP trade decisions remain unmeasured for this trial.
+
+An offline analysis changed only the fight output of FastLeaf. It used the same delayed neural self-play archive as the ordinary-start model, keeping mirrored games together. Of 480 deals, 288 were used for fitting, 96 for selecting the regularization strength and 96 for testing. The test mean squared error for discounted HP changes fell from 0.04989 to 0.04866. This improved prediction in each game. The archived experiment guidance warns that this type of fit can hurt actual play. The queued match was canceled before starting. Keep this analysis separate from candidate weights and keep the fight output frozen. Its separate EXE6 diagnostic shared 186 eligible hands with the reference. It spent WindRack early in 48 instead of 39 and cleared 108 instead of 128. Releases in the middle from an edge start stayed at 55/66. Moving-target hits from a middle start rose from 73 to 80 of 120.
+
+### Training and evaluation speed
+
 The varied-start run spent 3,401 seconds collecting 960 games and 84 seconds updating and saving. The current Vast host has 32 physical CPU cores with two hardware threads each. The GPU serves training. The CPU runs full games including the Transformer policy. Check the [speed guidance](README.md#evaluation) before adding parallel jobs.
+
+Concurrent legs reproduced all 3,155 stored decisions from four mirrored training deals. Grouping evaluation jobs reproduced every returned field across 18 complete matches and 55,507 active ticks. Timings dropped from 398 to 173 seconds in the training test and 603 to 194 seconds in the evaluation test. Competing CPU loads differed, so these samples cannot isolate how much time the scheduling changes saved.
+
+On the otherwise idle Threadripper Pro 3975WX, 32 workers took 17.05 seconds for 120 mirrored openings. With 48 and 60 workers the same batch took 19.72 and 19.58 seconds. All results matched. These were single runs capped at 240 active ticks. Use 32 workers as a starting point on this host and retest with full games when comparing machines.
+
+The [decision timing example](../crates/nettai-ai/examples/decision_latency.rs) measures search work separately from scheduling. On the Mac, the published weights took 5.73, 3.59 and 13.85 ms at the median on EXE6, EXE5 and EXE4 respectively. The 95th percentiles were 25.08, 6.50 and 29.01 ms. With replanning every two ticks, the EXE4 median was 14.11 ms. Retain the four-tick cadence. A five-second sample of the EXE4 run showed most of the work inside engine steps, including Luau object updates. Avoid assuming a faster Transformer alone will resolve slow decisions.
 
 ## Release and handoff
 

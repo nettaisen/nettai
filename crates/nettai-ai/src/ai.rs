@@ -10,7 +10,7 @@ use crate::viz::Telemetry;
 use crate::observe::AttackHistory;
 use crate::protocol::ButtonEffect;
 use crate::sim;
-use nettai_battle::battle::mode;
+use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
 use nettai_battle::input::{Keys, ScreenChoice};
 use nettai_battle::setup::SetScore;
@@ -588,15 +588,28 @@ impl AiController {
             self.pending = None;
         }
         r.in_screen = custom;
-        r.ring.banner(b, side, &self.rng, r.attack_log, r.memory);
+        let ft = r.fight_ticks;
+        let k = self.knobs.k;
+        let d = self.knobs.delay as u32;
+        let lead = if self.worker.is_some() { WORKER_LEAD.min(k.saturating_sub(1)).min(d) } else { 0 };
+        if b.round.mode == mode::FIGHTING && b.fight.state == fight::START_BANNER {
+            r.ring.banner(b, side, &self.rng, r.attack_log, r.memory);
+            // The regular worker loop asks for ft + lead, so tick zero must
+            // be requested during the banner. Never send a button early.
+            if lead > 0 && ft == 0 && self.pending.is_none() {
+                r.ring.prime_opening(lead);
+                if let Some(ctx) = self.build_ctx(side, r, 0, 0, 0)
+                    && let Some(worker) = &mut self.worker
+                {
+                    self.pending = Some(Pending { at: 0, job_id: worker.ask(ctx) });
+                }
+            }
+            return Keys::empty();
+        }
         if custom || !sim::fight_runs(b) || b.player(side).is_none() {
             self.pending = None;
             return Keys::empty();
         }
-
-        let ft = r.fight_ticks;
-        let k = self.knobs.k;
-        let d = self.knobs.delay as u32;
 
         if let Some(p) = self.pending.take_if(|p| p.at <= ft) {
             if let Some(w) = &self.worker {
@@ -622,7 +635,6 @@ impl AiController {
             }
         }
 
-        let lead = if self.worker.is_some() { WORKER_LEAD.min(k.saturating_sub(1)).min(d) } else { 0 };
         let due = ft + lead;
         if r.cmd_queue.is_empty() && due.is_multiple_of(k) && (lead == 0 || self.pending.is_none())
             && let Some(ctx) = self.build_ctx(side, r, ft, due, lead)
@@ -863,6 +875,58 @@ impl Ai for WaitingController {
     fn reset(&mut self) {
         if let Some(ai) = &mut self.live {
             ai.reset();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires NETTAI_CONTENT and NETTAI_AI_WEIGHTS"]
+    fn worker_prepares_the_same_opening_as_inline_play() {
+        let path = std::env::var("NETTAI_AI_WEIGHTS").unwrap();
+        let net = Arc::new(Network::from_safetensors(&std::fs::read(path).unwrap()).unwrap());
+        for (game, content) in [
+            ("exe6", nettai_match::testing::exe6_content()),
+            ("exe5", nettai_match::testing::exe5_content()),
+            ("exe4", nettai_match::testing::exe4_content()),
+        ] {
+            let m = nettai_match::pick::live(&content, game, 11, None).unwrap();
+            let mut b = nettai_match::Set::of(&content, &m, 11).start();
+            let mut live = AiController::of(net.clone(), Difficulty::Hard, 17).unwrap();
+            let mut inline = AiController::inline(net.clone(), Difficulty::Hard, 17).unwrap();
+            let ok = nettai_battle::PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+            let mut seen = 0;
+            for _ in 0..1200 {
+                if sim::fight_runs(&b) {
+                    break;
+                }
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::START_BANNER {
+                    seen += 1;
+                }
+                assert_eq!(live.fight(&b, 0, Keys::empty()), Keys::empty());
+                assert_eq!(inline.fight(&b, 0, Keys::empty()), Keys::empty());
+                if seen < live.knobs.delay as u32 {
+                    assert!(live.pending.is_none());
+                }
+                assert!(sim::step_ticks(&mut b, [ok, ok]));
+            }
+            assert!(sim::fight_runs(&b));
+            let pending = live.pending.as_ref().expect("opening requested before the fight starts");
+            assert_eq!(pending.at, 0);
+            let worker = live.worker.as_ref().unwrap();
+            assert_eq!(worker.asked, 1);
+            // Simulated ticks run faster than real time. Let the worker finish
+            // before comparing the first input and subsequent held buttons.
+            worker.wait_timeout(pending.job_id, std::time::Duration::from_secs(10)).unwrap().unwrap();
+            assert_eq!(live.fight(&b, 0, Keys::empty()), inline.fight(&b, 0, Keys::empty()), "{game}");
+            assert!(live.pending.is_none());
+            let (r, s) = (live.round.as_ref().unwrap(), inline.round.as_ref().unwrap());
+            assert_eq!(r.held_after, s.held_after);
+            assert_eq!(r.held_first_ticks, s.held_first_ticks);
+            assert_eq!(r.cmd_queue, s.cmd_queue);
         }
     }
 }

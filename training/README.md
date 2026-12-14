@@ -28,7 +28,7 @@ uv run --no-sync python -m nettai_ai.paired_grpo "$BASE" runs/league \
 
 Each deal runs twice with the same builds and the learner in opposite seats. Both agents play with an eight-tick delay. Workers can run the two games concurrently. The collector rejoins them in seat order before calculating paired outcomes. Each opponent keeps its own sequence of seeds so a single matchup can be reproduced separately. A rejected iteration restarts from the incumbent. The league uses neural opponents only. The separate `hybrid_train` bootstrap workflow can use scripted opponents.
 
-After each custom screen, the neural controller predicts the turn opening from the first turn banner frame. It clears the opponent's hand and inputs, replaces the random streams and simulates the banner with neutral buttons. If that frame is too recent or absent, it waits. Once fight observations are old enough it uses the exact delayed frame and replays its own inputs. The live worker measures the delay at the tick when the buttons are due. The benchmark keeps the historical Heuristic Hard controller fixed.
+After each custom screen, the neural controller predicts the turn opening from the first turn banner frame. It clears the opponent's hand and inputs, replaces the random streams and simulates the banner with neutral buttons. If that frame is too recent or absent, it waits. Once fight observations are old enough it uses the exact delayed frame and replays its own inputs. The live worker can schedule its first decision during the banner once the snapshot is old enough. It sends that decision on the first fight tick. Later decisions use the delay measured at the tick when the buttons are due. The benchmark keeps the historical Heuristic Hard controller fixed.
 
 With `--terminal`, the trainer uses the final match result for both tactical and neutral decisions. The collector records the sampled action and its distribution before the controller can override it with a command sequence. The optimizer holds the simulated outcomes fixed and updates the policy's contribution to that distribution. It estimates how much the other leg explains the result using separate seeds. This lets a split deal contribute evidence about each game's decisions.
 
@@ -71,5 +71,13 @@ uv run --no-sync python -m nettai_ai.benchmark "$BASE" --threads 32 48 60 --hour
 The benchmark times a fixed batch of 120 mirrored game openings with a 240-tick cap. Unfinished rounds are expected. It never produces Elo or training samples. Use `--repeats 3` for a median, or `--ticks 72000` to compare full games. Compare hosts with identical weights, content, seeds and limits. The cloud setup script enables native CPU instructions by default when `RUSTFLAGS` is unset.
 
 The full evaluation plays 360 HARD, 360 REST and 480 held-out games against Heuristic Hard. Artificial tick limits invalidate a score. Report wins, losses and draws with the rating. Heuristic Hard anchors the ladder at 1500. A head-to-head Elo difference describes one matchup. Use `nettai_ai.evaluate.ratings` for a joint fit across opponents, counting each result once.
+
+To check practice search latency with a release build, run this from the repository root with an absolute path to the weights.
+
+```sh
+NETTAI_CONTENT="$PWD/content" NETTAI_AI_WEIGHTS="$BASE" cargo run --release -p nettai-ai --features live --example decision_latency
+```
+
+This uses both sides of three fixed openings per game. It reports the controller’s recorded thinking times for up to 300 active ticks per opening. It runs inline, so the timings exclude queue waits, rendering and pacing. The sample covers decisions that publish telemetry.
 
 Set `NETTAI_AI_WEIGHTS` to an exported file to test it locally. The publishing tool runs the Rust loading and live battle checks before creating a release with `--release`.

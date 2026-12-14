@@ -24,3 +24,10 @@ nettai-files = { path = "../nettai-files", optional = true }
 
 [features]
 live = ["dep:nettai-frontend", "dep:nettai-threads", "dep:nettai-files"]
+
+[dev-dependencies]
+nettai-match = { path = "../nettai-match", features = ["testing"] }
+
+[[example]]
+name = "decision_latency"
+required-features = ["live"]
