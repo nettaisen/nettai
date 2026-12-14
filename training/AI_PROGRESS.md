@@ -138,6 +138,14 @@ The equal-build candidate scored 239–121–0 (1618 Elo) on HARD360, 217–143�
 
 Against the incoming checkpoint, the equal-build candidate lost 54–66–0 (−35 Elo) on SP120 and 113–127–0 (−20 Elo) over both orders. The comparison is in `mirror/handoff-sp.log`. Its local export at `mirror/verified/nettai-ai.safetensors` passed the Rust loader and live practice checks. All 212 tensors and six runtime metadata fields match. Keep it unpublished. The three models shared all 187 eligible WindRack hands. Spending early two fewer times than the incoming model did not lead to better total removal. The original checkpoint's TenguCross decisions and HP trades remain unmeasured.
 
+### Decision review after the handoff
+
+The local `decision_review/README.md` records a check on 965 archived self-play choices. Holding each pair of actions and its simulation scores fixed, substituting the equal-build candidate's policy contribution reversed only 16 pair rankings. The release action had eight better outcomes, four ties and four worse outcomes in those 16 short continuations. This does not measure how a changed policy would alter other available actions or later decisions.
+
+The search score `FightDecision.v_search` can describe a different action from the one executed. It also includes strategic and barrier value. In 1,156 of 2,751 ordinary decisions across 18 practice openings, a displayed alternative scored higher after removing the policy contribution. For damage forecasts, measure HP in a separate fixed-horizon simulation of the chosen input.
+
+Both predictors were checked on the same decisions with opponent branching disabled. The 12-tick head improved the five-way Brier score for opponent position in 16/18 openings at +12 ticks and 4/18 at input time. At input time it assigned 28.3% mean probability to movement against 15.0% observed across 2,662 visible targets within one panel. The next check should compare predicted and actual panels at the first possible contact, separating movement during the delay from subsequent dodges. These local checks changed no player weights or Elo results. WindRack, LifeAura and SlashCross were unmeasured in this review.
+
 ### Training and evaluation speed
 
 The varied-start run spent 3,401 seconds collecting 960 games and 84 seconds updating and saving. The Vast host used for these tests had 32 physical CPU cores with two hardware threads each. The GPU serves training. The CPU runs full games including the Transformer policy. Check the [speed guidance](README.md#evaluation) before adding parallel jobs.
