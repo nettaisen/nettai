@@ -136,14 +136,12 @@ fn place_navi(b: &mut Battle, side: u8, x: u8, y: u8) {
     if old.x == x && old.y == y {
         return;
     }
-    b.field.objects.unregister(r);
     {
         let o = b.objects.get_mut(r);
         o.panel = PanelPos { x, y };
         o.pos.x = ((x as i32) * 40 - 20) << 16;
         o.pos.y = ((y as i32) * 24 + 62) << 16;
     }
-    b.field.objects.register(r, side, 0);
     if let Some(c) = b.objects.get(r).collision
         && b.collision.in_use(c)
     {
@@ -403,6 +401,15 @@ fn run_single_probe(base: &Battle, chip: ChipHandle, p0: (u8, u8), p1: (u8, u8),
 }
 
 fn probe_chip(base: &Battle, chip: ChipHandle) -> [f32; PROBE_WIDTH] {
+    let data = base.content.chip(chip);
+    if data.traits.contains(nettai_battle::content::ChipTraits::NO_ICON_WHEN_NEXT)
+        || (data.codes.is_empty()
+            && data.program_advances.is_empty()
+            && base.content.chip_links(chip).own_chip_of.is_none()
+            && !data.flags.contains(nettai_battle::content::ChipFlags::DARK))
+    {
+        return [0.0; PROBE_WIDTH];
+    }
     let close = run_single_probe(base, chip, (3, 1), (4, 1), false);
     let far = run_single_probe(base, chip, (1, 1), (6, 1), false);
     let off = run_single_probe(base, chip, (2, 1), (5, 2), false);
