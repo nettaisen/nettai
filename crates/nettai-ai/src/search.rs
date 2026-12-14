@@ -266,10 +266,23 @@ fn eval_leaf(
         // Linear HP sensitivity avoids late-game `tanh` saturation so lethal finishes and
         // low-HP survival dodges remain crisp at every HP margin.
         let mut v = hp_scale * (own_frac - other_frac);
-        // Ultra-fast (~25us) HP-masked strategic leaf critic (`fl_out[1] - 2.0`) when present:
-        // scores chip conservation, AreaGrab/panel control, buffs/barriers, and positioning
-        // symmetrically across every rollout leaf (Pass 1 moves/attacks, Evasion, Pass 2, BFS, combos).
-        if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
+        if net.has_state_eval() && (knobs.eval_win_weight > 0.0 || knobs.leaf_v_weight > 0.0) {
+            let extra = ObservationExtras {
+                delay: knobs.delay,
+                log,
+                enemy_stationary_ticks,
+                memory: memory.copied().unwrap_or_default(),
+                ..ObservationExtras::default()
+            };
+            observe::encode_fast_leaf(leaf, side, names, &extra, obs);
+            if let Some([_, se_win, se_cf]) = net.eval_state_eval(obs) {
+                let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 1.50 };
+                v += (knobs.eval_win_weight * se_win + knobs.leaf_v_weight * se_cf).clamp(-clamp, clamp);
+            }
+        } else if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
+            // Ultra-fast (~25us) HP-masked strategic leaf critic (`fl_out[1] - 2.0`) when present:
+            // scores chip conservation, AreaGrab/panel control, buffs/barriers, and positioning
+            // symmetrically across every rollout leaf (Pass 1 moves/attacks, Evasion, Pass 2, BFS, combos).
             let extra = ObservationExtras {
                 delay: knobs.delay,
                 log,
@@ -329,6 +342,10 @@ fn chip_action_active(b: &Battle, side: u8) -> bool {
         .is_some_and(|aid| matches!(b.actors.get(aid).navi_action, nettai_battle::kinds::player::NaviAction::Content(_)))
 }
 
+mod continuations;
+use std::ops::ControlFlow;
+use continuations::Continuations;
+
 /// Roll out `(first, first_ticks, after)` for `side` against `opp_keys` (held for `k` ticks then idle)
 /// for `horizon` undimmed ticks (capped at `cap` total ticks), with pure quiescence extension when
 /// an attack spawned by this action is still in flight at `horizon`.
@@ -343,8 +360,27 @@ fn rollout_battle_delayed(
     k: u32,
     horizon: u32,
     cap: u32,
-    mut log: AttackHistory,
+    log: AttackHistory,
 ) -> (Battle, AttackHistory) {
+    rollout_with_reuse(sim, side, first, first_ticks, after, opp_keys, opp_delay, k, horizon, cap, log, None)
+        .continue_value().expect("no stored result without a cache")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rollout_with_reuse(
+    sim: &Battle,
+    side: u8,
+    first: Keys,
+    first_ticks: u32,
+    after: Keys,
+    opp_keys: Keys,
+    opp_delay: u32,
+    k: u32,
+    horizon: u32,
+    cap: u32,
+    mut log: AttackHistory,
+    mut reuse: Option<&mut Continuations>,
+) -> ControlFlow<f32, (Battle, AttackHistory)> {
     let mut c = sim.clone();
     let other = (side ^ 1) as usize;
     let me = side as usize;
@@ -369,6 +405,14 @@ fn rollout_battle_delayed(
         }
         if c.round_end().is_some() || !sim::fight_runs(&c) {
             break;
+        }
+        // Check only after both input edges have cleared. The caller restricts
+        // reuse to non-A inputs with a common root and stationary opponent.
+        if t == k.saturating_add(2) && undimmed == t
+            && let Some(cache) = reuse.as_deref_mut()
+            && sim::navi_panel(&c, side) == sim::navi_panel(sim, side)
+            && let Some(v) = cache.probe(&c, cur_after, log) {
+            return ControlFlow::Break(v);
         }
         // Pure-simulator A-charge resolution: when a branch intentionally holds `Keys::A` to
         // charge an A-chargeable chip, release `Keys::A` as soon as the engine reports `a_full`
@@ -431,7 +475,7 @@ fn rollout_battle_delayed(
             }
         }
     }
-    (c, log)
+    ControlFlow::Continue((c, log))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -472,10 +516,19 @@ fn rollout_and_eval_attack_delayed_leaf(
     obs: &mut Observation,
     scratch: &mut Scratch,
     out_leaf: Option<&mut Option<(Battle, AttackHistory)>>,
+    mut reuse: Option<&mut Continuations>,
 ) -> f32 {
     if !first.contains(Keys::A) || after.contains(Keys::A) || sim.is_dimmed() || knobs.candidates < 4 {
-        let (leaf, llog) = rollout_battle_delayed(sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs.k, horizon, knobs.cap, log);
+        let (leaf, llog) = match rollout_with_reuse(
+            sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs.k, horizon, knobs.cap, log, reuse.as_deref_mut(),
+        ) {
+            ControlFlow::Continue(leaf) => leaf,
+            ControlFlow::Break(score) => return score,
+        };
         let v = eval_leaf(&leaf, side, names, knobs, llog, enemy_stat, Some(memory), net, obs, scratch);
+        if let Some(cache) = reuse {
+            cache.save(v);
+        }
         if let Some(slot) = out_leaf {
             *slot = Some((leaf, llog));
         }
@@ -631,6 +684,7 @@ fn rollout_and_eval_attack_delayed(
 ) -> f32 {
     rollout_and_eval_attack_delayed_leaf(
         sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs, horizon, log, enemy_stat, memory, names, net, obs, scratch, None,
+        None,
     )
 }
 
@@ -691,7 +745,9 @@ fn evasion_checked_attack(
     let ep = sim.objects.get(other_r).panel;
     let opp_react = 8u32;
     let mut v_min = v_stat;
+    let mut v_sum = 0.0f32;
     let mut tested = 0u8;
+    let want_mean = knobs.evade_mean > 0.0;
     for dir in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
         let Some((nx, ny)) = sim::stepped_pos(other, ep, dir) else { continue };
         if !sim::walkable_panel(sim, other, nx, ny, false) {
@@ -716,17 +772,25 @@ fn evasion_checked_attack(
             obs,
             scratch,
         );
+        v_sum += vd;
         if vd < v_min {
             v_min = vd;
         }
-        if v_min <= baseline_v {
+        if !want_mean && v_min <= baseline_v {
             break;
         }
     }
     if tested == 0 {
         return v_stat;
     }
-    (1.0 - w) * v_stat + w * v_min
+    let v_ev = if want_mean {
+        let m = knobs.evade_mean.clamp(0.0, 1.0);
+        let v_mean = v_sum / tested as f32;
+        m * v_mean + (1.0 - m) * v_min
+    } else {
+        v_min
+    };
+    (1.0 - w) * v_stat + w * v_ev
 }
 
 /// Roll out a timed `(Keys, ticks)` command sequence, then hold `after` for `horizon` undimmed ticks.
@@ -1537,7 +1601,8 @@ pub fn decide_fight_recording(
     // pure state-changing actions so §6c does zero duplicate rollouts!).
     const HP_ALPHA: f32 = 0.60;
     const HP_CLAMP: f32 = 0.035;
-    let fast_leaf_fight = knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight();
+    let fast_leaf_fight = (net.has_state_eval() && (knobs.eval_win_weight > 0.0 || knobs.leaf_v_weight > 0.0))
+        || (knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight());
     let mut cached_leaves: [Option<(Battle, AttackHistory)>; spec::FIGHT_ACTIONS] = std::array::from_fn(|_| None);
     let (opp0, wt0) = opp_branches[0];
     let action_plan = |a: usize| -> (Keys, u32, Keys) {
@@ -1562,15 +1627,48 @@ pub fn decide_fight_recording(
         }
     };
     let dir_mask = Keys::UP | Keys::DOWN | Keys::LEFT | Keys::RIGHT;
+    let idle_now = sim::navi_idle(&sim, side);
+    let cur_panel_now = sim::navi_panel(&sim, side);
+    let air_shoe_now = sim::navi_status(&sim, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+    // Ensure stand_action is evaluated first when pruning unwalkable moves so its score is ready.
+    if knobs.prune_unwalkable
+        && let Some(pos) = cands.iter().position(|&a| a == stand_action)
+        && pos != 0
+    {
+        cands.swap(0, pos);
+    }
+    let has_back_sp_now = sim::navi_ref(&sim, side)
+        .and_then(|r| sim.objects.get(r).actor)
+        .is_some_and(|aid| {
+            let a = sim.actors.get(aid);
+            a.back_special.is_some() && a.back_special_cooldown == 0
+        });
+    let mut reuse = Continuations::default();
     for &a in &cands {
         let (held, fticks, after) = action_plan(a);
+        if knobs.prune_unwalkable && a != stand_action && idle_now && let Some(cp) = cur_panel_now {
+            let dir = held & dir_mask;
+            let is_back_sp_try = held == (Keys::LEFT | Keys::B) && has_back_sp_now && !keep_b.contains(Keys::B);
+            if !dir.is_empty() && !held.contains(Keys::A) && !is_back_sp_try {
+                let walkable = sim::stepped_pos(side, cp, dir)
+                    .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, side, nx, ny, air_shoe_now));
+                if !walkable && (held & !dir_mask) == keep_hold && primary_v[stand_action].is_finite() {
+                    let v0 = primary_v[stand_action];
+                    primary_v[a] = v0;
+                    best_v_per_a[a] = v0;
+                    q_scores[a] = v0 + knobs.prior * log_pi[a];
+                    continue;
+                }
+            }
+        }
         let pure_action = !held.intersects(dir_mask) || held == (Keys::LEFT | Keys::B);
-        let want_cache = !fast_leaf_fight && knobs.candidates >= 6
+        let want_cache = (!fast_leaf_fight && knobs.candidates >= 6
             && (a == stand_action
                 || (pure_action
                     && (held.contains(Keys::A)
                         || (keep_b.contains(Keys::B) && !held.contains(Keys::B) && (b_full || !can_b_charge))
-                        || held == (Keys::LEFT | Keys::B))));
+                        || held == (Keys::LEFT | Keys::B)))))
+            || (knobs.invuln_guard_v2 && (a == stand_action || held.contains(Keys::A)));
         let v0 = rollout_and_eval_attack_delayed_leaf(
             &sim,
             side,
@@ -1589,12 +1687,20 @@ pub fn decide_fight_recording(
             obs,
             scratch,
             if want_cache { Some(&mut cached_leaves[a]) } else { None },
+            if !want_cache && !held.contains(Keys::A) && !after.contains(Keys::A) && opp0.is_empty()
+                && fticks <= knobs.k && knobs.horizon >= 24 {
+                Some(&mut reuse)
+            } else {
+                None
+            },
         );
         primary_v[a] = v0;
         best_v_per_a[a] = v0;
         q_scores[a] = v0 + knobs.prior * log_pi[a];
         best_v_only = best_v_only.max(v0);
     }
+
+    drop(reuse);
 
     // Pass 1b: adversarial evasion check on immediate non-dimming attacking candidates (`fire_a`, full `B` release)
     // so whiffable slow/telegraphed attacks are discounted symmetrically against unavoidable/punish hits.
@@ -1902,6 +2008,7 @@ pub fn decide_fight_recording(
                             obs,
                             scratch,
                             if want_strat { Some(&mut fleaf_slot) } else { None },
+                            None,
                         );
                         let is_follow_chip = follow_keys.contains(Keys::A) && !next_is_dimming;
                         let is_follow_b = (keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full)
@@ -1984,14 +2091,18 @@ pub fn decide_fight_recording(
         && knobs.two_ply
         && !charging_a
         && sim::navi_idle(&sim, side)
-        && sim.hands[side as usize].remaining() >= 2
+        && (sim.hands[side as usize].remaining() >= 2 || (knobs.combo_v2 && sim.hands[side as usize].remaining() >= 1 && keep_b.contains(Keys::B)))
     {
         let fire_a = act::fight_action(Keys::A | keep_b) as usize;
         let base_v = primary_v[stand_action];
-        if primary_v[fire_a].is_finite()
-            && primary_v[fire_a] <= base_v + 0.02
-            && primary_v[fire_a] >= base_v - 0.015
-        {
+        let combo_eligible = if knobs.combo_v2 {
+            primary_v[fire_a].is_finite() && primary_v[fire_a] <= base_v + 0.30
+        } else {
+            primary_v[fire_a].is_finite()
+                && primary_v[fire_a] <= base_v + 0.02
+                && primary_v[fire_a] >= base_v - 0.015
+        };
+        if combo_eligible {
             let rem0 = sim.hands[side as usize].remaining();
             let own_hp0 = sim::navi_hp(&sim, side);
             let me = side as usize;
@@ -2022,26 +2133,52 @@ pub fn decide_fight_recording(
                     break;
                 }
             }
-            if ready_for_c2 && mid.hands[me].remaining() > 0 && sim::navi_hp(&mid, side) >= own_hp0 {
+            let mid_b_full = keep_b.contains(Keys::B)
+                && sim::navi_ref(&mid, side)
+                    .and_then(|r| mid.objects.get(r).actor)
+                    .is_some_and(|aid| {
+                        let a = mid.actors.get(aid);
+                        a.charge_source == 2 && a.charge_level >= 2
+                    });
+            let can_follow_a = mid.hands[me].remaining() > 0;
+            let can_follow_b = knobs.combo_v2 && mid_b_full;
+            if ready_for_c2 && (can_follow_a || can_follow_b) && sim::navi_hp(&mid, side) >= own_hp0 {
                 let follow_h = knobs.horizon.saturating_sub(12).max(28);
                 let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
-                let mut best_c2 = rollout_and_eval_attack(
-                    &mid,
-                    side,
-                    Keys::A | keep_b,
-                    a_fticks,
-                    keep_b,
-                    opp0_hold,
-                    knobs,
-                    follow_h,
-                    mid_log,
-                    ctx.enemy_stationary_ticks,
-                    &ctx.memory,
-                    names,
-                    net,
-                    obs,
-                    scratch,
-                );
+                let next2_is_dim = mid.hands[me]
+                    .next_chip()
+                    .is_some_and(|c| mid.content.chip(c).flags.contains(ChipFlags::DIMMING));
+                let mut best_c2 = f32::NEG_INFINITY;
+                if can_follow_a {
+                    let v0 = rollout_and_eval_attack(
+                        &mid, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, knobs, follow_h,
+                        mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                    );
+                    let v = if knobs.combo_v2 && !next2_is_dim && chip_evade_w > 0.0 && v0 > base_v + 0.025 {
+                        evasion_checked_attack(
+                            &mid, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, v0, base_v, chip_evade_w,
+                            knobs, follow_h, mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                        )
+                    } else {
+                        v0
+                    };
+                    best_c2 = best_c2.max(v);
+                }
+                if can_follow_b {
+                    let v0 = rollout_and_eval_attack(
+                        &mid, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, knobs, follow_h,
+                        mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                    );
+                    let v = if b_evade_w > 0.0 && v0 > base_v + 0.025 {
+                        evasion_checked_attack(
+                            &mid, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, v0, base_v, b_evade_w,
+                            knobs, follow_h, mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                        )
+                    } else {
+                        v0
+                    };
+                    best_c2 = best_c2.max(v);
+                }
                 if let Some(mp) = sim::navi_panel(&mid, side) {
                     let air_shoe = sim::navi_status(&mid, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
                     let combo_dirs: &[Keys] = if knobs.combo_4way {
@@ -2076,24 +2213,40 @@ pub fn decide_fight_recording(
                                 }
                             }
                             if moved && sim::navi_idle(&mid2, side) {
-                                let v_fwd = rollout_and_eval_attack(
-                                    &mid2,
-                                    side,
-                                    Keys::A | keep_b,
-                                    a_fticks,
-                                    keep_b,
-                                    opp0_hold,
-                                    knobs,
-                                    follow_h.saturating_sub(4).max(24),
-                                    mid2_log,
-                                    ctx.enemy_stationary_ticks,
-                                    &ctx.memory,
-                                    names,
-                                    net,
-                                    obs,
-                                    scratch,
-                                );
-                                best_c2 = best_c2.max(v_fwd);
+                                if can_follow_a {
+                                    let v_fwd0 = rollout_and_eval_attack(
+                                        &mid2, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, knobs,
+                                        follow_h.saturating_sub(4).max(24), mid2_log, ctx.enemy_stationary_ticks,
+                                        &ctx.memory, names, net, obs, scratch,
+                                    );
+                                    let v_fwd = if knobs.combo_v2 && !next2_is_dim && chip_evade_w > 0.0 && v_fwd0 > best_c2.max(base_v + 0.025) {
+                                        evasion_checked_attack(
+                                            &mid2, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, v_fwd0, base_v, chip_evade_w,
+                                            knobs, follow_h.saturating_sub(4).max(24), mid2_log, ctx.enemy_stationary_ticks,
+                                            &ctx.memory, names, net, obs, scratch,
+                                        )
+                                    } else {
+                                        v_fwd0
+                                    };
+                                    best_c2 = best_c2.max(v_fwd);
+                                }
+                                if can_follow_b {
+                                    let v_fb0 = rollout_and_eval_attack(
+                                        &mid2, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, knobs,
+                                        follow_h.saturating_sub(4).max(24), mid2_log, ctx.enemy_stationary_ticks,
+                                        &ctx.memory, names, net, obs, scratch,
+                                    );
+                                    let v_fb = if b_evade_w > 0.0 && v_fb0 > best_c2.max(base_v + 0.025) {
+                                        evasion_checked_attack(
+                                            &mid2, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, v_fb0, base_v, b_evade_w,
+                                            knobs, follow_h.saturating_sub(4).max(24), mid2_log, ctx.enemy_stationary_ticks,
+                                            &ctx.memory, names, net, obs, scratch,
+                                        )
+                                    } else {
+                                        v_fb0
+                                    };
+                                    best_c2 = best_c2.max(v_fb);
+                                }
                             }
                         }
                     }
@@ -2122,7 +2275,7 @@ pub fn decide_fight_recording(
     let stand_v = primary_v[stand_action];
     if knobs.candidates >= 6
         && sim::navi_idle(&sim, side)
-        && best_v_only <= stand_v + 0.02
+        && (best_v_only <= stand_v + 0.02 || knobs.invuln_guard_v2)
     {
         let fire_a = act::fight_action(Keys::A | keep_b) as usize;
         let rel_b = act::fight_action(Keys::empty()) as usize;
@@ -2134,92 +2287,108 @@ pub fn decide_fight_recording(
         let about_to_fire_a = has_chip && top_a_now == Some(fire_a);
         let about_to_rel_b = has_b_full && top_a_now == Some(rel_b);
         if about_to_fire_a || about_to_rel_b {
-            let invuln_flags = nettai_battle::collision::StatusFlags::FLASHING | nettai_battle::collision::StatusFlags::INVULNERABLE;
+            let invuln_flags = if knobs.invuln_guard_v2 {
+                nettai_battle::collision::StatusFlags::FLASHING
+                    | nettai_battle::collision::StatusFlags::INVULNERABLE
+                    | nettai_battle::collision::StatusFlags::INVISIBLE
+            } else {
+                nettai_battle::collision::StatusFlags::FLASHING | nettai_battle::collision::StatusFlags::INVULNERABLE
+            };
             let enemy_invuln = sim
                 .player(other)
                 .filter(|&r| sim.objects.is_allocated(r) && crate::observe::sees_object(&sim, side, r))
                 .is_some_and(|_| sim::navi_status(&sim, other).intersects(invuln_flags));
             if enemy_invuln {
-                let own_hp0 = sim::navi_hp(&sim, side);
-                let me = side as usize;
-                let other_idx = other as usize;
-                let opp0_hold = opp0 & (Keys::B | Keys::A);
-                let mut wsim = sim.clone();
-                let mut wlog = log;
-                let mut wait_u = 0u32;
-                let mut cleared = false;
-                for _ in 0..48u32 {
-                    let mut press = [Keys::empty(); 2];
-                    press[me] = keep_hold;
-                    press[other_idx] = opp0_hold;
-                    if !sim::step_battle(&mut wsim, press) {
-                        break;
-                    }
-                    wlog.push(&wsim);
-                    if wsim.round_end().is_some() || !sim::fight_runs(&wsim) || wsim.is_dimmed() {
-                        break;
-                    }
-                    wait_u += 1;
-                    if sim::navi_hp(&wsim, side) < own_hp0 {
-                        break;
-                    }
-                    let still_inv = wsim
-                        .player(other)
-                        .filter(|&r| wsim.objects.is_allocated(r) && crate::observe::sees_object(&wsim, side, r))
-                        .is_some_and(|_| sim::navi_status(&wsim, other).intersects(invuln_flags));
-                    if !still_inv && sim::navi_idle(&wsim, side) {
-                        cleared = true;
-                        break;
-                    }
-                    if wait_u >= 36 {
-                        break;
+                let penalty = if knobs.invuln_guard_v2 { 0.12 } else { 0.025 };
+                // Under `invuln_guard_v2`, if the opponent is visibly INVISIBLE/INVULN and our cached
+                // `fire_a` leaf dealt zero enemy HP/barrier damage while gaining no own HP/barrier/invis/panels,
+                // avoid throwing away the chip into long Invis (which outlasts the 36-tick wait window!).
+                let mut pure_invis_whiff = false;
+                if knobs.invuln_guard_v2
+                    && about_to_fire_a
+                    && let (Some((sleaf, _)), Some((aleaf, _))) = (cached_leaves[stand_action].as_ref(), cached_leaves[fire_a].as_ref())
+                {
+                    let opp_hp_s = sim::navi_hp(sleaf, other);
+                    let opp_hp_a = sim::navi_hp(aleaf, other);
+                    let opp_bar_s = sim::navi_barrier_hp(sleaf, other);
+                    let opp_bar_a = sim::navi_barrier_hp(aleaf, other);
+                    let own_hp_s = sim::navi_hp(sleaf, side);
+                    let own_hp_a = sim::navi_hp(aleaf, side);
+                    let own_bar_s = sim::navi_barrier_hp(sleaf, side);
+                    let own_bar_a = sim::navi_barrier_hp(aleaf, side);
+                    let own_pan_s = sim::owned_panel_count(sleaf, side);
+                    let own_pan_a = sim::owned_panel_count(aleaf, side);
+                    let own_inv_s = sim::navi_status(sleaf, side).intersects(nettai_battle::collision::StatusFlags::INVISIBLE | nettai_battle::collision::StatusFlags::INVULNERABLE);
+                    let own_inv_a = sim::navi_status(aleaf, side).intersects(nettai_battle::collision::StatusFlags::INVISIBLE | nettai_battle::collision::StatusFlags::INVULNERABLE);
+                    if opp_hp_a >= opp_hp_s
+                        && opp_bar_a >= opp_bar_s
+                        && own_hp_a <= own_hp_s
+                        && own_bar_a <= own_bar_s
+                        && own_pan_a <= own_pan_s
+                        && (!own_inv_a || own_inv_s)
+                        && sim::navi_status(&sim, other).contains(nettai_battle::collision::StatusFlags::INVISIBLE)
+                    {
+                        pure_invis_whiff = true;
                     }
                 }
-                if cleared {
-                    let follow_h = knobs.horizon.saturating_sub(wait_u).max(28);
-                    if about_to_fire_a && wsim.hands[me].remaining() > 0 {
-                        let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
-                        let va = rollout_and_eval_attack(
-                            &wsim,
-                            side,
-                            Keys::A | keep_b,
-                            a_fticks,
-                            keep_b,
-                            opp0_hold,
-                            knobs,
-                            follow_h,
-                            wlog,
-                            ctx.enemy_stationary_ticks,
-                            &ctx.memory,
-                            names,
-                            net,
-                            obs,
-                            scratch,
-                        );
-                        if va > stand_v + 0.04 && primary_v[fire_a] < va - 0.04 {
-                            q_scores[fire_a] -= 0.025;
+                if pure_invis_whiff {
+                    q_scores[fire_a] -= penalty;
+                } else if best_v_only <= stand_v + 0.02 {
+                    let own_hp0 = sim::navi_hp(&sim, side);
+                    let me = side as usize;
+                    let other_idx = other as usize;
+                    let opp0_hold = opp0 & (Keys::B | Keys::A);
+                    let mut wsim = sim.clone();
+                    let mut wlog = log;
+                    let mut wait_u = 0u32;
+                    let mut cleared = false;
+                    for _ in 0..48u32 {
+                        let mut press = [Keys::empty(); 2];
+                        press[me] = keep_hold;
+                        press[other_idx] = opp0_hold;
+                        if !sim::step_battle(&mut wsim, press) {
+                            break;
+                        }
+                        wlog.push(&wsim);
+                        if wsim.round_end().is_some() || !sim::fight_runs(&wsim) || wsim.is_dimmed() {
+                            break;
+                        }
+                        wait_u += 1;
+                        if sim::navi_hp(&wsim, side) < own_hp0 {
+                            break;
+                        }
+                        let still_inv = wsim
+                            .player(other)
+                            .filter(|&r| wsim.objects.is_allocated(r) && crate::observe::sees_object(&wsim, side, r))
+                            .is_some_and(|_| sim::navi_status(&wsim, other).intersects(invuln_flags));
+                        if !still_inv && sim::navi_idle(&wsim, side) {
+                            cleared = true;
+                            break;
+                        }
+                        if wait_u >= 36 {
+                            break;
                         }
                     }
-                    if about_to_rel_b {
-                        let vb = rollout_and_eval_attack(
-                            &wsim,
-                            side,
-                            Keys::empty(),
-                            knobs.k,
-                            Keys::empty(),
-                            opp0_hold,
-                            knobs,
-                            follow_h,
-                            wlog,
-                            ctx.enemy_stationary_ticks,
-                            &ctx.memory,
-                            names,
-                            net,
-                            obs,
-                            scratch,
-                        );
-                        if vb > stand_v + 0.04 && primary_v[rel_b] < vb - 0.04 {
-                            q_scores[rel_b] -= 0.025;
+                    if cleared {
+                        let follow_h = knobs.horizon.saturating_sub(wait_u).max(28);
+                        if about_to_fire_a && wsim.hands[me].remaining() > 0 {
+                            let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
+                            let va = rollout_and_eval_attack(
+                                &wsim, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, knobs, follow_h,
+                                wlog, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                            );
+                            if va > stand_v + 0.04 && primary_v[fire_a] < va - 0.04 {
+                                q_scores[fire_a] -= penalty;
+                            }
+                        }
+                        if about_to_rel_b {
+                            let vb = rollout_and_eval_attack(
+                                &wsim, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, knobs, follow_h,
+                                wlog, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                            );
+                            if vb > stand_v + 0.04 && primary_v[rel_b] < vb - 0.04 {
+                                q_scores[rel_b] -= penalty;
+                            }
                         }
                     }
                 }
@@ -2290,23 +2459,126 @@ pub fn decide_fight_recording(
         }
     }
     if knobs.candidates >= 6
-        && keep_b.contains(Keys::B)
         && sim::navi_idle(&sim, side)
-        && sim::navi_ref(&sim, side)
-            .and_then(|r| sim.objects.get(r).actor)
-            .is_some_and(|aid| {
-                let a = sim.actors.get(aid);
-                a.back_special.is_some() && a.back_special_cooldown == 0
-            })
+        && has_back_sp_now
+        && (keep_b.contains(Keys::B) || knobs.timed_back_special)
     {
         // Console inputs map `Keys::LEFT` to Back for both sides (the engine flips Side 1 internally).
-        let queue = vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)];
+        let act_idx = act::fight_action(Keys::LEFT | Keys::B) as usize;
         let opp0 = opp_branches[0].0;
-        let (leaf, llog) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, knobs.horizon, knobs.cap, log);
-        let v = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
-        if best_cmd.as_ref().is_none_or(|(_, bv, _)| v > *bv) {
-            let act_idx = act::fight_action(Keys::LEFT | Keys::B) as usize;
-            best_cmd = Some((queue, v, act_idx));
+        let opp0_hold = opp0 & (Keys::B | Keys::A);
+        if keep_b.contains(Keys::B) {
+            let queue = vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)];
+            let (leaf, llog) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, knobs.horizon, knobs.cap, log);
+            let v = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+            if best_cmd.as_ref().is_none_or(|(_, bv, _)| v > *bv) {
+                best_cmd = Some((queue, v, act_idx));
+            }
+        }
+        if knobs.timed_back_special {
+            // 1. Timed B+Back defense when standing takes damage in the next 52 ticks (Shield/Reflect/AntiDmg timing!).
+            let root_v_bb = eval_leaf(&sim, side, names, knobs, log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+            if stand_v < root_v_bb - 0.02 {
+                for dt in [4u8, 8, 12, 16] {
+                    let mut queue = Vec::with_capacity(3);
+                    queue.push((keep_hold, dt));
+                    if keep_b.contains(Keys::B) {
+                        queue.push((Keys::empty(), 1));
+                    }
+                    queue.push((Keys::LEFT | Keys::B, 2));
+                    let (leaf, llog) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, knobs.horizon, knobs.cap, log);
+                    let v_raw = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                    let v = if v_raw > stand_v { stand_v + 0.97 * (v_raw - stand_v) } else { v_raw };
+                    if best_cmd.as_ref().is_none_or(|(_, bv, _)| v > *bv) {
+                        best_cmd = Some((queue, v, act_idx));
+                    }
+                }
+            }
+            // 2. Back-special -> Follow-up Attack combo (e.g. wind/strip/push/vacuum -> chip or charge shot):
+            // Only runs follow-ups if B+Back actually changed visible enemy position, barrier, or status (zero cost for plain shields!).
+            let has_chip = !charging_a && sim.hands[side as usize].remaining() > 0;
+            if has_chip || (keep_b.contains(Keys::B) && b_full) {
+                let own_hp0 = sim::navi_hp(&sim, side);
+                let opp_pan0 = sim::enemy_seen_panel(&sim, side);
+                let opp_bar0 = sim::navi_barrier_hp(&sim, other);
+                let opp_st0 = sim::navi_status(&sim, other);
+                let mut mid = sim.clone();
+                let mut mid_log = log;
+                let init_q: Vec<(Keys, u8)> = if keep_b.contains(Keys::B) {
+                    vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)]
+                } else {
+                    vec![(Keys::LEFT | Keys::B, 2)]
+                };
+                let mut ready = false;
+                let mut saw_busy = false;
+                let mut t = 0u32;
+                let me = side as usize;
+                let other_idx = other as usize;
+                let mut q_idx = 0usize;
+                let mut q_rem = init_q[0].1;
+                while t < 36 {
+                    let k_me = if q_idx < init_q.len() {
+                        let k = init_q[q_idx].0;
+                        q_rem -= 1;
+                        if q_rem == 0 {
+                            q_idx += 1;
+                            if q_idx < init_q.len() { q_rem = init_q[q_idx].1; }
+                        }
+                        k
+                    } else {
+                        keep_b
+                    };
+                    let mut press = [Keys::empty(); 2];
+                    press[me] = k_me;
+                    press[other_idx] = if t < knobs.k { opp0 } else { opp0_hold };
+                    if !sim::step_battle(&mut mid, press) { break; }
+                    mid_log.push(&mid);
+                    t += 1;
+                    if mid.round_end().is_some() || !sim::fight_runs(&mid) || mid.is_dimmed() { break; }
+                    if !sim::navi_idle(&mid, side) { saw_busy = true; }
+                    if saw_busy && q_idx >= init_q.len() && sim::navi_idle(&mid, side) {
+                        ready = true;
+                        break;
+                    }
+                }
+                if ready && sim::navi_hp(&mid, side) >= own_hp0 {
+                    let opp_changed = sim::enemy_seen_panel(&mid, side) != opp_pan0
+                        || sim::navi_barrier_hp(&mid, other) < opp_bar0
+                        || sim::navi_status(&mid, other) != opp_st0;
+                    if opp_changed {
+                        let follow_h = knobs.horizon.saturating_sub(10).max(28);
+                        let mut best_fu = f32::NEG_INFINITY;
+                        if has_chip && mid.hands[me].remaining() > 0 {
+                            let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
+                            let va = rollout_and_eval_attack(
+                                &mid, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, knobs, follow_h,
+                                mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                            );
+                            best_fu = best_fu.max(va);
+                        }
+                        let mid_b_full = keep_b.contains(Keys::B)
+                            && sim::navi_ref(&mid, side)
+                                .and_then(|r| mid.objects.get(r).actor)
+                                .is_some_and(|aid| {
+                                    let a = mid.actors.get(aid);
+                                    a.charge_source == 2 && a.charge_level >= 2
+                                });
+                        if mid_b_full {
+                            let vb = rollout_and_eval_attack(
+                                &mid, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, knobs, follow_h,
+                                mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                            );
+                            best_fu = best_fu.max(vb);
+                        }
+                        if best_fu > stand_v + 0.06 {
+                            let vd = stand_v + 0.85 * (best_fu - stand_v);
+                            if best_cmd.as_ref().is_none_or(|(_, bv, _)| vd > *bv) {
+                                best_cmd = Some((init_q, vd, act_idx));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     // Pure-simulator sub-cadence timed B-release probe (`dt = 1..k`):
@@ -3152,6 +3424,17 @@ pub fn decide_screen_with_telemetry(
             memory: extra.memory,
             ..ObservationExtras::default()
         };
+        if knobs.use_vhand_screen && net.has_vhand() {
+            observe::encode(end_b, side, names, &end_extra, obs);
+            let out_after = net.forward(obs, Heads::ScreenValue, scratch);
+            return out_after.v_hand.unwrap_or(out_after.value);
+        }
+        if net.has_state_eval() {
+            observe::encode_fast_leaf(end_b, side, names, &end_extra, obs);
+            if let Some([se_screen, _, _]) = net.eval_state_eval(obs) {
+                return se_screen;
+            }
+        }
         // Use dedicated CRN `fl_*` hand critic (`eval_fast_leaf` channel 0 when channel 1 flag > 0.5):
         // 100% disjoint from Fight Transformer, direct access to all 6 hand chips & forms, 20x faster!
         if net.has_fast_leaf() {
@@ -3169,6 +3452,7 @@ pub fn decide_screen_with_telemetry(
 
     let max_dec = net.screen_decisions();
     let code_plans = enumerate_legal_code_plans(b, side, &legal, &logits);
+    let pa_seqs = observe::find_legal_pa_sequences(b, side);
     let run_plan_to_fight = |mut cur: Battle, plan: &[usize], rng: &mut SplitMix64| -> Battle {
         for &sl in plan {
             if cur.round.mode != mode::CUSTOM {
@@ -3179,21 +3463,40 @@ pub fn decide_screen_with_telemetry(
         complete_hand_fast_maximal(cur, side, &logits, extra, rng, max_dec)
     };
 
+    // Under `screen_v2`, include all remaining legal chips at `selected == 0` if they can unlock
+    // a Soul Unison / FormOffer sacrifice button (fixes low EXE4/EXE5 transformation rate!).
+    if knobs.screen_v2 && screen.selected == 0 {
+        for &i in &order {
+            if i < SLOTS
+                && !top_m.contains(&i)
+                && matches!(screen.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+            {
+                let probe_b = preview_screen_choice(b, side, ScreenChoice::Pick(i as u8), rng.next_u64());
+                if probe_b.round.mode == mode::CUSTOM
+                    && probe_screen_buttons(&probe_b, side).iter().any(|e| matches!(e, protocol::ButtonEffect::Form(_)))
+                {
+                    top_m.push(i);
+                }
+            }
+        }
+    }
+
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
     let mut imp_logits = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
     let screen_beta = (search_temp * 4.0).max(0.06);
     let mut best_v = f32::NEG_INFINITY;
     for &a in &top_m {
         let choice = action_to_screen_choice(a, screen);
-        // Stochastic Redeal/Shuffle buttons: average 2 independent RNG draws for low-variance `v_hand`.
+        // Stochastic Redeal/Shuffle buttons: average independent RNG draws for low-variance `v_hand`.
         if a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal) {
+            let n_draws = if knobs.screen_v2 { 4usize } else { 2usize };
             let mut sum_v = 0.0f32;
-            for _ in 0..2 {
+            for _ in 0..n_draws {
                 let after_redeal = preview_screen_choice(b, side, choice, rng.next_u64());
                 let end_r = complete_hand_fast_maximal(after_redeal, side, &logits, extra, &mut rng, max_dec);
                 sum_v += score_fight_start(&end_r, obs, scratch);
             }
-            let v = 0.5 * sum_v;
+            let v = sum_v / n_draws as f32;
             q_scores[a] = v + prior_term(log_pi[a]);
             imp_logits[a] = log_pi[a] + v / screen_beta;
             best_v = best_v.max(v);
@@ -3210,19 +3513,32 @@ pub fn decide_screen_with_telemetry(
             let effs = probe_screen_buttons(&after_first, side);
             if let Some(btn_slot) = effs.iter().position(|e| matches!(e, protocol::ButtonEffect::Form(_))) {
                 let after_btn = preview_screen_choice(&after_first, side, ScreenChoice::Press(btn_slot as u8), rng.next_u64());
-                let end_soul = complete_hand_fast_maximal(after_btn, side, &logits, extra, &mut rng, max_dec);
+                let end_soul = complete_hand_fast_maximal(after_btn.clone(), side, &logits, extra, &mut rng, max_dec);
                 alt_branch_v = alt_branch_v.max(score_fight_start(&end_soul, obs, scratch));
+                if knobs.screen_v2 && after_btn.round.mode == mode::CUSTOM {
+                    let post_legal = legal_screen_actions(&after_btn, side, 0, 0, false);
+                    for plan in enumerate_legal_code_plans(&after_btn, side, &post_legal, &logits).iter().take(3) {
+                        let end_sp = run_plan_to_fight(after_btn.clone(), plan, &mut rng);
+                        alt_branch_v = alt_branch_v.max(score_fight_start(&end_sp, obs, scratch));
+                    }
+                }
             }
         }
         // For form-list choices (e.g. EXE6 Crosses) and non-Redeal buttons (e.g. Beast Out /
         // Soul / Capsule), evaluate pairing the action with all distinct compatible legal
-        // code-group plans (up to 4) so forms & buttons are judged with their best hand!
+        // code-group plans (up to 4) AND Program Advances under `screen_v2`!
         if matches!(choice, ScreenChoice::ChooseForm(_) | ScreenChoice::Press(_))
             && after_first.round.mode == mode::CUSTOM
         {
             for plan in code_plans.iter().take(4) {
                 let end_fc = run_plan_to_fight(after_first.clone(), plan, &mut rng);
                 alt_branch_v = alt_branch_v.max(score_fight_start(&end_fc, obs, scratch));
+            }
+            if knobs.screen_v2 {
+                for pa_seq in &pa_seqs {
+                    let end_fpa = run_plan_to_fight(after_first.clone(), pa_seq, &mut rng);
+                    alt_branch_v = alt_branch_v.max(score_fight_start(&end_fpa, obs, scratch));
+                }
             }
         }
         let end_b = if matches!(choice, ScreenChoice::Ok) {
@@ -3237,6 +3553,7 @@ pub fn decide_screen_with_telemetry(
     }
 
     // Evaluate all distinct maximal legal code-group and same-ID chip plans (pure engine legality -> `v_hand`):
+    let side_folder = &b.custom.sides[side as usize].folder;
     for plan in &code_plans {
         let Some(&first_slot) = plan.first() else { continue };
         if first_slot >= SLOTS || !legal[first_slot] {
@@ -3250,11 +3567,45 @@ pub fn decide_screen_with_telemetry(
             imp_logits[first_slot] = log_pi[first_slot] + v_plan / screen_beta;
             best_v = best_v.max(v_plan);
         }
+        // Under `screen_v2`, also test placing each distinct non-modifier chip in the chain first
+        // so order-aware value networks can optimize chip execution order (e.g. setup/dispel first)!
+        if knobs.screen_v2 && plan.len() >= 2 {
+            let mut seen_first_id = Vec::with_capacity(4);
+            if let Some(fc) = screen.chip_in(first_slot as u8, side_folder) {
+                seen_first_id.push(fc.id);
+            }
+            for (idx, &alt_first) in plan.iter().enumerate().skip(1) {
+                if alt_first >= SLOTS || !legal[alt_first] || seen_first_id.len() >= 4 {
+                    continue;
+                }
+                if let Some(fc) = screen.chip_in(alt_first as u8, side_folder) {
+                    if b.content.chip(fc.id).modifier.is_some() || seen_first_id.contains(&fc.id) {
+                        continue;
+                    }
+                    seen_first_id.push(fc.id);
+                }
+                let mut reordered = Vec::with_capacity(plan.len());
+                reordered.push(alt_first);
+                for (j, &sl) in plan.iter().enumerate() {
+                    if j != idx {
+                        reordered.push(sl);
+                    }
+                }
+                let end_ro = run_plan_to_fight(b.clone(), &reordered, &mut rng);
+                let v_ro = score_fight_start(&end_ro, obs, scratch);
+                let q_ro = v_ro + prior_term(log_pi[alt_first]);
+                if q_ro > q_scores[alt_first] {
+                    q_scores[alt_first] = q_ro;
+                    imp_logits[alt_first] = log_pi[alt_first] + v_ro / screen_beta;
+                    best_v = best_v.max(v_ro);
+                }
+            }
+        }
     }
 
     // Exact Program Advance sequence discovery (zero heuristics: engine `content.program_advances()` -> `v_hand`):
     let selected_now: Vec<usize> = screen.selection().iter().map(|&p| p as usize).collect();
-    for pa_seq in observe::find_legal_pa_sequences(b, side) {
+    for pa_seq in &pa_seqs {
         let start_idx = if !selected_now.is_empty() && pa_seq.starts_with(&selected_now) {
             selected_now.len()
         } else {

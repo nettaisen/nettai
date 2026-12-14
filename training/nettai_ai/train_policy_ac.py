@@ -1,0 +1,365 @@
+"""Value-bootstrapped Actor-Critic RL for Fight Policy, Opponent Prediction, and Screen Policy.
+
+Uses a trained HP-aware spatial StateEval (eval_out[:, 1]) to compute per-leg GAE advantages
+along exact `leg_lengths` trajectories from pure neural self-play (zero Heuristic Hard).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from safetensors import safe_open
+from safetensors.torch import load_file
+
+from .evaluate import GAMES, agent
+from .hybrid_model import (
+    DEFAULT_LEVELS,
+    HybridModel,
+    HybridModelConfig,
+    parse_hybrid_spec,
+    save_hybrid_weights,
+    unpack_csr_batch,
+)
+from .observations import gatherer
+from .paired_grpo import draw_logprob, paired_returns
+from .train_state_eval import load_batch_npz, merge_npz_batches, save_batch_npz
+
+TEMPERATURE = 0.65
+
+
+def load_checkpoint(path: Path, spec, device: torch.device) -> tuple[HybridModel, dict[str, str]]:
+    with safe_open(path, framework="pt") as f:
+        meta = dict(f.metadata() or {})
+    if meta.get("spec_hash") != spec.hash:
+        raise ValueError("checkpoint and bridge have different observation specs")
+    state = load_file(path)
+    arch = json.loads(meta["architecture"])
+    cfg = HybridModelConfig(**arch["model"])
+    has_se = any(k.startswith("eval_") for k in state)
+    model = HybridModel(spec, cfg, use_state_eval=has_se)
+    model.load_state_dict(state, strict=False)
+    return model.to(device).eval(), meta
+
+
+def compute_gae_advantages(
+    model: HybridModel,
+    batch: dict[str, Any],
+    device: torch.device,
+    *,
+    gamma: float = 0.995,
+    lam: float = 0.90,
+    terminal_blend: float = 0.25,
+    batch_size: int = 1024,
+) -> np.ndarray:
+    """Compute per-row GAE advantages using StateEval[:, 1] win probability along `leg_lengths`."""
+    n = batch["n"]
+    phase = batch["phase"]
+    leg_lengths = batch["leg_lengths"].astype(np.int64)
+    leg_result = batch["leg_result"].astype(np.float32)
+
+    fight_rows = np.flatnonzero(phase == 1)
+    v_all = np.zeros(n, dtype=np.float32)
+    model.eval()
+    with torch.no_grad():
+        for s0 in range(0, len(fight_rows), batch_size):
+            idx = fight_rows[s0 : s0 + batch_size]
+            obs = unpack_csr_batch(batch, idx, model.spec, device)
+            if model.use_state_eval:
+                win_logit = model.forward_state_eval(obs)[:, 1]
+                v = 2.0 * torch.sigmoid(win_logit) - 1.0
+            else:
+                v = model(obs)[0]
+            v_all[idx] = v.cpu().numpy()
+
+    adv = np.zeros(n, dtype=np.float32)
+    pos = 0
+    for ln in leg_lengths:
+        end = pos + int(ln)
+        if end > n:
+            break
+        sl_fight = pos + np.flatnonzero(phase[pos:end] == 1)
+        if len(sl_fight):
+            z = float(leg_result[sl_fight[0]])
+            vs = v_all[sl_fight]
+            gae = 0.0
+            next_v = z
+            for t in range(len(sl_fight) - 1, -1, -1):
+                delta = gamma * next_v - vs[t]
+                gae = delta + gamma * lam * gae
+                adv[sl_fight[t]] = gae
+                next_v = vs[t]
+        pos = end
+
+    if terminal_blend > 0.0 and len(fight_rows):
+        pr = paired_returns(
+            torch.as_tensor(batch["leg_result"][fight_rows], dtype=torch.float32),
+            torch.as_tensor(batch["outcome"][fight_rows], dtype=torch.float32),
+            torch.as_tensor(batch["shard"][fight_rows], dtype=torch.long),
+        ).numpy()
+        gae_f = adv[fight_rows]
+        gae_std = float(gae_f.std()) + 1e-6
+        pr_std = float(pr.std()) + 1e-6
+        adv[fight_rows] = (1.0 - terminal_blend) * ((gae_f - gae_f.mean()) / gae_std) + terminal_blend * (
+            (pr - pr.mean()) / pr_std
+        )
+    return adv
+
+
+def build_optimizer(model: HybridModel, lr: float, *, train_screen: bool) -> tuple[torch.optim.Optimizer, list[torch.nn.Parameter]]:
+    fast, slow = [], []
+    heads = ("fight", "opp", "entry", "ptr") if train_screen else ("fight", "opp")
+    last = tuple(f"blocks.{i}." for i in range(max(0, model.cfg.layers - 3), model.cfg.layers))
+    projections = tuple(f"enc.{name}.fc1." for name in ("objects", "hand", "slots", "used", "opp_used"))
+    for name, p in model.named_parameters():
+        if name.startswith(("eval_", "fl_", "vhand")):
+            p.requires_grad_(False)
+        elif name.startswith(heads + projections):
+            fast.append(p.requires_grad_())
+        elif name.startswith(("ln_f.", "pool_score.", "pool_out.") + last):
+            slow.append(p.requires_grad_())
+        else:
+            p.requires_grad_(False)
+    opt = torch.optim.AdamW(
+        [{"params": fast, "lr": lr}, {"params": slow, "lr": lr / 5.0}],
+        weight_decay=1e-3,
+    )
+    return opt, fast + slow
+
+
+def collect_sp_shards(args, spec, overrides: dict[str, Any]) -> list[Path]:
+    import nettai_gym
+
+    data_dir = args.output / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=72000)
+
+    learner_explore = agent(args.base, greedy=False, temperature=args.temperature, **overrides)
+    learner_greedy = agent(args.base, **overrides)
+    opponents = [learner_greedy] + [agent(p, **overrides) for p in args.league] + [
+        agent(args.base, greedy=False, temperature=0.85, prior=max(0.02, float(overrides.get("prior", 0.01)) * 2.0), **overrides)
+    ]
+
+    paths = [data_dir / f"selfplay_{i}.npz" for i in range(args.shards)]
+    for i, p in enumerate(paths):
+        if p.exists():
+            print(f"[reuse] {p}", flush=True)
+            continue
+        t0 = time.monotonic()
+        sd = args.seed + i * 197
+        mirror = (i % 2 == 1)
+        b = pool.collect_paired_selfplay(
+            args.deals,
+            learner_explore,
+            opponents[0],
+            extra_opponents=opponents[1:],
+            seed=sd,
+            retries=3,
+            delay=(8, 8),
+            k=4,
+            fight_sample_rate=0.35,
+            judged_cost=0.0,
+            mirror=mirror,
+        )
+        save_batch_npz(p, b, {"seed": np.int64(sd)})
+        st = b["stats"]
+        print(
+            f"[sp {i}] {args.deals} deals (mirror={mirror}) -> {b['n']:,} rows "
+            f"(completed={st['completed']}, s0={st['seat0_wins']}, s1={st['seat1_wins']}) in {time.monotonic()-t0:.1f}s",
+            flush=True,
+        )
+    return paths
+
+
+def main() -> None:
+    import nettai_gym
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("base", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--league", nargs="*", type=Path, default=[])
+    parser.add_argument("--reuse-dir", type=Path, default=None, help="Reuse selfplay_*.npz from an existing data dir")
+    parser.add_argument("--overrides", type=str, default="{}")
+    parser.add_argument("--threads", type=int, default=96)
+    parser.add_argument("--seed", type=int, default=510000)
+    parser.add_argument("--shards", type=int, default=4)
+    parser.add_argument("--deals", type=int, default=160)
+    parser.add_argument("--temperature", type=float, default=TEMPERATURE)
+    parser.add_argument("--gamma", type=float, default=0.995)
+    parser.add_argument("--lam", type=float, default=0.90)
+    parser.add_argument("--terminal-blend", type=float, default=0.25)
+    parser.add_argument("--lr", type=float, default=8e-5)
+    parser.add_argument("--kl", type=float, default=0.04)
+    parser.add_argument("--epochs", type=int, default=4)
+    parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--train-screen", action="store_true")
+    args = parser.parse_args()
+
+    args.output.mkdir(parents=True, exist_ok=True)
+    overrides = json.loads(args.overrides)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+
+    if args.reuse_dir is not None:
+        sp_paths = sorted(args.reuse_dir.glob("selfplay_*.npz"))
+        if not sp_paths:
+            raise FileNotFoundError(f"no selfplay_*.npz found in {args.reuse_dir}")
+        print(f"Reusing {len(sp_paths)} selfplay shards from {args.reuse_dir}", flush=True)
+    else:
+        sp_paths = collect_sp_shards(args, spec, overrides)
+
+    if len(sp_paths) >= 2:
+        train_batch = merge_npz_batches([load_batch_npz(p, spec) for p in sp_paths[:-1]], spec)
+        val_batch = load_batch_npz(sp_paths[-1], spec)
+    else:
+        train_batch = load_batch_npz(sp_paths[0], spec)
+        val_batch = train_batch
+
+    model, meta = load_checkpoint(args.base, spec, device)
+    print(f"Loaded {args.base} on {device} (use_state_eval={model.use_state_eval})", flush=True)
+
+    # Compute value-bootstrapped GAE advantages on train batch
+    t0 = time.monotonic()
+    adv_all = compute_gae_advantages(
+        model,
+        train_batch,
+        device,
+        gamma=args.gamma,
+        lam=args.lam,
+        terminal_blend=args.terminal_blend,
+    )
+    print(f"Computed GAE advantages in {time.monotonic()-t0:.1f}s", flush=True)
+
+    varied = np.exp(train_batch["draw_logits"]).sum(1) > 1.001
+    rows = np.flatnonzero((train_batch["phase"] == 1) & (train_batch["draw_scale"] > 0) & varied)
+    aux_opp = np.flatnonzero((train_batch["phase"] == 1) & (train_batch["opp_action"] >= 0))
+    scr_rows = np.flatnonzero((train_batch["phase"] == 2) & (train_batch["pi_screen"].sum(1) > 0.5))
+    val_opp = np.flatnonzero((val_batch["phase"] == 1) & (val_batch["opp_action"] >= 0))
+    print(
+        f"Train stochastic fight rows: {len(rows):,} | opp rows: {len(aux_opp):,} | screen rows: {len(scr_rows):,}",
+        flush=True,
+    )
+    if not len(rows):
+        raise ValueError("no stochastic fight rows available")
+
+    scale = torch.as_tensor(train_batch["draw_scale"][rows], dtype=torch.float32, device=device)[:, None]
+    draws = torch.as_tensor(train_batch["draw_logits"][rows], dtype=torch.float32, device=device)
+    actions = torch.as_tensor(train_batch["draw_action"][rows], dtype=torch.long, device=device)
+    raw_adv = adv_all[rows]
+    adv_t = torch.as_tensor(
+        np.clip((raw_adv - raw_adv.mean()) / (raw_adv.std() + 1e-6), -3.0, 3.0),
+        dtype=torch.float32,
+        device=device,
+    )
+    old_lp = draws.log_softmax(1).gather(1, actions[:, None]).squeeze(1)
+
+    gather = gatherer(train_batch, spec, device)
+    model.eval()
+    ref_logits = torch.empty_like(draws)
+    with torch.no_grad():
+        for s0 in range(0, len(rows), 512):
+            sl = slice(s0, s0 + 512)
+            ref_logits[sl] = model(gather(rows[sl]))[2]
+    ref_std = ref_logits.std().detach()
+
+    # Check initial val opp accuracy
+    def eval_val_opp() -> tuple[float, float]:
+        model.eval()
+        g_val = gatherer(val_batch, spec, device)
+        ce_sum, hits, tot = 0.0, 0, 0
+        with torch.no_grad():
+            for s0 in range(0, len(val_opp), 512):
+                idx = val_opp[s0 : s0 + 512]
+                opp = model(g_val(idx))[3]
+                lbl = torch.as_tensor(val_batch["opp_action"][idx], dtype=torch.long, device=device)
+                ce_sum += float(F.cross_entropy(opp, lbl, reduction="sum").item())
+                hits += int((opp.argmax(-1) == lbl).sum().item())
+                tot += len(idx)
+        return ce_sum / max(tot, 1), hits / max(tot, 1)
+
+    v_ce0, v_acc0 = eval_val_opp()
+    print(f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%}", flush=True)
+
+    opt, params = build_optimizer(model, args.lr, train_screen=args.train_screen)
+    rng = np.random.default_rng(args.seed + 7)
+    bs = args.batch_size
+
+    for ep in range(1, args.epochs + 1):
+        model.train()
+        order = rng.permutation(len(rows))
+        opp_order = rng.choice(aux_opp, size=len(rows), replace=len(aux_opp) < len(rows))
+        scr_order = (
+            rng.choice(scr_rows, size=len(rows), replace=len(scr_rows) < len(rows))
+            if (args.train_screen and len(scr_rows))
+            else None
+        )
+        kls, clips, pols, opps = [], [], [], []
+        for s0 in range(0, len(rows), bs):
+            idx = order[s0 : s0 + bs]
+            obs = gather(rows[idx])
+            logits = model(obs)[2]
+            ref = ref_logits[idx]
+            lp = draw_logprob(draws[idx], actions[idx], scale[idx], logits, ref)
+            ratio = (lp - old_lp[idx]).clamp(-5.0, 5.0).exp()
+            a = adv_t[idx]
+            pol_loss = -torch.minimum(ratio * a, ratio.clamp(0.85, 1.15) * a).mean()
+            kl_loss = F.kl_div(logits.log_softmax(-1), ref.softmax(-1), reduction="batchmean")
+            scale_loss = (logits.std() - ref_std).square()
+
+            # Auxiliary opponent prediction + name-dropout invariance
+            orows = opp_order[s0 : s0 + bs]
+            oobs = gather(orows)
+            olbl = torch.as_tensor(train_batch["opp_action"][orows], dtype=torch.long, device=device)
+            with torch.no_grad():
+                teacher = model(oobs)[2].softmax(-1)
+            _, _, dropped, opp_out, _ = model(oobs, name_dropout=0.25)
+            inv_loss = F.kl_div(dropped.log_softmax(-1), teacher, reduction="batchmean")
+            opp_loss = F.cross_entropy(opp_out, olbl)
+
+            loss = pol_loss + args.kl * kl_loss + 0.015 * scale_loss + 0.25 * opp_loss + 0.08 * inv_loss
+
+            if scr_order is not None:
+                srows = scr_order[s0 : s0 + bs]
+                sobs = gather(srows)
+                s_logits = model(sobs)[4]
+                s_pi = torch.as_tensor(train_batch["pi_screen"][srows], dtype=torch.float32, device=device)
+                s_leg = torch.as_tensor(train_batch["legal_screen"][srows], dtype=torch.bool, device=device)
+                s_logits = s_logits.masked_fill(~s_leg, -1e9)
+                s_lsm = F.log_softmax(s_logits, dim=-1)
+                s_loss = -(s_pi * s_lsm.clamp(min=-20.0)).sum(dim=-1).mean()
+                loss = loss + 0.20 * s_loss
+
+            opt.zero_grad(set_to_none=True)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
+            opt.step()
+
+            kls.append(float(kl_loss.detach().item()))
+            clips.append(float(((ratio.detach() - 1.0).abs() > 0.15).float().mean().item()))
+            pols.append(float(pol_loss.detach().item()))
+            opps.append(float(opp_loss.detach().item()))
+
+        v_ce, v_acc = eval_val_opp()
+        print(
+            f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f} "
+            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%}",
+            flush=True,
+        )
+
+    levels = json.loads(meta["levels"]) if "levels" in meta else DEFAULT_LEVELS
+    k_val = int(meta.get("k", 4))
+    out_path = args.output / "policy_ac.safetensors"
+    save_hybrid_weights(model.cpu(), out_path, levels=levels, k=k_val)
+    print(f"Saved {out_path}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

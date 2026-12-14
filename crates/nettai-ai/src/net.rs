@@ -61,6 +61,30 @@ pub struct SearchConfig {
     /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent full B-charge / held-buster threat (`0` = off).
     #[serde(default)]
     pub threat_weight: f32,
+    /// Weight on mean-over-walkable-steps vs worst-case min in `evasion_checked_attack` (`0` = legacy early-break min).
+    #[serde(default)]
+    pub evade_mean: f32,
+    /// Enable timed `B+Back` defense probing (`dt = 4..16`) under threat and `B+Back -> follow-up` combos.
+    #[serde(default)]
+    pub timed_back_special: bool,
+    /// Enable upgraded §6b 2-chip / setup->B combos and post-recovery dodge check.
+    #[serde(default)]
+    pub combo_v2: bool,
+    /// Enable upgraded §6d wait-out-invuln/invis guard.
+    #[serde(default)]
+    pub invuln_guard_v2: bool,
+    /// Enable upgraded combinatorial custom-screen search (all Soul offers, Form+PA, chip ordering, 4-draw Redeal).
+    #[serde(default)]
+    pub screen_v2: bool,
+    /// Use full 6-layer Transformer `v_hand` head (HP-aware, full-attention) on Custom Screen when available.
+    #[serde(default)]
+    pub use_vhand_screen: bool,
+    /// Skip redundant Pass-1 rollouts for cardinal moves into unwalkable panels when idle.
+    #[serde(default)]
+    pub prune_unwalkable: bool,
+    /// Weight on `StateEval` win-probability logit (`eval_out[1]`) in `eval_leaf` (`0` = legacy HP + fl_s).
+    #[serde(default)]
+    pub eval_win_weight: f32,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +185,8 @@ pub enum Heads {
     FightRoot,
     /// Custom screen decision: computes `value` and `screen`.
     Screen,
+    /// Custom screen hand evaluation: computes `value` and `v_hand` only.
+    ScreenValue,
     /// All five heads (parity tests & debugging).
     All,
 }
@@ -238,6 +264,22 @@ impl<const N: usize> LeafLinear<N> {
             *y = a.max(0.0);
         }
     }
+
+    #[inline]
+    fn relu_add(&self, x: &[f32], residual: &[f32], out: &mut [f32]) {
+        debug_assert_eq!(x.len(), self.columns.len());
+        debug_assert_eq!(out.len(), N);
+        debug_assert_eq!(residual.len(), N);
+        let mut acc = self.bias;
+        for (column, &v) in self.columns.iter().zip(x) {
+            for j in 0..N {
+                acc[j] += column[j] * v;
+            }
+        }
+        for j in 0..N {
+            out[j] = (acc[j] + residual[j]).max(0.0);
+        }
+    }
 }
 
 /// Ultra-fast HP-blind, name-embedded NNUE-style strategic leaf critic (`<0.06ms` on 1 CPU core).
@@ -269,6 +311,22 @@ struct FastLeafV2 {
     out: Linear,
 }
 
+/// HP-aware Spatial + 5-chip-order NNUE state evaluator (`eval_*`):
+/// unmasked HP on general & player objects, 3x6 panel grid, all 5 ordered hand chips + sum + used,
+/// separate own/enemy forms, column-major `LeafLinear` residual `512->256->256->3` MLP.
+struct StateEval {
+    names: Vec<f32>,
+    panel: LeafLinear<16>,
+    obj: LeafLinear<48>,
+    hand: LeafLinear<32>,
+    form: LeafLinear<24>,
+    opp: LeafLinear<24>,
+    fc1: LeafLinear<512>,
+    fc2: LeafLinear<256>,
+    fc3: LeafLinear<256>,
+    out: Linear,
+}
+
 /// Loaded stateless network.
 pub struct Network {
     d: usize,
@@ -293,6 +351,7 @@ pub struct Network {
     vhand: Option<(Linear, Linear)>,
     fast_leaf: Option<FastLeaf>,
     fast_leaf_v2: Option<FastLeafV2>,
+    state_eval: Option<StateEval>,
     fight1: Linear,
     fight2: Linear,
     opp1: Linear,
@@ -511,6 +570,30 @@ impl Network {
             } else {
                 None
             },
+            state_eval: if w.0.contains_key("eval_names.weight") {
+                let gw = spec::SETS[spec::GENERAL].width;
+                let pw = spec::SETS[spec::PANELS].width;
+                let ow = spec::SETS[spec::OBJECTS].width;
+                let hw = spec::SETS[spec::CHIPS].width;
+                let fw = spec::SETS[spec::FORMS].width;
+                let uw = spec::SETS[spec::OPP_USED].width;
+                // general(gw) + panels(18*16+32=320) + obj(96) + hand(5*32+32+32=224) + forms(48) + opp(24)
+                let eval_in = gw + 320 + 96 + 224 + 48 + 24;
+                Some(StateEval {
+                    names: w.take("eval_names.weight", &[arch.spec.buckets + 1, 12])?,
+                    panel: LeafLinear::pack(w.linear("eval_panel", 16, pw)?),
+                    obj: LeafLinear::pack(w.linear("eval_obj", 48, ow)?),
+                    hand: LeafLinear::pack(w.linear("eval_hand", 32, hw)?),
+                    form: LeafLinear::pack(w.linear("eval_form", 24, fw)?),
+                    opp: LeafLinear::pack(w.linear("eval_opp", 24, uw)?),
+                    fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
+                    fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
+                    fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
+                    out: w.linear("eval_out", 3, 256)?,
+                })
+            } else {
+                None
+            },
             fight1: w.linear("fight1", m.head_hidden, summary)?,
             fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
             opp1: w.linear("opp1", m.head_hidden, summary)?,
@@ -592,7 +675,20 @@ impl Network {
     }
 
     pub fn has_fast_leaf(&self) -> bool {
-        self.fast_leaf_v2.is_some() || self.fast_leaf.is_some()
+        self.state_eval.is_some() || self.fast_leaf_v2.is_some() || self.fast_leaf.is_some()
+    }
+
+    pub fn has_state_eval(&self) -> bool {
+        self.state_eval.is_some()
+    }
+
+    pub fn has_vhand(&self) -> bool {
+        self.vhand.is_some()
+    }
+
+    /// Evaluate HP-aware Spatial `StateEval`: `[v_screen, v_fight_win_logit, v_fight_cf]`.
+    pub fn eval_state_eval(&self, obs: &Observation) -> Option<[f32; 3]> {
+        self.state_eval.as_ref().map(|se| eval_state_eval(se, obs))
     }
 
     /// Whether `fl_out[1]` / `fl2_out[1]` carries a calibrated fast non-HP fight leaf critic (`2.0 + V_strat`),
@@ -1078,6 +1174,219 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
     (out[0], out[1])
 }
 
+/// Evaluate HP-aware Spatial + 5-chip-order `StateEval` -> `[v_screen, v_fight_win_logit, v_fight_cf]`.
+fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
+    let gw = spec::SETS[spec::GENERAL].width;
+    let eval_in = gw + 320 + 96 + 224 + 48 + 24;
+    let mut feat = [0.0f32; 1024];
+    debug_assert!(eval_in <= feat.len());
+    let mut at = 0usize;
+
+    // 1. general (clamped [-5, 5], HP UNMASKED!)
+    let gbuf = &obs.sets[spec::GENERAL];
+    if gbuf.mask[0] {
+        for j in 0..gw {
+            feat[j] = gbuf.x[j].clamp(-5.0, 5.0);
+        }
+    }
+    at += gw;
+
+    #[inline]
+    fn proj12_relu<const N: usize>(lin: &LeafLinear<N>, names: &[f32], x: &[f32], ids: &[i32], out: &mut [f32]) {
+        let mut emb = [0.0f32; 12];
+        for &id in ids {
+            if id > 0 {
+                let e = &names[id as usize * 12..(id as usize + 1) * 12];
+                for k in 0..12 {
+                    emb[k] += e[k];
+                }
+            }
+        }
+        lin.relu(x, &emb, out);
+    }
+
+    let mut tmp = [0.0f32; 48];
+
+    // 2. panels: exact 3x6 spatial grid (18*16=288) + mean(16) + max(16) = 320
+    {
+        let buf = &obs.sets[spec::PANELS];
+        let w = spec::SETS[spec::PANELS].width;
+        let nid = spec::SETS[spec::PANELS].ids;
+        let mut sum = [0.0f32; 16];
+        let mut mx = [f32::NEG_INFINITY; 16];
+        let mut cnt = 0usize;
+        for i in 0..buf.mask.len().min(18) {
+            if !buf.mask[i] {
+                continue;
+            }
+            proj12_relu(&se.panel, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..16]);
+            let dst = at + i * 16;
+            for j in 0..16 {
+                feat[dst + j] = tmp[j];
+                sum[j] += tmp[j];
+                if tmp[j] > mx[j] {
+                    mx[j] = tmp[j];
+                }
+            }
+            cnt += 1;
+        }
+        if cnt > 0 {
+            let inv = 1.0 / cnt as f32;
+            for j in 0..16 {
+                feat[at + 288 + j] = sum[j] * inv;
+                feat[at + 304 + j] = mx[j];
+            }
+        }
+        at += 320;
+    }
+
+    // 3. objects: mean(48) + max(48) = 96 (HP UNMASKED!)
+    {
+        let buf = &obs.sets[spec::OBJECTS];
+        let w = spec::SETS[spec::OBJECTS].width;
+        let nid = spec::SETS[spec::OBJECTS].ids;
+        let mut sum = [0.0f32; 48];
+        let mut mx = [f32::NEG_INFINITY; 48];
+        let mut cnt = 0usize;
+        for i in 0..buf.mask.len() {
+            if !buf.mask[i] {
+                continue;
+            }
+            proj12_relu(&se.obj, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..48]);
+            for j in 0..48 {
+                sum[j] += tmp[j];
+                if tmp[j] > mx[j] {
+                    mx[j] = tmp[j];
+                }
+            }
+            cnt += 1;
+        }
+        if cnt > 0 {
+            let inv = 1.0 / cnt as f32;
+            for j in 0..48 {
+                feat[at + j] = sum[j] * inv;
+                feat[at + 48 + j] = mx[j];
+            }
+        }
+        at += 96;
+    }
+
+    // 4. hand (CHIPS[0..6]): tok0..tok4 (5*32=160) + sum/5.0(32) + enemy used chip CHIPS[6](32) = 224
+    {
+        let buf = &obs.sets[spec::CHIPS];
+        let w = spec::SETS[spec::CHIPS].width;
+        let nid = spec::SETS[spec::CHIPS].ids;
+        let mut sum = [0.0f32; 32];
+        for i in 0..spec::HAND_TOKENS {
+            if !buf.mask[i] {
+                continue;
+            }
+            proj12_relu(&se.hand, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+            if i < 5 {
+                feat[at + i * 32..at + (i + 1) * 32].copy_from_slice(&tmp[..32]);
+            }
+            for j in 0..32 {
+                sum[j] += tmp[j];
+            }
+        }
+        for j in 0..32 {
+            feat[at + 160 + j] = sum[j] * 0.2;
+        }
+        let u = spec::USED_TOKEN;
+        if buf.mask[u] {
+            proj12_relu(&se.hand, &se.names, &buf.x[u * w..(u + 1) * w], &buf.ids[u * nid..(u + 1) * nid], &mut tmp[..32]);
+            feat[at + 192..at + 224].copy_from_slice(&tmp[..32]);
+        }
+        at += 224;
+    }
+
+    // 5. forms: separate own_form(24) + enemy_form(24) = 48
+    {
+        let buf = &obs.sets[spec::FORMS];
+        let w = spec::SETS[spec::FORMS].width;
+        let nid = spec::SETS[spec::FORMS].ids;
+        let mut own_mx = [f32::NEG_INFINITY; 24];
+        let mut opp_mx = [f32::NEG_INFINITY; 24];
+        let mut has_own = false;
+        let mut has_opp = false;
+        for i in 0..buf.mask.len() {
+            if !buf.mask[i] {
+                continue;
+            }
+            let src = &buf.x[i * w..(i + 1) * w];
+            let is_own = src[spec::forms::role] > 0.5;
+            let is_opp = src[spec::forms::role + 1] > 0.5;
+            if !is_own && !is_opp {
+                continue;
+            }
+            proj12_relu(&se.form, &se.names, src, &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+            if is_own {
+                has_own = true;
+                for j in 0..24 {
+                    if tmp[j] > own_mx[j] {
+                        own_mx[j] = tmp[j];
+                    }
+                }
+            }
+            if is_opp {
+                has_opp = true;
+                for j in 0..24 {
+                    if tmp[j] > opp_mx[j] {
+                        opp_mx[j] = tmp[j];
+                    }
+                }
+            }
+        }
+        if has_own {
+            feat[at..at + 24].copy_from_slice(&own_mx);
+        }
+        if has_opp {
+            feat[at + 24..at + 48].copy_from_slice(&opp_mx);
+        }
+        at += 48;
+    }
+
+    // 6. opp_used: sum/8.0(24)
+    {
+        let buf = &obs.sets[spec::OPP_USED];
+        let w = spec::SETS[spec::OPP_USED].width;
+        let nid = spec::SETS[spec::OPP_USED].ids;
+        let mut sum = [0.0f32; 24];
+        for i in 0..buf.mask.len() {
+            if !buf.mask[i] {
+                continue;
+            }
+            proj12_relu(&se.opp, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+            for j in 0..24 {
+                sum[j] += tmp[j];
+            }
+        }
+        for j in 0..24 {
+            feat[at + j] = sum[j] * 0.125;
+        }
+        at += 24;
+    }
+
+    debug_assert_eq!(at, eval_in);
+
+    let mut h1 = [0.0f32; 512];
+    se.fc1.relu(&feat[..at], &[], &mut h1);
+    let mut h2 = [0.0f32; 256];
+    se.fc2.relu(&h1, &[], &mut h2);
+    let mut h3 = [0.0f32; 256];
+    se.fc3.relu_add(&h2, &h2, &mut h3);
+    let mut out = [0.0f32; 3];
+    for r in 0..3 {
+        let row = &se.out.w[r * 256..(r + 1) * 256];
+        let mut acc = se.out.b[r];
+        for c in 0..256 {
+            acc += row[c] * h3[c];
+        }
+        out[r] = acc;
+    }
+    out
+}
+
 impl Network {
     /// Run a stateless forward pass on `obs`, computing the requested `heads`.
     pub fn forward(&self, obs: &Observation, heads: Heads, s: &mut Scratch) -> Output {
@@ -1275,12 +1584,14 @@ impl Network {
             };
             out.value = (self.hp_scale * hp_diff + v[0]).tanh();
         }
-        if heads == Heads::All {
-            let h = &mut s.hh[..self.hp1.rows];
-            linear_relu(&self.hp1, &s.z, h);
-            let mut v = [0.0f32; 1];
-            linear(&self.hp2, h, &mut v);
-            out.hp_delta = Some(v[0]);
+        if matches!(heads, Heads::All | Heads::ScreenValue) {
+            if heads == Heads::All {
+                let h = &mut s.hh[..self.hp1.rows];
+                linear_relu(&self.hp1, &s.z, h);
+                let mut v = [0.0f32; 1];
+                linear(&self.hp2, h, &mut v);
+                out.hp_delta = Some(v[0]);
+            }
             if let Some((vh1, vh2)) = &self.vhand {
                 let h = &mut s.hh[..vh1.rows];
                 linear_relu(vh1, &s.z, h);

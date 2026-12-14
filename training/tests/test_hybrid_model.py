@@ -156,6 +156,55 @@ def test_pytorch_rust_hybrid_parity(tmp_path: Path) -> None:
             assert np.max(np.abs(py_sc[fin] - rs_sc[fin])) < 1e-4
 
 
+def test_pytorch_rust_state_eval_parity(tmp_path: Path) -> None:
+    """Verify StateEval (PyTorch) matches StateEval (Rust) within 1e-4 on real observations."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    if not hasattr(nettai_gym, "hybrid_spec"):
+        pytest.skip("nettai_gym built without hybrid bindings")
+
+    raw_spec = nettai_gym.hybrid_spec()
+    spec = parse_hybrid_spec(raw_spec)
+    torch.manual_seed(54321)
+    model = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval=True)
+    with torch.no_grad():
+        for p in model.parameters():
+            p.mul_(2.0)
+
+    pool = nettai_gym.HybridPool(games=["exe6", "exe5"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=2,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=101,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    assert batch["n"] >= 4
+    fit_input_norm(model, [batch])
+    model.eval()
+
+    wpath = tmp_path / "state_eval_parity.safetensors"
+    save_hybrid_weights(model, wpath, levels=DEFAULT_LEVELS, k=4)
+
+    phase = batch["phase"]
+    fight_idxs = np.where(phase == 1)[0][:4]
+    screen_idxs = np.where(phase == 2)[0][:4]
+    idxs = np.concatenate([fight_idxs, screen_idxs])
+    assert len(idxs) >= 2
+
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+    with torch.no_grad():
+        py_se = model.forward_state_eval(obs)
+
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+
+
+
 
 def test_duel_seeds_matches_separate_mirrored_deals():
     bridge = pytest.importorskip("nettai_gym")

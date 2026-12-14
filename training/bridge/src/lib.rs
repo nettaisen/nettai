@@ -152,6 +152,14 @@ impl PyPool {
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_weight")? { knobs.threat_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("evade_mean")? { knobs.evade_mean = v.extract()?; }
+                    if let Some(v) = ov.get_item("timed_back_special")? { knobs.timed_back_special = v.extract()?; }
+                    if let Some(v) = ov.get_item("combo_v2")? { knobs.combo_v2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("invuln_guard_v2")? { knobs.invuln_guard_v2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_v2")? { knobs.screen_v2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("use_vhand_screen")? { knobs.use_vhand_screen = v.extract()?; }
+                    if let Some(v) = ov.get_item("prune_unwalkable")? { knobs.prune_unwalkable = v.extract()?; }
+                    if let Some(v) = ov.get_item("eval_win_weight")? { knobs.eval_win_weight = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
@@ -493,6 +501,9 @@ fn hybrid_rust_forward<'py>(
     }
     if let Some((fl_hp, fl_win)) = net.eval_fast_leaf(&obs) {
         res.set_item("fast_leaf", Array1::from_vec(vec![fl_hp, fl_win]).into_pyarray(py))?;
+    }
+    if let Some(se) = net.eval_state_eval(&obs) {
+        res.set_item("state_eval", Array1::from_vec(se.to_vec()).into_pyarray(py))?;
     }
     res.set_item("fight", Array1::from_vec(out.fight.unwrap().to_vec()).into_pyarray(py))?;
     res.set_item("opp", Array1::from_vec(out.opp.unwrap().to_vec()).into_pyarray(py))?;
