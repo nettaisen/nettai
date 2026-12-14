@@ -56,13 +56,15 @@ def test_pooled_suites_preserve_order_sizes_and_truncation_checks():
 
 
 @pytest.mark.parametrize("terminal", [False, True])
-def test_league_collection_uses_neural_opponents_and_complete_pairs(terminal):
+@pytest.mark.parametrize("mirror", [False, True])
+def test_league_collection_uses_neural_opponents_and_complete_pairs(terminal, mirror):
     class Pool:
         completed = 14
 
         def collect_paired_selfplay(self, deals, learner, opponent, *, extra_opponents, **opts):
             assert deals == 7 and opts["delay"] == (8, 8) and opts["seed"] == 41
             assert opts["judged_cost"] == (0.0 if terminal else 0.75)
+            assert opts["mirror"] is mirror
             assert len(extra_opponents) == 4
             for policy in [learner, opponent, *extra_opponents]:
                 assert policy["kind"] == "hybrid"
@@ -71,11 +73,12 @@ def test_league_collection_uses_neural_opponents_and_complete_pairs(terminal):
 
     pool = Pool()
     league = ["first", "second", "third", "fourth"]
-    batch = collect(pool, "base", league, 41, 7, 4, terminal=terminal)
+    options = {"mirror": True} if mirror else {}
+    batch = collect(pool, "base", league, 41, 7, 4, terminal=terminal, **options)
     np.testing.assert_array_equal(batch["shard"], [0, 1, 2, 3, 4, 0, 1])
     pool.completed = 12
     with pytest.raises(RuntimeError, match="incomplete paired deals"):
-        collect(pool, "base", league, 41, 7, 4, terminal=terminal)
+        collect(pool, "base", league, 41, 7, 4, terminal=terminal, **options)
 
 
 def test_screen_fit_is_within_group_and_calibrated():

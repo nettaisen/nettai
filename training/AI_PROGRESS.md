@@ -27,7 +27,11 @@ The live worker previously skipped tick zero because its first scheduled job tar
 
 The original release scores against Heuristic Hard were [0.34-r3](https://github.com/nettaisen/nettai-ai/releases/tag/0.34-r3) at 730–470–0 (1576 Elo) and 0.35-r1 at 785–415–0 (1611 Elo). Their 35-point difference is historical. The earlier head-to-head result of 66–53–1 (+38 Elo) used a converted 0.34-r3 opponent with four-direction combo search disabled. That comparison did not preserve all the settings of 0.34-r3.
 
-The new [conversion tool](nettai_ai/upgrade_034.py) retains the official settings and inserts zero weights for the new observations. All 212 tensors were verified against the downloaded 0.34-r3 release. Its SHA-256 digest is `0e90f1cbe5a3f84b40a4819384646278d02059d869577150db05ba674376a48b`. A fresh evaluation uses these settings and the same delayed controller as the reference.
+The new [conversion tool](nettai_ai/upgrade_034.py) retains the official settings and inserts zero weights for the new observations. All 212 tensors were verified against the downloaded 0.34-r3 release. Its SHA-256 digest is `0e90f1cbe5a3f84b40a4819384646278d02059d869577150db05ba674376a48b`.
+
+**The measured gain is 19.0 direct Elo** with both releases on the corrected eight-tick controller against the same Heuristic Hard opponent. The newer release won 31 more of the 1,200 games. The difference was concentrated in UNSEEN480, where the scores were 288–192–0 (1570 Elo) and 315–165–0 (1612 Elo). HARD360 improved by ten wins and REST360 lost six. The totals show the difference on these deals. The logs do not retain paired per-deal outcomes for a confidence interval. See `rolling/r3-published.log` and `delay/anchor.log` in the local experiment directory.
+
+The corrected head-to-head in `rolling/official-sp.log` gave 0.35-r1 a 75–45–0 win (+89 Elo) on SP120, then 68–52–0 (+47 Elo) with the policies exchanged. Across both orders that is 143–97–0 (+67 Elo in this matchup). The joint Bradley–Terry fit uses only the first 120 and both direct tests. With Hard at 1500 it estimates 1569 for 0.34-r3 and 1600 for 0.35-r1. Use the common opponent scores for comparisons with the 2160 target.
 
 ## Comparisons
 
@@ -41,6 +45,8 @@ The published controller originally scored 785–415–0 (1611 Elo). The opening
 | New policy from varied EXE6 starts | 41 | 128 | 55 | 72 |
 | Simultaneous movement prediction | 40 | 128 | 55 | 73 |
 | Policy from paired actions | 40 | 128 | 55 | 73 |
+| Match outcomes, seed 81741035 | 40 | 127 | 55 | 74 |
+| Opponent panel forecast at 12 ticks | 42 | 127 | 55 | 72 |
 
 Read early spending alongside clears, HP exchanges and wins. Clearing can use any method. The 187 hands are drawn from 202 delayed-aura cases where the stationary opponent raises LifeAura after about 120 active ticks. The observation window ends at 360 ticks. This test alone cannot establish whether waiting is beneficial in real matches.
 
@@ -77,6 +83,7 @@ The league trainer writes `iterN.exposure.json` automatically. For each situatio
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Ordinary starts | 292 | 16 | 9 | 0 | 0 | 0 | 0 |
 | Varied starts, EXE6 only | 960 | 205 | 119 | 39 | 50 | 2 | 30 |
+| Ordinary starts, seed 81741035 | 216 | 14 | 8 | 1 | 1 | 3 | 1 |
 
 The ordinary run predates exact game lengths. Turn and clock resets identified all 960 legs across the three games. Both legs of every deal matched on opponent and paired result. Future runs store the game boundaries directly. A choice counts when both pressing and withholding A had more than 1% probability. “Last removal” refers to chips in hand that the probe identified as dispels.
 
@@ -88,9 +95,11 @@ The reduced policy weight scored 67–53–0 (+41 Elo), then 138–102–0 (+53 
 
 | Model | EXE6 | EXE5 | EXE4 | Total |
 |---|---|---|---|---|
+| 0.34-r3 with published settings and corrected delay | 241–159–0 (1572) | 231–169–0 (1554) | 256–144–0 (1600) | 728–472–0 (1575) |
 | Corrected reference | 258–142–0 (1604) | 235–165–0 (1561) | 266–134–0 (1619) | 759–441–0 (1594) |
 | Reduced policy weight | 247–153–0 (1583) | 229–171–0 (1551) | 258–142–0 (1604) | 734–466–0 (1579) |
 | Policy from paired actions | 248–152–0 (1585) | 240–160–0 (1570) | 252–148–0 (1592) | 740–460–0 (1583) |
+| Opponent panel forecast at 12 ticks | 249–151–0 (1587) | 225–175–0 (1544) | 272–128–0 (1631) | 746–454–0 (1586) |
 
 The chip measurement sandbox could retain collisions at a player's previous panel. An isolated trial also counts attack registrations directly. It changes 820 of 1,070 profiles across the three games, mostly the coverage feature, and preserves every aura-removal flag. With identical weights it scored 59–61–0 (−6 Elo), then 110–130–0 (−29 Elo) across both orders. Keep the release profiles for existing weights. Revisit before retraining the chip encoder.
 
@@ -104,7 +113,13 @@ An offline analysis changed only the fight output of FastLeaf. It used the same 
 
 ### Current training
 
-The next run began at 10:41 a.m. Pacific on December 14 with seed 81741035. It collects 320 paired deals in four batches from the corrected reference against neural opponents only. Each batch saves the complete pairs and the sampled decisions. The policy update uses match outcomes and keeps FastLeaf frozen. Compare the new weights with the reference in both orders and run the full test if they pass.
+The run with seed 81741035 collected 320 paired deals in four batches from the corrected reference against neural opponents only. All 640 games finished, with 214,870 sampled decisions. The update took 32 seconds after archiving and used match results. All 17 FastLeaf tensors and both opponent prediction layers stayed identical. The candidate went 58–62–0 (−12 Elo) on SP120, then 118–122–0 (−6 Elo) across both orders. It did not qualify for the full test. TenguCross selection and HP trade choices remain unmeasured for this trial.
+
+A separate experiment predicts which adjacent panel the opponent will occupy 12 ticks later, or whether it stays put. It uses pairs of delayed public observations from the same turn, excludes longer moves and updates just the opponent prediction layers. On 19,074 eligible observations in 100 fresh paired deals, the mean negative log likelihood fell from 0.875 to 0.661 across all games. The predicted probability of one particular step reached 25% in 28.6% of observations, up from 2.7%. This candidate enables a second opponent branch in search.
+
+The forecast won 64–56–0 (+23 Elo) on SP120 and 123–117–0 (+9 Elo) across both orders. It lost 13 wins on the full test, including nine on UNSEEN480, where it scored 306–174–0 (1598 Elo). In consecutive opening runs on the Mac, median EXE4 fight latency rose from 14.62 to 16.48 ms. The 95th percentile rose from 28.73 to 34.06 ms. The two policies can visit different positions. Keep the current reference. HP trades and TenguCross selection remain unmeasured for the forecast.
+
+The follow-up uses `--mirror` for 320 self-play deals with the same training seeds, opponents and update as the previous match-outcome run. Both players start with identical builds. It began at 12:11 p.m. Pacific. Compare both orders and test all 1,200 games if it wins.
 
 ### Training and evaluation speed
 

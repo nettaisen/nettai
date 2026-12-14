@@ -32,7 +32,7 @@ def load_policy(path, spec, device):
     return model.to(device).eval().requires_grad_(False), meta
 
 
-def collect(pool, incumbent, league, seed, deals, cadence, *, terminal=False):
+def collect(pool, incumbent, league, seed, deals, cadence, *, terminal=False, mirror=False):
     learner = agent(incumbent, greedy=False, temperature=TEMPERATURE)
     # Sample several previous champions without replacement.
     history = np.random.default_rng(seed).permutation(league)[:3]
@@ -41,7 +41,7 @@ def collect(pool, incumbent, league, seed, deals, cadence, *, terminal=False):
     batch = pool.collect_paired_selfplay(
         deals, learner, opponents[0], extra_opponents=opponents[1:], seed=seed, retries=3,
         delay=(8, 8), k=cadence, fight_sample_rate=0.35 if terminal else 0.30,
-        judged_cost=0.0 if terminal else 0.75, mirror=False,
+        judged_cost=0.0 if terminal else 0.75, mirror=mirror,
     )
     if batch["stats"]["completed"] != deals * 2:
         raise RuntimeError(f"incomplete paired deals for seed {seed}: {batch['stats']}")
@@ -248,6 +248,7 @@ def main():
     parser.add_argument("--deals", type=int, default=490)
     parser.add_argument("--seed", type=int, default=931000)
     parser.add_argument("--terminal", action="store_true", help="learn neutral and tactical choices from match outcomes alone")
+    parser.add_argument("--mirror", action="store_true", help="give both players the same build in each self-play deal")
     args = parser.parse_args()
     if min(args.deals, args.threads, args.iterations) < 1:
         parser.error("deals, threads and iterations must be positive")
@@ -267,11 +268,11 @@ def main():
         # iterations never supply the log probabilities for the next incumbent's rollouts.
         model, meta = load_policy(incumbent, spec, device)
         cadence = json.loads(meta["levels"])["hard"]["k"]
-        batch = collect(pool, incumbent, league, seed, args.deals, cadence, terminal=args.terminal)
+        batch = collect(pool, incumbent, league, seed, args.deals, cadence, terminal=args.terminal, mirror=args.mirror)
         counts = exposure(batch, GAMES.index("exe6"))
         print("EXE6 sampled opportunities (legs, decisions)", counts, flush=True)
         candidate.with_suffix(".exposure.json").write_text(
-            json.dumps(dict(seed=seed, incumbent=str(incumbent), legs_and_decisions=counts), indent=2) + "\n"
+            json.dumps(dict(seed=seed, incumbent=str(incumbent), mirror=args.mirror, legs_and_decisions=counts), indent=2) + "\n"
         )
         if args.terminal:
             update_terminal(model, batch, seed)
