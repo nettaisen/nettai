@@ -186,8 +186,13 @@ pub struct CollectedBatch {
     pub opp_action: Vec<i8>,
     pub hp_delta: Vec<f32>,
     pub outcome: Vec<f32>,
+    pub leg_result: Vec<f32>,
+    pub shard: Vec<u32>,
     pub search_value: Vec<f32>,
     pub safe_fight_mask: Vec<u32>,
+    pub draw_action: Vec<u8>,
+    pub draw_scale: Vec<f32>,
+    pub draw_logits: Vec<f32>,
     pub game: Vec<i8>,
     pub stats: CollectStats,
 }
@@ -206,8 +211,13 @@ impl CollectedBatch {
             opp_action: Vec::new(),
             hp_delta: Vec::new(),
             outcome: Vec::new(),
+            leg_result: Vec::new(),
+            shard: Vec::new(),
             search_value: Vec::new(),
             safe_fight_mask: Vec::new(),
+            draw_action: Vec::new(),
+            draw_scale: Vec::new(),
+            draw_logits: Vec::new(),
             game: Vec::new(),
             stats: CollectStats::default(),
         }
@@ -234,8 +244,13 @@ impl CollectedBatch {
         self.opp_action.push(rec.opp_action);
         self.hp_delta.push(hp_delta);
         self.outcome.push(outcome);
+        self.leg_result.push(outcome);
+        self.shard.push(0);
         self.search_value.push(rec.search_value);
         self.safe_fight_mask.push(rec.safe_fight_mask);
+        self.draw_action.push(rec.draw.action);
+        self.draw_scale.push(rec.draw.policy_scale);
+        self.draw_logits.extend_from_slice(&rec.draw.logits);
         self.game.push(game);
     }
 
@@ -267,8 +282,13 @@ impl CollectedBatch {
         self.opp_action.extend_from_slice(&other.opp_action);
         self.hp_delta.extend_from_slice(&other.hp_delta);
         self.outcome.extend_from_slice(&other.outcome);
+        self.leg_result.extend_from_slice(&other.leg_result);
+        self.shard.extend_from_slice(&other.shard);
         self.search_value.extend_from_slice(&other.search_value);
         self.safe_fight_mask.extend_from_slice(&other.safe_fight_mask);
+        self.draw_action.extend_from_slice(&other.draw_action);
+        self.draw_scale.extend_from_slice(&other.draw_scale);
+        self.draw_logits.extend_from_slice(&other.draw_logits);
         self.game.extend_from_slice(&other.game);
         self.stats.rounds += other.stats.rounds;
         self.stats.completed += other.stats.completed;
@@ -533,6 +553,14 @@ impl HybridCollector {
     /// on the exact same deal/folders/seed, recording `learner`'s decisions with deal-neutral paired
     /// outcome `0.5 * (out_leg0 + out_leg1)` (`+1` won both, `-1` lost both, `0` split -> zero deal luck!).
     pub fn collect_paired_selfplay(&self, opts: PairedSelfPlayOpts) -> Result<CollectedBatch, String> {
+        self.collect_paired_league(opts, &[], 0)
+    }
+
+    /// Interleave all opponents on a single queue. Each shard uses the same
+    /// deal seeds as its standalone collection, including an uneven last batch.
+    pub fn collect_paired_league(&self, opts: PairedSelfPlayOpts, additional: &[SeatAgent], retries: u8) -> Result<CollectedBatch, String> {
+        let opponents = std::iter::once(opts.opponent.clone()).chain(additional.iter().cloned()).collect::<Vec<_>>();
+        let opponents = opponents.as_slice();
         let t0 = Instant::now();
         let threads = self.cfg.threads.max(1).min(opts.deals.max(1));
         let next = Arc::new(AtomicUsize::new(0));
@@ -546,7 +574,7 @@ impl HybridCollector {
                 let next = next.clone();
                 let out_batches = out_batches.clone();
                 scope.spawn(move || {
-                    let res = collect_paired_selfplay_worker(&games, &cfg, &opts, &next);
+                    let res = collect_paired_selfplay_worker(&games, &cfg, &opts, opponents, retries, &next);
                     out_batches.lock().unwrap().push(res);
                 });
             }
@@ -565,8 +593,19 @@ impl HybridCollector {
 
     /// Run `deals_per_game` mirrored duplicate deals per game (each leg parallelized across worker threads).
     pub fn duel(&self, deals_per_game: usize, player_a: SeatAgent, player_b: SeatAgent, seed: u64, mirror: bool) -> Result<Vec<GameDuelStats>, String> {
-        let total_deals = self.games.len() * deals_per_game;
-        let total_legs = total_deals * 2;
+        self.duel_seeds(deals_per_game, player_a, player_b, &[seed], mirror)
+    }
+
+    /// Share one work queue across seeds so long rounds from one seed don't idle the other workers.
+    /// Each seed has exactly the same deals and independent leg RNGs as a single `duel` call.
+    pub fn duel_seeds(
+        &self, deals_per_seed: usize, player_a: SeatAgent, player_b: SeatAgent, seeds: &[u64], mirror: bool,
+    ) -> Result<Vec<GameDuelStats>, String> {
+        if seeds.is_empty() || deals_per_seed == 0 {
+            return Err("duel requires at least one seed and one deal per seed".into());
+        }
+        let deals_per_game = seeds.len().checked_mul(deals_per_seed).ok_or("too many deals")?;
+        let total_legs = self.games.len().checked_mul(deals_per_game).and_then(|n| n.checked_mul(2)).ok_or("too many legs")?;
         let threads = self.cfg.threads.max(1).min(total_legs.max(1));
         let next = Arc::new(AtomicUsize::new(0));
         let results: Arc<Mutex<Vec<Result<(usize, usize, DuelLegOutcome), String>>>> = Arc::new(Mutex::new(Vec::with_capacity(total_legs)));
@@ -598,12 +637,13 @@ impl HybridCollector {
                         let leg = leg_job % 2;
                         let g_idx = deal_job / deals_per_game;
                         let deal_idx = deal_job % deals_per_game;
+                        let seed = seeds[deal_idx / deals_per_seed];
                         let r = run_duplicate_leg(
                             &games[g_idx],
                             &cfg,
                             &pa,
                             &pb,
-                            seed.wrapping_add((g_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_add(deal_idx as u64),
+                            seed.wrapping_add((g_idx as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_add((deal_idx % deals_per_seed) as u64),
                             leg,
                             mirror,
                             &mut obs,
@@ -728,7 +768,9 @@ fn run_duplicate_leg(
         b_hp_dealt: 0.0,
         fight_ticks: 0,
     };
-    if res.truncated {
+    // An artificial fight-tick cap is an unfinished duel. Keep the training
+    // penalty separate from the engine's actual draws and timed judgments.
+    if res.truncated || res.by_limit {
         out.truncated = 1;
     } else {
         out.completed = 1;
@@ -1001,6 +1043,7 @@ fn collect_screen_rankings_worker(
                             opp_action: -1,
                             search_value: gid,
                             safe_fight_mask: 0,
+                            draw: search::FightDraw::default(),
                             fight_tick_idx: None,
                             own_hp_frac: 0.0,
                             opp_hp_frac: 0.0,
@@ -1298,6 +1341,24 @@ fn complete_cf_screen_pair(
     b.round.mode != mode::CUSTOM && b.round_end().is_none()
 }
 
+/// The exchange installs hands immediately, but forms only after the turn-start
+/// sequence. Preview our new form with the opponent's pre-screen stats and no
+/// secret selection. Only the return target uses the actual joint battle.
+fn screen_training_preview(before: &Battle, exchanged: &Battle, seed: u64) -> Option<Battle> {
+    let mut preview = sim::sanitize_battle(exchanged, 0, seed);
+    preview.stats[1] = before.stats[1];
+    preview.transform_requests[1] = nettai_battle::transform::TransformRequest::NONE;
+    for _ in 0..420 {
+        if !sim::step_battle(&mut preview, [Keys::empty(); 2]) {
+            return None;
+        }
+        if sim::fight_runs(&preview) {
+            return Some(preview);
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_screen_cf_worker(
     games: &[LoadedGame],
@@ -1521,13 +1582,16 @@ fn collect_screen_cf_worker(
                         ) {
                             continue;
                         }
-                        let sig = hand_sig(&b_k, 0);
+                        let Some(preview) = screen_training_preview(&b, &b_k, branch_seed) else {
+                            continue;
+                        };
+                        let sig = hand_sig(&preview, 0);
                         if seen_sigs.contains(&sig) {
                             continue;
                         }
                         seen_sigs.push(sig);
                         let mut fs_obs = HybridObs::new();
-                        observe::encode(&b_k, 0, &game.names, &fs_extra, &mut fs_obs);
+                        observe::encode(&preview, 0, &game.names, &fs_extra, &mut fs_obs);
                         branches.push((a_k, fs_obs, b_k, step_trace));
                     }
 
@@ -1584,6 +1648,7 @@ fn collect_screen_cf_worker(
                                     opp_action: *a_k as i8,
                                     search_value: gid,
                                     safe_fight_mask: 0,
+                                    draw: search::FightDraw::default(),
                                     fight_tick_idx: None,
                                     own_hp_frac: 0.0,
                                     opp_hp_frac: 0.0,
@@ -1622,6 +1687,7 @@ fn collect_screen_cf_worker(
                                 opp_action: best_a as i8,
                                 search_value: gid,
                                 safe_fight_mask: 0,
+                                draw: search::FightDraw::default(),
                                 fight_tick_idx: None,
                                 own_hp_frac: 0.0,
                                 opp_hp_frac: 0.0,
@@ -1642,6 +1708,7 @@ fn collect_screen_cf_worker(
                                     opp_action: *step_a as i8,
                                     search_value: gid,
                                     safe_fight_mask: 0,
+                                    draw: search::FightDraw::default(),
                                     fight_tick_idx: None,
                                     own_hp_frac: 0.0,
                                     opp_hp_frac: 0.0,
@@ -2116,6 +2183,7 @@ fn collect_fight_cf_worker(
                             opp_action: tag,
                             search_value: future_ret - stand_ret,
                             safe_fight_mask: gid,
+                            draw: search::FightDraw::default(),
                             fight_tick_idx: None,
                             own_hp_frac: 0.0,
                             opp_hp_frac: 0.0,
@@ -2136,6 +2204,8 @@ fn collect_paired_selfplay_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
     opts: &PairedSelfPlayOpts,
+    opponents: &[SeatAgent],
+    retries: u8,
     next: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {
     let mut batch = CollectedBatch::new();
@@ -2144,17 +2214,24 @@ fn collect_paired_selfplay_worker(
         SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
         _ => None,
     };
-    let mut s_opp = match &opts.opponent {
+    let mut scratches: Vec<_> = opponents.iter().map(|agent| match agent {
         SeatAgent::Hybrid { net, .. } => Some(net.scratch()),
         _ => None,
-    };
+    }).collect();
 
+    let mut retry = None;
     loop {
-        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let (idx, attempt) = retry.take().unwrap_or_else(|| (next.fetch_add(1, Ordering::Relaxed), 0u8));
         if idx >= opts.deals {
             break;
         }
-        let d_seed = opts.seed.wrapping_add((idx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        let shard = idx % opponents.len();
+        let opponent = &opponents[shard];
+        let s_opp = &mut scratches[shard];
+        // Each retry keeps the opponent and draws a new deal outside the
+        // original range. The seed is independent of worker scheduling.
+        let deal = (idx / opponents.len()) as u64 + u64::from(attempt) * opts.deals as u64;
+        let d_seed = opts.seed.wrapping_add(shard as u64).wrapping_add(deal.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut rng = SplitMix64::new(d_seed);
         let g_idx = (rng.next_u64() as usize) % games.len();
         let game = &games[g_idx];
@@ -2177,7 +2254,7 @@ fn collect_paired_selfplay_worker(
             &mut bat0,
             game,
             cfg,
-            [opts.learner.clone(), opts.opponent.clone()],
+            [opts.learner.clone(), opponent.clone()],
             [true, false],
             leg_seed,
             opts.delay,
@@ -2198,7 +2275,7 @@ fn collect_paired_selfplay_worker(
             &mut bat1,
             game,
             cfg,
-            [opts.opponent.clone(), opts.learner.clone()],
+            [opponent.clone(), opts.learner.clone()],
             [false, true],
             leg_seed ^ 0x55AA_55AA,
             opts.delay,
@@ -2213,14 +2290,19 @@ fn collect_paired_selfplay_worker(
         );
 
         batch.stats.rounds += 2;
-        if res0.truncated || res1.truncated {
-            batch.stats.truncated += (res0.truncated as usize) + (res1.truncated as usize);
+        if res0.truncated || res1.truncated || res0.by_limit || res1.by_limit {
+            if attempt < retries {
+                retry = Some((idx, attempt + 1));
+            }
+            batch.stats.truncated += ((res0.truncated || res0.by_limit) as usize) + ((res1.truncated || res1.by_limit) as usize);
             continue;
         }
         let out0 = b_leg0.outcome.first().copied().unwrap_or(res0.result[0] as f32);
         let out1 = b_leg1.outcome.first().copied().unwrap_or(res1.result[1] as f32);
         // Deal-neutral paired advantage: +1 won both legs, -1 lost both, 0 split (zero deal luck!).
         let paired_outcome = 0.5 * (out0 + out1);
+        b_leg0.shard.fill(shard as u32);
+        b_leg1.shard.fill(shard as u32);
         b_leg0.outcome.fill(paired_outcome);
         b_leg1.outcome.fill(paired_outcome);
 
@@ -2250,6 +2332,7 @@ struct PendingSample {
     opp_action: i8,
     search_value: f32,
     safe_fight_mask: u32,
+    draw: search::FightDraw,
     fight_tick_idx: Option<usize>,
     own_hp_frac: f32,
     opp_hp_frac: f32,
@@ -2257,6 +2340,7 @@ struct PendingSample {
 
 struct RoundSummary {
     result: [i8; 2],
+    by_limit: bool,
     truncated: bool,
     fight_ticks: u32,
     hp_lost: [u32; 2],
@@ -2438,7 +2522,8 @@ fn play_round(
     let mut total_ticks = 0u32;
     let max_total = cfg.max_fight_ticks * 4 + MAX_SCREEN_TICKS * 4;
 
-    let init_hp = [sim::navi_hp(b, 0) as u32, sim::navi_hp(b, 1) as u32];
+    // At round creation the two navi objects may not yet exist.
+    let mut init_hp = None;
     let mut hp_timeline: Vec<[f32; 2]> = Vec::new();
     let mut pending: [Vec<PendingSample>; 2] = [Vec::new(), Vec::new()];
 
@@ -2473,6 +2558,12 @@ fn play_round(
 
         let in_custom = b.round.mode == mode::CUSTOM;
         let fighting = sim::fight_runs(b);
+        if init_hp.is_none() && (in_custom || fighting) {
+            let opening = [sim::navi_hp(b, 0) as u32, sim::navi_hp(b, 1) as u32];
+            if !opening.contains(&0) {
+                init_hp = Some(opening);
+            }
+        }
 
         if in_custom {
             screen_ticks += 1;
@@ -2481,9 +2572,11 @@ fn play_round(
             screen_ticks = 0;
             if fighting && !b.is_dimmed() {
                 fight_ticks += 1;
-                let hp0 = sim::navi_hp(b, 0) as f32 / sim::navi_max_hp(b, 0) as f32;
-                let hp1 = sim::navi_hp(b, 1) as f32 / sim::navi_max_hp(b, 1) as f32;
-                hp_timeline.push([hp0, hp1]);
+                if out_batch.is_some() {
+                    let hp0 = sim::navi_hp(b, 0) as f32 / sim::navi_max_hp(b, 0) as f32;
+                    let hp1 = sim::navi_hp(b, 1) as f32 / sim::navi_max_hp(b, 1) as f32;
+                    hp_timeline.push([hp0, hp1]);
+                }
             }
         }
 
@@ -2583,6 +2676,7 @@ fn play_round(
                                         opp_action: -1,
                                         search_value: f32::NAN,
                                         safe_fight_mask: 0,
+                                        draw: search::FightDraw::default(),
                                         fight_tick_idx: Some(hp_timeline.len()),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,
@@ -2671,6 +2765,7 @@ fn play_round(
                                         opp_action: -1,
                                         search_value: f32::NAN,
                                         safe_fight_mask: 0,
+                                        draw: search::FightDraw::default(),
                                         fight_tick_idx: Some(hp_timeline.len().saturating_sub(1)),
                                         own_hp_frac: own_hp,
                                         opp_hp_frac: opp_hp,
@@ -2859,6 +2954,7 @@ fn play_round(
                                                 opp_action: -1,
                                                 search_value: f32::NAN,
                                                 safe_fight_mask: 0,
+                                                draw: search::FightDraw::default(),
                                         fight_tick_idx: Some(hp_timeline.len()),
                                                 own_hp_frac: own_hp,
                                                 opp_hp_frac: opp_hp,
@@ -2888,6 +2984,7 @@ fn play_round(
                                             opp_action: -1,
                                             search_value: dec.v_search,
                                             safe_fight_mask: 0,
+                                            draw: search::FightDraw::default(),
                                         fight_tick_idx: Some(hp_timeline.len()),
                                             own_hp_frac: own_hp,
                                             opp_hp_frac: opp_hp,
@@ -2966,36 +3063,7 @@ fn play_round(
                                 let luck = srng.next_u64();
                                 // Build the exact root obs if recording this fight decision.
                                 let record_now = want_rec && !b.is_dimmed() && (((srng.next_u64() >> 11) as f64 / ((1u64 << 53) as f64)) as f32) < fight_sample_rate;
-                                let rec_obs = if record_now {
-                                    let mut rsim = sim::sanitize_battle(&snap, s_u8, luck ^ 0x1234);
-                                    let opp_hold = sim::opp_visible_hold(&rsim, s_u8);
-                                    let mut rlog = log0;
-                                    for &held in &past_inputs {
-                                        let mut press = [Keys::empty(); 2];
-                                        press[side] = held;
-                                        press[side ^ 1] = opp_hold;
-                                        if !sim::step_battle(&mut rsim, press) {
-                                            break;
-                                        }
-                                        rlog.push(&rsim);
-                                        if !sim::fight_runs(&rsim) {
-                                            break;
-                                        }
-                                    }
-                                    let extra = HybridExtra {
-                                        delay: knobs.delay,
-                                        log: rlog,
-                                        enemy_stationary_ticks: *enemy_stationary_ticks,
-                                        own_stationary_ticks: *own_stationary_ticks,
-                                        memory: mem0,
-                                        ..HybridExtra::default()
-                                    };
-                                    let mut ro = HybridObs::new();
-                                    observe::encode(&rsim, s_u8, &game.names, &extra, &mut ro);
-                                    Some(ro)
-                                } else {
-                                    None
-                                };
+                                let mut rec_obs = record_now.then(HybridObs::new);
                                 let ctx = HybridFightCtx {
                                     snap,
                                     side: s_u8,
@@ -3010,7 +3078,11 @@ fn play_round(
                                     search_temp: *search_temp,
                                     telemetry: None,
                                 };
-                                let dec = search::decide_fight(ctx, &game.names, net, obs_buf, scratch);
+                                let mut draw = search::FightDraw::default();
+                                let dec = search::decide_fight_recording(
+                                    ctx, &game.names, net, obs_buf, scratch, rec_obs.as_mut(),
+                                    (record_now && teacher_fight_keys.is_none()).then_some(&mut draw),
+                                );
                                 *held_first = dec.first;
                                 *held_after = dec.after;
                                 *held_first_ticks = dec.first_ticks;
@@ -3052,6 +3124,7 @@ fn play_round(
                                         pi_screen: [0.0; spec::SCREEN_ACTIONS],
                                         opp_action: -1,
                                         search_value: sv,
+                                        draw,
                                         safe_fight_mask: if teacher_fight_keys.is_some() { 0 } else { dec.onpolicy_safe_mask },
                                         fight_tick_idx: Some(hp_timeline.len().saturating_sub(1)),
                                         own_hp_frac: own_hp,
@@ -3108,9 +3181,10 @@ fn play_round(
     }
 
     let end_hp = [sim::navi_hp(b, 0) as u32, sim::navi_hp(b, 1) as u32];
+    let init_hp = init_hp.unwrap_or(end_hp);
     let hp_lost = [init_hp[0].saturating_sub(end_hp[0]), init_hp[1].saturating_sub(end_hp[1])];
 
-    // Commit completed round's samples with backfilled outcome & 40-tick realized HP delta.
+    // Commit completed round's samples with backfilled outcome and discounted HP delta.
     if !truncated
         && let Some(batch) = out_batch.as_mut()
     {
@@ -3152,13 +3226,95 @@ fn play_round(
         }
     }
 
-    RoundSummary { result, truncated, fight_ticks, hp_lost }
+    RoundSummary { result, by_limit, truncated, fight_ticks, hp_lost }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::content;
+
+    #[test]
+    fn duel_limits_are_not_draws_and_batched_seeds_match_individual_runs() {
+        let cfg = CollectorConfig {
+            games: vec!["exe6".into()],
+            threads: 2,
+            max_fight_ticks: 1,
+            ..CollectorConfig::default()
+        };
+        let mut pool = HybridCollector::with_contents(cfg, vec![("exe6".into(), content("exe6"))]).unwrap();
+        let a = SeatAgent::Bot(BotKind::Shooter);
+        let b = SeatAgent::Bot(BotKind::Masher);
+        let seeds = [17421, 7818];
+        let brief = pool.duel_seeds(1, a.clone(), b.clone(), &seeds, true).unwrap();
+        assert_eq!(brief[0].truncated, 4);
+        assert_eq!(brief[0].a_wins + brief[0].b_wins + brief[0].draws, 0);
+
+        // Training can opt into a bounded redraw. Even after exhausting
+        // the retries neither leg of an incomplete pair is returned.
+        let opts = PairedSelfPlayOpts {
+            deals: 1,
+            learner: a.clone(),
+            opponent: b.clone(),
+            seed: seeds[0],
+            delay: (8, 8),
+            k: 4,
+            fight_sample_rate: 1.0,
+            judged_cost: 0.0,
+            mirror: true,
+        };
+        let failed = pool.collect_paired_league(opts, &[], 2).unwrap();
+        assert_eq!(failed.stats.rounds, 6);
+        assert_eq!(failed.stats.truncated, 6);
+        assert_eq!(failed.stats.completed, 0);
+        assert_eq!(failed.n, 0);
+
+        pool.cfg.max_fight_ticks = 72_000;
+        let run = |seeds: &[u64]| pool.duel_seeds(1, a.clone(), b.clone(), seeds, true).unwrap().remove(0);
+        let both = run(&seeds);
+        let first = run(&seeds[..1]);
+        let second = run(&seeds[1..]);
+        assert_eq!(both.truncated + first.truncated + second.truncated, 0);
+        assert_eq!(both.a_wins, first.a_wins + second.a_wins);
+        assert_eq!(both.b_wins, first.b_wins + second.b_wins);
+        assert_eq!(both.a_hp_dealt, first.a_hp_dealt + second.a_hp_dealt);
+        assert_eq!(both.b_hp_dealt, first.b_hp_dealt + second.b_hp_dealt);
+        assert!(both.a_hp_dealt + both.b_hp_dealt > 0.0);
+        assert_eq!(both.avg_fight_ticks, (first.avg_fight_ticks + second.avg_fight_ticks) / 2.0);
+    }
+
+    #[test]
+    fn screen_preview_waits_for_our_form_and_hides_opponent_choice() {
+        let game = content("exe6");
+        let maker = Maker::new(&game).unwrap();
+        let side = maker.default_build().unwrap();
+        let m = maker.round_with([side.clone(), side], None, 7).unwrap();
+        let mut b = Set::of(&game, &m, 7).start();
+        for _ in 0..600 {
+            if b.round.mode == mode::CUSTOM && b.custom.sides[0].screen.is_some_and(|s| s.phase == Phase::Choosing) {
+                break;
+            }
+            assert!(sim::step_ticks(&mut b, [PlayerTick::default(); 2]));
+        }
+        let before = b.clone();
+        let requested = b.form_list(0).unwrap().forms[0].unwrap();
+        assert_ne!(requested, b.stats[0].form);
+        let ok = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+        for _ in 0..420 {
+            assert!(sim::step_ticks(&mut b, [ok, ok]));
+            if b.round.mode != mode::CUSTOM {
+                break;
+            }
+        }
+        assert_eq!(b.round.mode, mode::FIGHTING);
+        b.transform_requests[0].form = Some(requested);
+        b.transform_requests[1].form = Some(requested);
+        let preview = screen_training_preview(&before, &b, 42).unwrap();
+        assert_eq!(preview.stats[0].form, requested);
+        assert_eq!(preview.stats[1].form, before.stats[1].form);
+        assert_eq!(b.transform_requests[1].form, Some(requested));
+        assert_eq!(b.stats[0].form, before.stats[0].form);
+    }
 
     #[test]
     fn collector_runs_heuristic_bootstrap_round() {

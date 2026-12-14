@@ -1,6 +1,6 @@
 //! Automatic sandbox behavioral chip fingerprinting (zero manual tags, zero chip-name reliance).
 //!
-//! Runs 3 tiny headless sandbox probes per chip (close melee, far same-row, off-row) directly on
+//! Runs headless sandbox probes for range, guard penetration and aura removal directly on
 //! the real battle engine + Luau chip scripts, caching results once per [`ContentHash`] so renamed
 //! or completely unseen/modded chips automatically inherit accurate behavioral features.
 
@@ -22,11 +22,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Number of measured physical behavioral features per chip.
-pub const PROBE_WIDTH: usize = 24;
+pub const PROBE_WIDTH: usize = 25;
 
 static CACHE: OnceLock<Mutex<HashMap<ContentHash, Arc<Vec<[f32; PROBE_WIDTH]>>>>> = OnceLock::new();
 
-/// Compute or fetch the cached 24-dim behavioral fingerprint table for every chip in `content`.
+/// Compute or fetch the cached 25-dim behavioral fingerprint table for every chip in `content`.
 pub fn chip_profiles(content: &Arc<Content>) -> Arc<Vec<[f32; PROBE_WIDTH]>> {
     let hash = content.hash();
     let map = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -244,6 +244,20 @@ fn enemy_attacked_mask(b: &Battle) -> u16 {
     mask
 }
 
+fn equip_chip(b: &mut Battle, chip: ChipHandle) {
+    // Load single chip directly into Side 0's hand.
+    let mut hand = ChipHand::empty(&b.content);
+    let data = b.content.chip(chip);
+    hand.ids[0] = Some(chip);
+    hand.damage[0] = data.damage;
+    b.hands[0] = hand;
+    if let Some(r0) = sim::navi_ref(b, 0) {
+        let o0 = b.objects.get_mut(r0);
+        o0.chips_held = 1;
+        o0.chip = Some(chip);
+    }
+}
+
 fn run_single_probe(base: &Battle, chip: ChipHandle, p0: (u8, u8), p1: (u8, u8), enemy_guard: bool) -> ProbeOut {
     let mut out = ProbeOut::default();
     let mut b = base.clone();
@@ -257,18 +271,7 @@ fn run_single_probe(base: &Battle, chip: ChipHandle, p0: (u8, u8), p1: (u8, u8),
         b.collision.get_mut(c1).f1.insert(StatusFlags::GUARD);
     }
 
-    // Load single chip directly into Side 0's hand.
-    let mut hand = ChipHand::empty(&b.content);
-    let data = b.content.chip(chip);
-    hand.ids[0] = Some(chip);
-    hand.damage[0] = data.damage;
-    b.hands[0] = hand;
-    if let Some(r0) = sim::navi_ref(&b, 0) {
-        let o0 = b.objects.get_mut(r0);
-        o0.chips_held = 1;
-        o0.chip = Some(chip);
-    }
-
+    equip_chip(&mut b, chip);
     let own_hp0 = sim::navi_hp(&b, 0) as i32;
     let opp_hp0 = sim::navi_hp(&b, 1) as i32;
     let own_bar0 = sim::navi_barrier_hp(&b, 0) as i32;
@@ -400,6 +403,61 @@ fn run_single_probe(base: &Battle, chip: ChipHandle, p0: (u8, u8), p1: (u8, u8),
     out
 }
 
+/// Probe whether `chip` dispels a high-threshold Aura (`barrier_threshold = 255`, `barrier_hp = 255`,
+/// `barrier_timer = 0xFFFF`) via Wind / barrier-removal physics (without needing >=255 raw damage).
+fn run_aura_probe(base: &Battle, chip: ChipHandle, p0: (u8, u8), p1: (u8, u8)) -> bool {
+    let mut b = base.clone();
+    place_navi(&mut b, 0, p0.0, p0.1);
+    place_navi(&mut b, 1, p1.0, p1.1);
+    let Some(r1) = sim::navi_ref(&b, 1) else { return false };
+    let Some(c1) = b.objects.get(r1).collision else { return false };
+    if !b.collision.in_use(c1) {
+        return false;
+    }
+    {
+        let cd = b.collision.get_mut(c1);
+        cd.barrier = 3;
+        cd.barrier_hp = 255;
+        cd.barrier_threshold = 255;
+        cd.barrier_timer = 0xFFFF;
+        cd.barrier_weak = 0;
+    }
+    equip_chip(&mut b, chip);
+    let mut undimmed = 0u32;
+    let mut t = 0u32;
+    while undimmed < 55 && t < 200 {
+        let mut press = [Keys::empty(); 2];
+        if t < 2 {
+            press[0] = Keys::A;
+        }
+        if !sim::step_battle(&mut b, press) {
+            break;
+        }
+        t += 1;
+        if !b.is_dimmed() {
+            undimmed += 1;
+        }
+        if let Some(r) = sim::navi_ref(&b, 1)
+            && let Some(c) = b.objects.get(r).collision
+            && b.collision.in_use(c)
+        {
+            let cd = b.collision.get(c);
+            if cd.barrier == 0x10 {
+                return true;
+            }
+            if !sim::barrier_active(cd.barrier, cd.barrier_hp) {
+                // Intake absorbs even a hit that breaks the aura by damage. Only
+                // removal clears the threshold byte as well as the HP byte.
+                return cd.barrier_threshold == 0;
+            }
+        }
+        if b.round_end().is_some() || !sim::fight_runs(&b) {
+            break;
+        }
+    }
+    false
+}
+
 fn probe_chip(base: &Battle, chip: ChipHandle) -> [f32; PROBE_WIDTH] {
     let data = base.content.chip(chip);
     if data.traits.contains(nettai_battle::content::ChipTraits::NO_ICON_WHEN_NEXT)
@@ -422,6 +480,9 @@ fn probe_chip(base: &Battle, chip: ChipHandle) -> [f32; PROBE_WIDTH] {
     } else {
         false
     };
+    // Cover both adjacent and two-panel attacks.
+    let dispels_aura = run_aura_probe(base, chip, (3, 1), (4, 1))
+        || run_aura_probe(base, chip, (2, 1), (4, 1));
 
     let hits_max = close.hits.max(far.hits).max(off.hits);
     let startup = [close.startup, far.startup, off.startup]
@@ -462,7 +523,8 @@ fn probe_chip(base: &Battle, chip: ChipHandle) -> [f32; PROBE_WIDTH] {
         || gauge.abs() > 0.15
         || self_mv
         || opp_mv
-        || stripped;
+        || stripped
+        || dispels_aura;
 
     [
         (close.dmg / 400.0).clamp(0.0, 2.0),
@@ -489,6 +551,7 @@ fn probe_chip(base: &Battle, chip: ChipHandle) -> [f32; PROBE_WIDTH] {
         if !any_effect { 1.0 } else { 0.0 },
         (own_dmg / 200.0).clamp(0.0, 2.0),
         if stripped { 1.0 } else { 0.0 },
+        if dispels_aura { 1.0 } else { 0.0 },
     ]
 }
 

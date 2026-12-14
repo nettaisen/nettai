@@ -403,6 +403,12 @@ class HybridModel(nn.Module):
         self, obs: dict[str, dict[str, torch.Tensor]], name_dropout: float = 0.0
     ) -> torch.Tensor:
         """HP-blind, name-embedded NNUE-style strategic leaf critic -> `[B, 2]`, matching Rust op-for-op."""
+        return self.fl_out(self.fast_leaf_hidden(obs, name_dropout))
+
+    def fast_leaf_hidden(
+        self, obs: dict[str, dict[str, torch.Tensor]], name_dropout: float = 0.0
+    ) -> torch.Tensor:
+        """Frozen features for fitting a single FastLeaf output without altering the other."""
         gen_x = obs["x"]["general"][:, 0].clamp(-5.0, 5.0).clone()
         gen_x[:, 14:21] = 0.0  # Mask own_hp (14..17) & other_hp (17..21) -> zero mean-reversion confound!
         gen_m = obs["mask"]["general"][:, 0:1].to(gen_x.dtype)
@@ -465,8 +471,7 @@ class HybridModel(nn.Module):
 
         feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp], dim=-1)
         h1 = F.relu(self.fl_fc1(feat))
-        h2 = F.relu(self.fl_fc2(h1))
-        return self.fl_out(h2)
+        return F.relu(self.fl_fc2(h1))
 
     def forward_fast_leaf_v2(
         self,

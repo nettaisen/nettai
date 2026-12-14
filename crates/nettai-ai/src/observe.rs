@@ -2,7 +2,7 @@
 //!
 //! Reads strictly what the viewer's console shows (tested byte-for-byte against
 //! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
-//! with automatic 24-dim sandbox behavioral chip fingerprinting (`probe.rs`)
+//! with automatic 25-dim sandbox behavioral chip fingerprinting (`probe.rs`)
 //! and direct `ScreenChoice` screen state.
 
 use crate::names;
@@ -1052,14 +1052,16 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut HybridObs) {
         }
         let b_up = sim::barrier_active(c.barrier, c.barrier_hp);
         let b_amt = if b_up { (c.barrier_hp as u16).max(c.barrier_threshold as u16).max(1) } else { 0 };
+        let b_thresh = if b_up { c.barrier_threshold } else { 0 };
         if rel == Rel::Own {
             for (k, t) in c.status_timers.iter().enumerate() {
                 row[objects::timers + k] = clip(*t as f32 / 120.0, 0.0, 4.0);
             }
         }
-        // Barrier tier (Barrier10 / Barrier100 / Barrier200 / LifeAura) is visually public to both players.
+        // The public aura visual distinguishes a damage threshold from barrier HP.
         row[objects::barrier] = flag(b_up);
         row[objects::barrier + 1] = clip(b_amt as f32 / 200.0, 0.0, 2.0);
+        row[objects::barrier + 2] = clip(b_thresh as f32 / 200.0, 0.0, 2.0);
     }
     if let Some(a) = o.actor.map(|a| b.actors.get(a)) {
         row[objects::actor] = 1.0;

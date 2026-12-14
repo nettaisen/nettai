@@ -1,7 +1,7 @@
 [package]
 name = "nettai-ai"
 # Hybrid NN AI weights compatibility version (major.minor): bumped when observation spec, action space, or weight format changes.
-version = "0.34.0"
+version = "0.35.0"
 edition.workspace = true
 license.workspace = true
 description = "Hybrid Simulator + Neural Network AI for nettai: exact battle simulation & protocol helpers, observation encoding, search, stateless multi-head Transformer forward pass, telemetry, and live play (`live`)."

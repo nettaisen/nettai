@@ -1,0 +1,249 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1120" height="2380" viewBox="0 0 1120 2380" role="img" aria-labelledby="title desc">
+<title id="title">How Nettai chooses a controller input</title>
+<desc id="desc">LivePlayer asks HybridAi for input. A transformer ranks candidates from a delayed battle snapshot or the current Custom Screen. A worker runs copies of the battle through the same engine. FastLeaf scores each simulated position. Search combines the score with the policy prior. The controller translates a fight decision into held keys, or sends one screen choice. LivePlayer combines both seats into a step and advances the real battle.</desc>
+<style>
+text {font-family:Helvetica,Arial,sans-serif;fill:#18344a;font-size:20px}
+.title{font-size:38px;font-weight:700;letter-spacing:-1px}
+.head{font-size:24px;font-weight:700}
+.small{font-size:18px;fill:#425f73}
+.code{font-family:Menlo,Consolas,monospace;font-size:17px;fill:#425f73}
+.label{font-size:16px;font-weight:700;letter-spacing:1.7px}
+.bg{fill:#f9fbfd}.paper{fill:#fff}
+.neural{fill:#eeeefd;stroke:#aaa9e1}.neuralText{fill:#494499}
+.sim{fill:#e2f4f1;stroke:#80bcb5}.simText{fill:#09695f}
+.control{fill:#e9f0f8;stroke:#9db4cc}
+.line,.edge,.thin{fill:none;stroke-linejoin:round;stroke-linecap:round;stroke:#49667b;stroke-width:2}
+.edge{marker-end:url(#arrow)}.thin{stroke-width:1.3;stroke:#9fb1c0}
+
+.center{text-anchor:middle}.right{text-anchor:end}
+
+.h{font-size:24px;font-weight:bold}
+.s{font-size:18px;fill:#405d73}
+.k{font-size:16px;font-weight:bold;letter-spacing:1.45px}
+.m{font:18px Menlo,Consolas,monospace}
+.b{font-weight:bold}.mid{text-anchor:middle}.end{text-anchor:end}
+.deep{fill:#453e9a}.teal{fill:#00665c}.amber{fill:#8c440a}
+.rule{fill:none;stroke:#c5d2df;stroke-width:1.4}
+
+.policy{fill:#fff0d9;stroke:#dcaa6d}
+
+.pass{fill:none;stroke:#b1601c;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;marker-end:url(#p)}
+.dash{stroke-dasharray:7 6}
+</style>
+<defs>
+ <marker id="arrow" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="10" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M2 1L10 6 2 11" class="line"/></marker>
+
+<marker id="p" viewBox="0 0 12 12" markerWidth="12" markerHeight="12" refX="10" refY="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M2 1L10 6 2 11" fill="none" stroke="#ad5b13" stroke-width="2"/></marker>
+<g id="token">
+ <rect width="169" height="20" rx="3" fill="#d5d4fa"/>
+ <path d="M9 3V17 M24 3V17 M39 3V17 M54 3V17 M69 3V17 M84 3V17 M99 3V17 M114 3V17 M129 3V17 M144 3V17 M159 3V17" stroke="#8782cf" stroke-width="9"/>
+</g>
+
+ <g id="board">
+  <path d="M0 54H120V58H0Z" fill="#9ab1c0"/>
+  <path d="M0 0H60V54H0Z" fill="#c8ddef"/><path d="M60 0H120V54H60Z" fill="#f5d3bd"/>
+  <path d="M0 0H120V54H0Z M0 18H120 M0 36H120 M20 0V54 M40 0V54 M60 0V54 M80 0V54 M100 0V54" fill="none" stroke="#718ca0" stroke-width="1"/>
+  <circle cx="90" cy="27" r="6" fill="#ac502f"/>
+ </g>
+ <g id="grid">
+  <use xlink:href="#board"/><circle cx="30" cy="27" r="6" fill="#195485"/>
+ </g>
+ <g id="layers">
+  <path d="M0 0H128V42H0Z" fill="#d5d3fa" stroke="#7774bc"/>
+  <path d="M0 42H128V46H0Z" fill="#9391ce"/>
+  <path d="M32 0V42 M64 0V42 M96 0V42" stroke="#7774bc"/>
+  <path d="M7 11H25 M39 11H57 M71 11H89 M103 11H121 M7 22H25 M39 22H57 M71 22H89 M103 22H121" fill="none" stroke="#7774bc" stroke-width="3"/>
+ </g>
+ <g id="chip">
+  <rect width="34" height="43" rx="4" fill="#fff" stroke="#619e99" stroke-width="1.4"/>
+  <rect x="5" y="5" width="24" height="19" fill="#bce3dd"/>
+  <path d="M6 30H28 M6 36H20" stroke="#377f7a" stroke-width="2"/>
+ </g>
+ <g id="tokens">
+  <rect width="118" height="15" rx="3" fill="#b6b0ec"/>
+  <path d="M18 0V15 M38 0V15 M58 0V15 M78 0V15 M98 0V15" stroke="#eeeefd" stroke-width="3"/>
+ </g>
+</defs>
+<rect width="1120" height="2380" class="bg"/>
+<text x="58" y="46" class="label">NETTAI   /   0.35   ·   HARD</text>
+<text x="58" y="94" class="title">How Nettai chooses the next input</text>
+<text x="58" y="127" class="small">The policy suggests what to try. The engine simulates those choices. The controller sends the winner.</text>
+
+<!-- The actual controller and its two input paths. -->
+<g transform="matrix(1.1 .17 -.43 .92 82 156)"><use xlink:href="#grid"/></g>
+<text x="138" y="255" class="code center">Battle</text>
+<path class="edge" d="M227 201H282"/>
+<rect x="293" y="158" width="244" height="88" rx="12" class="control"/>
+<text x="415" y="194" class="head center">LivePlayer</text>
+<text x="415" y="222" class="small center">Requests this tick’s input</text>
+<path class="edge" d="M548 201H651"/>
+<text x="599" y="187" class="code center">Ai</text>
+<rect x="662" y="158" width="389" height="88" rx="12" class="control"/>
+<text x="856" y="194" class="head center">HybridAi controller</text>
+<text x="856" y="222" class="small center">Keeps input history and queued commands</text>
+<path d="M856 256V277H318V302 M856 277H805V302" class="edge"/>
+<path d="M318 288V302" class="edge"/>
+<rect x="100" y="312" width="436" height="95" rx="12" class="control"/>
+<rect x="587" y="312" width="436" height="95" rx="12" class="control"/>
+<text x="318" y="344" class="head center">Fight</text>
+<text x="318" y="371" class="small center">Replan every 4 ticks from an 8-tick-old view</text>
+<text x="318" y="394" class="small center">Replay own inputs and hide enemy secrets</text>
+<text x="805" y="344" class="head center">Custom Screen</text>
+<text x="805" y="371" class="small center">Current choices, slots and form</text>
+<text x="805" y="394" class="small center">Keep only legal selections</text>
+<path d="M318 418V454 M805 418V454" class="edge"/>
+<path d="M318 422V454" class="edge"/>
+<text x="561" y="437" class="label center neuralText">OBSERVATIONS</text>
+
+
+<!-- Each row has one feature vector. Highlighted rows are the running example. -->
+<text x="78" y="490" class="head neuralText">What goes into the Transformer?</text>
+<text x="1052" y="490" class="s end">One token per observed row. Skip empty rows.</text>
+<g transform="translate(25 304)">
+<text x="52" y="222" class="k">OBSERVATION</text>
+<text x="425" y="222" class="k end">ROWS × FEATURES</text>
+<text x="488" y="222" class="k">EXAMPLE INPUTS BEFORE ENCODING</text>
+<path d="M52 235H1020 M52 275H1020 M52 315H1020 M52 355H1020 M52 395H1020 M52 435H1020 M52 475H1020 M52 515H1020" class="rule"/>
+<rect x="47" y="316" width="980" height="38" fill="#e3f4f1"/>
+<rect x="47" y="396" width="980" height="38" fill="#e3f4f1"/>
+<g>
+ <text x="52" y="262">Battle summary</text><text x="425" y="262" class="m end">1 × 101</text><text x="488" y="262" class="s">HP, charge, gauge, turn, reaction delay</text>
+ <text x="52" y="302">Panels</text><text x="425" y="302" class="m end">18 × 54</text><text x="488" y="302" class="s">Owner, terrain, coordinates, recent attacks</text>
+ <text x="52" y="342" class="b teal">Visible objects</text><text x="425" y="342" class="m end">≤48 × 124</text><text x="488" y="342" class="s teal">LifeAura on the opponent → threshold 200 / 200 = 1</text>
+ <text x="52" y="382">Hand + last used chip</text><text x="425" y="382" class="m end">≤7 × 172</text><text x="488" y="382" class="s">Chip identity, power, code, measured behavior</text>
+ <text x="52" y="422" class="b teal">Custom Screen slots</text><text x="425" y="422" class="m end">≤12 × 172</text><text x="488" y="422" class="s teal">NorthWind in a slot → aura-removal probe = 1</text>
+ <text x="52" y="462">Forms</text><text x="425" y="462" class="m end">≤12 × 25</text><text x="488" y="462" class="s">Active forms and available transformations</text>
+ <text x="52" y="502">Opponent history</text><text x="425" y="502" class="m end">≤8 × 43</text><text x="488" y="502" class="s">Chips the opponent has already revealed</text>
+</g>
+</g>
+
+<g transform="translate(25 273)">
+<rect x="52" y="570" width="972" height="78" rx="12" class="neural"/>
+<text x="73" y="604" class="deep b">Normalize</text><text x="73" y="631" class="s">Numeric features</text>
+<path d="M238 609H284 M459 609H501 M768 609H819" class="edge"/>
+<text x="369" y="603" class="m mid">80 → 160</text><text x="369" y="631" class="s mid">Learned map</text>
+<text x="636" y="604" class="deep b mid">Add type and name</text><text x="636" y="631" class="s mid">Learned ID embeddings</text>
+<use xlink:href="#token" x="822" y="589"/><text x="905" y="632" class="s mid">160 numbers</text>
+</g>
+
+
+<path d="M318 930V972" class="edge"/>
+<text x="337" y="955" class="s deep">All tokens above</text>
+<text x="1045" y="955" class="s end">Rules (≤96 × 14) join only at pooling</text>
+<path d="M708 949H665V972" class="edge"/>
+<rect x="77" y="983" width="509" height="166" rx="12" class="neural"/>
+<g transform="matrix(.92 .15 -.38 .69 126 1002)">
+<use xlink:href="#layers" y="42"/><use xlink:href="#layers" y="34"/><use xlink:href="#layers" y="26"/><use xlink:href="#layers" y="18"/><use xlink:href="#layers" y="10"/><use xlink:href="#layers" y="2"/></g>
+
+<text x="269" y="1028" class="head deep">6 Transformer blocks</text>
+<text x="269" y="1057" class="s">4 attention heads per block</text>
+<text x="269" y="1083" class="s">160 → 320 → 160 per row</text>
+<text x="331" y="1125" class="s teal mid">NorthWind’s row can attend to the LifeAura row.</text>
+<path class="edge" d="M596 1066H633"/>
+<rect x="644" y="983" width="405" height="166" rx="12" class="neural"/>
+<g transform="translate(40 522)">
+<g stroke="#8680cc" stroke-width="2" fill="none"><path d="M641 492L713 525 641 557 M641 513L713 525 641 535 M713 525H758"/></g>
+<g fill="#5850a9"><circle cx="641" cy="492" r="5"/><circle cx="641" cy="513" r="5"/><circle cx="641" cy="535" r="5"/><circle cx="641" cy="557" r="5"/><circle cx="713" cy="525" r="8"/></g>
+</g>
+
+<text x="812" y="1028" class="head deep">Pool the rows</text>
+<text x="812" y="1057" class="s">4 attention pools</text>
+<text x="812" y="1083" class="s">+ battle summary</text>
+<text x="847" y="1125" class="b deep mid">One 320-number summary</text>
+<path class="line" d="M846 1159V1180H318"/>
+<path class="edge" d="M318 1180V1230"/><path class="edge" d="M846 1180V1230"/>
+<text x="830" y="1206" class="s end deep">Shared summary</text>
+<path d="M510 1168V1190" stroke="#f9fbfd" stroke-width="10"/>
+<path class="edge" d="M510 1159V1219H642V1230"/>
+<text x="521" y="1209" class="s deep">Slot rows</text>
+<!-- The active policy head ranks alternatives and contributes to the search score. -->
+<rect x="100" y="1240" width="436" height="120" rx="12" class="policy"/>
+<rect x="587" y="1240" width="436" height="120" rx="12" class="policy"/>
+<text x="318" y="1276" class="head mid amber">Fight policy</text>
+<text x="318" y="1309" class="mid">20 button combinations</text>
+<text x="318" y="1337" class="s mid">5 directions × A on/off × B on/off</text>
+<text x="805" y="1276" class="head mid amber">Custom Screen policy</text>
+<text x="805" y="1309" class="mid">12 slot scores + 5 form scores</text>
+<text x="805" y="1337" class="s mid">Each slot uses its row and the summary</text>
+<text x="561" y="1394" class="mid amber b">Softmax turns the active policy’s scores into a probability p for each action.</text>
+<path class="pass" d="M318 1410V1451"/><path class="pass" d="M805 1410V1451"/>
+<text x="561" y="1438" class="label amber mid">1   PICK WHAT TO SIMULATE</text>
+<path class="pass dash" d="M90 1300H67V1873H90"/>
+<path class="pass dash" d="M1033 1300H1056V1873H1033"/>
+<text class="s amber mid" transform="translate(57 1603) rotate(-90)">Keep p for scoring</text>
+<text class="s amber mid" transform="translate(1080 1603) rotate(-90)">Keep p for scoring</text>
+<g transform="translate(0 763)">
+<rect x="100" y="699" width="436" height="165" rx="14" class="sim"/>
+<rect x="587" y="699" width="436" height="165" rx="14" class="sim"/>
+<text x="318" y="732" class="head simText center">Fight simulations</text>
+<g transform="matrix(.8 .10 -.32 .8 156 750)"><use xlink:href="#grid"/></g>
+<g transform="matrix(.8 .10 -.32 .8 284 750)"><use xlink:href="#board"/><circle cx="50" cy="27" r="6" fill="#195485"/></g>
+<g transform="matrix(.8 .10 -.32 .8 412 750)"><use xlink:href="#board"/><circle cx="30" cy="9" r="6" fill="#195485"/></g>
+<text x="318" y="842" class="small center">Top moves plus stand, fire and other options</text>
+<text x="805" y="732" class="head simText center">Screen simulations</text>
+<g transform="matrix(1 .1 -.25 1 650 753)"><use xlink:href="#chip"/><use xlink:href="#chip" x="40"/><use xlink:href="#chip" x="80"/></g>
+<path d="M782 781H837" class="edge"/>
+<g transform="matrix(.8 .10 -.32 .8 867 750)"><use xlink:href="#grid"/></g>
+<text x="805" y="842" class="small center">Try top picks and complete legal hands</text>
+<path d="M318 875V915 M805 875V915" class="edge"/>
+<path d="M318 882V915" class="edge"/>
+<text x="561" y="901" class="small center">Simulated states at the end of each branch</text>
+
+<rect x="100" y="926" width="923" height="78" rx="12" class="neural"/>
+<text x="134" y="960" class="head neuralText">FastLeaf</text>
+<text x="134" y="985" class="small">Separate network</text>
+<g class="center">
+<text x="369" y="974" class="code">309 inputs</text>
+<path d="M444 966H492" class="edge"/><text x="531" y="974" class="code">256</text>
+<path d="M572 966H618" class="edge"/><text x="657" y="974" class="code">128</text>
+<path d="M696 966H742" class="edge"/><text x="868" y="974" class="code">2 output scores</text>
+</g>
+</g>
+
+<path class="edge" d="M318 1776V1816"/><path class="edge" d="M805 1776V1816"/>
+<text x="561" y="1803" class="label amber mid">2   ADD THE POLICY TERM</text>
+<rect x="100" y="1826" width="436" height="110" rx="12" class="sim"/>
+<rect x="587" y="1826" width="436" height="110" rx="12" class="sim"/>
+<text x="318" y="1860" class="head mid teal">Rank fight inputs</text>
+<text x="318" y="1891" class="mid">HP outcome + FastLeaf strategy</text>
+<text x="318" y="1918" class="mid amber m">+ 0.01 × ln p</text>
+<text x="805" y="1860" class="head mid teal">Rank screen choices</text>
+<text x="805" y="1891" class="mid">FastLeaf hand score</text>
+<text x="805" y="1918" class="mid amber m">+ 0.005 × max(ln p, −6)</text>
+<path d="M318 1946V2184" class="edge"/>
+<path d="M805 1946V1966" class="edge"/>
+<text x="338" y="1990" class="k">CUSTOM SCREEN EXAMPLE   ·   ILLUSTRATIVE NUMBERS</text>
+<text x="338" y="2026" class="s ">First pick</text>
+<text x="565" y="2026" class="s end">Policy p</text>
+<text x="717" y="2026" class="s end">Hand score</text>
+<text x="893" y="2026" class="s end">Policy term</text>
+<text x="1022" y="2026" class="s end">Final score</text>
+<path d="M338 2038H1022" class="rule"/><rect x="332" y="2081" width="698" height="40" rx="5" fill="#ddf3f0"/>
+<text x="338" y="2067" class="">Cannon</text>
+<text x="565" y="2067" class="m end amber">60%</text>
+<text x="717" y="2067" class="m end ">0.050</text>
+<text x="893" y="2067" class="m end amber">−0.003</text>
+<text x="1022" y="2067" class="m end ">0.047</text>
+<text x="338" y="2108" class="teal b">NorthWind</text>
+<text x="565" y="2108" class="m end amber">20%</text>
+<text x="717" y="2108" class="m end teal b">0.090</text>
+<text x="893" y="2108" class="m end amber">−0.008</text>
+<text x="1022" y="2108" class="m end teal b">0.082</text>
+<text x="338" y="2149" class="s">Other picks share 20%. NorthWind wins because its hand scores higher.</text>
+<path d="M805 2160V2184" class="edge"/>
+<text x="561" y="2180" class="label center">BACK TO HYBRIDAI</text>
+<g transform="translate(0 1010)">
+<rect x="100" y="1185" width="436" height="82" rx="12" class="control"/>
+<rect x="587" y="1185" width="436" height="82" rx="12" class="control"/>
+<text x="318" y="1218" class="code center">apply_decision → Keys</text>
+<text x="318" y="1247" class="small center">Play queued presses or hold buttons</text>
+<text x="805" y="1218" class="code center">step_screen → ScreenChoice</text>
+<text x="805" y="1247" class="small center">Send one choice if the screen still matches</text>
+<path d="M318 1277V1295H805V1277" class="line"/>
+<path d="M561 1295V1314" class="edge"/>
+<text x="561" y="1342" class="center">LivePlayer combines both players’ inputs into the next battle step</text>
+</g>
+
+<path d="M241 2344H24V202H54" class="edge"/>
+<text class="label center" transform="translate(15 1050) rotate(-90)">NEXT TICK</text>
+</svg>

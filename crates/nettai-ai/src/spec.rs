@@ -1,5 +1,5 @@
 //! Observation layout for `nettai-ai`:
-//! - Automatic 24-dim sandbox behavioral chip fingerprinting (`probe.rs`, cached per `ContentHash`).
+//! - Automatic 25-dim sandbox behavioral chip fingerprinting (`probe.rs`, cached per `ContentHash`).
 //! - Direct `ScreenChoice` custom-screen encoding (no cursor navigator or key-probe).
 //! - Explicit 2D relative geometry `(dx, dy)` on panels, objects, and general tokens.
 //! - Versioned by an FNV-1a 64-bit `spec_hash` checked strictly on weight load.
@@ -87,7 +87,7 @@ features! {
         region: 18,
         status: 21,
         timers: 9,
-        barrier: 2,
+        barrier: 3,
         actor: 6,
         action: 11,
         anim: 1,
@@ -98,7 +98,7 @@ features! {
 features! {
     /// A chip in hand / enemy's last used chip (`chips`), or a custom screen
     /// slot (`slots`). Carries static record facts, PA/damage delta, button
-    /// effect, dual-hash name id, and 24-dim automatic sandbox behavioral fingerprint (`probe.rs`).
+    /// effect, dual-hash name id, and 25-dim automatic sandbox behavioral fingerprint (`probe.rs`).
     chips {
         role: 3,
         hand_place: 1,

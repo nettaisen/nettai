@@ -1,4 +1,6 @@
-# The network's forward pass, for the Rust port
+# Legacy recurrent network
+
+This document describes the original recurrent model. For the current Transformer and FastLeaf controller, see the [controller diagram](../docs/design/nettai-ai.svg), [training guide](README.md), [Python model](nettai_ai/hybrid_model.py) and [Rust inference code](../crates/nettai-ai/src/net.rs).
 
 What `nettai_ai/model.py` computes for one decision of one seat, exactly, in the order the Rust side
 (`crates/nettai-training/src/net.rs`) must follow. The weights file is written by `nettai_ai.export`; its

@@ -180,13 +180,12 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
     let n = batch.n;
     d.set_item("n", n)?;
     let (offsets, pos, x, ids) = (PyDict::new(py), PyDict::new(py), PyDict::new(py), PyDict::new(py));
-    for (si, set) in hspec::SETS.iter().enumerate() {
-        let ps = &batch.sets[si];
+    for (set, ps) in hspec::SETS.iter().zip(batch.sets) {
         let m = ps.pos.len();
-        offsets.set_item(set.name, Array1::from_vec(ps.offsets.clone()).into_pyarray(py))?;
-        pos.set_item(set.name, Array1::from_vec(ps.pos.clone()).into_pyarray(py))?;
-        x.set_item(set.name, Array2::from_shape_vec((m, set.width), ps.x.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
-        ids.set_item(set.name, Array2::from_shape_vec((m, set.ids), ps.ids.clone()).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+        offsets.set_item(set.name, Array1::from_vec(ps.offsets).into_pyarray(py))?;
+        pos.set_item(set.name, Array1::from_vec(ps.pos).into_pyarray(py))?;
+        x.set_item(set.name, Array2::from_shape_vec((m, set.width), ps.x).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
+        ids.set_item(set.name, Array2::from_shape_vec((m, set.ids), ps.ids).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
     }
     d.set_item("offsets", offsets)?;
     d.set_item("pos", pos)?;
@@ -200,6 +199,11 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
     d.set_item("hp_delta", Array1::from_vec(batch.hp_delta).into_pyarray(py))?;
     d.set_item("outcome", Array1::from_vec(batch.outcome).into_pyarray(py))?;
     d.set_item("search_value", Array1::from_vec(batch.search_value).into_pyarray(py))?;
+    d.set_item("shard", Array1::from_vec(batch.shard).into_pyarray(py))?;
+    d.set_item("leg_result", Array1::from_vec(batch.leg_result).into_pyarray(py))?;
+    d.set_item("draw_action", Array1::from_vec(batch.draw_action).into_pyarray(py))?;
+    d.set_item("draw_scale", Array1::from_vec(batch.draw_scale).into_pyarray(py))?;
+    d.set_item("draw_logits", Array2::from_shape_vec((n, hspec::FIGHT_ACTIONS), batch.draw_logits).map_err(|e| err(e.to_string()))?.into_pyarray(py))?;
     d.set_item("safe_fight_mask", Array1::from_vec(batch.safe_fight_mask).into_pyarray(py))?;
     d.set_item("game", Array1::from_vec(batch.game).into_pyarray(py))?;
 
@@ -336,7 +340,7 @@ impl PyHybridPool {
         batch_to_pydict(py, batch)
     }
 
-    /// Return `{ (id0, id1): [f32; 24] }` for every chip across all loaded games (for dataset backfilling & name-dropout tests).
+    /// Return `{ (id0, id1): [f32; PROBE_WIDTH] }` for every chip across all loaded games (for dataset backfilling & name-dropout tests).
     fn chip_profiles<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let out = PyDict::new(py);
         for (_game, pairs) in self.collector.chip_profiles_by_ids() {
@@ -347,7 +351,7 @@ impl PyHybridPool {
         Ok(out)
     }
 
-    #[pyo3(signature = (deals, learner, opponent, seed=1, delay=(8, 8), k=4, fight_sample_rate=0.25, judged_cost=0.75, mirror=false))]
+    #[pyo3(signature = (deals, learner, opponent, seed=1, delay=(8, 8), k=4, fight_sample_rate=0.25, judged_cost=0.75, mirror=false, extra_opponents=None, retries=0))]
     #[allow(clippy::too_many_arguments)]
     fn collect_paired_selfplay<'py>(
         &self,
@@ -361,11 +365,14 @@ impl PyHybridPool {
         fight_sample_rate: f32,
         judged_cost: f32,
         mirror: bool,
+        extra_opponents: Option<Vec<Bound<'py, PyDict>>>,
+        retries: u8,
     ) -> PyResult<Bound<'py, PyDict>> {
         let lrn = self.parse_agent(learner)?;
         let opp = self.parse_agent(opponent)?;
         let opts = PairedSelfPlayOpts { deals, learner: lrn, opponent: opp, seed, delay, k, fight_sample_rate, judged_cost, mirror };
-        let batch = py.detach(|| self.collector.collect_paired_selfplay(opts)).map_err(err)?;
+        let extra = extra_opponents.unwrap_or_default().iter().map(|o| self.parse_agent(o)).collect::<PyResult<Vec<_>>>()?;
+        let batch = py.detach(|| self.collector.collect_paired_league(opts, &extra, retries)).map_err(err)?;
         batch_to_pydict(py, batch)
     }
 
@@ -379,9 +386,22 @@ impl PyHybridPool {
         seed: u64,
         mirror: bool,
     ) -> PyResult<Bound<'py, PyList>> {
+        self.duel_seeds(py, deals_per_game, player_a, player_b, vec![seed], mirror)
+    }
+
+    #[pyo3(signature = (deals_per_seed, player_a, player_b, seeds, mirror=true))]
+    fn duel_seeds<'py>(
+        &self,
+        py: Python<'py>,
+        deals_per_seed: usize,
+        player_a: &Bound<'py, PyDict>,
+        player_b: &Bound<'py, PyDict>,
+        seeds: Vec<u64>,
+        mirror: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
         let pa = self.parse_agent(player_a)?;
         let pb = self.parse_agent(player_b)?;
-        let stats = py.detach(|| self.collector.duel(deals_per_game, pa, pb, seed, mirror)).map_err(err)?;
+        let stats = py.detach(|| self.collector.duel_seeds(deals_per_seed, pa, pb, &seeds, mirror)).map_err(err)?;
         let out = PyList::empty(py);
         for s in stats {
             let d = PyDict::new(py);

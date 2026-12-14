@@ -1073,11 +1073,34 @@ fn publish_fight_viz(
 
 /// Execute one fair delayed hybrid fight decision.
 pub fn decide_fight(
+    ctx: HybridFightCtx,
+    names: &HybridNames,
+    net: &HybridNet,
+    obs: &mut HybridObs,
+    scratch: &mut HybridScratch,
+) -> HybridFightDecision {
+    decide_fight_recording(ctx, names, net, obs, scratch, None, None)
+}
+
+/// Distribution at the random draw, before any protocol or charge override.
+/// Keep the sampled action even when the execution changes downstream.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FightDraw {
+    pub action: u8,
+    pub policy_scale: f32,
+    pub logits: [f32; spec::FIGHT_ACTIONS],
+}
+
+/// As [`decide_fight`], optionally retaining the exact delayed, sanitized root used by the policy.
+/// The collector must not replay the delay separately with a different random stream.
+pub fn decide_fight_recording(
     mut ctx: HybridFightCtx,
     names: &HybridNames,
     net: &HybridNet,
     obs: &mut HybridObs,
     scratch: &mut HybridScratch,
+    mut record: Option<&mut HybridObs>,
+    draw: Option<&mut FightDraw>,
 ) -> HybridFightDecision {
     let mut rng = SplitMix64::new(ctx.luck ^ 0xA1_B2C3_D4E5);
     let side = ctx.side;
@@ -1118,7 +1141,8 @@ pub fn decide_fight(
             a.buster.is_some_and(|w| ctx.snap.content.weapon(w).held)
         });
 
-    let mut sim = sim::sanitize_battle(&ctx.snap, side, rng.next_u64());
+    let snapshot_dimmed = ctx.snap.is_dimmed();
+    let mut sim = sim::sanitize_snapshot(ctx.snap, side, rng.next_u64());
     let opp_replay_hold = sim::opp_visible_hold(&sim, side);
     let mut log = ctx.attack_log;
     for &held in &ctx.past_inputs {
@@ -1160,7 +1184,20 @@ pub fn decide_fight(
         p
     };
 
-    if !sim::fight_runs(&sim) || sim::navi_ref(&sim, side).is_none() {
+    let root_extra = HybridExtra {
+        delay: knobs.delay,
+        log,
+        enemy_stationary_ticks: ctx.enemy_stationary_ticks,
+        own_stationary_ticks: ctx.own_stationary_ticks,
+        memory: ctx.memory,
+        ..HybridExtra::default()
+    };
+    let inactive = !sim::fight_runs(&sim) || sim::navi_ref(&sim, side).is_none();
+    if (inactive || sim.is_dimmed()) && let Some(dst) = record.as_deref_mut() {
+        // Special protocol decisions can return before the normal inference pass.
+        observe::encode(&sim, side, names, &root_extra, dst);
+    }
+    if inactive {
         return HybridFightDecision {
             action: stand_action,
             first: keep_b,
@@ -1183,7 +1220,7 @@ pub fn decide_fight(
                 &sim,
                 side,
                 held_ab,
-                ctx.snap.is_dimmed(),
+                snapshot_dimmed,
                 knobs,
                 log,
                 ctx.enemy_stationary_ticks,
@@ -1257,16 +1294,11 @@ pub fn decide_fight(
             }
         }
         // Passive wait while dimmed.
-        let root_extra = HybridExtra {
-            delay: knobs.delay,
-            log,
-            enemy_stationary_ticks: ctx.enemy_stationary_ticks,
-            own_stationary_ticks: ctx.own_stationary_ticks,
-            memory: ctx.memory,
-            ..HybridExtra::default()
-        };
-        observe::encode(&sim, side, names, &root_extra, obs);
-        let root_out = net.forward(obs, HybridHeads::Value, scratch);
+        let root_obs = record.unwrap_or_else(|| {
+            observe::encode(&sim, side, names, &root_extra, obs);
+            obs
+        });
+        let root_out = net.forward(root_obs, HybridHeads::Value, scratch);
         return HybridFightDecision {
             action: stand_action,
             first: keep_b | keep_a,
@@ -1282,22 +1314,15 @@ pub fn decide_fight(
     }
 
     // 3. Normal fight: root NN pass -> (V_root, fight prior, opponent action predictor).
-    let root_extra = HybridExtra {
-        delay: knobs.delay,
-        log,
-        enemy_stationary_ticks: ctx.enemy_stationary_ticks,
-        own_stationary_ticks: ctx.own_stationary_ticks,
-        memory: ctx.memory,
-        ..HybridExtra::default()
-    };
-    observe::encode(&sim, side, names, &root_extra, obs);
-    let root = net.forward(obs, HybridHeads::FightRoot, scratch);
+    let root_obs = record.unwrap_or(&mut *obs);
+    observe::encode(&sim, side, names, &root_extra, root_obs);
+    let root = net.forward(root_obs, HybridHeads::FightRoot, scratch);
     let fight_logits = root.fight.unwrap();
     let opp_logits = root.opp.unwrap();
     let viz_root = viz_sink.map(|_| {
-        let (pa, act) = net.extract_viz(obs, side, scratch);
+        let (pa, act) = net.extract_viz(root_obs, side, scratch);
         let fl = if net.has_fast_leaf() {
-            net.eval_fast_leaf(obs).map(|(fh, wl)| fh + 0.15 * wl.tanh())
+            net.eval_fast_leaf(root_obs).map(|(fh, wl)| fh + 0.15 * wl.tanh())
         } else {
             None
         };
@@ -1420,6 +1445,7 @@ pub fn decide_fight(
     // pure state-changing actions so §6c does zero duplicate rollouts!).
     const HP_ALPHA: f32 = 0.60;
     const HP_CLAMP: f32 = 0.035;
+    let fast_leaf_fight = knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight();
     let mut cached_leaves: [Option<(Battle, AttackHistory)>; spec::FIGHT_ACTIONS] = std::array::from_fn(|_| None);
     let (opp0, wt0) = opp_branches[0];
     let action_plan = |a: usize| -> (Keys, u32, Keys) {
@@ -1447,7 +1473,7 @@ pub fn decide_fight(
     for &a in &cands {
         let (held, fticks, after) = action_plan(a);
         let pure_action = !held.intersects(dir_mask) || held == (Keys::LEFT | Keys::B);
-        let want_cache = knobs.candidates >= 6
+        let want_cache = !fast_leaf_fight && knobs.candidates >= 6
             && (a == stand_action
                 || (pure_action
                     && (held.contains(Keys::A)
@@ -1527,7 +1553,6 @@ pub fn decide_fight(
     // `leaf_v_weight > 0.0` AND `fl_out[1]` fast strategic leaf critic is not already active inside
     // `eval_leaf`: evaluates non-HP strategic value delta across cached state-changing actions
     // BEFORE §6 BFS so Pass-1 and §6 BFS (`step -> fire_a`) stay 100% consistent with zero dance loops!
-    let fast_leaf_fight = knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight();
     let strat_active = !fast_leaf_fight && knobs.candidates >= 6 && knobs.leaf_v_weight > 0.0 && cached_leaves[stand_action].is_some();
     let strat_clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.30 };
     let mut stand_strat_hd: Option<f32> = None;
@@ -2245,6 +2270,27 @@ pub fn decide_fight(
     } else {
         choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
     };
+    if let Some(draw) = draw
+        && !knobs.greedy && knobs.epsilon == 0.0
+    {
+        let (scores, temp, prior) = if onpolicy_safe_mask != 0 {
+            let scores = std::array::from_fn(|i| {
+                if onpolicy_safe_mask & (1 << i) != 0 { fight_logits[i] } else { f32::NEG_INFINITY }
+            });
+            (scores, knobs.temperature.max(0.50), 1.0)
+        } else {
+            (q_scores, q_temp, knobs.prior)
+        };
+        let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        if max.is_finite() && scores[chosen_a].is_finite() {
+            let inv = 1.0 / temp.max(1e-4);
+            *draw = FightDraw {
+                action: chosen_a as u8,
+                policy_scale: prior * inv,
+                logits: scores.map(|v| (v - max) * inv),
+            };
+        }
+    }
     let chosen_q = q_scores[chosen_a];
 
     // Record exact executed action (`one_hot(chosen_a)`), matching `decide_screen`:

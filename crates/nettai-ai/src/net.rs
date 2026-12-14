@@ -200,16 +200,56 @@ pub struct HybridScratch {
     pu: Vec<f32>,
 }
 
+/// Column-major FastLeaf weights. Walk the input once and update independent outputs
+/// in parallel, preserving the original bias-first accumulation order in each lane.
+struct LeafLinear<const N: usize> {
+    columns: Vec<[f32; N]>,
+    bias: [f32; N],
+}
+
+impl<const N: usize> LeafLinear<N> {
+    fn pack(l: Linear) -> Self {
+        assert_eq!(l.rows, N);
+        let mut columns = vec![[0.0; N]; l.cols];
+        for (i, row) in l.w.chunks_exact(l.cols).enumerate() {
+            for (column, &w) in columns.iter_mut().zip(row) {
+                column[i] = w;
+            }
+        }
+        Self { columns, bias: l.b.try_into().unwrap() }
+    }
+
+    #[inline]
+    fn relu(&self, x: &[f32], embedding: &[f32], out: &mut [f32]) {
+        debug_assert_eq!(x.len(), self.columns.len());
+        debug_assert_eq!(out.len(), N);
+        let mut acc = self.bias;
+        for (a, &e) in acc.iter_mut().zip(embedding) {
+            *a += e;
+        }
+        for (column, &v) in self.columns.iter().zip(x) {
+            // Only token projections (including their zero name embedding) clamp raw inputs.
+            let v = if embedding.is_empty() { v } else { v.clamp(-5.0, 5.0) };
+            for j in 0..N {
+                acc[j] += column[j] * v;
+            }
+        }
+        for (y, a) in out.iter_mut().zip(acc) {
+            *y = a.max(0.0);
+        }
+    }
+}
+
 /// Ultra-fast HP-blind, name-embedded NNUE-style strategic leaf critic (`<0.06ms` on 1 CPU core).
 struct FastLeaf {
     names: Vec<f32>,
-    panel: Linear,
-    obj: Linear,
-    hand: Linear,
-    form: Linear,
-    opp: Linear,
-    fc1: Linear,
-    fc2: Linear,
+    panel: LeafLinear<24>,
+    obj: LeafLinear<32>,
+    hand: LeafLinear<32>,
+    form: LeafLinear<16>,
+    opp: LeafLinear<16>,
+    fc1: LeafLinear<256>,
+    fc2: LeafLinear<128>,
     out: Linear,
 }
 
@@ -435,13 +475,13 @@ impl HybridNet {
                 let fl_in = gw + 48 + 64 + 64 + 16 + 16;
                 Some(FastLeaf {
                     names: w.take("fl_names.weight", &[arch.spec.buckets + 1, 8])?,
-                    panel: w.linear("fl_panel", 24, pw)?,
-                    obj: w.linear("fl_obj", 32, ow)?,
-                    hand: w.linear("fl_hand", 32, hw)?,
-                    form: w.linear("fl_form", 16, fw)?,
-                    opp: w.linear("fl_opp", 16, uw)?,
-                    fc1: w.linear("fl_fc1", 256, fl_in)?,
-                    fc2: w.linear("fl_fc2", 128, 256)?,
+                    panel: LeafLinear::pack(w.linear("fl_panel", 24, pw)?),
+                    obj: LeafLinear::pack(w.linear("fl_obj", 32, ow)?),
+                    hand: LeafLinear::pack(w.linear("fl_hand", 32, hw)?),
+                    form: LeafLinear::pack(w.linear("fl_form", 16, fw)?),
+                    opp: LeafLinear::pack(w.linear("fl_opp", 16, uw)?),
+                    fc1: LeafLinear::pack(w.linear("fl_fc1", 256, fl_in)?),
+                    fc2: LeafLinear::pack(w.linear("fl_fc2", 128, 256)?),
                     out: w.linear("fl_out", 2, 128)?,
                 })
             } else {
@@ -514,7 +554,7 @@ impl HybridNet {
             v: vec![0.0; tt * d],
             o: vec![0.0; tt * d],
             w: vec![0.0; tt],
-            ff: vec![0.0; ffn],
+            ff: vec![0.0; ffn * tt],
             row: vec![0.0; d],
             scores: vec![0.0; t * self.pool_heads],
             pool_in: vec![0.0; (self.pool_heads + self.singles.len()) * d],
@@ -594,7 +634,7 @@ impl HybridNet {
 
         // Helper: project one token with [-5, 5] clamp + 8-dim dual-hash name embeddings + ReLU
         #[inline]
-        fn proj_ids_relu(lin: &Linear, names: &[f32], x: &[f32], ids: &[i32], out: &mut [f32]) {
+        fn proj_ids_relu<const N: usize>(lin: &LeafLinear<N>, names: &[f32], x: &[f32], ids: &[i32], out: &mut [f32]) {
             let mut emb = [0.0f32; 8];
             for &id in ids {
                 if id > 0 {
@@ -604,14 +644,7 @@ impl HybridNet {
                     }
                 }
             }
-            for r in 0..lin.rows {
-                let row = &lin.w[r * lin.cols..(r + 1) * lin.cols];
-                let mut acc = lin.b[r] + if r < 8 { emb[r] } else { 0.0 };
-                for c in 0..lin.cols {
-                    acc += row[c] * x[c].clamp(-5.0, 5.0);
-                }
-                out[r] = acc.max(0.0);
-            }
+            lin.relu(x, &emb, out);
         }
 
         let mut tmp = [0.0f32; 32];
@@ -768,23 +801,9 @@ impl HybridNet {
 
         // 2-layer MLP: fl_in -> 256 -> 128 -> 2
         let mut h1 = [0.0f32; 256];
-        for r in 0..256 {
-            let row = &fl.fc1.w[r * at..(r + 1) * at];
-            let mut acc = fl.fc1.b[r];
-            for c in 0..at {
-                acc += row[c] * feat[c];
-            }
-            h1[r] = acc.max(0.0);
-        }
+        fl.fc1.relu(&feat[..at], &[], &mut h1);
         let mut h2 = [0.0f32; 128];
-        for r in 0..128 {
-            let row = &fl.fc2.w[r * 256..(r + 1) * 256];
-            let mut acc = fl.fc2.b[r];
-            for c in 0..256 {
-                acc += row[c] * h1[c];
-            }
-            h2[r] = acc.max(0.0);
-        }
+        fl.fc2.relu(&h1, &[], &mut h2);
         let mut out = [0.0f32; 2];
         for r in 0..2 {
             let row = &fl.out.w[r * 128..(r + 1) * 128];
@@ -1138,11 +1157,12 @@ impl HybridNet {
             for block in &self.blocks {
                 for i in 0..n_trans {
                     layer_norm(&block.ln1, &s.t[i * d..(i + 1) * d], &mut s.a[i * d..(i + 1) * d]);
-                    let a_i = &s.a[i * d..(i + 1) * d];
-                    linear(&block.q, a_i, &mut s.q[i * d..(i + 1) * d]);
-                    linear(&block.k, a_i, &mut s.k[i * d..(i + 1) * d]);
-                    linear(&block.v, a_i, &mut s.v[i * d..(i + 1) * d]);
                 }
+                let len = n_trans * d;
+                let normalized = &s.a[..len];
+                project_tokens(&block.q, normalized, &mut s.q[..len]);
+                project_tokens(&block.k, normalized, &mut s.k[..len]);
+                project_tokens(&block.v, normalized, &mut s.v[..len]);
                 for h in 0..nh {
                     let off = h * dh;
                     for i in 0..n_trans {
@@ -1172,18 +1192,22 @@ impl HybridNet {
                         }
                     }
                 }
-                for i in 0..n_trans {
-                    linear(&block.o, &s.o[i * d..(i + 1) * d], &mut s.row);
-                    let ti = &mut s.t[i * d..(i + 1) * d];
-                    for c in 0..d {
-                        ti[c] += s.row[c];
-                    }
-                    layer_norm(&block.ln2, ti, &mut s.row);
-                    linear_relu(&block.ff1, &s.row, &mut s.ff[..block.ff1.rows]);
-                    linear(&block.ff2, &s.ff[..block.ff1.rows], &mut s.row);
-                    for c in 0..d {
-                        ti[c] += s.row[c];
-                    }
+                // Attention is complete. Reuse its scratch space for both residual branches.
+                project_tokens(&block.o, &s.o[..len], &mut s.q[..len]);
+                for (t, &delta) in s.t[..len].iter_mut().zip(&s.q) {
+                    *t += delta;
+                }
+                for (t, a) in s.t[..len].chunks_exact(d).zip(s.a.chunks_exact_mut(d)) {
+                    layer_norm(&block.ln2, t, a);
+                }
+                let ff = &mut s.ff[..n_trans * block.ff1.rows];
+                project_tokens(&block.ff1, &s.a[..len], ff);
+                for x in &mut *ff {
+                    *x = x.max(0.0);
+                }
+                project_tokens(&block.ff2, ff, &mut s.q[..len]);
+                for (t, &delta) in s.t[..len].iter_mut().zip(&s.q) {
+                    *t += delta;
                 }
             }
         }
@@ -1418,6 +1442,55 @@ pub fn choose(logits: &[f32], temperature: f32, epsilon: f32, greedy: bool, rng:
     Some(last)
 }
 
+/// Apply one projection to a sequence of tokens, preserving the scalar path for
+/// other model widths and for the last one to three tokens.
+fn project_tokens(l: &Linear, x: &[f32], out: &mut [f32]) {
+    debug_assert_eq!(x.len() / l.cols * l.rows, out.len());
+    match l.cols {
+        160 => project_four::<160>(l, x, out),
+        320 => project_four::<320>(l, x, out),
+        _ => {
+            for (token, dst) in x.chunks_exact(l.cols).zip(out.chunks_exact_mut(l.rows)) {
+                linear(l, token, dst);
+            }
+        }
+    }
+}
+
+/// Reuse each weight vector across four tokens. Keep the eight lanes and the
+/// order of additions identical to `dot` so close policy scores break ties identically.
+fn project_four<const N: usize>(l: &Linear, x: &[f32], out: &mut [f32]) {
+    debug_assert!(N.is_multiple_of(8) && N == l.cols);
+    let (tokens, tail) = x.as_chunks::<N>();
+    debug_assert!(tail.is_empty());
+    let (groups, rem) = tokens.as_chunks::<4>();
+    let weights = l.w.as_chunks::<N>().0;
+    for (group, dst) in groups.iter().zip(out.chunks_exact_mut(4 * l.rows)) {
+        for (r, (w, &bias)) in weights.iter().zip(&l.b).enumerate() {
+            let mut sums = [[0.0; 8]; 4];
+            for c in 0..N / 8 {
+                for b in 0..4 {
+                    for k in 0..8 {
+                        sums[b][k] += w[c * 8 + k] * group[b][c * 8 + k];
+                    }
+                }
+            }
+            for (b, a) in sums.iter().enumerate() {
+                dst[b * l.rows + r] = sum_lanes(a) + bias;
+            }
+        }
+    }
+    let tail = &mut out[groups.len() * 4 * l.rows..];
+    for (token, dst) in rem.iter().zip(tail.chunks_exact_mut(l.rows)) {
+        linear(l, token, dst);
+    }
+}
+
+#[inline]
+fn sum_lanes(a: &[f32; 8]) -> f32 {
+    (a[0] + a[1]) + (a[2] + a[3]) + (a[4] + a[5]) + (a[6] + a[7])
+}
+
 #[inline]
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     debug_assert_eq!(a.len(), b.len());
@@ -1429,7 +1502,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
             acc[k] += x[k] * y[k];
         }
     }
-    let mut s = (acc[0] + acc[1]) + (acc[2] + acc[3]) + (acc[4] + acc[5]) + (acc[6] + acc[7]);
+    let mut s = sum_lanes(&acc);
     for (&x, &y) in ar.iter().zip(br) {
         s += x * y;
     }
@@ -1466,6 +1539,50 @@ fn layer_norm(n: &Norm, x: &[f32], out: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn token_batches_match_individual_projections() {
+        let values = |len: usize| (0..len).map(|i| ((i * 71 % 319) as f32 - 150.0) / 97.0).collect::<Vec<_>>();
+        for cols in [16, 160, 320] {
+            let rows = 19;
+            let l = Linear { w: values(rows * cols), b: values(rows), rows, cols };
+            for n in 0..=11 {
+                let x = values(n * cols);
+                let mut result = vec![f32::NAN; n * rows];
+                project_tokens(&l, &x, &mut result);
+                for (t, y) in x.chunks_exact(cols).zip(result.chunks_exact(rows)) {
+                    let mut reference = vec![0.0; rows];
+                    linear(&l, t, &mut reference);
+                    assert!(y.iter().zip(reference).all(|(a, b)| a.to_bits() == b.to_bits()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn leaf_projections_preserve_scalar_order() {
+        fn check<const N: usize>(cols: usize, embedding: &[f32]) {
+            let values = |n| (0..n).map(|i| (i as f32).sin() * 7.0).collect::<Vec<_>>();
+            let x = values(cols);
+            let l = Linear { w: values(N * cols), b: values(N), rows: N, cols };
+            let mut expected = [0.0; N];
+            for (r, y) in expected.iter_mut().enumerate() {
+                let mut acc = l.b[r] + embedding.get(r).copied().unwrap_or(0.0);
+                for c in 0..cols {
+                    let v = if embedding.is_empty() { x[c] } else { x[c].clamp(-5.0, 5.0) };
+                    acc += l.w[r * cols + c] * v;
+                }
+                *y = acc.max(0.0);
+            }
+            let mut actual = [0.0; N];
+            LeafLinear::<N>::pack(l).relu(&x, embedding, &mut actual);
+            assert_eq!(actual, expected);
+        }
+        check::<24>(spec::panels::WIDTH, &[0.0; 8]);
+        check::<32>(spec::chips::WIDTH, &[0.125; 8]);
+        check::<256>(spec::general::WIDTH + 208, &[]);
+        check::<128>(256, &[]);
+    }
 
     /// Verifies a `NETTAI_AI_WEIGHTS` hybrid safetensors file loads cleanly and has Easy/Normal/Hard.
     #[test]

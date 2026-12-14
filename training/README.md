@@ -1,84 +1,57 @@
-# training/
+# Training the Nettai opponent
 
-The learned opponent's trainer (docs/design/training-ai.md §7–§11): recurrent PPO by self-play in a league,
-written in PyTorch, never built with the app. The app runs the exported network with a Rust forward pass
-(MODEL.md describes it exactly).
+The controller runs a Rust implementation of the model in `crates/nettai-ai`. Python trains and evaluates the weights through the `nettai_gym` bridge. The [controller diagram](../docs/design/nettai-ai.svg) follows a delayed observation through the Transformer, search, FastLeaf and the final input. Its example scores are illustrative.
 
-```
-nettai_ai/fake.py        FakePool: §6.6's pool in numpy, with a learnable toy game (tests, --fake)
-nettai_ai/model.py       the network, its MAC count (python -m nettai_ai.model [--size large])
-nettai_ai/rollout.py     per-seat decision streams, compact rollout storage, the collector
-nettai_ai/ppo.py         GAE, the PPO update, input normalization
-nettai_ai/league.py      self-play, PFSP snapshots, scripted players, Elo
-nettai_ai/curriculum.py  the HP curriculum
-nettai_ai/device.py      the device, each thread's CUDA stream, copies that don't wait
-nettai_ai/train.py       the training loop (collector and learner threads, overlapped) and its CLI
-nettai_ai/evaluate.py    checkpoints against bots and each other, per game; Elo
-nettai_ai/export.py      safetensors for the Rust side, and a parity fixture
-nettai_ai/bench.py       the simulation, inference and update timed apart; update variants; the loop (--loop)
-bridge/                  the pyo3 module nettai_gym (its own Cargo workspace)
-cloud/                   setup, run and sync scripts for the cloud machine
-configs/                 smoke.toml (a short run), mac.toml (20 minutes on a Mac), cloud.toml (a full run)
-```
+## Setup
 
-## Locally
-
-Everything goes through [uv](https://docs.astral.sh/uv/); nothing is installed globally.
+Use a checkout with the game content submodules. The headless simulator uses the battle definitions without a graphics or audio pack. From the repository root, run
 
 ```sh
 cd training
-uv sync                                   # Python 3.13, torch, numpy, safetensors, tensorboard, pytest
-uv run pytest -q                          # about two minutes on a laptop's CPU
-uv run python -m nettai_ai.model          # MACs a decision and parameters of the default size
-```
-
-On FakePool (no Rust needed):
-
-```sh
-uv run python -m nettai_ai.train --run-dir runs/try --config configs/smoke.toml --fake
-uv run python -m nettai_ai.evaluate runs/try --fake --envs 20 --rounds 2
-uv run python -m nettai_ai.export runs/try --out runs/try/nettai-ai.safetensors
-uv run tensorboard --logdir runs
-```
-
-On the real engine, build the bridge into this environment once (and after engine changes), then drop
-`--fake`. `uv sync` removes it again (it isn't in the lock file), so run with `uv run --no-sync` after building:
-
-```sh
+uv sync
 uv run maturin develop --release --uv --manifest-path bridge/Cargo.toml
-uv run --no-sync python -m nettai_ai.train --run-dir runs/mac --config configs/mac.toml
-uv run --no-sync python -m nettai_ai.bench --profile     # where the time goes
-uv run --no-sync python -m nettai_ai.bench --variants base --loop 8   # and the loop's
+uv run --no-sync pytest -q
 ```
 
-Training overlaps collection with the update: a collector thread plays the next rollout with a copy of the
-learner's weights (one update behind) while the learner updates on the last one (docs/design/training-ai.md
-§8). There is no other way it runs.
+Rebuild the bridge after changing the engine or observation layout. Use `--no-sync` after building to keep the local extension installed. On a fresh Ubuntu training machine, `training/cloud/setup_hybrid.sh` handles the build and checks the Python and Rust model outputs.
 
-Training writes `RUN_DIR/tb` (TensorBoard), `RUN_DIR/checkpoints` (each with the config, the git commit and the
-observation spec; `--resume` continues the latest) and `RUN_DIR/snapshots` (the league's frozen versions).
-`--init-from CHECKPOINT` (a file, or a run directory's latest) starts a new run from another run's network:
-update 0, a fresh optimizer, league and curriculum, the checkpoint's model widths and input normalization, and the
-GRU's previous-action columns zero where its network had none, so it plays as that checkpoint did (§8).
-Settings: a TOML file (`--config`), a named size (`--size large`), and overrides (`--set ppo.lr=1e-4`).
-`nettai_ai/config.py` has every setting and its default.
+## Paired self-play
 
-Held-out tests (§9): `--train-games exe5,exe6 --eval-games exe4` trains on two games and evaluates on the third
-every `eval.every` updates; `--set env.chip_holdout=0.1` keeps a tenth of each game's chips out of training
-builds and favors them in evaluation builds.
+Start with hybrid safetensors files matching the bridge's observation hash. In the examples, `BASE` is the incumbent and `OLDER` is an earlier neural checkpoint on the same observation layout. Use a fresh output directory.
 
-## In the cloud
+```sh
+uv run --no-sync python -m nettai_ai.paired_grpo "$BASE" runs/league \
+  --league "$OLDER" --threads 16 --deals 320 --iterations 3 --terminal
+```
 
-1. Put the repo on the machine, with its content submodules (the battles are the content's alone: no asset pack,
-   picture or sound goes to the machine):
-   ```sh
-   ssh HOST git clone --recurse-submodules git@github.com:bigfarts/nettai.git nettai     # or rsync the checkout
-   ```
-2. On the machine: `nettai/training/cloud/setup.sh` (Rust, uv, the bridge, tests and a smoke run).
-3. Start a run: `nettai/training/cloud/run.sh first --config configs/cloud.toml` (tmux session `train-first`,
-   TensorBoard on the machine's localhost:6006; `ssh -L 6006:localhost:6006 HOST` to see it).
-4. Locally, fetch checkpoints and logs: `training/cloud/sync.sh HOST nettai first`.
-5. Publish the best checkpoint (by evaluate's Elo) for the app as a release of github.com/nettaisen/nettai-ai
-   (docs/design/training-ai.md §10.5): `uv run python -m nettai_ai.publish runs/first/checkpoints/ckpt_NNNNNNN.pt
-   --release` (the GitHub CLI signed in); the repository's Pages workflow puts it on the site the app reads.
-   (`NETTAI_AI_WEIGHTS=<file>` plays an exported file in the app without publishing it.)
+Each deal runs twice with the same builds and the learner in opposite seats. Both agents play with an eight-tick delay. Workers share a queue of deals across opponents. Each opponent keeps its own sequence of seeds so a single matchup can be reproduced separately. A rejected iteration restarts from the incumbent. The league uses neural opponents only. The separate `hybrid_train` bootstrap workflow can use scripted opponents.
+
+With `--terminal`, the trainer uses the final match result for both tactical and neutral decisions. The collector records the sampled action and its distribution before the controller can override it with a command sequence. The optimizer holds the simulated outcomes fixed and updates the policy's contribution to that distribution. It estimates how much the other leg explains the result using separate seeds. This lets a split deal contribute evidence about each game's decisions.
+
+Without `--terminal`, the trainer updates neutral decisions using a paired outcome and discounted HP changes, with an auxiliary opponent prediction loss. Both modes freeze FastLeaf.
+
+If a training game is interrupted by a simulator limit or error, the collector drops both legs. It tries up to three fresh deals against the same opponent and reports any discarded games. An incomplete batch stops the update. Evaluation always uses the original deals.
+
+On CUDA, the trainer reuses sparse observations on the GPU across epochs when the data and lookup tables fit within half of the free memory. Larger collections use the same minibatch packing as CPU training. The cache lasts for one policy update.
+
+## Custom Screen
+
+```sh
+uv run --no-sync python -m nettai_ai.screen_cf "$BASE" runs/screen.safetensors \
+  runs/first.npz runs/second.npz runs/validation.npz --collect 310000 --threads 16
+```
+
+The collector tries alternative hands with the same random stream. The model sees its own new form after the turn-start sequence and the opponent's pre-screen form. Each branch plays out against the real hidden choice to estimate the return. Only the FastLeaf screen output is fitted. The last file is reserved for validation. The trainer writes weights only when the chosen hands improve on that seed.
+
+## Evaluation
+
+```sh
+uv run --no-sync python -m nettai_ai.evaluate "$CANDIDATE" \
+  --against "$BASE" --both-orders --threads 16
+```
+
+The first comparison uses 120 mirrored games across EXE6, EXE5 and EXE4. Swapping policies again with `--both-orders` checks whether the random streams favor one ordering. The repeated deals are dependent. Use `--suite sp` to stop after the head-to-head comparison.
+
+The full evaluation plays 360 HARD, 360 REST and 480 held-out games against Heuristic Hard. Artificial tick limits invalidate a score. Report wins, losses and draws with the rating. Heuristic Hard anchors the ladder at 1500. A head-to-head Elo difference describes one matchup. Use `nettai_ai.evaluate.ratings` for a joint fit across opponents, counting each result once.
+
+Set `NETTAI_AI_WEIGHTS` to an exported file to test it locally. The publishing tool runs the Rust loading and live battle checks before creating a release with `--release`.

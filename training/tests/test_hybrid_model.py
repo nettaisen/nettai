@@ -155,3 +155,48 @@ def test_pytorch_rust_hybrid_parity(tmp_path: Path) -> None:
         if fin.any():
             assert np.max(np.abs(py_sc[fin] - rs_sc[fin])) < 1e-4
 
+
+
+def test_duel_seeds_matches_separate_mirrored_deals():
+    bridge = pytest.importorskip("nettai_gym")
+    pool = bridge.HybridPool(["exe6", "exe5"], threads=3, max_fight_ticks=300)
+    a = {"kind": "bot", "name": "duelist"}
+    b = {"kind": "bot", "name": "masher"}
+    seeds = [1137, 7331]
+    separate = [pool.duel(2, a, b, seed, True) for seed in seeds]
+    together = pool.duel_seeds(2, a, b, seeds, True)
+    for i, row in enumerate(together):
+        assert row["deals"] == 4
+        for field in ("a_both", "b_both", "split", "a_wins", "b_wins", "draws", "truncated", "a_hp_dealt", "b_hp_dealt"):
+            assert row[field] == pytest.approx(sum(suite[i][field] for suite in separate))
+        assert row["truncated"] + row["a_wins"] + row["b_wins"] + row["draws"] == 8
+        assert row["truncated"] > 0  # The deliberately short limit cannot count as a draw.
+    with pytest.raises(RuntimeError, match="at least one seed"):
+        pool.duel_seeds(2, a, b, [], True)
+
+
+def test_completed_duels_report_hp_loss_after_navis_spawn():
+    bridge = pytest.importorskip("nettai_gym")
+    pool = bridge.HybridPool(["exe5"], threads=2)
+    attacker = {"kind": "bot", "name": "duelist"}
+    target = {"kind": "bot", "name": "still"}
+    result, = pool.duel(1, attacker, target, 13375, True)
+    assert result["truncated"] == 0
+    assert result["a_hp_dealt"] > 0
+
+
+def test_cached_gather_matches_sparse_with_splits_repeats_and_missing_tokens():
+    from nettai_ai.observations import ObservationCache
+
+    raw = _mock_raw_spec()
+    spec = parse_hybrid_spec(raw)
+    batch = _mock_csr_batch(raw, n=24)
+    # An entire missing source should still have a well-defined shape.
+    for key in ("x", "ids", "pos"):
+        batch[key]["rules"] = batch[key]["rules"][:0]
+    batch["offsets"]["rules"].fill(0)
+    device = torch.device("cpu")
+    cache = ObservationCache(batch, spec, device)
+    for indices in (np.arange(24), np.array([4, 5, 4, 1]), np.array([1]), np.array([], dtype=np.int64)):
+        expected = unpack_csr_batch(batch, indices, spec, device)
+        torch.testing.assert_close(cache(indices), expected, atol=0, rtol=0)

@@ -177,6 +177,13 @@ mod tests {
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             assert_eq!(profiles.len(), content.defs.chips.len());
             let mut dmg_chips = 0usize;
+            let dispels = |key: &str| {
+                let i = content.defs.chips.iter().position(|c| &*c.key == key).unwrap();
+                profiles[i][nettai_ai::probe::PROBE_WIDTH - 1]
+            };
+            let wind = if game == "exe6" { "wind_racket" } else { "north_wind" };
+            assert_eq!(dispels(wind), 1.0, "{game}: missed wind removal");
+            assert_eq!(dispels("life_sword"), 0.0, "{game}: raw damage counted as wind");
             let mut stole_chips = 0usize;
             let mut invis_chips = 0usize;
             let mut bar_chips = 0usize;

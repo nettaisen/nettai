@@ -55,7 +55,11 @@ pub fn opp_visible_hold(_b: &Battle, _viewer: u8) -> Keys {
 /// - Clears the opponent's hidden hand (when undimmed), custom screen, and private pad state so
 ///   hidden state never leaks and delayed replay never phantom-releases an opponent's B-charge.
 pub fn sanitize_battle(b: &Battle, side: u8, luck: u64) -> Battle {
-    let mut c = b.clone();
+    sanitize_snapshot(b.clone(), side, luck)
+}
+
+/// Reuse the decision's owned snapshot when the original is no longer needed.
+pub(crate) fn sanitize_snapshot(mut c: Battle, side: u8, luck: u64) -> Battle {
     c.rng = Rng::new(luck as u32);
     let hi = (luck >> 32) as u32;
     c.consoles[0].rng = Rng::new(hi ^ 0x9E37_79B9);
