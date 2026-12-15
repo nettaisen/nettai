@@ -49,6 +49,9 @@ msgstr "行動"
 msgid "Stands still"
 msgstr "動かない"
 
+msgid "Random attacks"
+msgstr "ランダムに攻撃"
+
 msgid "Moves around"
 msgstr "動き回る"
 

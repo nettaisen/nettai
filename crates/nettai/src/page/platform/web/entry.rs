@@ -24,6 +24,13 @@ pub fn stowed(path: &str) {
     nettai_files::listed(crate::paths::data().join(path.trim_start_matches('/')));
 }
 
+/// Finish requesting a device before Slint chooses its window backend.
+/// A browser without WebGPU uses the WebGL window and host compositor.
+#[wasm_bindgen]
+pub async fn prepare_graphics() {
+    nettai_render::arena::prepare_browser().await;
+}
+
 /// The app started. A panic is said on the console. It returns once the window's loop is running on the page's;
 /// an error if the app couldn't start.
 #[wasm_bindgen]

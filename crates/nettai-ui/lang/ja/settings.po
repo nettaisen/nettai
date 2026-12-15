@@ -87,6 +87,18 @@ msgstr "ウィンドウいっぱいに表示"
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "ステージをウィンドウの端まで広げ、HUDも端に寄せます。"
 
+msgid "Projection"
+msgstr "投影方式"
+
+msgid "Orthographic"
+msgstr "平行投影"
+
+msgid "Perspective"
+msgstr "透視投影"
+
+msgid "Orthographic keeps the original view. Perspective shows the battlefield in depth."
+msgstr "平行投影では原作と同じ視点に、透視投影では奥行きのある視点になります。"
+
 msgid "Music"
 msgstr "BGM"
 

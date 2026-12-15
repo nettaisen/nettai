@@ -129,10 +129,19 @@ struct Ask {
     tick: u32,
 }
 
-/// A preview drawn: the frame's pixels at its bucket's density, 0x00RRGGBB.
+/// The worker submits directly on native devices. On the web only the
+/// window can submit to its device. Each preview owns its cached texture.
+enum Preview {
+    #[cfg(not(target_arch = "wasm32"))]
+    Texture(slint::wgpu_30::wgpu::Texture),
+    #[cfg(target_arch = "wasm32")]
+    Prepared(nettai_render::arena::Picture),
+    Pixels(Vec<u32>),
+}
+
 struct Drawn {
     bucket: Bucket,
-    pixels: Vec<u32>,
+    preview: Preview,
 }
 
 /// The previews of one replay, while it is watched. Dropped, the thread is told (its channel closes) and ends at its
@@ -173,10 +182,23 @@ impl Thumbnails {
     pub fn frame(&mut self, now: Instant) -> Option<slint::Image> {
         loop {
             match self.drawn.try_recv() {
-                Ok(Drawn { bucket, pixels }) => {
+                Ok(Drawn { bucket, preview }) => {
                     let (w, h) = (WIDTH * bucket.density as usize, HEIGHT * bucket.density as usize);
-                    let bytes = pixels.len() * 4;
-                    self.cache.put(bucket, stage::image_of(&pixels, w, h), bytes);
+                    let image = match preview {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        Preview::Texture(texture) => slint::Image::try_from(texture).expect("RGBA8 preview"),
+                        #[cfg(target_arch = "wasm32")]
+                        Preview::Prepared(picture) => match nettai_render::arena::Surface::default().submit(picture) {
+                            Ok(texture) => slint::Image::try_from(texture).expect("RGBA8 preview"),
+                            Err(e) => {
+                                log::warn!("GPU preview unavailable: {e}");
+                                self.asked = None;
+                                continue;
+                            }
+                        },
+                        Preview::Pixels(pixels) => stage::image_of(&pixels, w, h),
+                    };
+                    self.cache.put(bucket, image, w * h * 4);
                     if self.asked == Some(bucket) {
                         self.asked = None;
                     }
@@ -256,21 +278,32 @@ fn work(game: Loaded, path: PathBuf, asks: Receiver<Ask>, drawn: Sender<Drawn>) 
         let ask = asks.try_iter().last().unwrap_or(ask);
         let density = ask.bucket.density.max(1) as usize;
         let (w, h) = (WIDTH * density, HEIGHT * density);
-        let mut pixels = vec![0u32; w * h];
         let drew = nettai_frontend::session::in_engine(|| {
             viewer.seek(ask.tick);
             if ask.bucket.both {
                 viewer.set_view(ask.bucket.side);
                 viewer.set_both(true);
-                viewer.present(&mut pixels, w, h);
-            } else {
-                viewer.present_view(ask.bucket.side, &mut pixels, w, h);
             }
+            let frame = viewer.window_frame((!ask.bucket.both).then_some(ask.bucket.side));
+            if nettai_render::arena::supported()
+                && let Ok(picture) = nettai_render::arena::Picture::prepare(&frame, viewer.text(), w, h)
+            {
+                #[cfg(target_arch = "wasm32")]
+                return Preview::Prepared(picture);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Ok(texture) = nettai_render::arena::Surface::default().submit(picture) {
+                    return Preview::Texture(texture);
+                }
+            }
+            let mut pixels = vec![0u32; w * h];
+            nettai_render::present::present(&frame, viewer.text(), &mut pixels, w, h);
+            Preview::Pixels(pixels)
         });
-        if let Err(panic) = drew {
-            return crate::errors::log(&doing, &format_args!("the engine stopped at tick {}: {}", ask.tick, nettai_frontend::session::panic_message(panic.as_ref())));
-        }
-        if drawn.send(Drawn { bucket: ask.bucket, pixels }).is_err() {
+        let preview = match drew {
+            Ok(preview) => preview,
+            Err(panic) => return crate::errors::log(&doing, &format_args!("the engine stopped at tick {}: {}", ask.tick, nettai_frontend::session::panic_message(panic.as_ref()))),
+        };
+        if drawn.send(Drawn { bucket: ask.bucket, preview }).is_err() {
             return;
         }
     }

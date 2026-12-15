@@ -123,3 +123,76 @@ fn renders_a_live_battle_to_png() {
     assert!(at_100.iter().any(|&[x, y, w, h]| (x..x + w).contains(&60) && (y..y + h).contains(&105) && (x..x + w).contains(&45) && (y..y + h).contains(&117)), "{marks}");
     std::fs::remove_dir_all(&out).ok();
 }
+
+/// Exercise the real battle-to-GPU path using synthetic art. Toggling
+/// between views must leave both the battle and the 2D picture untouched.
+#[test]
+#[ignore = "requires a native GPU"]
+fn tabletop_keeps_live_sprite_art_and_battle_state() {
+    use nettai_render::{Projection, arena};
+    use nettai_battle::input::Keys;
+
+    eprintln!("GPU: {}", arena::adapter().unwrap());
+    let content = testing::content();
+    let graphics = nettai_render::graphics::GameGraphics::new(std::sync::Arc::new(assets())).with_numbers(std::sync::Arc::new(testing::asset_numbers(&content)));
+    let settings = nettai_battle::BattleSettings::on(&content, content.stage_by_key(testing::LINK_BATTLE));
+    let folder = folder_of(&content, &[("gun_del_sol_3", 13)]);
+    let setup = live_setup(&content, settings, [folder, folder], "falzar", 1);
+    let live = LivePlayer::new(nettai_match::Set::new(content, setup, [folder, folder]));
+    let mut player = Player::with(Renderer::with_graphics(graphics), None, None, Box::new(live));
+    for _ in 0..100 {
+        assert!(player.tick(Keys::empty()));
+    }
+    let before = player.frame();
+    let digest = player.battle().digest();
+    let mut original = vec![0u32; 720 * 480];
+    assert!(player.window_frame().arena.is_some());
+    player.present(&mut original, 720, 480);
+    player.renderer().set_projection(Projection::Perspective);
+    let frame = player.window_frame();
+    assert!(frame.arena.is_some());
+    let mut picture = vec![0u32; 720 * 480];
+    nettai_render::present::present(&frame, None, &mut picture, 720, 480);
+    // Check the original green art on both standees, well above their
+    // feet, and the red and blue halves of the actual field texture.
+    // At 240 columns the front edge spans 238 and the middle row
+    // spans 215. Its second and fifth panel centers project to 66 and 174.
+    for (x, side) in [(66, 0xff0000), (174, 0x0000ff)] {
+        assert_eq!(picture[103 * 3 * 720 + x * 3], 0x00ff00);
+        // The original shadow extends past the body on both sides.
+        assert_eq!(picture[117 * 3 * 720 + (x+10) * 3], nettai_render::compose::to_rgb(SHADOW));
+        let sample = picture[135 * 3 * 720 + x * 3];
+        assert_eq!(sample & !side, 0);
+        assert!(sample & side != 0);
+    }
+    assert_ne!(original, picture);
+
+    // Sample the camera without ticking the game. The solid green fighter
+    // should move between the endpoints, with no blended or doubled edges.
+    let mut middle = vec![0; picture.len()];
+    for (progress, expected) in [(0., &original), (1., &picture)] {
+        nettai_render::present::try_present(&player.window_frame_at(progress), None, &mut middle, 720, 480).unwrap();
+        assert_eq!(&middle, expected);
+    }
+    nettai_render::present::try_present(&player.window_frame_at(0.5), None, &mut middle, 720, 480).unwrap();
+    let body_span = |image: &[u32]| {
+        let row = &image[105 * 3 * 720..][..360];
+        let green = nettai_render::compose::to_rgb(BODY);
+        let left = row.iter().position(|&pixel| pixel == green).unwrap();
+        let right = row.iter().rposition(|&pixel| pixel == green).unwrap();
+        assert!(row[left..=right].iter().all(|&pixel| pixel == green));
+        (left, right)
+    };
+    let (l0, r0) = body_span(&original);
+    let (lm, rm) = body_span(&middle);
+    let (l1, r1) = body_span(&picture);
+    assert!(l0 < lm && lm < l1 && r0 < rm && rm < r1);
+
+    player.renderer().set_projection(Projection::Orthographic);
+    player.present(&mut picture, 720, 480);
+    assert_eq!(original, picture, "switching back must restore every display pixel");
+    let after = player.frame();
+    assert_eq!(before.pixels, after.pixels);
+    assert_eq!(before.depth, after.depth);
+    assert_eq!(digest, player.battle().digest());
+}

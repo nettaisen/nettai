@@ -7,12 +7,12 @@
 //! new picture, which that same frame draws. The picture is the size of the
 //! frame's largest whole multiple that fits the space, in the display's
 //! pixels, and with the window filled the frame as wide and as tall as the
-//! space at that multiple ([`fit`]): presented at the window's density (or
-//! the display's, sharper), drawn with the nearest pixel up to the
-//! display's. Nothing else of the window is presented.
+//! space at that multiple ([`fit`]). A wgpu window samples the completed
+//! texture directly. The host fallback uploads packed pixels.
 
 use nettai_frontend::game::Enhancements;
 use nettai_frontend::player::Player;
+use nettai_render::Projection;
 use nettai_render::compose::{HEIGHT, Size, WIDTH};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::time::Duration;
@@ -20,7 +20,7 @@ use web_time::Instant;
 
 /// How the picture fits a space: the display's pixels a frame pixel takes
 /// (`scale`), the pixels a frame pixel takes in the picture presented
-/// (`density`, which divides `scale`), and the frame's columns and rows
+/// (`density`, up to `scale`), and the frame's columns and rows
 /// (`columns`, `rows`: the original's 240 and 160, or with the window filled
 /// as many as the space has at the scale, `nettai_render::compose::Size`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,14 +77,9 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 /// the window's density (the scale over the factor, rounded up), or the
 /// display's when `sharp`.
 ///
-/// What is presented is drawn on the CPU and scaled the rest of the way by
-/// the window, with the nearest pixel. So the density of a picture with
-/// something finer than the frame's pixels to draw (the sharp text or HUD,
-/// the smooth motion: `Enhancements::fine`) is held to [`MOST_DENSITY`] (a
-/// 1440x960 picture: on a 4K display it was 9 to 13 times the frame, a
-/// picture 4 to 7 times the work, every frame), and one's with nothing finer
-/// is 1: the window's scaling is the same picture.
-///
+/// With wgpu, `sharp` uses the display's physical pixels. The host
+/// fallback limits its work to MOST_DENSITY. Both GPU cameras use the same
+/// viewport and density, even with every optional enhancement off.
 /// The density needn't divide the scale: drawn with the nearest pixel at
 /// exactly `scale` display pixels a frame pixel, every frame pixel is a
 /// square of `scale` display pixels whatever the density, as each display
@@ -94,7 +89,7 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 pub fn fit(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
     let scale = ((width / WIDTH as f32).min(height / HEIGHT as f32).floor() as u32).max(1);
     let (columns, rows) = (columns(width, scale, enhancements.fill), rows(height, scale, enhancements.fill));
-    if !enhancements.fine() {
+    if !sharp && !enhancements.fine() {
         return Fit { scale, density: 1, columns, rows };
     }
     if sharp {
@@ -164,8 +159,9 @@ pub struct Surface {
     /// The picture is out of date: a tick ran, or the room or the language changed.
     pub stale: bool,
     fit: Option<Fit>,
+    gpu: nettai_render::arena::Surface,
     buffer: Vec<u32>,
-    /// The images' pixels: two, written in turn. The one written last is the image the window shows while the
+    /// Host fallback pixels: two buffers, written in turn. The one written last is the image the window shows while the
     /// other is written, which the window let go of when it drew the last picture, so writing it allocates
     /// nothing. (Were an image of it still held, Slint copies it first rather than write under it.)
     pixels: [SharedPixelBuffer<Rgba8Pixel>; 2],
@@ -185,6 +181,7 @@ impl Surface {
             id: MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             stale: true,
             fit: None,
+            gpu: Default::default(),
             buffer: Vec::new(),
             pixels: [SharedPixelBuffer::new(0, 0), SharedPixelBuffer::new(0, 0)],
             turn: 0,
@@ -202,10 +199,8 @@ impl Surface {
         self.fit = None;
     }
 
-    /// The picture for `fit`, if it changed since the last: `present` draws a frame as wide as it is given
-    /// into a buffer of the width and height it is given, which becomes a new image (an image is what every
-    /// renderer draws: docs/app.md §1), its pixels the next of the two kept. None when the picture didn't change.
-    pub fn picture(&mut self, fit: Fit, present: impl FnOnce(Size, &mut [u32], usize, usize)) -> Option<Image> {
+    /// Build the frame only if this surface or its size changed.
+    pub fn picture(&mut self, fit: Fit, present: impl FnOnce(&mut Surface, Fit) -> Image) -> Option<Image> {
         if self.fit != Some(fit) {
             self.fit = Some(fit);
             self.stale = true;
@@ -214,16 +209,43 @@ impl Surface {
             return None;
         }
         self.stale = false;
+        Some(present(self, fit))
+    }
+
+    pub fn frame(&mut self, fit: Fit, frame: &nettai_render::Frame, mut text: Option<&mut nettai_render::vfont::TextRenderer>) -> Image {
+        let (w, h) = fit.presented();
+        if nettai_render::arena::supported() {
+            // Very large windows can exceed the adapter's texture limit.
+            // Keep the whole-pixel scale and retry at a lower density.
+            let mut density = fit.density.max(1) as usize;
+            loop {
+                let size = (frame.width() * density, frame.height() * density);
+                match self.gpu.picture(frame, text.as_deref_mut(), size.0, size.1) {
+                    Ok(texture) => return Image::try_from(texture).expect("RGBA8 presentation texture"),
+                    Err(e) => log::warn!("GPU picture unavailable at {density}x: {e}"),
+                }
+                if density == 1 {
+                    break;
+                }
+                density /= 2;
+            }
+        }
+        self.packed(fit, |out| {
+            nettai_render::present::present(frame, text.as_deref_mut(), out, w, h);
+        })
+    }
+
+    fn packed(&mut self, fit: Fit, present: impl FnOnce(&mut [u32])) -> Image {
         let (w, h) = fit.presented();
         self.buffer.resize(w * h, 0);
-        present(fit.size(), &mut self.buffer, w, h);
+        present(&mut self.buffer);
         let pixels = &mut self.pixels[self.turn];
         self.turn ^= 1;
         if (pixels.width(), pixels.height()) != (w as u32, h as u32) {
             *pixels = SharedPixelBuffer::new(w as u32, h as u32);
         }
         rgba(&self.buffer, pixels.make_mut_slice());
-        Some(Image::from_rgba8_premultiplied(pixels.clone()))
+        Image::from_rgba8_premultiplied(pixels.clone())
     }
 }
 
@@ -282,10 +304,39 @@ impl Showing {
     }
 }
 
+/// The window clock keeps the lens moving while a menu holds the battle.
+/// Store progress before easing so a reversal retraces the current move.
+#[derive(Clone, Copy)]
+struct CameraMove {
+    start: Instant,
+    from: f32,
+    to: f32,
+}
+
+impl CameraMove {
+    const LENGTH: Duration = Duration::from_millis(360);
+
+    fn new(now: Instant, from: Projection, to: Projection, moving: Option<Self>) -> Self {
+        let from = moving.map_or_else(|| from.perspective(), |m| m.phase(now));
+        Self { start: now, from, to: to.perspective() }
+    }
+
+    fn phase(self, now: Instant) -> f32 {
+        let elapsed = now.saturating_duration_since(self.start).as_secs_f32() / Self::LENGTH.as_secs_f32();
+        if self.to > self.from { (self.from + elapsed).min(self.to) } else { (self.from - elapsed).max(self.to) }
+    }
+
+    fn sample(self, now: Instant) -> (f32, bool) {
+        let t = self.phase(now);
+        (t * t * (3. - 2. * t), t == self.to)
+    }
+}
+
 /// A battle being shown: the player, and its picture.
 pub struct Stage {
     pub player: Player,
     pub surface: Surface,
+    camera: Option<CameraMove>,
     last: Option<Instant>,
     pub samples: Vec<[f32; 2]>,
     pub stats: Option<Stats>,
@@ -300,11 +351,22 @@ impl Stage {
         Stage {
             player,
             surface: Surface::new(),
+            camera: None,
             last: None,
             samples: Vec::new(),
             stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()),
             seen: None,
             drawing: None,
+        }
+    }
+
+    pub fn set_projection(&mut self, projection: Projection, animate: bool) {
+        let renderer = self.player.renderer();
+        let previous = renderer.enhancements().projection;
+        if previous != projection {
+            self.camera = animate.then(|| CameraMove::new(Instant::now(), previous, projection, self.camera));
+            renderer.set_projection(projection);
+            self.surface.stale = true;
         }
     }
 
@@ -357,10 +419,22 @@ impl Stage {
     /// the latency figures.
     pub fn picture(&mut self, fit: Fit) -> Option<Image> {
         let started = Instant::now();
+        let perspective = self.camera.map(|camera| {
+            let (p, done) = camera.sample(started);
+            self.surface.stale = true;
+            if done {
+                self.camera = None;
+            }
+            p
+        });
         let player = &mut self.player;
-        let shown = self.surface.picture(fit, |size, buffer, w, h| {
-            player.renderer().size = size;
-            player.present(buffer, w, h)
+        let shown = self.surface.picture(fit, |surface, fit| {
+            player.renderer().size = fit.size();
+            let frame = match perspective {
+                Some(p) => player.window_frame_at(p),
+                None => player.window_frame(),
+            };
+            surface.frame(fit, &frame, player.text())
         });
         if shown.is_none() {
             return shown;
@@ -436,6 +510,22 @@ impl Stage {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_camera_move_eases_and_can_reverse_without_jumping() {
+        let start = Instant::now();
+        let quarter = CameraMove::LENGTH / 4;
+        let forward = CameraMove::new(start, Projection::Orthographic, Projection::Perspective, None);
+        assert_eq!(forward.sample(start), (0., false));
+        assert_eq!(forward.sample(start + quarter), (0.15625, false));
+        let midway = start + quarter * 2;
+        assert_eq!(forward.sample(midway), (0.5, false));
+        assert_eq!(forward.sample(start + CameraMove::LENGTH), (1., true));
+        let reverse = CameraMove::new(midway, Projection::Perspective, Projection::Orthographic, Some(forward));
+        assert_eq!(forward.sample(midway), reverse.sample(midway));
+        assert_eq!(reverse.sample(midway + quarter), forward.sample(start + quarter));
+        assert_eq!(reverse.sample(midway + quarter * 2), (0., true));
+    }
+
     /// The picture takes the largest whole multiple of the frame that fits,
     /// presented at the window's density: on a display of two pixels a
     /// point, half the scale (each picture pixel drawn as four).
@@ -457,8 +547,13 @@ mod tests {
         assert_eq!(enhanced(3840.0, 2160.0, 1.0, false), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
         assert_eq!(enhanced(3840.0, 2160.0, 1.0, true), Fit { columns: 295, rows: 166, ..at(13, 13) });
         // The original's: the frame's own pixels, the window scaling them, its 240 by 160.
+        let diorama = Enhancements { projection: nettai_render::Projection::Perspective, ..Enhancements::ALL };
+        assert_eq!(fit(2560.0, 1600.0, 2.0, true, diorama).presented(), (2560, 1600));
+        assert_eq!(fit(1920.0, 1280.0, 2.0, true, diorama), at(8, 8));
         assert_eq!(fit(3840.0, 2160.0, 1.5, false, Enhancements::NONE), at(13, 1));
-        assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements::NONE), at(8, 1));
+        for projection in [nettai_render::Projection::Orthographic, nettai_render::Projection::Perspective] {
+            assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements { projection, ..Enhancements::NONE }), at(8, 8));
+        }
         // The window filled alone: as large as the space, but nothing finer than its pixels to draw.
         assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { fill: true, ..Enhancements::NONE }), Fit { scale: 6, density: 1, columns: 320, rows: 180 });
         // Any of the others without it: the original's size, at the window's density.
@@ -481,7 +576,7 @@ mod tests {
         assert_eq!(enhanced(1920.0, 1080.0).presented(), (1920, 1080));
         assert_eq!(enhanced(1920.0, 1080.0).original().presented(), (1440, 960));
         // The original's: its 240 by 160 whatever the space.
-        assert_eq!(fit(1920.0, 1080.0, 1.0, true, Enhancements::NONE), Fit { scale: 6, density: 1, columns: 240, rows: 160 });
+        assert_eq!(fit(1920.0, 1080.0, 1.0, true, Enhancements::NONE), Fit { scale: 6, density: 6, columns: 240, rows: 160 });
     }
 
     /// A surface's pictures are written into two buffers in turn: once the window let go of a picture's image,
@@ -493,7 +588,7 @@ mod tests {
         let fit = Fit { scale: 1, density: 1, columns: WIDTH as u32, rows: HEIGHT as u32 };
         let next = |surface: &mut Surface, n: u32| {
             surface.stale = true;
-            surface.picture(fit, |_, buffer, _, _| buffer.fill(n)).expect("a stale picture is presented")
+            surface.picture(fit, |surface, fit| surface.packed(fit, |buffer| buffer.fill(n))).expect("a stale picture is presented")
         };
         let pixels = |image: &Image| image.to_rgba8_premultiplied().expect("an image of pixels");
         let (first, second) = (next(&mut surface, 1), next(&mut surface, 2));

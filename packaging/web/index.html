@@ -246,6 +246,7 @@ async function main() {
   }, 250);
 
   try {
+    await nettai.prepare_graphics();
     nettai.start();
   } catch (e) {
     // (winit leaves its start by an exception, its loop then the page's.)

@@ -7,7 +7,7 @@
 //!
 //! Slint's selector offers Android its own android-activity backend alone, which reads the activity's input itself
 //! and lets the app hear none of it; so the app sets Slint's winit backend itself, its event loop the activity's
-//! (kept first: [`android_main`]), with femtovg on the activity's OpenGL ES.
+//! (kept first: [`android_main`]), with femtovg on wgpu or OpenGL ES.
 //!
 //! The activity has a window to draw on only from winit's `resumed` to its `suspended`: Android takes it away while
 //! the app is in the background, and gives a new one when it is back. Slint's winit backend makes its windows as soon
@@ -111,8 +111,14 @@ pub(crate) fn select_backend() -> Result<(), slint::PlatformError> {
     let activity = activity().map_err(slint::PlatformError::Other)?.clone();
     let mut events = EventLoop::<SlintEvent>::with_user_event();
     events.with_android_app(activity);
-    let backend = i_slint_backend_winit::Backend::builder()
-        .with_renderer_name("femtovg")
+    let backend = i_slint_backend_winit::Backend::builder();
+    let backend = match crate::graphics() {
+        Some(config) => backend
+            .with_renderer_name("femtovg-wgpu")
+            .request_graphics_api(i_slint_core::graphics::RequestedGraphicsAPI::WGPU30(config)),
+        None => backend.with_renderer_name("femtovg"),
+    };
+    let backend = backend
         .with_event_loop_builder(events)
         .with_custom_application_handler(Box::new(Activity { window: false }))
         .build()?;

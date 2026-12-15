@@ -42,6 +42,7 @@ export enum PracticeOption {
     // arena's place, "12 / 47"; a background's name; none: Random).
     arena,
     background,
+    projection,
     // The battle's music (the player's one pick for the visit): the row's text is its name.
     music,
     // The headings of the rows of two columns under them: YOU and DUMMY, over the player's column and the dummy's.
@@ -143,8 +144,7 @@ export global PracticeView {
     // Live Neural Network visualizer: badge + expandable inspector panel over the practice battle.
     in-out property <bool> ai-viz-open;
     in property <AiVizData> ai-viz;
-    // The dummy's Action offers Fights (the app built with its `ai` feature): its values are Stands still, Moves
-    // around, Fights and A second pad; without it, Stands still, Moves around and A second pad.
+    // The Action values follow ACTIONS in screens/practice.rs.
     in property <bool> fights;
 
     // ---- What the Rust half says in words.
@@ -191,6 +191,9 @@ export global PracticeView {
         if option == PracticeOption.background {
             return @tr("Background");
         }
+        if option == PracticeOption.projection {
+            return @tr("Projection");
+        }
         if option == PracticeOption.music {
             return @tr("Music");
         }
@@ -215,11 +218,15 @@ export global PracticeView {
         return "";
     }
     pure public function value(option: PracticeOption, value: int) -> string {
+        if option == PracticeOption.projection {
+            return value == 0 ? @tr("Orthographic") : @tr("Perspective");
+        }
         if option == PracticeOption.action {
             return value == 0 ? @tr("Stands still")
                 : (value == 1 ? @tr("Moves around")
                 : (value == 2 && PracticeView.fights ? @tr("Fights")
-                : (value == 3 && PracticeView.fights ? @tr("AI vs AI") : @tr("A second pad"))));
+                : (value == 3 && PracticeView.fights ? @tr("AI vs AI")
+                : (value == 4 ? @tr("Random attacks") : @tr("A second pad")))));
         }
         if option == PracticeOption.level || option == PracticeOption.your-level {
             return value == 0 ? @tr("level" => "Easy") : (value == 1 ? @tr("level" => "Normal") : @tr("level" => "Hard"));

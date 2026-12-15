@@ -43,6 +43,12 @@ retired nettai-demo's for the same, so the verification's scripts took it as the
   glide, the gauge's smooth fill, the banners' squash and the custom screen's slide of the field at the output's resolution, docs/frontend.md §3, "Enhanced and original"; `original` as the original does, the
   text in the game's own fonts into the frame, which the frame comparison uses), and `--font <file>` puts
   another TrueType or OpenType font in the bundled one's place.
+- The default projection is `orthographic`. Use `--text enhanced,perspective` for the tabletop
+  camera with the regular enhancements or `--text perspective` with pixel text and HUD.
+  Set `--png-scale 4` for a larger render. Both cameras share the same wgpu scene and
+  compositor. Perspective requires a hardware GPU.
+  The native frame writer and `--time` use GPU composition when available. Timings include the
+  readback to host memory for capture. The live window skips that copy.
 - `--lang en|ja` the language of the battle's words (default `en`; docs/frontend.md §3, "Languages").
 - `--match FILE` is a match file (docs/frontend.md §6): its setup said on the terminal (the folders with
   `--show-folders`), its frames rendered with `--headless`, and with `--audit-content` the game whose content is

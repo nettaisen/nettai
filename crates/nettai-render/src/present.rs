@@ -56,8 +56,27 @@ impl Placement {
 /// as [`Placement::fit`] places it, black around it, and with `text` its
 /// text items over it.
 pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], w: usize, h: usize) -> Placement {
+    try_present(frame, text, out, w, h).unwrap_or_else(|error| {
+        #[cfg(not(target_arch = "wasm32"))]
+        log::error!("GPU presentation failed: {error}");
+        #[cfg(target_arch = "wasm32")]
+        let _ = error;
+        out.fill(0);
+        Placement::fit(frame.width(), frame.height(), w, h)
+    })
+}
+
+/// Like [`present`], returning readback errors so an export never writes
+/// a blank picture when the device cannot produce the requested size.
+pub fn try_present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], w: usize, h: usize) -> Result<Placement, String> {
     let place = Placement::fit(frame.width(), frame.height(), w, h);
     clear_around(&place, out, w, h);
+    if frame.arena.is_some() || !frame.planes.is_empty() {
+        #[cfg(not(target_arch = "wasm32"))]
+        return crate::arena::present(frame, text, &place, out, w).map(|()| place);
+        #[cfg(target_arch = "wasm32")]
+        return Err("WebGPU pictures require asynchronous capture".into());
+    }
     draw_picture(frame, &place, out, w);
     // (The overlays' depth keys on the output pixels they draw, for the text
     // layer's items behind them: an emblem spinning over a window drawn as
@@ -77,7 +96,7 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
         }
         t.draw_over(&frame.text, &frame.depth, (!cover.is_empty()).then_some(&cover[..]), &place, out, w);
     }
-    place
+    Ok(place)
 }
 
 /// Black in `out` (`w` by `h` pixels) around the picture's place, which
@@ -207,7 +226,7 @@ pub fn write_png(path: &Path, frame: &Frame, scale: usize, text: Option<&mut Tex
     let scale = scale.max(1);
     let (w, h) = (frame.width() * scale, frame.height() * scale);
     let mut out = vec![0u32; w * h];
-    present(frame, text, &mut out, w, h);
+    try_present(frame, text, &mut out, w, h).map_err(std::io::Error::other)?;
     write_rgb_png(path, &out, w, h)
 }
 

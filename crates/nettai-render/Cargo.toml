@@ -27,9 +27,23 @@ swash = "0.2"
 # the browser's build runs too.
 wuff = { version = "0.2.9", default-features = false, features = ["brotli"] }
 
+bytemuck = { version = "1", features = ["derive"] }
+# GPU buffer mapping completes asynchronously, including on browser export workers.
+futures-channel = "0.3"
+
 [dev-dependencies]
 # The tests' deadlines (the browser's clock where std's panics).
 web-time = "1"
 nettai-battle = { path = "../nettai-battle", features = ["test-content"] }
 # A HUD's letters read off its font as extraction reads them (hud.rs's tests).
 nettai-extract = { path = "../nettai-extract" }
+
+# Native capture polls for completion. Browser capture awaits the map
+# on a dedicated export worker, independently of the page device.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "metal", "vulkan", "dx12", "wgsl"] }
+pollster = "0.4"
+log = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "webgpu", "wgsl"] }

@@ -1842,6 +1842,7 @@ impl Screen for Play {
             // (The settings and the controls as the Settings screen changes them.)
             "menu.set.language" => settings::pick_language(shell, id),
             "menu.set.picture" => settings::pick_picture_size(shell, id),
+            "menu.set.arena" => settings::pick_projection(shell, id),
             "menu.set.fullscreen" => self.set_full_screen(shell, !shell.settings.full_screen),
             "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, None),
             "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),
@@ -1886,6 +1887,10 @@ impl Screen for Play {
             }
             "menu.set.fullscreen" => self.set_full_screen(shell, by > 0),
             // (Enhanced is the first of the two.)
+            "menu.set.arena" => {
+                settings::set_projection(shell, by > 0);
+                self.show_match(shell);
+            }
             "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, Some(by > 0)),
             "name.version" => self.step_version(shell, by),
             _ => {}
@@ -1913,6 +1918,10 @@ impl Screen for Play {
                 self.show_match(shell);
             }
             "menu.set.fullscreen" => self.set_full_screen(shell, choice == 1),
+            "menu.set.arena" => {
+                settings::set_projection(shell, choice == 1);
+                self.show_match(shell);
+            }
             "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, Some(choice == 1)),
             _ => {}
         }

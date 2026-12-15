@@ -31,6 +31,11 @@ export global SettingsView {
     in property <bool> sharp-hud;
     in property <bool> smooth-motion;
     in property <bool> fill-window;
+    in property <bool> perspective;
+    out property <string> orthographic-label: @tr("Orthographic");
+    out property <string> perspective-label: @tr("Perspective");
+    out property <string> projection: SettingsView.arena-supported && SettingsView.perspective ? SettingsView.perspective-label : SettingsView.orthographic-label;
+    in property <bool> arena-supported;
     in property <int> music;
     in property <int> effects;
     in property <int> input-delay;
@@ -415,6 +420,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.fill-window ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: arena-row.height;
+                    arena-row := SettingLabel {
+                        label: @tr("Projection");
+                        note: @tr("Orthographic keeps the original view. Perspective shows the battlefield in depth.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Select {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: "set.arena";
+                        enabled: SettingsView.arena-supported;
+                        value: SettingsView.projection;
                     }
                 }
 

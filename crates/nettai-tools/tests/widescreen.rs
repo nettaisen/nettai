@@ -346,3 +346,87 @@ fn both_sides_keep_to_their_edges() {
     ];
     check(&mut p, &Moment { label: "both: the fight", pieces: &[], items: &items, field: Some(FIGHT_FIELD) });
 }
+
+/// Exercise actual input through a whole turn, including the frame with
+/// a body, a held chip and a separate flash on the same card.
+#[test]
+#[ignore = "requires a native GPU and the original ROMs"]
+fn diorama_plays_the_same_turn_in_all_three_games() {
+    nettai_render::arena::adapter().expect("hardware GPU");
+    for (name, file) in [("exe4","m4.toml"),("exe5","m5.toml"),("exe6","m6.toml")] {
+        let game = game(name);
+        let mut flat = player(&game, file, Enhancements::ALL, Consoles::One);
+        let mut tabletop = player(&game, file, "enhanced,perspective".parse().unwrap(), Consoles::One);
+        let mut pixels = vec![0; 720*480];
+        for tick in [140, 450, 490, 532, 700] {
+            play_to(&mut flat, tick);
+            play_to(&mut tabletop, tick);
+            assert!(tabletop.window_frame().arena.is_some(), "{name} tick {tick}");
+            tabletop.present(&mut pixels, 720, 480);
+            assert_eq!(flat.battle().digest(), tabletop.battle().digest(), "{name} tick {tick}");
+            assert!(pixels[240*720..].iter().any(|&c| c != 0), "{name} tick {tick}: no picture");
+            if name=="exe6" {
+                let b = tabletop.battle();
+                let you = b.objects.get(b.player(0).unwrap());
+                match tick {
+                    450 => assert_eq!((you.panel.y,you.chips_held), (2,1)),
+                    490 => assert_eq!(you.panel.y,1),
+                    532 => assert_eq!(you.chips_held,0),
+                    700 => assert_eq!(you.panel.y,2),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+/// Compare the actual window inputs to the packed-pixel path, including
+/// the moving gauge, the scrolling field and sharp HUD clips.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU and the original ROMs"]
+fn gpu_window_matches_host_composition() {
+    nettai_render::arena::adapter().expect("hardware GPU");
+    for (name, file) in [("exe4", "m4.toml"), ("exe5", "m5.toml"), ("exe6", "m6.toml")] {
+        let game = game(name);
+        for (mode, consoles, extent) in [
+            (Enhancements::NONE, Consoles::One, Size::ORIGINAL),
+            (Enhancements::ALL, Consoles::One, Size::new(256, 160)),
+            ("motion".parse().unwrap(), Consoles::One, Size::ORIGINAL),
+            ("hud,fill".parse().unwrap(), Consoles::One, Size::new(256, 160)),
+            (Enhancements::ALL, Consoles::Both, Size::new(347, 199)),
+        ] {
+            let mut p = player(&game, file, mode, consoles);
+            p.renderer().size = extent;
+            let size = p.renderer().frame_size();
+            let scale = if mode.fine() { 3 } else { 1 };
+            let (w, h) = (size.width * scale, size.height * scale);
+            let mut reference = vec![0; w * h];
+            let mut gpu = vec![0; w * h];
+            // Use separate host and window caches. A warm window must match
+            // the reference even on the first chip and banner animation.
+            let mut host = p.text().map(|t| t.like());
+            let labels = p.renderer().window_labels(&game.content);
+            let drawings = p.renderer().drawings();
+            if let Some(text) = p.text() {
+                let mut ready = text.like();
+                ready.prepare_window(&drawings, &labels, scale as f32);
+                text.take_window_cache(ready);
+            }
+            let sample = [1, 15, 32, 55, 59, 90, 140, 200, 216, 223, 226, 230, 267, 282, 283, 284, 285, 286, 287, 288, 325, 339, 450, 490, 532, 700];
+            let full = consoles == Consoles::One && matches!(mode, Enhancements::NONE | Enhancements::ALL);
+            for tick in (1..=820).filter(|t| full || sample.contains(t)) {
+                play_to(&mut p, tick);
+                let packed = p.frame();
+                assert!(packed.planes.is_empty() && !packed.pixels.is_empty());
+                nettai_render::present::try_present(&packed, host.as_mut(), &mut reference, w, h).unwrap();
+                let frame = p.window_frame();
+                assert!(frame.arena.is_some() && !frame.planes.is_empty() && frame.pixels.is_empty());
+                nettai_render::present::try_present(&frame, p.text(), &mut gpu, w, h).unwrap();
+                if let Some(i) = reference.iter().zip(&gpu).position(|(a, b)| a != b) {
+                    panic!("{name} {mode:?} {consoles:?} tick={tick} at ({}, {}): {:06x} != {:06x}", i % w, i / w, reference[i], gpu[i]);
+                }
+            }
+        }
+    }
+}

@@ -705,6 +705,31 @@ impl TextRenderer {
         TextRenderer::new(self.font.clone())
     }
 
+    /// Prepare immutable HUD drawing coverage, the chip and slot code
+    /// alphabets, and the first round's animated labels at display scale.
+    pub fn prepare_window(&mut self, drawings: &std::sync::Arc<Vec<nettai_assets::shapes::Drawing>>, labels: &[TextItem], scale: f32) {
+        self.rasters.prepare_all(drawings, scale);
+        if !labels.is_empty() {
+            use crate::numbers::{CODES, Face};
+            for face in [Face::ChipCodes, Face::SlotCodes] {
+                let font = face.font().font();
+                for c in CODES.chars() {
+                    self.number_glyph_ink(face, None, font.charmap().map(c));
+                }
+            }
+            let place = Placement::fit(240, 160, (240. * scale) as usize, (160. * scale) as usize);
+            self.images_at(labels, &place, true, |_| {});
+        }
+        crate::arena::warm(&self.rasters, &self.images);
+    }
+
+    /// Keep the glyphs prepared for the folder on the loading thread.
+    pub fn take_window_cache(&mut self, ready: TextRenderer) {
+        self.rasters = ready.rasters;
+        self.images = ready.images;
+        self.number_glyphs = ready.number_glyphs;
+    }
+
     /// The font a role's text is drawn in.
     fn font_of(&self, id: FontId) -> &VectorFont {
         match id {
@@ -1071,37 +1096,35 @@ impl TextRenderer {
         let columns: Vec<i32> = (0..place.width).map(|dx| place.frame_pixel(place.x + dx, place.y).map_or(0, |p| p.0)).collect();
         let rows: Vec<i32> = (0..place.height).map(|dy| place.frame_pixel(place.x, place.y + dy).map_or(0, |p| p.1)).collect();
         let frame = FrameMap { x: place.x, y: place.y, width: place.columns, height: place.rows, columns: &columns, rows: &rows, cover };
-        // Back to front by depth, so one item in front of another covers it as the frame's own pixels do (the custom
-        // screen's window drawn as shapes over an HP number under it); items of one depth in the order given.
+        self.images_at(items, place, false, |blit| {
+            let mut target = Target { depth, frame: &frame, out, out_w, clip: blit.clip, key: blit.depth };
+            target.blit(blit);
+        });
+    }
+
+    /// Place each cached raster once. Both the host presenter and the
+    /// diorama consume the same clips, fades, cell masks and draw order.
+    pub(crate) fn images_at(&mut self, items: &[TextItem], place: &Placement, gpu: bool, mut draw: impl FnMut(Blit<'_>)) {
         let mut order: Vec<&TextItem> = items.iter().collect();
         order.sort_by_key(|item| std::cmp::Reverse(item.depth));
         for item in order {
-            self.draw_item(item, depth, place, &frame, out, out_w);
+            let clip = item.clip.intersect(Rect::new(0, 0, place.columns, place.rows));
+            if !clip.is_empty() {
+                self.draw_item(item, place, clip, gpu, &mut draw);
+            }
         }
     }
 
-    fn draw_item(&mut self, item: &TextItem, depth: &[u32], place: &Placement, frame: &FrameMap, out: &mut [u32], out_w: usize) {
+    fn draw_item(&mut self, item: &TextItem, place: &Placement, clip: Rect, gpu: bool, draw: &mut impl FnMut(Blit<'_>)) {
         let layout = if item.fitted.is_some() { Layout::default() } else { self.layout(&item.text, item.role, item.rect.w).clone() };
         if let Some(d) = &item.drawn {
-            self.draw_drawn(item, d, depth, place, frame, out, out_w);
+            self.draw_drawn(item, d, place, clip, gpu, draw);
             return;
         }
         if layout.glyphs.is_empty() && item.fitted.is_none() {
             return;
         }
         let s = place.scale;
-        let clip = item.clip.intersect(frame.rect());
-        if clip.is_empty() {
-            return;
-        }
-        // The output pixels the clip shows (a pixel more each way: `Target`
-        // tests each against the clip's frame pixels).
-        let bounds = (
-            place.x + (clip.x as f32 * s).floor() as i32 - 1,
-            place.y + (clip.y as f32 * s).floor() as i32 - 1,
-            place.x + ((clip.x + clip.w) as f32 * s).ceil() as i32 + 1,
-            place.y + ((clip.y + clip.h) as f32 * s).ceil() as i32 + 1,
-        );
         // Painted once for what it is, unplaced (its box's top left at the
         // output's (0, 0), in its colors before the fades), and laid at
         // whole output pixels where it is, faded there.
@@ -1122,10 +1145,7 @@ impl TextRenderer {
                 i
             }
         };
-        let mut target = Target { depth, frame, out, out_w, clip, key: item.depth };
-        let fades = item.fades;
-        let faded = |rgb: u32| if fades == [Fade::None, Fade::None] { rgb } else { fade_rgb(fade_rgb(rgb, fades[0]), fades[1]) };
-        target.blit(&image, (ox, oy), bounds, faded);
+        draw(Blit { origin: (ox + image.x, oy + image.y), image: Artwork::Pixels(image), clip, depth: item.depth, fades: item.fades, cells: None, cut: None });
     }
 
     /// A text item painted at the output's scale where `place` puts it,
@@ -1191,24 +1211,11 @@ impl TextRenderer {
         painted.cropped()
     }
 
-    /// A drawing ([`Drawn`](crate::textlayer::Drawn)) over the picture: its
-    /// pieces drawn one over another by resvg at the output's resolution in
-    /// its box (squashed about its middle as a banner's words are), painted
-    /// once for what it is and where, then drawn through its clip, its cells
-    /// and the frame's depth keys.
-    #[allow(clippy::too_many_arguments)]
-    fn draw_drawn(&mut self, item: &TextItem, d: &crate::textlayer::Drawn, depth: &[u32], place: &Placement, frame: &FrameMap, out: &mut [u32], out_w: usize) {
+    /// Place the pieces of a drawing, squashed around its middle as the
+    /// banner's words are. Keep each piece's original palette coverage for
+    /// the window and tint it here only when drawing to host pixels.
+    fn draw_drawn(&mut self, item: &TextItem, d: &crate::textlayer::Drawn, place: &Placement, clip: Rect, gpu: bool, draw: &mut impl FnMut(Blit<'_>)) {
         let s = place.scale;
-        let clip = item.clip.intersect(frame.rect());
-        if clip.is_empty() {
-            return;
-        }
-        let bounds = (
-            place.x + (clip.x as f32 * s).floor() as i32,
-            place.y + (clip.y as f32 * s).floor() as i32,
-            place.x + ((clip.x + clip.w) as f32 * s).ceil() as i32,
-            place.y + ((clip.y + clip.h) as f32 * s).ceil() as i32,
-        );
         let (fine_x, fine_y) = (item.fine.0 as f32 / 65536.0, item.fine.1 as f32 / 65536.0);
         let (x0, y0) = (item.rect.x as f32 + fine_x, item.rect.y as f32 + fine_y);
         let mid = y0 + item.rect.h as f32 / 2.0;
@@ -1247,53 +1254,24 @@ impl TextRenderer {
             let (cx, cy) = (dx.div_euclid(8), dy.div_euclid(8));
             cx >= 0 && cy >= 0 && (cx as usize) < grid_w && grid.get(cy as usize * grid_w + cx as usize) == Some(&true)
         };
-        let mut target = Target { depth, frame, out, out_w, clip, key: item.depth };
         // Each piece from its raster, colored now, at whole output pixels.
         for piece in &d.pieces {
             let colors: Vec<u32> = piece.colors.iter().map(|&c| color(c)).collect();
-            let Some(t) = self.rasters.tinted(&mut self.images, &piece.drawing, &colors, piece.flip, s, k) else { continue };
+            let image = if gpu {
+                let Some((raster, base)) = self.rasters.coverage(&piece.drawing, s) else { continue };
+                Artwork::Drawing { raster, colors, flip: piece.flip, scale: [s / base, s * k / base] }
+            } else {
+                let Some(t) = self.rasters.tinted(&mut self.images, &piece.drawing, &colors, piece.flip, s, k) else { continue };
+                Artwork::Pixels(t)
+            };
             let left = place.x as f32 + s * (x0 + piece.at.0);
             let top = place.y as f32 + s * (mid + (y0 + piece.at.1 - mid) * k);
             let (ox, oy) = (left.round() as i32, top.round() as i32);
-            // (Cut to its columns `from`..`to`: each output column's share
-            // of them.)
-            let cut = |lx: usize| -> f32 {
-                match piece.cut {
-                    None => 1.0,
-                    Some((from, to)) => {
-                        let (a, b) = (from * s, to * s);
-                        ((lx as f32 + 1.0).min(b) - (lx as f32).max(a)).clamp(0.0, 1.0)
-                    }
-                }
-            };
-            // (Its columns within the bounds; on each row the clip shows,
-            // the frame row it is, once.)
-            let columns = (bounds.0 - ox).clamp(0, t.w as i32) as usize..(bounds.2 - ox).clamp(0, t.w as i32) as usize;
-            for ly in 0..t.h {
-                let y = oy + ly as i32;
-                if y < bounds.1 || y >= bounds.3 {
-                    continue;
-                }
-                let Some(fy) = target.row(y) else { continue };
-                for lx in columns.clone() {
-                    let (rgb, a) = t.px[ly * t.w + lx];
-                    if a == 0 {
-                        continue;
-                    }
-                    let x = ox + lx as i32;
-                    let a = match piece.cut {
-                        None => a,
-                        Some(_) => (a as f32 * cut(lx)).round() as u8,
-                    };
-                    if a == 0 {
-                        continue;
-                    }
-                    let Some(fx) = target.column(x) else { continue };
-                    if everywhere || in_cells(fx, fy) {
-                        target.blend_at(x, y, (fx, fy), rgb, a);
-                    }
-                }
-            }
+            draw(Blit {
+                origin: (ox, oy), image, clip, depth: item.depth, fades: [Fade::None; 2],
+                cells: (!everywhere).then_some(&in_cells as &dyn Fn(i32, i32) -> bool),
+                cut: piece.cut.map(|(from, to)| (from * s, to * s)),
+            });
         }
     }
 
@@ -1857,11 +1835,28 @@ struct FrameMap<'f> {
     cover: Option<&'f [u32]>,
 }
 
-impl FrameMap<'_> {
-    /// The whole frame, in frame pixels.
-    fn rect(&self) -> Rect {
-        Rect::new(0, 0, self.width, self.height)
-    }
+/// Window drawings retain their palette coverage so the GPU can recolor,
+/// flip and scale the same art without repainting an output-sized image.
+pub(crate) enum Artwork {
+    Pixels(std::sync::Arc<crate::rasters::Image>),
+    Drawing {
+        raster: std::sync::Arc<nettai_assets::shapes::Raster>,
+        colors: Vec<u32>,
+        flip: (bool, bool),
+        scale: [f32; 2],
+    },
+}
+
+/// A placed text/HUD raster. Its origin and optional horizontal cut
+/// are in output pixels. The clip and cell mask use frame coordinates.
+pub(crate) struct Blit<'a> {
+    pub image: Artwork,
+    pub origin: (i32, i32),
+    pub clip: Rect,
+    pub depth: u32,
+    pub fades: [Fade; 2],
+    pub cells: Option<&'a dyn Fn(i32, i32) -> bool>,
+    pub cut: Option<(f32, f32)>,
 }
 
 /// Where an item's pixels go: the output, through its clip and the frame's
@@ -1888,28 +1883,32 @@ impl Target<'_> {
         (fx >= self.clip.x && fx < self.clip.x + self.clip.w).then_some(fx)
     }
 
-    /// `image` laid with its origin at output pixel (`ox`, `oy`), its
-    /// pixels within `bounds` (left, top, right, bottom) blended in, each
-    /// color through `color`. (Its columns within the bounds, and each
-    /// row's frame row, found once.)
-    fn blit(&mut self, image: &crate::rasters::Image, (ox, oy): (i32, i32), bounds: (i32, i32, i32, i32), color: impl Fn(u32) -> u32) {
-        let (left, top) = (ox + image.x, oy + image.y);
-        let columns = (bounds.0 - left).clamp(0, image.w as i32) as usize..(bounds.2 - left).clamp(0, image.w as i32) as usize;
+    fn blit(&mut self, blit: Blit<'_>) {
+        let Blit { image: Artwork::Pixels(image), origin: (left, top), fades, cells, cut, .. } = blit else {
+            unreachable!("host text draws precolored pixels");
+        };
+        let x0 = self.frame.x;
+        let x1 = x0 + self.frame.columns.len() as i32;
+        let columns = (x0 - left).clamp(0, image.w as i32) as usize..(x1 - left).clamp(0, image.w as i32) as usize;
         for ly in 0..image.h {
             let y = top + ly as i32;
-            if y < bounds.1 || y >= bounds.3 {
-                continue;
-            }
             let Some(fy) = self.row(y) else { continue };
             for lx in columns.clone() {
-                let (rgb, a) = image.px[ly * image.w + lx];
+                let (rgb, mut a) = image.px[ly * image.w + lx];
                 if a == 0 {
                     continue;
                 }
-                let x = left + lx as i32;
-                if let Some(fx) = self.column(x) {
-                    self.blend_at(x, y, (fx, fy), color(rgb), a);
+                if let Some((from, to)) = cut {
+                    let share = ((lx as f32 + 1.0).min(to) - (lx as f32).max(from)).clamp(0.0, 1.0);
+                    a = (a as f32 * share).round() as u8;
                 }
+                let x = left + lx as i32;
+                let Some(fx) = self.column(x) else { continue };
+                if a == 0 || cells.is_some_and(|on| !on(fx, fy)) {
+                    continue;
+                }
+                let rgb = if fades == [Fade::None; 2] { rgb } else { fade_rgb(fade_rgb(rgb, fades[0]), fades[1]) };
+                self.blend_at(x, y, (fx, fy), rgb, a);
             }
         }
     }

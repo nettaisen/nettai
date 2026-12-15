@@ -452,6 +452,15 @@ pub struct SpritePart<'a> {
 }
 
 impl SpritePart<'_> {
+    /// One texel in this part's local coordinates after flips, CLEAR for transparency.
+    pub(crate) fn texel(&self, x: i32, y: i32) -> Option<u16> {
+        let tx = if self.hflip { i32::from(self.width) - 1 - x } else { x } as usize;
+        let ty = if self.vflip { i32::from(self.height) - 1 - y } else { y } as usize;
+        let t = self.first_tile + (ty / 8) * usize::from(self.width / 8) + tx / 8;
+        let index = self.tiles.get(t)?[(ty % 8) * 8 + tx % 8];
+        Some(if index == 0 { CLEAR } else { self.palette[index as usize] & 0x7FFF })
+    }
+
     /// The frame columns it is drawn in, in a frame of `size` (the first,
     /// one past the last), and the frame's column and row of the original's
     /// top left for it.
@@ -577,17 +586,7 @@ pub fn compose_with_depth(backdrop: u16, layers: &[&Layer], parts: &[SpritePart]
 pub fn compose_sized(size: Size, backdrop: u16, layers: &[&Layer], parts: &[SpritePart], fades: Fades) -> (Vec<u16>, Vec<u32>) {
     let pixels = size.pixels();
     let backdrop = apply_fade(backdrop, fades.stage);
-    // The sprite layer: per pixel the frontmost sprite's color.
-    let mut obj = SpriteBuffers {
-        width: size.width,
-        color: vec![CLEAR; pixels],
-        priority: vec![UNWRITTEN; pixels],
-        alpha: vec![0xFFu8; pixels],
-        index: vec![0u16; pixels],
-    };
-    for (k, p) in parts.iter().enumerate() {
-        draw_part(p, size, k as u16, &mut obj);
-    }
+    let obj = sprite_plane(size, parts);
     // Each layer's place among what is in front (its priority, then its
     // rank, as one number: priority × 256 + rank, smaller in front), its
     // depth key and the fades that reach its pixels (those past the ranged
@@ -635,6 +634,69 @@ pub fn compose_sized(size: Size, backdrop: u16, layers: &[&Layer], parts: &[Spri
     (out, depth)
 }
 
+fn sprite_plane(size: Size, parts: &[SpritePart]) -> SpriteBuffers {
+    let pixels = size.pixels();
+    // The sprite layer: per pixel the frontmost sprite's color.
+    let mut obj = SpriteBuffers {
+        width: size.width,
+        color: vec![CLEAR; pixels],
+        priority: vec![UNWRITTEN; pixels],
+        alpha: vec![0xFFu8; pixels],
+        index: vec![0u16; pixels],
+    };
+    for (k, p) in parts.iter().enumerate() {
+        draw_part(p, size, k as u16, &mut obj);
+    }
+    obj
+}
+
+/// Original-resolution inputs to the GPU compositor. The sprite plane
+/// keeps the hardware's priority quirk from draw_part. Tile planes stay
+/// separate until the compute pass chooses the winner and blends it.
+#[derive(Clone, Debug)]
+pub struct Planes(pub(crate) Vec<u32>);
+
+impl Planes {
+    /// Localized pixel glyphs have their own priority and have already
+    /// been faded. They compete with the winner of the tile/sprite blend.
+    pub(crate) fn add_text(&mut self, pixels: &[u16], depths: &[u32]) {
+        self.0[3] = self.0.len() as u32;
+        for (&pixel, &depth) in pixels.iter().zip(depths) {
+            self.0.extend([pixel as u32, depth]);
+        }
+    }
+}
+
+fn fade_code(fade: Fade) -> u32 {
+    match fade {
+        Fade::None => 0,
+        Fade::Black(n) => n.min(16) as u32,
+        Fade::White(n) => n.min(16) as u32 | 32,
+    }
+}
+
+pub(crate) fn planes(size: Size, backdrop: u16, layers: &[&Layer], parts: &[SpritePart], fades: Fades) -> Planes {
+    let pixels = size.pixels();
+    let obj = sprite_plane(size, parts);
+    let mut words = Vec::with_capacity(4 + (layers.len() + 2) * pixels + 3 * layers.len());
+    words.extend([apply_fade(backdrop, fades.stage) as u32, fade_code(fades.screen), layers.len() as u32, 0]);
+    for i in 0..pixels {
+        if obj.color[i] == CLEAR {
+            words.extend([0, u32::MAX]);
+        } else {
+            let index = obj.index[i] as usize;
+            let fade = parts[index].fade.unwrap_or(fades.sprites);
+            words.extend([obj.color[i] as u32 | (obj.alpha[i] as u32) << 16 | fade_code(fade) << 24, sprite_depth(obj.priority[i], index)]);
+        }
+    }
+    for layer in layers {
+        let (past, ordinary) = layer.palettes.fades(&fades);
+        words.extend([layer_depth(layer), fade_code(ordinary), fade_code(past)]);
+        words.extend(layer.pixels[..pixels].iter().zip(&layer.past_ranged).map(|(&c, &past)| c as u32 | (past as u32) << 16));
+    }
+    Planes(words)
+}
+
 /// The sprite layer, per pixel: the frontmost sprite's color, priority,
 /// blend weight and index in hardware order.
 struct SpriteBuffers {
@@ -678,7 +740,6 @@ fn draw_part(p: &SpritePart, size: Size, k: u16, obj: &mut SpriteBuffers) {
         return;
     }
     let (w, h) = (p.width as i32, p.height as i32);
-    let tiles_per_row = (p.width / 8) as usize;
     let mosaic = p.mosaic.map(|m| m as i32 + 1).filter(|&n| n > 1);
     let ([c0, c1], (origin, top)) = p.placed(size);
     for row in 0..h {
@@ -724,16 +785,11 @@ fn draw_part(p: &SpritePart, size: Size, k: u16, obj: &mut SpriteBuffers) {
                 Some(n) => (col - sx.rem_euclid(n)).clamp(0, w - 1),
                 None => col,
             };
-            let tx = if p.hflip { w - 1 - col } else { col } as usize;
-            let ty = if p.vflip { h - 1 - row } else { row } as usize;
-            let t = p.first_tile + (ty / 8) * tiles_per_row + tx / 8;
-            let Some(tile) = p.tiles.get(t) else { continue };
-            let index = tile[(ty % 8) * 8 + tx % 8];
-            if index == 0 {
-                obj.raise(i, p.priority);
-                continue;
+            match p.texel(col, row) {
+                Some(CLEAR) => obj.raise(i, p.priority),
+                Some(color) => obj.set(i, p, k, color),
+                None => {}
             }
-            obj.set(i, p, k, p.palette[index as usize] & 0x7FFF);
         }
     }
 }

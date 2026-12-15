@@ -50,6 +50,9 @@ msgstr "行動"
 msgid "Stands still"
 msgstr "站著不動"
 
+msgid "Random attacks"
+msgstr "隨機攻擊"
+
 msgid "Moves around"
 msgstr "四處移動"
 

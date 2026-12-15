@@ -49,7 +49,8 @@ pub(crate) struct Presented {
 
 /// What a thread says: that it started, a frame it presented, or that it stopped (its presenting panicked).
 enum Said {
-    Started,
+    /// Whether this presenter can consume deferred GPU layers.
+    Started(bool),
     Presented(Presented),
     Stopped(String),
 }
@@ -63,14 +64,43 @@ struct Presenter {
 }
 
 impl Presenter {
+    /// Browser video has its own WebGPU device. Only the worker may
+    /// wait for jobs, and the queue lock is released before awaiting a map.
+    #[cfg(web)]
+    async fn web(mut self, queue: Arc<Mutex<Receiver<Job>>>, said: Sender<Said>) {
+        let Some(mut gpu) = nettai_render::arena::BrowserCapture::new().await else {
+            self.work(queue, said);
+            return;
+        };
+        if said.send(Said::Started(true)).is_err() {
+            return;
+        }
+        loop {
+            let Some(job) = queue.lock().ok().and_then(|q| q.recv().ok()) else { return };
+            for (frame, picture) in job.frames.iter().zip(&mut self.pictures) {
+                if let Err(e) = gpu.present(frame, self.text.as_mut(), picture, self.width, self.height).await {
+                    let _ = said.send(Said::Stopped(e));
+                    return;
+                }
+            }
+            if said.send(Said::Presented(self.finish(job))).is_err() {
+                return;
+            }
+        }
+    }
+
     /// The job's frames presented, each console's picture at the video's size, and their NV12 side by side in the
     /// job's buffer.
-    fn present(&mut self, job: Job) -> Presented {
+    fn present(&mut self, job: Job) -> Result<Presented, String> {
+        for (frame, picture) in job.frames.iter().zip(&mut self.pictures) {
+            nettai_render::present::try_present(frame, self.text.as_mut(), picture, self.width, self.height)?;
+        }
+        Ok(self.finish(job))
+    }
+
+    fn finish(&self, job: Job) -> Presented {
         let Job { index, frames, sound, mut nv12 } = job;
         let (w, h) = (self.width, self.height);
-        for (frame, picture) in frames.iter().zip(&mut self.pictures) {
-            nettai_render::present::present(frame, self.text.as_mut(), picture, w, h);
-        }
         let pictures: Vec<&[u32]> = self.pictures[..frames.len()].iter().map(Vec::as_slice).collect();
         crate::yuv::nv12(&pictures, w, h, &mut nv12);
         Presented { index, nv12, sound }
@@ -79,7 +109,7 @@ impl Presenter {
     /// A thread's work: frames from `queue` presented and told on `said`, till the queue is let go (or what it was
     /// told to is).
     fn work(mut self, queue: Arc<Mutex<Receiver<Job>>>, said: Sender<Said>) {
-        if said.send(Said::Started).is_err() {
+        if said.send(Said::Started(!cfg!(web))).is_err() {
             return;
         }
         loop {
@@ -90,7 +120,11 @@ impl Presenter {
             };
             let Ok(job) = job else { return };
             let told = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.present(job))) {
-                Ok(presented) => said.send(Said::Presented(presented)),
+                Ok(Ok(presented)) => said.send(Said::Presented(presented)),
+                Ok(Err(why)) => {
+                    let _ = said.send(Said::Stopped(why));
+                    return;
+                }
                 Err(_) => {
                     let _ = said.send(Said::Stopped("a frame's presenting panicked".into()));
                     return;
@@ -114,6 +148,7 @@ pub(crate) struct Presenters {
     sent: u64,
     next: u64,
     threads: usize,
+    pub(crate) gpu: bool,
     /// Buffers of pictures written, for the next frames'.
     spare: Vec<Vec<u8>>,
 }
@@ -123,12 +158,22 @@ impl Presenters {
     /// drawn by renderers like `text` (none: the frames carry their own), started: or why they weren't.
     pub(crate) fn start(text: Option<TextRenderer>, width: usize, height: usize, sides: usize) -> Result<Presenters, Error> {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, MOST);
+        // One queue per browser export, so the workers do not each
+        // allocate a full WebGPU device, its targets and its raster cache.
+        #[cfg(web)]
+        let threads = if nettai_render::arena::supported() { 1 } else { threads };
         let (jobs, taken) = mpsc::channel::<Job>();
         let queue = Arc::new(Mutex::new(taken));
         let (tell, said) = mpsc::channel();
         for n in 0..threads {
             let (queue, tell) = (queue.clone(), tell.clone());
             let presenter = Presenter { text: text.as_ref().map(TextRenderer::like), pictures: vec![vec![0u32; width * height]; sides], width, height };
+            #[cfg(web)]
+            if nettai_render::arena::supported() {
+                nettai_threads::spawn_async("video-frames", move || Box::pin(presenter.web(queue, tell)))
+                    .map_err(|e| Error::Threads(format!("the GPU worker didn't start: {e}")))?;
+                continue;
+            }
             nettai_threads::spawn(&format!("video-frames-{n}"), move || presenter.work(queue, tell))
                 .map_err(|e| Error::Threads(format!("a thread didn't start: {e}")))?;
         }
@@ -136,9 +181,15 @@ impl Presenters {
         // (Each says it started: a browser's start a moment later, or not at all.)
         let waited = web_time::Instant::now();
         let mut started = 0;
+        let mut gpu = true;
         while started < threads {
             match said.try_recv() {
-                Ok(_) => started += 1,
+                Ok(Said::Started(deferred)) => {
+                    gpu &= deferred;
+                    started += 1;
+                }
+                Ok(Said::Stopped(e)) => return Err(Error::Threads(e)),
+                Ok(Said::Presented(_)) => unreachable!("no frames sent before startup"),
                 Err(TryRecvError::Disconnected) => return Err(Error::Threads("a thread ended as it started".into())),
                 Err(TryRecvError::Empty) if waited.elapsed().as_secs() >= STARTING => {
                     return Err(Error::Threads(format!("{} of {threads} threads started in {STARTING} seconds", started)));
@@ -146,7 +197,7 @@ impl Presenters {
                 Err(TryRecvError::Empty) => std::thread::sleep(std::time::Duration::from_millis(1)),
             }
         }
-        Ok(Presenters { jobs, said, waiting: BTreeMap::new(), sent: 0, next: 0, threads, spare: Vec::new() })
+        Ok(Presenters { jobs, said, waiting: BTreeMap::new(), sent: 0, next: 0, threads, gpu, spare: Vec::new() })
     }
 
     /// How many frames may be under way at once: a frame a thread, and two more (one presented while the playing
@@ -180,7 +231,7 @@ impl Presenters {
                 Ok(Said::Presented(presented)) => {
                     self.waiting.insert(presented.index, presented);
                 }
-                Ok(Said::Started) => {}
+                Ok(Said::Started(_)) => {}
                 Ok(Said::Stopped(why)) => return Err(Error::Threads(why)),
                 Err(_) => return Err(Error::Threads("the threads ended".into())),
             }

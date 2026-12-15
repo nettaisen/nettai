@@ -356,7 +356,7 @@ fn still_of(path: &Path, side: u8, content: &Arc<Content>, look: &Look) -> Optio
     while fought < STILL_AFTER && viewer.step_forward() {
         fought += (viewer.battle().round.mode == mode::FIGHTING) as u32;
     }
-    Some(viewer.frame())
+    Some(viewer.window_frame(None))
 }
 
 /// The main menu's reel's source: the player's latest replays of a game, one after another, around from the

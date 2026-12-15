@@ -198,7 +198,7 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    with --audit-content, its own (as the trace \"content\")
   --text E         the graphics enhancements the battle is drawn with
                    (docs/frontend.md §3): enhanced (default; `font` says the
-                   same) for all of them, original for none (the original's
+                   same) for all 2D enhancements, original for none (the original's
                    picture exactly, what the frame comparison uses), or some
                    of these joined by commas: text (the names, the telop,
                    the chatbox and the HUD's lines in a vector font over the
@@ -206,7 +206,8 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    the frames redrawn at the output's resolution), motion
                    (the background's glide, the gauge's smooth fill, the
                    banners' squash and the custom screen's slide between
-                   whole pixels), fill (--width and --height)
+                   whole pixels), fill (--width and --height), orthographic (default),
+                   perspective (tabletop, e.g. --text enhanced,perspective)
   --font PATH      the sharp text's font (a TrueType or OpenType file) instead
                    of the bundled one (Noto Sans CJK, its cut of the language)
   --lang LANG      the language of the battle's text: en (default, the
@@ -712,6 +713,10 @@ fn main() {
             }
             return;
         }
+    }
+    if args.enhancements.projection == nettai_render::Projection::Perspective && (!args.audit || args.draw) {
+        let gpu = nettai_render::arena::adapter().unwrap_or_else(|e| fail(format!("3D arena unavailable: {e}")));
+        eprintln!("3D arena on {gpu}");
     }
     // The game's graphics, in the language.
     let t = Instant::now();

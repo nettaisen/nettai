@@ -145,7 +145,7 @@ pub fn time_frames(player: &mut Player, wanted: &BTreeSet<u32>, scale: usize, ke
         let Some(f) = player.session().frame else { continue };
         if wanted.contains(&f) {
             let t = std::time::Instant::now();
-            let frame = player.frame();
+            let frame = player.window_frame();
             let t1 = t.elapsed().as_secs_f64();
             nettai_render::present::present(&frame, player.text(), &mut out, w, h);
             let t2 = t.elapsed().as_secs_f64() - t1;
@@ -199,7 +199,7 @@ pub fn render_frames_with(
             let Some(f) = player.session().frame else { continue };
             player.renderer().problems.at(Some(f));
             if wanted.contains(&f) {
-                let frame = player.frame();
+                let frame = player.window_frame();
                 write_png(&out.join(format!("frame_{f:05}.png")), &frame, scale, player.text())?;
                 written.push(f);
                 // Where the frame differs from the original on purpose

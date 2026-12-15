@@ -153,6 +153,9 @@ pub struct Preload {
     /// it.
     battle: Option<Battle>,
     steps: Vec<Step>,
+    /// Drawing coverage prepared alongside the asset and runtime lookups.
+    pending: Option<std::sync::mpsc::Receiver<TextRenderer>>,
+    window: bool,
     stopped: Option<String>,
 }
 
@@ -209,7 +212,29 @@ impl Preload {
         if sound.is_some() {
             steps.push(Step { part: Part::Match, share: 2, work: Work::Sound, done: false });
         }
-        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, audio: None, battle: None, steps, stopped: None }
+        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, audio: None, battle: None, steps, pending: None, window: false, stopped: None }
+    }
+
+    /// Start the output-scale HUD work before the first chip window.
+    /// A round often opens on a blank frame with no text to warm it.
+    pub fn for_window(mut self, scale: f32) -> Self {
+        self.window = true;
+        // A browser worker may fail to start after spawn returns. Keep
+        // its warmup on the page so it can never hold up loading.
+        if let Some(t) = self.text.as_ref().filter(|_| !cfg!(target_arch = "wasm32")) {
+            let mut ready = t.like();
+            let labels = self.renderer.window_labels(&self.content);
+            let drawings = self.renderer.drawings();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let work = move || {
+                ready.prepare_window(&drawings, &labels, scale);
+                let _ = tx.send(ready);
+            };
+            if nettai_threads::spawn("battle HUD", work).is_ok() {
+                self.pending = Some(rx);
+            }
+        }
+        self
     }
 
     /// Run the next step. True while a step is left after it.
@@ -322,8 +347,31 @@ impl Preload {
                 let Some(battle) = &self.battle else { return };
                 // The first picture, as the player will draw it: every
                 // lookup it makes, and its text at the host's size.
-                let frame = self.renderer.render(battle, [None, None]);
+                if let Some(rx) = &self.pending {
+                    match rx.try_recv() {
+                        Ok(ready) => {
+                            if let Some(text) = &mut self.text {
+                                text.take_window_cache(ready);
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {
+                            self.steps[i].done = false;
+                            #[cfg(not(target_arch = "wasm32"))]
+                            std::thread::sleep(std::time::Duration::from_millis(1));
+                            return;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                    }
+                    self.pending = None;
+                }
                 let (w, h) = self.size;
+                if self.window && nettai_render::arena::supported() {
+                    let frame = self.renderer.window_frame(battle, [None, None]);
+                    if nettai_render::arena::Surface::default().picture(&frame, self.text.as_mut(), w, h).is_ok() {
+                        return;
+                    }
+                }
+                let frame = self.renderer.render(battle, [None, None]);
                 let mut pixels = vec![0u32; w * h];
                 nettai_render::present::present(&frame, self.text.as_mut(), &mut pixels, w, h);
             }

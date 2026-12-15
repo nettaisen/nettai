@@ -80,6 +80,8 @@ const SLIDE: u32 = 0x78;
 /// (`sub_8026B04`: the camera's Y, 16.16).
 const CAMERA_STEP: i32 = 0x18000;
 const SLIDE_TICKS: i32 = 10;
+/// The full custom-screen slide, in game pixels, for camera framing.
+pub(crate) const CAMERA_TRAVEL: i32 = CAMERA_STEP * SLIDE_TICKS >> 16;
 /// The sprite layer and bucket the screen's sprites go into (the raw OAM
 /// list `sub_8009FF8` fills: layer 1, bucket 0).
 const SPRITE_LAYER: usize = 1;
@@ -3032,7 +3034,7 @@ pub fn draw<'a>(
         upright.push(crate::seat::Block::whole(Rect::new(layer_x(15, place.scroll), 4 * 8, 7 * 8, 16)));
         let palette = w.palettes[w.layout.turn_limit_palette as usize & 15];
         let found = a.letters.turn_limit.as_ref();
-        if let Some((words, look)) = crate::hud::lettered_word(b, text, "turn_limit", found.map(|f| &f.letters), &palette, Lettering::display, problems) {
+        if let Some((words, look)) = crate::hud::lettered_word(&b.content, text, "turn_limit", found.map(|f| &f.letters), &palette, Lettering::display, problems) {
             // (Its cells with the letters taken off: its own ground.)
             if let Some(f) = found {
                 w.tiles.put(w.layout.turn_limit, &f.blank);

@@ -14,6 +14,7 @@ use crate::settings::{MAX_INPUT_DELAY, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
+use nettai_render::Projection;
 use nettai_gamepad::Button;
 use nettai_ui::{PadBinding, PadButton, SettingsView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
@@ -34,7 +35,7 @@ const SIZES: u32 = 8;
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" => 0,
-        "set.picture" | "set.fullscreen" | "set.motion" | "set.text" | "set.hud" | "set.smooth" | "set.fill" => 1,
+        "set.picture" | "set.fullscreen" | "set.motion" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.arena" => 1,
         "set.music" | "set.effects" => 2,
         "set.delay" => 3,
         "set.key" | "set.button" | "set.reset" => 4,
@@ -84,6 +85,8 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_sharp_hud(s.sharp_hud);
     view.set_smooth_motion(s.smooth_motion);
     view.set_fill_window(s.fill_window);
+    view.set_perspective(s.projection == Projection::Perspective);
+    view.set_arena_supported(nettai_render::arena::supported());
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
     view.set_input_delay(s.input_delay as i32);
@@ -110,6 +113,22 @@ pub fn set_language(shell: &mut Shell, code: &'static str) {
     shell.settings.language = Some(code.to_string());
     shell.save_settings();
     shell.set_language(code);
+}
+
+pub fn pick_projection(shell: &mut Shell, id: &str) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let names = vec![view.get_orthographic_label().to_string(), view.get_perspective_label().to_string()];
+    shell.pick(id, 0, names, usize::from(shell.settings.projection == Projection::Perspective));
+}
+
+pub fn set_projection(shell: &mut Shell, perspective: bool) {
+    if perspective && nettai_render::arena::adapter().is_err() {
+        shell.fail(crate::errors::UserError::Other);
+        return;
+    }
+    let projection = if perspective { Projection::Perspective } else { Projection::Orthographic };
+    shell.set_enhancements(Enhancements { projection, ..shell.settings.enhancements() });
 }
 
 /// The picture sizes for their select (control `id`): the largest that fits, then 1 to [`SIZES`] times.
@@ -309,6 +328,7 @@ impl Screen for Settings {
             "group" => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
             "set.language" => pick_language(shell, id),
             "set.picture" => pick_picture_size(shell, id),
+            "set.arena" => pick_projection(shell, id),
             "set.fullscreen" => {
                 set_full_screen(shell, !shell.settings.full_screen);
                 self.show(shell);
@@ -337,6 +357,10 @@ impl Screen for Settings {
             }
             "set.motion" => self.set_reduce_motion(shell, by > 0),
             "set.updates" => self.set_check_updates(shell, by > 0),
+            "set.arena" => {
+                set_projection(shell, by > 0);
+                self.show(shell);
+            }
             "set.text" | "set.hud" | "set.smooth" | "set.fill" => self.set_enhancement(shell, id, Some(by > 0)),
             "set.music" => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
             "set.effects" => {
@@ -365,6 +389,10 @@ impl Screen for Settings {
             }
             "set.motion" => self.set_reduce_motion(shell, choice == 1),
             "set.updates" => self.set_check_updates(shell, choice == 1),
+            "set.arena" => {
+                set_projection(shell, choice == 1);
+                self.show(shell);
+            }
             "set.text" | "set.hud" | "set.smooth" | "set.fill" => self.set_enhancement(shell, id, Some(choice == 1)),
             "set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             "set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),

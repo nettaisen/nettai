@@ -874,12 +874,18 @@ impl Viewer {
         self.renderer.render(&self.session.battle, self.session.driver.layers())
     }
 
+    /// Reuse the viewer's warmed text cache when presenting directly on the GPU.
+    pub fn text(&mut self) -> Option<&mut TextRenderer> {
+        self.text.as_mut()
+    }
+
     /// The picture into the host's pixels, as [`crate::Player::present`]:
     /// `buffer` holds `width` x `height` of them, 0x00RRGGBB each; the
     /// frame is scaled up by the largest whole factor that fits, and the
     /// sharp text's text is drawn at the buffer's resolution.
     pub fn present(&mut self, buffer: &mut [u32], width: usize, height: usize) {
-        let frame = self.frame();
+        // Synchronous capture on the web cannot await a mapped texture.
+        let frame = if cfg!(target_arch = "wasm32") { self.frame() } else { self.window_frame(None) };
         nettai_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
     }
 
@@ -888,7 +894,8 @@ impl Viewer {
     /// tick), so a host can show both consoles at once (a video's two sides; an inset of the other) without
     /// playing the replay twice. Nothing of what is shown or heard changes: the side shown stays the viewer's.
     pub fn present_view(&mut self, side: u8, buffer: &mut [u32], width: usize, height: usize) {
-        let frame = self.frame_view(side);
+        // Synchronous capture on the web cannot await a mapped texture.
+        let frame = if cfg!(target_arch = "wasm32") { self.frame_view(side) } else { self.window_frame(Some(side)) };
         nettai_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
     }
 
@@ -896,14 +903,26 @@ impl Viewer {
     /// viewer shows both on one ([`Viewer::frame`] for the side shown on its own, the other's as
     /// [`Viewer::present_view`] draws it).
     pub fn frame_view(&mut self, side: u8) -> Frame {
+        self.side_frame(side, false)
+    }
+
+    /// The main view or the other console's inset, for the GPU presenter.
+    pub fn window_frame(&mut self, side: Option<u8>) -> Frame {
+        match side {
+            None => self.renderer.window_frame(&self.session.battle, self.session.driver.layers()),
+            Some(side) => self.side_frame(side, true),
+        }
+    }
+
+    fn side_frame(&mut self, side: u8, window: bool) -> Frame {
         let consoles = std::mem::replace(&mut self.renderer.consoles, Consoles::One);
         let frame = if side == self.view || side > 1 {
-            self.renderer.render(&self.session.battle, self.session.driver.layers())
+            if window { self.window_frame(None) } else { self.frame() }
         } else {
             // (The renderer follows nothing else by side: its stage clock and its graphics are both consoles'.)
             swap_huds(&mut self.renderer);
             self.session.battle.setup.local_side = side;
-            let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
+            let frame = if window { self.window_frame(None) } else { self.frame() };
             self.session.battle.setup.local_side = self.view;
             swap_huds(&mut self.renderer);
             frame
