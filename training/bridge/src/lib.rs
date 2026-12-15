@@ -160,6 +160,11 @@ impl PyPool {
                     if let Some(v) = ov.get_item("use_vhand_screen")? { knobs.use_vhand_screen = v.extract()?; }
                     if let Some(v) = ov.get_item("prune_unwalkable")? { knobs.prune_unwalkable = v.extract()?; }
                     if let Some(v) = ov.get_item("eval_win_weight")? { knobs.eval_win_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("post_dodge")? { knobs.post_dodge = v.extract()?; }
+                    if let Some(v) = ov.get_item("threat_step")? { knobs.threat_step = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_k")? { knobs.screen_sim_k = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_ticks")? { knobs.screen_sim_ticks = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_weight")? { knobs.screen_sim_weight = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
@@ -346,6 +351,25 @@ impl PyPool {
         let opp = self.parse_agent(opponent)?;
         let opts = FightCfOpts { rounds, agent: ag, opponent: opp, seed, sample_every, leaf_horizon, rollout_ticks };
         let batch = py.detach(|| self.collector.collect_fight_cf(opts)).map_err(err)?;
+        batch_to_pydict(py, batch)
+    }
+
+    #[pyo3(signature = (rounds, agent, opponent, seed=1, sample_every=64, rollout_ticks=240))]
+    #[allow(clippy::too_many_arguments)]
+    fn collect_live_fight_cf<'py>(
+        &self,
+        py: Python<'py>,
+        rounds: usize,
+        agent: &Bound<'py, PyDict>,
+        opponent: &Bound<'py, PyDict>,
+        seed: u64,
+        sample_every: u32,
+        rollout_ticks: u32,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let ag = self.parse_agent(agent)?;
+        let opp = self.parse_agent(opponent)?;
+        let opts = FightCfOpts { rounds, agent: ag, opponent: opp, seed, sample_every, leaf_horizon: 0, rollout_ticks };
+        let batch = py.detach(|| self.collector.collect_live_fight_cf(opts)).map_err(err)?;
         batch_to_pydict(py, batch)
     }
 

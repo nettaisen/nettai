@@ -85,6 +85,21 @@ pub struct SearchConfig {
     /// Weight on `StateEval` win-probability logit (`eval_out[1]`) in `eval_leaf` (`0` = legacy HP + fl_s).
     #[serde(default)]
     pub eval_win_weight: f32,
+    /// Enable post-recovery 1-step dodge inside Pass-1 attacking rollouts when recovery finishes before an incoming hit.
+    #[serde(default)]
+    pub post_dodge: bool,
+    /// Extend Pass-1d visible enemy full-charge threat check to include 1-step alignment into our row.
+    #[serde(default)]
+    pub threat_step: bool,
+    /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
+    #[serde(default)]
+    pub screen_sim_k: usize,
+    /// Undimmed fight ticks for each custom-screen micro-rollout preview (default `160` when `screen_sim_k > 0`).
+    #[serde(default)]
+    pub screen_sim_ticks: u32,
+    /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
+    #[serde(default)]
+    pub screen_sim_weight: f32,
 }
 
 #[derive(Deserialize)]

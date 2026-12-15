@@ -144,20 +144,22 @@ def group_ranking_loss(
     return torch.stack(losses).mean(), float(np.mean(chosen_advs))
 
 
-def eval_group_metrics(model, batch, indices, gids, targets, head_idx, device, use_vhand=False) -> tuple[float, float, float]:
+def eval_group_metrics(model, g_fn, indices, gids, targets, head_idx, mode: str = "state_eval") -> tuple[float, float, float]:
     """Returns (mean_chosen_adv, oracle_adv, top1_acc) over CRN groups."""
     groups = group_indices(gids)
     all_rows = np.concatenate([indices[g] for g in groups])
     preds = np.empty(len(all_rows), dtype=np.float32)
     model.eval()
     with torch.no_grad():
-        for s0 in range(0, len(all_rows), 512):
-            obs = unpack_csr_batch(batch, all_rows[s0 : s0 + 512], model.spec, device)
-            if use_vhand:
+        for s0 in range(0, len(all_rows), 1024):
+            obs = g_fn(all_rows[s0 : s0 + 1024])
+            if mode == "vhand":
                 model(obs)
-                preds[s0 : s0 + 512] = model._last_v_hand.cpu().numpy()
+                preds[s0 : s0 + 1024] = model._last_v_hand.cpu().numpy()
+            elif mode == "fast_leaf":
+                preds[s0 : s0 + 1024] = model.forward_fast_leaf(obs)[:, head_idx].cpu().numpy()
             else:
-                preds[s0 : s0 + 512] = model.forward_state_eval(obs)[:, head_idx].cpu().numpy()
+                preds[s0 : s0 + 1024] = model.forward_state_eval(obs)[:, head_idx].cpu().numpy()
     off = 0
     advs, oracles, hits = [], [], []
     for g in groups:
@@ -174,14 +176,14 @@ def eval_group_metrics(model, batch, indices, gids, targets, head_idx, device, u
     return float(np.mean(advs)), float(np.mean(oracles)), float(np.mean(hits))
 
 
-def eval_win_metrics(model, batch, indices, z_targets, device) -> tuple[float, float]:
+def eval_win_metrics(model, g_fn, indices, z_targets) -> tuple[float, float]:
     """Returns (bce_loss, accuracy) on held-out self-play fight states."""
     model.eval()
     preds = np.empty(len(indices), dtype=np.float32)
     with torch.no_grad():
-        for s0 in range(0, len(indices), 1024):
-            obs = unpack_csr_batch(batch, indices[s0 : s0 + 1024], model.spec, device)
-            preds[s0 : s0 + 1024] = model.forward_state_eval(obs)[:, 1].cpu().numpy()
+        for s0 in range(0, len(indices), 2048):
+            obs = g_fn(indices[s0 : s0 + 2048])
+            preds[s0 : s0 + 2048] = model.forward_state_eval(obs)[:, 1].cpu().numpy()
     pt = torch.from_numpy(preds)
     zt = torch.from_numpy(z_targets.astype(np.float32))
     bce = float(F.binary_cross_entropy_with_logits(pt, zt).item())
@@ -195,7 +197,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
 
     data_dir = args.output / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    cf_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=6000)
+    cf_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.cf_max_ticks)
     sp_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=72000)
 
     learner_greedy = agent(args.base, **overrides)
@@ -213,7 +215,15 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
         t0 = time.monotonic()
         opp = league_agents[i % len(league_agents)]
         sd = args.seed + 1000 + i * 97
-        b = cf_pool.collect_screen_cf(args.screen_rounds, learner_greedy, opp, seed=sd, max_candidates=6, rollout_ticks=1080, cf_temp=0.06)
+        b = cf_pool.collect_screen_cf(
+            args.screen_rounds,
+            learner_greedy,
+            opp,
+            seed=sd,
+            max_candidates=6,
+            rollout_ticks=args.screen_rollout_ticks,
+            cf_temp=0.06,
+        )
         save_batch_npz(p, b, {"seed": np.int64(sd)})
         print(f"[screen_cf {i}] {args.screen_rounds}r -> {b['n']:,} rows ({b['stats']['screen_decisions']:,} screens) in {time.monotonic()-t0:.1f}s", flush=True)
 
@@ -269,12 +279,15 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=96)
     parser.add_argument("--seed", type=int, default=410000)
     parser.add_argument("--screen-shards", type=int, default=4)
-    parser.add_argument("--screen-rounds", type=int, default=280)
+    parser.add_argument("--screen-rounds", type=int, default=160)
+    parser.add_argument("--screen-rollout-ticks", type=int, default=720)
+    parser.add_argument("--cf-max-ticks", type=int, default=4500)
     parser.add_argument("--fight-cf-shards", type=int, default=4)
     parser.add_argument("--fight-cf-rounds", type=int, default=280)
     parser.add_argument("--sp-shards", type=int, default=4)
     parser.add_argument("--sp-deals", type=int, default=160)
     parser.add_argument("--epochs", type=int, default=16)
+    parser.add_argument("--distill-base", action="store_true", help="warm-start StateEval scr/fcf heads from base FastLeaf/StateEval teacher")
     parser.add_argument("--train-vhand", action="store_true", help="also train Transformer v_hand & screen head on screen_cf")
     parser.add_argument("--skip-collect", action="store_true")
     args = parser.parse_args()
@@ -351,24 +364,77 @@ def main() -> None:
             copied += 1
     print(f"Loaded {copied} Transformer tensors from {args.base}; initialized fresh StateEval (eval_*).", flush=True)
 
-    # Train StateEval (`eval_*`) parameters only
+    # Pre-cache GPU gatherers for ultra-fast training AND validation!
+    g_scr = gatherer(scr_train, spec, device)
+    g_fcf = gatherer(fcf_train, spec, device)
+    g_sp = gatherer(sp_train, spec, device)
+    g_scr_val = gatherer(scr_val, spec, device)
+    g_fcf_val = gatherer(fcf_val, spec, device)
+    g_sp_val = gatherer(sp_val, spec, device)
+
+    # Evaluate legacy FastLeaf and baseline v_hand on the exact same held-out validation shards!
+    has_base_se = any(k.startswith("eval_") for k in base_state)
+    base_eval_m = HybridModel(spec, cfg, use_state_eval=has_base_se).to(device)
+    base_eval_m.load_state_dict(base_state, strict=False)
+    base_eval_m.eval()
+    base_mode = "state_eval" if has_base_se else "fast_leaf"
+    base_fcf_head = 2 if has_base_se else 1
+    fl_scr_adv, fl_scr_ora, fl_scr_t1 = eval_group_metrics(base_eval_m, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0, mode=base_mode)
+    fl_fcf_adv, fl_fcf_ora, fl_fcf_t1 = eval_group_metrics(base_eval_m, g_fcf_val, fcf_va_idx, fcf_va_gids, fcf_va_y, base_fcf_head, mode=base_mode)
+    vh_scr_adv0, _, vh_scr_t10 = eval_group_metrics(base_eval_m, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0, mode="vhand")
+    print(
+        f"[BASELINE {base_mode}] VAL scr_adv={fl_scr_adv:+.5f}/{fl_scr_ora:.5f}(top1={100*fl_scr_t1:.1f}%) "
+        f"fcf_adv={fl_fcf_adv:+.5f}/{fl_fcf_ora:.5f}(top1={100*fl_fcf_t1:.1f}%) | "
+        f"baseline v_hand scr_adv={vh_scr_adv0:+.5f}(top1={100*vh_scr_t10:.1f}%)",
+        flush=True,
+    )
+
+    # Optionally pre-compute pure-neural teacher targets on all training rows for warm-start distillation
+    t_scr_scr = t_fcf_fcf = t_sp_scr = t_sp_fcf = None
+    if args.distill_base:
+        def _teacher_preds(g_fn, rows: np.ndarray) -> tuple[torch.Tensor, torch.Tensor]:
+            out0 = torch.empty(len(rows), dtype=torch.float32, device=device)
+            out1 = torch.empty(len(rows), dtype=torch.float32, device=device)
+            with torch.no_grad():
+                for s0 in range(0, len(rows), 2048):
+                    obs = g_fn(rows[s0 : s0 + 2048])
+                    if has_base_se:
+                        p = base_eval_m.forward_state_eval(obs)
+                        out0[s0 : s0 + 2048] = p[:, 0]
+                        out1[s0 : s0 + 2048] = p[:, 2]
+                    else:
+                        p = base_eval_m.forward_fast_leaf(obs)
+                        out0[s0 : s0 + 2048] = p[:, 0]
+                        out1[s0 : s0 + 2048] = p[:, 1] - 2.0
+            return out0, out1
+
+        t_scr_scr, _ = _teacher_preds(g_scr, scr_tr_idx)
+        _, t_fcf_fcf = _teacher_preds(g_fcf, fcf_tr_idx)
+        t_sp_scr, t_sp_fcf = _teacher_preds(g_sp, sp_tr_idx)
+        print(
+            f"Precomputed teacher targets: scr_std={t_scr_scr.std():.4f}, fcf_std={t_fcf_fcf.std():.4f}, "
+            f"sp_scr_std={t_sp_scr.std():.4f}, sp_fcf_std={t_sp_fcf.std():.4f}",
+            flush=True,
+        )
+    del base_eval_m
+
+    # Train StateEval (`eval_*`) parameters only with strong regularization + EMA to prevent build-ID memorization
     se_params = [p for n, p in model.named_parameters() if n.startswith("eval_")]
     for n, p in model.named_parameters():
         p.requires_grad_(n.startswith("eval_"))
     print(f"StateEval trainable parameters: {sum(p.numel() for p in se_params):,}", flush=True)
 
-    # Pre-cache GPU gatherers for ultra-fast training!
-    g_scr = gatherer(scr_train, spec, device)
-    g_fcf = gatherer(fcf_train, spec, device)
-    g_sp = gatherer(sp_train, spec, device)
-
-    opt = torch.optim.AdamW(se_params, lr=1.2e-3, weight_decay=2e-3)
-    steps_per_epoch = max(len(scr_tr_groups) // 48, len(fcf_tr_groups) // 64, 200)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=5e-5)
-
     rng = np.random.default_rng(args.seed + 7)
+    steps_per_epoch = max(len(scr_tr_groups) // 48, 80)
+
+    print("=== Training StateEval (Unified Distill + CRN + Win-Probability) ===", flush=True)
+    opt = torch.optim.AdamW(se_params, lr=7e-4 if args.distill_base else 5e-4, weight_decay=2.5e-2)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=3e-5)
+
     best_score = -1e9
     best_se_state = None
+    ema_state = {n: p.detach().clone() for n, p in model.named_parameters() if n.startswith("eval_")}
+    ema_decay = 0.965
 
     for ep in range(1, args.epochs + 1):
         t0 = time.monotonic()
@@ -386,48 +452,72 @@ def main() -> None:
             if len(sg_ids) < 16:
                 sg_ids = rng.choice(len(scr_tr_groups), 48, replace=False)
             sg_list = [scr_tr_groups[j] for j in sg_ids]
-            s_rows = np.concatenate([scr_tr_idx[g] for g in sg_list])
-            s_y = torch.from_numpy(np.concatenate([scr_tr_y[g] for g in sg_list])).to(device)
-            s_out = model.forward_state_eval(g_scr(s_rows), name_dropout=0.25, mlp_drop=0.10)[:, 0]
-            loss_scr, _ = group_ranking_loss(s_out, s_y, [len(g) for g in sg_list], temp=0.05, mse_weight=1.0)
+            s_local = np.concatenate(sg_list)
+            s_rows = scr_tr_idx[s_local]
+            s_y = torch.from_numpy(scr_tr_y[s_local]).to(device)
+            s_out = model.forward_state_eval(g_scr(s_rows), name_dropout=0.25, mlp_drop=0.20)[:, 0]
+            loss_scr, _ = group_ranking_loss(s_out, s_y, [len(g) for g in sg_list], temp=0.05, mse_weight=0.8)
 
             # 2. Fight CF batch (64 groups)
             fg_ids = fcf_perm[(step * 64) % len(fcf_tr_groups) : (step * 64) % len(fcf_tr_groups) + 64]
             if len(fg_ids) < 16:
                 fg_ids = rng.choice(len(fcf_tr_groups), 64, replace=False)
             fg_list = [fcf_tr_groups[j] for j in fg_ids]
-            f_rows = np.concatenate([fcf_tr_idx[g] for g in fg_list])
-            f_y = torch.from_numpy(np.concatenate([fcf_tr_y[g] for g in fg_list])).to(device)
-            f_out = model.forward_state_eval(g_fcf(f_rows), name_dropout=0.25, mlp_drop=0.10)[:, 2]
-            loss_fcf, _ = group_ranking_loss(f_out, f_y, [len(g) for g in fg_list], temp=0.06, mse_weight=1.0)
+            f_local = np.concatenate(fg_list)
+            f_rows = fcf_tr_idx[f_local]
+            f_y = torch.from_numpy(fcf_tr_y[f_local]).to(device)
+            f_out = model.forward_state_eval(g_fcf(f_rows), name_dropout=0.25, mlp_drop=0.20)[:, 2]
+            loss_fcf, _ = group_ranking_loss(f_out, f_y, [len(g) for g in fg_list], temp=0.06, mse_weight=0.8)
 
-            # 3. Full-game Win-Probability BCE batch (512 fight states)
+            # 3. Full-game Win-Probability BCE + broad teacher distillation (512 diverse fight states)
             w_off = (step * 512) % max(1, len(sp_tr_idx) - 512)
             w_sel = sp_perm[w_off : w_off + 512]
             w_rows = sp_tr_idx[w_sel]
             w_z = torch.from_numpy(sp_tr_z[w_sel]).to(device)
-            w_logit = model.forward_state_eval(g_sp(w_rows), name_dropout=0.25, mlp_drop=0.10)[:, 1]
-            loss_win = F.binary_cross_entropy_with_logits(w_logit, w_z)
+            w_z_smooth = 0.06 * 0.5 + 0.94 * w_z
+            sp_all = model.forward_state_eval(g_sp(w_rows), name_dropout=0.35, mlp_drop=0.25)
+            loss_win = F.binary_cross_entropy_with_logits(sp_all[:, 1], w_z_smooth)
 
-            loss = 1.2 * loss_scr + 1.0 * loss_fcf + 0.8 * loss_win
+            if args.distill_base and t_sp_scr is not None:
+                l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
+                l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
+                l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
+                loss = 0.65 * loss_scr + 0.45 * loss_fcf + 0.40 * loss_win + 2.0 * l_ds + 2.0 * l_df + 3.0 * l_sp_d
+            else:
+                loss = 1.4 * loss_scr + 1.2 * loss_fcf + 0.35 * loss_win
+
             loss.backward()
-            nn.utils.clip_grad_norm_(se_params, 2.0)
+            nn.utils.clip_grad_norm_(se_params, 1.5)
             opt.step()
             sched.step()
+            with torch.no_grad():
+                for n, p in model.named_parameters():
+                    if n.startswith("eval_"):
+                        ema_state[n].mul_(ema_decay).add_(p.detach(), alpha=1.0 - ema_decay)
             l_scr_sum += float(loss_scr.item())
             l_fcf_sum += float(loss_fcf.item())
             l_win_sum += float(loss_win.item())
 
-        va_scr_adv, va_scr_ora, va_scr_top1 = eval_group_metrics(model, scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0, device)
-        va_fcf_adv, va_fcf_ora, va_fcf_top1 = eval_group_metrics(model, fcf_val, fcf_va_idx, fcf_va_gids, fcf_va_y, 2, device)
-        va_bce, va_acc = eval_win_metrics(model, sp_val, sp_va_idx, sp_va_z, device)
-        # Composite normalized validation score
-        score = (va_scr_adv / max(va_scr_ora, 1e-4)) + (va_fcf_adv / max(va_fcf_ora, 1e-4)) + (0.693 - va_bce)
+        # Evaluate EMA weights on validation shards
+        live_backup = {n: p.detach().clone() for n, p in model.named_parameters() if n.startswith("eval_")}
+        with torch.no_grad():
+            for n, p in model.named_parameters():
+                if n.startswith("eval_"):
+                    p.copy_(ema_state[n])
+        va_scr_adv, va_scr_ora, va_scr_top1 = eval_group_metrics(model, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0)
+        va_fcf_adv, va_fcf_ora, va_fcf_top1 = eval_group_metrics(model, g_fcf_val, fcf_va_idx, fcf_va_gids, fcf_va_y, 2)
+        va_bce, va_acc = eval_win_metrics(model, g_sp_val, sp_va_idx, sp_va_z)
+        # Composite normalized validation score emphasizing all three heads
+        score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4)) + 1.2 * (0.693 - va_bce)
         mark = ""
         if score > best_score:
             best_score = score
-            best_se_state = {n: p.detach().cpu().clone() for n, p in model.state_dict().items() if n.startswith("eval_")}
+            best_se_state = {n: p.detach().cpu().clone() for n, p in ema_state.items()}
             mark = " *BEST*"
+        with torch.no_grad():
+            for n, p in model.named_parameters():
+                if n.startswith("eval_"):
+                    p.copy_(live_backup[n])
         print(
             f"[Ep {ep:2d}/{args.epochs} {time.monotonic()-t0:4.1f}s] "
             f"loss(scr={l_scr_sum/steps_per_epoch:.4f} fcf={l_fcf_sum/steps_per_epoch:.4f} win={l_win_sum/steps_per_epoch:.4f}) | "
@@ -443,7 +533,7 @@ def main() -> None:
         for k, v in best_se_state.items():
             st[k].copy_(v.to(device))
 
-    # Calibrate StateEval screen head scale (output 0) cleanly to match screen_prior scale (~0.06 std)
+    # Calibrate StateEval screen (0 -> 0.072) and fight_cf (2 -> 0.045) to exact natural teacher stds
     model.eval()
     with torch.no_grad():
         sample_scr = scr_tr_idx[: min(4096, len(scr_tr_idx))]
@@ -451,12 +541,18 @@ def main() -> None:
         scr_std = float(p_scr.std().item())
         scr_mean = float(p_scr.mean().item())
         if scr_std > 1e-5:
-            scale_s = 0.06 / scr_std
+            scale_s = 0.072 / scr_std
             model.eval_out.weight[0].mul_(scale_s)
             model.eval_out.bias[0].sub_(scr_mean).mul_(scale_s)
-        sample_fcf = fcf_tr_idx[: min(4096, len(fcf_tr_idx))]
-        p_fcf = model.forward_state_eval(unpack_csr_batch(fcf_train, sample_fcf, spec, device))[:, 2]
-        print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0600 | fight_cf_std={float(p_fcf.std().item()):.4f}", flush=True)
+        sample_fcf = sp_tr_idx[: min(8192, len(sp_tr_idx))]
+        p_fcf = model.forward_state_eval(unpack_csr_batch(sp_train, sample_fcf, spec, device))[:, 2]
+        fcf_std = float(p_fcf.std().item())
+        fcf_mean = float(p_fcf.mean().item())
+        if fcf_std > 1e-5:
+            scale_f = 0.048 / fcf_std
+            model.eval_out.weight[2].mul_(scale_f)
+            model.eval_out.bias[2].sub_(fcf_mean).mul_(scale_f)
+        print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0720 | fight_cf_std_raw={fcf_std:.4f}->0.0480", flush=True)
 
     # Optionally fine-tune Transformer v_hand + screen policy on screen_cf
     if args.train_vhand:
@@ -505,7 +601,7 @@ def main() -> None:
                 loss.backward()
                 nn.utils.clip_grad_norm_(vh_params, 1.0)
                 opt_v.step()
-            va_adv, va_ora, va_t1 = eval_group_metrics(model, scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0, device, use_vhand=True)
+            va_adv, va_ora, va_t1 = eval_group_metrics(model, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0, mode="vhand")
             mark = ""
             if va_adv > best_vh:
                 best_vh = va_adv
