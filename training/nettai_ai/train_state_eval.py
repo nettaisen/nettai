@@ -209,6 +209,8 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
     # 1. Screen CF shards (last shard strictly validation)
     scr_paths = [data_dir / f"screen_cf_{i}.npz" for i in range(args.screen_shards)]
     for i, p in enumerate(scr_paths):
+        if i % args.shard_mod != args.shard_rem:
+            continue
         if p.exists():
             print(f"[reuse] {p}", flush=True)
             continue
@@ -230,6 +232,8 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
     # 2. Fight CF shards (last shard strictly validation)
     fcf_paths = [data_dir / f"fight_cf_{i}.npz" for i in range(args.fight_cf_shards)]
     for i, p in enumerate(fcf_paths):
+        if i % args.shard_mod != args.shard_rem:
+            continue
         if p.exists():
             print(f"[reuse] {p}", flush=True)
             continue
@@ -243,6 +247,8 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
     # 3. Full-game self-play shards (mix independent + mirror builds, last shard strictly validation)
     sp_paths = [data_dir / f"selfplay_{i}.npz" for i in range(args.sp_shards)]
     for i, p in enumerate(sp_paths):
+        if i % args.shard_mod != args.shard_rem:
+            continue
         if p.exists():
             print(f"[reuse] {p}", flush=True)
             continue
@@ -287,9 +293,15 @@ def main() -> None:
     parser.add_argument("--sp-shards", type=int, default=4)
     parser.add_argument("--sp-deals", type=int, default=160)
     parser.add_argument("--epochs", type=int, default=16)
+    parser.add_argument("--win-weight", type=float, default=0.40, help="weight on full-game win BCE loss")
+    parser.add_argument("--crn-only-select", action="store_true", help="select best checkpoint purely by scr_adv + fcf_adv")
     parser.add_argument("--distill-base", action="store_true", help="warm-start StateEval scr/fcf heads from base FastLeaf/StateEval teacher")
     parser.add_argument("--train-vhand", action="store_true", help="also train Transformer v_hand & screen head on screen_cf")
     parser.add_argument("--skip-collect", action="store_true")
+    parser.add_argument("--collect-only", action="store_true", help="collect shards and exit without GPU training")
+    parser.add_argument("--shard-mod", type=int, default=1, help="parallel collector shard modulo")
+    parser.add_argument("--shard-rem", type=int, default=0, help="parallel collector shard remainder")
+    parser.add_argument("--extra-data-dirs", nargs="*", type=Path, default=[], help="earlier-gen data dirs to include in train split")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -306,15 +318,24 @@ def main() -> None:
         sp_paths = sorted(data_dir.glob("selfplay_*.npz"))
     else:
         scr_paths, fcf_paths, sp_paths = collect_all(args, spec, overrides)
+        if args.collect_only:
+            print("Collect-only worker finished.", flush=True)
+            return
+
+    extra_scr, extra_fcf, extra_sp = [], [], []
+    for d in args.extra_data_dirs:
+        extra_scr.extend(sorted(d.glob("screen_cf_*.npz")))
+        extra_fcf.extend(sorted(d.glob("fight_cf_*.npz")))
+        extra_sp.extend(sorted(d.glob("selfplay_*.npz")))
 
     print("Loading datasets...", flush=True)
-    scr_train = merge_npz_batches([load_batch_npz(p, spec) for p in scr_paths[:-1]], spec, shift_gid_key="search_value")
+    scr_train = merge_npz_batches([load_batch_npz(p, spec) for p in extra_scr + scr_paths[:-1]], spec, shift_gid_key="search_value")
     scr_val = load_batch_npz(scr_paths[-1], spec)
 
-    fcf_train = merge_npz_batches([load_batch_npz(p, spec) for p in fcf_paths[:-1]], spec, shift_gid_key="safe_fight_mask")
+    fcf_train = merge_npz_batches([load_batch_npz(p, spec) for p in extra_fcf + fcf_paths[:-1]], spec, shift_gid_key="safe_fight_mask")
     fcf_val = load_batch_npz(fcf_paths[-1], spec)
 
-    sp_train = merge_npz_batches([load_batch_npz(p, spec) for p in sp_paths[:-1]], spec)
+    sp_train = merge_npz_batches([load_batch_npz(p, spec) for p in extra_sp + sp_paths[:-1]], spec)
     sp_val = load_batch_npz(sp_paths[-1], spec)
 
     # Extract index sets
@@ -433,6 +454,8 @@ def main() -> None:
 
     best_score = -1e9
     best_se_state = None
+    best_bce = 1e9
+    best_win_state = None
     ema_state = {n: p.detach().clone() for n, p in model.named_parameters() if n.startswith("eval_")}
     ema_decay = 0.965
 
@@ -482,9 +505,9 @@ def main() -> None:
                 l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
                 l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
                 l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                loss = 0.65 * loss_scr + 0.45 * loss_fcf + 0.40 * loss_win + 2.0 * l_ds + 2.0 * l_df + 3.0 * l_sp_d
+                loss = 0.65 * loss_scr + 0.45 * loss_fcf + args.win_weight * loss_win + 2.0 * l_ds + 2.0 * l_df + 3.0 * l_sp_d
             else:
-                loss = 1.4 * loss_scr + 1.2 * loss_fcf + 0.35 * loss_win
+                loss = 1.4 * loss_scr + 1.2 * loss_fcf + args.win_weight * loss_win
 
             loss.backward()
             nn.utils.clip_grad_norm_(se_params, 1.5)
@@ -507,13 +530,20 @@ def main() -> None:
         va_scr_adv, va_scr_ora, va_scr_top1 = eval_group_metrics(model, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0)
         va_fcf_adv, va_fcf_ora, va_fcf_top1 = eval_group_metrics(model, g_fcf_val, fcf_va_idx, fcf_va_gids, fcf_va_y, 2)
         va_bce, va_acc = eval_win_metrics(model, g_sp_val, sp_va_idx, sp_va_z)
-        # Composite normalized validation score emphasizing all three heads
-        score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4)) + 1.2 * (0.693 - va_bce)
+        # Composite normalized validation score
+        if args.crn_only_select:
+            score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4))
+        else:
+            score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4)) + 1.2 * (0.693 - va_bce)
         mark = ""
         if score > best_score:
             best_score = score
             best_se_state = {n: p.detach().cpu().clone() for n, p in ema_state.items()}
             mark = " *BEST*"
+        if va_bce < best_bce:
+            best_bce = va_bce
+            best_win_state = {n: p.detach().cpu().clone() for n, p in ema_state.items()}
+            mark += " *WIN*"
         with torch.no_grad():
             for n, p in model.named_parameters():
                 if n.startswith("eval_"):
@@ -528,6 +558,17 @@ def main() -> None:
         )
 
     assert best_se_state is not None
+    levels = json.loads(meta["levels"]) if "levels" in meta else DEFAULT_LEVELS
+    k_val = int(meta.get("k", 4))
+    if best_win_state is not None:
+        with torch.no_grad():
+            st = model.state_dict()
+            for k, v in best_win_state.items():
+                st[k].copy_(v.to(device))
+        win_path = args.output / "state_eval_win.safetensors"
+        save_hybrid_weights(model.cpu(), win_path, levels=levels, k=k_val)
+        model.to(device)
+        print(f"Saved best win critic (bce={best_bce:.4f}) to {win_path}", flush=True)
     with torch.no_grad():
         st = model.state_dict()
         for k, v in best_se_state.items():

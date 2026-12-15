@@ -181,6 +181,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=2.5e-4)
     parser.add_argument("--kl", type=float, default=0.01)
     parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--head-only", action="store_true", help="Freeze encoder/blocks (0% screen/opp drift!) and train only fight1/fight2")
     parser.add_argument("--skip-collect", action="store_true")
     args = parser.parse_args()
 
@@ -232,12 +233,17 @@ def main() -> None:
             ref_probs[sl] = rf.softmax(-1)
             ref_opp_probs[sl] = ro.softmax(-1)
 
-    # Train fight head + top 3 transformer blocks + token projections (leave fl_*/eval_*/screen/vhand frozen!)
+    # Train fight head (+ optionally top 3 transformer blocks + token projections)
     fast_p, slow_p = [], []
     last_blocks = tuple(f"blocks.{i}." for i in range(max(0, cfg.layers - 3), cfg.layers))
     projs = tuple(f"enc.{name}.fc1." for name in ("objects", "hand", "slots", "used", "opp_used"))
     for name, p in model.named_parameters():
-        if name.startswith(("fl_", "eval_", "vhand", "entry", "ptr", "opp")):
+        if args.head_only:
+            if name.startswith("fight"):
+                fast_p.append(p.requires_grad_())
+            else:
+                p.requires_grad_(False)
+        elif name.startswith(("fl_", "eval_", "vhand", "entry", "ptr", "opp")):
             p.requires_grad_(False)
         elif name.startswith(("fight",) + projs):
             fast_p.append(p.requires_grad_())
@@ -246,10 +252,10 @@ def main() -> None:
         else:
             p.requires_grad_(False)
     all_p = fast_p + slow_p
-    opt = torch.optim.AdamW(
-        [{"params": fast_p, "lr": args.lr}, {"params": slow_p, "lr": args.lr / 4.0}],
-        weight_decay=1.5e-2,
-    )
+    param_groups = [{"params": fast_p, "lr": args.lr}]
+    if slow_p:
+        param_groups.append({"params": slow_p, "lr": args.lr / 4.0})
+    opt = torch.optim.AdamW(param_groups, weight_decay=1.5e-2)
     steps_per_ep = max(1, (n_tr + args.batch_size - 1) // args.batch_size)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_ep, eta_min=1e-5)
 
@@ -278,8 +284,9 @@ def main() -> None:
             if args.kl > 0.0:
                 kl = F.kl_div(logits.log_softmax(-1), ref_probs[idx], reduction="batchmean")
                 loss = loss + args.kl * kl
-            kl_opp = F.kl_div(opp_out.log_softmax(-1), ref_opp_probs[idx], reduction="batchmean")
-            loss = loss + 0.25 * kl_opp
+            if not args.head_only:
+                kl_opp = F.kl_div(opp_out.log_softmax(-1), ref_opp_probs[idx], reduction="batchmean")
+                loss = loss + 0.25 * kl_opp
             opt.zero_grad(set_to_none=True)
             loss.backward()
             nn.utils.clip_grad_norm_(all_p, 1.0)

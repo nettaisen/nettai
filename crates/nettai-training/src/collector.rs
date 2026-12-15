@@ -1182,7 +1182,7 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.horizon = fk.horizon.min(28);
             fk.cap = fk.cap.min(220);
             fk.two_ply = false;
-            fk.evade_weight = 0.0;
+            fk.evade_weight = knobs.evade_weight.min(0.45);
             fk.screen_lookahead = if net.has_fast_leaf() { knobs.screen_lookahead } else { 0 };
             fk.screen_sim_k = 0;
             fk.greedy = true;
@@ -2145,7 +2145,7 @@ fn collect_fight_cf_worker(
                 let start_d = (rng.next_u64() as usize) % 4;
                 let mut moves_added = 0u8;
                 for off in 0..4 {
-                    if moves_added >= 2 {
+                    if moves_added >= 4 {
                         break;
                     }
                     let d = dirs[(start_d + off) % 4];

@@ -185,6 +185,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--league", nargs="*", type=Path, default=[])
     parser.add_argument("--reuse-dir", type=Path, default=None, help="Reuse selfplay_*.npz from an existing data dir")
+    parser.add_argument("--critic-weights", type=Path, default=None, help="Optional separate StateEval checkpoint for GAE win_logit")
     parser.add_argument("--overrides", type=str, default="{}")
     parser.add_argument("--threads", type=int, default=96)
     parser.add_argument("--seed", type=int, default=510000)
@@ -228,14 +229,20 @@ def main() -> None:
 
     # Compute value-bootstrapped GAE advantages on train batch
     t0 = time.monotonic()
+    if args.critic_weights is not None:
+        critic_m, _ = load_checkpoint(args.critic_weights, spec, device)
+    else:
+        critic_m = model
     adv_all = compute_gae_advantages(
-        model,
+        critic_m,
         train_batch,
         device,
         gamma=args.gamma,
         lam=args.lam,
         terminal_blend=args.terminal_blend,
     )
+    if args.critic_weights is not None:
+        del critic_m
     print(f"Computed GAE advantages in {time.monotonic()-t0:.1f}s", flush=True)
 
     varied = np.exp(train_batch["draw_logits"]).sum(1) > 1.001

@@ -157,6 +157,10 @@ impl PyPool {
                     if let Some(v) = ov.get_item("combo_v2")? { knobs.combo_v2 = v.extract()?; }
                     if let Some(v) = ov.get_item("invuln_guard_v2")? { knobs.invuln_guard_v2 = v.extract()?; }
                     if let Some(v) = ov.get_item("screen_v2")? { knobs.screen_v2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_v3")? { knobs.screen_v3 = v.extract()?; }
+                    if let Some(v) = ov.get_item("state_eval_blend")? { knobs.state_eval_blend = v.extract()?; }
+                    if let Some(v) = ov.get_item("combo_chip2")? { knobs.combo_chip2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("wait_invuln")? { knobs.wait_invuln = v.extract()?; }
                     if let Some(v) = ov.get_item("use_vhand_screen")? { knobs.use_vhand_screen = v.extract()?; }
                     if let Some(v) = ov.get_item("prune_unwalkable")? { knobs.prune_unwalkable = v.extract()?; }
                     if let Some(v) = ov.get_item("eval_win_weight")? { knobs.eval_win_weight = v.extract()?; }

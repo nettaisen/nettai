@@ -76,6 +76,22 @@ pub struct SearchConfig {
     /// Enable upgraded combinatorial custom-screen search (all Soul offers, Form+PA, chip ordering, 4-draw Redeal).
     #[serde(default)]
     pub screen_v2: bool,
+    /// Enable Screen v3 micro-rollout upgrades: safe approach for melee/alignment chips, TD-T Bellman
+    /// terminal neural value + KO bonus, and consistent `selected >= 1` follow-through.
+    #[serde(default)]
+    pub screen_v3: bool,
+    /// Optional blend weight `b` in `(0, 1)` for `b * StateEval + (1 - b) * FastLeaf` when both
+    /// `eval_*` and `fl_*` tensors are present (`0.0` = pure StateEval when present).
+    #[serde(default)]
+    pub state_eval_blend: f32,
+    /// Test 2-chip (`Chip1 -> recover -> Chip2`) follow-up inside fight search so setup/dispel/panel
+    /// chips realize their exact engine combo damage.
+    #[serde(default)]
+    pub combo_chip2: bool,
+    /// When the opponent is visibly flashing/invulnerable/invisible, test waiting `12/20` ticks
+    /// before firing `A` so chips aren't wasted on invuln frames.
+    #[serde(default)]
+    pub wait_invuln: bool,
     /// Use full 6-layer Transformer `v_hand` head (HP-aware, full-attention) on Custom Screen when available.
     #[serde(default)]
     pub use_vhand_screen: bool,
