@@ -3196,12 +3196,12 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
     // game's rules/rulesets names the limits): `own`, the rules' own, where
     // the ruleset leaves it (and in a round); its number in place of it; nil
     // where it holds the build to none.
-    lib_fn!(lua, t, "limit", |_, (name, own): (String, LuaValue)| {
+    lib_fn!(lua, t, "limit", |lua, (name, own): (String, LuaValue)| {
         use nettai_content_api::api::Limit;
         Ok(match with(|api, _| Ok(api.limit(&name)))? {
             None => own,
             Some(Limit::Lifted) => LuaValue::Nil,
-            Some(Limit::AtMost(n)) => LuaValue::Integer(n.into()),
+            Some(Limit::AtMost(n)) => mlua::IntoLua::into_lua(n, lua)?,
         })
     });
     // A definition's name in the content's own strings, else its key: for
