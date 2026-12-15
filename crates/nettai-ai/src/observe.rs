@@ -7,7 +7,7 @@
 
 use crate::names;
 use crate::probe::{self, PROBE_WIDTH};
-use crate::spec::{self, chips, forms, general, objects, opp_used, panels, rules};
+use crate::spec::{self, chips, forms, general, objects, opp_used, own_folder, panels, rules};
 use std::sync::Arc;
 
 /// Rolling ring of the last `spec::LOG_TICKS` ticks' attacked-panel bitmasks (newest first).
@@ -653,6 +653,7 @@ pub fn encode(b: &Battle, viewer: u8, names: &Names, extra: &ObservationExtras, 
     encode_rules(&v, out);
     encode_forms(&v, other, out);
     encode_opp_used(&v, extra, out);
+    encode_own_folder(&v, out);
 }
 
 /// Fast leaf observation encoder for `FastLeafValue` (skips the 96-token `rules` set).
@@ -678,6 +679,7 @@ pub fn encode_fast_leaf(b: &Battle, viewer: u8, names: &Names, extra: &Observati
     encode_chips(&v, extra, out);
     encode_forms(&v, other, out);
     encode_opp_used(&v, extra, out);
+    encode_own_folder(&v, out);
 }
 
 fn phase(b: &Battle) -> usize {
@@ -851,6 +853,42 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
     row[om + 5] = clip(mem.opp_zero_dmg_seen as f32 / 8.0, 0.0, 2.0);
     row[om + 6] = mem.unique_seen_count() as f32 / spec::OPP_USED_TOKENS as f32;
     row[om + 7] = ((30.0 - mem.opp_chips_seen as f32).max(0.0)) / 30.0;
+
+    // Own public NaviCust / Patch Card / battle-inflicted bugs + emotion-window glitch (zero hidden enemy info).
+    let ob = general::own_bugs;
+    let bg = &s.bugs;
+    let glitch = b.consoles[v.me as usize].emotion_window.glitch || b.consoles[v.me as usize].emotion_window_glitch;
+    let bug_kinds = [
+        bg.processing != 0,
+        bg.panel_trail_level != 0,
+        bg.buster_blanks != 0,
+        bg.hit_status != 0,
+        bg.custom_damage != 0,
+        bg.emotion != 0,
+        bg.hp_drain != 0,
+        bg.custom_drain != 0,
+        bg.battle_start != 0,
+        bg.hand_shrink_turn != 0,
+        bg.auto_step != 0,
+        glitch,
+    ];
+    let n_bugs = bug_kinds.iter().filter(|&&k| k).count();
+    row[ob] = flag(n_bugs > 0);
+    row[ob + 1] = clip(n_bugs as f32 / 6.0, 0.0, 2.0);
+    row[ob + 2] = clip(bg.hp_drain as f32 / 7.0, 0.0, 2.0);
+    row[ob + 3] = clip(bg.custom_drain as f32 / 7.0, 0.0, 2.0);
+    row[ob + 4] = clip(bg.custom_damage as f32 / 200.0, 0.0, 2.0);
+    row[ob + 5] = clip(bg.buster_blanks as f32 / 16.0, 0.0, 1.0);
+    row[ob + 6] = clip(bg.buster_charged as f32 / 16.0, 0.0, 1.0);
+    row[ob + 7] = flag(bg.processing != 0);
+    row[ob + 8] = clip(bg.auto_step as f32 / 4.0, 0.0, 2.0);
+    row[ob + 9] = clip(bg.panel_trail_level as f32 / 7.0, 0.0, 2.0);
+    row[ob + 10] = clip(bg.hit_status as f32 / 3.0, 0.0, 2.0);
+    row[ob + 11] = clip(bg.emotion as f32 / 4.0, 0.0, 2.0);
+    row[ob + 12] = flag(bg.battle_start != 0);
+    row[ob + 13] = flag(bg.hand_shrink_turn != 0);
+    row[ob + 14] = flag(bg.status_immunity);
+    row[ob + 15] = flag(glitch);
 
     put_ids(ids, 0, v.names.navis.get(b.stats[v.me as usize].navi.0 as usize).copied().unwrap_or_default());
     if other.is_some() {
@@ -1831,5 +1869,75 @@ fn encode_opp_used(v: &View, extra: &ObservationExtras, out: &mut Observation) {
         row[opp_used::probe..opp_used::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(entry.chip));
         put_ids(ids, 0, v.names.chip(entry.chip));
         n += 1;
+    }
+}
+
+fn encode_own_folder(v: &View, out: &mut Observation) {
+    let b = v.b;
+    let content = &*b.content;
+    let side = &b.custom.sides[v.me as usize];
+    // Exclude slots currently dealt on the Custom Screen so `own_folder` represents strictly
+    // undrawn chips still remaining deeper in the viewer's own folder (zero hidden enemy info).
+    let mut dealt_mask = 0u32;
+    if b.round.mode == mode::CUSTOM
+        && let Some(screen) = side.screen
+    {
+        for sl in &screen.slots {
+            if let SlotKind::Chip { index, .. } = sl.kind
+                && (index as u32) < 32
+            {
+                dealt_mask |= 1u32 << index;
+            }
+        }
+    }
+    let mut grouped: Vec<(ChipHandle, u8)> = Vec::with_capacity(24);
+    for (idx, fc_opt) in side.folder.chips.iter().enumerate() {
+        if idx < 32 && (dealt_mask & (1u32 << idx)) != 0 {
+            continue;
+        }
+        let Some(fc) = fc_opt else { continue };
+        if (fc.id.0 as usize) >= content.defs.chips.len() {
+            continue;
+        }
+        if let Some((_, cnt)) = grouped.iter_mut().find(|(cid, _)| *cid == fc.id) {
+            *cnt = cnt.saturating_add(1);
+        } else {
+            grouped.push((fc.id, 1));
+        }
+    }
+    if grouped.len() > spec::OWN_FOLDER_TOKENS {
+        grouped.sort_by(|&(a, ca), &(b_id, cb)| {
+            let da = content.chip(a);
+            let db = content.chip(b_id);
+            let pa = matches!(da.class, ChipClass::Mega | ChipClass::Giga) || da.flags.contains(ChipFlags::DARK);
+            let pb = matches!(db.class, ChipClass::Mega | ChipClass::Giga) || db.flags.contains(ChipFlags::DARK);
+            pb.cmp(&pa)
+                .then(cb.cmp(&ca))
+                .then(db.damage.cmp(&da.damage))
+                .then(a.0.cmp(&b_id.0))
+        });
+    }
+    let active_form = content.form(b.stats[v.me as usize].form);
+    for (n, &(cid, count)) in grouped.iter().take(spec::OWN_FOLDER_TOKENS).enumerate() {
+        let c = content.chip(cid);
+        let (row, ids) = out.token(spec::OWN_FOLDER, n);
+        let class = match c.class {
+            ChipClass::Standard => 0,
+            ChipClass::Mega => 1,
+            ChipClass::Giga => 2,
+            ChipClass::Special => 3,
+            ChipClass::ProgramAdvance => 4,
+        };
+        one_hot(row, own_folder::class, 5, class);
+        one_hot(row, own_folder::element, 6, (c.element as usize).min(5));
+        let st = own_folder::stats;
+        row[st] = clip(c.damage as f32 / 400.0, 0.0, 5.0);
+        row[st + 1] = flag(c.flags.contains(ChipFlags::DIMMING));
+        row[st + 2] = flag(c.flags.contains(ChipFlags::DARK));
+        row[st + 3] = flag(c.damage == 0);
+        row[st + 4] = clip(count as f32 / 4.0, 0.0, 2.0);
+        row[st + 5] = flag(chip_matches_form(c, active_form));
+        row[own_folder::probe..own_folder::probe + PROBE_WIDTH].copy_from_slice(&v.names.chip_profile(cid));
+        put_ids(ids, 0, v.names.chip(cid));
     }
 }

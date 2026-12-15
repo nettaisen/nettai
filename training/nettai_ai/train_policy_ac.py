@@ -112,25 +112,41 @@ def compute_gae_advantages(
     return adv
 
 
-def build_optimizer(model: HybridModel, lr: float, *, train_screen: bool) -> tuple[torch.optim.Optimizer, list[torch.nn.Parameter]]:
-    fast, slow = [], []
+def build_optimizer(
+    model: HybridModel,
+    lr: float,
+    *,
+    train_screen: bool,
+    unfreeze_all: bool = False,
+) -> tuple[torch.optim.Optimizer, list[torch.nn.Parameter]]:
+    fast, slow, backbone = [], [], []
     heads = ("fight", "opp", "entry", "ptr") if train_screen else ("fight", "opp")
     last = tuple(f"blocks.{i}." for i in range(max(0, model.cfg.layers - 3), model.cfg.layers))
-    projections = tuple(f"enc.{name}.fc1." for name in ("objects", "hand", "slots", "used", "opp_used"))
+    projections = (
+        "enc.general.fc1.",
+        "enc.objects.fc1.",
+        "enc.hand.fc1.",
+        "enc.slots.fc1.",
+        "enc.used.fc1.",
+        "enc.opp_used.fc1.",
+        "enc.own_folder.",
+    )
     for name, p in model.named_parameters():
-        if name.startswith(("eval_", "fl_", "vhand")):
+        if name.startswith(("eval_", "fl_", "vhand", "value", "hp1", "hp2", "hp_scale")):
             p.requires_grad_(False)
         elif name.startswith(heads + projections):
             fast.append(p.requires_grad_())
         elif name.startswith(("ln_f.", "pool_score.", "pool_out.") + last):
             slow.append(p.requires_grad_())
+        elif unfreeze_all:
+            backbone.append(p.requires_grad_())
         else:
             p.requires_grad_(False)
-    opt = torch.optim.AdamW(
-        [{"params": fast, "lr": lr}, {"params": slow, "lr": lr / 5.0}],
-        weight_decay=1e-3,
-    )
-    return opt, fast + slow
+    groups = [{"params": fast, "lr": lr}, {"params": slow, "lr": lr / 5.0}]
+    if backbone:
+        groups.append({"params": backbone, "lr": lr / 8.0})
+    opt = torch.optim.AdamW(groups, weight_decay=1e-3)
+    return opt, fast + slow + backbone
 
 
 def collect_sp_shards(args, spec, overrides: dict[str, Any]) -> list[Path]:
@@ -200,6 +216,8 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--train-screen", action="store_true")
+    parser.add_argument("--unfreeze-all", action="store_true", help="Also fine-tune lower Transformer blocks, encoders, and names at lr/8")
+    parser.add_argument("--extra-aux-dirs", nargs="*", type=Path, default=[], help="Earlier-gen data dirs to include in opp/screen supervised aux training")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -245,13 +263,21 @@ def main() -> None:
         del critic_m
     print(f"Computed GAE advantages in {time.monotonic()-t0:.1f}s", flush=True)
 
+    aux_batches = [train_batch]
+    for d in args.extra_aux_dirs:
+        for p in sorted(d.glob("selfplay_*.npz")):
+            aux_batches.append(load_batch_npz(p, spec))
+    aux_batch = merge_npz_batches(aux_batches, spec) if len(aux_batches) > 1 else train_batch
+    aux_gather = gatherer(aux_batch, spec, device) if len(aux_batches) > 1 else None
+
     varied = np.exp(train_batch["draw_logits"]).sum(1) > 1.001
     rows = np.flatnonzero((train_batch["phase"] == 1) & (train_batch["draw_scale"] > 0) & varied)
-    aux_opp = np.flatnonzero((train_batch["phase"] == 1) & (train_batch["opp_action"] >= 0))
-    scr_rows = np.flatnonzero((train_batch["phase"] == 2) & (train_batch["pi_screen"].sum(1) > 0.5))
+    aux_opp = np.flatnonzero((aux_batch["phase"] == 1) & (aux_batch["opp_action"] >= 0))
+    scr_rows = np.flatnonzero((aux_batch["phase"] == 2) & (aux_batch["pi_screen"].sum(1) > 0.5))
     val_opp = np.flatnonzero((val_batch["phase"] == 1) & (val_batch["opp_action"] >= 0))
+    val_scr = np.flatnonzero((val_batch["phase"] == 2) & (val_batch["pi_screen"].sum(1) > 0.5))
     print(
-        f"Train stochastic fight rows: {len(rows):,} | opp rows: {len(aux_opp):,} | screen rows: {len(scr_rows):,}",
+        f"Train stochastic fight rows: {len(rows):,} | aux opp rows: {len(aux_opp):,} | aux screen rows: {len(scr_rows):,}",
         flush=True,
     )
     if not len(rows):
@@ -269,6 +295,8 @@ def main() -> None:
     old_lp = draws.log_softmax(1).gather(1, actions[:, None]).squeeze(1)
 
     gather = gatherer(train_batch, spec, device)
+    if aux_gather is None:
+        aux_gather = gather
     model.eval()
     ref_logits = torch.empty_like(draws)
     with torch.no_grad():
@@ -277,8 +305,8 @@ def main() -> None:
             ref_logits[sl] = model(gather(rows[sl]))[2]
     ref_std = ref_logits.std().detach()
 
-    # Check initial val opp accuracy
-    def eval_val_opp() -> tuple[float, float]:
+    # Check initial val opp & screen accuracy
+    def eval_val() -> tuple[float, float, float]:
         model.eval()
         g_val = gatherer(val_batch, spec, device)
         ce_sum, hits, tot = 0.0, 0, 0
@@ -290,12 +318,22 @@ def main() -> None:
                 ce_sum += float(F.cross_entropy(opp, lbl, reduction="sum").item())
                 hits += int((opp.argmax(-1) == lbl).sum().item())
                 tot += len(idx)
-        return ce_sum / max(tot, 1), hits / max(tot, 1)
+            s_ce, s_tot = 0.0, 0
+            for s0 in range(0, len(val_scr), 512):
+                idx = val_scr[s0 : s0 + 512]
+                sl = model(g_val(idx))[4]
+                s_pi = torch.as_tensor(val_batch["pi_screen"][idx], dtype=torch.float32, device=device)
+                s_leg = torch.as_tensor(val_batch["legal_screen"][idx], dtype=torch.bool, device=device)
+                sl = sl.masked_fill(~s_leg, -1e9)
+                s_lsm = F.log_softmax(sl, dim=-1)
+                s_ce += float((-(s_pi * s_lsm.clamp(min=-20.0)).sum(dim=-1)).sum().item())
+                s_tot += len(idx)
+        return ce_sum / max(tot, 1), hits / max(tot, 1), s_ce / max(s_tot, 1)
 
-    v_ce0, v_acc0 = eval_val_opp()
-    print(f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%}", flush=True)
+    v_ce0, v_acc0, v_sce0 = eval_val()
+    print(f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} | val scr_ce={v_sce0:.4f}", flush=True)
 
-    opt, params = build_optimizer(model, args.lr, train_screen=args.train_screen)
+    opt, params = build_optimizer(model, args.lr, train_screen=args.train_screen, unfreeze_all=args.unfreeze_all)
     rng = np.random.default_rng(args.seed + 7)
     bs = args.batch_size
 
@@ -323,8 +361,8 @@ def main() -> None:
 
             # Auxiliary opponent prediction + name-dropout invariance
             orows = opp_order[s0 : s0 + bs]
-            oobs = gather(orows)
-            olbl = torch.as_tensor(train_batch["opp_action"][orows], dtype=torch.long, device=device)
+            oobs = aux_gather(orows)
+            olbl = torch.as_tensor(aux_batch["opp_action"][orows], dtype=torch.long, device=device)
             with torch.no_grad():
                 teacher = model(oobs)[2].softmax(-1)
             _, _, dropped, opp_out, _ = model(oobs, name_dropout=0.25)
@@ -335,10 +373,10 @@ def main() -> None:
 
             if scr_order is not None:
                 srows = scr_order[s0 : s0 + bs]
-                sobs = gather(srows)
+                sobs = aux_gather(srows)
                 s_logits = model(sobs)[4]
-                s_pi = torch.as_tensor(train_batch["pi_screen"][srows], dtype=torch.float32, device=device)
-                s_leg = torch.as_tensor(train_batch["legal_screen"][srows], dtype=torch.bool, device=device)
+                s_pi = torch.as_tensor(aux_batch["pi_screen"][srows], dtype=torch.float32, device=device)
+                s_leg = torch.as_tensor(aux_batch["legal_screen"][srows], dtype=torch.bool, device=device)
                 s_logits = s_logits.masked_fill(~s_leg, -1e9)
                 s_lsm = F.log_softmax(s_logits, dim=-1)
                 s_loss = -(s_pi * s_lsm.clamp(min=-20.0)).sum(dim=-1).mean()
@@ -354,10 +392,10 @@ def main() -> None:
             pols.append(float(pol_loss.detach().item()))
             opps.append(float(opp_loss.detach().item()))
 
-        v_ce, v_acc = eval_val_opp()
+        v_ce, v_acc, v_sce = eval_val()
         print(
             f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f} "
-            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%}",
+            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}",
             flush=True,
         )
 

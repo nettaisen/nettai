@@ -50,6 +50,7 @@ features! {
         spatial_ext: 5,
         temporal: 12,
         opp_memory: 8,
+        own_bugs: 16,
     }
 }
 
@@ -145,6 +146,16 @@ features! {
     }
 }
 
+features! {
+    /// Distinct undrawn chips remaining in the viewer's own folder (100% public self-knowledge).
+    own_folder {
+        class: 5,
+        element: 6,
+        stats: 6,
+        probe: crate::probe::PROBE_WIDTH,
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Set {
     pub name: &'static str,
@@ -163,13 +174,15 @@ pub const SLOTS: usize = 4;
 pub const RULES: usize = 5;
 pub const FORMS: usize = 6;
 pub const OPP_USED: usize = 7;
+pub const OWN_FOLDER: usize = 8;
 
 pub const HAND_TOKENS: usize = 6;
 pub const USED_TOKEN: usize = HAND_TOKENS;
 pub const SLOT_TOKENS: usize = nettai_battle::custom::screen::SLOTS;
 pub const OPP_USED_TOKENS: usize = 8;
+pub const OWN_FOLDER_TOKENS: usize = 16;
 
-pub const SETS: [Set; 8] = [
+pub const SETS: [Set; 9] = [
     Set { name: "general", count: 1, width: general::WIDTH, ids: 4, id_names: &["own_navi", "other_navi"], fields: general::FIELDS },
     Set { name: "panels", count: 18, width: panels::WIDTH, ids: 2, id_names: &["type"], fields: panels::FIELDS },
     Set { name: "objects", count: 48, width: objects::WIDTH, ids: 6, id_names: &["kind", "identity", "action"], fields: objects::FIELDS },
@@ -178,6 +191,7 @@ pub const SETS: [Set; 8] = [
     Set { name: "rules", count: 96, width: rules::WIDTH, ids: 4, id_names: &["field", "value"], fields: rules::FIELDS },
     Set { name: "forms", count: 12, width: forms::WIDTH, ids: 2, id_names: &["form"], fields: forms::FIELDS },
     Set { name: "opp_used", count: OPP_USED_TOKENS, width: opp_used::WIDTH, ids: 2, id_names: &["chip"], fields: opp_used::FIELDS },
+    Set { name: "own_folder", count: OWN_FOLDER_TOKENS, width: own_folder::WIDTH, ids: 2, id_names: &["chip"], fields: own_folder::FIELDS },
 ];
 
 /// Joint fight actions: 5 directions (none, up, down, toward, away) × A × B.

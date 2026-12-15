@@ -116,6 +116,21 @@ pub struct SearchConfig {
     /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
     #[serde(default)]
     pub screen_sim_weight: f32,
+    /// Optional TD-T terminal `StateEval` weight added at the end of `screen_micro_rollout` (`0` = off).
+    #[serde(default)]
+    pub screen_sim_td: f32,
+    /// Enable pure-simulator 2-step align inside `screen_micro_rollout` when 0/1-step align finds no hit.
+    #[serde(default)]
+    pub screen_sim_2step: bool,
+    /// Optional opponent reaction delay (ticks) in `evasion_checked_attack` (`None` = default `8`).
+    #[serde(default)]
+    pub evade_delay: Option<u32>,
+    /// Optional lower clamp `-prior_clamp` on `log_pi[a]` in fight search (`0` = unclamped).
+    #[serde(default)]
+    pub prior_clamp: f32,
+    /// Extend Pass-1d visible B-charge defensive threat minimax to `charge_level >= 1` (`charge_glow` visible).
+    #[serde(default)]
+    pub threat_charging: bool,
 }
 
 #[derive(Deserialize)]
@@ -352,6 +367,7 @@ struct StateEval {
     hand: LeafLinear<32>,
     form: LeafLinear<24>,
     opp: LeafLinear<24>,
+    folder: LeafLinear<24>,
     fc1: LeafLinear<512>,
     fc2: LeafLinear<256>,
     fc3: LeafLinear<256>,
@@ -608,8 +624,9 @@ impl Network {
                 let hw = spec::SETS[spec::CHIPS].width;
                 let fw = spec::SETS[spec::FORMS].width;
                 let uw = spec::SETS[spec::OPP_USED].width;
-                // general(gw) + panels(18*16+32=320) + obj(96) + hand(5*32+32+32=224) + forms(48) + opp(24)
-                let eval_in = gw + 320 + 96 + 224 + 48 + 24;
+                let dw = spec::SETS[spec::OWN_FOLDER].width;
+                // general(gw) + panels(18*16+32=320) + obj(96) + hand(5*32+32+32=224) + forms(48) + opp(24) + folder(24)
+                let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24;
                 Some(StateEval {
                     names: w.take("eval_names.weight", &[arch.spec.buckets + 1, 12])?,
                     panel: LeafLinear::pack(w.linear("eval_panel", 16, pw)?),
@@ -617,6 +634,7 @@ impl Network {
                     hand: LeafLinear::pack(w.linear("eval_hand", 32, hw)?),
                     form: LeafLinear::pack(w.linear("eval_form", 24, fw)?),
                     opp: LeafLinear::pack(w.linear("eval_opp", 24, uw)?),
+                    folder: LeafLinear::pack(w.linear("eval_folder", 24, dw)?),
                     fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
                     fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
                     fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
@@ -1208,7 +1226,7 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
 /// Evaluate HP-aware Spatial + 5-chip-order `StateEval` -> `[v_screen, v_fight_win_logit, v_fight_cf]`.
 fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
     let gw = spec::SETS[spec::GENERAL].width;
-    let eval_in = gw + 320 + 96 + 224 + 48 + 24;
+    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24;
     let mut feat = [0.0f32; 1024];
     debug_assert!(eval_in <= feat.len());
     let mut at = 0usize;
@@ -1394,6 +1412,27 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
         }
         for j in 0..24 {
             feat[at + j] = sum[j] * 0.125;
+        }
+        at += 24;
+    }
+
+    // 7. own_folder: sum/16.0(24)
+    {
+        let buf = &obs.sets[spec::OWN_FOLDER];
+        let w = spec::SETS[spec::OWN_FOLDER].width;
+        let nid = spec::SETS[spec::OWN_FOLDER].ids;
+        let mut sum = [0.0f32; 24];
+        for i in 0..buf.mask.len() {
+            if !buf.mask[i] {
+                continue;
+            }
+            proj12_relu(&se.folder, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+            for j in 0..24 {
+                sum[j] += tmp[j];
+            }
+        }
+        for j in 0..24 {
+            feat[at + j] = sum[j] * 0.0625;
         }
         at += 24;
     }

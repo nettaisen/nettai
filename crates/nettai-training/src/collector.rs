@@ -1176,13 +1176,14 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
     match spec {
         SeatAgent::Neural { net, knobs, search_temp, .. } => {
             let mut fk = knobs.clone();
-            fk.k = fk.k.max(6);
-            fk.candidates = fk.candidates.min(3);
+            fk.k = fk.k.max(4);
+            fk.candidates = fk.candidates.min(5);
             fk.opp_branches = 0;
-            fk.horizon = fk.horizon.min(28);
-            fk.cap = fk.cap.min(220);
-            fk.two_ply = false;
-            fk.evade_weight = knobs.evade_weight.min(0.45);
+            fk.horizon = fk.horizon.min(40);
+            fk.cap = fk.cap.min(300);
+            fk.two_ply = true;
+            fk.evade_weight = knobs.evade_weight.min(0.65);
+            fk.threat_weight = knobs.threat_weight.min(0.45);
             fk.screen_lookahead = if net.has_fast_leaf() { knobs.screen_lookahead } else { 0 };
             fk.screen_sim_k = 0;
             fk.greedy = true;
@@ -2065,7 +2066,10 @@ fn collect_fight_cf_worker(
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut b = Set::of(&game.content, &m, m_seed).start();
 
-        // Advance through up to 16 mid-fight checkpoints per round.
+        // Advance through up to 16 mid-fight checkpoints per round, preserving exact full-round
+        // `MatchMemory` (`opp_used` card counting) across segments so `StateEval` sees real
+        // opponent chip history for resource-optionality / delayed-LifeAura decisions!
+        let mut round_memories = [MatchMemory::default(), MatchMemory::default()];
         for ckpt in 0..16u32 {
             if b.round_end().is_some() {
                 break;
@@ -2076,7 +2080,7 @@ fn collect_fight_cf_worker(
             } else {
                 opts.sample_every.max(30)
             };
-            let _ = play_round(
+            let seg = play_round_with_memories(
                 &mut b,
                 game,
                 &step_cfg,
@@ -2092,7 +2096,9 @@ fn collect_fight_cf_worker(
                 None,
                 g_idx as i8,
                 None,
+                round_memories,
             );
+            round_memories = seg.memories;
             if b.round_end().is_some() || !sim::fight_runs(&b) {
                 continue;
             }
@@ -2109,6 +2115,8 @@ fn collect_fight_cf_worker(
                 if !sim::step_battle(&mut b, [Keys::empty(); 2]) {
                     break;
                 }
+                round_memories[0].push(&b, 0);
+                round_memories[1].push(&b, 1);
             }
             if !idle_ok {
                 continue;
@@ -2162,13 +2170,11 @@ fn collect_fight_cf_worker(
             }
 
             let branch_seed = rng.next_u64();
-            let mut mem0 = MatchMemory::default();
-            mem0.push(&b, 0);
-
             let mut results: Vec<(i8, Observation, f32, f32)> = Vec::with_capacity(cands.len());
             for &(tag, first_k, after_k) in &cands {
                 let mut b_k = b.clone();
                 let mut log_k = AttackHistory::default();
+                let mut mem_k = round_memories;
                 let mut undimmed = 0u32;
                 let ft = if first_k.contains(Keys::A) { 2.min(knobs.k.saturating_sub(1).max(1)) } else { knobs.k };
                 let mut t = 0u32;
@@ -2179,6 +2185,8 @@ fn collect_fight_cf_worker(
                         break;
                     }
                     log_k.push(&b_k);
+                    mem_k[0].push(&b_k, 0);
+                    mem_k[1].push(&b_k, 1);
                     t += 1;
                     if !b_k.is_dimmed() {
                         undimmed += 1;
@@ -2193,7 +2201,7 @@ fn collect_fight_cf_worker(
                 let leaf_extra = ObservationExtras {
                     delay: knobs.delay,
                     log: log_k,
-                    memory: mem0,
+                    memory: mem_k[0],
                     ..ObservationExtras::default()
                 };
                 let mut leaf_obs = Observation::new();
@@ -2202,7 +2210,7 @@ fn collect_fight_cf_worker(
                 let future_ret = if b_k.round_end().is_some() {
                     0.0
                 } else {
-                    let summary = play_round(
+                    let summary = play_round_with_memories(
                         &mut b_k,
                         game,
                         &cf_cfg,
@@ -2218,6 +2226,7 @@ fn collect_fight_cf_worker(
                         None,
                         g_idx as i8,
                         None,
+                        mem_k,
                     );
                     let own_end = hp_frac(&b_k, 0);
                     let opp_end = hp_frac(&b_k, 1);
@@ -2984,6 +2993,7 @@ struct RoundSummary {
     truncated: bool,
     fight_ticks: u32,
     hp_lost: [u32; 2],
+    memories: [MatchMemory; 2],
 }
 
 enum RuntimeSeat {
@@ -3151,10 +3161,35 @@ fn play_round(
     fight_sample_rate: f32,
     judged_cost: f32,
     obs_buf: &mut Observation,
+    scratches: [Option<&mut Scratch>; 2],
+    out_batch: Option<&mut CollectedBatch>,
+    game_idx: i8,
+    teacher: Option<heuristic::Level>,
+) -> RoundSummary {
+    play_round_with_memories(
+        b, game, cfg, specs, record, seed, delay_range, k_default, fight_sample_rate, judged_cost, obs_buf, scratches, out_batch, game_idx, teacher,
+        [MatchMemory::default(), MatchMemory::default()],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_round_with_memories(
+    b: &mut Battle,
+    game: &LoadedGame,
+    cfg: &CollectorConfig,
+    specs: [SeatAgent; 2],
+    record: [bool; 2],
+    seed: u64,
+    delay_range: (u16, u16),
+    k_default: u32,
+    fight_sample_rate: f32,
+    judged_cost: f32,
+    obs_buf: &mut Observation,
     mut scratches: [Option<&mut Scratch>; 2],
     mut out_batch: Option<&mut CollectedBatch>,
     game_idx: i8,
     teacher: Option<heuristic::Level>,
+    mut memories: [MatchMemory; 2],
 ) -> RoundSummary {
     let mut rng = SplitMix64::new(seed);
     let draw_delay = |rng: &mut SplitMix64| -> u16 {
@@ -3174,7 +3209,6 @@ fn play_round(
     let mut shadow_screen_diverged = [false; 2];
 
     let mut attack_log = AttackHistory::default();
-    let mut memories = [MatchMemory::default(), MatchMemory::default()];
     let mut opener_at: Option<u32> = None;
     let mut opener_side: usize = 0;
     let mut fight_ticks = 0u32;
@@ -3867,7 +3901,7 @@ fn play_round(
         }
     }
 
-    RoundSummary { result, by_limit, truncated, fight_ticks, hp_lost }
+    RoundSummary { result, by_limit, truncated, fight_ticks, hp_lost, memories }
 }
 
 #[cfg(test)]

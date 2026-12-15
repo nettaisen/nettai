@@ -240,7 +240,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
         t0 = time.monotonic()
         opp = league_agents[i % len(league_agents)]
         sd = args.seed + 2000 + i * 101
-        b = cf_pool.collect_fight_cf(args.fight_cf_rounds, learner_greedy, opp, seed=sd, sample_every=64, leaf_horizon=52, rollout_ticks=420)
+        b = cf_pool.collect_fight_cf(args.fight_cf_rounds, learner_greedy, opp, seed=sd, sample_every=64, leaf_horizon=52, rollout_ticks=args.fight_cf_rollout_ticks)
         save_batch_npz(p, b, {"seed": np.int64(sd)})
         print(f"[fight_cf {i}] {args.fight_cf_rounds}r -> {b['n']:,} rows ({b['stats']['fight_decisions']:,} groups) in {time.monotonic()-t0:.1f}s", flush=True)
 
@@ -290,6 +290,7 @@ def main() -> None:
     parser.add_argument("--cf-max-ticks", type=int, default=4500)
     parser.add_argument("--fight-cf-shards", type=int, default=4)
     parser.add_argument("--fight-cf-rounds", type=int, default=280)
+    parser.add_argument("--fight-cf-rollout-ticks", type=int, default=720)
     parser.add_argument("--sp-shards", type=int, default=4)
     parser.add_argument("--sp-deals", type=int, default=160)
     parser.add_argument("--epochs", type=int, default=16)
@@ -376,11 +377,11 @@ def main() -> None:
     base_state = load_file(args.base)
     cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
     model = HybridModel(spec, cfg, use_state_eval=True).to(device)
-    # Copy all matching non-fl_* tensors from base
+    # Copy all matching Transformer tensors from base (always start StateEval fresh so new features like own_bugs/own_folder get non-zero init)
     own = model.state_dict()
     copied = 0
     for k, v in base_state.items():
-        if k in own and own[k].shape == v.shape:
+        if not k.startswith("eval_") and k in own and own[k].shape == v.shape:
             own[k].copy_(v)
             copied += 1
     print(f"Loaded {copied} Transformer tensors from {args.base}; initialized fresh StateEval (eval_*).", flush=True)
@@ -505,7 +506,7 @@ def main() -> None:
                 l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
                 l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
                 l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                loss = 0.65 * loss_scr + 0.45 * loss_fcf + args.win_weight * loss_win + 2.0 * l_ds + 2.0 * l_df + 3.0 * l_sp_d
+                loss = 1.0 * loss_scr + 0.9 * loss_fcf + args.win_weight * loss_win + 0.5 * l_ds + 0.5 * l_df + 1.5 * l_sp_d
             else:
                 loss = 1.4 * loss_scr + 1.2 * loss_fcf + args.win_weight * loss_win
 

@@ -169,6 +169,11 @@ impl PyPool {
                     if let Some(v) = ov.get_item("screen_sim_k")? { knobs.screen_sim_k = v.extract()?; }
                     if let Some(v) = ov.get_item("screen_sim_ticks")? { knobs.screen_sim_ticks = v.extract()?; }
                     if let Some(v) = ov.get_item("screen_sim_weight")? { knobs.screen_sim_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_td")? { knobs.screen_sim_td = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_2step")? { knobs.screen_sim_2step = v.extract()?; }
+                    if let Some(v) = ov.get_item("evade_delay")? { knobs.evade_delay = Some(v.extract()?); }
+                    if let Some(v) = ov.get_item("prior_clamp")? { knobs.prior_clamp = v.extract()?; }
+                    if let Some(v) = ov.get_item("threat_charging")? { knobs.threat_charging = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };

@@ -121,7 +121,7 @@ class HybridModelConfig:
     pool_heads: int = 4
     norm_clip: float = 5.0
     pointer_set: str = "slots"
-    pool_only: tuple[str, ...] = ("rules",)
+    pool_only: tuple[str, ...] = ("rules", "own_folder")
 
 
 MODEL_SIZES: dict[str, HybridModelConfig] = {
@@ -286,7 +286,9 @@ class HybridModel(nn.Module):
         hw = spec.set("hand").width
         fw = spec.set("forms").width
         uw = spec.set("opp_used").width if "opp_used" in spec.names else 18
+        dw = spec.set("own_folder").width if "own_folder" in spec.names else 42
         self._fl_has_opp = "opp_used" in spec.names
+        self._se_has_folder = "own_folder" in spec.names
         if use_state_eval:
             self.eval_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.eval_names.weight, std=0.05)
@@ -297,7 +299,8 @@ class HybridModel(nn.Module):
             self.eval_hand = nn.Linear(hw, 32)
             self.eval_form = nn.Linear(fw, 24)
             self.eval_opp = nn.Linear(uw, 24)
-            eval_in = gw + 320 + 96 + 224 + 48 + 24
+            self.eval_folder = nn.Linear(dw, 24)
+            eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24
             self.eval_fc1 = nn.Linear(eval_in, 512)
             self.eval_fc2 = nn.Linear(512, 256)
             self.eval_fc3 = nn.Linear(256, 256)
@@ -648,7 +651,15 @@ class HybridModel(nn.Module):
         else:
             f_opp = torch.zeros((B, 24), dtype=dt, device=dev)
 
-        feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp], dim=-1)
+        # 7. own_folder: sum/16.0(24)
+        if self._se_has_folder:
+            dfm = obs["mask"]["own_folder"]
+            dfh = _proj12_relu("own_folder", self.eval_folder)
+            f_folder = (dfh * dfm.unsqueeze(-1).to(dt)).sum(dim=1) * 0.0625
+        else:
+            f_folder = torch.zeros((B, 24), dtype=dt, device=dev)
+
+        feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp, f_folder], dim=-1)
         h1 = F.dropout(F.relu(self.eval_fc1(feat)), p=mlp_drop, training=self.training)
         h2 = F.dropout(F.relu(self.eval_fc2(h1)), p=mlp_drop, training=self.training)
         h3 = F.dropout(F.relu(self.eval_fc3(h2) + h2), p=mlp_drop, training=self.training)
@@ -656,7 +667,7 @@ class HybridModel(nn.Module):
 
     def architecture(self) -> dict[str, Any]:
         m = dataclasses.asdict(self.cfg)
-        m["pool_only"] = list(self.cfg.pool_only)
+        m["pool_only"] = [name for name in self.cfg.pool_only if name in self.spec.names]
         return {
             "format_version": FORMAT_VERSION,
             "model": m,
