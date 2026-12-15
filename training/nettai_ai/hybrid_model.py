@@ -239,12 +239,20 @@ def masked_softmax(scores: torch.Tensor, mask: torch.Tensor, dim: int) -> torch.
 
 
 class HybridModel(nn.Module):
-    def __init__(self, spec: HybridSpec, cfg: HybridModelConfig, use_fl2: bool = False, use_state_eval: bool = False):
+    def __init__(
+        self,
+        spec: HybridSpec,
+        cfg: HybridModelConfig,
+        use_fl2: bool = False,
+        use_state_eval: bool = False,
+        use_state_eval_v2: bool = False,
+    ):
         super().__init__()
         self.spec = spec
         self.cfg = cfg
         self.use_fl2 = use_fl2
-        self.use_state_eval = use_state_eval
+        self.use_state_eval = use_state_eval or use_state_eval_v2
+        self.use_state_eval_v2 = use_state_eval_v2
         pointer = spec.set(cfg.pointer_set)
         self.n_slots = pointer.count
         self.n_entries = spec.screen_actions - self.n_slots
@@ -289,7 +297,7 @@ class HybridModel(nn.Module):
         dw = spec.set("own_folder").width if "own_folder" in spec.names else 42
         self._fl_has_opp = "opp_used" in spec.names
         self._se_has_folder = "own_folder" in spec.names
-        if use_state_eval:
+        if self.use_state_eval:
             self.eval_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.eval_names.weight, std=0.05)
             with torch.no_grad():
@@ -300,12 +308,18 @@ class HybridModel(nn.Module):
             self.eval_form = nn.Linear(fw, 24)
             self.eval_opp = nn.Linear(uw, 24)
             self.eval_folder = nn.Linear(dw, 24)
-            eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24
+            eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + (24 if self.use_state_eval_v2 else 0)
             self.eval_fc1 = nn.Linear(eval_in, 512)
             self.eval_fc2 = nn.Linear(512, 256)
             self.eval_fc3 = nn.Linear(256, 256)
             self.eval_out = nn.Linear(256, 3)
-            out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out)
+            if self.use_state_eval_v2:
+                self.eval_lt_fc1 = nn.Linear(eval_in, 256)
+                self.eval_lt_fc2 = nn.Linear(256, 128)
+                self.eval_lt_out = nn.Linear(128, 2)
+                out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out, self.eval_lt_out)
+            else:
+                out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out)
         elif use_fl2:
             self.fl2_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.fl2_names.weight, std=0.05)
@@ -577,13 +591,12 @@ class HybridModel(nn.Module):
         h3 = F.dropout(F.relu(self.fl2_fc3(h2) + h2), p=mlp_drop, training=self.training)
         return self.fl2_out(h3)
 
-    def forward_state_eval(
+    def _state_eval_features(
         self,
         obs: dict[str, dict[str, torch.Tensor]],
         name_dropout: float = 0.0,
-        mlp_drop: float = 0.0,
     ) -> torch.Tensor:
-        """HP-aware Spatial + 5-chip-order `StateEval` (`eval_*`) -> `[B, 3]` (`[v_screen, v_fight_win, v_fight_cf]`)."""
+        """Build shared HP-aware Spatial + 5-chip + folder + reserve-form features for `StateEval`."""
         gen_x = obs["x"]["general"][:, 0].clamp(-5.0, 5.0)
         gen_m = obs["mask"]["general"][:, 0:1].to(gen_x.dtype)
         f_gen = gen_x * gen_m
@@ -631,7 +644,7 @@ class HybridModel(nn.Module):
         uh_used = _proj12_relu("used", self.eval_hand) * um_used.unsqueeze(-1).to(dt)
         f_hand = torch.cat([h_top5, h_sum, uh_used[:, 0, :]], dim=-1)
 
-        # 5. forms: separate own_form(24) + enemy_form(24) = 48
+        # 5. forms: separate own_form(24) + enemy_form(24) = 48 (plus optional avail_forms sum/5.0(24))
         fm = obs["mask"]["forms"]
         fx = obs["x"]["forms"]
         fh = _proj12_relu("forms", self.eval_form)
@@ -659,11 +672,42 @@ class HybridModel(nn.Module):
         else:
             f_folder = torch.zeros((B, 24), dtype=dt, device=dev)
 
-        feat = torch.cat([f_gen, f_panel, f_obj, f_hand, f_form, f_opp, f_folder], dim=-1)
+        parts = [f_gen, f_panel, f_obj, f_hand, f_form, f_opp, f_folder]
+        # 8. avail_forms: sum/5.0(24) over unmarked reserve form_list entries (role==2 && marked<0.5)
+        if self.use_state_eval_v2:
+            avail_m = fm & (fx[..., 2] > 0.5) & (fx[..., 4] < 0.5)
+            f_avail = (fh * avail_m.unsqueeze(-1).to(dt)).sum(dim=1) * 0.2
+            parts.append(f_avail)
+
+        return torch.cat(parts, dim=-1)
+
+    def forward_state_eval(
+        self,
+        obs: dict[str, dict[str, torch.Tensor]],
+        name_dropout: float = 0.0,
+        mlp_drop: float = 0.0,
+    ) -> torch.Tensor:
+        """HP-aware Spatial + 5-chip-order `StateEval` (`eval_*`) -> `[B, 3]` (`[v_screen, v_fight_win, v_fight_cf]`)."""
+        feat = self._state_eval_features(obs, name_dropout=name_dropout)
         h1 = F.dropout(F.relu(self.eval_fc1(feat)), p=mlp_drop, training=self.training)
         h2 = F.dropout(F.relu(self.eval_fc2(h1)), p=mlp_drop, training=self.training)
         h3 = F.dropout(F.relu(self.eval_fc3(h2) + h2), p=mlp_drop, training=self.training)
         return self.eval_out(h3)
+
+    def forward_state_eval_lt(
+        self,
+        obs: dict[str, dict[str, torch.Tensor]],
+        name_dropout: float = 0.0,
+        mlp_drop: float = 0.0,
+        detach_feat: bool = True,
+    ) -> torch.Tensor:
+        """Decoupled long-term strategic trunk (`eval_lt_*`) -> `[B, 2]` (`[v_lt_screen, v_lt_fight]`)."""
+        feat = self._state_eval_features(obs, name_dropout=name_dropout)
+        if detach_feat:
+            feat = feat.detach()
+        l1 = F.dropout(F.relu(self.eval_lt_fc1(feat)), p=mlp_drop, training=self.training)
+        l2 = F.dropout(F.relu(self.eval_lt_fc2(l1)), p=mlp_drop, training=self.training)
+        return self.eval_lt_out(l2)
 
     def architecture(self) -> dict[str, Any]:
         m = dataclasses.asdict(self.cfg)

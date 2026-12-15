@@ -176,20 +176,41 @@ def eval_group_metrics(model, g_fn, indices, gids, targets, head_idx, mode: str 
     return float(np.mean(advs)), float(np.mean(oracles)), float(np.mean(hits))
 
 
-def eval_win_metrics(model, g_fn, indices, z_targets) -> tuple[float, float]:
-    """Returns (bce_loss, accuracy) on held-out self-play fight states."""
+def eval_win_metrics(model, g_fn, indices, z_targets, *, lt_col: int | None = None) -> tuple[float, float]:
+    """Returns (bce_loss, accuracy) on held-out self-play states."""
     model.eval()
     preds = np.empty(len(indices), dtype=np.float32)
     with torch.no_grad():
         for s0 in range(0, len(indices), 2048):
             obs = g_fn(indices[s0 : s0 + 2048])
-            preds[s0 : s0 + 2048] = model.forward_state_eval(obs)[:, 1].cpu().numpy()
+            if lt_col is not None:
+                preds[s0 : s0 + 2048] = model.forward_state_eval_lt(obs)[:, lt_col].cpu().numpy()
+            else:
+                preds[s0 : s0 + 2048] = model.forward_state_eval(obs)[:, 1].cpu().numpy()
     pt = torch.from_numpy(preds)
     zt = torch.from_numpy(z_targets.astype(np.float32))
     bce = float(F.binary_cross_entropy_with_logits(pt, zt).item())
     decisive = (z_targets == 0.0) | (z_targets == 1.0)
     acc = float(((preds[decisive] > 0.0) == (z_targets[decisive] > 0.5)).mean()) if decisive.any() else 0.5
     return bce, acc
+
+
+def turn_start_fight_indices(batch: dict[str, Any]) -> np.ndarray:
+    """First `phase == 1` row after each custom screen (`phase == 2`) or leg start."""
+    ph = batch["phase"]
+    out: list[int] = []
+    pos = 0
+    for ln in batch["leg_lengths"].astype(np.int64):
+        end = min(pos + int(ln), len(ph))
+        want = True
+        for i in range(pos, end):
+            if ph[i] == 2:
+                want = True
+            elif ph[i] == 1 and want:
+                out.append(i)
+                want = False
+        pos = end
+    return np.asarray(out, dtype=np.int64)
 
 
 def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list[Path], list[Path]]:
@@ -303,6 +324,7 @@ def main() -> None:
     parser.add_argument("--shard-mod", type=int, default=1, help="parallel collector shard modulo")
     parser.add_argument("--shard-rem", type=int, default=0, help="parallel collector shard remainder")
     parser.add_argument("--extra-data-dirs", nargs="*", type=Path, default=[], help="earlier-gen data dirs to include in train split")
+    parser.add_argument("--v2", action="store_true", help="StateEval v2: reserve avail_forms(24) + decoupled long-term strategic trunk (eval_lt_*)")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -360,37 +382,55 @@ def main() -> None:
 
     sp_tr_idx = np.flatnonzero(sp_train["phase"] == 1)
     sp_tr_z = (0.5 * (sp_train["leg_result"][sp_tr_idx] + 1.0)).astype(np.float32)
+    ts_tr_idx = turn_start_fight_indices(sp_train)
+    ts_tr_z = (0.5 * (sp_train["leg_result"][ts_tr_idx] + 1.0)).astype(np.float32)
 
     sp_va_idx = np.flatnonzero(sp_val["phase"] == 1)
     sp_va_z = (0.5 * (sp_val["leg_result"][sp_va_idx] + 1.0)).astype(np.float32)
+    ts_va_idx = turn_start_fight_indices(sp_val)
+    ts_va_z = (0.5 * (sp_val["leg_result"][ts_va_idx] + 1.0)).astype(np.float32)
 
     print(
         f"Data summary: screen_cf train={len(scr_tr_groups):,} groups ({len(scr_tr_idx):,} hands), val={len(group_indices(scr_va_gids)):,} groups | "
         f"fight_cf train={len(fcf_tr_groups):,} groups ({len(fcf_tr_idx):,} leaves), val={len(group_indices(fcf_va_gids)):,} groups | "
-        f"selfplay train={len(sp_tr_idx):,} fight states, val={len(sp_va_idx):,}",
+        f"selfplay train={len(sp_tr_idx):,} fight ({len(ts_tr_idx):,} turn-starts), val={len(sp_va_idx):,} ({len(ts_va_idx):,} turn-starts)",
         flush=True,
     )
 
-    # Build model with StateEval (`eval_*`), copying all Transformer weights from `base`
+    # Build model with StateEval (`eval_*`), copying all Transformer + StateEval weights from `base`
     with safe_open(args.base, framework="pt") as f:
         meta = f.metadata()
     base_state = load_file(args.base)
     cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
-    model = HybridModel(spec, cfg, use_state_eval=True).to(device)
+    use_v2 = args.v2 or ("eval_lt_fc1.weight" in base_state)
+    model = HybridModel(spec, cfg, use_state_eval=True, use_state_eval_v2=use_v2).to(device)
     # Copy all matching Transformer + StateEval tensors from base, preserving pretrained
-    # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder).
+    # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder, avail_forms).
     own = model.state_dict()
     copied = 0
     copied_eval = 0
     reinit_cols = 0
     for k, v in base_state.items():
-        if k not in own or own[k].shape != v.shape:
+        if k not in own:
+            continue
+        if k == "eval_fc1.weight" and v.ndim == 2 and own[k].shape[0] == v.shape[0] and own[k].shape[1] == v.shape[1] + 24:
+            # Seamless v1 -> v2 upgrade: preserve all v1 columns, gently init 24 new avail_forms columns.
+            v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
+            fresh = own[k].clone()
+            own[k][:, : v.shape[1]].copy_(v_dev)
+            col_zero = v_dev.abs().amax(dim=0) == 0.0
+            if bool(col_zero.any()) and not bool(col_zero.all()):
+                own[k][:, : v.shape[1]][:, col_zero] = fresh[:, : v.shape[1]][:, col_zero] * 0.05
+                reinit_cols += int(col_zero.sum().item())
+            own[k][:, v.shape[1] :] = fresh[:, v.shape[1] :] * 0.05
+            reinit_cols += 24
+            copied_eval += 1
+            continue
+        if own[k].shape != v.shape:
             continue
         if k.startswith("eval_"):
             v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
             if v_dev.ndim >= 2 and float(v_dev.abs().max()) == 0.0:
-                # Newly added weight matrix (e.g. eval_folder) was zero-filled by checkpoint upgrader:
-                # keep small random init so gradients flow cleanly without perturbing pretrained outputs.
                 own[k].mul_(0.1)
                 continue
             if v_dev.ndim == 2:
@@ -409,7 +449,7 @@ def main() -> None:
             copied += 1
     print(
         f"Loaded {copied} Transformer tensors and {copied_eval} StateEval tensors from {args.base} "
-        f"(gently initialized {reinit_cols} newly-added zeroed eval columns).",
+        f"(v2={use_v2}, gently initialized {reinit_cols} newly-added eval columns).",
         flush=True,
     )
 
@@ -423,7 +463,8 @@ def main() -> None:
 
     # Evaluate legacy FastLeaf and baseline v_hand on the exact same held-out validation shards!
     has_base_se = any(k.startswith("eval_") for k in base_state)
-    base_eval_m = HybridModel(spec, cfg, use_state_eval=has_base_se).to(device)
+    base_is_v2 = "eval_lt_fc1.weight" in base_state
+    base_eval_m = HybridModel(spec, cfg, use_state_eval=has_base_se, use_state_eval_v2=base_is_v2).to(device)
     base_eval_m.load_state_dict(base_state, strict=False)
     base_eval_m.eval()
     base_mode = "state_eval" if has_base_se else "fast_leaf"
@@ -479,7 +520,13 @@ def main() -> None:
     print("=== Training StateEval (Unified Distill + CRN + Win-Probability) ===", flush=True)
     warm_eval = copied_eval > 0
     base_lr = (2.5e-4 if warm_eval else 7e-4) if args.distill_base else (3e-4 if warm_eval else 5e-4)
-    opt = torch.optim.AdamW(se_params, lr=base_lr, weight_decay=2.5e-2)
+    lt_lr = 3e-4 if base_is_v2 else 7e-4
+    tac_params = [p for n, p in model.named_parameters() if n.startswith("eval_") and not n.startswith("eval_lt_")]
+    lt_params = [p for n, p in model.named_parameters() if n.startswith("eval_lt_")]
+    param_groups = [{"params": tac_params, "lr": base_lr}]
+    if lt_params:
+        param_groups.append({"params": lt_params, "lr": lt_lr})
+    opt = torch.optim.AdamW(param_groups, weight_decay=2.5e-2)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=2e-5)
 
     best_score = -1e9
@@ -528,16 +575,39 @@ def main() -> None:
             w_rows = sp_tr_idx[w_sel]
             w_z = torch.from_numpy(sp_tr_z[w_sel]).to(device)
             w_z_smooth = 0.06 * 0.5 + 0.94 * w_z
-            sp_all = model.forward_state_eval(g_sp(w_rows), name_dropout=0.35, mlp_drop=0.25)
-            loss_win = F.binary_cross_entropy_with_logits(sp_all[:, 1], w_z_smooth)
-
-            if args.distill_base and t_sp_scr is not None:
-                l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
-                l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
-                l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                loss = 1.0 * loss_scr + 0.9 * loss_fcf + args.win_weight * loss_win + 0.8 * l_ds + 1.5 * l_df + 2.5 * l_sp_d
+            sp_obs = g_sp(w_rows)
+            sp_all = model.forward_state_eval(sp_obs, name_dropout=0.35, mlp_drop=0.25)
+            if use_v2:
+                # Decoupled Long-Term Strategic Trunk (`eval_lt_*`): trained on detached features so
+                # full-game win BCE NEVER pollutes tactical CRN `eval_fc1..3`!
+                lt_f = model.forward_state_eval_lt(sp_obs, name_dropout=0.35, mlp_drop=0.25, detach_feat=True)[:, 1]
+                loss_lt_f = F.binary_cross_entropy_with_logits(lt_f, w_z_smooth)
+                if len(ts_tr_idx) >= 32:
+                    ts_sel = rng.choice(len(ts_tr_idx), size=min(256, len(ts_tr_idx)), replace=False)
+                    ts_obs = g_sp(ts_tr_idx[ts_sel])
+                    ts_z = torch.from_numpy(ts_tr_z[ts_sel]).to(device)
+                    ts_z_smooth = 0.06 * 0.5 + 0.94 * ts_z
+                    lt_s = model.forward_state_eval_lt(ts_obs, name_dropout=0.30, mlp_drop=0.25, detach_feat=True)[:, 0]
+                    loss_lt_s = F.binary_cross_entropy_with_logits(lt_s, ts_z_smooth)
+                else:
+                    loss_lt_s = loss_lt_f
+                loss_win = 0.5 * loss_lt_f + 0.5 * loss_lt_s
+                if args.distill_base and t_sp_scr is not None:
+                    l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
+                    l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
+                    l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
+                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + 0.8 * l_ds + 1.5 * l_df + 2.5 * l_sp_d + 1.0 * loss_win
+                else:
+                    loss = 1.4 * loss_scr + 1.2 * loss_fcf + 1.0 * loss_win
             else:
-                loss = 1.4 * loss_scr + 1.2 * loss_fcf + args.win_weight * loss_win
+                loss_win = F.binary_cross_entropy_with_logits(sp_all[:, 1], w_z_smooth)
+                if args.distill_base and t_sp_scr is not None:
+                    l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
+                    l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
+                    l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
+                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + args.win_weight * loss_win + 0.8 * l_ds + 1.5 * l_df + 2.5 * l_sp_d
+                else:
+                    loss = 1.4 * loss_scr + 1.2 * loss_fcf + args.win_weight * loss_win
 
             loss.backward()
             nn.utils.clip_grad_norm_(se_params, 1.5)
@@ -559,38 +629,48 @@ def main() -> None:
                     p.copy_(ema_state[n])
         va_scr_adv, va_scr_ora, va_scr_top1 = eval_group_metrics(model, g_scr_val, scr_va_idx, scr_va_gids, scr_va_y, 0)
         va_fcf_adv, va_fcf_ora, va_fcf_top1 = eval_group_metrics(model, g_fcf_val, fcf_va_idx, fcf_va_gids, fcf_va_y, 2)
-        va_bce, va_acc = eval_win_metrics(model, g_sp_val, sp_va_idx, sp_va_z)
+        if use_v2:
+            va_bce, va_acc = eval_win_metrics(model, g_sp_val, sp_va_idx, sp_va_z, lt_col=1)
+            va_ts_bce, va_ts_acc = (
+                eval_win_metrics(model, g_sp_val, ts_va_idx, ts_va_z, lt_col=0) if len(ts_va_idx) >= 16 else (va_bce, va_acc)
+            )
+            lt_sel_bce = 0.5 * va_bce + 0.5 * va_ts_bce
+        else:
+            va_bce, va_acc = eval_win_metrics(model, g_sp_val, sp_va_idx, sp_va_z)
+            va_ts_bce, va_ts_acc = va_bce, va_acc
+            lt_sel_bce = va_bce
         # Composite normalized validation score
-        if args.crn_only_select:
+        if args.crn_only_select or use_v2:
             score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4))
         else:
             score = 1.2 * (va_scr_adv / max(va_scr_ora, 1e-4)) + 1.5 * (va_fcf_adv / max(va_fcf_ora, 1e-4)) + 1.2 * (0.693 - va_bce)
         mark = ""
         if score > best_score:
             best_score = score
-            best_se_state = {n: p.detach().cpu().clone() for n, p in ema_state.items()}
+            best_se_state = {n: p.detach().cpu().clone() for n, p in ema_state.items() if not n.startswith("eval_lt_")}
             mark = " *BEST*"
-        if va_bce < best_bce:
-            best_bce = va_bce
+        if lt_sel_bce < best_bce:
+            best_bce = lt_sel_bce
             best_win_state = {n: p.detach().cpu().clone() for n, p in ema_state.items()}
             mark += " *WIN*"
         with torch.no_grad():
             for n, p in model.named_parameters():
                 if n.startswith("eval_"):
                     p.copy_(live_backup[n])
+        lt_extra = f" lt_scr={va_ts_bce:.4f}({100*va_ts_acc:.1f}%)" if use_v2 else ""
         print(
             f"[Ep {ep:2d}/{args.epochs} {time.monotonic()-t0:4.1f}s] "
             f"loss(scr={l_scr_sum/steps_per_epoch:.4f} fcf={l_fcf_sum/steps_per_epoch:.4f} win={l_win_sum/steps_per_epoch:.4f}) | "
             f"VAL scr_adv={va_scr_adv:+.5f}/{va_scr_ora:.5f}(top1={100*va_scr_top1:.1f}%) "
             f"fcf_adv={va_fcf_adv:+.5f}/{va_fcf_ora:.5f}(top1={100*va_fcf_top1:.1f}%) "
-            f"win_bce={va_bce:.4f}(acc={100*va_acc:.1f}%){mark}",
+            f"win_bce={va_bce:.4f}(acc={100*va_acc:.1f}%){lt_extra}{mark}",
             flush=True,
         )
 
     assert best_se_state is not None
     levels = json.loads(meta["levels"]) if "levels" in meta else DEFAULT_LEVELS
     k_val = int(meta.get("k", 4))
-    if best_win_state is not None:
+    if best_win_state is not None and not use_v2:
         with torch.no_grad():
             st = model.state_dict()
             for k, v in best_win_state.items():
@@ -603,6 +683,11 @@ def main() -> None:
         st = model.state_dict()
         for k, v in best_se_state.items():
             st[k].copy_(v.to(device))
+        if use_v2 and best_win_state is not None:
+            for k, v in best_win_state.items():
+                if k.startswith("eval_lt_"):
+                    st[k].copy_(v.to(device))
+            print(f"Merged peak decoupled long-term trunk eval_lt_* (bce={best_bce:.4f}) into unified StateEval v2.", flush=True)
 
     # Calibrate StateEval screen (0 -> 0.072) and fight_cf (2 -> 0.045) to exact natural teacher stds
     model.eval()

@@ -1771,9 +1771,10 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut Observation) {
                 dealt_chips.push(content.chip(fc.id));
             }
         }
-        for fc in side.folder.chips.iter().flatten() {
-            folder_chips.push(content.chip(fc.id));
-        }
+    }
+    // Always compute remaining own-folder chip synergy for active & reserve forms (100% own deck info).
+    for fc in side.folder.chips.iter().flatten() {
+        folder_chips.push(content.chip(fc.id));
     }
     let mut n = 0;
     let mut put = |out: &mut Observation, form: nettai_content_api::FormHandle, role: usize, window: Option<[f32; 3]>| {
@@ -1821,18 +1822,21 @@ fn encode_forms(v: &View, other: Option<ObjectRef>, out: &mut Observation) {
     if other.is_some() {
         put(out, b.stats[v.them as usize].form, 1, None);
     }
-    if b.round.mode == mode::CUSTOM && b.custom.sides[v.me as usize].screen.is_some() {
-        if let Some(list) = b.form_list(v.me) {
-            for k in 0..(list.count as usize).min(list.forms.len()) {
-                if let Some(f) = list.forms[k] {
-                    let w = [k as f32 / 5.0, flag(list.marked[k]), flag(list.chosen == Some(k as u8))];
-                    put(out, f, 2, Some(w));
-                }
+    // Always expose own persistent form list (e.g. remaining vs spent EXE6 Crosses) in both CUSTOM
+    // and FIGHTING so StateEval & Transformer can plan Cross conservation across turns.
+    if let Some(list) = b.form_list(v.me) {
+        for k in 0..(list.count as usize).min(list.forms.len()) {
+            if let Some(f) = list.forms[k] {
+                let w = [k as f32 / 5.0, flag(list.marked[k]), flag(list.chosen == Some(k as u8))];
+                put(out, f, 2, Some(w));
             }
         }
-        if let Some(f) = b.offer(v.me).and_then(|o| o.form) {
-            put(out, f, 2, None);
-        }
+    }
+    if b.round.mode == mode::CUSTOM
+        && b.custom.sides[v.me as usize].screen.is_some()
+        && let Some(f) = b.offer(v.me).and_then(|o| o.form)
+    {
+        put(out, f, 2, None);
     }
 }
 

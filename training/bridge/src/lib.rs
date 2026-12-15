@@ -176,6 +176,9 @@ impl PyPool {
                     if let Some(v) = ov.get_item("threat_charging")? { knobs.threat_charging = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_back_sp")? { knobs.threat_back_sp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_horizon")? { knobs.threat_horizon = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_lt_weight")? { knobs.screen_lt_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_lt_weight")? { knobs.screen_sim_lt_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("eval_lt_fight_weight")? { knobs.eval_lt_fight_weight = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
@@ -537,8 +540,11 @@ fn hybrid_rust_forward<'py>(
     if let Some((fl_hp, fl_win)) = net.eval_fast_leaf(&obs) {
         res.set_item("fast_leaf", Array1::from_vec(vec![fl_hp, fl_win]).into_pyarray(py))?;
     }
-    if let Some(se) = net.eval_state_eval(&obs) {
-        res.set_item("state_eval", Array1::from_vec(se.to_vec()).into_pyarray(py))?;
+    if let Some(se) = net.eval_state_eval_full(&obs) {
+        res.set_item("state_eval", Array1::from_vec(se[..3].to_vec()).into_pyarray(py))?;
+        if net.has_state_eval_lt() {
+            res.set_item("state_eval_lt", Array1::from_vec(se[3..5].to_vec()).into_pyarray(py))?;
+        }
     }
     res.set_item("fight", Array1::from_vec(out.fight.unwrap().to_vec()).into_pyarray(py))?;
     res.set_item("opp", Array1::from_vec(out.opp.unwrap().to_vec()).into_pyarray(py))?;

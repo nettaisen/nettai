@@ -137,6 +137,15 @@ pub struct SearchConfig {
     /// Optional shorter rollout horizon for Pass-1d threat minimax (`0` = use full `horizon`).
     #[serde(default)]
     pub threat_horizon: u32,
+    /// Weight on decoupled long-term Custom Screen win-value (`eval_lt_out[0]`, `tanh(x/2)`) in `decide_screen`.
+    #[serde(default)]
+    pub screen_lt_weight: f32,
+    /// Bellman TD-T long-term continuation weight (`eval_lt_out[1]`, `tanh(x/2)`) at the end of `screen_micro_rollout`.
+    #[serde(default)]
+    pub screen_sim_lt_weight: f32,
+    /// Weight on decoupled long-term fight win-value (`eval_lt_out[1]`, `tanh(x/2)`) in `eval_leaf`.
+    #[serde(default)]
+    pub eval_lt_fight_weight: f32,
 }
 
 #[derive(Deserialize)]
@@ -363,9 +372,19 @@ struct FastLeafV2 {
     out: Linear,
 }
 
+/// Decoupled long-term strategic trunk (`eval_lt_*`): trained strictly on full-game outcomes so
+/// long-horizon planning (Cross conservation, bug fixes, late-game survival) never pollutes the
+/// tactical CRN trunk (`eval_fc1..3`).
+struct StateEvalLt {
+    fc1: LeafLinear<256>,
+    fc2: LeafLinear<128>,
+    out: Linear,
+}
+
 /// HP-aware Spatial + 5-chip-order NNUE state evaluator (`eval_*`):
 /// unmasked HP on general & player objects, 3x6 panel grid, all 5 ordered hand chips + sum + used,
-/// separate own/enemy forms, column-major `LeafLinear` residual `512->256->256->3` MLP.
+/// separate own/enemy + reserve available forms, column-major `LeafLinear` residual `512->256->256->3` MLP
+/// plus optional decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`).
 struct StateEval {
     names: Vec<f32>,
     panel: LeafLinear<16>,
@@ -374,10 +393,12 @@ struct StateEval {
     form: LeafLinear<24>,
     opp: LeafLinear<24>,
     folder: LeafLinear<24>,
+    has_avail_forms: bool,
     fc1: LeafLinear<512>,
     fc2: LeafLinear<256>,
     fc3: LeafLinear<256>,
     out: Linear,
+    lt: Option<StateEvalLt>,
 }
 
 /// Loaded stateless network.
@@ -631,8 +652,23 @@ impl Network {
                 let fw = spec::SETS[spec::FORMS].width;
                 let uw = spec::SETS[spec::OPP_USED].width;
                 let dw = spec::SETS[spec::OWN_FOLDER].width;
-                // general(gw) + panels(18*16+32=320) + obj(96) + hand(5*32+32+32=224) + forms(48) + opp(24) + folder(24)
-                let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24;
+                // v1: general(gw) + panels(320) + obj(96) + hand(224) + forms(48) + opp(24) + folder(24)
+                // v2: + avail_forms(24) (sum/5.0 over unmarked reserve form_list entries)
+                let eval_in_v1 = gw + 320 + 96 + 224 + 48 + 24 + 24;
+                let fc1_cols = w.0.get("eval_fc1.weight").map_or(eval_in_v1, |t| {
+                    if t.shape.len() == 2 { t.shape[1] } else { eval_in_v1 }
+                });
+                let has_avail_forms = fc1_cols == eval_in_v1 + 24;
+                let eval_in = if has_avail_forms { eval_in_v1 + 24 } else { eval_in_v1 };
+                let lt = if w.0.contains_key("eval_lt_fc1.weight") {
+                    Some(StateEvalLt {
+                        fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 256, eval_in)?),
+                        fc2: LeafLinear::pack(w.linear("eval_lt_fc2", 128, 256)?),
+                        out: w.linear("eval_lt_out", 2, 128)?,
+                    })
+                } else {
+                    None
+                };
                 Some(StateEval {
                     names: w.take("eval_names.weight", &[arch.spec.buckets + 1, 12])?,
                     panel: LeafLinear::pack(w.linear("eval_panel", 16, pw)?),
@@ -641,10 +677,12 @@ impl Network {
                     form: LeafLinear::pack(w.linear("eval_form", 24, fw)?),
                     opp: LeafLinear::pack(w.linear("eval_opp", 24, uw)?),
                     folder: LeafLinear::pack(w.linear("eval_folder", 24, dw)?),
+                    has_avail_forms,
                     fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
                     fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
                     fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
                     out: w.linear("eval_out", 3, 256)?,
+                    lt,
                 })
             } else {
                 None
@@ -737,13 +775,26 @@ impl Network {
         self.state_eval.is_some()
     }
 
+    pub fn has_state_eval_lt(&self) -> bool {
+        self.state_eval.as_ref().is_some_and(|se| se.lt.is_some())
+    }
+
     pub fn has_vhand(&self) -> bool {
         self.vhand.is_some()
     }
 
     /// Evaluate HP-aware Spatial `StateEval`: `[v_screen, v_fight_win_logit, v_fight_cf]`.
     pub fn eval_state_eval(&self, obs: &Observation) -> Option<[f32; 3]> {
-        self.state_eval.as_ref().map(|se| eval_state_eval(se, obs))
+        self.state_eval.as_ref().map(|se| {
+            let full = eval_state_eval_full(se, obs);
+            [full[0], full[1], full[2]]
+        })
+    }
+
+    /// Evaluate `StateEval` + decoupled long-term strategic trunk (`eval_lt_*`):
+    /// returns `[v_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
+    pub fn eval_state_eval_full(&self, obs: &Observation) -> Option<[f32; 5]> {
+        self.state_eval.as_ref().map(|se| eval_state_eval_full(se, obs))
     }
 
     /// Whether `fl_out[1]` / `fl2_out[1]` carries a calibrated fast non-HP fight leaf critic (`2.0 + V_strat`),
@@ -1229,10 +1280,11 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
     (out[0], out[1])
 }
 
-/// Evaluate HP-aware Spatial + 5-chip-order `StateEval` -> `[v_screen, v_fight_win_logit, v_fight_cf]`.
-fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
+/// Evaluate HP-aware Spatial + 5-chip-order `StateEval` (+ optional decoupled long-term trunk)
+/// -> `[v_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
+fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     let gw = spec::SETS[spec::GENERAL].width;
-    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24;
+    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + if se.has_avail_forms { 24 } else { 0 };
     let mut feat = [0.0f32; 1024];
     debug_assert!(eval_in <= feat.len());
     let mut at = 0usize;
@@ -1355,7 +1407,8 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
         at += 224;
     }
 
-    // 5. forms: separate own_form(24) + enemy_form(24) = 48
+    // 5. forms: separate own_form(24) + enemy_form(24) = 48 (plus optional avail_forms sum/5.0(24))
+    let mut avail_sum = [0.0f32; 24];
     {
         let buf = &obs.sets[spec::FORMS];
         let w = spec::SETS[spec::FORMS].width;
@@ -1371,7 +1424,8 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
             let src = &buf.x[i * w..(i + 1) * w];
             let is_own = src[spec::forms::role] > 0.5;
             let is_opp = src[spec::forms::role + 1] > 0.5;
-            if !is_own && !is_opp {
+            let is_avail = se.has_avail_forms && src[spec::forms::role + 2] > 0.5 && src[spec::forms::window + 1] < 0.5;
+            if !is_own && !is_opp && !is_avail {
                 continue;
             }
             proj12_relu(&se.form, &se.names, src, &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
@@ -1389,6 +1443,11 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
                     if tmp[j] > opp_mx[j] {
                         opp_mx[j] = tmp[j];
                     }
+                }
+            }
+            if is_avail {
+                for j in 0..24 {
+                    avail_sum[j] += tmp[j];
                 }
             }
         }
@@ -1443,6 +1502,14 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
         at += 24;
     }
 
+    // 8. avail_forms: sum/5.0(24) over unmarked reserve forms (Cross conservation!)
+    if se.has_avail_forms {
+        for j in 0..24 {
+            feat[at + j] = avail_sum[j] * 0.2;
+        }
+        at += 24;
+    }
+
     debug_assert_eq!(at, eval_in);
 
     let mut h1 = [0.0f32; 512];
@@ -1451,7 +1518,7 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
     se.fc2.relu(&h1, &[], &mut h2);
     let mut h3 = [0.0f32; 256];
     se.fc3.relu_add(&h2, &h2, &mut h3);
-    let mut out = [0.0f32; 3];
+    let mut out = [0.0f32; 5];
     for r in 0..3 {
         let row = &se.out.w[r * 256..(r + 1) * 256];
         let mut acc = se.out.b[r];
@@ -1459,6 +1526,20 @@ fn eval_state_eval(se: &StateEval, obs: &Observation) -> [f32; 3] {
             acc += row[c] * h3[c];
         }
         out[r] = acc;
+    }
+    if let Some(ref lt) = se.lt {
+        let mut l1 = [0.0f32; 256];
+        lt.fc1.relu(&feat[..at], &[], &mut l1);
+        let mut l2 = [0.0f32; 128];
+        lt.fc2.relu(&l1, &[], &mut l2);
+        for r in 0..2 {
+            let row = &lt.out.w[r * 128..(r + 1) * 128];
+            let mut acc = lt.out.b[r];
+            for c in 0..128 {
+                acc += row[c] * l2[c];
+            }
+            out[3 + r] = acc;
+        }
     }
     out
 }

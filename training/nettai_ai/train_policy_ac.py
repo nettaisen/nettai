@@ -43,7 +43,8 @@ def load_checkpoint(path: Path, spec, device: torch.device) -> tuple[HybridModel
     arch = json.loads(meta["architecture"])
     cfg = HybridModelConfig(**arch["model"])
     has_se = any(k.startswith("eval_") for k in state)
-    model = HybridModel(spec, cfg, use_state_eval=has_se)
+    has_se_v2 = "eval_lt_fc1.weight" in state
+    model = HybridModel(spec, cfg, use_state_eval=has_se, use_state_eval_v2=has_se_v2)
     model.load_state_dict(state, strict=False)
     return model.to(device).eval(), meta
 
@@ -71,7 +72,10 @@ def compute_gae_advantages(
         for s0 in range(0, len(fight_rows), batch_size):
             idx = fight_rows[s0 : s0 + batch_size]
             obs = unpack_csr_batch(batch, idx, model.spec, device)
-            if model.use_state_eval:
+            if model.use_state_eval_v2:
+                win_logit = model.forward_state_eval_lt(obs)[:, 1]
+                v = 2.0 * torch.sigmoid(win_logit) - 1.0
+            elif model.use_state_eval:
                 win_logit = model.forward_state_eval(obs)[:, 1]
                 v = 2.0 * torch.sigmoid(win_logit) - 1.0
             else:
@@ -130,6 +134,7 @@ def build_optimizer(
         "enc.used.fc1.",
         "enc.opp_used.fc1.",
         "enc.own_folder.",
+        "enc.forms.fc1.",
     )
     for name, p in model.named_parameters():
         if name.startswith(("eval_", "fl_", "vhand", "value", "hp1", "hp2", "hp_scale")):

@@ -204,6 +204,57 @@ def test_pytorch_rust_state_eval_parity(tmp_path: Path) -> None:
         assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
 
 
+def test_pytorch_rust_state_eval_v2_parity(tmp_path):
+    """Verify StateEval v2 (reserve avail_forms + decoupled eval_lt_*) matches Rust bit-for-bit."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    torch.manual_seed(17)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    model = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v2=True)
+    with torch.no_grad():
+        for p in model.parameters():
+            p.mul_(2.0)
+
+    pool = nettai_gym.HybridPool(games=["exe6"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=8,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=101,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    assert batch["n"] >= 4
+    fit_input_norm(model, [batch])
+    model.eval()
+
+    wpath = tmp_path / "state_eval_v2_parity.safetensors"
+    save_hybrid_weights(model, wpath, levels=DEFAULT_LEVELS, k=4)
+
+    phase = batch["phase"]
+    all_fight = np.where(phase == 1)[0]
+    all_obs = unpack_csr_batch(batch, all_fight, spec, torch.device("cpu"))
+    has_r2 = (all_obs["mask"]["forms"] & (all_obs["x"]["forms"][..., 2] > 0.5)).any(dim=1).numpy()
+    fight_r2 = all_fight[has_r2][:4]
+    assert len(fight_r2) >= 1, "expected reserve forms (role==2) on EXE6 MegaMan fight rows"
+    screen_idxs = np.where(phase == 2)[0][:4]
+    idxs = np.concatenate([fight_r2, screen_idxs])
+
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+
+    with torch.no_grad():
+        py_se = model.forward_state_eval(obs)
+        py_lt = model.forward_state_eval_lt(obs)
+
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert rs["state_eval_lt"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+        assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
+
+
 
 
 def test_duel_seeds_matches_separate_mirrored_deals():

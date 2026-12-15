@@ -302,7 +302,7 @@ fn eval_leaf(
         // Linear HP sensitivity avoids late-game `tanh` saturation so lethal finishes and
         // low-HP survival dodges remain crisp at every HP margin.
         let mut v = hp_scale * (own_frac - other_frac);
-        if net.has_state_eval() && (knobs.eval_win_weight > 0.0 || knobs.leaf_v_weight > 0.0) {
+        if net.has_state_eval() && (knobs.eval_win_weight > 0.0 || knobs.leaf_v_weight > 0.0 || knobs.eval_lt_fight_weight > 0.0) {
             let extra = ObservationExtras {
                 delay: knobs.delay,
                 log,
@@ -311,7 +311,7 @@ fn eval_leaf(
                 ..ObservationExtras::default()
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
-            if let Some([_, se_win, se_cf]) = net.eval_state_eval(obs) {
+            if let Some([_, se_win, se_cf, _, lt_fight]) = net.eval_state_eval_full(obs) {
                 let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 1.50 };
                 let cf_val = if knobs.state_eval_blend > 0.0
                     && knobs.state_eval_blend < 1.0
@@ -323,9 +323,15 @@ fn eval_leaf(
                 } else {
                     se_cf
                 };
-                // Keep `se_win` (full-game win logit, non-zero mean) outside `leaf_v_clamp` so
-                // nonlinear low-HP risk aversion / win-prob sensitivity never saturates at ±0.20!
+                // Keep `se_win` / decoupled `lt_fight` (full-game win logit) outside `leaf_v_clamp`
+                // so long-term resource conservation and low-HP risk aversion stay smooth.
+                let lt_term = if knobs.eval_lt_fight_weight > 0.0 && net.has_state_eval_lt() {
+                    knobs.eval_lt_fight_weight * (lt_fight * 0.5).tanh()
+                } else {
+                    0.0
+                };
                 v += knobs.eval_win_weight * se_win.clamp(-4.0, 4.0)
+                    + lt_term
                     + (knobs.leaf_v_weight * cf_val).clamp(-clamp, clamp);
             }
         } else if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
@@ -4188,17 +4194,24 @@ pub fn decide_screen_with_telemetry(
         }
         if net.has_state_eval() {
             observe::encode_fast_leaf(end_b, side, names, &end_extra, obs);
-            if let Some([se_screen, _, _]) = net.eval_state_eval(obs) {
-                if knobs.state_eval_blend > 0.0
+            if let Some([se_screen, _, _, lt_screen, _]) = net.eval_state_eval_full(obs) {
+                let base_s = if knobs.state_eval_blend > 0.0
                     && knobs.state_eval_blend < 1.0
                     && net.has_fast_leaf()
                     && let Some((fl_vh, fl_flag)) = net.eval_fast_leaf(obs)
                     && fl_flag > 0.5
                 {
                     let b = knobs.state_eval_blend;
-                    return b * se_screen + (1.0 - b) * fl_vh;
-                }
-                return se_screen;
+                    b * se_screen + (1.0 - b) * fl_vh
+                } else {
+                    se_screen
+                };
+                let lt_s = if knobs.screen_lt_weight > 0.0 && net.has_state_eval_lt() {
+                    knobs.screen_lt_weight * (lt_screen * 0.5).tanh()
+                } else {
+                    0.0
+                };
+                return base_s + lt_s;
             }
         }
         // Use dedicated CRN `fl_*` hand critic (`eval_fast_leaf` channel 0 when channel 1 flag > 0.5):
@@ -4511,7 +4524,8 @@ pub fn decide_screen_with_telemetry(
                 if let Some(ref end_b) = best_end[a] {
                     let (term_b, mut sv) = screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.screen_v3, knobs.screen_sim_2step);
                     let td_w = if knobs.screen_v3 { 0.35 } else { knobs.screen_sim_td };
-                    if td_w > 0.0 {
+                    let lt_td_w = if net.has_state_eval_lt() { knobs.screen_sim_lt_weight } else { 0.0 };
+                    if td_w > 0.0 || lt_td_w > 0.0 {
                         if term_b.round_end().is_some() {
                             let local = term_b.round.local_side & 1;
                             let ko = match term_b.fight.state {
@@ -4521,9 +4535,27 @@ pub fn decide_screen_with_telemetry(
                             };
                             sv += ko;
                         } else if sim::fight_runs(&term_b) {
-                            // TD-T Bellman neural continuation value at tick T (credits unspent chips,
-                            // AreaGrab panels, Invis/FastGauge/Barrier, and remaining form advantage!).
-                            sv += td_w * score_fight_start(&term_b, obs, scratch);
+                            // TD-T Bellman neural continuation value at tick T:
+                            // - `td_w`: tactical `score_fight_start`
+                            // - `lt_td_w`: decoupled long-term full-game value (`eval_lt_out[1]`, seeing
+                            //   remaining reserve Crosses `avail_forms`, `own_bugs`, `own_folder`, `MatchMemory`!)
+                            if td_w > 0.0 {
+                                sv += td_w * score_fight_start(&term_b, obs, scratch);
+                            }
+                            if lt_td_w > 0.0 {
+                                let term_extra = ObservationExtras {
+                                    delay: knobs.delay,
+                                    log: extra.log,
+                                    enemy_stationary_ticks: extra.enemy_stationary_ticks,
+                                    own_stationary_ticks: extra.own_stationary_ticks,
+                                    memory: extra.memory,
+                                    ..ObservationExtras::default()
+                                };
+                                observe::encode_fast_leaf(&term_b, side, names, &term_extra, obs);
+                                if let Some([_, _, _, _, lt_fight]) = net.eval_state_eval_full(obs) {
+                                    sv += lt_td_w * (lt_fight * 0.5).tanh();
+                                }
+                            }
                         }
                     }
                     sims.push((a, sv));
