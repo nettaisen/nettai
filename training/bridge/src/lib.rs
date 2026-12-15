@@ -174,6 +174,8 @@ impl PyPool {
                     if let Some(v) = ov.get_item("evade_delay")? { knobs.evade_delay = Some(v.extract()?); }
                     if let Some(v) = ov.get_item("prior_clamp")? { knobs.prior_clamp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_charging")? { knobs.threat_charging = v.extract()?; }
+                    if let Some(v) = ov.get_item("threat_back_sp")? { knobs.threat_back_sp = v.extract()?; }
+                    if let Some(v) = ov.get_item("threat_horizon")? { knobs.threat_horizon = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };

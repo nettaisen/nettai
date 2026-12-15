@@ -1176,14 +1176,15 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
     match spec {
         SeatAgent::Neural { net, knobs, search_temp, .. } => {
             let mut fk = knobs.clone();
-            fk.k = fk.k.max(4);
-            fk.candidates = fk.candidates.min(5);
+            fk.k = fk.k.max(6);
+            fk.candidates = fk.candidates.min(4);
             fk.opp_branches = 0;
-            fk.horizon = fk.horizon.min(40);
-            fk.cap = fk.cap.min(300);
+            fk.horizon = fk.horizon.min(32);
+            fk.cap = fk.cap.min(240);
             fk.two_ply = true;
-            fk.evade_weight = knobs.evade_weight.min(0.65);
-            fk.threat_weight = knobs.threat_weight.min(0.45);
+            fk.evade_weight = knobs.evade_weight.min(0.35);
+            fk.threat_weight = 0.0;
+            fk.threat_charging = false;
             fk.screen_lookahead = if net.has_fast_leaf() { knobs.screen_lookahead } else { 0 };
             fk.screen_sim_k = 0;
             fk.greedy = true;

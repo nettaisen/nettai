@@ -135,8 +135,12 @@ struct SideStats {
     cf_avoidable_by_back_b: u64,
     cf_avoidable_already_in_rollout_blind: u64, // rollout predicted safe (forecast error: opp attack wasn't in delayed snap!)
     cf_avoidable_seen_in_delayed_snap: u64,     // enemy attack WAS already visible at t-8!
-    // Screens
+    // Screens & form conservation
+    games: u64,
     transformed_turns: u64,
+    form_switches: u64,
+    distinct_forms_used: u64,
+    forms_broken_in_fight: u64,
 }
 
 #[allow(dead_code)]
@@ -205,7 +209,11 @@ fn merge_stats(dst: &mut SideStats, s: &SideStats) {
     dst.cf_avoidable_by_back_b += s.cf_avoidable_by_back_b;
     dst.cf_avoidable_already_in_rollout_blind += s.cf_avoidable_already_in_rollout_blind;
     dst.cf_avoidable_seen_in_delayed_snap += s.cf_avoidable_seen_in_delayed_snap;
+    dst.games += s.games;
     dst.transformed_turns += s.transformed_turns;
+    dst.form_switches += s.form_switches;
+    dst.distinct_forms_used += s.distinct_forms_used;
+    dst.forms_broken_in_fight += s.forms_broken_in_fight;
 }
 
 fn print_stats(label: &str, s: &SideStats) {
@@ -227,12 +235,16 @@ fn print_stats(label: &str, s: &SideStats) {
         100.0 * s.act_back_b as f64 / d,
         100.0 * s.act_cmd as f64 / d,
     );
+    let gm = s.games.max(1) as f64;
     println!(
-        "  Turns={}: chips_picked/turn={:.2} unused/turn={:.2} transformed={:.1}%",
+        "  Turns={}: chips_picked/turn={:.2} unused/turn={:.2} transformed={:.1}% | forms/game={:.2} switches/game={:.2} broken_in_fight={}",
         s.turns,
         s.chips_picked as f64 / t,
         s.chips_unused_at_turn_end as f64 / t,
         100.0 * s.transformed_turns as f64 / t,
+        s.distinct_forms_used as f64 / gm,
+        s.form_switches as f64 / gm,
+        s.forms_broken_in_fight,
     );
     println!(
         "  Chips fired={}: HIT={:.1}% (at_invuln={:.1}%, at_aura={:.1}%) | Full-B released={}: HIT={:.1}%",
@@ -322,6 +334,11 @@ fn main() {
                         NeuralSeat::new(net_b.clone(), seed as u64 * 17 + 2),
                     ];
                     let mut stats = [SideStats::default(), SideStats::default()];
+                    stats[0].games = 1;
+                    stats[1].games = 1;
+                    let mut prev_turn_form = [b.stats[0].form, b.stats[1].form];
+                    let mut fight_cur_form = [b.stats[0].form, b.stats[1].form];
+                    let mut seen_forms: [Vec<nettai_content_api::FormHandle>; 2] = [Vec::new(), Vec::new()];
                     let mut attack_log = AttackHistory::default();
                     let mut memories = [MatchMemory::default(), MatchMemory::default()];
                     let mut opener_rng = SplitMix64::new(seed as u64 ^ 0x55AA_1234);
@@ -353,14 +370,36 @@ fn main() {
                                 let rem = b.hands[s].remaining() as u8;
                                 stats[s].chips_picked += rem as u64;
                                 prev_hands[s] = rem;
+                                let fh = b.stats[s].form;
                                 if !b.form(s).base {
                                     stats[s].transformed_turns += 1;
+                                    if fh != prev_turn_form[s] {
+                                        stats[s].form_switches += 1;
+                                    }
+                                    if !seen_forms[s].contains(&fh) {
+                                        seen_forms[s].push(fh);
+                                        stats[s].distinct_forms_used += 1;
+                                    }
+                                }
+                                prev_turn_form[s] = fh;
+                                fight_cur_form[s] = fh;
+                            }
+                        }
+                        if fighting {
+                            for s in 0..2 {
+                                let fh = b.stats[s].form;
+                                if fh != fight_cur_form[s] {
+                                    if !b.content.form(fight_cur_form[s]).base && b.form(s).base {
+                                        stats[s].forms_broken_in_fight += 1;
+                                    }
+                                    fight_cur_form[s] = fh;
                                 }
                             }
                         }
                         if in_custom && was_fighting {
                             for s in 0..2 {
                                 stats[s].chips_unused_at_turn_end += prev_hands[s] as u64;
+                                prev_turn_form[s] = b.stats[s].form;
                             }
                         }
                         was_fighting = fighting;

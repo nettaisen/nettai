@@ -131,6 +131,12 @@ pub struct SearchConfig {
     /// Extend Pass-1d visible B-charge defensive threat minimax to `charge_level >= 1` (`charge_glow` visible).
     #[serde(default)]
     pub threat_charging: bool,
+    /// Evaluate rising-edge `B+Back` (`Shield`/`Reflect`/`AntiDmg`) against visible full B-charge / held-buster threat in Pass-1d.
+    #[serde(default)]
+    pub threat_back_sp: bool,
+    /// Optional shorter rollout horizon for Pass-1d threat minimax (`0` = use full `horizon`).
+    #[serde(default)]
+    pub threat_horizon: u32,
 }
 
 #[derive(Deserialize)]

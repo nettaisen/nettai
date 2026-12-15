@@ -377,14 +377,41 @@ def main() -> None:
     base_state = load_file(args.base)
     cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
     model = HybridModel(spec, cfg, use_state_eval=True).to(device)
-    # Copy all matching Transformer tensors from base (always start StateEval fresh so new features like own_bugs/own_folder get non-zero init)
+    # Copy all matching Transformer + StateEval tensors from base, preserving pretrained
+    # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder).
     own = model.state_dict()
     copied = 0
+    copied_eval = 0
+    reinit_cols = 0
     for k, v in base_state.items():
-        if not k.startswith("eval_") and k in own and own[k].shape == v.shape:
+        if k not in own or own[k].shape != v.shape:
+            continue
+        if k.startswith("eval_"):
+            v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
+            if v_dev.ndim >= 2 and float(v_dev.abs().max()) == 0.0:
+                # Newly added weight matrix (e.g. eval_folder) was zero-filled by checkpoint upgrader:
+                # keep small random init so gradients flow cleanly without perturbing pretrained outputs.
+                own[k].mul_(0.1)
+                continue
+            if v_dev.ndim == 2:
+                col_zero = v_dev.abs().amax(dim=0) == 0.0
+                if bool(col_zero.any()) and not bool(col_zero.all()):
+                    fresh = own[k].clone()
+                    own[k].copy_(v_dev)
+                    own[k][:, col_zero] = fresh[:, col_zero] * 0.05
+                    reinit_cols += int(col_zero.sum().item())
+                    copied_eval += 1
+                    continue
+            own[k].copy_(v_dev)
+            copied_eval += 1
+        else:
             own[k].copy_(v)
             copied += 1
-    print(f"Loaded {copied} Transformer tensors from {args.base}; initialized fresh StateEval (eval_*).", flush=True)
+    print(
+        f"Loaded {copied} Transformer tensors and {copied_eval} StateEval tensors from {args.base} "
+        f"(gently initialized {reinit_cols} newly-added zeroed eval columns).",
+        flush=True,
+    )
 
     # Pre-cache GPU gatherers for ultra-fast training AND validation!
     g_scr = gatherer(scr_train, spec, device)
@@ -450,8 +477,10 @@ def main() -> None:
     steps_per_epoch = max(len(scr_tr_groups) // 48, 80)
 
     print("=== Training StateEval (Unified Distill + CRN + Win-Probability) ===", flush=True)
-    opt = torch.optim.AdamW(se_params, lr=7e-4 if args.distill_base else 5e-4, weight_decay=2.5e-2)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=3e-5)
+    warm_eval = copied_eval > 0
+    base_lr = (2.5e-4 if warm_eval else 7e-4) if args.distill_base else (3e-4 if warm_eval else 5e-4)
+    opt = torch.optim.AdamW(se_params, lr=base_lr, weight_decay=2.5e-2)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs * steps_per_epoch, eta_min=2e-5)
 
     best_score = -1e9
     best_se_state = None
@@ -506,7 +535,7 @@ def main() -> None:
                 l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
                 l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
                 l_sp_d = F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                loss = 1.0 * loss_scr + 0.9 * loss_fcf + args.win_weight * loss_win + 0.5 * l_ds + 0.5 * l_df + 1.5 * l_sp_d
+                loss = 1.0 * loss_scr + 0.9 * loss_fcf + args.win_weight * loss_win + 0.8 * l_ds + 1.5 * l_df + 2.5 * l_sp_d
             else:
                 loss = 1.4 * loss_scr + 1.2 * loss_fcf + args.win_weight * loss_win
 

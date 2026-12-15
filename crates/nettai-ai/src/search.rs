@@ -989,6 +989,7 @@ fn try_interactive_dimming(
         let mut best_dt: Option<u32> = None;
         let mut best_key = Keys::empty();
         let mut best_state: Option<(Battle, AttackHistory)> = None;
+        let mut v_dt0 = f32::NEG_INFINITY;
 
         for step_idx in 0..max_steps {
             if step_idx > 0 {
@@ -1006,6 +1007,9 @@ fn try_interactive_dimming(
             }
             let (leaf, llog) = rollout_battle(&future, side, Keys::A | Keys::B, 2, Keys::empty(), Keys::empty(), knobs.k, 8, aim_cap, flog);
             let v = eval_leaf(&leaf, side, names, knobs, llog, enemy_stat, None, net, obs, scratch);
+            if step_idx == 0 {
+                v_dt0 = v;
+            }
             if v > best_v + 0.005 {
                 best_v = v;
                 best_dt = Some(step_idx * step);
@@ -1027,6 +1031,22 @@ fn try_interactive_dimming(
                 best_v = vb;
                 best_dt = Some(0);
                 best_key = Keys::B;
+            }
+        }
+        // If no timed confirm beats timeout by >0.005 (e.g. all choices tie on ElementMan/EraseMan),
+        // confirm immediately instead of stalling out the timer whenever confirming at dt=0 is at
+        // least as good as timing out.
+        if best_dt.is_none() {
+            let (leaf_a0, log_a0) = rollout_battle(sim, side, Keys::A, 2, Keys::empty(), Keys::empty(), knobs.k, 8, aim_cap, log);
+            let va0 = eval_leaf(&leaf_a0, side, names, knobs, log_a0, enemy_stat, None, net, obs, scratch);
+            if va0 >= base_v - 0.002 {
+                best_v = va0;
+                best_dt = Some(0);
+                best_key = Keys::A;
+            } else if v_dt0 >= base_v - 0.002 {
+                best_v = v_dt0;
+                best_dt = Some(0);
+                best_key = Keys::A | Keys::B;
             }
         }
 
@@ -2019,6 +2039,7 @@ pub fn decide_fight_recording(
     // or visibly in a continuous held-buster form (e.g. Beast Out), evaluate firing that publicly
     // visible weapon at `t = 0` across `cands` and defensively penalize actions that take damage
     // (`vt < primary_v[a] - 0.02`).
+    let mut threat_back_sp_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = None;
     let threat_b_active = opp_vis_b_charge_full || (knobs.threat_charging && opp_vis_b_charging);
     let threat_w = if !opp_vis_b_charge_full && knobs.threat_charging && opp_vis_b_charging {
         0.65 * knobs.threat_weight
@@ -2050,6 +2071,11 @@ pub fn decide_fight_recording(
             threat_sim_opt = Some((sim.clone(), Keys::B));
         }
         if let Some((threat_sim, threat_opp_keys)) = threat_sim_opt {
+            let threat_h = if knobs.threat_horizon > 0 {
+                knobs.threat_horizon.min(knobs.horizon)
+            } else {
+                knobs.horizon
+            };
             // Optional 1-step enemy row-alignment charge threat (`threat_step`, 100% public visual glow):
             let mut step_threat_sim: Option<Battle> = None;
             if knobs.threat_step
@@ -2075,6 +2101,7 @@ pub fn decide_fight_recording(
                     }
                 }
             }
+            let mut stand_threatened = false;
             for &a in &cands {
                 if !primary_v[a].is_finite() {
                     continue;
@@ -2088,7 +2115,7 @@ pub fn decide_fight_recording(
                     after,
                     threat_opp_keys,
                     knobs,
-                    knobs.horizon,
+                    threat_h,
                     log,
                     ctx.enemy_stationary_ticks,
                     &ctx.memory,
@@ -2106,7 +2133,7 @@ pub fn decide_fight_recording(
                         after,
                         Keys::empty(),
                         knobs,
-                        knobs.horizon.saturating_sub(8).max(28),
+                        threat_h.saturating_sub(8).max(24),
                         log,
                         ctx.enemy_stationary_ticks,
                         &ctx.memory,
@@ -2118,10 +2145,38 @@ pub fn decide_fight_recording(
                     vt = vt.min(vt2);
                 }
                 if vt < primary_v[a] - 0.02 {
+                    if a == stand_action {
+                        stand_threatened = true;
+                    }
                     let vd = (1.0 - threat_w) * primary_v[a] + threat_w * vt;
                     primary_v[a] = vd;
                     best_v_per_a[a] = vd;
                     q_scores[a] = vd + knobs.prior * log_pi[a];
+                }
+            }
+            // Rising-edge `B+Back` (`Shield`/`Reflect`/`AntiDmg`) defense against visible full B-charge / held buster:
+            // Only runs when standing is actually threatened and opponent is at FULL charge (or held buster),
+            // so Shield/Reflect frame windows align with an immediate shot and zero cost on non-threat ticks.
+            if knobs.threat_back_sp
+                && stand_threatened
+                && has_back_sp_now
+                && idle_now
+                && (opp_vis_b_charge_full || opp_vis_buster_held)
+            {
+                let act_idx = act::fight_action(Keys::LEFT | Keys::B) as usize;
+                let queue: Vec<(Keys, u8)> = if keep_b.contains(Keys::B) {
+                    vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)]
+                } else {
+                    vec![(Keys::LEFT | Keys::B, 2)]
+                };
+                let (b_leaf, b_log) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, threat_h, knobs.cap, log);
+                let v_base_bs = eval_leaf(&b_leaf, side, names, knobs, b_log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                let (t_leaf, t_log) = rollout_sequence(&threat_sim, side, &queue, keep_b, threat_opp_keys, knobs.k, threat_h, knobs.cap, log);
+                let v_thr_bs = eval_leaf(&t_leaf, side, names, knobs, t_log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                let v_bs = (1.0 - threat_w) * v_base_bs + threat_w * v_thr_bs;
+                let q_bs = v_bs + knobs.prior * log_pi[act_idx];
+                if v_bs > primary_v[stand_action] + 0.02 {
+                    threat_back_sp_cmd = Some((queue, q_bs, act_idx));
                 }
             }
             best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
@@ -2751,7 +2806,7 @@ pub fn decide_fight_recording(
     // 7. Exact held-A command code check (e.g. VarSwrd / NeoVari) and B+Back special protocol
     // (Shield / Reflect / AntiDmg when B is already held, needing a 1-tick release edge) —
     // both scored purely by V(leaf) with zero heuristics.
-    let mut best_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = None;
+    let mut best_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = threat_back_sp_cmd;
     if knobs.candidates >= 4
         && sim::navi_idle(&sim, side)
         && let Some(chip_id) = sim.hands[side as usize].next_chip()
