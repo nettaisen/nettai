@@ -76,6 +76,9 @@ pub struct FightDecision {
 pub struct CustomScreenDecision {
     pub action: usize,
     pub choice: CustomScreenChoice,
+    /// Follow-up custom-screen choices from the winning simulated hand/form plan (ending in `Ok`),
+    /// empty when pure policy or stochastic Redeal requires re-searching on the next screen tick.
+    pub plan: Vec<CustomScreenChoice>,
     pub pi_search: [f32; spec::SCREEN_ACTIONS],
     pub v_search: f32,
 }
@@ -2951,16 +2954,28 @@ pub fn complete_custom_screen_to_fight(
 /// (`builder::stays_unfolded`) so modifiers fold cleanly onto valid targets instead of being
 /// wasted prematurely, then confirms `OK -> mode::FIGHTING`.
 pub(crate) fn complete_hand_fast_maximal(
-    mut cur: Battle,
+    cur: Battle,
     side: u8,
     root_logits: &[f32; spec::SCREEN_ACTIONS],
     extra: &ObservationExtras,
     rng: &mut SplitMix64,
     max_dec: u16,
 ) -> Battle {
+    complete_hand_fast_maximal_traced(cur, side, root_logits, extra, rng, max_dec).0
+}
+
+fn complete_hand_fast_maximal_traced(
+    mut cur: Battle,
+    side: u8,
+    root_logits: &[f32; spec::SCREEN_ACTIONS],
+    extra: &ObservationExtras,
+    rng: &mut SplitMix64,
+    max_dec: u16,
+) -> (Battle, Vec<CustomScreenChoice>) {
     let mut ref_s = extra.refused_slots;
     let ref_f = extra.refused_forms;
     let mut dec_count = extra.screen_decisions + 1;
+    let mut trace: Vec<CustomScreenChoice> = Vec::with_capacity(8);
     for _ in 0..8 {
         if cur.round.mode != mode::CUSTOM {
             break;
@@ -3027,12 +3042,15 @@ pub(crate) fn complete_hand_fast_maximal(
             && after_scr.trade.is_some() == prev_trade
         {
             ref_s |= 1 << next_a;
+        } else {
+            trace.push(next_choice);
         }
     }
     if cur.round.mode == mode::CUSTOM {
         cur = preview_custom_screen_choice(&cur, side, CustomScreenChoice::Ok, rng.next_u64());
+        trace.push(CustomScreenChoice::Ok);
     }
-    cur
+    (cur, trace)
 }
 
 /// Enumerate all distinct maximal legal chip-chain plans (slot index sequences) on `side`'s
@@ -3778,6 +3796,7 @@ pub fn decide_custom_screen_with_telemetry(
         return Some(CustomScreenDecision {
             action: a,
             choice: action_to_custom_screen_choice(a, screen),
+            plan: Vec::new(),
             pi_search: pi,
             v_search: out.value,
         });
@@ -3886,14 +3905,19 @@ pub fn decide_custom_screen_with_telemetry(
     let max_dec = net.screen_decisions();
     let code_plans = enumerate_legal_code_plans(b, side, &legal, &logits);
     let pa_seqs = observe::find_legal_pa_sequences(b, side);
-    let run_plan_to_fight = |mut cur: Battle, plan: &[usize], rng: &mut SplitMix64| -> Battle {
+    let run_plan_to_fight = |mut cur: Battle, plan: &[usize], rng: &mut SplitMix64| -> (Battle, Vec<CustomScreenChoice>) {
+        let mut choices = Vec::with_capacity(plan.len() + 4);
         for &sl in plan {
             if cur.round.mode != mode::CUSTOM {
                 break;
             }
-            cur = preview_custom_screen_choice(&cur, side, CustomScreenChoice::Pick(sl as u8), rng.next_u64());
+            let ch = CustomScreenChoice::Pick(sl as u8);
+            cur = preview_custom_screen_choice(&cur, side, ch, rng.next_u64());
+            choices.push(ch);
         }
-        complete_hand_fast_maximal(cur, side, &logits, extra, rng, max_dec)
+        let (end_b, tail) = complete_hand_fast_maximal_traced(cur, side, &logits, extra, rng, max_dec);
+        choices.extend(tail);
+        (end_b, choices)
     };
 
     // Include all remaining legal chips at `selected == 0` if they can unlock a Soul Unison /
@@ -3921,6 +3945,7 @@ pub fn decide_custom_screen_with_telemetry(
         && knobs.custom_screen_sim_weight > 0.0
         && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now));
     let mut best_end: [Option<Battle>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| None);
+    let mut best_plan: [Vec<CustomScreenChoice>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| Vec::new());
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
     let mut imp_logits = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
     let screen_beta = (search_temp * 4.0).max(0.06);
@@ -3947,27 +3972,31 @@ pub fn decide_custom_screen_with_telemetry(
         // EXE5 Soul Unison), also evaluate sacrificing it to transform and completing the post-Soul hand!
         let mut alt_branch_v = f32::NEG_INFINITY;
         let mut alt_branch_end: Option<Battle> = None;
+        let mut alt_branch_plan: Vec<CustomScreenChoice> = Vec::new();
         if screen.selected == 0
             && after_first.round.mode == mode::CUSTOM
             && matches!(choice, CustomScreenChoice::Pick(_))
         {
             let effs = probe_custom_screen_buttons(&after_first, side);
             if let Some(btn_slot) = effs.iter().position(|e| matches!(e, protocol::ButtonEffect::Form(_))) {
-                let after_btn = preview_custom_screen_choice(&after_first, side, CustomScreenChoice::Press(btn_slot as u8), rng.next_u64());
-                let end_soul = complete_hand_fast_maximal(after_btn.clone(), side, &logits, extra, &mut rng, max_dec);
+                let btn_choice = CustomScreenChoice::Press(btn_slot as u8);
+                let after_btn = preview_custom_screen_choice(&after_first, side, btn_choice, rng.next_u64());
+                let (end_soul, tail_soul) = complete_hand_fast_maximal_traced(after_btn.clone(), side, &logits, extra, &mut rng, max_dec);
                 let vs = score_fight_start(&end_soul, obs, scratch);
                 if vs > alt_branch_v {
                     alt_branch_v = vs;
                     if want_screen_sim { alt_branch_end = Some(end_soul); }
+                    alt_branch_plan = std::iter::once(btn_choice).chain(tail_soul).collect();
                 }
                 if after_btn.round.mode == mode::CUSTOM {
                     let post_legal = legal_custom_screen_actions(&after_btn, side, 0, 0, false);
                     for plan in enumerate_legal_code_plans(&after_btn, side, &post_legal, &logits).iter().take(3) {
-                        let end_sp = run_plan_to_fight(after_btn.clone(), plan, &mut rng);
+                        let (end_sp, tail_sp) = run_plan_to_fight(after_btn.clone(), plan, &mut rng);
                         let vsp = score_fight_start(&end_sp, obs, scratch);
                         if vsp > alt_branch_v {
                             alt_branch_v = vsp;
                             if want_screen_sim { alt_branch_end = Some(end_sp); }
+                            alt_branch_plan = std::iter::once(btn_choice).chain(tail_sp).collect();
                         }
                     }
                 }
@@ -3980,32 +4009,36 @@ pub fn decide_custom_screen_with_telemetry(
             && after_first.round.mode == mode::CUSTOM
         {
             for plan in code_plans.iter().take(4) {
-                let end_fc = run_plan_to_fight(after_first.clone(), plan, &mut rng);
+                let (end_fc, tail_fc) = run_plan_to_fight(after_first.clone(), plan, &mut rng);
                 let vfc = score_fight_start(&end_fc, obs, scratch);
                 if vfc > alt_branch_v {
                     alt_branch_v = vfc;
                     if want_screen_sim { alt_branch_end = Some(end_fc); }
+                    alt_branch_plan = tail_fc;
                 }
             }
             for pa_seq in &pa_seqs {
-                let end_fpa = run_plan_to_fight(after_first.clone(), pa_seq, &mut rng);
+                let (end_fpa, tail_fpa) = run_plan_to_fight(after_first.clone(), pa_seq, &mut rng);
                 let vfpa = score_fight_start(&end_fpa, obs, scratch);
                 if vfpa > alt_branch_v {
                     alt_branch_v = vfpa;
                     if want_screen_sim { alt_branch_end = Some(end_fpa); }
+                    alt_branch_plan = tail_fpa;
                 }
             }
         }
-        let end_b = if matches!(choice, CustomScreenChoice::Ok) {
-            after_first
+        let (end_b, main_plan) = if matches!(choice, CustomScreenChoice::Ok) {
+            (after_first, Vec::new())
         } else {
-            complete_hand_fast_maximal(after_first, side, &logits, extra, &mut rng, max_dec)
+            complete_hand_fast_maximal_traced(after_first, side, &logits, extra, &mut rng, max_dec)
         };
         let v_main = score_fight_start(&end_b, obs, scratch);
         let v = v_main.max(alt_branch_v);
         q_scores[a] = v + prior_term(log_pi[a]);
         imp_logits[a] = log_pi[a] + v / screen_beta;
         best_v = best_v.max(v);
+        let use_alt = alt_branch_v > v_main && !alt_branch_plan.is_empty();
+        best_plan[a] = if use_alt { alt_branch_plan } else { main_plan };
         if want_screen_sim {
             best_end[a] = if alt_branch_v > v_main && alt_branch_end.is_some() {
                 alt_branch_end
@@ -4022,13 +4055,14 @@ pub fn decide_custom_screen_with_telemetry(
         if first_slot >= SLOTS || !legal[first_slot] {
             continue;
         }
-        let end_plan = run_plan_to_fight(b.clone(), plan, &mut rng);
+        let (end_plan, full_plan) = run_plan_to_fight(b.clone(), plan, &mut rng);
         let v_plan = score_fight_start(&end_plan, obs, scratch);
         let q_plan = v_plan + prior_term(log_pi[first_slot]);
         if q_plan > q_scores[first_slot] {
             q_scores[first_slot] = q_plan;
             imp_logits[first_slot] = log_pi[first_slot] + v_plan / screen_beta;
             best_v = best_v.max(v_plan);
+            best_plan[first_slot] = full_plan.into_iter().skip(1).collect();
             if want_screen_sim {
                 best_end[first_slot] = Some(end_plan);
             }
@@ -4057,13 +4091,14 @@ pub fn decide_custom_screen_with_telemetry(
                         reordered.push(sl);
                     }
                 }
-                let end_ro = run_plan_to_fight(b.clone(), &reordered, &mut rng);
+                let (end_ro, full_ro) = run_plan_to_fight(b.clone(), &reordered, &mut rng);
                 let v_ro = score_fight_start(&end_ro, obs, scratch);
                 let q_ro = v_ro + prior_term(log_pi[alt_first]);
                 if q_ro > q_scores[alt_first] {
                     q_scores[alt_first] = q_ro;
                     imp_logits[alt_first] = log_pi[alt_first] + v_ro / screen_beta;
                     best_v = best_v.max(v_ro);
+                    best_plan[alt_first] = full_ro.into_iter().skip(1).collect();
                     if want_screen_sim {
                         best_end[alt_first] = Some(end_ro);
                     }
@@ -4086,21 +4121,28 @@ pub fn decide_custom_screen_with_telemetry(
         }
         let mut cur = b.clone();
         let mut ok_seq = true;
-        for &sl in &pa_seq[start_idx..] {
+        let mut pa_tail = Vec::with_capacity(pa_seq.len() + 2);
+        for (pi_idx, &sl) in pa_seq[start_idx..].iter().enumerate() {
             if cur.round.mode != mode::CUSTOM {
                 ok_seq = false;
                 break;
             }
-            cur = preview_custom_screen_choice(&cur, side, CustomScreenChoice::Pick(sl as u8), rng.next_u64());
+            let ch = CustomScreenChoice::Pick(sl as u8);
+            cur = preview_custom_screen_choice(&cur, side, ch, rng.next_u64());
+            if pi_idx > 0 {
+                pa_tail.push(ch);
+            }
         }
         if ok_seq {
-            let end_pa = complete_hand_fast_maximal(cur, side, &logits, extra, &mut rng, max_dec);
+            let (end_pa, rem_pa) = complete_hand_fast_maximal_traced(cur, side, &logits, extra, &mut rng, max_dec);
             let v_pa = score_fight_start(&end_pa, obs, scratch);
             let q_pa = v_pa + prior_term(log_pi[first_slot]);
             if q_pa > q_scores[first_slot] {
                 q_scores[first_slot] = q_pa;
                 imp_logits[first_slot] = log_pi[first_slot] + v_pa / screen_beta;
                 best_v = best_v.max(v_pa);
+                pa_tail.extend(rem_pa);
+                best_plan[first_slot] = pa_tail;
                 if want_screen_sim {
                     best_end[first_slot] = Some(end_pa);
                 }
@@ -4316,6 +4358,7 @@ pub fn decide_custom_screen_with_telemetry(
     Some(CustomScreenDecision {
         action: a,
         choice: action_to_custom_screen_choice(a, screen),
+        plan: std::mem::take(&mut best_plan[a]),
         pi_search: pi,
         v_search: v_out,
     })
