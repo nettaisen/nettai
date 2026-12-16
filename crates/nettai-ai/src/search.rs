@@ -4404,7 +4404,7 @@ pub fn decide_screen_with_telemetry(
     if screen.selected == 0 {
         let side_folder = &b.custom.sides[side as usize].folder;
         let mut seen_chip_code: Vec<(ChipHandle, u8)> = Vec::with_capacity(10);
-        let max_chip_roots = knobs.screen_lookahead.max(6);
+        let max_chip_roots = if knobs.screen_v2 { SLOTS } else { knobs.screen_lookahead.max(6) };
         let mut chip_roots = 0usize;
         for &i in &order {
             if i < SLOTS && matches!(screen.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
@@ -4676,7 +4676,7 @@ pub fn decide_screen_with_telemetry(
                 seen_first_id.push(fc.id);
             }
             for (idx, &alt_first) in plan.iter().enumerate().skip(1) {
-                if alt_first >= SLOTS || !legal[alt_first] || seen_first_id.len() >= 4 {
+                if alt_first >= SLOTS || !legal[alt_first] {
                     continue;
                 }
                 if let Some(fc) = screen.chip_in(alt_first as u8, side_folder) {
@@ -4796,9 +4796,19 @@ pub fn decide_screen_with_telemetry(
         } else {
             k_base
         };
+        let is_form_action = |a: usize| {
+            a >= SLOTS
+                || (a < SLOTS
+                    && matches!(screen.slots[a].kind, SlotKind::Button { .. })
+                    && !matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal))
+        };
+        let forms_guaranteed = knobs.screen_v2 && (screen.selected == 0 || has_form_btn_now);
         for &a in &sim_cands {
             if chosen_sim.len() >= k_limit {
                 break;
+            }
+            if forms_guaranteed && is_form_action(a) {
+                continue;
             }
             if let Some(ref eb) = best_end[a] {
                 let sig = hand_sig(eb);
@@ -4813,11 +4823,7 @@ pub fn decide_screen_with_telemetry(
         // so elemental/aura counter-forms and transformations are always physics-checked.
         if screen.selected == 0 || has_form_btn_now {
             for &a in &sim_cands {
-                let is_form = a >= SLOTS
-                    || (a < SLOTS
-                        && matches!(screen.slots[a].kind, SlotKind::Button { .. })
-                        && !matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal));
-                if is_form && !chosen_sim.contains(&a) {
+                if is_form_action(a) && !chosen_sim.contains(&a) {
                     if let Some(ref eb) = best_end[a] {
                         let sig = hand_sig(eb);
                         if !seen_sigs.contains(&sig) {

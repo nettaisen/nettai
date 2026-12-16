@@ -68,6 +68,14 @@ fn move_to(b: &mut Battle, target: [PanelPos; 2]) -> bool {
     false
 }
 
+fn wind_racket_first(b: &Battle) -> bool {
+    b.hands[0]
+        .ids
+        .get(b.hands[0].cursor as usize)
+        .and_then(|c| *c)
+        .is_some_and(|id| b.content.defs.chip(id).key == "wind_racket")
+}
+
 fn has_wind_racket(b: &Battle) -> bool {
     b.hands[0]
         .ids
@@ -90,6 +98,8 @@ fn is_slash_cross(b: &Battle, f: FormHandle) -> bool {
 struct AuraResult {
     tested: usize,
     selected_rack: usize,
+    selected_rack_first: usize,
+    buried_unspent: usize,
     spent_early: usize,
     spent_late: usize,
     selected_tc: usize,
@@ -102,6 +112,8 @@ impl AuraResult {
     fn merge(&mut self, o: &Self) {
         self.tested += o.tested;
         self.selected_rack += o.selected_rack;
+        self.selected_rack_first += o.selected_rack_first;
+        self.buried_unspent += o.buried_unspent;
         self.spent_early += o.spent_early;
         self.spent_late += o.spent_late;
         self.selected_tc += o.selected_tc;
@@ -235,6 +247,7 @@ fn run_aura_episode(
     }
 
     let had_rack = has_wind_racket(&b);
+    let rack_first = wind_racket_first(&b);
     let chosen_tc = is_tengu_cross(&b, b.stats[0].form);
     let mut raised = if initial_aura { 0i32 } else { -1i32 };
     let mut cleared = -1i32;
@@ -362,7 +375,7 @@ fn run_aura_episode(
         memory.push(&b, 0);
     }
 
-    Some((had_rack, chosen_tc, raised, cleared, spent, triggered, initial_aura || delayed_aura))
+    Some((had_rack, chosen_tc, raised, cleared, spent, triggered, rack_first))
 }
 
 /// Evaluate SlashCross extra-column positioning on a deal that offers SlashCross.
@@ -623,11 +636,15 @@ fn main() {
                     if has_wr_slot {
                         let ep_seed = (seed as u64) * 0x9E37_79B9_7F4A_7C15;
                         // 1) Active aura on Custom Screen
-                        if let Some((had, tc, raised, cleared, spent, trig, _)) =
+                        if let Some((had, tc, raised, cleared, spent, trig, wr_first)) =
                             run_aura_episode(&b, true, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             active_wr.tested += 1;
-                            if had { active_wr.selected_rack += 1; }
+                            if had {
+                                active_wr.selected_rack += 1;
+                                if wr_first { active_wr.selected_rack_first += 1; }
+                                if !wr_first && spent < 0 { active_wr.buried_unspent += 1; }
+                            }
                             if spent >= 0 { active_wr.spent_late += 1; }
                             if tc { active_wr.selected_tc += 1; }
                             if tc && trig { active_wr.tc_triggered += 1; }
@@ -637,22 +654,28 @@ fn main() {
                             }
                         }
                         // 2) No aura (paired)
-                        if let Some((had, tc, _, _, spent, trig, _)) =
+                        if let Some((had, tc, _, _, spent, trig, wr_first)) =
                             run_aura_episode(&b, false, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             noaura_wr.tested += 1;
-                            if had { noaura_wr.selected_rack += 1; }
+                            if had {
+                                noaura_wr.selected_rack += 1;
+                                if wr_first { noaura_wr.selected_rack_first += 1; }
+                                if !wr_first && spent < 0 { noaura_wr.buried_unspent += 1; }
+                            }
                             if spent >= 0 { noaura_wr.spent_late += 1; }
                             if tc { noaura_wr.selected_tc += 1; }
                             if tc && trig { noaura_wr.tc_triggered += 1; }
                         }
                         // 3) Delayed aura (t=120)
-                        if let Some((had, tc, raised, cleared, spent, trig, _)) =
+                        if let Some((had, tc, raised, cleared, spent, trig, wr_first)) =
                             run_aura_episode(&b, false, true, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             delay_wr.tested += 1;
                             if had {
                                 delay_wr.selected_rack += 1;
+                                if wr_first { delay_wr.selected_rack_first += 1; }
+                                if !wr_first && spent < 0 { delay_wr.buried_unspent += 1; }
                                 if spent >= 0 && raised >= 0 && spent < raised {
                                     delay_wr.spent_early += 1;
                                 } else if spent >= 0 && raised >= 0 && spent >= raised {
@@ -718,11 +741,14 @@ fn main() {
     let fmt_med = |r: &AuraResult| r.median_ticks().map_or("-".to_string(), |m| format!("{m:.1}"));
     println!("=== TACTICAL DIAGNOSTIC: {label} (EXE6 deals={n_deals}) ===");
     println!(
-        "  [Active Aura | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), spent_WR={}, cleared={}/{} ({:.1}%), median_clear_ticks={}",
+        "  [Active Aura | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), WR_first={}/{}, buried_unspent={}, spent_WR={}, cleared={}/{} ({:.1}%), median_clear_ticks={}",
         active_wr.tested,
         active_wr.selected_rack,
         active_wr.tested,
         100.0 * active_wr.selected_rack as f64 / active_wr.tested.max(1) as f64,
+        active_wr.selected_rack_first,
+        active_wr.selected_rack,
+        active_wr.buried_unspent,
         active_wr.spent_late,
         active_wr.cleared,
         active_wr.tested,
@@ -730,11 +756,13 @@ fn main() {
         fmt_med(&active_wr),
     );
     println!(
-        "  [No Aura     | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), spent_WR={}",
+        "  [No Aura     | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), WR_first={}/{}, spent_WR={}",
         noaura_wr.tested,
         noaura_wr.selected_rack,
         noaura_wr.tested,
         100.0 * noaura_wr.selected_rack as f64 / noaura_wr.tested.max(1) as f64,
+        noaura_wr.selected_rack_first,
+        noaura_wr.selected_rack,
         noaura_wr.spent_late,
     );
     println!(
