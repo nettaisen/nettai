@@ -8,7 +8,7 @@
 //!    stationary targets, plus hitting moving targets starting from middle (4,2).
 
 use nettai_ai::net::{Network, SearchConfig};
-use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_screen_actions, probe_screen_buttons};
+use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_custom_screen_actions, probe_custom_screen_buttons};
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
@@ -215,20 +215,20 @@ fn run_aura_episode(
             refused_forms,
             screen_decisions: n,
             only_ok: n >= net.screen_decisions(),
-            button_effects: probe_screen_buttons(&b, 0),
+            button_effects: probe_custom_screen_buttons(&b, 0),
             ..ObservationExtras::default()
         };
-        let Some(dec) = search::decide_screen(&b, 0, &extra, knobs, 0.0, srng.next_u64(), names, net, obs, scratch) else {
+        let Some(dec) = search::decide_custom_screen(&b, 0, &extra, knobs, 0.0, srng.next_u64(), names, net, obs, scratch) else {
             break;
         };
         last_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
-        b = search::preview_screen_choice(&b, 0, dec.choice, srng.next_u64());
+        b = search::preview_custom_screen_choice(&b, 0, dec.choice, srng.next_u64());
         if dec.choice == CustomScreenChoice::Ok {
             break;
         }
     }
     if b.round.mode == mode::CUSTOM {
-        b = search::preview_screen_choice(&b, 0, CustomScreenChoice::Ok, srng.next_u64());
+        b = search::preview_custom_screen_choice(&b, 0, CustomScreenChoice::Ok, srng.next_u64());
     }
     if !sim::fight_runs(&b) {
         return None;
@@ -389,14 +389,14 @@ fn run_slash_trials(
     scratch: &mut nettai_ai::net::Scratch,
     res: &mut SlashResult,
 ) {
-    let legal = legal_screen_actions(base_screen, 0, 0, 0, false);
+    let legal = legal_custom_screen_actions(base_screen, 0, 0, 0, false);
     let Some(k) = base_screen.form_list(0).and_then(|list| {
         (0..FORM_LIST_ENTRIES).find(|&k| legal[SLOTS + k] && list.forms[k].is_some_and(|f| is_slash_cross(base_screen, f)))
     }) else {
         return;
     };
-    let mut start = search::preview_screen_choice(base_screen, 0, CustomScreenChoice::ChooseForm(k as u8), 77);
-    start = search::preview_screen_choice(&start, 0, CustomScreenChoice::Ok, 91);
+    let mut start = search::preview_custom_screen_choice(base_screen, 0, CustomScreenChoice::ChooseForm(k as u8), 77);
+    start = search::preview_custom_screen_choice(&start, 0, CustomScreenChoice::Ok, 91);
     if !sim::fight_runs(&start) || !is_slash_cross(&start, start.stats[0].form) {
         return;
     }
@@ -624,7 +624,7 @@ fn main() {
                         continue;
                     }
                     let scr = b.custom.sides[0].screen.unwrap();
-                    let legal = legal_screen_actions(&b, 0, 0, 0, false);
+                    let legal = legal_custom_screen_actions(&b, 0, 0, 0, false);
                     let folder = &b.custom.sides[0].folder;
                     let has_wr_slot = (0..SLOTS).any(|i| {
                         legal[i] && scr.chip_in(i as u8, folder).is_some_and(|c| b.content.defs.chip(c.id).key == "wind_racket")

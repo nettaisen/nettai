@@ -761,7 +761,7 @@ def main() -> None:
             print(f"[v_hand Ep {ep}/8 {time.monotonic()-t0:.1f}s] VAL v_hand_adv={va_adv:+.5f}/{va_ora:.5f}(top1={100*va_t1:.1f}%){mark}", flush=True)
         if best_vh_state is not None:
             model.load_state_dict({k: v.to(device) for k, v in best_vh_state.items()})
-        # Calibrate v_hand to std=0.072 (matching StateEval[0]) so vhand_screen_weight is cleanly scaled.
+        # Calibrate v_hand to std=0.072 (matching StateEval[0]) so vhand_custom_screen_weight is cleanly scaled.
         model.eval()
         with torch.no_grad():
             sample_scr = scr_tr_idx[: min(2048, len(scr_tr_idx))]

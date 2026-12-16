@@ -45,7 +45,8 @@ pub struct SearchConfig {
     /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
     pub two_ply: bool,
     /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
-    pub screen_lookahead: usize,
+    #[serde(alias = "screen_lookahead")]
+    pub custom_screen_lookahead: usize,
     /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
     #[serde(default)]
     pub evade_weight: f32,
@@ -74,12 +75,12 @@ pub struct SearchConfig {
     #[serde(default)]
     pub invuln_guard_v2: bool,
     /// Enable upgraded combinatorial custom-screen search (all Soul offers, Form+PA, chip ordering, 4-draw Redeal).
-    #[serde(default)]
-    pub screen_v2: bool,
-    /// Enable Screen v3 micro-rollout upgrades: safe approach for melee/alignment chips, TD-T Bellman
+    #[serde(default, alias = "screen_v2")]
+    pub custom_screen_v2: bool,
+    /// Enable Custom Screen v3 micro-rollout upgrades: safe approach for melee/alignment chips, TD-T Bellman
     /// terminal neural value + KO bonus, and consistent `selected >= 1` follow-through.
-    #[serde(default)]
-    pub screen_v3: bool,
+    #[serde(default, alias = "screen_v3")]
+    pub custom_screen_v3: bool,
     /// Optional blend weight `b` in `(0, 1)` for `b * StateEval + (1 - b) * FastLeaf` when both
     /// `eval_*` and `fl_*` tensors are present (`0.0` = pure StateEval when present).
     #[serde(default)]
@@ -93,8 +94,8 @@ pub struct SearchConfig {
     #[serde(default)]
     pub wait_invuln: bool,
     /// Use full 6-layer Transformer `v_hand` head (HP-aware, full-attention) on Custom Screen when available.
-    #[serde(default)]
-    pub use_vhand_screen: bool,
+    #[serde(default, alias = "use_vhand_screen")]
+    pub use_vhand_custom_screen: bool,
     /// Skip redundant Pass-1 rollouts for cardinal moves into unwalkable panels when idle.
     #[serde(default)]
     pub prune_unwalkable: bool,
@@ -108,20 +109,20 @@ pub struct SearchConfig {
     #[serde(default)]
     pub threat_step: bool,
     /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
-    #[serde(default)]
-    pub screen_sim_k: usize,
-    /// Undimmed fight ticks for each custom-screen micro-rollout preview (default `160` when `screen_sim_k > 0`).
-    #[serde(default)]
-    pub screen_sim_ticks: u32,
+    #[serde(default, alias = "screen_sim_k")]
+    pub custom_screen_sim_k: usize,
+    /// Undimmed fight ticks for each custom-screen micro-rollout preview (default `160` when `custom_screen_sim_k > 0`).
+    #[serde(default, alias = "screen_sim_ticks")]
+    pub custom_screen_sim_ticks: u32,
     /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
-    #[serde(default)]
-    pub screen_sim_weight: f32,
-    /// Optional TD-T terminal `StateEval` weight added at the end of `screen_micro_rollout` (`0` = off).
-    #[serde(default)]
-    pub screen_sim_td: f32,
-    /// Enable pure-simulator 2-step align inside `screen_micro_rollout` when 0/1-step align finds no hit.
-    #[serde(default)]
-    pub screen_sim_2step: bool,
+    #[serde(default, alias = "screen_sim_weight")]
+    pub custom_screen_sim_weight: f32,
+    /// Optional TD-T terminal `StateEval` weight added at the end of `custom_screen_micro_rollout` (`0` = off).
+    #[serde(default, alias = "screen_sim_td")]
+    pub custom_screen_sim_td: f32,
+    /// Enable pure-simulator 2-step align inside `custom_screen_micro_rollout` when 0/1-step align finds no hit.
+    #[serde(default, alias = "screen_sim_2step")]
+    pub custom_screen_sim_2step: bool,
     /// Optional opponent reaction delay (ticks) in `evasion_checked_attack` (`None` = default `8`).
     #[serde(default)]
     pub evade_delay: Option<u32>,
@@ -137,12 +138,12 @@ pub struct SearchConfig {
     /// Optional shorter rollout horizon for Pass-1d threat minimax (`0` = use full `horizon`).
     #[serde(default)]
     pub threat_horizon: u32,
-    /// Weight on decoupled long-term Custom Screen win-value (`eval_lt_out[0]`, `tanh(x/2)`) in `decide_screen`.
-    #[serde(default)]
-    pub screen_lt_weight: f32,
-    /// Bellman TD-T long-term continuation weight (`eval_lt_out[1]`, `tanh(x/2)`) at the end of `screen_micro_rollout`.
-    #[serde(default)]
-    pub screen_sim_lt_weight: f32,
+    /// Weight on decoupled long-term Custom Screen win-value (`eval_lt_out[0]`, `tanh(x/2)`) in `decide_custom_screen`.
+    #[serde(default, alias = "screen_lt_weight")]
+    pub custom_screen_lt_weight: f32,
+    /// Bellman TD-T long-term continuation weight (`eval_lt_out[1]`, `tanh(x/2)`) at the end of `custom_screen_micro_rollout`.
+    #[serde(default, alias = "screen_sim_lt_weight")]
+    pub custom_screen_sim_lt_weight: f32,
     /// Weight on decoupled long-term fight win-value (`eval_lt_out[1]`, `tanh(x/2)`) in `eval_leaf`.
     #[serde(default)]
     pub eval_lt_fight_weight: f32,
@@ -150,15 +151,15 @@ pub struct SearchConfig {
     #[serde(default)]
     pub sim_2p_weight: f32,
     /// Weight on full 6-layer Transformer cross-attention `v_hand` over top-K unique custom-screen candidates (`0` = off).
-    #[serde(default)]
-    pub vhand_screen_weight: f32,
+    #[serde(default, alias = "vhand_screen_weight")]
+    pub vhand_custom_screen_weight: f32,
     /// True Depth-2 fight search (`Ply 1 -> recover -> Ply 2` dodge/counter/combo/back-special) over top-4 non-stand actions.
     #[serde(default)]
     pub fight_depth2: bool,
-    /// Keep `screen_micro_rollout` (+ Bellman `screen_sim_lt`, without `screen_v3`'s `td=0.35`) active on picks `#2..#5`
+    /// Keep `custom_screen_micro_rollout` (+ Bellman `custom_screen_sim_lt`, without `custom_screen_v3`'s `td=0.35`) active on picks `#2..#5`
     /// and evaluate non-maximal `*`-chip subsets so utility/dispel chips can be conserved when waiting beats spending.
-    #[serde(default)]
-    pub screen_sim_follow: bool,
+    #[serde(default, alias = "screen_sim_follow")]
+    pub custom_screen_sim_follow: bool,
 }
 
 #[derive(Deserialize)]

@@ -487,9 +487,9 @@ pub struct ObservationExtras {
     pub own_stationary_ticks: u32,
     /// Fair per-round public opponent chip memory and short temporal history.
     pub memory: MatchMemory,
-    /// When true (live single-match `AiController`), parallelize independent `screen_micro_rollout`
+    /// When true (live single-match `AiController`), parallelize independent `custom_screen_micro_rollout`
     /// hands across CPU cores (bit-for-bit identical to sequential; kept false in multi-game training pools).
-    pub parallel_screen_sim: bool,
+    pub parallel_custom_screen_sim: bool,
 }
 
 impl Default for ObservationExtras {
@@ -505,13 +505,13 @@ impl Default for ObservationExtras {
             enemy_stationary_ticks: 0,
             own_stationary_ticks: 0,
             memory: MatchMemory::default(),
-            parallel_screen_sim: false,
+            parallel_custom_screen_sim: false,
         }
     }
 }
 
 /// Legal direct custom-screen actions (`[17]` = 12 slots + 5 form-list entries).
-pub fn legal_screen_actions(b: &Battle, viewer: u8, refused_slots: u16, refused_forms: u8, only_ok: bool) -> [bool; spec::SCREEN_ACTIONS] {
+pub fn legal_custom_screen_actions(b: &Battle, viewer: u8, refused_slots: u16, refused_forms: u8, only_ok: bool) -> [bool; spec::SCREEN_ACTIONS] {
     let mut out = [false; spec::SCREEN_ACTIONS];
     if b.round.mode != mode::CUSTOM {
         return out;
@@ -543,7 +543,7 @@ pub fn legal_screen_actions(b: &Battle, viewer: u8, refused_slots: u16, refused_
 }
 
 /// Probe button effects for all currently selectable button slots on `viewer`'s custom screen.
-pub fn probe_screen_buttons(b: &Battle, viewer: u8) -> [ButtonEffect; SLOTS] {
+pub fn probe_custom_screen_buttons(b: &Battle, viewer: u8) -> [ButtonEffect; SLOTS] {
     let mut out = [ButtonEffect::None; SLOTS];
     if b.round.mode != mode::CUSTOM {
         return out;
@@ -1477,7 +1477,7 @@ fn encode_chips(v: &View, extra: &ObservationExtras, out: &mut Observation) {
     // Custom screen slots (direct CustomScreenChoice).
     let side = &b.custom.sides[v.me as usize];
     if let Some(screen) = side.screen.filter(|_| b.round.mode == mode::CUSTOM) {
-        let legal = legal_screen_actions(b, v.me, extra.refused_slots, extra.refused_forms, extra.only_ok);
+        let legal = legal_custom_screen_actions(b, v.me, extra.refused_slots, extra.refused_forms, extra.only_ok);
         let base = picks(b, v.me, &screen, None);
         let base_built = would_build(b, v.me, &base);
         let base_damage = hand_damage(&base_built);

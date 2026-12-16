@@ -7,7 +7,7 @@
 //! 30 HP while a survivable dodge exists (`cost >= 30 && safe < 30`).
 
 use nettai_ai::net::{Network, SearchConfig};
-use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, legal_screen_actions};
+use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, legal_custom_screen_actions};
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
@@ -231,7 +231,7 @@ fn main() {
                         }
                     }
                     if !reached { continue; }
-                    let legal = legal_screen_actions(&b, 0, 0, 0, false);
+                    let legal = legal_custom_screen_actions(&b, 0, 0, 0, false);
                     let Some(k) = b.form_list(0).and_then(|list| {
                         (0..FORM_LIST_ENTRIES).find(|&k| legal[SLOTS + k] && list.forms[k].is_some_and(|f| is_slash_cross(&b, f)))
                     }) else {
@@ -239,7 +239,7 @@ fn main() {
                     };
                     let mut start = b.clone();
                     let k1_opt = start.form_list(1).and_then(|list| {
-                        let leg1 = legal_screen_actions(&start, 1, 0, 0, false);
+                        let leg1 = legal_custom_screen_actions(&start, 1, 0, 0, false);
                         (0..FORM_LIST_ENTRIES).find(|&kk| leg1[SLOTS + kk] && list.forms[kk].is_some())
                     });
                     let _ = sim::step_ticks(

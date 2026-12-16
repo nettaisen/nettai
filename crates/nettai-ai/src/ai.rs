@@ -4,7 +4,7 @@
 //! while downloadable weights arrive.
 
 use crate::net::{Network, Scratch, SearchConfig};
-use crate::observe::{MatchMemory, Names, Observation, ObservationExtras, probe_screen_buttons};
+use crate::observe::{MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use crate::search::{self, FightContext, FightDecision, ProtocolCache};
 use crate::viz::Telemetry;
 use crate::observe::AttackHistory;
@@ -232,11 +232,11 @@ fn work(s: &Shared, net: Arc<Network>) {
                     names = Some((h, Names::of(&sj.snap.content)));
                 }
                 if sj.probe_buttons {
-                    sj.extra.button_effects = probe_screen_buttons(&sj.snap, sj.side);
+                    sj.extra.button_effects = probe_custom_screen_buttons(&sj.snap, sj.side);
                 }
-                sj.extra.parallel_screen_sim = true;
+                sj.extra.parallel_custom_screen_sim = true;
                 let n = &names.as_ref().unwrap().1;
-                let choice = search::decide_screen_with_telemetry(
+                let choice = search::decide_custom_screen_with_telemetry(
                     &sj.snap,
                     sj.side,
                     &sj.extra,
@@ -537,7 +537,7 @@ impl AiController {
             enemy_stationary_ticks: r.enemy_stationary_ticks,
             own_stationary_ticks: r.own_stationary_ticks,
             memory: r.memory,
-            parallel_screen_sim: true,
+            parallel_custom_screen_sim: true,
         };
 
         if let Some(w) = &mut self.worker {
@@ -555,14 +555,14 @@ impl AiController {
         }
 
         if !r.buttons_probed {
-            r.button_effects = probe_screen_buttons(b, side);
+            r.button_effects = probe_custom_screen_buttons(b, side);
             r.buttons_probed = true;
         }
         let mut extra = extra;
         extra.button_effects = r.button_effects;
-        extra.parallel_screen_sim = true;
+        extra.parallel_custom_screen_sim = true;
         let names = r.names.get_or_insert_with(|| Names::of(&b.content));
-        let dec = search::decide_screen_with_telemetry(
+        let dec = search::decide_custom_screen_with_telemetry(
             b,
             side,
             &extra,

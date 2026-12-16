@@ -34,7 +34,7 @@ mod tests {
     use nettai_netplay::rng::SplitMix64;
     use nettai_ai::names;
     use nettai_ai::observe::{
-        MatchMemory, Names, Observation, ObservationExtras, encode, probe_screen_buttons, sees_object,
+        MatchMemory, Names, Observation, ObservationExtras, encode, probe_custom_screen_buttons, sees_object,
     };
     use nettai_ai::spec;
 
@@ -138,7 +138,7 @@ mod tests {
                     mem_clean.push(b, viewer);
                     let extra = ObservationExtras {
                         delay: 10,
-                        button_effects: probe_screen_buttons(b, viewer),
+                        button_effects: probe_custom_screen_buttons(b, viewer),
                         memory: mem_clean,
                         ..ObservationExtras::default()
                     };
@@ -154,7 +154,7 @@ mod tests {
                     mem_after.push(&scrambled, viewer);
                     let extra_after = ObservationExtras {
                         delay: 10,
-                        button_effects: probe_screen_buttons(&scrambled, viewer),
+                        button_effects: probe_custom_screen_buttons(&scrambled, viewer),
                         memory: mem_after,
                         ..ObservationExtras::default()
                     };

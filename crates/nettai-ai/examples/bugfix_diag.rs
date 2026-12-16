@@ -5,7 +5,7 @@
 //! Reports BugFix custom-screen pick rate and fight usage (fired within 240 ticks) separately.
 
 use nettai_ai::net::Network;
-use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_screen_buttons};
+use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
@@ -87,7 +87,7 @@ fn eval_one(
                     buttons_probed = false;
                 }
                 if !buttons_probed {
-                    button_effects = probe_screen_buttons(&b, 0);
+                    button_effects = probe_custom_screen_buttons(&b, 0);
                     buttons_probed = true;
                 }
                 let extra = ObservationExtras {
@@ -101,7 +101,7 @@ fn eval_one(
                     memory: mem,
                     ..ObservationExtras::default()
                 };
-                if let Some(dec) = search::decide_screen(&b, 0, &extra, &knobs, 0.15, rng.next_u64(), names, net, &mut obs, &mut sc) {
+                if let Some(dec) = search::decide_custom_screen(&b, 0, &extra, &knobs, 0.15, rng.next_u64(), names, net, &mut obs, &mut sc) {
                     ticks[0] = PlayerTick::default().with_choice(Some(dec.choice));
                     last_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                     screen_decisions = screen_decisions.saturating_add(1);

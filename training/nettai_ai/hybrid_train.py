@@ -556,7 +556,7 @@ def collect_expert_iteration(
         "horizon": DEFAULT_LEVELS["hard"]["horizon"],
         "prior": DEFAULT_LEVELS["hard"]["prior"],
         "two_ply": cfg.train_two_ply,
-        "screen_lookahead": cfg.train_screen_lookahead,
+        "custom_screen_lookahead": cfg.train_screen_lookahead,
     }
     learner = {"kind": "hybrid", "weights": str(weights_path), "level": "hard", "search_temp": cfg.search_temp, "overrides": train_overrides}
 

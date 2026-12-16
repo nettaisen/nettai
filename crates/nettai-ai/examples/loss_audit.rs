@@ -8,7 +8,7 @@
 
 use nettai_ai::act;
 use nettai_ai::net::{Network, SearchConfig};
-use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_screen_buttons};
+use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
@@ -445,7 +445,7 @@ fn main() {
                                         seats[s].buttons_probed = false;
                                     }
                                     if !seats[s].buttons_probed {
-                                        seats[s].button_effects = probe_screen_buttons(&b, su);
+                                        seats[s].button_effects = probe_custom_screen_buttons(&b, su);
                                         seats[s].buttons_probed = true;
                                     }
                                     let only_ok = seats[s].screen_decisions >= seats[s].net.screen_decisions();
@@ -460,10 +460,11 @@ fn main() {
                                         enemy_stationary_ticks: seats[s].enemy_stationary_ticks,
                                         own_stationary_ticks: seats[s].own_stationary_ticks,
                                         memory: memories[s],
+                                        parallel_custom_screen_sim: false,
                                     };
                                     let luck = seats[s].rng.next_u64();
                                     let temp = seats[s].knobs.temperature;
-                                    if let Some(dec) = search::decide_screen(&b, su, &extra, &seats[s].knobs, temp, luck, names, &seats[s].net, &mut obs, &mut sc[s]) {
+                                    if let Some(dec) = search::decide_custom_screen(&b, su, &extra, &seats[s].knobs, temp, luck, names, &seats[s].net, &mut obs, &mut sc[s]) {
                                         seats[s].screen_decisions += 1;
                                         seats[s].last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                                         ticks[s] = PlayerTick::default().with_choice(Some(dec.choice));

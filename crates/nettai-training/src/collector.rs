@@ -11,9 +11,9 @@ use crate::builds::{Combos, Holdout, Maker};
 use crate::heuristic;
 use nettai_ai::act;
 use nettai_ai::net::{Heads, Network, Scratch, SearchConfig};
-use nettai_ai::observe::{self, AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_screen_actions, probe_screen_buttons};
+use nettai_ai::observe::{self, AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_custom_screen_actions, probe_custom_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
-use nettai_ai::search::{self, FightContext, ProtocolCache, opener_wait, screen_choice_to_action};
+use nettai_ai::search::{self, FightContext, ProtocolCache, opener_wait, custom_screen_choice_to_action};
 use nettai_ai::sim;
 use nettai_ai::spec;
 use nettai_battle::battle::{fight, mode};
@@ -418,7 +418,7 @@ impl Collector {
     ///
     /// Each group (`opp_action == group_id`) contains 1 positive completed hand (`outcome == 1.0`,
     /// built by Heuristic Hard) and 1..K distinct negative completed hands (`outcome == -1.0`,
-    /// built by rolling out `agent`'s other candidate first clicks via `complete_screen_to_fight`).
+    /// built by rolling out `agent`'s other candidate first clicks via `complete_custom_screen_to_fight`).
     pub fn collect_screen_rankings(&self, rounds: usize, agent: SeatAgent, seed: u64, max_candidates: usize) -> Result<CollectedBatch, String> {
         let SeatAgent::Neural { net, knobs, .. } = agent else {
             return Err("collect_screen_rankings requires a neural agent".into());
@@ -1008,7 +1008,7 @@ fn collect_screen_rankings_worker(
 
             // On fresh custom screen (`selected == 0`, once per screen visit per side), build
             // one contrastive group: 1 positive (Heuristic Hard completed hand) + 1..K distinct
-            // negatives (the neural policy's other candidate first clicks completed via `complete_screen_to_fight`).
+            // negatives (the neural policy's other candidate first clicks completed via `complete_custom_screen_to_fight`).
             if in_custom {
                 for side in 0..2usize {
                     let s_u8 = side as u8;
@@ -1031,9 +1031,9 @@ fn collect_screen_rankings_worker(
                         if let Some(tscr) = teacher_b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing) {
                             if let Some(ch) = tf.screen_tick(&teacher_b, s_u8) {
                                 if teacher_first.is_none() {
-                                    teacher_first = screen_choice_to_action(ch, &tscr);
+                                    teacher_first = custom_screen_choice_to_action(ch, &tscr);
                                 }
-                                teacher_b = search::preview_screen_choice(&teacher_b, s_u8, ch, rng.next_u64());
+                                teacher_b = search::preview_custom_screen_choice(&teacher_b, s_u8, ch, rng.next_u64());
                                 continue;
                             }
                         }
@@ -1042,19 +1042,19 @@ fn collect_screen_rankings_worker(
                         }
                     }
                     if teacher_b.round.mode == mode::CUSTOM {
-                        teacher_b = search::preview_screen_choice(&teacher_b, s_u8, CustomScreenChoice::Ok, rng.next_u64());
+                        teacher_b = search::preview_custom_screen_choice(&teacher_b, s_u8, CustomScreenChoice::Ok, rng.next_u64());
                     }
                     if teacher_b.round.mode == mode::CUSTOM {
                         continue;
                     }
                     let pos_sig = hand_sig(&teacher_b, side);
 
-                    // 2. Candidate negatives from the neural policy's legal openings completed via `complete_screen_to_fight`.
-                    let legal = legal_screen_actions(&b, s_u8, 0, 0, false);
+                    // 2. Candidate negatives from the neural policy's legal openings completed via `complete_custom_screen_to_fight`.
+                    let legal = legal_custom_screen_actions(&b, s_u8, 0, 0, false);
                     let root_extra = ObservationExtras {
                         delay: knobs.delay,
                         log: attack_log,
-                        button_effects: probe_screen_buttons(&b, s_u8),
+                        button_effects: probe_custom_screen_buttons(&b, s_u8),
                         memory: memories[side],
                         ..ObservationExtras::default()
                     };
@@ -1086,9 +1086,9 @@ fn collect_screen_rankings_worker(
                         if Some(a) == teacher_first || neg_battles.len() >= 6 {
                             continue;
                         }
-                        let ch = search::action_to_screen_choice(a, &scr);
-                        let after_first = search::preview_screen_choice(&b, s_u8, ch, rng.next_u64());
-                        let end_b = search::complete_screen_to_fight(after_first, s_u8, &root_extra, knobs, &mut rng, &game.names, net, &mut obs, &mut scratch);
+                        let ch = search::action_to_custom_screen_choice(a, &scr);
+                        let after_first = search::preview_custom_screen_choice(&b, s_u8, ch, rng.next_u64());
+                        let end_b = search::complete_custom_screen_to_fight(after_first, s_u8, &root_extra, knobs, &mut rng, &game.names, net, &mut obs, &mut scratch);
                         if end_b.round.mode == mode::CUSTOM {
                             continue;
                         }
@@ -1185,8 +1185,8 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.evade_weight = knobs.evade_weight.min(0.35);
             fk.threat_weight = 0.0;
             fk.threat_charging = false;
-            fk.screen_lookahead = if net.has_fast_leaf() { knobs.screen_lookahead } else { 0 };
-            fk.screen_sim_k = 0;
+            fk.custom_screen_lookahead = if net.has_fast_leaf() { knobs.custom_screen_lookahead } else { 0 };
+            fk.custom_screen_sim_k = 0;
             fk.greedy = true;
             fk.epsilon = 0.0;
             SeatAgent::Neural {
@@ -1261,11 +1261,11 @@ fn complete_cf_screen_pair(
                 probed0 = false;
             }
             if !probed0 {
-                btn_eff0 = probe_screen_buttons(b, 0);
+                btn_eff0 = probe_custom_screen_buttons(b, 0);
                 probed0 = true;
             }
             let only_ok = dec0 >= max_dec;
-            let legal = legal_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
+            let legal = legal_custom_screen_actions(b, 0, ref_s0, ref_f0, only_ok);
             let extra = ObservationExtras {
                 delay: knobs.delay,
                 log: attack_log,
@@ -1318,7 +1318,7 @@ fn complete_cf_screen_pair(
                 pick
             };
             if let Some(a) = chosen_action {
-                let ch = search::action_to_screen_choice(a, &scr);
+                let ch = search::action_to_custom_screen_choice(a, &scr);
                 dec0 = dec0.saturating_add(1);
                 last_sent0 = Some((ch, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                 ticks[0] = PlayerTick::default().with_choice(Some(ch));
@@ -1380,7 +1380,7 @@ fn complete_cf_screen_pair(
                         *buttons_probed = false;
                     }
                     if !*buttons_probed {
-                        *button_effects = probe_screen_buttons(b, 1);
+                        *button_effects = probe_custom_screen_buttons(b, 1);
                         *buttons_probed = true;
                     }
                     let only_ok = *screen_decisions >= onet.screen_decisions();
@@ -1396,7 +1396,7 @@ fn complete_cf_screen_pair(
                         ..ObservationExtras::default()
                     };
                     let sc1 = scratch1.as_deref_mut().expect("opp network scratch");
-                    if let Some(dec) = search::decide_screen(b, 1, &extra, oknobs, 0.01, srng.next_u64(), &game.names, onet, obs, sc1) {
+                    if let Some(dec) = search::decide_custom_screen(b, 1, &extra, oknobs, 0.01, srng.next_u64(), &game.names, onet, obs, sc1) {
                         *screen_decisions = screen_decisions.saturating_add(1);
                         *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                         ticks[1] = PlayerTick::default().with_choice(Some(dec.choice));
@@ -1522,13 +1522,13 @@ fn collect_screen_cf_worker(
                 captured_this_screen = true;
                 memories[0].clear_turn_temporal();
                 memories[1].clear_turn_temporal();
-                let legal = legal_screen_actions(&b, 0, 0, 0, false);
+                let legal = legal_custom_screen_actions(&b, 0, 0, 0, false);
                 let legal_count = legal.iter().filter(|&&v| v).count();
                 if legal_count >= 2 {
                     let root_extra = ObservationExtras {
                         delay: knobs.delay,
                         log: attack_log,
-                        button_effects: probe_screen_buttons(&b, 0),
+                        button_effects: probe_custom_screen_buttons(&b, 0),
                         memory: memories[0],
                         ..ObservationExtras::default()
                     };
@@ -1600,9 +1600,9 @@ fn collect_screen_cf_worker(
                             break;
                         }
                         if a_k < SLOTS && matches!(scr.slots[a_k].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
-                            let after_pick = search::preview_screen_choice(&b, 0, CustomScreenChoice::Pick(a_k as u8), branch_seed);
+                            let after_pick = search::preview_custom_screen_choice(&b, 0, CustomScreenChoice::Pick(a_k as u8), branch_seed);
                             if after_pick.round.mode == mode::CUSTOM {
-                                let effs = probe_screen_buttons(&after_pick, 0);
+                                let effs = probe_custom_screen_buttons(&after_pick, 0);
                                 if let Some(btn_sl) = effs.iter().position(|e| matches!(e, ButtonEffect::Form(_))) {
                                     plans.push((a_k, vec![a_k, btn_sl], true));
                                     form_offers_added += 1;
@@ -1919,7 +1919,7 @@ fn collect_screen_cf_worker(
                                     *buttons_probed = false;
                                 }
                                 if !*buttons_probed {
-                                    *button_effects = probe_screen_buttons(&b, s_u8);
+                                    *button_effects = probe_custom_screen_buttons(&b, s_u8);
                                     *buttons_probed = true;
                                 }
                                 let only_ok = *screen_decisions >= snet.screen_decisions();
@@ -1934,9 +1934,9 @@ fn collect_screen_cf_worker(
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
-                                    parallel_screen_sim: false,
+                                    parallel_custom_screen_sim: false,
                                 };
-                                if let Some(dec) = search::decide_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
+                                if let Some(dec) = search::decide_custom_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
                                     *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                                     ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
@@ -2724,7 +2724,7 @@ fn collect_live_fight_cf_worker(
                                     *buttons_probed = false;
                                 }
                                 if !*buttons_probed {
-                                    *button_effects = probe_screen_buttons(&b, s_u8);
+                                    *button_effects = probe_custom_screen_buttons(&b, s_u8);
                                     *buttons_probed = true;
                                 }
                                 let only_ok = *screen_decisions >= snet.screen_decisions();
@@ -2739,9 +2739,9 @@ fn collect_live_fight_cf_worker(
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
-                                    parallel_screen_sim: false,
+                                    parallel_custom_screen_sim: false,
                                 };
-                                if let Some(dec) = search::decide_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
+                                if let Some(dec) = search::decide_custom_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
                                     *last_screen_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
                                     ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
@@ -3339,16 +3339,16 @@ fn play_round_with_memories(
                         let screen_info = b.custom.sides[side].screen.filter(|s| s.phase == Phase::Choosing);
                         if let Some(screen) = screen_info {
                             if !hr.buttons_probed || screen.selected != hr.last_sel {
-                                hr.button_effects = probe_screen_buttons(b, s_u8);
+                                hr.button_effects = probe_custom_screen_buttons(b, s_u8);
                                 hr.buttons_probed = true;
                                 hr.last_sel = screen.selected;
                             }
                             let choice = fighter.screen_tick(b, s_u8);
                             if want_rec
                                 && let Some(ch) = choice
-                                && let Some(a_idx) = screen_choice_to_action(ch, &screen)
+                                && let Some(a_idx) = custom_screen_choice_to_action(ch, &screen)
                             {
-                                let legal = legal_screen_actions(b, s_u8, 0, 0, false);
+                                let legal = legal_custom_screen_actions(b, s_u8, 0, 0, false);
                                 if legal[a_idx] {
                                     let extra = ObservationExtras {
                                         delay: hr.delay,
@@ -3574,7 +3574,7 @@ fn play_round_with_memories(
                                 *buttons_probed = false;
                             }
                             if !*buttons_probed {
-                                *button_effects = probe_screen_buttons(b, s_u8);
+                                *button_effects = probe_custom_screen_buttons(b, s_u8);
                                 *buttons_probed = true;
                             }
                             let only_ok = *screen_decisions >= net.screen_decisions();
@@ -3589,9 +3589,9 @@ fn play_round_with_memories(
                                 enemy_stationary_ticks: *enemy_stationary_ticks,
                                 own_stationary_ticks: *own_stationary_ticks,
                                 memory: memories[side],
-                                parallel_screen_sim: false,
+                                parallel_custom_screen_sim: false,
                             };
-                            let legal = legal_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
+                            let legal = legal_custom_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
                                 let mut ro = Observation::new();
                                 observe::encode(b, s_u8, &game.names, &extra, &mut ro);
@@ -3599,7 +3599,7 @@ fn play_round_with_memories(
                             } else {
                                 None
                             };
-                            if let Some(dec) = search::decide_screen(
+                            if let Some(dec) = search::decide_custom_screen(
                                 b,
                                 s_u8,
                                 &extra,
@@ -3619,7 +3619,7 @@ fn play_round_with_memories(
                                         if tc != Some(dec.choice) {
                                             shadow_screen_diverged[side] = true;
                                         }
-                                        tc.and_then(|c| screen_choice_to_action(c, screen)).filter(|&a| legal[a])
+                                        tc.and_then(|c| custom_screen_choice_to_action(c, screen)).filter(|&a| legal[a])
                                     } else {
                                         None
                                     }
