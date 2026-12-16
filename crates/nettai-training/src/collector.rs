@@ -1583,12 +1583,23 @@ fn collect_screen_cf_worker(
                         Vec::with_capacity(cands.len() + 6);
                     let fs_extra = ObservationExtras { delay: knobs.delay, log: attack_log, memory: memories[0], ..ObservationExtras::default() };
                     // Build combinatorial candidate plans: (root_action, prefix_actions, maximal)
-                    let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 6);
+                    let mut plans: Vec<(usize, Vec<usize>, bool)> = Vec::with_capacity(cands.len() + 8);
+                    let ok_slot_opt = (0..SLOTS).find(|&i| legal[i] && matches!(scr.slots[i].kind, SlotKind::Ok));
                     for (ci, &a_k) in cands.iter().enumerate() {
                         plans.push((a_k, vec![a_k], true));
                         if ci < 2 {
                             // Also include NN's own greedy-stop hand so CRN directly compares early-OK vs maximal chain!
                             plans.push((a_k, vec![a_k], false));
+                        }
+                    }
+                    // Include explicit conservation hands (0-chip OK hold & 1-chip stop) so 720-tick
+                    // multi-turn CRN directly teaches StateEval when saving chips beats over-selecting!
+                    if let Some(ok_sl) = ok_slot_opt {
+                        plans.push((ok_sl, vec![ok_sl], false));
+                        if let Some(&top_chip) = cands.iter().find(|&&a| {
+                            a < SLOTS && matches!(scr.slots[a].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
+                        }) {
+                            plans.push((top_chip, vec![top_chip, ok_sl], false));
                         }
                     }
                     // Check ALL legal chip slots for unlocked FormOffer (EXE4 Double Soul / EXE5 Soul Unison).

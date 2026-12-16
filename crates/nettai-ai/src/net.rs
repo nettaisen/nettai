@@ -240,6 +240,9 @@ impl<const N: usize> LeafLinear<N> {
             *a += e;
         }
         for (column, &v) in self.columns.iter().zip(x) {
+            if v == 0.0 {
+                continue;
+            }
             // Only token projections (including their zero name embedding) clamp raw inputs.
             let v = if embedding.is_empty() { v } else { v.clamp(-5.0, 5.0) };
             for j in 0..N {
@@ -258,6 +261,9 @@ impl<const N: usize> LeafLinear<N> {
         debug_assert_eq!(residual.len(), N);
         let mut acc = self.bias;
         for (column, &v) in self.columns.iter().zip(x) {
+            if v == 0.0 {
+                continue;
+            }
             for j in 0..N {
                 acc[j] += column[j] * v;
             }
@@ -1950,6 +1956,7 @@ pub fn choose(logits: &[f32], temperature: f32, epsilon: f32, greedy: bool, rng:
 fn project_tokens(l: &Linear, x: &[f32], out: &mut [f32]) {
     debug_assert_eq!(x.len() / l.cols * l.rows, out.len());
     match l.cols {
+        80 => project_four::<80>(l, x, out),
         160 => project_four::<160>(l, x, out),
         320 => project_four::<320>(l, x, out),
         _ => {
