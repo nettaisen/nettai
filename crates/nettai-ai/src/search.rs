@@ -1834,28 +1834,59 @@ pub fn decide_fight_recording(
         if let Some((threat_sim, threat_opp_keys)) = threat_sim_opt {
             let threat_h = knobs.horizon.min(36);
             let mut stand_threatened = false;
+            let mut threat_stand_vt = f32::NEG_INFINITY;
+            let mut threat_reuse = Continuations::default();
             for &a in &cands {
                 if !primary_v[a].is_finite() {
                     continue;
                 }
                 let (held, fticks, after) = action_plan(a);
-                let vt = rollout_and_eval_attack(
-                    &threat_sim,
-                    side,
-                    held,
-                    fticks,
-                    after,
-                    threat_opp_keys,
-                    knobs,
-                    threat_h,
-                    log,
-                    ctx.enemy_stationary_ticks,
-                    &ctx.memory,
-                    names,
-                    net,
-                    obs,
-                    scratch,
-                );
+                let mut vt_opt: Option<f32> = None;
+                if a != stand_action && idle_now && threat_stand_vt.is_finite() && let Some(cp) = cur_panel_now {
+                    let dir = held & dir_mask;
+                    let is_back_sp_try = held == (Keys::LEFT | Keys::B) && has_back_sp_now && !keep_b.contains(Keys::B);
+                    if !dir.is_empty() && !held.contains(Keys::A) && !is_back_sp_try {
+                        let walkable = sim::stepped_pos(side, cp, dir)
+                            .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, side, nx, ny, air_shoe_now));
+                        if !walkable && (held & !dir_mask) == keep_hold {
+                            vt_opt = Some(threat_stand_vt);
+                        }
+                    }
+                }
+                let vt = vt_opt.unwrap_or_else(|| {
+                    rollout_and_eval_attack_delayed_leaf(
+                        &threat_sim,
+                        side,
+                        held,
+                        fticks,
+                        after,
+                        threat_opp_keys,
+                        0,
+                        knobs,
+                        threat_h,
+                        log,
+                        ctx.enemy_stationary_ticks,
+                        &ctx.memory,
+                        names,
+                        net,
+                        obs,
+                        scratch,
+                        None,
+                        if !held.contains(Keys::A)
+                            && !after.contains(Keys::A)
+                            && threat_opp_keys.is_empty()
+                            && fticks <= knobs.k
+                            && threat_h >= 24
+                        {
+                            Some(&mut threat_reuse)
+                        } else {
+                            None
+                        },
+                    )
+                });
+                if a == stand_action {
+                    threat_stand_vt = vt;
+                }
                 if vt < primary_v[a] - 0.02 {
                     if a == stand_action {
                         stand_threatened = true;
@@ -1866,6 +1897,7 @@ pub fn decide_fight_recording(
                     q_scores[a] = vd + knobs.prior * log_pi[a];
                 }
             }
+            drop(threat_reuse);
             // Rising-edge `B+Back` (`Shield`/`Reflect`/`AntiDmg`) defense against visible full B-charge / held buster:
             // Only runs when standing is actually threatened and opponent is at FULL charge (or held buster),
             // so Shield/Reflect frame windows align with an immediate shot and zero cost on non-threat ticks.
@@ -3147,6 +3179,18 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
     let mut undimmed = 0u32;
     let mut total = 0u32;
     let mut prev_me_b = false;
+    let mut last_no_align: Option<(
+        Option<nettai_content_api::PanelPos>,
+        Option<nettai_content_api::PanelPos>,
+        Option<ChipHandle>,
+        bool,
+        bool,
+        u16,
+        nettai_battle::collision::StatusFlags,
+        nettai_battle::collision::StatusFlags,
+        u32,
+        usize,
+    )> = None;
 
     while undimmed < ticks && total < max_total && cur.round_end().is_none() && sim::fight_runs(&cur) {
         let me_can_b = can_b_of(&cur, side);
@@ -3157,9 +3201,30 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         // Sanitized opponent: defensive 1-step dodge + visible B-charge release.
         let mut opp_first = opp_keep_b;
         let mut opp_after = opp_keep_b;
+        // Retain `(st_o, und, t)` when `opp` stays on `opp_keep_b` so `st_m` continues from `und=24`
+        // to `und=32` instead of cloning and re-simulating the exact same first 24 Luau ticks.
+        let mut st_o_carry: Option<(Battle, u32, u32)> = None;
         if !cur.is_dimmed() && sim::navi_idle(&cur, other) {
             let opp_hp_now = sim::navi_hp(&cur, other);
-            let st_o = step_roll(&cur, me_keep_b, 2, me_keep_b, opp_keep_b, opp_keep_b, 24);
+            let mut st_o = cur.clone();
+            let mut st_und = 0u32;
+            let mut st_t = 0u32;
+            let st_cap = 24u32 * 4 + 120;
+            while st_und < 24 && st_t < st_cap {
+                let mut p = [Keys::empty(); 2];
+                p[me] = me_keep_b;
+                p[other_idx] = opp_keep_b;
+                if !sim::step_battle(&mut st_o, p) {
+                    break;
+                }
+                st_t += 1;
+                if !st_o.is_dimmed() {
+                    st_und += 1;
+                }
+                if st_o.round_end().is_some() || !sim::fight_runs(&st_o) {
+                    break;
+                }
+            }
             if sim::navi_hp(&st_o, other) < opp_hp_now
                 && let Some(op) = sim::navi_panel(&cur, other)
             {
@@ -3184,6 +3249,9 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                     opp_after = Keys::empty();
                 }
             }
+            if opp_first == opp_keep_b && opp_after == opp_keep_b {
+                st_o_carry = Some((st_o, st_und, st_t));
+            }
         }
 
         // Candidate hand side: fast pure-engine 1-ply + 1-step-align micro-policy.
@@ -3191,7 +3259,24 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         let mut me_ft = step_k;
         let mut me_after = me_keep_b;
         if !cur.is_dimmed() && sim::navi_idle(&cur, side) {
-            let st_m = step_roll(&cur, me_keep_b, step_k, me_keep_b, opp_first, opp_after, 32);
+            let st_m = if let Some((mut c, mut und, mut t)) = st_o_carry {
+                let cap = 32u32 * 4 + 120;
+                while und < 32 && t < cap && c.round_end().is_none() && sim::fight_runs(&c) {
+                    let mut p = [Keys::empty(); 2];
+                    p[me] = me_keep_b;
+                    p[other_idx] = opp_keep_b;
+                    if !sim::step_battle(&mut c, p) {
+                        break;
+                    }
+                    t += 1;
+                    if !c.is_dimmed() {
+                        und += 1;
+                    }
+                }
+                c
+            } else {
+                step_roll(&cur, me_keep_b, step_k, me_keep_b, opp_first, opp_after, 32)
+            };
             let stand_v = eff_hp_diff_only(&st_m, side);
             let mut best_v = stand_v;
             let has_chip = cur.hands[me].remaining() > 0;
@@ -3261,10 +3346,37 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             let cur_own_hp = sim::navi_hp(&cur, side);
             let cur_own_bar = sim::navi_barrier_hp(&cur, side);
             let stand_took_dmg = sim::navi_hp(&st_m, side) < cur_own_hp || sim::navi_barrier_hp(&st_m, side) < cur_own_bar;
-            if (stand_took_dmg || (best_v <= stand_v + 0.01 && (has_chip || me_b_full)))
+            let n_objs = cur.objects.in_order().count();
+            let air = sim::navi_status(&cur, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+            let mut walk_mask = 0u32;
+            for x in 1u8..=6 {
+                for y in 1u8..=3 {
+                    if sim::walkable_panel(&cur, side, x, y, air) {
+                        walk_mask |= 1u32 << ((x - 1) * 3 + (y - 1));
+                    }
+                }
+            }
+            let align_key = (
+                sim::navi_panel(&cur, side),
+                sim::navi_panel(&cur, other),
+                cur.hands[me].next_chip(),
+                me_b_full,
+                opp_can_b && b_full_of(&cur, other),
+                sim::navi_barrier_hp(&cur, other),
+                sim::navi_status(&cur, side),
+                sim::navi_status(&cur, other),
+                walk_mask,
+                n_objs,
+            );
+            let skip_repeat_align = !stand_took_dmg
+                && n_objs <= 2
+                && opp_first == opp_keep_b
+                && opp_after == opp_keep_b
+                && last_no_align == Some(align_key);
+            if !skip_repeat_align
+                && (stand_took_dmg || (best_v <= stand_v + 0.01 && (has_chip || me_b_full)))
                 && let Some(mp) = sim::navi_panel(&cur, side)
             {
-                let air = sim::navi_status(&cur, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
                 let mut mids: Vec<(Keys, Battle)> = if two_step { Vec::with_capacity(4) } else { Vec::new() };
                 for dir in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
                     if !sim::stepped_pos(side, mp, dir)
@@ -3390,6 +3502,18 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                         }
                     }
                 }
+                if !stand_took_dmg
+                    && best_v <= stand_v + 0.01
+                    && n_objs <= 2
+                    && opp_first == opp_keep_b
+                    && opp_after == opp_keep_b
+                {
+                    last_no_align = Some(align_key);
+                } else {
+                    last_no_align = None;
+                }
+            } else if !skip_repeat_align {
+                last_no_align = None;
             }
         }
 

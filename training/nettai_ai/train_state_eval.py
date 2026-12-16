@@ -34,7 +34,7 @@ def save_batch_npz(path: Path, batch: dict[str, Any], extra: dict[str, Any] | No
     for k in (
         "phase", "outcome", "hp_delta", "search_value", "opp_action",
         "safe_fight_mask", "game", "shard", "leg_result", "leg_lengths",
-        "draw_action", "draw_scale", "draw_logits", "legal_screen", "pi_screen",
+        "draw_action", "draw_scale", "draw_logits", "legal_screen", "pi_screen", "pi_fight",
     ):
         if k in batch:
             arrays[k] = batch[k]
@@ -219,7 +219,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
     data_dir = args.output / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
     cf_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.cf_max_ticks)
-    sp_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=72000)
+    sp_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.sp_max_ticks)
 
     learner_greedy = agent(args.base, **overrides)
     learner_explore = agent(args.base, greedy=False, temperature=0.65, **overrides)
@@ -314,6 +314,7 @@ def main() -> None:
     parser.add_argument("--fight-cf-rollout-ticks", type=int, default=720)
     parser.add_argument("--sp-shards", type=int, default=4)
     parser.add_argument("--sp-deals", type=int, default=160)
+    parser.add_argument("--sp-max-ticks", type=int, default=24000, help="max fight ticks per self-play game during collection")
     parser.add_argument("--epochs", type=int, default=16)
     parser.add_argument("--win-weight", type=float, default=0.40, help="weight on full-game win BCE loss")
     parser.add_argument("--crn-only-select", action="store_true", help="select best checkpoint purely by scr_adv + fcf_adv")

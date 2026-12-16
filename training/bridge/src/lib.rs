@@ -1,5 +1,8 @@
 //! `nettai_gym`: Python bridge to `nettai-training`'s AI collector/evaluator and `nettai-ai`'s Rust forward pass.
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use nettai_ai::names;
 use nettai_ai::net::{Heads, Network, SearchConfig};
 use nettai_ai::observe::Observation;

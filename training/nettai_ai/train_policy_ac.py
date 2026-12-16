@@ -223,6 +223,8 @@ def main() -> None:
     parser.add_argument("--terminal-blend", type=float, default=0.25)
     parser.add_argument("--lr", type=float, default=8e-5)
     parser.add_argument("--kl", type=float, default=0.04)
+    parser.add_argument("--ppo-weight", type=float, default=1.0, help="weight on GAE-PPO policy gradient loss")
+    parser.add_argument("--distill-search-weight", type=float, default=0.0, help="AlphaZero search-policy distillation weight on winning pi_fight rows")
     parser.add_argument("--screen-kl", type=float, default=0.05, help="KL anchor on legal screen logits to prevent screen-head drift")
     parser.add_argument("--screen-lr-mult", type=float, default=0.5, help="LR multiplier for screen heads (entry/ptr/slots)")
     parser.add_argument("--epochs", type=int, default=4)
@@ -286,10 +288,29 @@ def main() -> None:
     rows = np.flatnonzero((train_batch["phase"] == 1) & (train_batch["draw_scale"] > 0) & varied)
     aux_opp = np.flatnonzero((aux_batch["phase"] == 1) & (aux_batch["opp_action"] >= 0))
     scr_rows = np.flatnonzero((aux_batch["phase"] == 2) & (aux_batch["pi_screen"].sum(1) > 0.5))
+    has_pi_fight = "pi_fight" in aux_batch and "pi_fight" in val_batch
+    if has_pi_fight:
+        # Positive-filtered AlphaZero Expert Iteration: distill search decisions from non-losing legs
+        # so tactical search improvements (`fire_a`, dodges, `B+Back`, spacing) transfer cleanly without
+        # imitating losing blunders.
+        fdist_rows = np.flatnonzero(
+            (aux_batch["phase"] == 1)
+            & (aux_batch["pi_fight"].sum(1) > 0.5)
+            & (aux_batch["leg_result"] >= 0.0)
+        )
+        val_fdist = np.flatnonzero(
+            (val_batch["phase"] == 1)
+            & (val_batch["pi_fight"].sum(1) > 0.5)
+            & (val_batch["leg_result"] >= 0.0)
+        )
+    else:
+        fdist_rows = np.empty(0, dtype=np.int64)
+        val_fdist = np.empty(0, dtype=np.int64)
     val_opp = np.flatnonzero((val_batch["phase"] == 1) & (val_batch["opp_action"] >= 0))
     val_scr = np.flatnonzero((val_batch["phase"] == 2) & (val_batch["pi_screen"].sum(1) > 0.5))
     print(
-        f"Train stochastic fight rows: {len(rows):,} | aux opp rows: {len(aux_opp):,} | aux screen rows: {len(scr_rows):,}",
+        f"Train stochastic fight rows: {len(rows):,} | search-distill fight rows: {len(fdist_rows):,} | "
+        f"aux opp rows: {len(aux_opp):,} | aux screen rows: {len(scr_rows):,}",
         flush=True,
     )
     if not len(rows):
@@ -331,11 +352,12 @@ def main() -> None:
                 r_sl = r_sl.masked_fill(~r_leg, -1e9)
                 ref_scr_probs[sl] = F.softmax(r_sl, dim=-1)
 
-    # Check initial val opp & screen accuracy
-    def eval_val() -> tuple[float, float, float]:
+    # Check initial val opp, search-distill fight, & screen accuracy
+    def eval_val() -> tuple[float, float, float, float, float]:
         model.eval()
         g_val = gatherer(val_batch, spec, device)
         ce_sum, hits, tot = 0.0, 0, 0
+        f_ce, f_hits, f_tot = 0.0, 0, 0
         with torch.no_grad():
             for s0 in range(0, len(val_opp), 512):
                 idx = val_opp[s0 : s0 + 512]
@@ -344,6 +366,14 @@ def main() -> None:
                 ce_sum += float(F.cross_entropy(opp, lbl, reduction="sum").item())
                 hits += int((opp.argmax(-1) == lbl).sum().item())
                 tot += len(idx)
+            for s0 in range(0, len(val_fdist), 512):
+                idx = val_fdist[s0 : s0 + 512]
+                fl = model(g_val(idx))[2]
+                f_pi = torch.as_tensor(val_batch["pi_fight"][idx], dtype=torch.float32, device=device)
+                f_lsm = F.log_softmax(fl, dim=-1)
+                f_ce += float((-(f_pi * f_lsm.clamp(min=-20.0)).sum(dim=-1)).sum().item())
+                f_hits += int((fl.argmax(-1) == f_pi.argmax(-1)).sum().item())
+                f_tot += len(idx)
             s_ce, s_tot = 0.0, 0
             for s0 in range(0, len(val_scr), 512):
                 idx = val_scr[s0 : s0 + 512]
@@ -354,10 +384,20 @@ def main() -> None:
                 s_lsm = F.log_softmax(sl, dim=-1)
                 s_ce += float((-(s_pi * s_lsm.clamp(min=-20.0)).sum(dim=-1)).sum().item())
                 s_tot += len(idx)
-        return ce_sum / max(tot, 1), hits / max(tot, 1), s_ce / max(s_tot, 1)
+        return (
+            ce_sum / max(tot, 1),
+            hits / max(tot, 1),
+            s_ce / max(s_tot, 1),
+            f_ce / max(f_tot, 1),
+            f_hits / max(f_tot, 1),
+        )
 
-    v_ce0, v_acc0, v_sce0 = eval_val()
-    print(f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} | val scr_ce={v_sce0:.4f}", flush=True)
+    v_ce0, v_acc0, v_sce0, v_fce0, v_facc0 = eval_val()
+    print(
+        f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} | val scr_ce={v_sce0:.4f} | "
+        f"val f_ce={v_fce0:.4f} f_acc={v_facc0:.3%}",
+        flush=True,
+    )
 
     opt, params = build_optimizer(
         model,
@@ -383,9 +423,11 @@ def main() -> None:
         model.train()
         order = rng.permutation(len(rows))
         opp_order = rng.choice(aux_opp, size=len(rows), replace=len(aux_opp) < len(rows))
+        use_fdist = args.distill_search_weight > 0.0 and len(fdist_rows) > 0
+        fdist_order = rng.choice(fdist_rows, size=len(rows), replace=len(fdist_rows) < len(rows)) if use_fdist else None
         scr_perm = rng.permutation(len(scr_rows)) if scr_steps_per_ep else None
         scr_cursor = 0
-        kls, clips, pols, opps, skls = [], [], [], [], []
+        kls, clips, pols, opps, skls, fds = [], [], [], [], [], []
         for step_i, s0 in enumerate(range(0, len(rows), bs)):
             idx = order[s0 : s0 + bs]
             obs = gather(rows[idx])
@@ -408,7 +450,17 @@ def main() -> None:
             inv_loss = F.kl_div(dropped.log_softmax(-1), teacher, reduction="batchmean")
             opp_loss = F.cross_entropy(opp_out, olbl)
 
-            loss = pol_loss + args.kl * kl_loss + 0.015 * scale_loss + 0.25 * opp_loss + 0.08 * inv_loss
+            loss = args.ppo_weight * pol_loss + args.kl * kl_loss + 0.015 * scale_loss + 0.25 * opp_loss + 0.08 * inv_loss
+
+            if fdist_order is not None:
+                fdrows = fdist_order[s0 : s0 + bs]
+                fdobs = aux_gather(fdrows)
+                fd_logits = model(fdobs)[2]
+                fd_pi = torch.as_tensor(aux_batch["pi_fight"][fdrows], dtype=torch.float32, device=device)
+                fd_lsm = F.log_softmax(fd_logits, dim=-1)
+                fd_loss = -(fd_pi * fd_lsm.clamp(min=-20.0)).sum(dim=-1).mean()
+                fds.append(float(fd_loss.detach().item()))
+                loss = loss + args.distill_search_weight * fd_loss
 
             if scr_perm is not None and (step_i % scr_stride == 0) and scr_cursor < len(scr_perm):
                 s_loc = scr_perm[scr_cursor : scr_cursor + bs]
@@ -440,17 +492,23 @@ def main() -> None:
             pols.append(float(pol_loss.detach().item()))
             opps.append(float(opp_loss.detach().item()))
 
-        v_ce, v_acc, v_sce = eval_val()
-        sel_score = v_ce + (0.5 * v_sce if args.train_screen else 0.0)
+        v_ce, v_acc, v_sce, v_fce, v_facc = eval_val()
+        sel_score = (
+            v_ce
+            + (0.5 * v_sce if args.train_screen else 0.0)
+            + (0.4 * v_fce if (args.distill_search_weight > 0.0 and len(val_fdist) > 0) else 0.0)
+        )
         mark = ""
         if sel_score < best_score:
             best_score = sel_score
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             mark = " *BEST*"
         skl_str = f" skl={np.mean(skls):.4f}" if skls else ""
+        fd_str = f" fd={np.mean(fds):.4f}" if fds else ""
+        vf_str = f" f_ce={v_fce:.4f}({v_facc:.2%})" if len(val_fdist) else ""
         print(
-            f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f}{skl_str} "
-            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}{mark}",
+            f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f}{skl_str}{fd_str} "
+            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}{vf_str}{mark}",
             flush=True,
         )
 

@@ -20,6 +20,7 @@ nettai-ai = { path = "../../crates/nettai-ai" }
 nettai-training = { path = "../../crates/nettai-training" }
 pyo3 = "0.30"
 numpy = "0.30"
+mimalloc = { version = "0.1", default-features = false }
 
 [profile.release]
 debug = 1
