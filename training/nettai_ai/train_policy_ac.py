@@ -122,15 +122,16 @@ def build_optimizer(
     *,
     train_screen: bool,
     unfreeze_all: bool = False,
+    screen_lr_mult: float = 0.5,
 ) -> tuple[torch.optim.Optimizer, list[torch.nn.Parameter]]:
-    fast, slow, backbone = [], [], []
-    heads = ("fight", "opp", "entry", "ptr") if train_screen else ("fight", "opp")
+    fast, scr_fast, slow, backbone = [], [], [], []
+    fight_heads = ("fight", "opp")
+    scr_heads = ("entry", "ptr", "enc.slots.fc1.") if train_screen else ()
     last = tuple(f"blocks.{i}." for i in range(max(0, model.cfg.layers - 3), model.cfg.layers))
     projections = (
         "enc.general.fc1.",
         "enc.objects.fc1.",
         "enc.hand.fc1.",
-        "enc.slots.fc1.",
         "enc.used.fc1.",
         "enc.opp_used.fc1.",
         "enc.own_folder.",
@@ -139,7 +140,9 @@ def build_optimizer(
     for name, p in model.named_parameters():
         if name.startswith(("eval_", "fl_", "vhand", "value", "hp1", "hp2", "hp_scale")):
             p.requires_grad_(False)
-        elif name.startswith(heads + projections):
+        elif scr_heads and name.startswith(scr_heads):
+            scr_fast.append(p.requires_grad_())
+        elif name.startswith(fight_heads + projections):
             fast.append(p.requires_grad_())
         elif name.startswith(("ln_f.", "pool_score.", "pool_out.") + last):
             slow.append(p.requires_grad_())
@@ -148,10 +151,12 @@ def build_optimizer(
         else:
             p.requires_grad_(False)
     groups = [{"params": fast, "lr": lr}, {"params": slow, "lr": lr / 5.0}]
+    if scr_fast:
+        groups.append({"params": scr_fast, "lr": lr * screen_lr_mult})
     if backbone:
         groups.append({"params": backbone, "lr": lr / 8.0})
     opt = torch.optim.AdamW(groups, weight_decay=1e-3)
-    return opt, fast + slow + backbone
+    return opt, fast + scr_fast + slow + backbone
 
 
 def collect_sp_shards(args, spec, overrides: dict[str, Any]) -> list[Path]:
@@ -218,6 +223,8 @@ def main() -> None:
     parser.add_argument("--terminal-blend", type=float, default=0.25)
     parser.add_argument("--lr", type=float, default=8e-5)
     parser.add_argument("--kl", type=float, default=0.04)
+    parser.add_argument("--screen-kl", type=float, default=0.05, help="KL anchor on legal screen logits to prevent screen-head drift")
+    parser.add_argument("--screen-lr-mult", type=float, default=0.5, help="LR multiplier for screen heads (entry/ptr/slots)")
     parser.add_argument("--epochs", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--train-screen", action="store_true")
@@ -310,6 +317,20 @@ def main() -> None:
             ref_logits[sl] = model(gather(rows[sl]))[2]
     ref_std = ref_logits.std().detach()
 
+    # Precompute reference screen probabilities on scr_rows for screen KL anchoring
+    ref_scr_probs = None
+    if args.train_screen and len(scr_rows) and args.screen_kl > 0.0:
+        n_scr_cols = aux_batch["pi_screen"].shape[1]
+        ref_scr_probs = torch.empty((len(scr_rows), n_scr_cols), dtype=torch.float32, device=device)
+        with torch.no_grad():
+            for s0 in range(0, len(scr_rows), 512):
+                sl = slice(s0, s0 + 512)
+                idx = scr_rows[sl]
+                r_sl = model(aux_gather(idx))[4]
+                r_leg = torch.as_tensor(aux_batch["legal_screen"][idx], dtype=torch.bool, device=device)
+                r_sl = r_sl.masked_fill(~r_leg, -1e9)
+                ref_scr_probs[sl] = F.softmax(r_sl, dim=-1)
+
     # Check initial val opp & screen accuracy
     def eval_val() -> tuple[float, float, float]:
         model.eval()
@@ -338,21 +359,34 @@ def main() -> None:
     v_ce0, v_acc0, v_sce0 = eval_val()
     print(f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} | val scr_ce={v_sce0:.4f}", flush=True)
 
-    opt, params = build_optimizer(model, args.lr, train_screen=args.train_screen, unfreeze_all=args.unfreeze_all)
+    opt, params = build_optimizer(
+        model,
+        args.lr,
+        train_screen=args.train_screen,
+        unfreeze_all=args.unfreeze_all,
+        screen_lr_mult=args.screen_lr_mult,
+    )
     rng = np.random.default_rng(args.seed + 7)
     bs = args.batch_size
+    steps_per_ep = (len(rows) + bs - 1) // bs
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(
+        opt, T_max=max(1, args.epochs * steps_per_ep), eta_min=args.lr * 0.15
+    )
+    # Step screen loss at 1.0x pass per epoch (avoid 8x+ oversampling overfit of entry/ptr heads)
+    scr_steps_per_ep = max(1, (len(scr_rows) + bs - 1) // bs) if (args.train_screen and len(scr_rows)) else 0
+    scr_stride = max(1, steps_per_ep // scr_steps_per_ep) if scr_steps_per_ep else 0
+
+    best_score = float("inf")
+    best_state: dict[str, torch.Tensor] | None = None
 
     for ep in range(1, args.epochs + 1):
         model.train()
         order = rng.permutation(len(rows))
         opp_order = rng.choice(aux_opp, size=len(rows), replace=len(aux_opp) < len(rows))
-        scr_order = (
-            rng.choice(scr_rows, size=len(rows), replace=len(scr_rows) < len(rows))
-            if (args.train_screen and len(scr_rows))
-            else None
-        )
-        kls, clips, pols, opps = [], [], [], []
-        for s0 in range(0, len(rows), bs):
+        scr_perm = rng.permutation(len(scr_rows)) if scr_steps_per_ep else None
+        scr_cursor = 0
+        kls, clips, pols, opps, skls = [], [], [], [], []
+        for step_i, s0 in enumerate(range(0, len(rows), bs)):
             idx = order[s0 : s0 + bs]
             obs = gather(rows[idx])
             logits = model(obs)[2]
@@ -376,8 +410,10 @@ def main() -> None:
 
             loss = pol_loss + args.kl * kl_loss + 0.015 * scale_loss + 0.25 * opp_loss + 0.08 * inv_loss
 
-            if scr_order is not None:
-                srows = scr_order[s0 : s0 + bs]
+            if scr_perm is not None and (step_i % scr_stride == 0) and scr_cursor < len(scr_perm):
+                s_loc = scr_perm[scr_cursor : scr_cursor + bs]
+                scr_cursor += bs
+                srows = scr_rows[s_loc]
                 sobs = aux_gather(srows)
                 s_logits = model(sobs)[4]
                 s_pi = torch.as_tensor(aux_batch["pi_screen"][srows], dtype=torch.float32, device=device)
@@ -385,12 +421,19 @@ def main() -> None:
                 s_logits = s_logits.masked_fill(~s_leg, -1e9)
                 s_lsm = F.log_softmax(s_logits, dim=-1)
                 s_loss = -(s_pi * s_lsm.clamp(min=-20.0)).sum(dim=-1).mean()
-                loss = loss + 0.20 * s_loss
+                s_kl_term = 0.0
+                if ref_scr_probs is not None:
+                    r_p = ref_scr_probs[s_loc]
+                    s_kl = (r_p * (r_p.clamp(min=1e-8).log() - s_lsm.clamp(min=-20.0))).sum(dim=-1).mean()
+                    skls.append(float(s_kl.detach().item()))
+                    s_kl_term = args.screen_kl * s_kl
+                loss = loss + 0.35 * s_loss + s_kl_term
 
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(params, 1.0, error_if_nonfinite=True)
             opt.step()
+            sched.step()
 
             kls.append(float(kl_loss.detach().item()))
             clips.append(float(((ratio.detach() - 1.0).abs() > 0.15).float().mean().item()))
@@ -398,11 +441,22 @@ def main() -> None:
             opps.append(float(opp_loss.detach().item()))
 
         v_ce, v_acc, v_sce = eval_val()
+        sel_score = v_ce + (0.5 * v_sce if args.train_screen else 0.0)
+        mark = ""
+        if sel_score < best_score:
+            best_score = sel_score
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            mark = " *BEST*"
+        skl_str = f" skl={np.mean(skls):.4f}" if skls else ""
         print(
-            f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f} "
-            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}",
+            f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f}{skl_str} "
+            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}{mark}",
             flush=True,
         )
+
+    if best_state is not None:
+        model.load_state_dict(best_state)
+        print(f"Restored best val checkpoint (score={best_score:.4f})", flush=True)
 
     levels = json.loads(meta["levels"]) if "levels" in meta else DEFAULT_LEVELS
     k_val = int(meta.get("k", 4))
