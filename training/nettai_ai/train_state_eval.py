@@ -710,28 +710,24 @@ def main() -> None:
             model.eval_out.bias[2].sub_(fcf_mean).mul_(scale_f)
         print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0720 | fight_cf_std_raw={fcf_std:.4f}->0.0480", flush=True)
 
-    # Optionally fine-tune Transformer v_hand + screen policy on screen_cf
+    # Optionally fine-tune Transformer v_hand (cross-attention over hand x own_folder x avail_forms x opp_used x own_bugs)
+    # on BOTH screen_cf (CRN hand ranking) AND full-game turn-start outcomes (Z), calibrated to std=0.072.
     if args.train_vhand:
-        print("\n=== Fine-tuning Transformer v_hand + screen policy on screen_cf ===", flush=True)
+        print("\n=== Fine-tuning Transformer Cross-Attention v_hand (CRN + Full-Game Turn-Start Z) ===", flush=True)
         vh_params = []
         for n, p in model.named_parameters():
-            if n.startswith(("vhand", "entry", "ptr")):
+            if n.startswith(("vhand",)):
                 p.requires_grad_(True)
                 vh_params.append(p)
             else:
                 p.requires_grad_(False)
-        opt_v = torch.optim.AdamW(vh_params, lr=5e-4, weight_decay=1e-3)
-        scr_pol_idx = np.flatnonzero((scr_train["phase"] == 2) | (scr_train["phase"] == 3))
-        scr_pol_pi = scr_train["pi_screen"][scr_pol_idx].astype(np.float32)
-        scr_pol_leg = scr_train["legal_screen"][scr_pol_idx].astype(np.bool_)
-        scr_pol_w = np.clip(scr_train["outcome"][scr_pol_idx].astype(np.float32) / 0.05, 0.25, 3.0)
+        opt_v = torch.optim.AdamW(vh_params, lr=6e-4, weight_decay=2e-3)
         best_vh = -1e9
         best_vh_state = None
         for ep in range(1, 9):
             t0 = time.monotonic()
             model.train()
             sp_g = rng.permutation(len(scr_tr_groups))
-            pp = rng.permutation(len(scr_pol_idx))
             n_st = max(len(scr_tr_groups) // 32, 100)
             for st_i in range(n_st):
                 opt_v.zero_grad(set_to_none=True)
@@ -744,16 +740,13 @@ def main() -> None:
                 model(g_scr(s_rows), name_dropout=0.20)
                 l_vh, _ = group_ranking_loss(model._last_v_hand, s_y, [len(g) for g in sg_list], temp=0.05, mse_weight=1.0)
                 loss = l_vh
-                if len(scr_pol_idx) >= 128:
-                    po = (st_i * 128) % max(1, len(scr_pol_idx) - 128)
-                    psel = pp[po : po + 128]
-                    _, _, _, _, scr_logits = model(g_scr(scr_pol_idx[psel]), name_dropout=0.20)
-                    leg_t = torch.from_numpy(scr_pol_leg[psel]).to(device)
-                    pi_t = torch.from_numpy(scr_pol_pi[psel]).to(device)
-                    wt_t = torch.from_numpy(scr_pol_w[psel]).to(device)
-                    lp = F.log_softmax(scr_logits.masked_fill(~leg_t, -1e9), dim=-1)
-                    l_pol = (-(pi_t * lp.masked_fill(~leg_t, 0.0)).sum(-1) * wt_t).mean()
-                    loss = loss + 0.30 * l_pol
+                if len(ts_tr_idx) >= 32:
+                    ts_sel = rng.choice(len(ts_tr_idx), size=min(128, len(ts_tr_idx)), replace=False)
+                    model(g_sp(ts_tr_idx[ts_sel]), name_dropout=0.25)
+                    ts_z = torch.from_numpy(ts_tr_z[ts_sel]).to(device)
+                    ts_z_smooth = 0.06 * 0.5 + 0.94 * ts_z
+                    l_ts = F.binary_cross_entropy_with_logits(model._last_v_hand * 6.0, ts_z_smooth)
+                    loss = loss + 0.35 * l_ts
                 loss.backward()
                 nn.utils.clip_grad_norm_(vh_params, 1.0)
                 opt_v.step()
@@ -766,6 +759,19 @@ def main() -> None:
             print(f"[v_hand Ep {ep}/8 {time.monotonic()-t0:.1f}s] VAL v_hand_adv={va_adv:+.5f}/{va_ora:.5f}(top1={100*va_t1:.1f}%){mark}", flush=True)
         if best_vh_state is not None:
             model.load_state_dict({k: v.to(device) for k, v in best_vh_state.items()})
+        # Calibrate v_hand to std=0.072 (matching StateEval[0]) so vhand_screen_weight is cleanly scaled.
+        model.eval()
+        with torch.no_grad():
+            sample_scr = scr_tr_idx[: min(2048, len(scr_tr_idx))]
+            model(unpack_csr_batch(scr_train, sample_scr, spec, device))
+            p_vh = model._last_v_hand
+            vh_std = float(p_vh.std().item())
+            vh_mean = float(p_vh.mean().item())
+            if vh_std > 1e-5:
+                sc_vh = 0.072 / vh_std
+                model.vhand2.weight.mul_(sc_vh)
+                model.vhand2.bias.sub_(vh_mean).mul_(sc_vh)
+                print(f"Calibrated Transformer v_hand: std={vh_std:.4f}->0.0720", flush=True)
 
     # Export checkpoint with updated levels metadata
     levels = json.loads(meta["levels"])

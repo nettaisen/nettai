@@ -146,6 +146,12 @@ pub struct SearchConfig {
     /// Weight on decoupled long-term fight win-value (`eval_lt_out[1]`, `tanh(x/2)`) in `eval_leaf`.
     #[serde(default)]
     pub eval_lt_fight_weight: f32,
+    /// Weight on lean simultaneous 2-player quantal-minimax fight search over top-5 actions x top-3 opp moves (`0` = off).
+    #[serde(default)]
+    pub sim_2p_weight: f32,
+    /// Weight on full 6-layer Transformer cross-attention `v_hand` over top-K unique custom-screen candidates (`0` = off).
+    #[serde(default)]
+    pub vhand_screen_weight: f32,
 }
 
 #[derive(Deserialize)]

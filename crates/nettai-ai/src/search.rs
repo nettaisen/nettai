@@ -2233,6 +2233,110 @@ pub fn decide_fight_recording(
         best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
     }
 
+    // Pass 2b: Lean Simultaneous 2-Player Quantal-Minimax Fight Search (`sim_2p_weight > 0`, 100% fair public info):
+    // When the visibly observed opponent is idle and can react/reposition, evaluates our top candidates
+    // (with exact lazy branch-and-bound) against `opp_0 = stationary` + up to 2 highest-probability
+    // walkable cardinal opponent moves from `opp_logits`, tilting weights toward the opponent's best
+    // response (`w_i ∝ p_i * exp(-4.0 * (V(a, o_i) - v_min))`). Naturally penalizes whiff-prone
+    // telegraphed chips into idle opponents while preserving full value for frame-traps / whiff-punishes.
+    if knobs.sim_2p_weight > 0.0
+        && knobs.candidates >= 6
+        && sim::navi_idle(&sim, other)
+        && sim::navi_ref(&sim, other).is_some_and(|r| sim::seen_to(&sim, r, side))
+    {
+        let opp_probs = softmax_probs(&opp_logits, 1.0);
+        let dirs = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT];
+        let mut dir_p = [0.0f32; 4];
+        for (a, &p) in opp_probs.iter().enumerate() {
+            let k = act::fight_buttons(a as i32);
+            for (di, &d) in dirs.iter().enumerate() {
+                if k.contains(d) {
+                    dir_p[di] += p;
+                }
+            }
+        }
+        let ep_opt = sim::enemy_seen_panel(&sim, side);
+        let o_air = sim::navi_status(&sim, other).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+        let mut ranked_dirs: Vec<(Keys, f32)> = Vec::with_capacity(4);
+        for (di, &p) in dir_p.iter().enumerate() {
+            if p < 0.06 {
+                continue;
+            }
+            let walkable = ep_opt.is_none_or(|ep| {
+                sim::stepped_pos(other, ep, dirs[di])
+                    .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, other, nx, ny, o_air))
+            });
+            if walkable {
+                ranked_dirs.push((dirs[di], p));
+            }
+        }
+        ranked_dirs.sort_by(|a, b| b.1.total_cmp(&a.1));
+        ranked_dirs.truncate(2);
+        if !ranked_dirs.is_empty() {
+            let sum_m: f32 = ranked_dirs.iter().map(|&(_, p)| p).sum();
+            let p_stat = (1.0 - sum_m).max(0.20);
+            let sim_h = knobs.horizon.min(40);
+            let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
+            let mut evaluated = [false; spec::FIGHT_ACTIONS];
+            let eval_2p = |a: usize,
+                           evaluated: &mut [bool; spec::FIGHT_ACTIONS],
+                           best_v_per_a: &mut [f32; spec::FIGHT_ACTIONS],
+                           q_scores: &mut [f32; spec::FIGHT_ACTIONS],
+                           obs: &mut Observation,
+                           scratch: &mut Scratch| {
+                let (held, fticks, after) = action_plan(a);
+                let v_base = best_v_per_a[a];
+                let mut vs = [(p_stat, v_base); 3];
+                let mut n_br = 1usize;
+                let mut v_min = v_base;
+                for &(odir, op) in &ranked_dirs {
+                    let vm = rollout_and_eval_attack(
+                        &sim, side, held, fticks, after, odir, knobs, sim_h, log,
+                        ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                    );
+                    vs[n_br] = (op, vm);
+                    v_min = v_min.min(vm);
+                    n_br += 1;
+                }
+                let mut w_sum = 0.0f32;
+                let mut v_sum = 0.0f32;
+                for &(op, vm) in &vs[..n_br] {
+                    let w = op * (-4.0 * (vm - v_min)).clamp(-12.0, 0.0).exp();
+                    w_sum += w;
+                    v_sum += w * vm;
+                }
+                let v_qre = if w_sum > 1e-6 { v_sum / w_sum } else { v_base };
+                let ev = (1.0 - w2p) * v_base + w2p * v_qre;
+                best_v_per_a[a] = ev;
+                q_scores[a] = ev + knobs.prior * log_pi[a];
+                evaluated[a] = true;
+            };
+            let mut seed_cands = cands.clone();
+            seed_cands.sort_by(|&a, &b| q_scores[b].total_cmp(&q_scores[a]));
+            for &a in seed_cands.iter().take(4) {
+                if !evaluated[a] && primary_v[a].is_finite() {
+                    eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
+                }
+            }
+            if !evaluated[stand_action] && primary_v[stand_action].is_finite() {
+                eval_2p(stand_action, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
+            }
+            loop {
+                let best_a = cands
+                    .iter()
+                    .copied()
+                    .filter(|&a| q_scores[a].is_finite())
+                    .max_by(|&a, &b| q_scores[a].total_cmp(&q_scores[b]));
+                let Some(a) = best_a else { break };
+                if evaluated[a] || !primary_v[a].is_finite() {
+                    break;
+                }
+                eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
+            }
+            best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
+        }
+    }
+
     // 6. Deduplicated shortest-path BFS lookahead over reachable walkable panels (`dist = 1..=3`),
     // discovering exact multi-step chip/charge-shot alignments (and 2-3 step threat escapes when
     // every 1-ply action takes damage) purely via V(leaf) with temporal discounting (`0.96`, `0.92`, `0.88`).
@@ -4263,8 +4367,8 @@ pub fn decide_screen_with_telemetry(
     let has_form_btn_now = top_m
         .iter()
         .any(|&a| a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Form(_)));
-    let want_screen_sim = knobs.screen_sim_k > 0
-        && knobs.screen_sim_weight > 0.0
+    let want_vhand_top = knobs.vhand_screen_weight > 0.0 && net.has_vhand() && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now));
+    let want_screen_sim = ((knobs.screen_sim_k > 0 && knobs.screen_sim_weight > 0.0) || want_vhand_top)
         && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now) || knobs.screen_v3);
     let mut best_end: [Option<Battle>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| None);
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
@@ -4470,10 +4574,11 @@ pub fn decide_screen_with_telemetry(
             let h = &eb.hands[side as usize];
             (h.ids, h.damage, eb.stats[side as usize].form)
         };
+        let k_base = if knobs.screen_sim_k > 0 { knobs.screen_sim_k } else { 8 };
         let k_limit = if knobs.screen_v3 && screen.selected > 0 && !has_form_btn_now {
-            knobs.screen_sim_k.min(4)
+            k_base.min(4)
         } else {
-            knobs.screen_sim_k
+            k_base
         };
         for &a in &sim_cands {
             if chosen_sim.len() >= k_limit {
@@ -4518,48 +4623,77 @@ pub fn decide_screen_with_telemetry(
                 base_ticks
             };
             let crn_seed = rng.next_u64();
+            let do_sim = knobs.screen_sim_k > 0 && knobs.screen_sim_weight > 0.0;
             let mut sims: Vec<(usize, f32)> = Vec::with_capacity(chosen_sim.len());
             let mut sum_s = 0.0f32;
+            let mut vhs: Vec<(usize, f32)> = Vec::with_capacity(chosen_sim.len());
+            let mut sum_vh = 0.0f32;
             for &a in &chosen_sim {
                 if let Some(ref end_b) = best_end[a] {
-                    let (term_b, mut sv) = screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.screen_v3, knobs.screen_sim_2step);
-                    let td_w = if knobs.screen_v3 { 0.35 } else { knobs.screen_sim_td };
-                    let lt_td_w = if net.has_state_eval_lt() { knobs.screen_sim_lt_weight } else { 0.0 };
-                    if td_w > 0.0 || lt_td_w > 0.0 {
-                        if term_b.round_end().is_some() {
-                            let local = term_b.round.local_side & 1;
-                            let ko = match term_b.fight.state {
-                                nettai_battle::battle::fight::WIN => if local == side { 0.50 } else { -0.50 },
-                                nettai_battle::battle::fight::LOSE => if local == side { -0.50 } else { 0.50 },
-                                _ => 0.0,
-                            };
-                            sv += ko;
-                        } else if sim::fight_runs(&term_b) {
-                            // TD-T Bellman neural continuation value at tick T:
-                            // - `td_w`: tactical `score_fight_start`
-                            // - `lt_td_w`: decoupled long-term full-game value (`eval_lt_out[1]`, seeing
-                            //   remaining reserve Crosses `avail_forms`, `own_bugs`, `own_folder`, `MatchMemory`!)
-                            if td_w > 0.0 {
-                                sv += td_w * score_fight_start(&term_b, obs, scratch);
-                            }
-                            if lt_td_w > 0.0 {
-                                let term_extra = ObservationExtras {
-                                    delay: knobs.delay,
-                                    log: extra.log,
-                                    enemy_stationary_ticks: extra.enemy_stationary_ticks,
-                                    own_stationary_ticks: extra.own_stationary_ticks,
-                                    memory: extra.memory,
-                                    ..ObservationExtras::default()
+                    if want_vhand_top {
+                        let vh_extra = ObservationExtras {
+                            delay: knobs.delay,
+                            log: extra.log,
+                            enemy_stationary_ticks: extra.enemy_stationary_ticks,
+                            own_stationary_ticks: extra.own_stationary_ticks,
+                            memory: extra.memory,
+                            ..ObservationExtras::default()
+                        };
+                        observe::encode(end_b, side, names, &vh_extra, obs);
+                        let out_vh = net.forward(obs, Heads::ScreenValue, scratch);
+                        let vh = out_vh.v_hand.unwrap_or(out_vh.value);
+                        vhs.push((a, vh));
+                        sum_vh += vh;
+                    }
+                    if do_sim {
+                        let (term_b, mut sv) = screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.screen_v3, knobs.screen_sim_2step);
+                        let td_w = if knobs.screen_v3 { 0.35 } else { knobs.screen_sim_td };
+                        let lt_td_w = if net.has_state_eval_lt() { knobs.screen_sim_lt_weight } else { 0.0 };
+                        if td_w > 0.0 || lt_td_w > 0.0 {
+                            if term_b.round_end().is_some() {
+                                let local = term_b.round.local_side & 1;
+                                let ko = match term_b.fight.state {
+                                    nettai_battle::battle::fight::WIN => if local == side { 0.50 } else { -0.50 },
+                                    nettai_battle::battle::fight::LOSE => if local == side { -0.50 } else { 0.50 },
+                                    _ => 0.0,
                                 };
-                                observe::encode_fast_leaf(&term_b, side, names, &term_extra, obs);
-                                if let Some([_, _, _, _, lt_fight]) = net.eval_state_eval_full(obs) {
-                                    sv += lt_td_w * (lt_fight * 0.5).tanh();
+                                sv += ko;
+                            } else if sim::fight_runs(&term_b) {
+                                // TD-T Bellman neural continuation value at tick T:
+                                // - `td_w`: tactical `score_fight_start`
+                                // - `lt_td_w`: decoupled long-term full-game value (`eval_lt_out[1]`, seeing
+                                //   remaining reserve Crosses `avail_forms`, `own_bugs`, `own_folder`, `MatchMemory`!)
+                                if td_w > 0.0 {
+                                    sv += td_w * score_fight_start(&term_b, obs, scratch);
+                                }
+                                if lt_td_w > 0.0 {
+                                    let term_extra = ObservationExtras {
+                                        delay: knobs.delay,
+                                        log: extra.log,
+                                        enemy_stationary_ticks: extra.enemy_stationary_ticks,
+                                        own_stationary_ticks: extra.own_stationary_ticks,
+                                        memory: extra.memory,
+                                        ..ObservationExtras::default()
+                                    };
+                                    observe::encode_fast_leaf(&term_b, side, names, &term_extra, obs);
+                                    if let Some([_, _, _, _, lt_fight]) = net.eval_state_eval_full(obs) {
+                                        sv += lt_td_w * (lt_fight * 0.5).tanh();
+                                    }
                                 }
                             }
                         }
+                        sims.push((a, sv));
+                        sum_s += sv;
                     }
-                    sims.push((a, sv));
-                    sum_s += sv;
+                }
+            }
+            if !vhs.is_empty() {
+                let mean_vh = sum_vh / vhs.len() as f32;
+                for &(a, vh) in &vhs {
+                    let bonus = knobs.vhand_screen_weight * (vh - mean_vh);
+                    q_scores[a] += bonus;
+                    imp_logits[a] += bonus / screen_beta;
+                    best_v = best_v.max(q_scores[a]);
                 }
             }
             if !sims.is_empty() {
