@@ -152,6 +152,13 @@ pub struct SearchConfig {
     /// Weight on full 6-layer Transformer cross-attention `v_hand` over top-K unique custom-screen candidates (`0` = off).
     #[serde(default)]
     pub vhand_screen_weight: f32,
+    /// True Depth-2 fight search (`Ply 1 -> recover -> Ply 2` dodge/counter/combo/back-special) over top-4 non-stand actions.
+    #[serde(default)]
+    pub fight_depth2: bool,
+    /// Keep `screen_micro_rollout` (+ Bellman `screen_sim_lt`, without `screen_v3`'s `td=0.35`) active on picks `#2..#5`
+    /// and evaluate non-maximal `*`-chip subsets so utility/dispel chips can be conserved when waiting beats spending.
+    #[serde(default)]
+    pub screen_sim_follow: bool,
 }
 
 #[derive(Deserialize)]

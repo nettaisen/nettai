@@ -2754,6 +2754,188 @@ pub fn decide_fight_recording(
         }
     }
 
+    // 6e. True Depth-2 Fight Search (`fight_depth2`, 100% fair public info, zero heuristics):
+    // Expands top-4 non-stand actions through action completion until idle (`<= 28` undimmed ticks),
+    // then tests Ply-2 follow-ups:
+    //   - Dodge / B+Back escape whenever standing at `mid` takes damage (discovers Attack -> Dodge & 30-HP safe trades!)
+    //   - Counter-chip `A`, Counter-full-`B`, or `B+Back` special (discovers Dodge -> Counter, BubbleStar -> ElecDragon,
+    //     Step -> TenguFan Aura strip, and multi-hit overlapping combos regardless of Chip-1 damage!).
+    // Never expands `stand_action` so immediate actions are never beaten by `Stand -> wait -> Attack` hesitation.
+    if knobs.fight_depth2 && knobs.candidates >= 6 && sim::navi_idle(&sim, side) {
+        let me = side as usize;
+        let other_idx = other as usize;
+        let opp0_hold = opp0 & (Keys::B | Keys::A);
+        let mut d2_cands: Vec<usize> = cands
+            .iter()
+            .copied()
+            .filter(|&a| a != stand_action && primary_v[a].is_finite())
+            .collect();
+        d2_cands.sort_by(|&a, &b| q_scores[b].total_cmp(&q_scores[a]).then(a.cmp(&b)));
+        d2_cands.truncate(4);
+        let a_fticks = 2.min(knobs.k.saturating_sub(1).max(1));
+        for a in d2_cands {
+            let (held, fticks, after) = action_plan(a);
+            let mut mid = sim.clone();
+            let mut mid_log = log;
+            let mut undimmed = 0u32;
+            let mut t = 0u32;
+            let mut saw_busy = false;
+            let mut moved = false;
+            let start_p = sim::navi_panel(&sim, side);
+            let start_rem = sim.hands[me].remaining();
+            let mut ready = false;
+            while undimmed < 28 && t < 180 {
+                let mut press = [Keys::empty(); 2];
+                press[me] = if t < fticks { held } else { after };
+                press[other_idx] = if t < knobs.k { opp0 } else { opp0_hold };
+                if !sim::step_battle(&mut mid, press) {
+                    break;
+                }
+                mid_log.push(&mid);
+                t += 1;
+                if !mid.is_dimmed() {
+                    undimmed += 1;
+                }
+                if mid.round_end().is_some() || !sim::fight_runs(&mid) {
+                    break;
+                }
+                if !sim::navi_idle(&mid, side) {
+                    saw_busy = true;
+                }
+                if sim::navi_panel(&mid, side) != start_p {
+                    moved = true;
+                }
+                let chip_spent = mid.hands[me].remaining() < start_rem;
+                if !mid.is_dimmed()
+                    && sim::navi_idle(&mid, side)
+                    && ((saw_busy || moved || chip_spent) && t >= fticks)
+                {
+                    ready = true;
+                    break;
+                }
+            }
+            if !ready {
+                continue;
+            }
+            let rem_h = knobs.horizon.saturating_sub(undimmed).max(28);
+            let mid_hp = sim::navi_hp(&mid, side);
+            let mid_bar = sim::navi_barrier_hp(&mid, side);
+            let mid_keep = if charging_a { Keys::A } else { keep_b };
+            let (mid_st_leaf, mid_st_log) = rollout_battle(
+                &mid, side, mid_keep, knobs.k, mid_keep, opp0_hold, knobs.k, rem_h, knobs.cap, mid_log,
+            );
+            let mid_stand_v = eval_leaf(
+                &mid_st_leaf, side, names, knobs, mid_st_log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch,
+            );
+            let mid_takes_dmg = sim::navi_hp(&mid_st_leaf, side) < mid_hp || sim::navi_barrier_hp(&mid_st_leaf, side) < mid_bar;
+            let mut best_p2 = mid_stand_v;
+
+            // (a) Ply-2 defensive dodge / B+Back escape whenever `mid` is about to take damage:
+            if mid_takes_dmg {
+                if let Some(mp) = sim::navi_panel(&mid, side) {
+                    let air = sim::navi_status(&mid, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+                    for dir in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
+                        if sim::stepped_pos(side, mp, dir)
+                            .is_some_and(|(nx, ny)| sim::walkable_panel(&mid, side, nx, ny, air))
+                        {
+                            let vd = rollout_and_eval_attack(
+                                &mid, side, dir | mid_keep, knobs.k, mid_keep, opp0_hold, knobs, rem_h,
+                                mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                            );
+                            best_p2 = best_p2.max(vd);
+                        }
+                    }
+                }
+                let mid_has_bs = sim::navi_ref(&mid, side)
+                    .and_then(|r| mid.objects.get(r).actor)
+                    .is_some_and(|aid| {
+                        let ac = mid.actors.get(aid);
+                        ac.back_special.is_some() && ac.back_special_cooldown == 0
+                    });
+                if mid_has_bs {
+                    let q_bs: Vec<(Keys, u8)> = if after.contains(Keys::B) {
+                        vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)]
+                    } else {
+                        vec![(Keys::LEFT | Keys::B, 2)]
+                    };
+                    let (bl, blog) = rollout_sequence(&mid, side, &q_bs, keep_b, opp0_hold, knobs.k, rem_h, knobs.cap, mid_log);
+                    let vbs = eval_leaf(&bl, side, names, knobs, blog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                    best_p2 = best_p2.max(vbs);
+                }
+            }
+
+            // (b) Ply-2 counter-attack / follow-up combo (`A`, full `B`, or `B+Back` special):
+            if !charging_a && mid.hands[me].remaining() > 0 {
+                let next_dim = mid.hands[me]
+                    .next_chip()
+                    .is_some_and(|c| mid.content.chip(c).flags.contains(ChipFlags::DIMMING));
+                let va0 = rollout_and_eval_attack(
+                    &mid, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, knobs, rem_h,
+                    mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                );
+                let va = if !next_dim && chip_evade_w > 0.0 && va0 > best_p2 + 0.025 {
+                    evasion_checked_attack(
+                        &mid, side, Keys::A | keep_b, a_fticks, keep_b, opp0_hold, va0, mid_stand_v, chip_evade_w,
+                        knobs, rem_h, mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                    )
+                } else {
+                    va0
+                };
+                best_p2 = best_p2.max(va);
+            }
+            let mid_b_full = keep_b.contains(Keys::B)
+                && sim::navi_ref(&mid, side)
+                    .and_then(|r| mid.objects.get(r).actor)
+                    .is_some_and(|aid| {
+                        let ac = mid.actors.get(aid);
+                        ac.charge_source == 2 && ac.charge_level >= 2
+                    });
+            if mid_b_full {
+                let vb0 = rollout_and_eval_attack(
+                    &mid, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, knobs, rem_h,
+                    mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                );
+                let vb = if b_evade_w > 0.0 && vb0 > best_p2 + 0.025 {
+                    evasion_checked_attack(
+                        &mid, side, Keys::empty(), knobs.k, Keys::empty(), opp0_hold, vb0, mid_stand_v, b_evade_w,
+                        knobs, rem_h, mid_log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
+                    )
+                } else {
+                    vb0
+                };
+                best_p2 = best_p2.max(vb);
+            }
+            let mid_has_bs = !mid_takes_dmg
+                && sim::navi_ref(&mid, side)
+                    .and_then(|r| mid.objects.get(r).actor)
+                    .is_some_and(|aid| {
+                        let ac = mid.actors.get(aid);
+                        ac.back_special.is_some() && ac.back_special_cooldown == 0
+                    });
+            if mid_has_bs {
+                let q_bs: Vec<(Keys, u8)> = if after.contains(Keys::B) {
+                    vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)]
+                } else {
+                    vec![(Keys::LEFT | Keys::B, 2)]
+                };
+                let (bl, blog) = rollout_sequence(&mid, side, &q_bs, keep_b, opp0_hold, knobs.k, rem_h, knobs.cap, mid_log);
+                let vbs = eval_leaf(&bl, side, names, knobs, blog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+                best_p2 = best_p2.max(vbs);
+            }
+
+            if best_p2 > mid_stand_v + 0.03 {
+                let gain = 0.88 * (best_p2 - mid_stand_v);
+                let vd2 = best_v_per_a[a] + gain;
+                let qd2 = vd2 + knobs.prior * log_pi[a];
+                if qd2 > q_scores[a] {
+                    best_v_per_a[a] = vd2;
+                    q_scores[a] = qd2;
+                    best_v_only = best_v_only.max(vd2);
+                }
+            }
+        }
+    }
+
     // 6d. Pure-simulator Wait-Out-Invuln guard (zero heuristics):
     // ONLY fires when the visibly observed opponent is flashing/invulnerable (`FLASHING | INVULNERABLE`),
     // no immediate HP hit exists (`best_v_only <= stand_v + 0.02`), AND the current top action would
@@ -4369,7 +4551,7 @@ pub fn decide_screen_with_telemetry(
         .any(|&a| a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Form(_)));
     let want_vhand_top = knobs.vhand_screen_weight > 0.0 && net.has_vhand() && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now));
     let want_screen_sim = ((knobs.screen_sim_k > 0 && knobs.screen_sim_weight > 0.0) || want_vhand_top)
-        && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now) || knobs.screen_v3);
+        && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now) || knobs.screen_v3 || knobs.screen_sim_follow);
     let mut best_end: [Option<Battle>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| None);
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
     let mut imp_logits = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
@@ -4522,6 +4704,39 @@ pub fn decide_screen_with_telemetry(
                 }
             }
         }
+        // Under `screen_sim_follow`, also evaluate non-maximal subsets dropping `*`-code chips from
+        // length >= 3 chains so dispel/utility chips can be conserved when waiting beats spending.
+        if knobs.screen_sim_follow && plan.len() >= 3 {
+            let mut dropped = 0usize;
+            for (idx, &drop_sl) in plan.iter().enumerate() {
+                if dropped >= 2 {
+                    break;
+                }
+                let is_ast = screen
+                    .chip_in(drop_sl as u8, side_folder)
+                    .is_some_and(|fc| fc.code == ChipCode::ASTERISK && b.content.chip(fc.id).modifier.is_none());
+                if !is_ast {
+                    continue;
+                }
+                let sub: Vec<usize> = plan.iter().enumerate().filter(|&(j, _)| j != idx).map(|(_, &sl)| sl).collect();
+                let Some(&sub_first) = sub.first() else { continue };
+                if sub_first >= SLOTS || !legal[sub_first] {
+                    continue;
+                }
+                dropped += 1;
+                let end_sub = run_plan_to_fight(b.clone(), &sub, &mut rng);
+                let v_sub = score_fight_start(&end_sub, obs, scratch);
+                let q_sub = v_sub + prior_term(log_pi[sub_first]);
+                if q_sub > q_scores[sub_first] {
+                    q_scores[sub_first] = q_sub;
+                    imp_logits[sub_first] = log_pi[sub_first] + v_sub / screen_beta;
+                    best_v = best_v.max(v_sub);
+                    if want_screen_sim {
+                        best_end[sub_first] = Some(end_sub);
+                    }
+                }
+            }
+        }
     }
 
     // Exact Program Advance sequence discovery (zero heuristics: engine `content.program_advances()` -> `v_hand`):
@@ -4575,8 +4790,8 @@ pub fn decide_screen_with_telemetry(
             (h.ids, h.damage, eb.stats[side as usize].form)
         };
         let k_base = if knobs.screen_sim_k > 0 { knobs.screen_sim_k } else { 8 };
-        let k_limit = if knobs.screen_v3 && screen.selected > 0 && !has_form_btn_now {
-            k_base.min(4)
+        let k_limit = if (knobs.screen_v3 || knobs.screen_sim_follow) && screen.selected > 0 && !has_form_btn_now {
+            k_base.min(if knobs.screen_sim_follow { 6 } else { 4 })
         } else {
             k_base
         };
@@ -4617,8 +4832,8 @@ pub fn decide_screen_with_telemetry(
         }
         if chosen_sim.len() >= 2 {
             let base_ticks = if knobs.screen_sim_ticks > 0 { knobs.screen_sim_ticks } else { 160 };
-            let sim_ticks = if knobs.screen_v3 && screen.selected > 0 && !has_form_btn_now {
-                base_ticks.min(180)
+            let sim_ticks = if (knobs.screen_v3 || knobs.screen_sim_follow) && screen.selected > 0 && !has_form_btn_now {
+                base_ticks.min(if knobs.screen_sim_follow { 220 } else { 180 })
             } else {
                 base_ticks
             };

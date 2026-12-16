@@ -181,6 +181,8 @@ impl PyPool {
                     if let Some(v) = ov.get_item("eval_lt_fight_weight")? { knobs.eval_lt_fight_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("sim_2p_weight")? { knobs.sim_2p_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("vhand_screen_weight")? { knobs.vhand_screen_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("fight_depth2")? { knobs.fight_depth2 = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_sim_follow")? { knobs.screen_sim_follow = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
