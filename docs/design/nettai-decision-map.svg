@@ -243,7 +243,7 @@
 <text x="1720" y="264" font-size="15" fill="#9B460A" font-weight="700" text-anchor="end" letter-spacing="1.5">SCREEN</text>
 <text x="1236" y="300" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Hand score + 0.005 × max(ln p, −6).</text>
 <text x="1236" y="329" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Add the preview bonus when available.</text>
-<text x="1236" y="362" font-size="21" fill="#9B460A" font-weight="700" text-anchor="start">ScreenDecision  →  one ScreenChoice</text>
+<text x="1236" y="362" font-size="21" fill="#9B460A" font-weight="700" text-anchor="start">CustomScreenDecision  →  one CustomScreenChoice</text>
 </g>
 
 <!-- B. Fight decisions -->
