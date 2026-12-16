@@ -234,6 +234,7 @@ fn work(s: &Shared, net: Arc<Network>) {
                 if sj.probe_buttons {
                     sj.extra.button_effects = probe_screen_buttons(&sj.snap, sj.side);
                 }
+                sj.extra.parallel_screen_sim = true;
                 let n = &names.as_ref().unwrap().1;
                 let choice = search::decide_screen_with_telemetry(
                     &sj.snap,
@@ -536,6 +537,7 @@ impl AiController {
             enemy_stationary_ticks: r.enemy_stationary_ticks,
             own_stationary_ticks: r.own_stationary_ticks,
             memory: r.memory,
+            parallel_screen_sim: true,
         };
 
         if let Some(w) = &mut self.worker {
@@ -558,6 +560,7 @@ impl AiController {
         }
         let mut extra = extra;
         extra.button_effects = r.button_effects;
+        extra.parallel_screen_sim = true;
         let names = r.names.get_or_insert_with(|| Names::of(&b.content));
         let dec = search::decide_screen_with_telemetry(
             b,

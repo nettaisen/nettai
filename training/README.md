@@ -2,7 +2,7 @@
 
 See the [AI checklist and latest measurements](AI_PROGRESS.md) for the open gameplay requests and the current rating reference.
 
-The controller runs a Rust implementation of the model in `crates/nettai-ai`. Python trains and evaluates the weights through the `nettai_gym` bridge. The [controller diagram](../docs/design/nettai-ai.svg) follows a delayed observation through the Transformer, search, FastLeaf and the final input. Its example scores are illustrative.
+The controller runs a Rust implementation of the model in `crates/nettai-ai`. Python trains and evaluates the weights through the `nettai_gym` bridge. The [Gen 5b Hard controller map](../docs/design/nettai-decision-map.svg) shows how the Transformer proposes choices, the battle engine tests them and StateEval scores the results. Follow either the Custom Screen or fight path back to `AiController`.
 
 ## Setup
 

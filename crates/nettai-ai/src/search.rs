@@ -3554,6 +3554,7 @@ pub fn complete_screen_to_fight(
             enemy_stationary_ticks: extra.enemy_stationary_ticks,
             own_stationary_ticks: extra.own_stationary_ticks,
             memory: extra.memory,
+            parallel_screen_sim: false,
         };
         observe::encode(&cur, side, names, &cur_extra, obs);
         let step_out = net.forward(obs, Heads::Screen, scratch);
@@ -4843,7 +4844,50 @@ pub fn decide_screen_with_telemetry(
             let mut sum_s = 0.0f32;
             let mut vhs: Vec<(usize, f32)> = Vec::with_capacity(chosen_sim.len());
             let mut sum_vh = 0.0f32;
-            for &a in &chosen_sim {
+            // Pre-run `screen_micro_rollout` in parallel across CPU cores when enabled in live play
+            // (`extra.parallel_screen_sim`), storing results in exact `chosen_sim` order for
+            // bit-for-bit deterministic summation and tie-breaking.
+            let mut par_rollouts: Vec<Option<(Battle, f32)>> = if do_sim && extra.parallel_screen_sim {
+                let jobs: Vec<Option<Battle>> = chosen_sim.iter().map(|&a| best_end[a].clone()).collect();
+                let n_jobs = jobs.len();
+                let n_threads = std::thread::available_parallelism()
+                    .map_or(1, |n| n.get())
+                    .min(n_jobs)
+                    .min(8);
+                if n_threads >= 2 {
+                    let next_i = std::sync::atomic::AtomicUsize::new(0);
+                    let slots: Vec<std::sync::Mutex<Option<(Battle, f32)>>> = (0..n_jobs).map(|_| std::sync::Mutex::new(None)).collect();
+                    let s_v3 = knobs.screen_v3;
+                    let s_2step = knobs.screen_sim_2step;
+                    std::thread::scope(|scope| {
+                        let jobs_ref = &jobs;
+                        let next_ref = &next_i;
+                        let slots_ref = &slots;
+                        for _ in 0..n_threads {
+                            scope.spawn(move || {
+                                loop {
+                                    let idx = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    if idx >= n_jobs {
+                                        break;
+                                    }
+                                    if let Some(ref eb) = jobs_ref[idx] {
+                                        let res = screen_micro_rollout(eb, side, sim_ticks, crn_seed, s_v3, s_2step);
+                                        if let Ok(mut g) = slots_ref[idx].lock() {
+                                            *g = Some(res);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    slots.into_iter().map(|m| m.into_inner().ok().flatten()).collect()
+                } else {
+                    Vec::new()
+                }
+            } else {
+                Vec::new()
+            };
+            for (ci, &a) in chosen_sim.iter().enumerate() {
                 if let Some(ref end_b) = best_end[a] {
                     if want_vhand_top {
                         let vh_extra = ObservationExtras {
@@ -4861,7 +4905,13 @@ pub fn decide_screen_with_telemetry(
                         sum_vh += vh;
                     }
                     if do_sim {
-                        let (term_b, mut sv) = screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.screen_v3, knobs.screen_sim_2step);
+                        let (term_b, mut sv) = if ci < par_rollouts.len()
+                            && let Some(res) = par_rollouts[ci].take()
+                        {
+                            res
+                        } else {
+                            screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.screen_v3, knobs.screen_sim_2step)
+                        };
                         let td_w = if knobs.screen_v3 { 0.35 } else { knobs.screen_sim_td };
                         let lt_td_w = if net.has_state_eval_lt() { knobs.screen_sim_lt_weight } else { 0.0 };
                         if td_w > 0.0 || lt_td_w > 0.0 {
