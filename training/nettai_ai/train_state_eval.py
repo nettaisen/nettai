@@ -326,6 +326,7 @@ def main() -> None:
     parser.add_argument("--shard-rem", type=int, default=0, help="parallel collector shard remainder")
     parser.add_argument("--extra-data-dirs", nargs="*", type=Path, default=[], help="earlier-gen data dirs to include in train split")
     parser.add_argument("--v2", action="store_true", help="StateEval v2: reserve avail_forms(24) + decoupled long-term strategic trunk (eval_lt_*)")
+    parser.add_argument("--v3", action="store_true", help="StateEval v3: v2 + board/status/hand-conditioned FiLM modulation (eval_film_*)")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -403,8 +404,9 @@ def main() -> None:
         meta = f.metadata()
     base_state = load_file(args.base)
     cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
-    use_v2 = args.v2 or ("eval_lt_fc1.weight" in base_state)
-    model = HybridModel(spec, cfg, use_state_eval=True, use_state_eval_v2=use_v2).to(device)
+    use_v3 = args.v3 or ("eval_film_ctx.weight" in base_state)
+    use_v2 = args.v2 or use_v3 or ("eval_lt_fc1.weight" in base_state)
+    model = HybridModel(spec, cfg, use_state_eval=True, use_state_eval_v2=use_v2, use_state_eval_v3=use_v3).to(device)
     # Copy all matching Transformer + StateEval tensors from base, preserving pretrained
     # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder, avail_forms).
     own = model.state_dict()
@@ -450,7 +452,7 @@ def main() -> None:
             copied += 1
     print(
         f"Loaded {copied} Transformer tensors and {copied_eval} StateEval tensors from {args.base} "
-        f"(v2={use_v2}, gently initialized {reinit_cols} newly-added eval columns).",
+        f"(v2={use_v2}, v3={use_v3}, gently initialized {reinit_cols} newly-added eval columns).",
         flush=True,
     )
 
@@ -464,8 +466,11 @@ def main() -> None:
 
     # Evaluate legacy FastLeaf and baseline v_hand on the exact same held-out validation shards!
     has_base_se = any(k.startswith("eval_") for k in base_state)
-    base_is_v2 = "eval_lt_fc1.weight" in base_state
-    base_eval_m = HybridModel(spec, cfg, use_state_eval=has_base_se, use_state_eval_v2=base_is_v2).to(device)
+    base_is_v3 = "eval_film_ctx.weight" in base_state
+    base_is_v2 = base_is_v3 or ("eval_lt_fc1.weight" in base_state)
+    base_eval_m = HybridModel(
+        spec, cfg, use_state_eval=has_base_se, use_state_eval_v2=base_is_v2, use_state_eval_v3=base_is_v3
+    ).to(device)
     base_eval_m.load_state_dict(base_state, strict=False)
     base_eval_m.eval()
     base_mode = "state_eval" if has_base_se else "fast_leaf"

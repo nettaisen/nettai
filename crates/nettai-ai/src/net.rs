@@ -306,10 +306,20 @@ struct StateEvalLt {
     out: Linear,
 }
 
+/// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3`:
+/// multiplicatively gates every individual hand slot & form embedding against the current board,
+/// statuses/auras, panels, forms, and hand summary (`~4us` per leaf).
+struct StateEvalFilm {
+    ctx: LeafLinear<64>,
+    hand: Linear,
+    form: Linear,
+}
+
 /// HP-aware Spatial + 5-chip-order NNUE state evaluator (`eval_*`):
 /// unmasked HP on general & player objects, 3x6 panel grid, all 5 ordered hand chips + sum + used,
 /// separate own/enemy + reserve available forms, column-major `LeafLinear` residual `512->256->256->3` MLP
-/// plus optional decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`).
+/// plus optional decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`)
+/// and optional v3 hand/form FiLM cross-interaction (`eval_film_*`).
 struct StateEval {
     names: Vec<f32>,
     panel: LeafLinear<16>,
@@ -324,6 +334,7 @@ struct StateEval {
     fc3: LeafLinear<256>,
     out: Linear,
     lt: Option<StateEvalLt>,
+    film: Option<StateEvalFilm>,
 }
 
 /// Loaded stateless network.
@@ -594,6 +605,16 @@ impl Network {
                 } else {
                     None
                 };
+                let film = if w.0.contains_key("eval_film_ctx.weight") {
+                    let ctx_dim = gw + 32 + 96 + 48 + 32;
+                    Some(StateEvalFilm {
+                        ctx: LeafLinear::pack(w.linear("eval_film_ctx", 64, ctx_dim)?),
+                        hand: w.linear("eval_film_hand", 64, 64)?,
+                        form: w.linear("eval_film_form", 48, 64)?,
+                    })
+                } else {
+                    None
+                };
                 Some(StateEval {
                     names: w.take("eval_names.weight", &[arch.spec.buckets + 1, 12])?,
                     panel: LeafLinear::pack(w.linear("eval_panel", 16, pw)?),
@@ -608,6 +629,7 @@ impl Network {
                     fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
                     out: w.linear("eval_out", 3, 256)?,
                     lt,
+                    film,
                 })
             } else {
                 None
@@ -1304,6 +1326,10 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     }
 
     // 4. hand (CHIPS[0..6]): tok0..tok4 (5*32=160) + sum/5.0(32) + enemy used chip CHIPS[6](32) = 224
+    let hand_at = at;
+    let mut hand_raw = [[0.0f32; 32]; spec::HAND_TOKENS];
+    let mut hand_present = [false; spec::HAND_TOKENS];
+    let mut used_present = false;
     {
         let buf = &obs.sets[spec::CHIPS];
         let w = spec::SETS[spec::CHIPS].width;
@@ -1313,12 +1339,13 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
             if !buf.mask[i] {
                 continue;
             }
-            proj12_relu(&se.hand, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..32]);
+            hand_present[i] = true;
+            proj12_relu(&se.hand, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut hand_raw[i]);
             if i < 5 {
-                feat[at + i * 32..at + (i + 1) * 32].copy_from_slice(&tmp[..32]);
+                feat[at + i * 32..at + (i + 1) * 32].copy_from_slice(&hand_raw[i]);
             }
             for j in 0..32 {
-                sum[j] += tmp[j];
+                sum[j] += hand_raw[i][j];
             }
         }
         for j in 0..32 {
@@ -1326,6 +1353,7 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         }
         let u = spec::USED_TOKEN;
         if buf.mask[u] {
+            used_present = true;
             proj12_relu(&se.hand, &se.names, &buf.x[u * w..(u + 1) * w], &buf.ids[u * nid..(u + 1) * nid], &mut tmp[..32]);
             feat[at + 192..at + 224].copy_from_slice(&tmp[..32]);
         }
@@ -1333,15 +1361,17 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     }
 
     // 5. forms: separate own_form(24) + enemy_form(24) = 48 (plus optional avail_forms sum/5.0(24))
+    let form_at = at;
     let mut avail_sum = [0.0f32; 24];
+    let mut has_own = false;
+    let mut has_opp = false;
+    let mut has_avail = false;
     {
         let buf = &obs.sets[spec::FORMS];
         let w = spec::SETS[spec::FORMS].width;
         let nid = spec::SETS[spec::FORMS].ids;
         let mut own_mx = [f32::NEG_INFINITY; 24];
         let mut opp_mx = [f32::NEG_INFINITY; 24];
-        let mut has_own = false;
-        let mut has_opp = false;
         for i in 0..buf.mask.len() {
             if !buf.mask[i] {
                 continue;
@@ -1371,6 +1401,7 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
                 }
             }
             if is_avail {
+                has_avail = true;
                 for j in 0..24 {
                     avail_sum[j] += tmp[j];
                 }
@@ -1428,11 +1459,90 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     }
 
     // 8. avail_forms: sum/5.0(24) over unmarked reserve forms (Cross conservation!)
+    let avail_at = at;
     if se.has_avail_forms {
         for j in 0..24 {
             feat[at + j] = avail_sum[j] * 0.2;
         }
         at += 24;
+    }
+
+    // StateEval v3: board/status/form/hand-summary FiLM modulation on each hand slot & form slot.
+    if let Some(ref film) = se.film {
+        let ctx_dim = gw + 32 + 96 + 48 + 32;
+        let mut ctx = [0.0f32; 384];
+        debug_assert!(ctx_dim <= ctx.len());
+        let mut c = 0usize;
+        ctx[c..c + gw].copy_from_slice(&feat[..gw]);
+        c += gw;
+        // p_mean(16) + p_mx(16) sit at [gw + 288 .. gw + 320]
+        ctx[c..c + 32].copy_from_slice(&feat[gw + 288..gw + 320]);
+        c += 32;
+        // f_obj(96) sits at [gw + 320 .. gw + 416]
+        ctx[c..c + 96].copy_from_slice(&feat[gw + 320..gw + 416]);
+        c += 96;
+        // own_mx(24) + opp_mx(24)
+        ctx[c..c + 48].copy_from_slice(&feat[form_at..form_at + 48]);
+        c += 48;
+        // h_sum_raw(32)
+        ctx[c..c + 32].copy_from_slice(&feat[hand_at + 160..hand_at + 192]);
+        c += 32;
+        debug_assert_eq!(c, ctx_dim);
+
+        let mut ch = [0.0f32; 64];
+        film.ctx.relu(&ctx[..ctx_dim], &[], &mut ch);
+
+        let mut fh_mod = [0.0f32; 64];
+        linear(&film.hand, &ch, &mut fh_mod);
+        let mut hg = [0.0f32; 32];
+        for j in 0..32 {
+            hg[j] = 1.0 + fh_mod[j].tanh();
+        }
+        let hb = &fh_mod[32..64];
+        let mut h_sum = [0.0f32; 32];
+        for i in 0..spec::HAND_TOKENS {
+            if !hand_present[i] {
+                continue;
+            }
+            for j in 0..32 {
+                let v = (hand_raw[i][j] * hg[j] + hb[j]).max(0.0);
+                if i < 5 {
+                    feat[hand_at + i * 32 + j] = v;
+                }
+                h_sum[j] += v;
+            }
+        }
+        for j in 0..32 {
+            feat[hand_at + 160 + j] = h_sum[j] * 0.2;
+        }
+        if used_present {
+            for j in 0..32 {
+                feat[hand_at + 192 + j] = (feat[hand_at + 192 + j] * hg[j] + hb[j]).max(0.0);
+            }
+        }
+
+        let mut ff_mod = [0.0f32; 48];
+        linear(&film.form, &ch, &mut ff_mod);
+        let mut fg = [0.0f32; 24];
+        for j in 0..24 {
+            fg[j] = 1.0 + ff_mod[j].tanh();
+        }
+        let fb = &ff_mod[24..48];
+        if has_own {
+            for j in 0..24 {
+                feat[form_at + j] = (feat[form_at + j] * fg[j] + fb[j]).max(0.0);
+            }
+        }
+        if has_opp {
+            for j in 0..24 {
+                feat[form_at + 24 + j] = (feat[form_at + 24 + j] * fg[j] + fb[j]).max(0.0);
+            }
+        }
+        if se.has_avail_forms && has_avail {
+            for j in 0..24 {
+                feat[avail_at + j] = (feat[avail_at + j] * fg[j] + fb[j]).max(0.0);
+            }
+        }
     }
 
     debug_assert_eq!(at, eval_in);

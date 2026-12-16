@@ -240,13 +240,15 @@ class HybridModel(nn.Module):
         use_fl2: bool = False,
         use_state_eval: bool = False,
         use_state_eval_v2: bool = False,
+        use_state_eval_v3: bool = False,
     ):
         super().__init__()
         self.spec = spec
         self.cfg = cfg
         self.use_fl2 = use_fl2
-        self.use_state_eval = use_state_eval or use_state_eval_v2
-        self.use_state_eval_v2 = use_state_eval_v2
+        self.use_state_eval_v3 = use_state_eval_v3
+        self.use_state_eval_v2 = use_state_eval_v2 or use_state_eval_v3
+        self.use_state_eval = use_state_eval or self.use_state_eval_v2
         pointer = spec.set(cfg.pointer_set)
         self.n_slots = pointer.count
         self.n_entries = spec.screen_actions - self.n_slots
@@ -314,6 +316,17 @@ class HybridModel(nn.Module):
                 out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out, self.eval_lt_out)
             else:
                 out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out)
+            if self.use_state_eval_v3:
+                # Board/status/hand-conditioned FiLM modulation on every hand slot & form embedding.
+                # Zero-initialized output projections give exact identity warm-start from v2 checkpoints!
+                ctx_dim = gw + 32 + 96 + 48 + 32
+                self.eval_film_ctx = nn.Linear(ctx_dim, 64)
+                self.eval_film_hand = nn.Linear(64, 64)
+                self.eval_film_form = nn.Linear(64, 48)
+                nn.init.zeros_(self.eval_film_hand.weight)
+                nn.init.zeros_(self.eval_film_hand.bias)
+                nn.init.zeros_(self.eval_film_form.weight)
+                nn.init.zeros_(self.eval_film_form.bias)
         elif use_fl2:
             self.fl2_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.fl2_names.weight, std=0.05)
@@ -632,11 +645,9 @@ class HybridModel(nn.Module):
         # 4. hand: tok0..tok4 (5*32=160) + sum/5.0(32) + used(32) = 224
         hm = obs["mask"]["hand"]
         hh = _proj12_relu("hand", self.eval_hand) * hm.unsqueeze(-1).to(dt)
-        h_top5 = hh[:, :5, :].reshape(B, 5 * 32)
-        h_sum = hh.sum(dim=1) * 0.2
+        h_sum_raw = hh.sum(dim=1) * 0.2
         um_used = obs["mask"]["used"]
         uh_used = _proj12_relu("used", self.eval_hand) * um_used.unsqueeze(-1).to(dt)
-        f_hand = torch.cat([h_top5, h_sum, uh_used[:, 0, :]], dim=-1)
 
         # 5. forms: separate own_form(24) + enemy_form(24) = 48 (plus optional avail_forms sum/5.0(24))
         fm = obs["mask"]["forms"]
@@ -644,10 +655,39 @@ class HybridModel(nn.Module):
         fh = _proj12_relu("forms", self.eval_form)
         own_m = fm & (fx[..., 0] > 0.5)
         opp_m = fm & (fx[..., 1] > 0.5)
+        own_any = own_m.any(dim=1, keepdim=True)
+        opp_any = opp_m.any(dim=1, keepdim=True)
         own_mx = fh.masked_fill(~own_m.unsqueeze(-1), float("-inf")).max(dim=1).values
-        own_mx = torch.where(own_m.any(dim=1, keepdim=True), own_mx, torch.zeros((B, 24), dtype=dt, device=dev))
+        own_mx = torch.where(own_any, own_mx, torch.zeros((B, 24), dtype=dt, device=dev))
         opp_mx = fh.masked_fill(~opp_m.unsqueeze(-1), float("-inf")).max(dim=1).values
-        opp_mx = torch.where(opp_m.any(dim=1, keepdim=True), opp_mx, torch.zeros((B, 24), dtype=dt, device=dev))
+        opp_mx = torch.where(opp_any, opp_mx, torch.zeros((B, 24), dtype=dt, device=dev))
+        avail_any = None
+        f_avail = None
+        if self.use_state_eval_v2:
+            avail_m = fm & (fx[..., 2] > 0.5) & (fx[..., 4] < 0.5)
+            avail_any = avail_m.any(dim=1, keepdim=True)
+            f_avail = (fh * avail_m.unsqueeze(-1).to(dt)).sum(dim=1) * 0.2
+
+        # StateEval v3: board/status/form/hand-summary FiLM modulation on each hand slot & form slot.
+        if self.use_state_eval_v3:
+            ctx = torch.cat([f_gen, p_mean, p_mx, f_obj, own_mx, opp_mx, h_sum_raw], dim=-1)
+            ch = F.relu(self.eval_film_ctx(ctx))
+            fh_mod = self.eval_film_hand(ch)
+            hg = 1.0 + torch.tanh(fh_mod[:, :32])
+            hb = fh_mod[:, 32:]
+            hh = F.relu(hh * hg.unsqueeze(1) + hb.unsqueeze(1)) * hm.unsqueeze(-1).to(dt)
+            uh_used = F.relu(uh_used * hg.unsqueeze(1) + hb.unsqueeze(1)) * um_used.unsqueeze(-1).to(dt)
+            ff_mod = self.eval_film_form(ch)
+            fg = 1.0 + torch.tanh(ff_mod[:, :24])
+            fb = ff_mod[:, 24:]
+            own_mx = torch.where(own_any, F.relu(own_mx * fg + fb), torch.zeros_like(own_mx))
+            opp_mx = torch.where(opp_any, F.relu(opp_mx * fg + fb), torch.zeros_like(opp_mx))
+            if f_avail is not None and avail_any is not None:
+                f_avail = torch.where(avail_any, F.relu(f_avail * fg + fb), torch.zeros_like(f_avail))
+
+        h_top5 = hh[:, :5, :].reshape(B, 5 * 32)
+        h_sum = hh.sum(dim=1) * 0.2
+        f_hand = torch.cat([h_top5, h_sum, uh_used[:, 0, :]], dim=-1)
         f_form = torch.cat([own_mx, opp_mx], dim=-1)
 
         # 6. opp_used: sum/8.0(24)
@@ -668,9 +708,7 @@ class HybridModel(nn.Module):
 
         parts = [f_gen, f_panel, f_obj, f_hand, f_form, f_opp, f_folder]
         # 8. avail_forms: sum/5.0(24) over unmarked reserve form_list entries (role==2 && marked<0.5)
-        if self.use_state_eval_v2:
-            avail_m = fm & (fx[..., 2] > 0.5) & (fx[..., 4] < 0.5)
-            f_avail = (fh * avail_m.unsqueeze(-1).to(dt)).sum(dim=1) * 0.2
+        if f_avail is not None:
             parts.append(f_avail)
 
         return torch.cat(parts, dim=-1)

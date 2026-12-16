@@ -255,6 +255,62 @@ def test_pytorch_rust_state_eval_v2_parity(tmp_path):
         assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
 
 
+def test_pytorch_rust_state_eval_v3_parity(tmp_path):
+    """Verify StateEval v3 identity warm-start AND non-zero FiLM PyTorch <-> Rust parity."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    torch.manual_seed(29)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    m_v2 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v2=True)
+    m_v3 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v3=True)
+    m_v3.load_state_dict(m_v2.state_dict(), strict=False)
+    m_v2.eval()
+    m_v3.eval()
+
+    pool = nettai_gym.HybridPool(games=["exe6"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=8,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=101,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    assert batch["n"] >= 4
+    phase = batch["phase"]
+    all_fight = np.where(phase == 1)[0]
+    all_obs = unpack_csr_batch(batch, all_fight, spec, torch.device("cpu"))
+    has_r2 = (all_obs["mask"]["forms"] & (all_obs["x"]["forms"][..., 2] > 0.5)).any(dim=1).numpy()
+    fight_r2 = all_fight[has_r2][:4]
+    screen_idxs = np.where(phase == 2)[0][:4]
+    idxs = np.concatenate([fight_r2, screen_idxs])
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+
+    # 1. Exact identity warm-start from v2 when eval_film_hand/form are zero-initialized.
+    with torch.no_grad():
+        assert torch.allclose(m_v2.forward_state_eval(obs), m_v3.forward_state_eval(obs), atol=1e-6)
+        assert torch.allclose(m_v2.forward_state_eval_lt(obs), m_v3.forward_state_eval_lt(obs), atol=1e-6)
+
+        # 2. Populate non-zero FiLM weights/biases and check exact PyTorch <-> Rust parity.
+        for mod in (m_v3.eval_film_ctx, m_v3.eval_film_hand, m_v3.eval_film_form):
+            mod.weight.normal_(0.0, 0.35)
+            mod.bias.normal_(0.0, 0.15)
+        for p in m_v3.parameters():
+            p.mul_(1.5)
+        py_se = m_v3.forward_state_eval(obs)
+        py_lt = m_v3.forward_state_eval_lt(obs)
+
+    wpath = tmp_path / "state_eval_v3_parity.safetensors"
+    save_hybrid_weights(m_v3, wpath, levels=DEFAULT_LEVELS, k=4)
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert rs["state_eval_lt"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+        assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
+
+
 
 
 def test_duel_seeds_matches_separate_mirrored_deals():
