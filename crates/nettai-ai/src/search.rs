@@ -1723,6 +1723,7 @@ pub fn decide_fight_recording(
     }
 
     drop(reuse);
+    let pre_evade_v = primary_v;
 
     // Pass 1b: adversarial evasion check on immediate non-dimming attacking candidates (`fire_a`, full `B` release)
     // so whiffable slow/telegraphed attacks are discounted symmetrically against unavoidable/punish hits.
@@ -1732,6 +1733,7 @@ pub fn decide_fight_recording(
         .is_some_and(|c| sim.content.chip(c).flags.contains(ChipFlags::DIMMING));
     let chip_evade_w = knobs.evade_weight;
     let b_evade_w = knobs.evade_weight.min(0.35);
+    let mut evade_delta = [0.0f32; spec::FIGHT_ACTIONS];
     if knobs.evade_weight > 0.0 && primary_v[stand_action].is_finite() {
         let base_s = primary_v[stand_action];
         for &a in &cands {
@@ -1762,6 +1764,7 @@ pub fn decide_fight_recording(
                 obs,
                 scratch,
             );
+            evade_delta[a] = pre_evade_v[a] - ve;
             primary_v[a] = ve;
             best_v_per_a[a] = ve;
             q_scores[a] = ve + knobs.prior * log_pi[a];
@@ -1926,12 +1929,13 @@ pub fn decide_fight_recording(
         }
     }
 
-    // Pass 2b: Lean Simultaneous 2-Player Quantal-Minimax Fight Search (`sim_2p_weight > 0`, 100% fair public info):
-    // When the visibly observed opponent is idle and can react/reposition, evaluates our top candidates
-    // (with exact lazy branch-and-bound) against `opp_0 = stationary` + up to 2 highest-probability
-    // walkable cardinal opponent moves from `opp_logits`, tilting weights toward the opponent's best
-    // response (`w_i ∝ p_i * exp(-4.0 * (V(a, o_i) - v_min))`). Naturally penalizes whiff-prone
-    // telegraphed chips into idle opponents while preserving full value for frame-traps / whiff-punishes.
+    // Pass 2b: Unified Simultaneous 2-Player Quantal-Minimax Fight Search (`sim_2p_weight > 0`, 100% fair public info):
+    // When the visibly observed opponent is idle and can react/reposition/shield, evaluates our top candidates
+    // (with exact lazy branch-and-bound and ZERO double-counting with Pass 1b evasion!) against `opp_0 = stationary`,
+    // up to 2 highest-probability walkable cardinal opponent moves from `opp_logits`, AND opponent `B+Back` special
+    // when visibly ready (`p >= 0.06`), tilting weights toward the opponent's best response
+    // (`w_i ∝ p_i * exp(-3.0 * (V(a, o_i) - v_min))`). Penalizes whiffable attacks into moving/shielding opponents
+    // while rewarding pre-fire reads and frame-traps against predicted opponent movement!
     if knobs.sim_2p_weight > 0.0
         && knobs.candidates >= 6
         && sim::navi_idle(&sim, other)
@@ -1940,8 +1944,12 @@ pub fn decide_fight_recording(
         let opp_probs = softmax_probs(&opp_logits, 1.0);
         let dirs = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT];
         let mut dir_p = [0.0f32; 4];
+        let mut opp_bs_p = 0.0f32;
         for (a, &p) in opp_probs.iter().enumerate() {
             let k = act::fight_buttons(a as i32);
+            if k == (Keys::LEFT | Keys::B) {
+                opp_bs_p += p;
+            }
             for (di, &d) in dirs.iter().enumerate() {
                 if k.contains(d) {
                     dir_p[di] += p;
@@ -1950,7 +1958,7 @@ pub fn decide_fight_recording(
         }
         let ep_opt = sim::enemy_seen_panel(&sim, side);
         let o_air = sim::navi_status(&sim, other).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
-        let mut ranked_dirs: Vec<(Keys, f32)> = Vec::with_capacity(4);
+        let mut ranked_opp: Vec<(Keys, f32)> = Vec::with_capacity(4);
         for (di, &p) in dir_p.iter().enumerate() {
             if p < 0.06 {
                 continue;
@@ -1960,31 +1968,61 @@ pub fn decide_fight_recording(
                     .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, other, nx, ny, o_air))
             });
             if walkable {
-                ranked_dirs.push((dirs[di], p));
+                ranked_opp.push((dirs[di], p));
             }
         }
-        ranked_dirs.sort_by(|a, b| b.1.total_cmp(&a.1));
-        ranked_dirs.truncate(2);
-        if !ranked_dirs.is_empty() {
-            let sum_m: f32 = ranked_dirs.iter().map(|&(_, p)| p).sum();
+        ranked_opp.sort_by(|a, b| b.1.total_cmp(&a.1));
+        ranked_opp.truncate(2);
+        let opp_has_back_sp = sim::navi_ref(&sim, other)
+            .and_then(|r| sim.objects.get(r).actor)
+            .is_some_and(|aid| {
+                let a = sim.actors.get(aid);
+                a.back_special.is_some() && a.back_special_cooldown == 0
+            });
+        if opp_has_back_sp && opp_bs_p >= 0.06 {
+            ranked_opp.push((Keys::LEFT | Keys::B, opp_bs_p));
+        }
+        if !ranked_opp.is_empty() {
+            let sum_m: f32 = ranked_opp.iter().map(|&(_, p)| p).sum();
             let p_stat = (1.0 - sum_m).max(0.20);
             let sim_h = knobs.horizon.min(40);
             let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
             let mut evaluated = [false; spec::FIGHT_ACTIONS];
+            let mut stand_qre = f32::NEG_INFINITY;
             let eval_2p = |a: usize,
                            evaluated: &mut [bool; spec::FIGHT_ACTIONS],
                            best_v_per_a: &mut [f32; spec::FIGHT_ACTIONS],
                            q_scores: &mut [f32; spec::FIGHT_ACTIONS],
+                           stand_qre: &mut f32,
                            obs: &mut Observation,
                            scratch: &mut Scratch| {
                 let (held, fticks, after) = action_plan(a);
                 let v_base = best_v_per_a[a];
-                let mut vs = [(p_stat, v_base); 3];
+                // Unwalkable wall-bump reuses stand's exact 2-player value with zero extra rollouts.
+                if a != stand_action && idle_now && stand_qre.is_finite() && let Some(cp) = cur_panel_now {
+                    let dir = held & dir_mask;
+                    let is_back_sp_try = held == (Keys::LEFT | Keys::B) && has_back_sp_now && !keep_b.contains(Keys::B);
+                    if !dir.is_empty() && !held.contains(Keys::A) && !is_back_sp_try {
+                        let walkable = sim::stepped_pos(side, cp, dir)
+                            .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, side, nx, ny, air_shoe_now));
+                        if !walkable && (held & !dir_mask) == keep_hold {
+                            let ev = (1.0 - w2p) * v_base + w2p * *stand_qre;
+                            best_v_per_a[a] = ev;
+                            q_scores[a] = ev + knobs.prior * log_pi[a];
+                            evaluated[a] = true;
+                            return;
+                        }
+                    }
+                }
+                // Restore un-evaded stationary payoff for `opp_0 = stationary` so Pass 1b evasion is
+                // NEVER double-counted inside the simultaneous 2-player payoff matrix!
+                let v_stat = v_base + evade_delta[a];
+                let mut vs = [(p_stat, v_stat); 4];
                 let mut n_br = 1usize;
-                let mut v_min = v_base;
-                for &(odir, op) in &ranked_dirs {
+                let mut v_min = v_stat;
+                for &(okeys, op) in &ranked_opp {
                     let vm = rollout_and_eval_attack(
-                        &sim, side, held, fticks, after, odir, knobs, sim_h, log,
+                        &sim, side, held, fticks, after, okeys, knobs, sim_h, log,
                         ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch,
                     );
                     vs[n_br] = (op, vm);
@@ -1994,25 +2032,28 @@ pub fn decide_fight_recording(
                 let mut w_sum = 0.0f32;
                 let mut v_sum = 0.0f32;
                 for &(op, vm) in &vs[..n_br] {
-                    let w = op * (-4.0 * (vm - v_min)).clamp(-12.0, 0.0).exp();
+                    let w = op * (-3.0 * (vm - v_min)).clamp(-12.0, 0.0).exp();
                     w_sum += w;
                     v_sum += w * vm;
                 }
-                let v_qre = if w_sum > 1e-6 { v_sum / w_sum } else { v_base };
+                let v_qre = if w_sum > 1e-6 { v_sum / w_sum } else { v_stat };
+                if a == stand_action {
+                    *stand_qre = v_qre;
+                }
                 let ev = (1.0 - w2p) * v_base + w2p * v_qre;
                 best_v_per_a[a] = ev;
                 q_scores[a] = ev + knobs.prior * log_pi[a];
                 evaluated[a] = true;
             };
+            if primary_v[stand_action].is_finite() {
+                eval_2p(stand_action, &mut evaluated, &mut best_v_per_a, &mut q_scores, &mut stand_qre, obs, scratch);
+            }
             let mut seed_cands = cands.clone();
             seed_cands.sort_by(|&a, &b| q_scores[b].total_cmp(&q_scores[a]));
             for &a in seed_cands.iter().take(4) {
                 if !evaluated[a] && primary_v[a].is_finite() {
-                    eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
+                    eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, &mut stand_qre, obs, scratch);
                 }
-            }
-            if !evaluated[stand_action] && primary_v[stand_action].is_finite() {
-                eval_2p(stand_action, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
             }
             loop {
                 let best_a = cands
@@ -2024,7 +2065,7 @@ pub fn decide_fight_recording(
                 if evaluated[a] || !primary_v[a].is_finite() {
                     break;
                 }
-                eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
+                eval_2p(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, &mut stand_qre, obs, scratch);
             }
             best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
         }
