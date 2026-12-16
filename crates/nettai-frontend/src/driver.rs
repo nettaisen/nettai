@@ -12,7 +12,7 @@ use nettai_battle::custom::{self, BattleFolder, FolderChip, Layer, Phase, Player
 use nettai_battle::hud::CustomGauge;
 use nettai_battle::input::Keys;
 use nettai_battle::setup::{BattleSettings, RoundSetup, SetScore};
-use nettai_battle::{Battle, BattleResult, PlayerTick, Rng, ScreenChoice, TickEvents, TickInput};
+use nettai_battle::{Battle, BattleResult, PlayerTick, Rng, CustomScreenChoice, TickEvents, TickInput};
 use nettai_match::{After, Set};
 use nettai_netplay::standin::Masher;
 
@@ -421,7 +421,7 @@ pub trait Ai: Send {
     fn fight(&mut self, b: &Battle, side: u8, theirs: Keys) -> Keys;
     /// Its direct choice on its custom screen, this tick (`None` while waiting
     /// on a transition or animation).
-    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice>;
+    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice>;
     /// The set starts over: it is as it was given.
     fn reset(&mut self);
 }
@@ -811,7 +811,7 @@ pub fn ok_tick(b: &Battle, side: usize, tick: u32) -> PlayerTick {
 
 /// A custom screen's choice as [`bot_tick`] makes it; without `picks`,
 /// straight to OK with no chip.
-fn bot_choice(b: &Battle, side: usize, tick: u32, picks: bool) -> Option<ScreenChoice> {
+fn bot_choice(b: &Battle, side: usize, tick: u32, picks: bool) -> Option<CustomScreenChoice> {
     let s = &b.custom.sides[side];
     let screen = s.screen.as_ref().filter(|_| b.round.mode == mode::CUSTOM && s.in_custom)?;
     if screen.phase != Phase::Choosing || tick % 2 == 0 {
@@ -820,8 +820,8 @@ fn bot_choice(b: &Battle, side: usize, tick: u32, picks: bool) -> Option<ScreenC
     let first = (0..custom::screen::OK_SLOT)
         .find(|&slot| matches!(screen.slots[slot as usize].kind, SlotKind::Chip { .. }) && screen.slots[slot as usize].state == SlotState::Selectable);
     match first {
-        Some(slot) if picks && screen.selected == 0 => Some(ScreenChoice::Pick(slot)),
-        _ => Some(ScreenChoice::Ok),
+        Some(slot) if picks && screen.selected == 0 => Some(CustomScreenChoice::Pick(slot)),
+        _ => Some(CustomScreenChoice::Ok),
     }
 }
 

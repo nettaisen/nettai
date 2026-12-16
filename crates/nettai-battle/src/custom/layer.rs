@@ -3,7 +3,7 @@
 //!
 //! The battle's custom screen (`Screen`) keeps the decisions: the deal, the
 //! picks and their order, the rules' buttons and windows, OK. It takes a
-//! player's choices (`ScreenChoice`, in their tick's input) and reads no
+//! player's choices (`CustomScreenChoice`, in their tick's input) and reads no
 //! key. Each player's [`Layer`] holds the rest, as the original's screen ran
 //! it on its console: the cursor and its blink, where it starts (the first
 //! dark chip), the chip window's chip, the dark chips' hover and its shade,
@@ -36,7 +36,7 @@ use super::screen::{OK_SLOT, Phase, PlayerView, Screen, SlotKind, checked};
 use crate::battle::{Battle, TickEvents, mode};
 use crate::rules::FormList;
 use crate::content::{CustomScreenLayout, FormListRules, HoverRuns, ScreenKey, SlotMoves};
-use crate::input::{Joypad, Keys, PlayerTick, ScreenChoice};
+use crate::input::{Joypad, Keys, PlayerTick, CustomScreenChoice};
 use crate::sound::SoundCue;
 use nettai_content_api::{ChipHandle, FormHandle};
 
@@ -183,7 +183,7 @@ impl Was {
 /// What the pointer's gesture did over the chips.
 enum Pointed {
     /// It chose.
-    Choice(ScreenChoice),
+    Choice(CustomScreenChoice),
     /// It took the tick (opened something up, or was refused): no keys.
     Took,
     /// Nothing that takes the tick: the keys have it.
@@ -539,7 +539,7 @@ impl Layer {
     /// L pressed; EXE4's: each place's own, 0x08020350, 0x08020620,
     /// 0x08020728), after the rules' form list's UP. A, B, and A in the form
     /// list are the screen's: the choice.
-    fn choose(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<ScreenChoice> {
+    fn choose(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<CustomScreenChoice> {
         let (screen, view) = (p.screen, &p.view);
         let joy = self.joypad;
         const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys::RIGHT);
@@ -563,7 +563,7 @@ impl Layer {
                 if let Some(&slot) = screen.selection().get(k as usize) {
                     self.put_cursor(slot);
                 }
-                return Some(ScreenChoice::Unpick(k));
+                return Some(CustomScreenChoice::Unpick(k));
             }
             if joy.pressed.contains(Keys::R) {
                 if let Some(&slot) = screen.selection().get(k as usize) {
@@ -596,12 +596,12 @@ impl Layer {
             }
             // A on the slot under the cursor (`off_8028C9C`).
             ScreenKey::A => match screen.slots[self.cursor as usize].kind {
-                SlotKind::Chip { .. } | SlotKind::Offered(_) => Some(ScreenChoice::Pick(self.cursor)),
-                SlotKind::Ok => Some(ScreenChoice::Ok),
-                SlotKind::Button { .. } => Some(ScreenChoice::Press(self.cursor)),
+                SlotKind::Chip { .. } | SlotKind::Offered(_) => Some(CustomScreenChoice::Pick(self.cursor)),
+                SlotKind::Ok => Some(CustomScreenChoice::Ok),
+                SlotKind::Button { .. } => Some(CustomScreenChoice::Press(self.cursor)),
                 SlotKind::Empty | SlotKind::Hidden => None,
             },
-            ScreenKey::B => Some(ScreenChoice::TakeBack),
+            ScreenKey::B => Some(CustomScreenChoice::TakeBack),
             ScreenKey::Start => {
                 if self.cursor != OK_SLOT || self.pick_cursor.is_some() || self.away {
                     self.play(ScreenSound::Cursor);
@@ -747,15 +747,15 @@ impl Layer {
     /// OK's slot, the slot a pick taken back goes back to. A pointer
     /// player's cursor so follows their choices in a replay, which carries
     /// no gestures.
-    fn cursor_to_choice(&mut self, c: ScreenChoice, screen: &Screen) {
+    fn cursor_to_choice(&mut self, c: CustomScreenChoice, screen: &Screen) {
         let slot = match c {
-            ScreenChoice::Pick(s) | ScreenChoice::Press(s) | ScreenChoice::Release(s) => s,
-            ScreenChoice::Ok => OK_SLOT,
-            ScreenChoice::Unpick(k) => match screen.selection().get(k as usize) {
+            CustomScreenChoice::Pick(s) | CustomScreenChoice::Press(s) | CustomScreenChoice::Release(s) => s,
+            CustomScreenChoice::Ok => OK_SLOT,
+            CustomScreenChoice::Unpick(k) => match screen.selection().get(k as usize) {
                 Some(&s) => s,
                 None => return,
             },
-            ScreenChoice::TakeBack | ScreenChoice::ChooseForm(_) | ScreenChoice::Unchoose => return,
+            CustomScreenChoice::TakeBack | CustomScreenChoice::ChooseForm(_) | CustomScreenChoice::Unchoose => return,
         };
         let there = slot == self.cursor && self.pick_cursor.is_none() && !self.away;
         if !there && screen.slots.get(slot as usize).is_some_and(|s| !s.kind.is_absent()) {
@@ -819,10 +819,10 @@ impl Layer {
                 // chip released, which no key does.)
                 let holds = screen.hold.is_some_and(|h| screen.button_slot(s) == Some(h.button));
                 let choice = match screen.slots[s as usize].kind {
-                    SlotKind::Chip { .. } | SlotKind::Offered(_) => ScreenChoice::Pick(s),
-                    SlotKind::Ok => ScreenChoice::Ok,
-                    SlotKind::Button { .. } if holds => ScreenChoice::Release(s),
-                    SlotKind::Button { .. } => ScreenChoice::Press(s),
+                    SlotKind::Chip { .. } | SlotKind::Offered(_) => CustomScreenChoice::Pick(s),
+                    SlotKind::Ok => CustomScreenChoice::Ok,
+                    SlotKind::Button { .. } if holds => CustomScreenChoice::Release(s),
+                    SlotKind::Button { .. } => CustomScreenChoice::Press(s),
                     SlotKind::Empty | SlotKind::Hidden => return Pointed::Nothing,
                 };
                 Pointed::Choice(choice)
@@ -831,7 +831,7 @@ impl Layer {
             Gesture::Click(Some(Target::Pick(k))) => {
                 let Some(&slot) = screen.selection().get(k as usize) else { return Pointed::Nothing };
                 self.put_cursor(slot);
-                Pointed::Choice(ScreenChoice::Unpick(k))
+                Pointed::Choice(CustomScreenChoice::Unpick(k))
             }
             // (The tab opens the list as UP does, from anywhere.)
             Gesture::Click(Some(Target::FormTab)) => {
@@ -866,7 +866,7 @@ impl Layer {
     /// chips, on nothing), closes it, as B does; a describe is R on the
     /// entry. None: it takes nothing, and the keys
     /// have the tick.
-    fn point_in_list(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<Option<ScreenChoice>> {
+    fn point_in_list(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<Option<CustomScreenChoice>> {
         let gesture = self.gesture?;
         let list = p.form_list.unwrap_or_default();
         let open = list.chosen.is_none();
@@ -883,9 +883,9 @@ impl Layer {
             Gesture::Click(Some(Target::Form(k))) if k < list.count => {
                 if open {
                     self.list_cursor = k;
-                    Some(Some(ScreenChoice::ChooseForm(k)))
+                    Some(Some(CustomScreenChoice::ChooseForm(k)))
                 } else if list.chosen == Some(k) {
-                    Some(Some(ScreenChoice::Unchoose))
+                    Some(Some(CustomScreenChoice::Unchoose))
                 } else {
                     self.play(ScreenSound::Refused);
                     Some(None)
@@ -949,7 +949,7 @@ impl Layer {
     /// choosing's own, `sub_8026D06`, `sub_8026E4C`, `sub_8026E98`, the
     /// rules' form list's windows): its keys and its drawing. The form
     /// list's A is the tick's choice.
-    fn step_sub(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<ScreenChoice> {
+    fn step_sub(&mut self, p: &Presented, layout: &CustomScreenLayout) -> Option<CustomScreenChoice> {
         let (screen, view, folder) = (p.screen, &p.view, p.folder);
         let joy = self.joypad;
         let late = screen.look.late_turns;
@@ -1074,7 +1074,7 @@ impl Layer {
         layout: &CustomScreenLayout,
         regular: bool,
         late: bool,
-    ) -> (bool, Option<ScreenChoice>) {
+    ) -> (bool, Option<CustomScreenChoice>) {
         let joy = self.joypad;
         // (`custom.draw_regular`: after the tick's count where the choosing
         // counts first.)
@@ -1141,7 +1141,7 @@ impl Layer {
     /// choice: a marked one the rules refuse); then B closes the window,
     /// START closes it with the screen's cursor on OK, and R describes the
     /// form under the cursor (its own, of whichever game it is).
-    fn list_keys(&mut self, joy: Joypad, p: &Presented, layout: &CustomScreenLayout) -> Option<ScreenChoice> {
+    fn list_keys(&mut self, joy: Joypad, p: &Presented, layout: &CustomScreenLayout) -> Option<CustomScreenChoice> {
         let view = &p.view;
         let list = p.form_list.unwrap_or_default();
         if list.chosen.is_none() {
@@ -1161,7 +1161,7 @@ impl Layer {
                 return None;
             }
             if joy.pressed.contains(Keys::A) {
-                return Some(ScreenChoice::ChooseForm(self.list_cursor));
+                return Some(CustomScreenChoice::ChooseForm(self.list_cursor));
             }
         }
         if joy.pressed.contains(Keys::B) {

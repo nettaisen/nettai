@@ -372,7 +372,7 @@ made alone and changed at any tick of the set (`Player::set_opponent`,
   charges, uses its chips and presses L and R (never START);
 - **on its custom screen** (`OnCustomScreen`): it chooses OK with nothing
   picked, or the first chip it can and then OK (the default): the bot
-  chooses (`driver::bot_tick`, `ok_tick`: a `ScreenChoice` every other
+  chooses (`driver::bot_tick`, `ok_tick`: a `CustomScreenChoice` every other
   tick, nothing held), with no cursor of its own to walk.
 
 **Each side's layer.** The custom screen takes choices; the cursor and what

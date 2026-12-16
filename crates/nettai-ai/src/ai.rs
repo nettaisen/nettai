@@ -12,7 +12,7 @@ use crate::protocol::ButtonEffect;
 use crate::sim;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::setup::SetScore;
 use nettai_battle::{Battle, Content};
 use nettai_content_api::PanelPos;
@@ -87,7 +87,7 @@ type ScreenAnswer = (u64, Result<ScreenOutcome, String>);
 
 #[derive(Clone)]
 struct ScreenOutcome {
-    choice: Option<ScreenChoice>,
+    choice: Option<CustomScreenChoice>,
     button_effects: [ButtonEffect; SLOTS],
 }
 
@@ -316,7 +316,7 @@ struct RoundState {
     refused_forms: u8,
     button_effects: [ButtonEffect; SLOTS],
     buttons_probed: bool,
-    last_screen_sent: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+    last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
     pending_screen: Option<(u64, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
     opener_at: Option<u32>,
 }
@@ -449,7 +449,7 @@ impl AiController {
         }
     }
 
-    fn step_screen(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Option<ScreenChoice> {
+    fn step_screen(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Option<CustomScreenChoice> {
         if r.t > 0 {
             r.attack_log.push(b);
         }
@@ -515,8 +515,8 @@ impl AiController {
             && cur_att == att0
         {
             match prev {
-                ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => r.refused_slots |= 1 << sl,
-                ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => r.refused_forms |= 1 << k,
+                CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => r.refused_slots |= 1 << sl,
+                CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => r.refused_forms |= 1 << k,
                 _ => {}
             }
         } else {
@@ -752,7 +752,7 @@ impl Ai for AiController {
         keys
     }
 
-    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice> {
         let mut r = self.ensure_round(b);
         let choice = self.step_screen(b, side, &mut r);
         r.t = r.t.wrapping_add(1);
@@ -865,7 +865,7 @@ impl Ai for WaitingController {
         }
     }
 
-    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+    fn custom_screen(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice> {
         match self.ready() {
             Some(ai) => ai.custom_screen(b, side),
             None => None,
@@ -897,7 +897,7 @@ mod tests {
             let mut b = nettai_match::Set::of(&content, &m, 11).start();
             let mut live = AiController::of(net.clone(), Difficulty::Hard, 17).unwrap();
             let mut inline = AiController::inline(net.clone(), Difficulty::Hard, 17).unwrap();
-            let ok = nettai_battle::PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+            let ok = nettai_battle::PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
             let mut seen = 0;
             for _ in 0..1200 {
                 if sim::fight_runs(&b) {

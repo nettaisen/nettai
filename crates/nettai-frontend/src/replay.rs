@@ -666,7 +666,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pointer_played_set_plays_back_its_choices_cursors() {
         use crate::driver::short_set::pointing;
-        use nettai_battle::ScreenChoice;
+        use nettai_battle::CustomScreenChoice;
         use nettai_battle::battle::mode;
         use nettai_battle::input::Keys;
         for (content, game) in [
@@ -709,7 +709,7 @@ pub(crate) mod tests {
                 for side in 0..2 {
                     let delay = replay.ticks[tick].delays[side] as usize;
                     let read = replay.ticks.get(tick + delay).map(|t| PlayerTick::from_word(t.inputs[side]).choice);
-                    if let Some(Some(ScreenChoice::Pick(_) | ScreenChoice::Press(_) | ScreenChoice::Release(_) | ScreenChoice::Ok | ScreenChoice::Unpick(_))) = read {
+                    if let Some(Some(CustomScreenChoice::Pick(_) | CustomScreenChoice::Press(_) | CustomScreenChoice::Release(_) | CustomScreenChoice::Ok | CustomScreenChoice::Unpick(_))) = read {
                         let shown = p.driver.layers()[side].map(|l| (l.cursor, l.pick_cursor));
                         assert_eq!(shown, seen[tick][side], "{game}: side {side} tick {tick}: {read:?}");
                         compared[side] += 1;

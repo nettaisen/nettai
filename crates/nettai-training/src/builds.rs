@@ -766,10 +766,10 @@ mod tests {
                     let mut b = nettai_match::Set::of(&c, &m, i as u32).start();
                     let mut rng = nettai_netplay::rng::SplitMix64::new(i as u64);
                     for _ in 0..3000 {
-                        use nettai_battle::input::{Keys, ScreenChoice};
+                        use nettai_battle::input::{Keys, CustomScreenChoice};
                         let keys = [0u16, 1].map(|_| Keys::from_bits_retain(rng.next_u64() as u16) & Keys::BUTTONS - (Keys::SELECT | Keys::START));
                         let input = if b.round.mode == nettai_battle::battle::mode::CUSTOM {
-                            [nettai_battle::PlayerTick::default().with_choice(Some(ScreenChoice::Ok)); 2]
+                            [nettai_battle::PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok)); 2]
                         } else {
                             [nettai_battle::PlayerTick::buttons(keys[0]), nettai_battle::PlayerTick::buttons(keys[1])]
                         };

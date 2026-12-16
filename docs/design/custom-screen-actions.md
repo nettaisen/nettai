@@ -111,7 +111,7 @@ sends `unpick`, `unchoose` and `release`.
 
 ## 3. The tick word and the formats
 
-- **The word**: `PlayerTick` grows an optional action, `choice: Option<ScreenChoice>`, at bits 20-25 of the word (it
+- **The word**: `PlayerTick` grows an optional action, `choice: Option<CustomScreenChoice>`, at bits 20-25 of the word (it
   is 20 bits today: buttons 0-9, the switch 10-11, the microphone 12-19). Buttons and an action, not one or the
   other: a word decided while the presented frame shows the fight lands the input delay later, maybe on the screen,
   so it has to say both. *As built (B2):* the choice is bits 20-24 (its 31 numbers fit five), and the tick carries
@@ -119,7 +119,7 @@ sends `unpick`, `unchoose` and `release`.
   describe on each of the 24 targets, a click on none; 0 none): the one the player's layer took on the tick it read
   the word's buttons. The battle never reads it. The word fills its 32 bits, so nothing masks its top any more
   (`TICK_WORD` and the replay's `INPUT_MASK` are gone). *As built (the pointer's take-backs, §2):* the choices
-  number 49 (`ScreenChoice::CODES`, 50 with none: picks 1-12, presses 13-24, OK 25, B 26, the form list's entries
+  number 49 (`CustomScreenChoice::CODES`, 50 with none: picks 1-12, presses 13-24, OK 25, B 26, the form list's entries
   27-31, `unpick` 32-36, `unchoose` 37, `release` 38-49), more than five bits hold, and the gestures 74
   (`Gesture::CODES`, 75 with none, `Away` among them) need seven, so bits 20-31 hold the two as one number: the
   gesture's plus 75 times the choice's (at most 3749 of 4096). `PlayerTick::word` and `from_word` alone know it; netplay's prediction drops
@@ -128,7 +128,7 @@ sends `unpick`, `unchoose` and `release`.
   *As built (choices only, 2026-11-01; the user: "for the mouse support in custom screen i don't actually care
   about all the mouse movement, right? i only really care about the selections/deselections and the mouse movement
   is just noise"):* the gesture is out of the tick (`PlayerTick` has no `gesture`, `Gesture` no numbers), and bits
-  20-31 hold the choice's number alone (`ScreenChoice::code`, 0-49). Nothing of the pointer is recorded or sent:
+  20-31 hold the choice's number alone (`CustomScreenChoice::code`, 0-49). Nothing of the pointer is recorded or sent:
   only what it chose, as keys' choices are. *As built (narrow words; the user: "the custom screen inputs are so
   big, do they have to be this wide?", and "microphone input can be 1 bit: max volume or silent"):* the microphone
   is bit 12 and the choice bits 13-18 (six bits hold its 50 numbers), so the word is 19 bits

@@ -3,7 +3,7 @@
 //! Architecture:
 //! - The battle engine handles exact physics/hitboxes (cloned-`Battle` rollouts
 //!   in [`sim`]), exact input-protocol discovery ([`protocol`]: `dimmed_key_reads`
-//!   & held-A commands), and exact direct `ScreenChoice` legality.
+//!   & held-A commands), and exact direct `CustomScreenChoice` legality.
 //! - A stateless multi-head Transformer ([`net::Network`]) replaces all
 //!   hand-tuned scoring/tactical heuristics:
 //!   - `value`: win expectation in `[-1, 1]` used to evaluate rollout leaves;

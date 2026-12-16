@@ -11,7 +11,7 @@
 use nettai_battle::input::Keys;
 use nettai_battle::custom::layer::{ListStage, Target};
 use nettai_battle::custom::{Phase, SlotKind};
-use nettai_battle::{PlayerTick, ScreenChoice};
+use nettai_battle::{PlayerTick, CustomScreenChoice};
 use nettai_frontend::driver::{InFight, LivePlayer, Opponent};
 use nettai_frontend::game::{Game, RomSource};
 use nettai_frontend::player::Player;
@@ -74,7 +74,7 @@ fn middle(r: Rect) -> (f32, f32) {
 
 /// A click at `(x, y)` through the pointer and a copy of the local layer: the target it was on, the tick's choice,
 /// and the layer after.
-fn click(p: &mut Player, (x, y): (f32, f32)) -> (Option<Target>, Option<ScreenChoice>, nettai_battle::custom::Layer) {
+fn click(p: &mut Player, (x, y): (f32, f32)) -> (Option<Target>, Option<CustomScreenChoice>, nettai_battle::custom::Layer) {
     let mut layer = *p.layers()[0].expect("the local layer");
     let mut pointer = ScreenPointer::default();
     let renderer = p.renderer();
@@ -92,18 +92,18 @@ fn click(p: &mut Player, (x, y): (f32, f32)) -> (Option<Target>, Option<ScreenCh
 }
 
 /// What a click on `t` chooses.
-fn expected(p: &Player, t: Target) -> Option<ScreenChoice> {
+fn expected(p: &Player, t: Target) -> Option<CustomScreenChoice> {
     let screen = p.battle().presented(0).unwrap().screen;
     match t {
         Target::Slot(s) => match screen.slots[s as usize].kind {
-            SlotKind::Chip { .. } | SlotKind::Offered(_) => Some(ScreenChoice::Pick(s)),
-            SlotKind::Ok => Some(ScreenChoice::Ok),
-            SlotKind::Button { .. } if screen.hold.is_some_and(|h| screen.button_slot(s) == Some(h.button)) => Some(ScreenChoice::Release(s)),
-            SlotKind::Button { .. } => Some(ScreenChoice::Press(s)),
+            SlotKind::Chip { .. } | SlotKind::Offered(_) => Some(CustomScreenChoice::Pick(s)),
+            SlotKind::Ok => Some(CustomScreenChoice::Ok),
+            SlotKind::Button { .. } if screen.hold.is_some_and(|h| screen.button_slot(s) == Some(h.button)) => Some(CustomScreenChoice::Release(s)),
+            SlotKind::Button { .. } => Some(CustomScreenChoice::Press(s)),
             SlotKind::Empty | SlotKind::Hidden => None,
         },
-        Target::Pick(k) => Some(ScreenChoice::Unpick(k)),
-        Target::Form(k) => Some(ScreenChoice::ChooseForm(k)),
+        Target::Pick(k) => Some(CustomScreenChoice::Unpick(k)),
+        Target::Form(k) => Some(CustomScreenChoice::ChooseForm(k)),
         Target::FormTab | Target::FormExit => None,
     }
 }
@@ -317,7 +317,7 @@ fn exe6_unchoosing_a_cross_keeps_the_picks() {
     open_form_list(&mut p, size, label);
     let entry = middle(box_of(&mut p, Target::Form(0)));
     let (_, choice, _) = click(&mut p, entry);
-    assert_eq!(choice, Some(ScreenChoice::Unchoose), "{label}: a click on the Cross chosen");
+    assert_eq!(choice, Some(CustomScreenChoice::Unchoose), "{label}: a click on the Cross chosen");
     click_on(&mut p, Target::Form(0));
     p.tick(Keys::empty());
     p.tick(Keys::empty());

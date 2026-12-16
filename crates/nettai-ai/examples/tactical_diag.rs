@@ -13,7 +13,7 @@ use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::{ChipHandle, FormHandle, PanelPos};
 use nettai_netplay::rng::SplitMix64;
@@ -175,7 +175,7 @@ fn run_aura_episode(
     let mut srng = SplitMix64::new(seed);
     let mut refused_slots = 0u16;
     let mut refused_forms = 0u8;
-    let mut last_sent: Option<(ScreenChoice, u8, Option<FormHandle>, bool, u16)> = None;
+    let mut last_sent: Option<(CustomScreenChoice, u8, Option<FormHandle>, bool, u16)> = None;
     for n in 0..=net.screen_decisions() {
         let Some(scr) = b.custom.sides[0].screen.filter(|s| s.phase == Phase::Choosing) else {
             break;
@@ -192,8 +192,8 @@ fn run_aura_episode(
             && cur_att == att0
         {
             match prev {
-                ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => refused_slots |= 1 << sl,
-                ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => refused_forms |= 1 << k,
+                CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => refused_slots |= 1 << sl,
+                CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => refused_forms |= 1 << k,
                 _ => {}
             }
         }
@@ -211,12 +211,12 @@ fn run_aura_episode(
         };
         last_sent = Some((dec.choice, scr.selected, scr.form, scr.trade.is_some(), cur_att));
         b = search::preview_screen_choice(&b, 0, dec.choice, srng.next_u64());
-        if dec.choice == ScreenChoice::Ok {
+        if dec.choice == CustomScreenChoice::Ok {
             break;
         }
     }
     if b.round.mode == mode::CUSTOM {
-        b = search::preview_screen_choice(&b, 0, ScreenChoice::Ok, srng.next_u64());
+        b = search::preview_screen_choice(&b, 0, CustomScreenChoice::Ok, srng.next_u64());
     }
     if !sim::fight_runs(&b) {
         return None;
@@ -382,8 +382,8 @@ fn run_slash_trials(
     }) else {
         return;
     };
-    let mut start = search::preview_screen_choice(base_screen, 0, ScreenChoice::ChooseForm(k as u8), 77);
-    start = search::preview_screen_choice(&start, 0, ScreenChoice::Ok, 91);
+    let mut start = search::preview_screen_choice(base_screen, 0, CustomScreenChoice::ChooseForm(k as u8), 77);
+    start = search::preview_screen_choice(&start, 0, CustomScreenChoice::Ok, 91);
     if !sim::fight_runs(&start) || !is_slash_cross(&start, start.stats[0].form) {
         return;
     }

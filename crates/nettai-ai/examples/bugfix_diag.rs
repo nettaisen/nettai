@@ -11,7 +11,7 @@ use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS, SlotKind};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::ChipHandle;
 use nettai_netplay::rng::SplitMix64;
@@ -54,7 +54,7 @@ fn eval_one(
     let mut refused_forms = 0u8;
     let mut button_effects = [ButtonEffect::None; SLOTS];
     let mut buttons_probed = false;
-    let mut last_sent: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
+    let mut last_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
     let mut picked_bugfix = false;
     let mut fired_bugfix = false;
     let mut bugs_cleared = false;
@@ -79,8 +79,8 @@ fn eval_one(
                     && scr.selected == sel0 && scr.form == form0 && scr.trade.is_some() == trade0 && cur_att == att0
                 {
                     match prev {
-                        ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => refused_slots |= 1 << sl,
-                        ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => refused_forms |= 1 << k,
+                        CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => refused_slots |= 1 << sl,
+                        CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => refused_forms |= 1 << k,
                         _ => {}
                     }
                 } else {
@@ -108,7 +108,7 @@ fn eval_one(
                 }
             }
             if b.custom.sides[1].screen.is_some_and(|s| s.phase == Phase::Choosing) {
-                ticks[1] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                ticks[1] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
             }
         } else if sim::fight_runs(&b) {
             if !entered_fight {

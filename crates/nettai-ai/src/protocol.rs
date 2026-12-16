@@ -5,7 +5,7 @@
 use crate::sim::{fight_runs, navi_ref, step_battle, step_ticks};
 use nettai_battle::custom::ButtonCell;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::kinds::player::NaviAction;
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::FormHandle;
@@ -24,7 +24,7 @@ pub const DIMMED_INTERACTIVE_KEYS: Keys = Keys::from_bits_truncate(
         | Keys::R.bits(),
 );
 
-/// Legal custom-screen slot indices for `ScreenChoice::Pick`/`Press`/`Ok` (excluding `refused` bitmask).
+/// Legal custom-screen slot indices for `CustomScreenChoice::Pick`/`Press`/`Ok` (excluding `refused` bitmask).
 pub fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
     let mut out = [false; SLOTS];
     if screen.phase != Phase::Choosing {
@@ -44,7 +44,7 @@ pub fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
     out
 }
 
-/// Legal form-list entries for `ScreenChoice::Form(k)` (excluding `refused_forms` bitmask).
+/// Legal form-list entries for `CustomScreenChoice::Form(k)` (excluding `refused_forms` bitmask).
 pub fn legal_forms(b: &Battle, side: u8, refused_forms: u8) -> [bool; FORM_LIST_ENTRIES] {
     let mut out = [false; FORM_LIST_ENTRIES];
     let Some(_screen) = b.custom.sides[side as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing) else {
@@ -72,7 +72,7 @@ pub enum ButtonEffect {
     Other,
 }
 
-/// Probe pressing a rules button slot on a cloned battle via direct `ScreenChoice::Press(slot)`.
+/// Probe pressing a rules button slot on a cloned battle via direct `CustomScreenChoice::Press(slot)`.
 pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     let Some(before) = b.custom.sides[side as usize].screen else {
         return ButtonEffect::None;
@@ -80,7 +80,7 @@ pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     let offered_before = b.offer(side).and_then(|o| o.form);
     let mut copy = b.clone();
     let mut both = [PlayerTick::default(); 2];
-    both[side as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Press(slot)));
+    both[side as usize] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Press(slot)));
     if !step_ticks(&mut copy, both) {
         return ButtonEffect::None;
     }

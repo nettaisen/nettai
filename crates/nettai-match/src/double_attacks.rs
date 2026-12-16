@@ -412,14 +412,14 @@ fn d_hero_fires_after_a_paused_switch() {
     }
     // MegaMan leaves in Full Synchro.
     b.stats[0].mood = 0xFF;
-    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok)), Default::default()], Default::default());
+    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok)), Default::default()], Default::default());
     let before = hp(&b, 1);
     let (mut controllers, mut navis) = (0, 0);
     let names = content.assets.names(nettai_content_api::AssetKind::Sound);
     let (mut landed, mut telop) = (None, None);
     for t in 0..1500 {
         if b.custom.sides[1].built.is_none() && b.custom.sides[1].screen.is_some_and(|s| s.phase == Phase::Choosing) {
-            b.tick(&[Default::default(), PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok))], Default::default());
+            b.tick(&[Default::default(), PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok))], Default::default());
             continue;
         }
         b.tick(&Default::default(), Default::default());

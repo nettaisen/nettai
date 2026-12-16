@@ -262,7 +262,7 @@ own observation and retraining.)
   code it doesn't come in).
 - **An entry of the form list.** One of the 5 entries of the rules' form list (`Battle::form_list`; the list's
   window and cursor are the side's layer's, `Layer::list_stage`, `Layer::list_cursor`, its choice the screen's
-  `ScreenChoice::ChooseForm`: EXE6's Crosses), allowed while no entry is chosen,
+  `CustomScreenChoice::ChooseForm`: EXE6's Crosses), allowed while no entry is chosen,
   for an entry that holds a form, isn't marked (a Cross used this battle) and wasn't refused on this screen, where
   the key probe found the key that opens the list. The navigator walks the cursor back to where the probe was made,
   presses that key, presses a direction in the list till its cursor is on the entry (a direction that doesn't move

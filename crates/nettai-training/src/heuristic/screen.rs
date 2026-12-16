@@ -1,7 +1,7 @@
 //! Custom screen planner: combinatorial hand selection (with Program Advance
 //! detection, setup→payoff combo ordering, and optimal modifier folding),
 //! matchup-aware form selection (Crosses / Beast Out / Beast Over / EXE4 & EXE5 Soul Unison),
-//! and generic button probing (re-deal, capsules), emitting direct [`ScreenChoice`]s.
+//! and generic button probing (re-deal, capsules), emitting direct [`CustomScreenChoice`]s.
 
 use super::fight::LevelConfig;
 use nettai_ai::sim::{navi_hp, navi_max_hp, navi_ref, seen_to, step_ticks};
@@ -12,7 +12,7 @@ use nettai_battle::content::{
 use nettai_battle::custom::builder::{self, Marks, Pick};
 use nettai_battle::custom::screen::{ButtonCell, FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind, SlotState};
 use nettai_battle::custom::FolderChip;
-use nettai_battle::input::ScreenChoice;
+use nettai_battle::input::CustomScreenChoice;
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::{ChipHandle, FormHandle};
 use nettai_netplay::rng::SplitMix64;
@@ -24,14 +24,14 @@ const MAX_SCREEN_DECISIONS: u16 = 20;
 #[derive(Clone, Debug, Default)]
 pub struct ScreenPlanner {
     decisions: u16,
-    queue: VecDeque<ScreenChoice>,
+    queue: VecDeque<CustomScreenChoice>,
     tried_form_list: bool,
     tried_soul_offer: bool,
     tried_redeal: bool,
     probed_buttons: u16,
     refused_slots: u16,
     refused_forms: u8,
-    last_sent: Option<(ScreenChoice, u8, Option<FormHandle>, bool, u16)>,
+    last_sent: Option<(CustomScreenChoice, u8, Option<FormHandle>, bool, u16)>,
 }
 
 pub fn legal_slots(screen: &Screen, refused: u16) -> [bool; SLOTS] {
@@ -82,8 +82,8 @@ impl ScreenPlanner {
         *self = ScreenPlanner::default();
     }
 
-    /// Choose the next direct [`ScreenChoice`] while the screen is choosing.
-    pub fn decide(&mut self, b: &Battle, side: u8, cfg: LevelConfig, rng: &mut SplitMix64) -> Option<ScreenChoice> {
+    /// Choose the next direct [`CustomScreenChoice`] while the screen is choosing.
+    pub fn decide(&mut self, b: &Battle, side: u8, cfg: LevelConfig, rng: &mut SplitMix64) -> Option<CustomScreenChoice> {
         let s = &b.custom.sides[side as usize];
         let screen = s.screen.as_ref().filter(|_| s.in_custom)?;
         if screen.phase != Phase::Choosing {
@@ -101,10 +101,10 @@ impl ScreenPlanner {
             && cur_att == att0
         {
             match prev {
-                ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => {
+                CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => {
                     self.refused_slots |= 1 << sl;
                 }
-                ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => {
+                CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => {
                     self.refused_forms |= 1 << k;
                 }
                 _ => {}
@@ -114,7 +114,7 @@ impl ScreenPlanner {
         // Hard safety cap so the AI can never stall a custom screen.
         if self.decisions >= MAX_SCREEN_DECISIONS {
             self.decisions += 1;
-            return Some(ScreenChoice::Ok);
+            return Some(CustomScreenChoice::Ok);
         }
 
         let legal_s = legal_slots(screen, self.refused_slots);
@@ -125,7 +125,7 @@ impl ScreenPlanner {
             .filter(|&&sl| matches!(screen.slots[sl as usize].kind, SlotKind::Chip { .. }))
             .count();
 
-        let emit = |choice: ScreenChoice, this: &mut Self| -> Option<ScreenChoice> {
+        let emit = |choice: CustomScreenChoice, this: &mut Self| -> Option<CustomScreenChoice> {
             this.decisions += 1;
             this.last_sent = Some((choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
             Some(choice)
@@ -134,18 +134,18 @@ impl ScreenPlanner {
         // Drain queued planned choices while they remain legal.
         if let Some(&front) = self.queue.front() {
             // If we're queued to press a FormOffer button immediately after picking our sacrifice chip, let it run!
-            let is_queued_button = matches!(front, ScreenChoice::Press(_));
+            let is_queued_button = matches!(front, CustomScreenChoice::Press(_));
             if !is_queued_button && picked_chips > 0 {
                 // Check if a newly-enabled non-trade button (e.g. EXE5 Capsules) became selectable.
                 if let Some(btn_slot) = self.pick_post_pick_button(b, side, screen, &legal_s, cfg, rng) {
-                    return emit(ScreenChoice::Press(btn_slot), self);
+                    return emit(CustomScreenChoice::Press(btn_slot), self);
                 }
             }
             while let Some(next) = self.queue.pop_front() {
                 let ok = match next {
-                    ScreenChoice::Pick(slot) | ScreenChoice::Press(slot) => (slot as usize) < SLOTS && legal_s[slot as usize],
-                    ScreenChoice::ChooseForm(entry) => (entry as usize) < FORM_LIST_ENTRIES && legal_f[entry as usize],
-                    ScreenChoice::Ok => true,
+                    CustomScreenChoice::Pick(slot) | CustomScreenChoice::Press(slot) => (slot as usize) < SLOTS && legal_s[slot as usize],
+                    CustomScreenChoice::ChooseForm(entry) => (entry as usize) < FORM_LIST_ENTRIES && legal_f[entry as usize],
+                    CustomScreenChoice::Ok => true,
                     _ => true,
                 };
                 if ok {
@@ -154,9 +154,9 @@ impl ScreenPlanner {
             }
         } else if picked_chips > 0 {
             if let Some(btn_slot) = self.pick_post_pick_button(b, side, screen, &legal_s, cfg, rng) {
-                return emit(ScreenChoice::Press(btn_slot), self);
+                return emit(CustomScreenChoice::Press(btn_slot), self);
             }
-            return emit(ScreenChoice::Ok, self);
+            return emit(CustomScreenChoice::Ok, self);
         }
 
         // ---- Fresh planning (picked_chips == 0, including right after a Soul Unison trade!) ----
@@ -166,7 +166,7 @@ impl ScreenPlanner {
         if !self.tried_form_list && screen.form.is_none() && screen.trade.is_none() && b.form(side as usize).base {
             self.tried_form_list = true;
             if let Some(entry) = choose_form_list_entry(b, side, screen, &s.folder, &legal_f, enemy_elem, cfg, rng) {
-                return emit(ScreenChoice::ChooseForm(entry), self);
+                return emit(CustomScreenChoice::ChooseForm(entry), self);
             }
         }
 
@@ -174,8 +174,8 @@ impl ScreenPlanner {
         if !self.tried_soul_offer && screen.form.is_none() && screen.trade.is_none() && b.form(side as usize).base {
             self.tried_soul_offer = true;
             if let Some((chip_slot, btn_slot)) = plan_soul_unison(b, side, screen, &s.folder, &legal_s, enemy_elem, cfg, rng) {
-                self.queue.push_back(ScreenChoice::Press(btn_slot));
-                return emit(ScreenChoice::Pick(chip_slot), self);
+                self.queue.push_back(CustomScreenChoice::Press(btn_slot));
+                return emit(CustomScreenChoice::Pick(chip_slot), self);
             }
         }
 
@@ -189,18 +189,18 @@ impl ScreenPlanner {
 
         // 4. Probe any selectable pre-pick buttons (e.g. Beast Out, Beast Over, ChpShufl re-deal).
         if let Some(btn_slot) = self.pick_pre_pick_button(b, side, screen, &legal_s, &best_hand, enemy_elem, cfg, rng) {
-            return emit(ScreenChoice::Press(btn_slot), self);
+            return emit(CustomScreenChoice::Press(btn_slot), self);
         }
 
         // 5. Queue the planned chip picks + OK.
         for slot in best_hand.slots {
             if legal_s[slot as usize] {
-                self.queue.push_back(ScreenChoice::Pick(slot));
+                self.queue.push_back(CustomScreenChoice::Pick(slot));
             }
         }
-        self.queue.push_back(ScreenChoice::Ok);
+        self.queue.push_back(CustomScreenChoice::Ok);
 
-        let first = self.queue.pop_front().unwrap_or(ScreenChoice::Ok);
+        let first = self.queue.pop_front().unwrap_or(CustomScreenChoice::Ok);
         emit(first, self)
     }
 
@@ -367,7 +367,7 @@ fn plan_soul_unison(
         // Probe picking `slot` on a cloned battle and see if `offer_btn` becomes Selectable!
         let mut copy = b.clone();
         let mut both = [PlayerTick::default(); 2];
-        both[side as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Pick(slot)));
+        both[side as usize] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Pick(slot)));
         if !step_ticks(&mut copy, both) {
             continue;
         }
@@ -406,7 +406,7 @@ pub enum ButtonEffect {
     Other,
 }
 
-/// Probe pressing a rules button slot on a cloned battle via direct `ScreenChoice::Press(slot)`.
+/// Probe pressing a rules button slot on a cloned battle via direct `CustomScreenChoice::Press(slot)`.
 pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     let Some(before) = b.custom.sides[side as usize].screen else {
         return ButtonEffect::None;
@@ -414,7 +414,7 @@ pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     let offered_before = b.offer(side).and_then(|o| o.form);
     let mut copy = b.clone();
     let mut both = [PlayerTick::default(); 2];
-    both[side as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Press(slot)));
+    both[side as usize] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Press(slot)));
     if !step_ticks(&mut copy, both) {
         return ButtonEffect::None;
     }

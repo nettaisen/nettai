@@ -1,6 +1,6 @@
 //! One player's custom screen: the slots, the selection and the rules'
 //! windows (Beast Out, a Cross chosen), driven by that player's choices
-//! (`ScreenChoice`). The original runs this on each console for its own
+//! (`CustomScreenChoice`). The original runs this on each console for its own
 //! player only (`sub_8026A88` and its states); here both players' screens
 //! run in the simulation. Where the cursor is and what only shows (R's
 //! description, L's message, SELECT's hiding, the form list's browsing) are
@@ -18,7 +18,7 @@ use crate::content::{ButtonHandle, WindowHandle};
 use nettai_content_api::ChipHandle;
 use crate::content::{ChipClass, ChipCode, CustomScreenLayout, HoverRuns, InvalidPicks, ScreenKey, SlotMoves, SpecialCodes, TemplateSlot};
 use crate::hud::{Banner, BannerStatus};
-use crate::input::ScreenChoice;
+use crate::input::CustomScreenChoice;
 use crate::kinds::player::Emotion;
 use crate::content::FormTraits;
 use super::builder::Marks;
@@ -774,7 +774,7 @@ impl Screen {
     /// camera), then the console's HUD banner.
     pub fn tick(
         &mut self,
-        choice: Option<ScreenChoice>,
+        choice: Option<CustomScreenChoice>,
         view: &PlayerView,
         folder: &mut BattleFolder,
         console: &mut Console,
@@ -800,7 +800,7 @@ impl Screen {
     /// A tick: `choice` the player's, `time_up` the time limit's last.
     fn run(
         &mut self,
-        choice: Option<ScreenChoice>,
+        choice: Option<CustomScreenChoice>,
         time_up: bool,
         view: &PlayerView,
         folder: &mut BattleFolder,
@@ -875,7 +875,7 @@ impl Screen {
     /// time limit).
     fn step(
         &mut self,
-        choice: Option<ScreenChoice>,
+        choice: Option<CustomScreenChoice>,
         time_up: bool,
         view: &PlayerView,
         folder: &mut BattleFolder,
@@ -1132,22 +1132,22 @@ impl Screen {
     /// rules' form list's entry chosen.
     fn choose(
         &mut self,
-        choice: ScreenChoice,
+        choice: CustomScreenChoice,
         view: &PlayerView,
         folder: &mut BattleFolder,
         console: &mut Console,
         extras: &mut dyn super::Extras,
     ) -> Option<Request> {
         match choice {
-            ScreenChoice::Pick(slot) => self.pick(slot, view, folder, extras),
-            ScreenChoice::Press(slot) => self.press(slot, folder, console, extras),
-            ScreenChoice::Ok => return self.press_ok(view),
-            ScreenChoice::TakeBack => self.deselect(view, folder, extras),
+            CustomScreenChoice::Pick(slot) => self.pick(slot, view, folder, extras),
+            CustomScreenChoice::Press(slot) => self.press(slot, folder, console, extras),
+            CustomScreenChoice::Ok => return self.press_ok(view),
+            CustomScreenChoice::TakeBack => self.deselect(view, folder, extras),
             // (A list whose rules take no choice of it: nothing.)
-            ScreenChoice::ChooseForm(entry) => extras.choose_form(self, folder, entry),
-            ScreenChoice::Unpick(place) => self.unpick(place, view, folder, extras),
-            ScreenChoice::Unchoose => self.unchoose(view, folder, extras),
-            ScreenChoice::Release(slot) => self.release(slot, view, folder, extras),
+            CustomScreenChoice::ChooseForm(entry) => extras.choose_form(self, folder, entry),
+            CustomScreenChoice::Unpick(place) => self.unpick(place, view, folder, extras),
+            CustomScreenChoice::Unchoose => self.unchoose(view, folder, extras),
+            CustomScreenChoice::Release(slot) => self.release(slot, view, folder, extras),
         }
         None
     }

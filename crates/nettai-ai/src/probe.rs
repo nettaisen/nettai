@@ -14,7 +14,7 @@ use nettai_battle::custom::PlayerSetup;
 use nettai_battle::field::{PanelFlags, PanelType};
 use nettai_battle::hand::ChipHand;
 use nettai_battle::hud::CustomGauge;
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::setup::{BattleSettings, HostKeys, NaviStats, RoundSetup, SetScore};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::{ChipHandle, FieldType, FieldValue, NaviHandle, ObjectRef, PanelPos, Pool, Registry, StageHandle, Value};
@@ -107,7 +107,7 @@ fn build_base_battle(content: &Arc<Content>) -> Option<Battle> {
         if b.round.mode == mode::CUSTOM {
             for side in 0..2 {
                 if b.custom.sides[side].screen.is_some_and(|scr| scr.phase == Phase::Choosing) {
-                    ticks[side] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                    ticks[side] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
                 }
             }
         }

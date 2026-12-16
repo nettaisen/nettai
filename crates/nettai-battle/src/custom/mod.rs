@@ -5,7 +5,7 @@
 //!
 //! In the original each console runs only its own player's screen and
 //! receives the other's result over the link. Here both screens run inside
-//! the simulation, each driven by its player's choices (`ScreenChoice`, in
+//! the simulation, each driven by its player's choices (`CustomScreenChoice`, in
 //! the tick's input), and a result arrives once its words have gone over,
 //! one a tick, so the fight resumes when the original's would have over a
 //! link that delivered at once. The cursor and what only shows are each
@@ -31,7 +31,7 @@ use crate::battle::{Battle, BattleFlags, CustomResult};
 use crate::console::{Console, ConsoleSetup};
 use nettai_content_api::ChipHandle;
 use crate::hand::ChipHand;
-use crate::input::ScreenChoice;
+use crate::input::CustomScreenChoice;
 use crate::kinds::player::Emotion;
 use crate::setup::{BattleEffects, NaviStats};
 use crate::transform::TransformRequest;
@@ -355,7 +355,7 @@ impl Side {
     /// One tick of the player's screen with their choice of the tick, on
     /// their console. `damage`: a chip's damage for this player now
     /// (`sub_80109A4`), for the hand built at OK.
-    pub fn tick(&mut self, ctx: &Context, choice: Option<ScreenChoice>, console: &mut Console, damage: impl Fn(ChipHandle) -> u16) -> Option<Request> {
+    pub fn tick(&mut self, ctx: &Context, choice: Option<CustomScreenChoice>, console: &mut Console, damage: impl Fn(ChipHandle) -> u16) -> Option<Request> {
         self.tick_with(ctx, choice, console, damage, &mut NoExtras)
     }
 
@@ -363,7 +363,7 @@ impl Side {
     pub fn tick_with(
         &mut self,
         ctx: &Context,
-        choice: Option<ScreenChoice>,
+        choice: Option<CustomScreenChoice>,
         console: &mut Console,
         damage: impl Fn(ChipHandle) -> u16,
         extras: &mut dyn Extras,

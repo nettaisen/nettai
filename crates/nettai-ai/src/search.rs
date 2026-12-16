@@ -21,7 +21,7 @@ use nettai_battle::content::{ChipCode, ChipFlags, ChipTraits};
 use nettai_battle::custom::builder;
 use nettai_battle::custom::screen::{MAX_SELECTIONS, Phase, SLOTS, Screen, SlotKind};
 use nettai_battle::dimming::DimmingState;
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::ChipHandle;
 use nettai_netplay::rng::SplitMix64;
@@ -73,32 +73,32 @@ pub struct FightDecision {
 
 /// Output of a custom-screen decision.
 #[derive(Clone, Debug)]
-pub struct ScreenDecision {
+pub struct CustomScreenDecision {
     pub action: usize,
-    pub choice: ScreenChoice,
+    pub choice: CustomScreenChoice,
     pub pi_search: [f32; spec::SCREEN_ACTIONS],
     pub v_search: f32,
 }
 
-/// Map a direct custom-screen action index (`0..17`) to a [`ScreenChoice`].
-pub fn action_to_screen_choice(action: usize, screen: &Screen) -> ScreenChoice {
+/// Map a direct custom-screen action index (`0..17`) to a [`CustomScreenChoice`].
+pub fn action_to_screen_choice(action: usize, screen: &Screen) -> CustomScreenChoice {
     if action >= SLOTS {
-        return ScreenChoice::ChooseForm((action - SLOTS) as u8);
+        return CustomScreenChoice::ChooseForm((action - SLOTS) as u8);
     }
     match screen.slots[action].kind {
-        SlotKind::Ok => ScreenChoice::Ok,
-        SlotKind::Button { .. } => ScreenChoice::Press(action as u8),
-        SlotKind::Chip { .. } | SlotKind::Offered(_) => ScreenChoice::Pick(action as u8),
-        SlotKind::Empty | SlotKind::Hidden => ScreenChoice::Ok,
+        SlotKind::Ok => CustomScreenChoice::Ok,
+        SlotKind::Button { .. } => CustomScreenChoice::Press(action as u8),
+        SlotKind::Chip { .. } | SlotKind::Offered(_) => CustomScreenChoice::Pick(action as u8),
+        SlotKind::Empty | SlotKind::Hidden => CustomScreenChoice::Ok,
     }
 }
 
-/// Map a [`ScreenChoice`] back to its `0..17` action index (for Stage 0 imitation labels).
-pub fn screen_choice_to_action(choice: ScreenChoice, screen: &Screen) -> Option<usize> {
+/// Map a [`CustomScreenChoice`] back to its `0..17` action index (for Stage 0 imitation labels).
+pub fn screen_choice_to_action(choice: CustomScreenChoice, screen: &Screen) -> Option<usize> {
     match choice {
-        ScreenChoice::Pick(slot) | ScreenChoice::Press(slot) if (slot as usize) < SLOTS => Some(slot as usize),
-        ScreenChoice::ChooseForm(entry) if (entry as usize) < spec::FORM_ENTRIES => Some(SLOTS + entry as usize),
-        ScreenChoice::Ok => screen.slots.iter().position(|s| matches!(s.kind, SlotKind::Ok)),
+        CustomScreenChoice::Pick(slot) | CustomScreenChoice::Press(slot) if (slot as usize) < SLOTS => Some(slot as usize),
+        CustomScreenChoice::ChooseForm(entry) if (entry as usize) < spec::FORM_ENTRIES => Some(SLOTS + entry as usize),
+        CustomScreenChoice::Ok => screen.slots.iter().position(|s| matches!(s.kind, SlotKind::Ok)),
         _ => None,
     }
 }
@@ -3274,13 +3274,13 @@ pub fn decide_fight_recording(
     }
 }
 
-/// Step a cloned battle after applying a direct `ScreenChoice` on `side`.
-/// If `choice == ScreenChoice::Ok`, also sends `Ok` for the sanitized opponent and steps
+/// Step a cloned battle after applying a direct `CustomScreenChoice` on `side`.
+/// If `choice == CustomScreenChoice::Ok`, also sends `Ok` for the sanitized opponent and steps
 /// until fight start (up to 60 ticks) so `V(after)` evaluates the built hand/PA/form!
-pub fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u64) -> Battle {
+pub fn preview_screen_choice(b: &Battle, side: u8, choice: CustomScreenChoice, luck: u64) -> Battle {
     let mut c = sim::sanitize_battle(b, side, luck);
     let other = (side ^ 1) as usize;
-    if matches!(choice, ScreenChoice::Ok) {
+    if matches!(choice, CustomScreenChoice::Ok) {
         // `sanitize_battle` cleared the opponent's hidden screen; mark the sanitized opponent
         // as having confirmed an empty custom screen (reading zero hidden opponent info!) so
         // the battle engine cleanly exits `mode::CUSTOM` into `mode::FIGHTING` with our built hand/form!
@@ -3300,9 +3300,9 @@ pub fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u
     let mut both = [PlayerTick::default(); 2];
     both[side as usize] = PlayerTick::default().with_choice(Some(choice));
     let _ = sim::step_ticks(&mut c, both);
-    let max_wait = if matches!(choice, ScreenChoice::Ok) { 420 } else { 40 };
+    let max_wait = if matches!(choice, CustomScreenChoice::Ok) { 420 } else { 40 };
     for _ in 0..max_wait {
-        if matches!(choice, ScreenChoice::Ok) {
+        if matches!(choice, CustomScreenChoice::Ok) {
             if sim::fight_runs(&c) {
                 break;
             }
@@ -3310,7 +3310,7 @@ pub fn preview_screen_choice(b: &Battle, side: u8, choice: ScreenChoice, luck: u
             if c.round.mode == mode::CUSTOM
                 && c.custom.sides[side as usize].screen.is_some_and(|scr| scr.phase == Phase::Choosing)
             {
-                ticks[side as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                ticks[side as usize] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
             }
             if !sim::step_ticks(&mut c, ticks) {
                 break;
@@ -3423,7 +3423,7 @@ pub fn complete_screen_to_fight(
         }
     }
     if cur.round.mode == mode::CUSTOM {
-        cur = preview_screen_choice(&cur, side, ScreenChoice::Ok, rng.next_u64());
+        cur = preview_screen_choice(&cur, side, CustomScreenChoice::Ok, rng.next_u64());
     }
     cur
 }
@@ -3513,7 +3513,7 @@ pub(crate) fn complete_hand_fast_maximal(
         }
     }
     if cur.round.mode == mode::CUSTOM {
-        cur = preview_screen_choice(&cur, side, ScreenChoice::Ok, rng.next_u64());
+        cur = preview_screen_choice(&cur, side, CustomScreenChoice::Ok, rng.next_u64());
     }
     cur
 }
@@ -4044,7 +4044,7 @@ pub fn decide_screen(
     net: &Network,
     obs: &mut Observation,
     scratch: &mut Scratch,
-) -> Option<ScreenDecision> {
+) -> Option<CustomScreenDecision> {
     decide_screen_with_telemetry(b, side, extra, knobs, search_temp, luck, names, net, obs, scratch, None)
 }
 
@@ -4062,7 +4062,7 @@ pub fn decide_screen_with_telemetry(
     obs: &mut Observation,
     scratch: &mut Scratch,
     telemetry: Option<&Telemetry>,
-) -> Option<ScreenDecision> {
+) -> Option<CustomScreenDecision> {
     let screen = b.custom.sides[side as usize].screen.as_ref().filter(|s| b.round.mode == mode::CUSTOM && s.phase == Phase::Choosing)?;
     let legal = legal_screen_actions(b, side, extra.refused_slots, extra.refused_forms, extra.only_ok);
     if !legal.iter().any(|&v| v) {
@@ -4198,7 +4198,7 @@ pub fn decide_screen_with_telemetry(
         let mut pi = [0.0f32; spec::SCREEN_ACTIONS];
         pi[a] = 1.0;
         emit_screen_viz(a, &logits, out.value, false);
-        return Some(ScreenDecision {
+        return Some(CustomScreenDecision {
             action: a,
             choice: action_to_screen_choice(a, screen),
             pi_search: pi,
@@ -4341,7 +4341,7 @@ pub fn decide_screen_with_telemetry(
             if cur.round.mode != mode::CUSTOM {
                 break;
             }
-            cur = preview_screen_choice(&cur, side, ScreenChoice::Pick(sl as u8), rng.next_u64());
+            cur = preview_screen_choice(&cur, side, CustomScreenChoice::Pick(sl as u8), rng.next_u64());
         }
         complete_hand_fast_maximal(cur, side, &logits, extra, rng, max_dec)
     };
@@ -4354,7 +4354,7 @@ pub fn decide_screen_with_telemetry(
                 && !top_m.contains(&i)
                 && matches!(screen.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
             {
-                let probe_b = preview_screen_choice(b, side, ScreenChoice::Pick(i as u8), rng.next_u64());
+                let probe_b = preview_screen_choice(b, side, CustomScreenChoice::Pick(i as u8), rng.next_u64());
                 if probe_b.round.mode == mode::CUSTOM
                     && probe_screen_buttons(&probe_b, side).iter().any(|e| matches!(e, protocol::ButtonEffect::Form(_)))
                 {
@@ -4399,11 +4399,11 @@ pub fn decide_screen_with_telemetry(
         let mut alt_branch_end: Option<Battle> = None;
         if screen.selected == 0
             && after_first.round.mode == mode::CUSTOM
-            && matches!(choice, ScreenChoice::Pick(_))
+            && matches!(choice, CustomScreenChoice::Pick(_))
         {
             let effs = probe_screen_buttons(&after_first, side);
             if let Some(btn_slot) = effs.iter().position(|e| matches!(e, protocol::ButtonEffect::Form(_))) {
-                let after_btn = preview_screen_choice(&after_first, side, ScreenChoice::Press(btn_slot as u8), rng.next_u64());
+                let after_btn = preview_screen_choice(&after_first, side, CustomScreenChoice::Press(btn_slot as u8), rng.next_u64());
                 let end_soul = complete_hand_fast_maximal(after_btn.clone(), side, &logits, extra, &mut rng, max_dec);
                 let vs = score_fight_start(&end_soul, obs, scratch);
                 if vs > alt_branch_v {
@@ -4426,7 +4426,7 @@ pub fn decide_screen_with_telemetry(
         // For form-list choices (e.g. EXE6 Crosses) and non-Redeal buttons (e.g. Beast Out /
         // Soul / Capsule), evaluate pairing the action with all distinct compatible legal
         // code-group plans (up to 4) AND Program Advances under `screen_v2`!
-        if matches!(choice, ScreenChoice::ChooseForm(_) | ScreenChoice::Press(_))
+        if matches!(choice, CustomScreenChoice::ChooseForm(_) | CustomScreenChoice::Press(_))
             && after_first.round.mode == mode::CUSTOM
         {
             for plan in code_plans.iter().take(4) {
@@ -4448,7 +4448,7 @@ pub fn decide_screen_with_telemetry(
                 }
             }
         }
-        let end_b = if matches!(choice, ScreenChoice::Ok) {
+        let end_b = if matches!(choice, CustomScreenChoice::Ok) {
             after_first
         } else {
             complete_hand_fast_maximal(after_first, side, &logits, extra, &mut rng, max_dec)
@@ -4543,7 +4543,7 @@ pub fn decide_screen_with_telemetry(
                 ok_seq = false;
                 break;
             }
-            cur = preview_screen_choice(&cur, side, ScreenChoice::Pick(sl as u8), rng.next_u64());
+            cur = preview_screen_choice(&cur, side, CustomScreenChoice::Pick(sl as u8), rng.next_u64());
         }
         if ok_seq {
             let end_pa = complete_hand_fast_maximal(cur, side, &logits, extra, &mut rng, max_dec);
@@ -4761,7 +4761,7 @@ pub fn decide_screen_with_telemetry(
     };
     let v_out = if best_v.is_finite() { best_v } else { out.value };
     emit_screen_viz(a, &q_scores, v_out, true);
-    Some(ScreenDecision {
+    Some(CustomScreenDecision {
         action: a,
         choice: action_to_screen_choice(a, screen),
         pi_search: pi,

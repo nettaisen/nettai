@@ -15,7 +15,7 @@ use nettai_battle::custom::{BattleFolder, FolderChip, Phase, PlayerSetup, SlotKi
 use nettai_battle::content::{ChipCode, Content};
 use nettai_battle::input::Keys;
 use nettai_battle::setup::{BattleSettings, NaviStats, RoundSetup, SetScore};
-use nettai_battle::{Battle, PlayerTick, ScreenChoice, TickEvents, TickInput};
+use nettai_battle::{Battle, PlayerTick, CustomScreenChoice, TickEvents, TickInput};
 
 /// A battle stepped on the players' buttons alone.
 #[derive(Clone, Debug)]
@@ -196,7 +196,7 @@ impl Masher {
     /// those there, at random) while there is room; from the screen's 30th
     /// choosing tick, one in eight, OK; with the buster, one in twenty, a
     /// pick taken back. None while the screen doesn't choose.
-    pub fn choice(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+    pub fn choice(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice> {
         let screen = b.custom.sides[side as usize & 1].screen.as_ref().filter(|s| b.round.mode == mode::CUSTOM && s.phase == Phase::Choosing);
         let Some(screen) = screen else {
             self.choosing = 0;
@@ -205,10 +205,10 @@ impl Masher {
         self.choosing += 1;
         let r = &mut self.rng;
         if self.choosing >= CHOOSING_AT_LEAST && r.chance(1, 8) {
-            return Some(ScreenChoice::Ok);
+            return Some(CustomScreenChoice::Ok);
         }
         if self.buster && r.chance(1, 20) {
-            return Some(ScreenChoice::TakeBack);
+            return Some(CustomScreenChoice::TakeBack);
         }
         if r.chance(1, 6) && (screen.selected as usize) < MAX_SELECTIONS {
             let pickable: Vec<u8> = (0..screen.slots.len() as u8)
@@ -218,7 +218,7 @@ impl Masher {
                 })
                 .collect();
             if !pickable.is_empty() {
-                return Some(ScreenChoice::Pick(pickable[r.below(pickable.len() as u64) as usize]));
+                return Some(CustomScreenChoice::Pick(pickable[r.below(pickable.len() as u64) as usize]));
             }
         }
         None
@@ -254,7 +254,7 @@ mod tests {
     /// its switch request or its choice.
     #[test]
     fn a_choice_and_a_switch_are_not_predicted() {
-        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(ScreenChoice::Pick(3)) };
+        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(CustomScreenChoice::Pick(3)) };
         let predicted = PlayerTick::from_word(<StandInBattle as Game>::predict(&t.word()));
         assert_eq!(predicted, PlayerTick { switch_to: None, choice: None, ..t });
     }
@@ -272,8 +272,8 @@ mod tests {
             let words = [0u8, 1].map(|side| mashers[side as usize].input(&b, side).word());
             for w in words {
                 match PlayerTick::from_word(w).choice {
-                    Some(ScreenChoice::Pick(_)) => picks += 1,
-                    Some(ScreenChoice::Ok) => oks += 1,
+                    Some(CustomScreenChoice::Pick(_)) => picks += 1,
+                    Some(CustomScreenChoice::Ok) => oks += 1,
                     _ => {}
                 }
             }

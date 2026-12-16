@@ -549,7 +549,7 @@ fn an_unowned_soul_cant_be_chosen() {
                 let soul = matches!(slot.kind, SlotKind::Button { button, .. } if content.defs.button(button).name == "soul");
                 return (soul, soul && slot.state == SlotState::Selectable);
             }
-            let a = (screen.is_some() && last.is_none()).then_some(nettai_battle::ScreenChoice::Pick(0));
+            let a = (screen.is_some() && last.is_none()).then_some(nettai_battle::CustomScreenChoice::Pick(0));
             last = a;
             b.tick(&[nettai_battle::input::PlayerTick::default().with_choice(a), Default::default()], Default::default());
         }
@@ -579,7 +579,7 @@ fn the_soul_takes_the_chips_place() {
     let screen = |b: &nettai_battle::Battle| b.custom.sides[0].screen.expect("a screen");
     // A tick with `key` pressed, then ticks without until the screen is
     // back to choosing.
-    let press = |b: &mut nettai_battle::Battle, choice: nettai_battle::ScreenChoice| {
+    let press = |b: &mut nettai_battle::Battle, choice: nettai_battle::CustomScreenChoice| {
         b.tick(&[PlayerTick::default().with_choice(Some(choice)), Default::default()], Default::default());
         for _ in 0..200 {
             b.tick(&[PlayerTick::buttons(nettai_battle::input::Keys::empty()), Default::default()], Default::default());
@@ -596,24 +596,24 @@ fn the_soul_takes_the_chips_place() {
         b.tick(&[PlayerTick::buttons(nettai_battle::input::Keys::empty()), Default::default()], Default::default());
     }
     // The first Sword picked: the soul is on offer.
-    press(&mut b, nettai_battle::ScreenChoice::Pick(0));
+    press(&mut b, nettai_battle::CustomScreenChoice::Pick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.slots[SPECIAL_SLOT as usize].state), (&[0u8][..], SlotState::Selectable));
     assert!(matches!(s.slots[SPECIAL_SLOT as usize].kind, SlotKind::Button { .. }));
     // Given: the soul first in the selection, the Sword's slot still picked.
-    press(&mut b, nettai_battle::ScreenChoice::Press(SPECIAL_SLOT));
+    press(&mut b, nettai_battle::CustomScreenChoice::Press(SPECIAL_SLOT));
     let s = screen(&b);
     assert_eq!(s.selection(), &[SPECIAL_SLOT][..]);
     assert_eq!((s.slots[0].state, s.slots[SPECIAL_SLOT as usize].state), (SlotState::Selected, SlotState::Selected));
     assert_eq!(s.trade.map(|t| (t.button, t.chip)), Some((SPECIAL_SLOT, 0)));
     // B: the Sword back in its place, the soul on offer again.
-    press(&mut b, nettai_battle::ScreenChoice::TakeBack);
+    press(&mut b, nettai_battle::CustomScreenChoice::TakeBack);
     let s = screen(&b);
     assert_eq!((s.selection(), s.trade), (&[0u8][..], None));
     assert_eq!(s.slots[SPECIAL_SLOT as usize].state, SlotState::Selectable);
     // Given again, and OK: the turn's form, its turns, the Sword gone.
-    press(&mut b, nettai_battle::ScreenChoice::Press(SPECIAL_SLOT));
-    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok)), Default::default()], Default::default());
+    press(&mut b, nettai_battle::CustomScreenChoice::Press(SPECIAL_SLOT));
+    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok)), Default::default()], Default::default());
     let (hand, transform) = b.custom.sides[0].built.clone().expect("OK built the hand");
     assert_eq!((transform.form, transform.turns, transform.alternate), (Some(proto), 3, false));
     assert!(hand.is_some(), "the soul is a pick");
@@ -659,7 +659,7 @@ fn what_a_soul_keeps_of_a_screen_is_fresh_at_the_next_deal() {
     let tick = |b: &mut Battle, left: Keys, right: Keys| b.tick(&[PlayerTick::buttons(left), PlayerTick::buttons(right)], Default::default());
     // A tick with the left side's choice, then ticks without until its
     // screen is back to choosing.
-    let press = |b: &mut Battle, choice: nettai_battle::ScreenChoice| {
+    let press = |b: &mut Battle, choice: nettai_battle::CustomScreenChoice| {
         b.tick(&[PlayerTick::default().with_choice(Some(choice)), Default::default()], Default::default());
         for _ in 0..200 {
             tick(b, Keys::empty(), Keys::empty());
@@ -687,13 +687,13 @@ fn what_a_soul_keeps_of_a_screen_is_fresh_at_the_next_deal() {
     }
     // A Sword picked, and the first capsule mixed into it: its sequence's
     // end is in the state.
-    press(&mut b, nettai_battle::ScreenChoice::Pick(0));
-    press(&mut b, nettai_battle::ScreenChoice::Press(8));
+    press(&mut b, nettai_battle::CustomScreenChoice::Pick(0));
+    press(&mut b, nettai_battle::CustomScreenChoice::Press(8));
     assert_eq!((field(&b, "mix_capsule"), field(&b, "mix_step")), (FieldValue::U8(1), FieldValue::U8(24)));
     assert!(b.custom.sides[0].screen.unwrap().slots[0].attached.is_some(), "the capsule is in the Sword");
     // OK on both screens, and the fight: the turn's start reverts a soul
     // with no turns left.
-    let ok = PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok));
+    let ok = PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok));
     b.tick(&[ok, ok], Default::default());
     for _ in 0..600 {
         if !b.custom.sides[0].in_custom && !b.custom.sides[1].in_custom {
@@ -1252,7 +1252,7 @@ fn a_switch_on_the_custom_screen_is_the_turns() {
     }
     assert!(choosing(&b));
     // A pick, then the switch: the pick is dropped.
-    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Pick(0))), Default::default()], Default::default());
+    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Pick(0))), Default::default()], Default::default());
     b.tick(&Default::default(), Default::default());
     assert_eq!(b.custom.sides[0].screen.unwrap().selected, 1);
     ask_switch(&mut b, 1);
@@ -1271,13 +1271,13 @@ fn a_switch_on_the_custom_screen_is_the_turns() {
     ask_switch(&mut b, 1);
     assert_eq!(b.custom.sides[0].screen.unwrap().phase, Phase::Choosing);
     // OK: the turn's switch to ProtoMan.
-    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok)), Default::default()], Default::default());
+    b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok)), Default::default()], Default::default());
     let (_, transform) = b.custom.sides[0].built.clone().expect("OK built the hand");
     assert_eq!(transform.navi_switch.map(|n| crate::ids::local(&content.defs.navi(n).key).to_string()), Some("protoman".into()));
     // The other side's OK; then the turn starts with the paused switch.
     for _ in 0..600 {
         if b.custom.sides[1].built.is_none() && b.custom.sides[1].screen.is_some_and(|s| s.phase == Phase::Choosing) {
-            b.tick(&[Default::default(), PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok))], Default::default());
+            b.tick(&[Default::default(), PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok))], Default::default());
             continue;
         }
         b.tick(&Default::default(), Default::default());
@@ -1385,7 +1385,7 @@ fn a_deleted_navis_emotion_swing_goes_on() {
     let m = parse(&content, &exe5(&TANGO_EXE5, ""), &exe5(&TANGO_EXE5, "")).unwrap();
     let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
     let step = |b: &mut nettai_battle::Battle, ok: bool| {
-        let tick = nettai_battle::PlayerTick::default().with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+        let tick = nettai_battle::PlayerTick::default().with_choice(ok.then_some(nettai_battle::CustomScreenChoice::Ok));
         let input = nettai_battle::TickInput { players: [tick; 2], events: Default::default() };
         b.step(&input);
         assert!(!b.is_stopped(), "the engine stopped: {:?}", b.round_end());
@@ -1447,9 +1447,9 @@ fn cosmoman_absorbs_boy_bomb_without_stopping() {
     let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
     let step = |b: &mut nettai_battle::Battle, keys0: Keys, ok: bool| {
         let p0 = nettai_battle::PlayerTick { held: keys0, ..Default::default() }
-            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+            .with_choice(ok.then_some(nettai_battle::CustomScreenChoice::Ok));
         let p1 = nettai_battle::PlayerTick::default()
-            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+            .with_choice(ok.then_some(nettai_battle::CustomScreenChoice::Ok));
         let input = nettai_battle::TickInput { players: [p0, p1], events: Default::default() };
         b.step(&input);
         assert!(!b.is_stopped(), "the engine stopped: {:?}", b.round_end());
@@ -1518,9 +1518,9 @@ fn exe4_dark_soul_handles_body_guard_striker_without_collision() {
     let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
     let step = |b: &mut nettai_battle::Battle, k0: Keys, k1: Keys, ok: bool| {
         let p0 = nettai_battle::PlayerTick { held: k0, ..Default::default() }
-            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+            .with_choice(ok.then_some(nettai_battle::CustomScreenChoice::Ok));
         let p1 = nettai_battle::PlayerTick { held: k1, ..Default::default() }
-            .with_choice(ok.then_some(nettai_battle::ScreenChoice::Ok));
+            .with_choice(ok.then_some(nettai_battle::CustomScreenChoice::Ok));
         b.step(&nettai_battle::TickInput { players: [p0, p1], events: Default::default() });
         assert!(!b.is_stopped(), "the engine stopped: {:?}", b.round_end());
     };

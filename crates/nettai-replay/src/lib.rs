@@ -40,7 +40,7 @@
 //! (`nettai_battle::PlayerTick::word`, 19 bits): the GBA's buttons in the
 //! low ten bits, the party switch request in bits 10 and 11 (the member +
 //! 1, 0 none), the microphone heard (full) or not (silent) in bit 12, and
-//! in bits 13 to 18 the custom screen's choice (its `ScreenChoice::code`, 0
+//! in bits 13 to 18 the custom screen's choice (its `CustomScreenChoice::code`, 0
 //! none). It is written as LEB128 (one byte for A, B and the directions,
 //! two with other buttons, a switch or the microphone, three with a choice)
 //! when it changes: before the first tick nothing is held, and it carries

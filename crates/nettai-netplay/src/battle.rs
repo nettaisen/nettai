@@ -168,8 +168,8 @@ mod tests {
             PlayerInput { tick: PlayerTick::buttons(Keys::A | Keys::LEFT), events: TickEvents::default() },
             PlayerInput { tick: PlayerTick::buttons(Keys::empty()), events: TickEvents { link_closed: true } },
             PlayerInput { tick: PlayerTick::buttons(Keys::L), events: TickEvents::default() },
-            PlayerInput { tick: PlayerTick::buttons(Keys::A).with_choice(Some(nettai_battle::ScreenChoice::Pick(2))), events: TickEvents::default() },
-            PlayerInput { tick: PlayerTick::buttons(Keys::empty()).with_choice(Some(nettai_battle::ScreenChoice::Unpick(4))), events: TickEvents::default() },
+            PlayerInput { tick: PlayerTick::buttons(Keys::A).with_choice(Some(nettai_battle::CustomScreenChoice::Pick(2))), events: TickEvents::default() },
+            PlayerInput { tick: PlayerTick::buttons(Keys::empty()).with_choice(Some(nettai_battle::CustomScreenChoice::Unpick(4))), events: TickEvents::default() },
         ];
         let (mut a, mut b) = (InputLink::<PlayerInput>::new(64), InputLink::<PlayerInput>::new(64));
         for (i, input) in inputs.iter().enumerate() {
@@ -200,7 +200,7 @@ mod tests {
             held: Keys::B,
             switch_to: Some(2),
             mic_loud: true,
-            choice: Some(nettai_battle::ScreenChoice::Ok),
+            choice: Some(nettai_battle::CustomScreenChoice::Ok),
         };
         let last = PlayerInput { tick, events: TickEvents { link_closed: true } };
         let p = <Battle as Game>::predict(&last);

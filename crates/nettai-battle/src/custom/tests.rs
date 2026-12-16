@@ -6,7 +6,7 @@ use super::library::testing::{EVERY_CODE, TestLibrary, chip};
 use super::builder::Marks;
 use super::screen::{OK_SLOT, SPECIAL_SLOT};
 use super::*;
-use crate::input::{PlayerTick, ScreenChoice};
+use crate::input::{PlayerTick, CustomScreenChoice};
 use crate::content::{ButtonHandle, ChipClass, ChipCode, ChipFlags};
 use crate::custom::library::testing::ChipId;
 use crate::input::Keys;
@@ -1398,14 +1398,14 @@ fn a_layer_given_the_ticks_follows_the_pointers_choices() {
             assert_eq!(again.layer.cursor, live.layer.cursor, "tick {tick}: {c:?}");
         }
     }
-    use ScreenChoice::{Ok, Pick, Unpick};
+    use CustomScreenChoice::{Ok, Pick, Unpick};
     assert_eq!(chosen, [Pick(4), Pick(1), Unpick(0), Pick(0), Pick(2), Ok]);
     assert_ne!(again.phase(), Phase::Choosing, "OK sent the hand");
 }
 
 /// One tick with this choice given (a replay's or a bot's, past the
 /// layer's keys).
-fn choose(p: &mut Player, choice: ScreenChoice) {
+fn choose(p: &mut Player, choice: CustomScreenChoice) {
     p.step_input(PlayerTick::buttons(Keys::empty()).with_choice(Some(choice)));
 }
 
@@ -1430,14 +1430,14 @@ fn a_pick_anywhere_is_taken_back_and_the_later_move_up() {
     p.open();
     p.wait(10);
     p.step(Keys::empty());
-    choose(&mut p, ScreenChoice::Pick(0));
-    choose(&mut p, ScreenChoice::Pick(1));
+    choose(&mut p, CustomScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(1));
     assert!(on_screen(&mut p, |s, f, v| s.attach_to_last_pick(8, Marks::from_bits_retain(0x04), f, v)));
-    choose(&mut p, ScreenChoice::Pick(2));
+    choose(&mut p, CustomScreenChoice::Pick(2));
     assert!(on_screen(&mut p, |s, f, v| s.attach_to_last_pick(9, Marks::from_bits_retain(0x10), f, v)));
     assert_eq!(p.screen().selection(), [0, 1, 2]);
     assert_eq!(p.screen().slots[3].state, SlotState::Unavailable, "WAVE A goes with SHOT A, B and C by none");
-    choose(&mut p, ScreenChoice::Unpick(1));
+    choose(&mut p, CustomScreenChoice::Unpick(1));
     let s = p.screen();
     assert_eq!(s.selection(), [0, 2]);
     assert_eq!(column_codes(&p), [Some(0), Some(2), None, None, None]);
@@ -1446,15 +1446,15 @@ fn a_pick_anywhere_is_taken_back_and_the_later_move_up() {
     assert_eq!(p.sounds(), [look::ScreenSound::Back]);
     // The first: SHOT C alone is left, which MEGA C goes with and WAVE A
     // doesn't.
-    choose(&mut p, ScreenChoice::Unpick(0));
+    choose(&mut p, CustomScreenChoice::Unpick(0));
     let s = p.screen();
     assert_eq!(s.selection(), [2]);
     assert_eq!(column_codes(&p), [Some(2), None, None, None, None]);
     assert_eq!((s.slots[0].state, s.slots[3].state, s.slots[4].state), (SlotState::Selectable, SlotState::Unavailable, SlotState::Selectable));
     // Past the picks: refused.
-    choose(&mut p, ScreenChoice::Unpick(1));
+    choose(&mut p, CustomScreenChoice::Unpick(1));
     assert_eq!((p.screen().selection(), p.sounds()), (&[2u8][..], vec![look::ScreenSound::Refused]));
-    choose(&mut p, ScreenChoice::Pick(4));
+    choose(&mut p, CustomScreenChoice::Pick(4));
     let hand = confirm(&mut p);
     assert_eq!(hand.ids[..3], [Some(ChipHandle(SHOT)), Some(ChipHandle(MEGA)), None]);
     assert_eq!(hand.modifiers[..2].iter().map(|m| m.bits()).collect::<Vec<_>>(), [0x10, 0]);
@@ -1468,16 +1468,16 @@ fn unpicking_the_last_pick_is_b() {
     type Setup = fn(&mut Player);
     let setups: [(&str, Setup); 3] = [
         ("a chip", |p| {
-            choose(p, ScreenChoice::Pick(0));
-            choose(p, ScreenChoice::Pick(1));
+            choose(p, CustomScreenChoice::Pick(0));
+            choose(p, CustomScreenChoice::Pick(1));
         }),
         ("a chip with a button", |p| {
-            choose(p, ScreenChoice::Pick(0));
-            choose(p, ScreenChoice::Pick(1));
+            choose(p, CustomScreenChoice::Pick(0));
+            choose(p, CustomScreenChoice::Pick(1));
             assert!(on_screen(p, |s, f, v| s.attach_to_last_pick(8, Marks::from_bits_retain(0x04), f, v)));
         }),
         ("a button in a chip's place", |p| {
-            choose(p, ScreenChoice::Pick(1));
+            choose(p, CustomScreenChoice::Pick(1));
             assert!(on_screen(p, |s, f, v| s.trade_last_pick(8, f, v)));
             on_screen(p, |s, _, _| s.slots[8].state = SlotState::Selected);
             redo_availability(p);
@@ -1493,8 +1493,8 @@ fn unpicking_the_last_pick_is_b() {
             setup(p);
         }
         let last = b.screen().selected - 1;
-        choose(&mut b, ScreenChoice::TakeBack);
-        choose(&mut unpick, ScreenChoice::Unpick(last));
+        choose(&mut b, CustomScreenChoice::TakeBack);
+        choose(&mut unpick, CustomScreenChoice::Unpick(last));
         for tick in 0..4 {
             assert_eq!(unpick.screen(), b.screen(), "{what}, tick {tick}");
             assert_eq!(unpick.sounds(), b.sounds(), "{what}, tick {tick}");
@@ -1515,8 +1515,8 @@ fn a_traded_pick_gives_its_chip_back_where_it_goes_with_the_others() {
         p.open();
         p.wait(10);
         p.step(Keys::empty());
-        choose(&mut p, ScreenChoice::Pick(1));
-        choose(&mut p, ScreenChoice::Pick(0));
+        choose(&mut p, CustomScreenChoice::Pick(1));
+        choose(&mut p, CustomScreenChoice::Pick(0));
         // SHOT A given up for the button: SHOT B is left, which SHOT C
         // goes with (the same chip) and WAVE B (the same code).
         assert!(on_screen(&mut p, |s, f, v| s.trade_last_pick(8, f, v)));
@@ -1528,9 +1528,9 @@ fn a_traded_pick_gives_its_chip_back_where_it_goes_with_the_others() {
             p.side.folder.chips[3] = Some(FolderChip::new(ChipHandle(WAVE), ChipCode(1)));
             redo_availability(&mut p);
         }
-        choose(&mut p, ScreenChoice::Pick(later));
+        choose(&mut p, CustomScreenChoice::Pick(later));
         assert_eq!(p.screen().selection(), [8, 1, later]);
-        choose(&mut p, ScreenChoice::Unpick(0));
+        choose(&mut p, CustomScreenChoice::Unpick(0));
         let s = p.screen();
         assert_eq!((s.trade, s.slots[8].state), (None, SlotState::Selectable), "later {later}");
         if back {
@@ -1564,45 +1564,45 @@ fn a_held_chip_stays_held_through_unpicks_until_released() {
     p.open();
     p.wait(10);
     p.step(Keys::empty());
-    choose(&mut p, ScreenChoice::Pick(0));
-    choose(&mut p, ScreenChoice::Pick(1));
+    choose(&mut p, CustomScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(1));
     assert!(on_screen(&mut p, |s, f, v| s.hold_last_pick(8, f, v)));
     redo_availability(&mut p);
     assert_eq!(p.screen().hold.map(|h| h.at), Some(1));
     // The picks as they were: `Unpick` of the last takes SHOT A, not the
     // held chip; the place moves down.
-    choose(&mut p, ScreenChoice::Unpick(0));
+    choose(&mut p, CustomScreenChoice::Unpick(0));
     let s = p.screen();
     assert_eq!((s.selection(), s.hold.map(|h| (h.chip, h.at))), (&[][..], Some((1, 0))));
     // B puts it back, the picks being as they were.
-    choose(&mut p, ScreenChoice::TakeBack);
+    choose(&mut p, CustomScreenChoice::TakeBack);
     assert_eq!((p.screen().selection(), p.screen().hold), (&[1u8][..], None));
     // Held again (WAVE A), then SHOT B (code B, which WAVE A doesn't go
     // with): released, it goes back to the hand.
     assert!(on_screen(&mut p, |s, f, v| s.hold_last_pick(8, f, v)));
     on_screen(&mut p, |s, _, _| s.look.column_kept = None);
     redo_availability(&mut p);
-    choose(&mut p, ScreenChoice::Pick(2));
+    choose(&mut p, CustomScreenChoice::Pick(2));
     assert_eq!(p.screen().selection(), [2]);
-    choose(&mut p, ScreenChoice::Release(9));
+    choose(&mut p, CustomScreenChoice::Release(9));
     let s = p.screen();
     assert_eq!((s.selection(), s.hold, s.slots[1].state, s.slots[8].state), (&[2u8][..], None, SlotState::Unavailable, SlotState::Selectable));
     assert_eq!(p.sounds(), [look::ScreenSound::Back]);
     // Held again after MEGA A, then MEGA B taken back and SHOT A picked
     // (code A): released, it goes back in the place it left.
-    choose(&mut p, ScreenChoice::Unpick(0));
-    choose(&mut p, ScreenChoice::Pick(3));
-    choose(&mut p, ScreenChoice::Pick(1));
+    choose(&mut p, CustomScreenChoice::Unpick(0));
+    choose(&mut p, CustomScreenChoice::Pick(3));
+    choose(&mut p, CustomScreenChoice::Pick(1));
     assert!(on_screen(&mut p, |s, f, v| s.hold_last_pick(8, f, v)));
     redo_availability(&mut p);
-    choose(&mut p, ScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(0));
     assert_eq!(p.screen().selection(), [3, 0]);
-    choose(&mut p, ScreenChoice::Release(8));
+    choose(&mut p, CustomScreenChoice::Release(8));
     let s = p.screen();
     assert_eq!((s.selection(), s.hold, s.slots[8].state), (&[3u8, 1, 0][..], None, SlotState::Selectable));
     assert_eq!(column_codes(&p), [Some(0), Some(0), Some(0), None, None]);
     // A button holding nothing: refused.
-    choose(&mut p, ScreenChoice::Release(8));
+    choose(&mut p, CustomScreenChoice::Release(8));
     assert_eq!(p.sounds(), [look::ScreenSound::Refused]);
     let hand = confirm(&mut p);
     assert_eq!(hand.ids[..4], [Some(ChipHandle(MEGA)), Some(ChipHandle(WAVE)), Some(ChipHandle(SHOT)), None]);
@@ -1615,8 +1615,8 @@ fn unchoosing_nothing_chosen_is_refused() {
     p.open();
     p.wait(10);
     p.step(Keys::empty());
-    choose(&mut p, ScreenChoice::Pick(0));
-    choose(&mut p, ScreenChoice::Unchoose);
+    choose(&mut p, CustomScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Unchoose);
     assert_eq!((p.screen().selection(), p.sounds()), (&[0u8][..], vec![look::ScreenSound::Refused]));
 }
 
@@ -1635,8 +1635,8 @@ fn the_cursor_goes_on_a_pick_by_pointer_only() {
     p.open();
     p.wait(10);
     p.step(Keys::empty());
-    choose(&mut p, ScreenChoice::Pick(0));
-    choose(&mut p, ScreenChoice::Pick(1));
+    choose(&mut p, CustomScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(1));
     p.layer.point(Gesture::Over(Target::Slot(3)));
     p.step(Keys::empty());
     assert_eq!((p.layer.cursor, p.layer.pick_cursor), (3, None));
@@ -1669,7 +1669,7 @@ fn the_cursor_goes_on_a_pick_by_pointer_only() {
     p.wait(4);
     assert_eq!(p.layer.pick_cursor, Some(0));
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::A));
-    assert_eq!(given.choice, Some(ScreenChoice::Unpick(0)));
+    assert_eq!(given.choice, Some(CustomScreenChoice::Unpick(0)));
     p.step(Keys::empty());
     // WAVE moved up; the cursor on SHOT's slot, which it went back to.
     assert_eq!((p.screen().selection(), p.layer.pick_cursor, p.layer.cursor), (&[1u8][..], None, 0));
@@ -1680,12 +1680,12 @@ fn the_cursor_goes_on_a_pick_by_pointer_only() {
     p.step(Keys::empty());
     assert_eq!(p.layer.pick_cursor, Some(0));
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::B));
-    assert_eq!(given.choice, Some(ScreenChoice::TakeBack));
+    assert_eq!(given.choice, Some(CustomScreenChoice::TakeBack));
     p.step(Keys::empty());
     assert_eq!((p.screen().selection(), p.layer.pick_cursor, p.layer.cursor), (&[][..], None, 0));
     // The pointer over another target or away: on nothing, silently, its
     // slot kept; over a slot: there.
-    choose(&mut p, ScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(0));
     for (off, cursor, away) in [(Gesture::Over(Target::FormTab), 0, true), (Gesture::Away, 0, true), (Gesture::Over(Target::Slot(2)), 2, false)] {
         p.layer.point(Gesture::Over(Target::Pick(0)));
         p.step(Keys::empty());
@@ -1736,11 +1736,11 @@ fn the_pointer_away_leaves_the_cursor_on_nothing() {
         assert!(p.screen().selection().is_empty());
     }
     // B is the game's, away or not.
-    choose(&mut p, ScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(0));
     p.layer.point(Gesture::Away);
     p.step(Keys::empty());
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::B));
-    assert_eq!((given.choice, p.layer.away), (Some(ScreenChoice::TakeBack), true));
+    assert_eq!((given.choice, p.layer.away), (Some(CustomScreenChoice::TakeBack), true));
     p.step(Keys::empty());
     // START: to OK.
     p.step_input(PlayerTick::buttons(Keys::START));
@@ -1770,8 +1770,8 @@ fn the_pointer_releases_a_held_chip_and_unpicks() {
     p.open();
     p.wait(10);
     p.step(Keys::empty());
-    choose(&mut p, ScreenChoice::Pick(0));
-    choose(&mut p, ScreenChoice::Pick(1));
+    choose(&mut p, CustomScreenChoice::Pick(0));
+    choose(&mut p, CustomScreenChoice::Pick(1));
     assert!(on_screen(&mut p, |s, f, v| s.hold_last_pick(8, f, v)));
     redo_availability(&mut p);
     p.layer.point(Gesture::Over(Target::Slot(4)));
@@ -1779,15 +1779,15 @@ fn the_pointer_releases_a_held_chip_and_unpicks() {
     assert_eq!(p.layer.cursor, 4);
     p.layer.point(Gesture::Click(Some(Target::Pick(0))));
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::empty()));
-    assert_eq!(given.choice, Some(ScreenChoice::Unpick(0)));
+    assert_eq!(given.choice, Some(CustomScreenChoice::Unpick(0)));
     // (The cursor to the slot the pick goes back to.)
     assert_eq!((p.layer.cursor, p.layer.pick_cursor), (0, None));
     p.layer.point(Gesture::Click(Some(Target::Slot(9))));
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::empty()));
-    assert_eq!(given.choice, Some(ScreenChoice::Release(9)));
+    assert_eq!(given.choice, Some(CustomScreenChoice::Release(9)));
     assert_eq!((p.screen().selection(), p.screen().hold), (&[1u8][..], None));
     // Not holding: a click on it is A on it.
     p.layer.point(Gesture::Click(Some(Target::Slot(8))));
     let (_, given) = p.step_input(PlayerTick::buttons(Keys::empty()));
-    assert_eq!(given.choice, Some(ScreenChoice::Press(8)));
+    assert_eq!(given.choice, Some(CustomScreenChoice::Press(8)));
 }

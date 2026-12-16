@@ -19,7 +19,7 @@ use nettai_ai::spec;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS, SlotKind, SlotState};
 use nettai_battle::hud::CustomGauge;
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, Content, PlayerTick};
 use nettai_content_api::PanelPos;
 use nettai_match::{Picks, Set};
@@ -1042,7 +1042,7 @@ fn collect_screen_rankings_worker(
                         }
                     }
                     if teacher_b.round.mode == mode::CUSTOM {
-                        teacher_b = search::preview_screen_choice(&teacher_b, s_u8, ScreenChoice::Ok, rng.next_u64());
+                        teacher_b = search::preview_screen_choice(&teacher_b, s_u8, CustomScreenChoice::Ok, rng.next_u64());
                     }
                     if teacher_b.round.mode == mode::CUSTOM {
                         continue;
@@ -1230,7 +1230,7 @@ fn complete_cf_screen_pair(
     let mut ref_f0: u8 = 0;
     let mut btn_eff0 = [ButtonEffect::None; SLOTS];
     let mut probed0 = false;
-    let mut last_sent0: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
+    let mut last_sent0: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
     let max_dec = net.screen_decisions();
 
     for _ in 0..320u32 {
@@ -1253,8 +1253,8 @@ fn complete_cf_screen_pair(
                 && cur_att == att0
             {
                 match prev {
-                    ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => ref_s0 |= 1 << sl,
-                    ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => ref_f0 |= 1 << k,
+                    CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => ref_s0 |= 1 << sl,
+                    CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => ref_f0 |= 1 << k,
                     _ => {}
                 }
             } else {
@@ -1339,10 +1339,10 @@ fn complete_cf_screen_pair(
                             .iter()
                             .enumerate()
                             .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
-                            .map(|(i, _)| ScreenChoice::Pick(i as u8))
-                            .unwrap_or(ScreenChoice::Ok)
+                            .map(|(i, _)| CustomScreenChoice::Pick(i as u8))
+                            .unwrap_or(CustomScreenChoice::Ok)
                     } else {
-                        ScreenChoice::Ok
+                        CustomScreenChoice::Ok
                     };
                     ticks[1] = PlayerTick::default().with_choice(Some(ch));
                 }
@@ -1372,8 +1372,8 @@ fn complete_cf_screen_pair(
                         && cur_att == att0
                     {
                         match prev {
-                            ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
-                            ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                            CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                            CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
                             _ => {}
                         }
                     } else {
@@ -1600,7 +1600,7 @@ fn collect_screen_cf_worker(
                             break;
                         }
                         if a_k < SLOTS && matches!(scr.slots[a_k].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
-                            let after_pick = search::preview_screen_choice(&b, 0, ScreenChoice::Pick(a_k as u8), branch_seed);
+                            let after_pick = search::preview_screen_choice(&b, 0, CustomScreenChoice::Pick(a_k as u8), branch_seed);
                             if after_pick.round.mode == mode::CUSTOM {
                                 let effs = probe_screen_buttons(&after_pick, 0);
                                 if let Some(btn_sl) = effs.iter().position(|e| matches!(e, ButtonEffect::Form(_))) {
@@ -1829,10 +1829,10 @@ fn collect_screen_cf_worker(
                                         .iter()
                                         .enumerate()
                                         .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
-                                        .map(|(i, _)| ScreenChoice::Pick(i as u8))
-                                        .unwrap_or(ScreenChoice::Ok)
+                                        .map(|(i, _)| CustomScreenChoice::Pick(i as u8))
+                                        .unwrap_or(CustomScreenChoice::Ok)
                                 } else {
-                                    ScreenChoice::Ok
+                                    CustomScreenChoice::Ok
                                 };
                                 ticks[side] = PlayerTick::default().with_choice(Some(ch));
                             }
@@ -1911,8 +1911,8 @@ fn collect_screen_cf_worker(
                                     && cur_att == att0
                                 {
                                     match prev {
-                                        ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
-                                        ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                                        CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                                        CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
                                         _ => {}
                                     }
                                 } else {
@@ -2634,10 +2634,10 @@ fn collect_live_fight_cf_worker(
                                         .iter()
                                         .enumerate()
                                         .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
-                                        .map(|(i, _)| ScreenChoice::Pick(i as u8))
-                                        .unwrap_or(ScreenChoice::Ok)
+                                        .map(|(i, _)| CustomScreenChoice::Pick(i as u8))
+                                        .unwrap_or(CustomScreenChoice::Ok)
                                 } else {
-                                    ScreenChoice::Ok
+                                    CustomScreenChoice::Ok
                                 };
                                 ticks[side] = PlayerTick::default().with_choice(Some(ch));
                             }
@@ -2715,8 +2715,8 @@ fn collect_live_fight_cf_worker(
                                     && cur_att == att0
                                 {
                                     match prev {
-                                        ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
-                                        ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                                        CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                                        CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
                                         _ => {}
                                     }
                                 } else {
@@ -3022,7 +3022,7 @@ enum RuntimeSeat {
         refused_forms: u8,
         button_effects: [ButtonEffect; SLOTS],
         buttons_probed: bool,
-        last_screen_sent: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+        last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
         in_screen: bool,
         fight_ticks: u32,
         rng: SplitMix64,
@@ -3304,10 +3304,10 @@ fn play_round_with_memories(
                                     .iter()
                                     .enumerate()
                                     .find(|(_, sl)| matches!(sl.kind, SlotKind::Chip { .. }) && sl.state == SlotState::Selectable)
-                                    .map(|(i, _)| ScreenChoice::Pick(i as u8))
-                                    .unwrap_or(ScreenChoice::Ok)
+                                    .map(|(i, _)| CustomScreenChoice::Pick(i as u8))
+                                    .unwrap_or(CustomScreenChoice::Ok)
                             } else {
-                                ScreenChoice::Ok
+                                CustomScreenChoice::Ok
                             };
                             ticks[side] = PlayerTick::default().with_choice(Some(choice));
                         }
@@ -3564,8 +3564,8 @@ fn play_round_with_memories(
                                 && cur_att == att0
                             {
                                 match prev {
-                                    ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
-                                    ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
+                                    CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
+                                    CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
                                     _ => {}
                                 }
                             } else {
@@ -3992,7 +3992,7 @@ mod tests {
         let side = maker.default_build().unwrap();
         let m = maker.round_with([side.clone(), side], None, 7).unwrap();
         let mut b = Set::of(&game, &m, 7).start();
-        let ok = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+        let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
         let mut ring = search::FightHistory::new(8, 4);
         let log = AttackHistory::default();
         let memory = MatchMemory::default();
@@ -4056,7 +4056,7 @@ mod tests {
         let before = b.clone();
         let requested = b.form_list(0).unwrap().forms[0].unwrap();
         assert_ne!(requested, b.stats[0].form);
-        let ok = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+        let ok = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
         for _ in 0..420 {
             assert!(sim::step_ticks(&mut b, [ok, ok]));
             if b.round.mode != mode::CUSTOM {

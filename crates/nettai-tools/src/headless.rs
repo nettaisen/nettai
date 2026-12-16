@@ -33,10 +33,10 @@ pub fn parse_frames(s: &str) -> Result<BTreeSet<u32>, String> {
 /// player's keys do. A party's switch is asked for the same way, by the
 /// member: switch0 (the side's own navi), switch1, switch2 (its partners);
 /// and a custom screen choice of the player's own, as a pointer makes it,
-/// by its name (`nettai_battle::ScreenChoice::named`: pick0 to pick11,
+/// by its name (`nettai_battle::CustomScreenChoice::named`: pick0 to pick11,
 /// press0 to press11, ok, take_back, form0 to form4).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct KeyScript(Vec<(u32, u32, Keys, Option<u8>, Option<nettai_battle::ScreenChoice>)>);
+pub struct KeyScript(Vec<(u32, u32, Keys, Option<u8>, Option<nettai_battle::CustomScreenChoice>)>);
 
 impl KeyScript {
     pub fn parse(s: &str) -> Result<KeyScript, String> {
@@ -55,7 +55,7 @@ impl KeyScript {
                     switch = Some(member.parse::<u8>().ok().filter(|&m| m < 3).ok_or_else(|| format!("no member {member:?} to switch to"))?);
                     continue;
                 }
-                if let Some(c) = nettai_battle::ScreenChoice::named(&name) {
+                if let Some(c) = nettai_battle::CustomScreenChoice::named(&name) {
                     choice = Some(c);
                     continue;
                 }
@@ -89,7 +89,7 @@ impl KeyScript {
     }
 
     /// The custom screen choice made on tick `tick`, if any.
-    pub fn choice(&self, tick: u32) -> Option<nettai_battle::ScreenChoice> {
+    pub fn choice(&self, tick: u32) -> Option<nettai_battle::CustomScreenChoice> {
         self.0.iter().filter(|(a, b, ..)| (*a..=*b).contains(&tick)).find_map(|&(.., c)| c)
     }
 

@@ -26,7 +26,7 @@ mod tests {
     use nettai_ai::sim;
     use nettai_battle::battle::mode;
     use nettai_battle::custom::builder::Marks;
-    use nettai_battle::input::ScreenChoice;
+    use nettai_battle::input::CustomScreenChoice;
     use nettai_battle::object::ObjectRef;
     use nettai_battle::{Battle, PlayerTick, Rng};
     use nettai_content_api::{ChipHandle, FieldType, PanelPos};
@@ -119,12 +119,12 @@ mod tests {
                         break;
                     }
                     let t0 = if battle.round.mode == mode::CUSTOM {
-                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                        PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok))
                     } else {
                         PlayerTick::buttons(bots[0].fight(&battle, 0))
                     };
                     let t1 = if battle.round.mode == mode::CUSTOM {
-                        PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                        PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok))
                     } else {
                         PlayerTick::buttons(bots[1].fight(&battle, 1))
                     };

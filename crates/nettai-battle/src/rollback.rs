@@ -217,7 +217,7 @@ mod tests {
         let shoot = |b: &Battle, frame: u32| {
             let custom = b.round.mode == crate::battle::mode::CUSTOM;
             let held = if !custom && matches!(frame % 8, 0 | 1) { Keys::B } else { Keys::empty() };
-            let choice = (custom && frame % 8 == 4).then_some(crate::input::ScreenChoice::Ok);
+            let choice = (custom && frame % 8 == 4).then_some(crate::input::CustomScreenChoice::Ok);
             TickInput { players: [PlayerTick::buttons(held).with_choice(choice); 2], events: TickEvents::default() }
         };
         // (Navis with the test content's buster.)

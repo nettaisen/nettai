@@ -12,7 +12,7 @@ use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::{FormHandle, PanelPos};
 use nettai_netplay::rng::SplitMix64;
@@ -245,8 +245,8 @@ fn main() {
                     let _ = sim::step_ticks(
                         &mut start,
                         [
-                            PlayerTick::default().with_choice(Some(ScreenChoice::ChooseForm(k as u8))),
-                            PlayerTick::default().with_choice(k1_opt.map(|kk| ScreenChoice::ChooseForm(kk as u8))),
+                            PlayerTick::default().with_choice(Some(CustomScreenChoice::ChooseForm(k as u8))),
+                            PlayerTick::default().with_choice(k1_opt.map(|kk| CustomScreenChoice::ChooseForm(kk as u8))),
                         ],
                     );
                     for _ in 0..400 {
@@ -258,7 +258,7 @@ fn main() {
                             if start.round.mode == mode::CUSTOM
                                 && start.custom.sides[s].screen.is_some_and(|sc| sc.phase == Phase::Choosing)
                             {
-                                pt[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                                pt[s] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Ok));
                             }
                         }
                         if !sim::step_ticks(&mut start, pt) {

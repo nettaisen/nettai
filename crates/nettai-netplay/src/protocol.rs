@@ -38,7 +38,7 @@
 //! ```text
 //! head & 1 == 0   a tick: head >> 1 = buttons (10 bits, in WIRE_ORDER) | switch << 10 (2 bits: the member
 //!                 + 1, 0 none) | microphone heard << 12 (1 bit) | choice << 13 (6 bits: the choice's
-//!                 `ScreenChoice::code`, 0 none: `PlayerTick::word`) | flags << 32
+//!                 `CustomScreenChoice::code`, 0 none: `PlayerTick::word`) | flags << 32
 //! head & 1 == 1   head >> 1: 0 the round's end, 1 the match's end, 2 + d the sender's present delay d (0-255)
 //! ```
 
@@ -264,7 +264,7 @@ pub(crate) fn invalid(msg: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nettai_battle::{PlayerTick, ScreenChoice};
+    use nettai_battle::{PlayerTick, CustomScreenChoice};
     use rennet::Codec;
 
     fn bytes(e: Element) -> Vec<u8> {
@@ -301,11 +301,11 @@ mod tests {
         assert_eq!(bytes(Element::Tick { word: BUTTONS as u32, flags: 0xFF }).len(), 6);
         assert_eq!(bytes(Element::Tick { word: PlayerTick { mic_loud: true, ..PlayerTick::buttons(Keys::empty()) }.word(), flags: 0 }).len(), 2);
         assert_eq!(bytes(Element::Tick { word: 1 << 10, flags: 0 }).len(), 2);
-        let choice = |c: ScreenChoice| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
-        assert_eq!(bytes(Element::Tick { word: choice(ScreenChoice::Ok), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: Keys::A.bits() as u32 | choice(ScreenChoice::Release(11)), flags: 0 }).len(), 3);
-        assert_eq!(bytes(Element::Tick { word: choice(ScreenChoice::Unpick(4)), flags: 0 }).len(), 3);
-        let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic_loud: true, choice: Some(ScreenChoice::Release(11)) };
+        let choice = |c: CustomScreenChoice| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
+        assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Ok), flags: 0 }).len(), 3);
+        assert_eq!(bytes(Element::Tick { word: Keys::A.bits() as u32 | choice(CustomScreenChoice::Release(11)), flags: 0 }).len(), 3);
+        assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Unpick(4)), flags: 0 }).len(), 3);
+        let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic_loud: true, choice: Some(CustomScreenChoice::Release(11)) };
         assert_eq!(bytes(Element::Tick { word: most.word(), flags: 0 }).len(), 3);
         assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0 }).len(), 5);
         assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0xFF }).len(), 6);
@@ -319,8 +319,8 @@ mod tests {
 
     #[test]
     fn elements_roundtrip() {
-        let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..PlayerTick::buttons(Keys::empty()) }.word();
-        let release = PlayerTick { choice: Some(ScreenChoice::Release(11)), ..PlayerTick::buttons(Keys::empty()) }.word();
+        let ok = PlayerTick { choice: Some(CustomScreenChoice::Ok), ..PlayerTick::buttons(Keys::empty()) }.word();
+        let release = PlayerTick { choice: Some(CustomScreenChoice::Release(11)), ..PlayerTick::buttons(Keys::empty()) }.word();
         for word in
             [0, Keys::A.bits() as u32, (Keys::START | Keys::L).bits() as u32, BUTTONS as u32, u32::MAX, Keys::A.bits() as u32 | 1 << 10, 0xFF << 12, ok, ok | 0xFF << 12 | Keys::B.bits() as u32, release]
         {
@@ -335,7 +335,7 @@ mod tests {
         }
         // A tick's word through the wire is the player's tick: its choice
         // too.
-        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(ScreenChoice::Release(11)) };
+        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(CustomScreenChoice::Release(11)) };
         let b = bytes(Element::Tick { word: t.word(), flags: 0 });
         let Some(Element::Tick { word, .. }) = Element::decode(&mut &b[..]).unwrap() else { panic!() };
         assert_eq!(PlayerTick::from_word(word), t);

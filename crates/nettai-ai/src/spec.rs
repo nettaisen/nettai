@@ -1,6 +1,6 @@
 //! Observation layout for `nettai-ai`:
 //! - Automatic 25-dim sandbox behavioral chip fingerprinting (`probe.rs`, cached per `ContentHash`).
-//! - Direct `ScreenChoice` custom-screen encoding (no cursor navigator or key-probe).
+//! - Direct `CustomScreenChoice` custom-screen encoding (no cursor navigator or key-probe).
 //! - Explicit 2D relative geometry `(dx, dy)` on panels, objects, and general tokens.
 //! - Versioned by an FNV-1a 64-bit `spec_hash` checked strictly on weight load.
 

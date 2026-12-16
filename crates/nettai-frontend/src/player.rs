@@ -146,7 +146,7 @@ pub struct Player {
     /// carries it.
     switch: Option<u8>,
     /// The custom screen choice the player made of their own ([`Player::choose`]), until a tick carries it.
-    choice: Option<nettai_battle::ScreenChoice>,
+    choice: Option<nettai_battle::CustomScreenChoice>,
     /// The pointer on the local player's custom screen ([`Player::point`]).
     pointer: crate::pointer::ScreenPointer,
     speed: usize,
@@ -294,12 +294,12 @@ impl Player {
         self.switch = Some(member);
     }
 
-    /// Choose on the local player's custom screen (`nettai_battle::ScreenChoice`: a chip picked, a button pressed,
+    /// Choose on the local player's custom screen (`nettai_battle::CustomScreenChoice`: a chip picked, a button pressed,
     /// OK, a take-back, an entry of the form list chosen), as a pointer does it (their keys choose through their
     /// layer, as the buttons given each tick): the next tick that runs carries it, once, whichever the buttons; a
     /// later choice before it runs replaces it. Whether the screen takes it is the battle's (it does while it
     /// chooses, and refuses what can't be picked).
-    pub fn choose(&mut self, choice: nettai_battle::ScreenChoice) {
+    pub fn choose(&mut self, choice: nettai_battle::CustomScreenChoice) {
         self.choice = Some(choice);
     }
 

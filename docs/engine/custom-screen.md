@@ -29,7 +29,7 @@ and says what is verified and how.
 In the original each console runs only its own player's screen (`sub_8026A28`, state block `0x020364C0`, slots
 at `0x020365C0`), reads its own joypad, and sends its result over the link. The port runs **both players'
 screens in the simulation**, each driven by its player's **choices**, so that the whole battle is a function of the
-setup and both players' inputs (rollback netplay). A choice (`input::ScreenChoice`, `PlayerTick::choice`) is what a
+setup and both players' inputs (rollback netplay). A choice (`input::CustomScreenChoice`, `PlayerTick::choice`) is what a
 key decided on the original's screen: a chip picked (`Pick(slot)`), a rules' button pressed (`Press(slot)`), OK,
 a take-back (B), an entry of the rules' form list chosen (`ChooseForm(entry)`, EXE6's Cross); or what only a pointer
 decides, which no key of the original's did: any pick taken back (`Unpick(place)`), the form chosen un-chosen with
@@ -165,7 +165,7 @@ dealt). All neighbor bytes of all openings match **[dumps]**.
 ## 3. Choosing
 
 The keys are the player's layer's (§0): it reads them by the original's rules below and turns those that decide
-into the tick's choice (`ScreenChoice`), which the screen takes in its choosing state (`Screen::choose`) and checks
+into the tick's choice (`CustomScreenChoice`), which the screen takes in its choosing state (`Screen::choose`) and checks
 as A on its slot was checked (a choice that can't be taken plays the refusal; one for a slot of another kind, laid
 out since, does nothing). Everything else a key does (the cursor, START, SELECT, R, L, the form list's browsing)
 is the layer's alone. The layer reads keys on a tick whose screen, as the tick starts, chooses (`Phase::Choosing`),

@@ -2104,7 +2104,7 @@ mod tests {
             let m = Match { sides: [side.clone(), plain.clone()], ..m };
             let mut b = nettai_battle::Battle::new(m.round(&content, 0x5EED), content.clone());
             let choosing = |b: &nettai_battle::Battle| b.custom.sides[0].screen.is_some_and(|s| s.phase == Phase::Choosing);
-            let press = |b: &mut nettai_battle::Battle, choice: nettai_battle::ScreenChoice| {
+            let press = |b: &mut nettai_battle::Battle, choice: nettai_battle::CustomScreenChoice| {
                 b.tick(&[PlayerTick::default().with_choice(Some(choice)), Default::default()], Default::default());
                 for _ in 0..200 {
                     b.tick(&[PlayerTick::buttons(nettai_battle::input::Keys::empty()), Default::default()], Default::default());
@@ -2120,9 +2120,9 @@ mod tests {
                 }
                 b.tick(&[PlayerTick::buttons(nettai_battle::input::Keys::empty()), Default::default()], Default::default());
             }
-            press(&mut b, nettai_battle::ScreenChoice::Pick(0));
-            press(&mut b, nettai_battle::ScreenChoice::Press(SPECIAL_SLOT));
-            b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok)), Default::default()], Default::default());
+            press(&mut b, nettai_battle::CustomScreenChoice::Pick(0));
+            press(&mut b, nettai_battle::CustomScreenChoice::Press(SPECIAL_SLOT));
+            b.tick(&[PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok)), Default::default()], Default::default());
             let (_, transform) = b.custom.sides[0].built.clone().expect("OK built the hand");
             assert_eq!(transform.form, ids::form(&content, "exe5", "proto_soul"));
             transform.turns as i64
@@ -2421,7 +2421,7 @@ mod tests {
             let choosing = |b: &Battle, s: usize| b.custom.sides[s].built.is_none() && b.custom.sides[s].screen.is_some_and(|x| x.phase == Phase::Choosing);
             // (OK on a screen; else L on every other tick, which opens the next once the gauge is full.)
             let ok = |on: bool| match on {
-                true => PlayerTick::default().with_choice(Some(nettai_battle::ScreenChoice::Ok)),
+                true => PlayerTick::default().with_choice(Some(nettai_battle::CustomScreenChoice::Ok)),
                 false if t % 2 == 0 => PlayerTick::buttons(nettai_battle::input::Keys::L),
                 false => PlayerTick::default(),
             };

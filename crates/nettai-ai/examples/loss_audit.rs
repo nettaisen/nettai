@@ -15,7 +15,7 @@ use nettai_ai::sim;
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::collision::StatusFlags;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::PanelPos;
 use nettai_netplay::rng::SplitMix64;
@@ -46,7 +46,7 @@ struct NeuralSeat {
     refused_forms: u8,
     button_effects: [ButtonEffect; SLOTS],
     buttons_probed: bool,
-    last_screen_sent: Option<(ScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+    last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
     fight_ticks: u32,
 }
 
@@ -437,8 +437,8 @@ fn main() {
                                         && scr.selected == sel0 && scr.form == form0 && scr.trade.is_some() == trade0 && cur_att == att0
                                     {
                                         match prev {
-                                            ScreenChoice::Pick(sl) | ScreenChoice::Press(sl) if (sl as usize) < SLOTS => seats[s].refused_slots |= 1 << sl,
-                                            ScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => seats[s].refused_forms |= 1 << k,
+                                            CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => seats[s].refused_slots |= 1 << sl,
+                                            CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => seats[s].refused_forms |= 1 << k,
                                             _ => {}
                                         }
                                     } else {

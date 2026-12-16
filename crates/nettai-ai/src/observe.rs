@@ -3,7 +3,7 @@
 //! Reads strictly what the viewer's console shows (tested byte-for-byte against
 //! scrambling enemy hand/folder/screen/setup/rules/RNG and hidden objects),
 //! with automatic 25-dim sandbox behavioral chip fingerprinting (`probe.rs`)
-//! and direct `ScreenChoice` screen state.
+//! and direct `CustomScreenChoice` screen state.
 
 use crate::names;
 use crate::probe::{self, PROBE_WIDTH};
@@ -53,7 +53,7 @@ use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, MAX_SELECTIONS, Phase, SL
 use nettai_battle::dimming::DimmingState;
 use nettai_battle::field::PanelFlags;
 use nettai_battle::hud::CustomGauge;
-use nettai_battle::input::ScreenChoice;
+use nettai_battle::input::CustomScreenChoice;
 use nettai_battle::kinds::player::{NaviAction, next_chip_doubles};
 use nettai_battle::object::ObjectRef;
 use nettai_battle::perspective::TelopName;
@@ -1470,7 +1470,7 @@ fn encode_chips(v: &View, extra: &ObservationExtras, out: &mut Observation) {
         put_ids(ids, 0, v.names.chip(id));
     }
 
-    // Custom screen slots (direct ScreenChoice).
+    // Custom screen slots (direct CustomScreenChoice).
     let side = &b.custom.sides[v.me as usize];
     if let Some(screen) = side.screen.filter(|_| b.round.mode == mode::CUSTOM) {
         let legal = legal_screen_actions(b, v.me, extra.refused_slots, extra.refused_forms, extra.only_ok);
@@ -1545,7 +1545,7 @@ fn encode_chips(v: &View, extra: &ObservationExtras, out: &mut Observation) {
                 }
                 let mut copy = clean.clone();
                 let mut both = [PlayerTick::default(); 2];
-                both[v.me as usize] = PlayerTick::default().with_choice(Some(ScreenChoice::Pick(sl as u8)));
+                both[v.me as usize] = PlayerTick::default().with_choice(Some(CustomScreenChoice::Pick(sl as u8)));
                 if sim::step_ticks(&mut copy, both)
                     && copy.custom.sides[v.me as usize].screen.is_some_and(|after| after.slots[btn_sl].state == SlotState::Selectable)
                     && let Some(offer) = copy.offer(v.me)

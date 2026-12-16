@@ -237,7 +237,7 @@ text {font-family:Helvetica,Arial,sans-serif;fill:#18344a;font-size:20px}
 <rect x="587" y="1185" width="436" height="82" rx="12" class="control"/>
 <text x="318" y="1218" class="code center">apply_decision → Keys</text>
 <text x="318" y="1247" class="small center">Play queued presses or hold buttons</text>
-<text x="805" y="1218" class="code center">step_screen → ScreenChoice</text>
+<text x="805" y="1218" class="code center">step_screen → CustomScreenChoice</text>
 <text x="805" y="1247" class="small center">Send one choice if the screen still matches</text>
 <path d="M318 1277V1295H805V1277" class="line"/>
 <path d="M561 1295V1314" class="edge"/>

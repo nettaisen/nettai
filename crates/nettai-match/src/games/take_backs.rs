@@ -8,7 +8,7 @@ use nettai_battle::custom::FolderChip;
 use nettai_battle::custom::screen::{Phase, SPECIAL_SLOT, Screen, SlotKind, SlotState};
 use nettai_battle::content::ChipCode;
 use nettai_battle::input::PlayerTick;
-use nettai_battle::{Battle, ScreenChoice};
+use nettai_battle::{Battle, CustomScreenChoice};
 use nettai_content_api::{ChipHandle, FieldValue};
 
 /// Codes by their letters' numbers.
@@ -17,7 +17,7 @@ const S: u8 = 18;
 const STAR: u8 = 26;
 
 /// A tick with side 0's choice, side 1 idle.
-fn tick(b: &mut Battle, choice: Option<ScreenChoice>) {
+fn tick(b: &mut Battle, choice: Option<CustomScreenChoice>) {
     b.tick(&[PlayerTick::default().with_choice(choice), Default::default()], Default::default());
 }
 
@@ -31,7 +31,7 @@ fn screen(b: &Battle) -> &Screen {
 
 /// The choice, then ticks until side 0's screen chooses again (a window it
 /// opened played).
-fn choose(b: &mut Battle, choice: ScreenChoice) {
+fn choose(b: &mut Battle, choice: CustomScreenChoice) {
     tick(b, Some(choice));
     for _ in 0..200 {
         if choosing(b) {
@@ -78,7 +78,7 @@ fn deal(b: &mut Battle, content: &Content, game: &str, slot: u8, chip: &str, cod
 
 /// OK on side 0's screen: the hand's chips and the turn's form.
 fn ok(b: &mut Battle) -> (Vec<ChipHandle>, Option<FormHandle>) {
-    tick(b, Some(ScreenChoice::Ok));
+    tick(b, Some(CustomScreenChoice::Ok));
     let (hand, transform) = b.custom.sides[0].built.clone().expect("OK built the hand");
     (hand.map(|h| h.ids.iter().flatten().copied().collect()).unwrap_or_default(), transform.form)
 }
@@ -99,8 +99,8 @@ fn unpick_is_b(label: &str, new: impl Fn() -> Battle, setup: impl Fn(&mut Battle
     setup(&mut b);
     setup(&mut unpick);
     let last = screen(&b).selected - 1;
-    tick(&mut b, Some(ScreenChoice::TakeBack));
-    tick(&mut unpick, Some(ScreenChoice::Unpick(last)));
+    tick(&mut b, Some(CustomScreenChoice::TakeBack));
+    tick(&mut unpick, Some(CustomScreenChoice::Unpick(last)));
     for t in 0..60 {
         assert_eq!(unpick.custom.sides[0].screen, b.custom.sides[0].screen, "{label}: tick {t}");
         assert_eq!(unpick.sound_cues(), b.sound_cues(), "{label}: tick {t}");
@@ -124,12 +124,12 @@ fn exe5_a_soul_taken_back_before_later_picks() {
     let cannon = crate::ids::chip(&content, "exe5", "cannon").unwrap();
     // Fits: Swords S after it.
     let mut b = battle(&content, m(), "exe5", "sword", S);
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Press(SPECIAL_SLOT));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Press(SPECIAL_SLOT));
     assert_eq!(screen(&b).selection(), [SPECIAL_SLOT, 1]);
-    choose(&mut b, ScreenChoice::Pick(2));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Pick(2));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.trade), (&[0u8, 1, 2][..], None));
     assert_eq!(s.slots[SPECIAL_SLOT as usize].state, SlotState::Selectable, "the soul on offer again (the last pick a Sword)");
@@ -137,11 +137,11 @@ fn exe5_a_soul_taken_back_before_later_picks() {
     // Doesn't fit: a Cannon A after it.
     let mut b = battle(&content, m(), "exe5", "sword", S);
     deal(&mut b, &content, "exe5", 3, "cannon", A);
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Press(SPECIAL_SLOT));
-    choose(&mut b, ScreenChoice::Pick(3));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Press(SPECIAL_SLOT));
+    choose(&mut b, CustomScreenChoice::Pick(3));
     assert_eq!(screen(&b).selection(), [SPECIAL_SLOT, 3]);
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.trade), (&[3u8][..], None));
     assert_eq!(s.slots[0].state, SlotState::Unavailable, "the Sword back in the hand, not with the Cannon A");
@@ -161,17 +161,17 @@ fn exe5_unpicking_the_last_pick_is_b() {
         battle_in(&content, m, "exe5", "sword", S, form)
     };
     unpick_is_b("a chip", || new(None), |b| {
-        choose(b, ScreenChoice::Pick(0));
-        choose(b, ScreenChoice::Pick(1));
+        choose(b, CustomScreenChoice::Pick(0));
+        choose(b, CustomScreenChoice::Pick(1));
     });
     unpick_is_b("a soul", || new(None), |b| {
-        choose(b, ScreenChoice::Pick(0));
-        choose(b, ScreenChoice::Press(SPECIAL_SLOT));
+        choose(b, CustomScreenChoice::Pick(0));
+        choose(b, CustomScreenChoice::Press(SPECIAL_SLOT));
     });
     // (In MeddySoul from the round's start: its screen deals capsules.)
     unpick_is_b("a chip with a capsule", || new(Some(meddy)), |b| {
-        choose(b, ScreenChoice::Pick(0));
-        choose(b, ScreenChoice::Press(8));
+        choose(b, CustomScreenChoice::Pick(0));
+        choose(b, CustomScreenChoice::Press(8));
         assert!(screen(b).slots[0].attached.is_some());
     });
 }
@@ -186,20 +186,20 @@ fn exe5_a_capsule_leaves_with_its_pick() {
     let sword = crate::ids::chip(&content, "exe5", "sword").unwrap();
     let m = parse(&content, &exe5(&TANGO_EXE5, ""), &exe5(&TANGO_EXE5, "")).unwrap();
     let mut b = battle_in(&content, m, "exe5", "sword", S, Some(meddy));
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Press(8));
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::Press(9));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Press(8));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Press(9));
     let s = screen(&b);
     assert_eq!((s.slots[0].attached, s.slots[1].attached), (Some(8), Some(9)));
     let marks = s.slots[1].marks;
     assert!(!marks.is_empty());
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!(s.selection(), [1]);
     assert_eq!((s.slots[0].attached, s.slots[0].marks.is_empty()), (None, true), "the first capsule left with its Sword");
     assert_eq!((s.slots[1].attached, s.slots[1].marks), (Some(9), marks), "the second stays in its Sword");
-    tick(&mut b, Some(ScreenChoice::Ok));
+    tick(&mut b, Some(CustomScreenChoice::Ok));
     let (hand, _) = b.custom.sides[0].built.clone().expect("OK built the hand");
     let hand = hand.expect("a hand");
     assert_eq!((hand.ids[0], hand.ids[1], hand.modifiers[0]), (Some(sword), None, marks));
@@ -217,25 +217,25 @@ fn exe5_arm_change_holds_through_unpicks() {
     let m = parse(&content, &exe5(&TANGO_EXE5, ""), &exe5(&TANGO_EXE5, "")).unwrap();
     let mut b = battle_in(&content, m, "exe5", "cannon", A, Some(colonel));
     assert!(matches!(screen(&b).slots[8].kind, SlotKind::Button { button, .. } if content.defs.button(button).name == "arm_change"));
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Press(8));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Press(8));
     let s = screen(&b);
     assert_eq!((s.selection(), s.hold.map(|h| (h.chip, h.at))), (&[1u8][..], Some((0, 1))));
-    choose(&mut b, ScreenChoice::Pick(2));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Pick(2));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.hold.map(|h| (h.chip, h.at))), (&[2u8][..], Some((0, 0))), "held, its place moved down");
     // Released: a Cannon A goes with the Cannon A picked, back in its place.
-    choose(&mut b, ScreenChoice::Release(9));
+    choose(&mut b, CustomScreenChoice::Release(9));
     let s = screen(&b);
     assert_eq!((s.selection(), s.hold, s.slots[0].state), (&[0u8, 2][..], None, SlotState::Selected));
     // Held again (the last pick), and the pick before it taken back: OK
     // sends no chip, and the held one is the turn's arm chip.
-    choose(&mut b, ScreenChoice::Press(8));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Press(8));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     assert_eq!((screen(&b).selection(), screen(&b).hold.map(|h| (h.chip, h.at))), (&[][..], Some((2, 0))));
-    tick(&mut b, Some(ScreenChoice::Ok));
+    tick(&mut b, Some(CustomScreenChoice::Ok));
     assert_eq!(field(&b, "arm_chip"), FieldValue::Ref(Some((nettai_content_api::Registry::Chip, cannon.0))));
 }
 
@@ -256,13 +256,13 @@ fn exe6_beast_out_taken_back_before_later_picks() {
     let content = exe6_content();
     let cannon = crate::ids::chip(&content, "exe6", "cannon").unwrap();
     let mut b = battle(&content, exe6_match(&content, &[]), "exe6", "cannon", A);
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Press(SPECIAL_SLOT));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Press(SPECIAL_SLOT));
     let s = screen(&b);
     assert_eq!(s.selection(), [SPECIAL_SLOT, 0], "Beast Out first");
     assert!(s.form.is_some() && s.look.face.is_some());
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!(s.selection(), [0, 1]);
     assert_eq!((s.form, s.look.face, s.slots[SPECIAL_SLOT as usize].state), (None, None, SlotState::Selectable));
@@ -270,18 +270,18 @@ fn exe6_beast_out_taken_back_before_later_picks() {
     // The BeastOut chip: its window moves it first and puts on its face.
     let mut b = battle(&content, exe6_match(&content, &[]), "exe6", "cannon", A);
     deal(&mut b, &content, "exe6", 1, "beast_out", STAR);
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Pick(1));
     assert_eq!(screen(&b).selection(), [1, 0]);
     assert!(screen(&b).look.face.is_some());
-    choose(&mut b, ScreenChoice::Pick(2));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Pick(2));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.look.face), (&[0u8, 2][..], None));
     assert_eq!(ok(&mut b), (vec![cannon; 2], None));
     // `Unpick` of the last is B: Beast Out alone.
     unpick_is_b("Beast Out", || battle(&content, exe6_match(&content, &[]), "exe6", "cannon", A), |b| {
-        choose(b, ScreenChoice::Press(SPECIAL_SLOT));
+        choose(b, CustomScreenChoice::Press(SPECIAL_SLOT));
     });
 }
 
@@ -296,40 +296,40 @@ fn exe6_unchoosing_a_cross_keeps_the_picks() {
     let crosses = ["heat_cross", "elec_cross"];
     let mut b = battle(&content, exe6_match(&content, &crosses), "exe6", "cannon", A);
     assert_eq!(b.form_list(0).map(|l| l.count), Some(2));
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::ChooseForm(1));
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::ChooseForm(1));
     let s = screen(&b);
     assert!(s.form.is_some() && s.look.face.is_some());
     assert_eq!((b.form_list(0).and_then(|l| l.chosen), s.slots[SPECIAL_SLOT as usize].state), (Some(1), SlotState::Unavailable));
-    choose(&mut b, ScreenChoice::Unchoose);
+    choose(&mut b, CustomScreenChoice::Unchoose);
     let s = screen(&b);
     assert_eq!((s.selection(), s.form, s.look.face), (&[0u8, 1][..], None, None));
     assert_eq!((b.form_list(0).and_then(|l| l.chosen), s.slots[SPECIAL_SLOT as usize].state), (None, SlotState::Selectable));
     // Nothing chosen: refused, nothing changes.
     let before = *screen(&b);
-    choose(&mut b, ScreenChoice::Unchoose);
+    choose(&mut b, CustomScreenChoice::Unchoose);
     assert_eq!((screen(&b).selection(), screen(&b).form), (before.selection(), None));
     // B with nothing picked un-chooses as the game's.
-    choose(&mut b, ScreenChoice::ChooseForm(0));
+    choose(&mut b, CustomScreenChoice::ChooseForm(0));
     for _ in 0..3 {
-        choose(&mut b, ScreenChoice::TakeBack);
+        choose(&mut b, CustomScreenChoice::TakeBack);
     }
     assert_eq!((screen(&b).selection(), screen(&b).form), (&[][..], None));
-    choose(&mut b, ScreenChoice::Pick(0));
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::ChooseForm(0));
-    choose(&mut b, ScreenChoice::Unchoose);
+    choose(&mut b, CustomScreenChoice::Pick(0));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::ChooseForm(0));
+    choose(&mut b, CustomScreenChoice::Unchoose);
     assert_eq!(ok(&mut b), (vec![cannon; 2], None));
     // A BeastOut chip picked before the Cross: its face again.
     let mut b = battle(&content, exe6_match(&content, &crosses), "exe6", "cannon", A);
     deal(&mut b, &content, "exe6", 1, "beast_out", STAR);
-    choose(&mut b, ScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Pick(1));
     let beast = screen(&b).look.face;
     assert!(beast.is_some());
-    choose(&mut b, ScreenChoice::ChooseForm(0));
+    choose(&mut b, CustomScreenChoice::ChooseForm(0));
     assert_ne!(screen(&b).look.face, beast, "the Cross's face");
-    choose(&mut b, ScreenChoice::Unchoose);
+    choose(&mut b, CustomScreenChoice::Unchoose);
     assert_eq!((screen(&b).selection(), screen(&b).look.face), (&[1u8][..], beast));
 }
 
@@ -343,13 +343,13 @@ fn exe4_an_offered_dark_chip_keeps_its_flag_through_an_unpick() {
     m.sides[0].set_fact(&content, "karma", &number(100)).unwrap();
     let mut b = battle(&content, m, "exe4", "cannon", A);
     assert!(matches!(screen(&b).slots[8].kind, SlotKind::Offered(_)), "a dark MegaMan is offered dark chips");
-    choose(&mut b, ScreenChoice::Pick(8));
-    choose(&mut b, ScreenChoice::Pick(9));
+    choose(&mut b, CustomScreenChoice::Pick(8));
+    choose(&mut b, CustomScreenChoice::Pick(9));
     assert_eq!((field(&b, "picks"), field(&b, "offered_picks")), (FieldValue::U8(2), FieldValue::U16(0b11)));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     assert_eq!(screen(&b).selection(), [9]);
     assert_eq!((field(&b, "picks"), field(&b, "offered_picks")), (FieldValue::U8(1), FieldValue::U16(0b1)));
-    tick(&mut b, Some(ScreenChoice::Ok));
+    tick(&mut b, Some(CustomScreenChoice::Ok));
     assert_eq!(field(&b, "dark_chips_sent"), FieldValue::U8(1));
 }
 
@@ -368,12 +368,12 @@ fn exe4_a_double_soul_taken_back_before_later_picks() {
     deal(&mut b, &content, "exe4", 3, "cannon", A);
     // (Slot 1: the match's folder may have its Regular chip in slot 0, which
     // offers no soul.)
-    choose(&mut b, ScreenChoice::Pick(1));
-    choose(&mut b, ScreenChoice::Press(SPECIAL_SLOT));
+    choose(&mut b, CustomScreenChoice::Pick(1));
+    choose(&mut b, CustomScreenChoice::Press(SPECIAL_SLOT));
     assert_eq!(screen(&b).selection(), [SPECIAL_SLOT]);
-    choose(&mut b, ScreenChoice::Pick(3));
+    choose(&mut b, CustomScreenChoice::Pick(3));
     assert_eq!(field(&b, "picks"), FieldValue::U8(2));
-    choose(&mut b, ScreenChoice::Unpick(0));
+    choose(&mut b, CustomScreenChoice::Unpick(0));
     let s = screen(&b);
     assert_eq!((s.selection(), s.trade, s.slots[1].state), (&[3u8][..], None, SlotState::Unavailable));
     assert_eq!(field(&b, "picks"), FieldValue::U8(1));

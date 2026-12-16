@@ -11,7 +11,7 @@ use self::fight::{AttackLog, FightContext, FightDecision, LevelConfig, ReachTabl
 use self::screen::ScreenPlanner;
 use nettai_ai::sim::{self, fight_runs, may_open, navi_panel, presses_l};
 use nettai_battle::battle::mode;
-use nettai_battle::input::{Keys, ScreenChoice};
+use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::setup::SetScore;
 use nettai_battle::Battle;
 use nettai_content_api::PanelPos;
@@ -196,7 +196,7 @@ impl Fighter {
         }
     }
 
-    fn step_screen(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Option<ScreenChoice> {
+    fn step_screen(&mut self, b: &Battle, side: u8, r: &mut RoundState) -> Option<CustomScreenChoice> {
         if r.t > 0 {
             r.attack_log.push(b);
         }
@@ -378,7 +378,7 @@ impl Fighter {
     }
 
     /// Headless custom-screen tick.
-    pub fn screen_tick(&mut self, b: &Battle, side: u8) -> Option<ScreenChoice> {
+    pub fn screen_tick(&mut self, b: &Battle, side: u8) -> Option<CustomScreenChoice> {
         let mut r = self.ensure_round(b);
         let choice = self.step_screen(b, side, &mut r);
         r.t = r.t.wrapping_add(1);

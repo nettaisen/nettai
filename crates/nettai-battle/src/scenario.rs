@@ -12,7 +12,7 @@ use crate::content::{ChipCode, Content, testing};
 use nettai_content_api::ChipHandle;
 use crate::custom::screen::{Phase, SlotKind, SlotState};
 use crate::custom::{BattleFolder, FolderChip, PlayerSetup};
-use crate::input::{Keys, PlayerTick, ScreenChoice};
+use crate::input::{Keys, PlayerTick, CustomScreenChoice};
 use crate::setup::{BattleSettings, NaviStats, NaviWeapons, RoundSetup, SetScore};
 use std::sync::Arc;
 
@@ -122,15 +122,15 @@ pub fn setup_with_handles(chips: &[ChipHandle]) -> RoundSetup {
 /// A player's choice on the custom screen: the first chip that can be
 /// picked, until four are; then OK. A tick with a choice is followed by one
 /// without, as a key is let go between presses (`last`: the tick before's).
-pub fn custom_choice(b: &Battle, side: usize, last: Option<ScreenChoice>) -> Option<ScreenChoice> {
+pub fn custom_choice(b: &Battle, side: usize, last: Option<CustomScreenChoice>) -> Option<CustomScreenChoice> {
     let screen = b.custom.sides[side].screen.as_ref().filter(|s| s.phase == Phase::Choosing)?;
     if last.is_some() {
         return None;
     }
     let pickable = (0..10u8).find(|&s| matches!(screen.slots[s as usize].kind, SlotKind::Chip { .. }) && screen.slots[s as usize].state == SlotState::Selectable);
     match pickable {
-        Some(slot) if screen.selected < 4 => Some(ScreenChoice::Pick(slot)),
-        _ => Some(ScreenChoice::Ok),
+        Some(slot) if screen.selected < 4 => Some(CustomScreenChoice::Pick(slot)),
+        _ => Some(CustomScreenChoice::Ok),
     }
 }
 

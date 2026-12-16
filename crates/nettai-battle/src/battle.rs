@@ -528,7 +528,7 @@ pub struct Battle {
     pub mic_levels: [u8; 2],
     /// Each side's choice on its custom screen this tick (`PlayerTick::
     /// choice`), which its screen takes if it chooses.
-    pub screen_choices: [Option<crate::input::ScreenChoice>; 2],
+    pub screen_choices: [Option<crate::input::CustomScreenChoice>; 2],
     /// Where each side's custom screen's own cues of the last tick end in
     /// the cues its player hears (`sound_cues_for`), if its screen ticked:
     /// its layer's, the cursor's and the dark chip hover's, which the

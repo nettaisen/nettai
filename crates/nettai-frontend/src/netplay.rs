@@ -811,7 +811,7 @@ mod tests {
     /// a pick taken back), from their words' choices alone.
     #[test]
     fn the_other_players_replay_shows_a_pointer_players_choices() {
-        use nettai_battle::ScreenChoice;
+        use nettai_battle::CustomScreenChoice;
         use crate::driver::short_set::{pointing, shooter};
         use crate::replay::{ReplayPlayer, testing::Shared};
         use crate::session::Session;
@@ -871,7 +871,7 @@ mod tests {
             let delay = theirs.ticks[tick].delays[0] as usize;
             let read = theirs.ticks.get(tick + delay).and_then(|t| PlayerTick::from_word(t.inputs[0]).choice);
             let names_a_place =
-                matches!(read, Some(ScreenChoice::Pick(_) | ScreenChoice::Press(_) | ScreenChoice::Release(_) | ScreenChoice::Ok | ScreenChoice::Unpick(_)));
+                matches!(read, Some(CustomScreenChoice::Pick(_) | CustomScreenChoice::Press(_) | CustomScreenChoice::Release(_) | CustomScreenChoice::Ok | CustomScreenChoice::Unpick(_)));
             if let (true, Some(live)) = (names_a_place, seen.get(&(r.round, r.frames))) {
                 let shown = p.driver.layers()[0].map(|l| (l.cursor, l.pick_cursor));
                 assert_eq!(&shown, live, "round {} tick {}: {read:?}", r.round, r.frames);
