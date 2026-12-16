@@ -76,7 +76,6 @@ class HybridTrainConfig:
     fight_sample_rate: float = 0.75
     search_temp: float = 0.15
     train_candidates: int = 6
-    train_opp_branches: int = 2
     train_two_ply: bool = True
     train_custom_screen_lookahead: int = 4
     value_blend: float = 0.5  # (1 - blend) * outcome + blend * v_search
@@ -552,7 +551,6 @@ def collect_expert_iteration(
         "greedy": True,
         "epsilon": 0.03,
         "candidates": cfg.train_candidates,
-        "opp_branches": cfg.train_opp_branches,
         "horizon": DEFAULT_LEVELS["hard"]["horizon"],
         "prior": DEFAULT_LEVELS["hard"]["prior"],
         "two_ply": cfg.train_two_ply,
@@ -704,7 +702,7 @@ def main() -> None:
         s0_anchor = collect_stage0(pool, anchor_cfg, seed=cfg.seed * 1000 + 77)
         print(f"  collected {s0_anchor['n']:,} anchor decisions in {time.time() - t0:.1f}s", flush=True)
         replay.append((0, s0_anchor))
-        # Ensure latest exported snapshot uses current DEFAULT_LEVELS (horizon=52, prior=0.0015, opp_branches=0).
+        # Ensure latest exported snapshot uses current DEFAULT_LEVELS (horizon=52, prior=0.0015).
         refreshed = weights_dir / f"gen_{start_gen - 1:03d}.safetensors"
         save_hybrid_weights(model, refreshed, levels=DEFAULT_LEVELS, k=cfg.k, extra_meta={"gen": str(start_gen - 1)})
         snapshots = sorted(weights_dir.glob("gen_*.safetensors"))

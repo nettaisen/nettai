@@ -34,8 +34,6 @@ pub struct SearchConfig {
     pub greedy: bool,
     /// Top-K fight candidates rolled out (`0` = pure policy, no lookahead).
     pub candidates: usize,
-    /// Opponent rollout branches (`0` = idle, `1` = top-1 `opp`, `2` = weighted top-2 `opp`).
-    pub opp_branches: usize,
     /// Undimmed ticks per rollout.
     pub horizon: u32,
     /// Hard total tick cap per rollout (allows dimming sequences to complete).
@@ -49,24 +47,12 @@ pub struct SearchConfig {
     /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
     #[serde(default)]
     pub evade_weight: f32,
-    /// Whether §6b 2-chip combo lookahead checks all 4 cardinal follow-up steps (`RIGHT/UP/DOWN/LEFT`).
-    #[serde(default)]
-    pub combo_4way: bool,
-    /// Weight on NNUE-style `FastLeafValue` strategic leaf residual (`0` = off).
+    /// Weight on `StateEval` / `FastLeaf` strategic leaf residual (`0` = off).
     #[serde(default)]
     pub leaf_v_weight: f32,
-    /// Symmetric clamp on `FastLeafValue` leaf residual (defaults to `0.45` when `<= 0`).
-    #[serde(default)]
-    pub leaf_v_clamp: f32,
-    /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent full B-charge / held-buster threat (`0` = off).
+    /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent B-charge / held-buster threat (`0` = off).
     #[serde(default)]
     pub threat_weight: f32,
-    /// Enable upgraded combinatorial custom-screen search (all Soul offers, Form+PA, chip ordering, 4-draw Redeal).
-    #[serde(default)]
-    pub custom_screen_v2: bool,
-    /// Skip redundant Pass-1 rollouts for cardinal moves into unwalkable panels when idle.
-    #[serde(default)]
-    pub prune_unwalkable: bool,
     /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
     #[serde(default)]
     pub custom_screen_sim_k: usize,
@@ -79,18 +65,6 @@ pub struct SearchConfig {
     /// Enable pure-simulator 2-step align inside `custom_screen_micro_rollout` when 0/1-step align finds no hit.
     #[serde(default)]
     pub custom_screen_sim_2step: bool,
-    /// Optional lower clamp `-prior_clamp` on `log_pi[a]` in fight search (`0` = unclamped).
-    #[serde(default)]
-    pub prior_clamp: f32,
-    /// Extend Pass-1d visible B-charge defensive threat minimax to `charge_level >= 1` (`charge_glow` visible).
-    #[serde(default)]
-    pub threat_charging: bool,
-    /// Evaluate rising-edge `B+Back` (`Shield`/`Reflect`/`AntiDmg`) against visible full B-charge / held-buster threat in Pass-1d.
-    #[serde(default)]
-    pub threat_back_sp: bool,
-    /// Optional shorter rollout horizon for Pass-1d threat minimax (`0` = use full `horizon`).
-    #[serde(default)]
-    pub threat_horizon: u32,
     /// Bellman TD-T long-term continuation weight (`eval_lt_out[1]`, `tanh(x/2)`) at the end of `custom_screen_micro_rollout`.
     #[serde(default)]
     pub custom_screen_sim_lt_weight: f32,

@@ -141,27 +141,18 @@ impl PyPool {
                     if let Some(v) = ov.get_item("epsilon")? { knobs.epsilon = v.extract()?; }
                     if let Some(v) = ov.get_item("greedy")? { knobs.greedy = v.extract()?; }
                     if let Some(v) = ov.get_item("candidates")? { knobs.candidates = v.extract()?; }
-                    if let Some(v) = ov.get_item("opp_branches")? { knobs.opp_branches = v.extract()?; }
                     if let Some(v) = ov.get_item("horizon")? { knobs.horizon = v.extract()?; }
                     if let Some(v) = ov.get_item("cap")? { knobs.cap = v.extract()?; }
                     if let Some(v) = ov.get_item("prior")? { knobs.prior = v.extract()?; }
                     if let Some(v) = ov.get_item("two_ply")? { knobs.two_ply = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_lookahead")? { knobs.custom_screen_lookahead = v.extract()?; }
                     if let Some(v) = ov.get_item("evade_weight")? { knobs.evade_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("combo_4way")? { knobs.combo_4way = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_weight")? { knobs.threat_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_v2")? { knobs.custom_screen_v2 = v.extract()?; }
-                    if let Some(v) = ov.get_item("prune_unwalkable")? { knobs.prune_unwalkable = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_k")? { knobs.custom_screen_sim_k = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_ticks")? { knobs.custom_screen_sim_ticks = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_weight")? { knobs.custom_screen_sim_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_2step")? { knobs.custom_screen_sim_2step = v.extract()?; }
-                    if let Some(v) = ov.get_item("prior_clamp")? { knobs.prior_clamp = v.extract()?; }
-                    if let Some(v) = ov.get_item("threat_charging")? { knobs.threat_charging = v.extract()?; }
-                    if let Some(v) = ov.get_item("threat_back_sp")? { knobs.threat_back_sp = v.extract()?; }
-                    if let Some(v) = ov.get_item("threat_horizon")? { knobs.threat_horizon = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_lt_weight")? { knobs.custom_screen_sim_lt_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("sim_2p_weight")? { knobs.sim_2p_weight = v.extract()?; }
                 }

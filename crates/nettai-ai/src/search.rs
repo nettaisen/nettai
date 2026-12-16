@@ -312,8 +312,7 @@ fn eval_leaf(
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
             if let Some([_, _, se_cf, _, _]) = net.eval_state_eval_full(obs) {
-                let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 1.50 };
-                v += (knobs.leaf_v_weight * se_cf).clamp(-clamp, clamp);
+                v += (knobs.leaf_v_weight * se_cf).clamp(-0.20, 0.20);
             }
         } else if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
             // Ultra-fast (~25us) HP-masked strategic leaf critic (`fl_out[1] - 2.0`) when present:
@@ -328,8 +327,7 @@ fn eval_leaf(
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
             if let Some((_, fl_s)) = net.eval_fast_leaf(obs) {
-                let clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.40 };
-                v += (knobs.leaf_v_weight * (fl_s - 2.0)).clamp(-clamp, clamp);
+                v += (knobs.leaf_v_weight * (fl_s - 2.0)).clamp(-0.20, 0.20);
             }
         }
         return v;
@@ -1559,60 +1557,16 @@ pub fn decide_fight_recording(
         };
     }
 
-    // 4. Build opponent rollout branches from `opp_logits`:
-    //    - Primary branch is always stationary (`Keys::empty()`) so 2-ply/3-ply never misses stationary
-    //      targets and never triggers phantom held-B rapid-fire loops.
-    //    - When `opp_branches >= 2`, add a secondary movement-only branch from `opp_logits` (summing
-    //      probabilities across button combos for each cardinal direction) whenever `p_dir >= 0.25`.
-    let opp_branches: Vec<(Keys, f32)> = if knobs.opp_branches < 2 {
-        vec![(Keys::empty(), 1.0)]
-    } else {
-        let opp_probs = softmax_probs(&opp_logits, 1.0);
-        let dirs = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT];
-        let mut dir_p = [0.0f32; 4];
-        for (a, &p) in opp_probs.iter().enumerate() {
-            let k = act::fight_buttons(a as i32);
-            for (di, &d) in dirs.iter().enumerate() {
-                if k.contains(d) {
-                    dir_p[di] += p;
-                }
-            }
-        }
-        let ep_opt = sim::enemy_seen_panel(&sim, side);
-        let o_air = sim::navi_status(&sim, other).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
-        let mut best_di: Option<usize> = None;
-        let mut best_p = 0.0f32;
-        for (di, &p) in dir_p.iter().enumerate() {
-            if p <= best_p {
-                continue;
-            }
-            let walkable = ep_opt.is_none_or(|ep| {
-                sim::stepped_pos(other, ep, dirs[di])
-                    .is_some_and(|(nx, ny)| sim::walkable_panel(&sim, other, nx, ny, o_air))
-            });
-            if walkable {
-                best_p = p;
-                best_di = Some(di);
-            }
-        }
-        if let Some(di) = best_di
-            && best_p >= 0.25
-        {
-            let w1 = best_p.min(0.45);
-            vec![(Keys::empty(), 1.0 - w1), (dirs[di], w1)]
-        } else {
-            vec![(Keys::empty(), 1.0)]
-        }
-    };
+    // 4. Primary opponent rollout branch is always stationary (`Keys::empty()`) so 2-ply never
+    //    misses stationary targets or triggers phantom held-B loops; Pass 2b (`sim_2p_weight > 0`)
+    //    adds simultaneous quantal-minimax opponent movement branches.
+    let opp0 = Keys::empty();
 
     // 5. Select top-K candidate fight actions from `fight_logits` (+ stand + A if holding chip).
     let mut log_pi = log_softmax(&fight_logits);
-    if knobs.prior_clamp > 0.0 {
-        let floor = -knobs.prior_clamp;
-        for lp in &mut log_pi {
-            if *lp < floor {
-                *lp = floor;
-            }
+    for lp in &mut log_pi {
+        if *lp < -3.5 {
+            *lp = -3.5;
         }
     }
     let mut order: Vec<usize> = (0..spec::FIGHT_ACTIONS).collect();
@@ -1675,7 +1629,6 @@ pub fn decide_fight_recording(
     const HP_CLAMP: f32 = 0.035;
     let fast_leaf_fight = knobs.leaf_v_weight > 0.0 && (net.has_state_eval() || net.has_fast_leaf_fight());
     let mut cached_leaves: [Option<(Battle, AttackHistory)>; spec::FIGHT_ACTIONS] = std::array::from_fn(|_| None);
-    let (opp0, wt0) = opp_branches[0];
     let action_plan = |a: usize| -> (Keys, u32, Keys) {
         let h = act::fight_buttons(a as i32);
         if charging_a {
@@ -1701,9 +1654,8 @@ pub fn decide_fight_recording(
     let idle_now = sim::navi_idle(&sim, side);
     let cur_panel_now = sim::navi_panel(&sim, side);
     let air_shoe_now = sim::navi_status(&sim, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
-    // Ensure stand_action is evaluated first when pruning unwalkable moves so its score is ready.
-    if knobs.prune_unwalkable
-        && let Some(pos) = cands.iter().position(|&a| a == stand_action)
+    // Ensure stand_action is evaluated first so unwalkable-move pruning can reuse its score.
+    if let Some(pos) = cands.iter().position(|&a| a == stand_action)
         && pos != 0
     {
         cands.swap(0, pos);
@@ -1717,7 +1669,7 @@ pub fn decide_fight_recording(
     let mut reuse = Continuations::default();
     for &a in &cands {
         let (held, fticks, after) = action_plan(a);
-        if knobs.prune_unwalkable && a != stand_action && idle_now && let Some(cp) = cur_panel_now {
+        if a != stand_action && idle_now && let Some(cp) = cur_panel_now {
             let dir = held & dir_mask;
             let is_back_sp_try = held == (Keys::LEFT | Keys::B) && has_back_sp_now && !keep_b.contains(Keys::B);
             if !dir.is_empty() && !held.contains(Keys::A) && !is_back_sp_try {
@@ -1822,7 +1774,7 @@ pub fn decide_fight_recording(
     // `eval_leaf`: evaluates non-HP strategic value delta across cached state-changing actions
     // BEFORE §6 BFS so Pass-1 and §6 BFS (`step -> fire_a`) stay 100% consistent with zero dance loops!
     let strat_active = !fast_leaf_fight && knobs.candidates >= 6 && knobs.leaf_v_weight > 0.0 && cached_leaves[stand_action].is_some();
-    let strat_clamp = if knobs.leaf_v_clamp > 0.0 { knobs.leaf_v_clamp } else { 0.30 };
+    let strat_clamp = 0.20f32;
     let mut stand_strat_hd: Option<f32> = None;
     if strat_active {
         let base_s = primary_v[stand_action];
@@ -1849,8 +1801,8 @@ pub fn decide_fight_recording(
     // visible weapon at `t = 0` across `cands` and defensively penalize actions that take damage
     // (`vt < primary_v[a] - 0.02`).
     let mut threat_back_sp_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = None;
-    let threat_b_active = opp_vis_b_charge_full || (knobs.threat_charging && opp_vis_b_charging);
-    let threat_w = if !opp_vis_b_charge_full && knobs.threat_charging && opp_vis_b_charging {
+    let threat_b_active = opp_vis_b_charge_full || opp_vis_b_charging;
+    let threat_w = if !opp_vis_b_charge_full && opp_vis_b_charging {
         0.65 * knobs.threat_weight
     } else {
         knobs.threat_weight
@@ -1880,11 +1832,7 @@ pub fn decide_fight_recording(
             threat_sim_opt = Some((sim.clone(), Keys::B));
         }
         if let Some((threat_sim, threat_opp_keys)) = threat_sim_opt {
-            let threat_h = if knobs.threat_horizon > 0 {
-                knobs.threat_horizon.min(knobs.horizon)
-            } else {
-                knobs.horizon
-            };
+            let threat_h = knobs.horizon.min(36);
             let mut stand_threatened = false;
             for &a in &cands {
                 if !primary_v[a].is_finite() {
@@ -1921,8 +1869,7 @@ pub fn decide_fight_recording(
             // Rising-edge `B+Back` (`Shield`/`Reflect`/`AntiDmg`) defense against visible full B-charge / held buster:
             // Only runs when standing is actually threatened and opponent is at FULL charge (or held buster),
             // so Shield/Reflect frame windows align with an immediate shot and zero cost on non-threat ticks.
-            if knobs.threat_back_sp
-                && stand_threatened
+            if stand_threatened
                 && has_back_sp_now
                 && idle_now
                 && (opp_vis_b_charge_full || opp_vis_buster_held)
@@ -1945,50 +1892,6 @@ pub fn decide_fight_recording(
             }
             best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
         }
-    }
-
-    // Pass 2: refine top candidates + stand_action against secondary opponent branch with exact
-    // lazy branch-and-bound so an un-evaluated candidate can never accidentally leapfrog evaluated ones.
-    if opp_branches.len() >= 2 {
-        let (opp1, wt1) = opp_branches[1];
-        let mut evaluated = [false; spec::FIGHT_ACTIONS];
-        let eval_one = |a: usize,
-                        evaluated: &mut [bool; spec::FIGHT_ACTIONS],
-                        best_v_per_a: &mut [f32; spec::FIGHT_ACTIONS],
-                        q_scores: &mut [f32; spec::FIGHT_ACTIONS],
-                        obs: &mut Observation,
-                        scratch: &mut Scratch| {
-            let (held, fticks, after) = action_plan(a);
-            let v1 = rollout_and_eval_attack(&sim, side, held, fticks, after, opp1, knobs, knobs.horizon, log, ctx.enemy_stationary_ticks, &ctx.memory, names, net, obs, scratch);
-            let ev = wt0 * primary_v[a] + wt1 * v1;
-            best_v_per_a[a] = ev;
-            q_scores[a] = ev + knobs.prior * log_pi[a];
-            evaluated[a] = true;
-        };
-        let mut seed_cands = cands.clone();
-        seed_cands.sort_by(|&a, &b| q_scores[b].total_cmp(&q_scores[a]));
-        for &a in seed_cands.iter().take(3) {
-            if !evaluated[a] && primary_v[a].is_finite() {
-                eval_one(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
-            }
-        }
-        if !evaluated[stand_action] && primary_v[stand_action].is_finite() {
-            eval_one(stand_action, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
-        }
-        // Lazily evaluate any remaining candidate that would now beat the best evaluated candidate.
-        loop {
-            let best_a = cands
-                .iter()
-                .copied()
-                .filter(|&a| q_scores[a].is_finite())
-                .max_by(|&a, &b| q_scores[a].total_cmp(&q_scores[b]));
-            let Some(a) = best_a else { break };
-            if evaluated[a] || !primary_v[a].is_finite() {
-                break;
-            }
-            eval_one(a, &mut evaluated, &mut best_v_per_a, &mut q_scores, obs, scratch);
-        }
-        best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
     }
 
     // Pass 2b: Lean Simultaneous 2-Player Quantal-Minimax Fight Search (`sim_2p_weight > 0`, 100% fair public info):
@@ -2381,12 +2284,7 @@ pub fn decide_fight_recording(
                 );
                 if let Some(mp) = sim::navi_panel(&mid, side) {
                     let air_shoe = sim::navi_status(&mid, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
-                    let combo_dirs: &[Keys] = if knobs.combo_4way {
-                        &[Keys::RIGHT, Keys::UP, Keys::DOWN, Keys::LEFT]
-                    } else {
-                        &[Keys::RIGHT]
-                    };
-                    for &cdir in combo_dirs {
+                    for &cdir in &[Keys::RIGHT, Keys::UP, Keys::DOWN, Keys::LEFT] {
                         if let Some((nx, ny)) = sim::stepped_pos(side, mp, cdir)
                             && sim::walkable_panel(&mid, side, nx, ny, air_shoe)
                         {
@@ -2571,7 +2469,6 @@ pub fn decide_fight_recording(
         }
         if let Some(seqs) = ctx.protocol_cache.get(chip_id) {
             let held_a_prev = ctx.past_inputs.last().is_some_and(|k| k.contains(Keys::A));
-            let opp0 = opp_branches[0].0;
             let cmd_a = act::fight_action(Keys::A | keep_b) as usize;
             for seq in seqs {
                 let mut queue: Vec<(Keys, u8)> = Vec::with_capacity(seq.len() + 3);
@@ -2598,7 +2495,6 @@ pub fn decide_fight_recording(
     {
         // Console inputs map `Keys::LEFT` to Back for both sides (the engine flips Side 1 internally).
         let act_idx = act::fight_action(Keys::LEFT | Keys::B) as usize;
-        let opp0 = opp_branches[0].0;
         let queue = vec![(Keys::empty(), 1), (Keys::LEFT | Keys::B, 2)];
         let (leaf, llog) = rollout_sequence(&sim, side, &queue, keep_b, opp0, knobs.k, knobs.horizon, knobs.cap, log);
         let v = eval_leaf(&leaf, side, names, knobs, llog, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
@@ -2616,7 +2512,6 @@ pub fn decide_fight_recording(
         && sim::navi_idle(&sim, side)
         && (!primary_v[0].is_finite() || primary_v[0] <= stand_v + 0.02)
     {
-        let opp0 = opp_branches[0].0;
         let max_dt = (knobs.k.min(4)) as u8;
         for dt in 1..max_dt {
             let queue = vec![(Keys::B, dt), (Keys::empty(), 2)];
@@ -3725,13 +3620,8 @@ pub fn decide_custom_screen_with_telemetry(
     if screen.selected == 0 {
         let side_folder = &b.custom.sides[side as usize].folder;
         let mut seen_chip_code: Vec<(ChipHandle, u8)> = Vec::with_capacity(10);
-        let max_chip_roots = if knobs.custom_screen_v2 { SLOTS } else { knobs.custom_screen_lookahead.max(6) };
-        let mut chip_roots = 0usize;
         for &i in &order {
             if i < SLOTS && matches!(screen.slots[i].kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) {
-                if chip_roots >= max_chip_roots {
-                    continue;
-                }
                 if let Some(fc) = screen.chip_in(i as u8, side_folder) {
                     let key = (fc.id, fc.code.0);
                     if seen_chip_code.contains(&key) {
@@ -3740,7 +3630,6 @@ pub fn decide_custom_screen_with_telemetry(
                     seen_chip_code.push(key);
                 }
                 top_m.push(i);
-                chip_roots += 1;
             }
         }
         // Always include all legal non-OK buttons (Beast Out, Capsule, Shuffle/Add, etc.)
@@ -3829,9 +3718,9 @@ pub fn decide_custom_screen_with_telemetry(
         complete_hand_fast_maximal(cur, side, &logits, extra, rng, max_dec)
     };
 
-    // Under `custom_screen_v2`, include all remaining legal chips at `selected == 0` if they can unlock
-    // a Soul Unison / FormOffer sacrifice button (fixes low EXE4/EXE5 transformation rate!).
-    if knobs.custom_screen_v2 && screen.selected == 0 {
+    // Include all remaining legal chips at `selected == 0` if they can unlock a Soul Unison /
+    // FormOffer sacrifice button (fixes low EXE4/EXE5 transformation rate!).
+    if screen.selected == 0 {
         for &i in &order {
             if i < SLOTS
                 && !top_m.contains(&i)
@@ -3862,7 +3751,7 @@ pub fn decide_custom_screen_with_telemetry(
         let choice = action_to_custom_screen_choice(a, screen);
         // Stochastic Redeal/Shuffle buttons: average independent RNG draws for low-variance `v_hand`.
         if a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal) {
-            let n_draws = if knobs.custom_screen_v2 { 4usize } else { 2usize };
+            let n_draws = 4usize;
             let mut sum_v = 0.0f32;
             for _ in 0..n_draws {
                 let after_redeal = preview_custom_screen_choice(b, side, choice, rng.next_u64());
@@ -3893,7 +3782,7 @@ pub fn decide_custom_screen_with_telemetry(
                     alt_branch_v = vs;
                     if want_screen_sim { alt_branch_end = Some(end_soul); }
                 }
-                if knobs.custom_screen_v2 && after_btn.round.mode == mode::CUSTOM {
+                if after_btn.round.mode == mode::CUSTOM {
                     let post_legal = legal_custom_screen_actions(&after_btn, side, 0, 0, false);
                     for plan in enumerate_legal_code_plans(&after_btn, side, &post_legal, &logits).iter().take(3) {
                         let end_sp = run_plan_to_fight(after_btn.clone(), plan, &mut rng);
@@ -3908,7 +3797,7 @@ pub fn decide_custom_screen_with_telemetry(
         }
         // For form-list choices (e.g. EXE6 Crosses) and non-Redeal buttons (e.g. Beast Out /
         // Soul / Capsule), evaluate pairing the action with all distinct compatible legal
-        // code-group plans (up to 4) AND Program Advances under `custom_screen_v2`!
+        // code-group plans (up to 4) AND Program Advances!
         if matches!(choice, CustomScreenChoice::ChooseForm(_) | CustomScreenChoice::Press(_))
             && after_first.round.mode == mode::CUSTOM
         {
@@ -3920,14 +3809,12 @@ pub fn decide_custom_screen_with_telemetry(
                     if want_screen_sim { alt_branch_end = Some(end_fc); }
                 }
             }
-            if knobs.custom_screen_v2 {
-                for pa_seq in &pa_seqs {
-                    let end_fpa = run_plan_to_fight(after_first.clone(), pa_seq, &mut rng);
-                    let vfpa = score_fight_start(&end_fpa, obs, scratch);
-                    if vfpa > alt_branch_v {
-                        alt_branch_v = vfpa;
-                        if want_screen_sim { alt_branch_end = Some(end_fpa); }
-                    }
+            for pa_seq in &pa_seqs {
+                let end_fpa = run_plan_to_fight(after_first.clone(), pa_seq, &mut rng);
+                let vfpa = score_fight_start(&end_fpa, obs, scratch);
+                if vfpa > alt_branch_v {
+                    alt_branch_v = vfpa;
+                    if want_screen_sim { alt_branch_end = Some(end_fpa); }
                 }
             }
         }
@@ -3968,9 +3855,9 @@ pub fn decide_custom_screen_with_telemetry(
                 best_end[first_slot] = Some(end_plan);
             }
         }
-        // Under `custom_screen_v2`, also test placing each distinct non-modifier chip in the chain first
-        // so order-aware value networks can optimize chip execution order (e.g. setup/dispel first)!
-        if knobs.custom_screen_v2 && plan.len() >= 2 {
+        // Also test placing each distinct non-modifier chip in the chain first so order-aware
+        // value networks can optimize chip execution order (e.g. setup/dispel first)!
+        if plan.len() >= 2 {
             let mut seen_first_id = Vec::with_capacity(4);
             if let Some(fc) = screen.chip_in(first_slot as u8, side_folder) {
                 seen_first_id.push(fc.id);
@@ -4064,7 +3951,7 @@ pub fn decide_custom_screen_with_telemetry(
                     && matches!(screen.slots[a].kind, SlotKind::Button { .. })
                     && !matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal))
         };
-        let forms_guaranteed = knobs.custom_screen_v2 && (screen.selected == 0 || has_form_btn_now);
+        let forms_guaranteed = screen.selected == 0 || has_form_btn_now;
         for &a in &sim_cands {
             if chosen_sim.len() >= k_limit {
                 break;
@@ -4081,8 +3968,8 @@ pub fn decide_custom_screen_with_telemetry(
             }
         }
         // Always include all legal form-list entries (e.g. every Cross) and non-Redeal special
-        // buttons (Beast Out, Soul/FormOffer, Capsule) under `custom_screen_v2` (or top-1 form otherwise)
-        // so elemental/aura counter-forms and transformations are always physics-checked.
+        // buttons (Beast Out, Soul/FormOffer, Capsule) so elemental/aura counter-forms and
+        // transformations are always physics-checked.
         if screen.selected == 0 || has_form_btn_now {
             for &a in &sim_cands {
                 if is_form_action(a) && !chosen_sim.contains(&a) {
@@ -4092,9 +3979,6 @@ pub fn decide_custom_screen_with_telemetry(
                             seen_sigs.push(sig);
                             chosen_sim.push(a);
                         }
-                    }
-                    if !knobs.custom_screen_v2 {
-                        break;
                     }
                 }
             }

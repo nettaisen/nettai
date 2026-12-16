@@ -1178,13 +1178,11 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             let mut fk = knobs.clone();
             fk.k = fk.k.max(6);
             fk.candidates = fk.candidates.min(4);
-            fk.opp_branches = 0;
             fk.horizon = fk.horizon.min(32);
             fk.cap = fk.cap.min(240);
             fk.two_ply = true;
             fk.evade_weight = knobs.evade_weight.min(0.35);
             fk.threat_weight = 0.0;
-            fk.threat_charging = false;
             fk.custom_screen_lookahead = if net.has_fast_leaf() { knobs.custom_screen_lookahead } else { 0 };
             fk.custom_screen_sim_k = 0;
             fk.greedy = true;

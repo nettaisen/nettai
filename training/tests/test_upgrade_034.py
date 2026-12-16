@@ -10,7 +10,7 @@ from nettai_ai.upgrade_034 import COLUMNS, NEW_HASH, OLD_HASH, upgrade
 
 def test_preserve_reference_settings_and_predictions(tmp_path):
     src, dst = tmp_path / "old.safetensors", tmp_path / "new.safetensors"
-    settings = json.dumps({"hard": {"combo_4way": True, "delay": 8, "prior": 0.01}})
+    settings = json.dumps({"hard": {"delay": 8, "prior": 0.01}})
     old = {}
     sets = []
     for name, (width, _, leaf) in COLUMNS.items():

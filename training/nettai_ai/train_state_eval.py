@@ -779,7 +779,6 @@ def main() -> None:
     levels = json.loads(meta["levels"])
     levels["hard"].update(overrides)
     levels["hard"].setdefault("leaf_v_weight", 0.50)
-    levels["hard"].setdefault("leaf_v_clamp", 1.50)
     out_path = args.output / "state_eval.safetensors"
     save_hybrid_weights(model.cpu(), out_path, levels=levels)
     print(f"Saved trained StateEval model to {out_path}", flush=True)

@@ -30,7 +30,6 @@ anchor_share = 0.45
 fight_sample_rate = 0.75
 search_temp = 0.025
 train_candidates = 6
-train_opp_branches = 0
 train_two_ply = true
 train_custom_screen_lookahead = 0
 value_blend = 0.25
