@@ -1934,6 +1934,7 @@ fn collect_screen_cf_worker(
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
+                                    parallel_screen_sim: false,
                                 };
                                 if let Some(dec) = search::decide_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
@@ -2738,6 +2739,7 @@ fn collect_live_fight_cf_worker(
                                     enemy_stationary_ticks: *enemy_stationary_ticks,
                                     own_stationary_ticks: *own_stationary_ticks,
                                     memory: memories[side],
+                                    parallel_screen_sim: false,
                                 };
                                 if let Some(dec) = search::decide_screen(&b, s_u8, &extra, sknobs, *search_temp, srng.next_u64(), &game.names, snet, &mut obs, sc) {
                                     *screen_decisions = screen_decisions.saturating_add(1);
@@ -3587,6 +3589,7 @@ fn play_round_with_memories(
                                 enemy_stationary_ticks: *enemy_stationary_ticks,
                                 own_stationary_ticks: *own_stationary_ticks,
                                 memory: memories[side],
+                                parallel_screen_sim: false,
                             };
                             let legal = legal_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
                             let mut rec_obs = if want_rec {
