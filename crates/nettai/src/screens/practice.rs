@@ -758,15 +758,18 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
 
 /// The set a practice session plays: the match's, its rounds' START the host's as every match's
 /// (`HostKeys::pause`): START in the fight opens the practice menu, which holds the battle (`battle/hold.rs`),
-/// and the game's own pause never runs. The dummy is dealt the player's own chips in the same order (both
-/// shuffled and in folder order), so practice fights are mirrored on chip draws. (Practice is neither online
-/// nor recorded.)
+/// and the game's own pause never runs. Each side keeps its own build's folder, shuffled with the same RNG
+/// seed (`seed`) so matching folders receive the exact same deal. (Practice is neither online nor recorded.)
 fn set_of(content: &std::sync::Arc<nettai_battle::Content>, m: &Match, seed: u32) -> Set {
     let mut first = m.round(content, seed);
-    first.players[1].folder = first.players[0].folder;
-    first.players[1].console.tag_pair = first.players[0].console.tag_pair;
-    let saved = m.sides[0].folder(content).saved().expect("a checked match's folder is whole");
-    Set::new(content.clone(), first, [saved.clone(), saved])
+    let saved0 = m.sides[0].folder(content).saved().expect("a checked match's folder is whole");
+    let saved1 = m.sides[1].folder(content).saved().expect("a checked match's folder is whole");
+    let mut rng = nettai_battle::rng::Rng::new(seed);
+    let (folder1, tag_pair1) = nettai_battle::custom::BattleFolder::shuffled_with_tag_pair(&saved1, 0, &mut rng, &**content);
+    first.players[1].folder = folder1;
+    first.players[1].console.tag_pair = tag_pair1;
+    first.players[1].console.rng = rng.state;
+    Set::new(content.clone(), first, [saved0, saved1])
 }
 
 /// End the practice session on, if one is: its battle (or the cards before it) goes, and the screen shown is
@@ -2009,25 +2012,44 @@ mod tests {
         }
     }
 
-    /// In Practice mode the dummy is dealt the player's own chips in the same order — both shuffled
-    /// (including `regular_pending` and `tag_pair`) and in folder order (`set.folders()`) — even when
-    /// the dummy uses a different build.
+    /// In Practice mode each side keeps its own folder (both shuffled and in folder order),
+    /// while both sides shuffle from the same RNG seed so identical folders receive the exact same deal.
     #[test]
-    fn the_dummy_is_dealt_the_players_chips() {
+    fn the_dummy_keeps_its_own_folder_with_the_same_deal() {
         use nettai_match::testing::{exe4_content, exe5_content, exe6_content};
         for (game, content) in [("exe6", exe6_content()), ("exe5", exe5_content()), ("exe4", exe4_content())] {
             let builds = new_builds(&content, game).unwrap();
-            let mut m = Match::empty(&content, game).unwrap();
-            m.sides = [builds[0].side.clone(), builds.get(1).unwrap_or(&builds[0]).side.clone()];
-            m.rounds.truncate(1);
+            // 1. Same folder on both sides: exact same shuffled deal & tag pair.
+            let mut same = Match::empty(&content, game).unwrap();
+            same.sides = [builds[0].side.clone(), builds[0].side.clone()];
+            same.rounds.truncate(1);
             for seed in [1, 7, 0x1234_5678] {
-                let set = set_of(&content, &m, seed);
+                let set = set_of(&content, &same, seed);
                 assert_eq!(set.folders()[1], set.folders()[0], "{game} seed {seed}: folder-order mirror");
-                assert_eq!(set.first().players[1].folder, set.first().players[0].folder, "{game} seed {seed}: shuffled folder mirror");
+                assert_eq!(set.first().players[1].folder, set.first().players[0].folder, "{game} seed {seed}: shuffled deal mirror");
                 assert_eq!(set.first().players[1].console.tag_pair, set.first().players[0].console.tag_pair, "{game} seed {seed}: tag pair mirror");
                 let battle = set.start();
-                assert_eq!(battle.custom.sides[1].folder, battle.custom.sides[0].folder, "{game} seed {seed}: started battle folder mirror");
+                assert_eq!(battle.custom.sides[1].folder, battle.custom.sides[0].folder, "{game} seed {seed}: started battle deal mirror");
                 assert_eq!(battle.consoles[1].tag_pair, battle.consoles[0].tag_pair, "{game} seed {seed}: started battle tag pair mirror");
+            }
+            // 2. Different folder on dummy: dummy keeps its own folder, shuffled with the same RNG seed.
+            let mut diff_side = builds.get(1).unwrap_or(&builds[0]).side.clone();
+            let mut folder = diff_side.folder(&content);
+            folder.chips.reverse();
+            diff_side.set_folder(&content, &folder).unwrap();
+            let saved0 = builds[0].side.folder(&content).saved().unwrap();
+            let saved1 = diff_side.folder(&content).saved().unwrap();
+            let mut diff = Match::empty(&content, game).unwrap();
+            diff.sides = [builds[0].side.clone(), diff_side];
+            diff.rounds.truncate(1);
+            for seed in [1, 7, 0x1234_5678] {
+                let set = set_of(&content, &diff, seed);
+                assert_eq!(set.folders()[0], saved0, "{game} seed {seed}: player keeps own folder");
+                assert_eq!(set.folders()[1], saved1, "{game} seed {seed}: dummy keeps own folder");
+                let mut rng = nettai_battle::rng::Rng::new(seed);
+                let (expected_f1, expected_tag1) = nettai_battle::custom::BattleFolder::shuffled_with_tag_pair(&saved1, 0, &mut rng, &*content);
+                assert_eq!(set.first().players[1].folder, expected_f1, "{game} seed {seed}: dummy shuffled with same seed");
+                assert_eq!(set.first().players[1].console.tag_pair, expected_tag1, "{game} seed {seed}: dummy tag pair");
             }
         }
     }

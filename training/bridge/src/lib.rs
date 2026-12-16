@@ -152,37 +152,18 @@ impl PyPool {
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_clamp")? { knobs.leaf_v_clamp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_weight")? { knobs.threat_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("evade_mean")? { knobs.evade_mean = v.extract()?; }
-                    if let Some(v) = ov.get_item("timed_back_special")? { knobs.timed_back_special = v.extract()?; }
-                    if let Some(v) = ov.get_item("combo_v2")? { knobs.combo_v2 = v.extract()?; }
-                    if let Some(v) = ov.get_item("invuln_guard_v2")? { knobs.invuln_guard_v2 = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_v2")? { knobs.custom_screen_v2 = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_v3")? { knobs.custom_screen_v3 = v.extract()?; }
-                    if let Some(v) = ov.get_item("state_eval_blend")? { knobs.state_eval_blend = v.extract()?; }
-                    if let Some(v) = ov.get_item("combo_chip2")? { knobs.combo_chip2 = v.extract()?; }
-                    if let Some(v) = ov.get_item("wait_invuln")? { knobs.wait_invuln = v.extract()?; }
-                    if let Some(v) = ov.get_item("use_vhand_custom_screen")? { knobs.use_vhand_custom_screen = v.extract()?; }
                     if let Some(v) = ov.get_item("prune_unwalkable")? { knobs.prune_unwalkable = v.extract()?; }
-                    if let Some(v) = ov.get_item("eval_win_weight")? { knobs.eval_win_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("post_dodge")? { knobs.post_dodge = v.extract()?; }
-                    if let Some(v) = ov.get_item("threat_step")? { knobs.threat_step = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_k")? { knobs.custom_screen_sim_k = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_ticks")? { knobs.custom_screen_sim_ticks = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_weight")? { knobs.custom_screen_sim_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_sim_td")? { knobs.custom_screen_sim_td = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_2step")? { knobs.custom_screen_sim_2step = v.extract()?; }
-                    if let Some(v) = ov.get_item("evade_delay")? { knobs.evade_delay = Some(v.extract()?); }
                     if let Some(v) = ov.get_item("prior_clamp")? { knobs.prior_clamp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_charging")? { knobs.threat_charging = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_back_sp")? { knobs.threat_back_sp = v.extract()?; }
                     if let Some(v) = ov.get_item("threat_horizon")? { knobs.threat_horizon = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_lt_weight")? { knobs.custom_screen_lt_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_lt_weight")? { knobs.custom_screen_sim_lt_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("eval_lt_fight_weight")? { knobs.eval_lt_fight_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("sim_2p_weight")? { knobs.sim_2p_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("vhand_custom_screen_weight")? { knobs.vhand_custom_screen_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("fight_depth2")? { knobs.fight_depth2 = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_sim_follow")? { knobs.custom_screen_sim_follow = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };

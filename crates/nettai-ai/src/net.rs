@@ -61,52 +61,12 @@ pub struct SearchConfig {
     /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent full B-charge / held-buster threat (`0` = off).
     #[serde(default)]
     pub threat_weight: f32,
-    /// Weight on mean-over-walkable-steps vs worst-case min in `evasion_checked_attack` (`0` = legacy early-break min).
-    #[serde(default)]
-    pub evade_mean: f32,
-    /// Enable timed `B+Back` defense probing (`dt = 4..16`) under threat and `B+Back -> follow-up` combos.
-    #[serde(default)]
-    pub timed_back_special: bool,
-    /// Enable upgraded §6b 2-chip / setup->B combos and post-recovery dodge check.
-    #[serde(default)]
-    pub combo_v2: bool,
-    /// Enable upgraded §6d wait-out-invuln/invis guard.
-    #[serde(default)]
-    pub invuln_guard_v2: bool,
     /// Enable upgraded combinatorial custom-screen search (all Soul offers, Form+PA, chip ordering, 4-draw Redeal).
     #[serde(default)]
     pub custom_screen_v2: bool,
-    /// Enable Custom Screen v3 micro-rollout upgrades: safe approach for melee/alignment chips, TD-T Bellman
-    /// terminal neural value + KO bonus, and consistent `selected >= 1` follow-through.
-    #[serde(default)]
-    pub custom_screen_v3: bool,
-    /// Optional blend weight `b` in `(0, 1)` for `b * StateEval + (1 - b) * FastLeaf` when both
-    /// `eval_*` and `fl_*` tensors are present (`0.0` = pure StateEval when present).
-    #[serde(default)]
-    pub state_eval_blend: f32,
-    /// Test 2-chip (`Chip1 -> recover -> Chip2`) follow-up inside fight search so setup/dispel/panel
-    /// chips realize their exact engine combo damage.
-    #[serde(default)]
-    pub combo_chip2: bool,
-    /// When the opponent is visibly flashing/invulnerable/invisible, test waiting `12/20` ticks
-    /// before firing `A` so chips aren't wasted on invuln frames.
-    #[serde(default)]
-    pub wait_invuln: bool,
-    /// Use full 6-layer Transformer `v_hand` head (HP-aware, full-attention) on Custom Screen when available.
-    #[serde(default)]
-    pub use_vhand_custom_screen: bool,
     /// Skip redundant Pass-1 rollouts for cardinal moves into unwalkable panels when idle.
     #[serde(default)]
     pub prune_unwalkable: bool,
-    /// Weight on `StateEval` win-probability logit (`eval_out[1]`) in `eval_leaf` (`0` = legacy HP + fl_s).
-    #[serde(default)]
-    pub eval_win_weight: f32,
-    /// Enable post-recovery 1-step dodge inside Pass-1 attacking rollouts when recovery finishes before an incoming hit.
-    #[serde(default)]
-    pub post_dodge: bool,
-    /// Extend Pass-1d visible enemy full-charge threat check to include 1-step alignment into our row.
-    #[serde(default)]
-    pub threat_step: bool,
     /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
     #[serde(default)]
     pub custom_screen_sim_k: usize,
@@ -116,15 +76,9 @@ pub struct SearchConfig {
     /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
     #[serde(default)]
     pub custom_screen_sim_weight: f32,
-    /// Optional TD-T terminal `StateEval` weight added at the end of `custom_screen_micro_rollout` (`0` = off).
-    #[serde(default)]
-    pub custom_screen_sim_td: f32,
     /// Enable pure-simulator 2-step align inside `custom_screen_micro_rollout` when 0/1-step align finds no hit.
     #[serde(default)]
     pub custom_screen_sim_2step: bool,
-    /// Optional opponent reaction delay (ticks) in `evasion_checked_attack` (`None` = default `8`).
-    #[serde(default)]
-    pub evade_delay: Option<u32>,
     /// Optional lower clamp `-prior_clamp` on `log_pi[a]` in fight search (`0` = unclamped).
     #[serde(default)]
     pub prior_clamp: f32,
@@ -137,28 +91,12 @@ pub struct SearchConfig {
     /// Optional shorter rollout horizon for Pass-1d threat minimax (`0` = use full `horizon`).
     #[serde(default)]
     pub threat_horizon: u32,
-    /// Weight on decoupled long-term Custom Screen win-value (`eval_lt_out[0]`, `tanh(x/2)`) in `decide_custom_screen`.
-    #[serde(default)]
-    pub custom_screen_lt_weight: f32,
     /// Bellman TD-T long-term continuation weight (`eval_lt_out[1]`, `tanh(x/2)`) at the end of `custom_screen_micro_rollout`.
     #[serde(default)]
     pub custom_screen_sim_lt_weight: f32,
-    /// Weight on decoupled long-term fight win-value (`eval_lt_out[1]`, `tanh(x/2)`) in `eval_leaf`.
-    #[serde(default)]
-    pub eval_lt_fight_weight: f32,
     /// Weight on lean simultaneous 2-player quantal-minimax fight search over top-5 actions x top-3 opp moves (`0` = off).
     #[serde(default)]
     pub sim_2p_weight: f32,
-    /// Weight on full 6-layer Transformer cross-attention `v_hand` over top-K unique custom-screen candidates (`0` = off).
-    #[serde(default)]
-    pub vhand_custom_screen_weight: f32,
-    /// True Depth-2 fight search (`Ply 1 -> recover -> Ply 2` dodge/counter/combo/back-special) over top-4 non-stand actions.
-    #[serde(default)]
-    pub fight_depth2: bool,
-    /// Keep `custom_screen_micro_rollout` (+ Bellman `custom_screen_sim_lt`, without `custom_screen_v3`'s `td=0.35`) active on picks `#2..#5`
-    /// and evaluate non-maximal `*`-chip subsets so utility/dispel chips can be conserved when waiting beats spending.
-    #[serde(default)]
-    pub custom_screen_sim_follow: bool,
 }
 
 #[derive(Deserialize)]

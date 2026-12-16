@@ -778,8 +778,7 @@ def main() -> None:
     # Export checkpoint with updated levels metadata
     levels = json.loads(meta["levels"])
     levels["hard"].update(overrides)
-    levels["hard"].setdefault("eval_win_weight", 0.30)
-    levels["hard"].setdefault("leaf_v_weight", 0.60)
+    levels["hard"].setdefault("leaf_v_weight", 0.50)
     levels["hard"].setdefault("leaf_v_clamp", 1.50)
     out_path = args.output / "state_eval.safetensors"
     save_hybrid_weights(model.cpu(), out_path, levels=levels)
