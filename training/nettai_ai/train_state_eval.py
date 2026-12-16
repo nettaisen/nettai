@@ -213,6 +213,43 @@ def turn_start_fight_indices(batch: dict[str, Any]) -> np.ndarray:
     return np.asarray(out, dtype=np.int64)
 
 
+def compute_td_lambda_win_targets(
+    teacher_model: HybridModel,
+    g_fn,
+    batch: dict[str, Any],
+    lam: float = 0.85,
+) -> np.ndarray:
+    """Compute per-row TD(lambda) win-probability targets in [0, 1] along exact `leg_lengths`."""
+    ph = batch["phase"]
+    leg_result = batch["leg_result"].astype(np.float32)
+    z_raw = 0.5 * (leg_result + 1.0)
+    if lam >= 0.999 or not teacher_model.use_state_eval_v2:
+        return z_raw
+    fight_rows = np.flatnonzero(ph == 1)
+    p_boot = np.full(len(ph), 0.5, dtype=np.float32)
+    teacher_model.eval()
+    with torch.no_grad():
+        for s0 in range(0, len(fight_rows), 2048):
+            idx = fight_rows[s0 : s0 + 2048]
+            logits = teacher_model.forward_state_eval_lt(g_fn(idx))[:, 1]
+            p_boot[idx] = torch.sigmoid(logits).cpu().numpy()
+
+    td = z_raw.copy()
+    pos = 0
+    for ln in batch["leg_lengths"].astype(np.int64):
+        end = min(pos + int(ln), len(ph))
+        sl = pos + np.flatnonzero(ph[pos:end] == 1)
+        if len(sl) >= 2:
+            z = float(z_raw[sl[0]])
+            g_next = z
+            td[sl[-1]] = z
+            for t in range(len(sl) - 2, -1, -1):
+                g_next = (1.0 - lam) * float(p_boot[sl[t + 1]]) + lam * g_next
+                td[sl[t]] = g_next
+        pos = end
+    return td
+
+
 def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list[Path], list[Path]]:
     import nettai_gym
 
@@ -327,6 +364,7 @@ def main() -> None:
     parser.add_argument("--extra-data-dirs", nargs="*", type=Path, default=[], help="earlier-gen data dirs to include in train split")
     parser.add_argument("--v2", action="store_true", help="StateEval v2: reserve avail_forms(24) + decoupled long-term strategic trunk (eval_lt_*)")
     parser.add_argument("--v3", action="store_true", help="StateEval v3: v2 + board/status/hand-conditioned FiLM modulation (eval_film_*)")
+    parser.add_argument("--td-lambda", type=float, default=0.85, help="TD(lambda) bootstrap for eval_lt targets (1.0 = pure Monte Carlo outcome Z)")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)
@@ -510,6 +548,15 @@ def main() -> None:
         print(
             f"Precomputed teacher targets: scr_std={t_scr_scr.std():.4f}, fcf_std={t_fcf_fcf.std():.4f}, "
             f"sp_scr_std={t_sp_scr.std():.4f}, sp_fcf_std={t_sp_fcf.std():.4f}",
+            flush=True,
+        )
+    if use_v2 and base_is_v2 and args.td_lambda < 0.999:
+        td_all = compute_td_lambda_win_targets(base_eval_m, g_sp, sp_train, lam=args.td_lambda)
+        sp_tr_z = td_all[sp_tr_idx]
+        ts_tr_z = td_all[ts_tr_idx]
+        print(
+            f"Computed TD(lambda={args.td_lambda:.2f}) targets for eval_lt: "
+            f"sp_std={sp_tr_z.std():.4f}, ts_std={ts_tr_z.std():.4f} (val remains pure Z)",
             flush=True,
         )
     del base_eval_m

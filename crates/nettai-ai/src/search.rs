@@ -2650,12 +2650,25 @@ pub fn decide_fight_recording(
     }
     let chosen_q = q_scores[chosen_a];
 
-    // Record exact executed action (`one_hot(chosen_a)`), matching `decide_custom_screen`:
-    // Positive-advantage-gated AWR (`adv > 0` on 300-tick future HP return + round outcome)
-    // reinforces search-discovered moves that actually win long-term without blurring `logit_std`
-    // or distilling short-sighted 52-tick stationary-opponent traps into `fight_logits`.
+    // Soft AlphaZero search policy distribution over searched candidates (`q_scores` in HP-frac units):
+    // blends `one_hot(chosen_a)` with `softmax(q_scores / 0.025)` on tactical frames (preserving
+    // exact `argmax == chosen_a` while passing dark knowledge on runner-up safe moves vs blunders),
+    // and uses pure Q-softmax on neutral exploration frames (`onpolicy_safe_mask != 0`).
     let mut pi_search = [0.0f32; spec::FIGHT_ACTIONS];
-    pi_search[chosen_a] = 1.0;
+    let q_soft = softmax_probs(&q_scores, 0.025);
+    let q_sum: f32 = q_soft.iter().sum();
+    if q_sum > 0.5 {
+        if onpolicy_safe_mask != 0 {
+            pi_search.copy_from_slice(&q_soft);
+        } else {
+            for i in 0..spec::FIGHT_ACTIONS {
+                pi_search[i] = 0.5 * q_soft[i];
+            }
+            pi_search[chosen_a] += 0.5;
+        }
+    } else {
+        pi_search[chosen_a] = 1.0;
+    }
     let _ = best_v_per_a;
 
     // If an exact protocol sequence strictly beats the best base action, execute it!
