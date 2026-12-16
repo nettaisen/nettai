@@ -32,7 +32,7 @@ search_temp = 0.025
 train_candidates = 6
 train_opp_branches = 0
 train_two_ply = true
-train_screen_lookahead = 0
+train_custom_screen_lookahead = 0
 value_blend = 0.25
 
 replay_gens = 2

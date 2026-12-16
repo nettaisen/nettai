@@ -146,7 +146,7 @@ impl PyPool {
                     if let Some(v) = ov.get_item("cap")? { knobs.cap = v.extract()?; }
                     if let Some(v) = ov.get_item("prior")? { knobs.prior = v.extract()?; }
                     if let Some(v) = ov.get_item("two_ply")? { knobs.two_ply = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_lookahead")?.or(ov.get_item("screen_lookahead")?) { knobs.custom_screen_lookahead = v.extract()?; }
+                    if let Some(v) = ov.get_item("custom_screen_lookahead")? { knobs.custom_screen_lookahead = v.extract()?; }
                     if let Some(v) = ov.get_item("evade_weight")? { knobs.evade_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("combo_4way")? { knobs.combo_4way = v.extract()?; }
                     if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }

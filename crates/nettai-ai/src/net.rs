@@ -45,7 +45,6 @@ pub struct SearchConfig {
     /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
     pub two_ply: bool,
     /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
-    #[serde(alias = "screen_lookahead")]
     pub custom_screen_lookahead: usize,
     /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
     #[serde(default)]

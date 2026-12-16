@@ -78,7 +78,7 @@ class HybridTrainConfig:
     train_candidates: int = 6
     train_opp_branches: int = 2
     train_two_ply: bool = True
-    train_screen_lookahead: int = 4
+    train_custom_screen_lookahead: int = 4
     value_blend: float = 0.5  # (1 - blend) * outcome + blend * v_search
 
     # Optimization & replay buffer
@@ -556,7 +556,7 @@ def collect_expert_iteration(
         "horizon": DEFAULT_LEVELS["hard"]["horizon"],
         "prior": DEFAULT_LEVELS["hard"]["prior"],
         "two_ply": cfg.train_two_ply,
-        "custom_screen_lookahead": cfg.train_screen_lookahead,
+        "custom_screen_lookahead": cfg.train_custom_screen_lookahead,
     }
     learner = {"kind": "hybrid", "weights": str(weights_path), "level": "hard", "search_temp": cfg.search_temp, "overrides": train_overrides}
 

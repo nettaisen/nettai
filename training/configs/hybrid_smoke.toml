@@ -18,7 +18,7 @@ rounds_per_iter = 8
 train_candidates = 4
 train_opp_branches = 1
 train_two_ply = false
-train_screen_lookahead = 2
+train_custom_screen_lookahead = 2
 fight_sample_rate = 0.5
 
 replay_gens = 3
