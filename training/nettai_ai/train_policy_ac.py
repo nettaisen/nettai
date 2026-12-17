@@ -173,7 +173,12 @@ def collect_sp_shards(args, spec, overrides: dict[str, Any]) -> list[Path]:
 
     data_dir = args.output / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=72000)
+    pool = nettai_gym.HybridPool(
+        GAMES,
+        threads=args.threads,
+        max_fight_ticks=72000,
+        competitive_share=getattr(args, "competitive_share", 0.5),
+    )
 
     learner_explore = agent(args.base, greedy=False, temperature=args.temperature, **overrides)
     learner_greedy = agent(args.base, **overrides)
@@ -241,6 +246,7 @@ def main() -> None:
     parser.add_argument("--train-screen", action="store_true")
     parser.add_argument("--unfreeze-all", action="store_true", help="Also fine-tune lower Transformer blocks, encoders, and names at lr/8")
     parser.add_argument("--extra-aux-dirs", nargs="*", type=Path, default=[], help="Earlier-gen data dirs to include in opp/screen supervised aux training")
+    parser.add_argument("--competitive-share", type=float, default=0.5, help="Fraction of self-play deals using procedural high-synergy competitive builds")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)

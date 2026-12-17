@@ -953,6 +953,23 @@ impl Battle {
         self.content.rules()
     }
 
+    /// Re-run `RulesHook::RoundSetup` in place on this battle's existing setup
+    /// (e.g. after editing `self.setup.players[0].rules` for NaviCust or Patch Cards)
+    /// without allocating a new `Battle`, running `Given`, or ticking panels.
+    pub fn recompile_setup_stats(&mut self) -> NaviStats {
+        self.stats = self.setup.navi_stats;
+        if let Some(rules) = self.content.defs.rules() {
+            let schema = self.content.defs.schema(rules.stats);
+            for stats in &mut self.stats {
+                if stats.game.id() != rules.stats {
+                    stats.game = nettai_content_api::SmallBlock::new(rules.stats, schema).expect("the rules' stats fit");
+                }
+            }
+        }
+        self.notify_rules(nettai_content_api::RulesHook::RoundSetup);
+        self.stats[0]
+    }
+
     /// The game's roles: what the framework uses (the flow's banners and
     /// music, the field's and the hit kernel's effects, sparks, statuses,
     /// the actions a side's requests start, the sounds its player hears).

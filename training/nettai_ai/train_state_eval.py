@@ -255,8 +255,8 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
 
     data_dir = args.output / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    cf_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.cf_max_ticks)
-    sp_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.sp_max_ticks)
+    cf_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.cf_max_ticks, competitive_share=args.competitive_share)
+    sp_pool = nettai_gym.HybridPool(GAMES, threads=args.threads, max_fight_ticks=args.sp_max_ticks, competitive_share=args.competitive_share)
 
     learner_greedy = agent(args.base, **overrides)
     learner_explore = agent(args.base, greedy=False, temperature=0.65, **overrides)
@@ -366,6 +366,7 @@ def main() -> None:
     parser.add_argument("--v3", action="store_true", help="StateEval v3: v2 + board/status/hand-conditioned FiLM modulation (eval_film_*)")
     parser.add_argument("--v4", action="store_true", help="StateEval v4: v3 + own_folder FiLM modulation + folder_max(24) pooling")
     parser.add_argument("--td-lambda", type=float, default=0.85, help="TD(lambda) bootstrap for eval_lt targets (1.0 = pure Monte Carlo outcome Z)")
+    parser.add_argument("--competitive-share", type=float, default=0.5, help="fraction of training deals using procedural high-synergy competitive builds (0.0 = pure random)")
     args = parser.parse_args()
 
     args.output.mkdir(parents=True, exist_ok=True)

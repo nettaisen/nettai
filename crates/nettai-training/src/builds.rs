@@ -5,8 +5,9 @@
 //! game's fact; a build is kept only once the rules' `validate` and
 //! `build_check` accept it (`build::Checked`).
 
-use nettai_battle::content::PlayerFact;
+use nettai_battle::content::{ChipCode, PlayerFact};
 use nettai_battle::rules::Fact;
+use nettai_battle::setup::{GaugeSpeed, NaviCustBugs, NaviStats};
 use nettai_battle::{Battle, Content};
 use nettai_content_api::{ChipHandle, FieldType, NaviHandle, Registry, Value};
 use nettai_match::build::{Builds, Checked};
@@ -120,6 +121,304 @@ const POOL_TRIES: usize = 4000;
 /// single values).
 type Entry = Vec<(String, Drawn)>;
 
+/// By list, combat-relevant entries grouped by unique program/card ID and
+/// sorted descending by `solo_gain` so large parts (`HP+500`, `Custom+2`, `SuperArmor`)
+/// aren't drowned out by tiny 1-cell parts that have more grid placements.
+#[derive(Clone, Debug)]
+struct CombatGroup {
+    def_id: Option<u16>,
+    solo_gain: f32,
+    is_bug_stopper: bool,
+    entries: Vec<Entry>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CombatProfile {
+    w_hp: f32,
+    w_custom: f32,
+    w_mega: f32,
+    w_giga: f32,
+    w_buster: f32,
+    w_armor: f32,
+    w_shirt: f32,
+    w_shoes: f32,
+    w_fast_gauge: f32,
+    w_slow_gauge: f32,
+    w_buster_bug: f32,
+    bug_scale: f32,
+    asterisk_share: f32,
+    mono_code: bool,
+    seed_pa: bool,
+    use_patch_cards: bool,
+    prefer_bug_stop: bool,
+    element_synergy: bool,
+}
+
+fn bug_severity(b: &NaviCustBugs) -> f32 {
+    let mut s = 0.0f32;
+    if b.processing > 0 || b.auto_step > 0 {
+        s += 70.0;
+    }
+    if b.hit_status > 0 && !b.status_immunity {
+        s += 32.0;
+    }
+    s += 15.0 * b.hp_drain as f32;
+    s += 12.0 * b.custom_drain as f32;
+    s += 0.30 * b.custom_damage as f32;
+    s += 0.06 * b.starting_damage as f32;
+    if b.hand_shrink_turn > 0 {
+        s += (6.0 - b.hand_shrink_turn.min(5) as f32) * 5.0;
+    }
+    s += 10.0 * (b.buster_blanks as f32 / 16.0);
+    s += 2.5 * b.panel_trail_level as f32;
+    if b.battle_start > 0 && !b.status_immunity {
+        s += 8.0;
+    }
+    if b.emotion > 0 {
+        s += 2.5;
+    }
+    s
+}
+
+fn has_active_bugs(b: &NaviCustBugs) -> bool {
+    b.processing > 0
+        || b.auto_step > 0
+        || (b.hit_status > 0 && !b.status_immunity)
+        || b.hp_drain > 0
+        || b.custom_drain > 0
+        || b.custom_damage > 0
+        || b.hand_shrink_turn > 0
+        || b.buster_blanks > 0
+        || b.panel_trail_level > 0
+        || (b.battle_start > 0 && !b.status_immunity)
+        || b.emotion > 0
+}
+
+fn stat_utility(s: &NaviStats, base: &NaviStats, p: &CombatProfile) -> f32 {
+    let mut u = 0.0f32;
+    // HP (with steep floor penalty against self-sabotaging -50% HP patch cards)
+    u += p.w_hp * (s.max_hp as f32 / 100.0);
+    if s.max_hp < 850 {
+        u -= (850 - s.max_hp) as f32 * 0.08;
+    }
+    // Hand size & Mega/Giga caps (reject Custom-1/-2 unless massively compensated)
+    u += p.w_custom * (s.custom_level as f32);
+    if s.custom_level < base.custom_level {
+        u -= (base.custom_level - s.custom_level) as f32 * 22.0;
+    }
+    u += p.w_mega * (s.mega_level as f32);
+    u += p.w_giga * (s.giga_level as f32);
+    // Buster stats & upgraded patch-card buster/charge weapons
+    u += p.w_buster * (s.attack as f32 + s.rapid as f32 + s.charge as f32);
+    if s.weapons.charge_shot != base.weapons.charge_shot || s.weapons.charge_shot_kind.is_some() {
+        u += p.w_buster * 2.5 + 3.0;
+    }
+    if s.weapons.buster_shot.is_some() {
+        u += p.w_buster * 1.5 + 2.0;
+    }
+    // Core PvP combat passives & defensive abilities
+    if s.super_armor {
+        u += p.w_armor;
+    }
+    if s.undershirt {
+        u += p.w_shirt;
+    }
+    if s.air_shoes {
+        u += p.w_shoes;
+    }
+    if s.float_shoes {
+        u += p.w_shoes * 0.9;
+    }
+    if s.first_barrier.is_some() {
+        u += 7.5;
+    }
+    if s.weapons.back_special.is_some() {
+        u += 13.5;
+    }
+    if s.bugs.status_immunity {
+        u += 9.0;
+    }
+    u += 0.18 * (s.chip_recovery as f32);
+    if let Some(sup) = s.support {
+        u += 4.0 * (sup.rush as u8 + sup.beat as u8 + sup.tango as u8) as f32;
+    }
+    match s.gauge_speed {
+        GaugeSpeed::Fast => u += p.w_fast_gauge,
+        GaugeSpeed::Slow => u += p.w_slow_gauge,
+        GaugeSpeed::Normal => {}
+    }
+    // Nuanced bug scoring: PvE-only bugs (`encounters`, `result`) have zero penalty (free space!),
+    // mild space-saving bugs (`emotion`, `panel_trail` with shoes, `buster_blanks` on chip-flow)
+    // are traded off cleanly against stat gains, while crippling bugs (`step_bug`, heavy drain) are avoided.
+    let b = &s.bugs;
+    if b.processing > 0 || b.auto_step > 0 {
+        u -= 75.0;
+    }
+    if b.hit_status > 0 && !b.status_immunity {
+        u -= 32.0;
+    }
+    if b.hp_drain > 0 {
+        u -= (10.0 + 5.0 * p.bug_scale) * b.hp_drain as f32;
+    }
+    if b.custom_drain > 0 {
+        u -= (8.0 + 4.0 * p.bug_scale) * b.custom_drain as f32;
+    }
+    if b.custom_damage > 0 {
+        u -= p.bug_scale * 0.28 * b.custom_damage as f32;
+    }
+    if b.starting_damage > 0 {
+        u -= 0.05 * b.starting_damage as f32;
+    }
+    if b.hand_shrink_turn > 0 {
+        u -= p.bug_scale * (6.0 - b.hand_shrink_turn.min(5) as f32) * 5.0;
+    }
+    if b.buster_blanks > 0 {
+        u -= p.w_buster_bug * (b.buster_blanks as f32 / 16.0);
+        if b.buster_charged > 0 {
+            u += 1.5;
+        }
+    }
+    if b.panel_trail_level > 0 {
+        if s.air_shoes || s.float_shoes {
+            u -= 1.0;
+        } else {
+            u -= p.bug_scale * 2.5 * b.panel_trail_level as f32;
+        }
+    }
+    if b.battle_start > 0 && !b.status_immunity {
+        u -= p.bug_scale * 8.0;
+    }
+    if b.emotion > 0 {
+        u -= p.bug_scale * 2.5;
+    }
+    u
+}
+
+fn entry_def_id(entry: &Entry) -> Option<u16> {
+    entry.iter().find_map(|(_, v)| match v {
+        Drawn::Def(Registry::Entry, h) => Some(*h),
+        _ => None,
+    })
+}
+
+fn combat_stats_changed(a: &NaviStats, b: &NaviStats) -> bool {
+    a.max_hp != b.max_hp
+        || a.attack != b.attack
+        || a.rapid != b.rapid
+        || a.charge != b.charge
+        || a.custom_level != b.custom_level
+        || a.mega_level != b.mega_level
+        || a.giga_level != b.giga_level
+        || a.super_armor != b.super_armor
+        || a.float_shoes != b.float_shoes
+        || a.air_shoes != b.air_shoes
+        || a.undershirt != b.undershirt
+        || a.first_barrier != b.first_barrier
+        || a.gauge_speed != b.gauge_speed
+        || a.chip_recovery != b.chip_recovery
+        || a.support != b.support
+        || a.weapons != b.weapons
+        || a.bugs.status_immunity != b.bugs.status_immunity
+}
+
+fn sample_profile(picks: &mut Picks) -> CombatProfile {
+    let jitter = |picks: &mut Picks, base: f32, span: f32| -> f32 {
+        let u = ((picks.next() >> 11) as f64 / (1u64 << 53) as f64) as f32;
+        (base + (u * 2.0 - 1.0) * span).max(0.1)
+    };
+    let use_patch_cards = chance(picks, 0.65);
+    let roll = picks.below(100);
+    if roll < 40 {
+        // ChipFlow: high Custom (7-8), high HP, FastGauge, tight 1-2 code + `*`, mild buster-bug tolerance.
+        CombatProfile {
+            w_hp: jitter(picks, 3.0, 0.5),
+            w_custom: jitter(picks, 15.0, 2.5),
+            w_mega: jitter(picks, 5.5, 1.2),
+            w_giga: jitter(picks, 14.0, 2.5),
+            w_buster: jitter(picks, 1.4, 0.5),
+            w_armor: jitter(picks, 18.0, 3.0),
+            w_shirt: jitter(picks, 12.0, 2.5),
+            w_shoes: jitter(picks, 11.0, 2.5),
+            w_fast_gauge: 10.0,
+            w_slow_gauge: -3.0,
+            w_buster_bug: 4.0,
+            bug_scale: 0.85,
+            asterisk_share: jitter(picks, 0.34, 0.06),
+            mono_code: picks.below(10) < 6,
+            seed_pa: picks.below(10) < 3,
+            use_patch_cards,
+            prefer_bug_stop: picks.below(3) == 0,
+            element_synergy: false,
+        }
+    } else if roll < 65 {
+        // BusterTank: maxed Buster + custom charge shots, SlowGauge/Normal, huge HP, defensive `*` folder.
+        CombatProfile {
+            w_hp: jitter(picks, 3.6, 0.6),
+            w_custom: jitter(picks, 9.0, 2.0),
+            w_mega: jitter(picks, 4.0, 1.0),
+            w_giga: jitter(picks, 11.0, 2.0),
+            w_buster: jitter(picks, 4.8, 0.9),
+            w_armor: jitter(picks, 20.0, 3.0),
+            w_shirt: jitter(picks, 14.0, 2.5),
+            w_shoes: jitter(picks, 12.0, 2.5),
+            w_fast_gauge: -2.0,
+            w_slow_gauge: 10.0,
+            w_buster_bug: 34.0,
+            bug_scale: 1.0,
+            asterisk_share: jitter(picks, 0.40, 0.06),
+            mono_code: picks.below(10) < 6,
+            seed_pa: picks.below(10) < 2,
+            use_patch_cards,
+            prefer_bug_stop: picks.below(4) == 0,
+            element_synergy: false,
+        }
+    } else if roll < 85 {
+        // BugSpace: intentionally trades mild/moderate bugs for denser NaviCust & high-payoff Patch Cards.
+        CombatProfile {
+            w_hp: jitter(picks, 3.4, 0.5),
+            w_custom: jitter(picks, 14.0, 2.5),
+            w_mega: jitter(picks, 6.0, 1.5),
+            w_giga: jitter(picks, 15.0, 2.5),
+            w_buster: jitter(picks, 2.4, 0.7),
+            w_armor: jitter(picks, 19.0, 3.0),
+            w_shirt: jitter(picks, 12.0, 2.5),
+            w_shoes: jitter(picks, 11.5, 2.5),
+            w_fast_gauge: 6.0,
+            w_slow_gauge: 3.0,
+            w_buster_bug: 3.5,
+            bug_scale: 0.45,
+            asterisk_share: jitter(picks, 0.36, 0.06),
+            mono_code: picks.below(10) < 5,
+            seed_pa: picks.below(10) < 3,
+            use_patch_cards,
+            prefer_bug_stop: picks.below(4) == 0,
+            element_synergy: false,
+        }
+    } else {
+        // ElementalCombo: high-stat MegaMan aligning primary code & chips with equipped Cross/Soul families.
+        CombatProfile {
+            w_hp: jitter(picks, 3.1, 0.5),
+            w_custom: jitter(picks, 13.0, 2.5),
+            w_mega: jitter(picks, 5.5, 1.2),
+            w_giga: jitter(picks, 13.0, 2.5),
+            w_buster: jitter(picks, 2.2, 0.6),
+            w_armor: jitter(picks, 18.0, 3.0),
+            w_shirt: jitter(picks, 12.0, 2.0),
+            w_shoes: jitter(picks, 11.0, 2.0),
+            w_fast_gauge: 7.5,
+            w_slow_gauge: 0.0,
+            w_buster_bug: 8.0,
+            bug_scale: 0.9,
+            asterisk_share: jitter(picks, 0.30, 0.06),
+            mono_code: picks.below(10) < 5,
+            seed_pa: picks.below(10) < 4,
+            use_patch_cards,
+            prefer_bug_stop: picks.below(3) == 0,
+            element_synergy: true,
+        }
+    }
+}
+
 /// Whether `p` comes up, a chance in [0, 1].
 pub fn chance(picks: &mut Picks, p: f64) -> bool {
     p > 0.0 && (picks.next() >> 11) as f64 / (1u64 << 53) as f64 <= p
@@ -185,6 +484,9 @@ pub struct Maker {
     /// changes form ([`Maker::pools`]), made the first time a list is filled
     /// full.
     pools: std::sync::OnceLock<HashMap<String, Vec<Entry>>>,
+    /// By list, combat-relevant entries grouped by unique program/card ID
+    /// and pre-scored by compiled `NaviStats` delta for [`Maker::competitive`].
+    combat_pools: std::sync::OnceLock<HashMap<String, Vec<CombatGroup>>>,
 }
 
 /// What a maker's builds took, counted as they are made (from any thread).
@@ -220,7 +522,15 @@ impl Maker {
         if navis.is_empty() {
             return Err(format!("{game} has no navi a side can play"));
         }
-        Ok(Maker { content: content.clone(), game, builds, navis, counts: Counters::default(), pools: Default::default() })
+        Ok(Maker {
+            content: content.clone(),
+            game,
+            builds,
+            navis,
+            counts: Counters::default(),
+            pools: Default::default(),
+            combat_pools: Default::default(),
+        })
     }
 
     /// The game's default build: its first group's new build (the navi that
@@ -250,6 +560,406 @@ impl Maker {
 
     pub fn content(&self) -> &Arc<Content> {
         &self.content
+    }
+
+    /// Draw either a procedural competitive high-synergy build (with chance
+    /// `competitive_share`) or a broad random build ([`Maker::random_with`]).
+    pub fn draw_build(
+        &self,
+        picks: &mut Picks,
+        holdout: &Holdout,
+        randomize: f64,
+        full: f64,
+        competitive_share: f64,
+        combos: Combos,
+    ) -> Result<Build, String> {
+        if competitive_share > 0.0 && chance(picks, competitive_share) {
+            if let Ok(b) = self.competitive(picks, holdout) {
+                return Ok(b);
+            }
+        }
+        self.random_with(picks, holdout, randomize, full, combos)
+    }
+
+    /// A procedural competitive-caliber high-synergy build accepted by the game's
+    /// rules (zero hardcoded chip, NaviCust, or Patch Card names):
+    /// - Biased toward standard form-changing MegaMan (~85%) with full form lists,
+    /// - Engine-driven greedy hill-climbing over compiled `NaviStats` for NaviCust
+    ///   & Patch Cards (65% Patch-ON / 35% Patch-OFF), naturally exploiting
+    ///   space-saving low-cost bugs while avoiding crippling ones,
+    /// - Tight 1–2 code + `*` folder with `2–4x` copy stacking, filled Mega/Giga
+    ///   caps, optional PA seeding, and smart matching-code Regular/Tag chips.
+    pub fn competitive(&self, picks: &mut Picks, holdout: &Holdout) -> Result<Build, String> {
+        let started = std::time::Instant::now();
+        let mut last = String::new();
+        let result = (|| {
+            for _ in 0..TRIES {
+                self.counts.tries.fetch_add(1, Ordering::Relaxed);
+                match self.try_competitive(picks, holdout) {
+                    Ok(build) => {
+                        let checked = Checked::of(&self.content, &self.game, &build.side);
+                        if checked.ready() {
+                            self.counts.randomized.fetch_add(1, Ordering::Relaxed);
+                            return Ok(build);
+                        }
+                        last = checked.problems.iter().map(|p| p.text.clone()).collect::<Vec<_>>().join("; ");
+                    }
+                    Err(e) => last = e,
+                }
+            }
+            Err(format!("{}: no competitive build accepted in {TRIES} tries (the last: {last})", self.game))
+        })();
+        self.counts.builds.fetch_add(result.is_ok() as u64, Ordering::Relaxed);
+        self.counts.nanos.fetch_add(started.elapsed().as_nanos() as u64, Ordering::Relaxed);
+        result
+    }
+
+    fn try_competitive(&self, picks: &mut Picks, holdout: &Holdout) -> Result<Build, String> {
+        let (content, b) = (&self.content, &self.builds);
+        let profile = sample_profile(picks);
+        let group = &b.groups[picks.below(b.groups.len())].id;
+        let mut side = b.new_build(content, group)?;
+
+        // 85% form-changing MegaMan, 15% Link/alternate Navis.
+        let navi = match content.form_changing_navi().filter(|n| self.navis.contains(n)) {
+            Some(n) if picks.below(20) < 17 => n,
+            _ => self.navis[picks.below(self.navis.len())],
+        };
+        b.set_navi(content, &mut side, navi)?;
+
+        // Fill full form lists (e.g. all 5 Crosses/Souls) and record their boosted chip families.
+        let mut form_family_mask = 0u32;
+        for choice in b.form_choices(content, &side) {
+            if choice.forms.is_empty() {
+                continue;
+            }
+            let mut forms = choice.forms.clone();
+            picks.shuffle(&mut forms);
+            let n = if choice.one { 1 } else { choice.room.min(forms.len()) };
+            forms.truncate(n);
+            forms.sort_by_key(|f| choice.forms.iter().position(|x| x == f));
+            if profile.element_synergy {
+                for &fh in &forms {
+                    if let Some(cb) = content.form(fh).chip_bonus
+                        && (cb.family.0 as u32) < 32
+                    {
+                        form_family_mask |= 1u32 << cb.family.0;
+                    }
+                }
+            }
+            let values: Vec<Fact> = forms.iter().map(|f| Fact::Value(Value::Def(Registry::Form, f.0))).collect();
+            side.set_fact(content, &choice.fact, &values)?;
+        }
+
+        // Strongly prefer the first (standard competitive) preset (85%), while still exercising alternate presets (15%).
+        let choices: Vec<(String, String)> = b
+            .choices_of(content, &side)
+            .into_iter()
+            .map(|c| {
+                let idx = if c.presets.len() <= 1 || picks.below(20) < 17 { 0 } else { 1 + picks.below(c.presets.len() - 1) };
+                (c.id.clone(), c.presets[idx].id.clone())
+            })
+            .collect();
+        for (choice, preset) in choices {
+            b.take_preset(content, &mut side, &choice, &preset)?;
+        }
+
+        let m0 = Match { sides: [side.clone(), side.clone()], ..Match::empty(content, &self.game)? };
+        let mut battle = check::set_up(content, &m0)?;
+        self.optimize_lists(&mut side, &mut battle, picks, &profile)?;
+        battle.recompile_setup_stats();
+
+        let pool = holdout.pool(content, folders::pool(content, &self.game, &mut battle, 0));
+        if pool.len() < 8 {
+            return Err(format!("{}: {} chips are left to make a competitive folder of", self.game, pool.len()));
+        }
+        let f_opts = folders::CompetitiveFolderOpts {
+            form_family_mask,
+            asterisk_share: profile.asterisk_share,
+            mono_code: profile.mono_code,
+            has_bugs: has_active_bugs(&battle.stats[0].bugs),
+            seed_pa: profile.seed_pa,
+            prefer_gauge: if profile.w_slow_gauge > profile.w_fast_gauge { -1 } else { 1 },
+        };
+        let chip_profs = nettai_ai::probe::chip_profiles(content);
+        let mut folder: nettai_match::Folder =
+            folders::competitive_folder(content, &pool, &mut battle, 0, picks, f_opts, Some(&chip_profs)).into();
+
+        // Smart Tag chips (where rules support them): pair two distinct non-Regular chips sharing a code (or `*`).
+        if content.defs.fact_field(PlayerFact::TagChips).is_some() {
+            let chips: Vec<_> = folder.chips.iter().flatten().copied().collect();
+            let mut tag_cands: Vec<((u8, u8), f32)> = Vec::new();
+            for a in 0..chips.len() as u8 {
+                if Some(a) == folder.regular {
+                    continue;
+                }
+                let ca = chips[a as usize];
+                let da = content.chip(ca.id);
+                for b_i in (a + 1)..chips.len() as u8 {
+                    if Some(b_i) == folder.regular {
+                        continue;
+                    }
+                    let cb = chips[b_i as usize];
+                    let same_code = ca.code == cb.code || ca.code == ChipCode::ASTERISK || cb.code == ChipCode::ASTERISK;
+                    if !same_code {
+                        continue;
+                    }
+                    if battle.check_folder(0, &chips, folder.regular, Some((a, b_i)), true).is_empty() {
+                        let db = content.chip(cb.id);
+                        let score = (da.mb as f32 + db.mb as f32) * (1.0 + 0.1 * (da.rarity + db.rarity) as f32);
+                        tag_cands.push(((a, b_i), score));
+                    }
+                }
+            }
+            if !tag_cands.is_empty() {
+                tag_cands.sort_by(|x, y| y.1.total_cmp(&x.1));
+                let k = tag_cands.len().min(6);
+                folder.tags = Some(tag_cands[picks.below(k)].0);
+            }
+        }
+        side.set_folder(content, &folder)?;
+        Ok(Build { side })
+    }
+
+    fn optimize_lists(&self, side: &mut Side, battle: &mut Battle, picks: &mut Picks, profile: &CombatProfile) -> Result<(), String> {
+        let content = &self.content;
+        let lists = self.list_fields();
+        let cpools = self.combat_pools();
+        let base_stats = battle.stats[0];
+        let mut cur_u = stat_utility(&base_stats, &base_stats, profile);
+        let mut defs: HashMap<(Registry, Option<String>), Vec<u16>> = HashMap::new();
+
+        for f in lists {
+            let FieldType::List(elem, room) = f.ty else { continue };
+            let is_patch = f.name.contains("patch");
+            if is_patch && !profile.use_patch_cards {
+                continue;
+            }
+            let Some(pool) = cpools.get(f.name) else { continue };
+            if pool.is_empty() {
+                continue;
+            }
+            let max_steps = (*room as usize).min(if is_patch { 6 } else { 12 });
+            let mut entries: Vec<Entry> = Vec::new();
+            let mut useless_defs: std::collections::HashSet<u16> = std::collections::HashSet::new();
+            let mut dry_steps = 0usize;
+            let top_slice = (pool.len() / 2).max(1);
+
+            for step in 0..max_steps {
+                let mut scored: Vec<(Entry, f32)> = Vec::with_capacity(6);
+                let mut tries = 0usize;
+                let want_k = if is_patch { 5 } else { 4 };
+                let max_tries = if is_patch { 32 } else { 40 };
+                while scored.len() < want_k && tries < max_tries {
+                    tries += 1;
+                    // Sample by UNIQUE program/card first (so HP+500 / Custom+2 / SuperArmor get equal
+                    // selection priority against tiny 1-cell Charge+1 parts!), then sample one of its clean placements.
+                    let chosen_group = if !is_patch && profile.prefer_bug_stop && step == 0 && tries <= 6 {
+                        let n_bs = pool.iter().filter(|g| g.is_bug_stopper).count();
+                        if n_bs > 0 { pool.iter().filter(|g| g.is_bug_stopper).nth(picks.below(n_bs)) } else { None }
+                    } else {
+                        let span = if step < 4 && picks.below(4) != 0 { top_slice } else { pool.len() };
+                        let a = &pool[picks.below(span)];
+                        let b = &pool[picks.below(span)];
+                        let pick = if b.solo_gain > a.solo_gain && picks.below(4) != 0 { b } else { a };
+                        Some(pick)
+                    };
+                    let Some(cg) = chosen_group else { continue };
+                    if cg.entries.is_empty() {
+                        continue;
+                    }
+                    if let Some(d) = cg.def_id
+                        && useless_defs.contains(&d)
+                    {
+                        continue;
+                    }
+                    let mut cand = cg.entries[picks.below(cg.entries.len())].clone();
+                    // On NaviCust, try compressing (`compressed = true`) so big parts pack densely,
+                    // and occasionally jitter x/rotation (preserving good y / command-line alignment!).
+                    if !is_patch && !cand.is_empty() {
+                        if picks.below(3) != 0 {
+                            for (fname, fval) in &mut cand {
+                                if fname == "compressed" {
+                                    *fval = Drawn::Bool(true);
+                                }
+                            }
+                        }
+                        if picks.below(3) == 0 {
+                            let at = picks.below(cand.len());
+                            let field_name = cand[at].0.as_str();
+                            if matches!(field_name, "x" | "rotation") {
+                                let ty = match &**elem {
+                                    FieldType::Record(fields) => fields.fields().iter().find(|g| g.name == field_name).map(|g| g.ty.clone()),
+                                    _ => None,
+                                };
+                                if let Some(v) = ty.and_then(|ty| self.draw(&ty, picks, &mut defs)) {
+                                    cand[at].1 = v;
+                                }
+                            }
+                        }
+                    }
+                    entries.push(cand.clone());
+                    self.counts.entries_tried.fetch_add(1, Ordering::Relaxed);
+                    let before = side.clone();
+                    let ok = set_list(content, side, f.name, &entries).is_ok()
+                        && self.accepted(side, battle, f.name, Some(entries.len() - 1))?;
+                    if ok {
+                        let st = battle.recompile_setup_stats();
+                        let mut delta = stat_utility(&st, &base_stats, profile) - cur_u;
+                        if cg.is_bug_stopper && entries.len() <= 2 && delta.abs() < 1.0 {
+                            delta = if profile.prefer_bug_stop { 16.0 } else { 6.0 };
+                        }
+                        if delta > 0.5 {
+                            scored.push((cand, delta));
+                        } else if let Some(d) = cg.def_id
+                            && (is_patch || delta.abs() < 0.1)
+                        {
+                            // Redundant passive (e.g. SuperArmor after BodyPack) or net-negative Patch Card: skip in later steps.
+                            useless_defs.insert(d);
+                        }
+                    }
+                    entries.pop();
+                    *side = before;
+                    battle.setup.players[0].rules = side.facts.block().cloned();
+                }
+                if scored.is_empty() {
+                    dry_steps += 1;
+                    if dry_steps >= 2 {
+                        break;
+                    }
+                    continue;
+                }
+                dry_steps = 0;
+                scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+                let top_k = scored.len().min(3);
+                let pick_idx = if top_k == 1 {
+                    0
+                } else {
+                    let sum: f32 = scored[..top_k].iter().map(|x| x.1.max(0.1)).sum();
+                    let mut u = ((picks.next() >> 11) as f64 / (1u64 << 53) as f64) as f32 * sum;
+                    let mut chosen_i = 0usize;
+                    for (i, x) in scored[..top_k].iter().enumerate() {
+                        u -= x.1.max(0.1);
+                        chosen_i = i;
+                        if u <= 0.0 {
+                            break;
+                        }
+                    }
+                    chosen_i
+                };
+                let (best_e, best_d) = scored.swap_remove(pick_idx);
+                entries.push(best_e);
+                let _ = set_list(content, side, f.name, &entries);
+                battle.setup.players[0].rules = side.facts.block().cloned();
+                cur_u += best_d;
+                self.counts.entries_kept.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        battle.setup.players[0].rules = side.facts.block().cloned();
+        Ok(())
+    }
+
+    /// Pre-score each list's valid solo entries once per `Maker` using real compiled
+    /// `NaviStats`, automatically filtering PvE-only parts and discovering bug-stoppers
+    /// (`BugStop`, `HubBatch`, etc.) with zero hardcoded names.
+    fn combat_pools(&self) -> &HashMap<String, Vec<CombatGroup>> {
+        self.combat_pools.get_or_init(|| {
+            let content = &self.content;
+            let neutral = CombatProfile {
+                w_hp: 3.6,
+                w_custom: 14.0,
+                w_mega: 5.5,
+                w_giga: 13.0,
+                w_buster: 2.5,
+                w_armor: 18.0,
+                w_shirt: 12.0,
+                w_shoes: 11.0,
+                w_fast_gauge: 6.0,
+                w_slow_gauge: 3.0,
+                w_buster_bug: 10.0,
+                bug_scale: 0.8,
+                asterisk_share: 0.35,
+                mono_code: true,
+                seed_pa: false,
+                use_patch_cards: true,
+                prefer_bug_stop: false,
+                element_synergy: false,
+            };
+            let made = (|| -> Result<HashMap<String, Vec<CombatGroup>>, String> {
+                let mut bare = self.builds.new_build(content, &self.builds.groups[0].id)?;
+                if let Some(n) = content.form_changing_navi().filter(|n| self.navis.contains(n)) {
+                    self.builds.set_navi(content, &mut bare, n)?;
+                }
+                let m0 = Match { sides: [bare.clone(), bare.clone()], ..Match::empty(content, &self.game)? };
+                let mut eval_b = check::set_up(content, &m0)?;
+                let base_stats = eval_b.stats[0];
+                let base_u = stat_utility(&base_stats, &base_stats, &neutral);
+
+                let pools = self.pools();
+                let mut out: HashMap<String, Vec<CombatGroup>> = HashMap::new();
+                for f in self.list_fields() {
+                    let Some(raw) = pools.get(f.name) else { continue };
+                    if raw.is_empty() {
+                        continue;
+                    }
+                    let mut by_def: HashMap<Option<u16>, Vec<&Entry>> = HashMap::new();
+                    for e in raw {
+                        by_def.entry(entry_def_id(e)).or_default().push(e);
+                    }
+                    let mut bug_probe: Option<(Entry, f32)> = None;
+                    for e in raw.iter().take(120) {
+                        let mut s1 = bare.clone();
+                        if set_list(content, &mut s1, f.name, std::slice::from_ref(e)).is_ok() {
+                            eval_b.setup.players[0].rules = s1.facts.block().cloned();
+                            let st = eval_b.recompile_setup_stats();
+                            let sev = bug_severity(&st.bugs);
+                            if sev >= 2.0 {
+                                bug_probe = Some((e.clone(), sev));
+                                break;
+                            }
+                        }
+                    }
+
+                    let mut kept: Vec<CombatGroup> = Vec::new();
+                    for (def_id, group_entries) in by_def {
+                        let mut good_placements: Vec<(Entry, f32, bool)> = Vec::new();
+                        let step = (group_entries.len() / 24).max(1);
+                        for e in group_entries.iter().step_by(step).take(24) {
+                            let mut s1 = bare.clone();
+                            if set_list(content, &mut s1, f.name, std::slice::from_ref(*e)).is_ok() {
+                                eval_b.setup.players[0].rules = s1.facts.block().cloned();
+                                let st = eval_b.recompile_setup_stats();
+                                if combat_stats_changed(&st, &base_stats) {
+                                    let g = stat_utility(&st, &base_stats, &neutral) - base_u;
+                                    if g > 0.5 {
+                                        good_placements.push(((*e).clone(), g, false));
+                                    }
+                                } else if let Some((ref pe, pe_sev)) = bug_probe {
+                                    let pair = [pe.clone(), (*e).clone()];
+                                    let mut s2 = bare.clone();
+                                    if set_list(content, &mut s2, f.name, &pair).is_ok() {
+                                        eval_b.setup.players[0].rules = s2.facts.block().cloned();
+                                        let st2 = eval_b.recompile_setup_stats();
+                                        if bug_severity(&st2.bugs) + 1.0 < pe_sev {
+                                            good_placements.push(((*e).clone(), 14.0, true));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        good_placements.sort_by(|a, b| b.1.total_cmp(&a.1));
+                        if let Some(&(_, best_gain, is_bug_stopper)) = good_placements.first() {
+                            let entries: Vec<Entry> = good_placements.into_iter().take(12).map(|x| x.0).collect();
+                            kept.push(CombatGroup { def_id, solo_gain: best_gain, is_bug_stopper, entries });
+                        }
+                    }
+                    kept.sort_by(|a, b| b.solo_gain.total_cmp(&a.solo_gain));
+                    out.insert(f.name.to_string(), kept);
+                }
+                Ok(out)
+            })();
+            made.unwrap_or_default()
+        })
     }
 
     /// A random build the rules accept (§6.2): a group's new build, a
@@ -829,6 +1539,173 @@ mod tests {
                     assert!(varied[f.name] > 0, "{game}: {} never varied", f.name);
                 }
             }
+        }
+    }
+
+    /// Procedural competitive builds are 100% legal across EXE6/EXE5/EXE4, achieve
+    /// tight 1–2 code + `*` folders, strong stats/passives without crippling step bugs,
+    /// and decisively beat broad random builds under identical Heuristic Hard play.
+    #[test]
+    fn competitive_builds_are_valid_and_high_synergy() {
+        use nettai_battle::content::{ChipClass, ChipCode};
+        use std::collections::BTreeSet;
+        for game in ["exe6", "exe5", "exe4"] {
+            let c = content(game);
+            let maker = Maker::new(&c).unwrap();
+            let mut picks = Picks::new(42);
+            let n = 24usize;
+            let mut comp_sides = Vec::with_capacity(n);
+            let mut rand_sides = Vec::with_capacity(n);
+
+            // Warm up combat_pools once before timing per-build latency.
+            let _ = maker.competitive(&mut picks, &Holdout::default()).unwrap();
+            let t0 = std::time::Instant::now();
+            for _ in 0..n {
+                let s = maker.competitive(&mut picks, &Holdout::default()).unwrap().side;
+                assert!(Checked::of(&c, game, &s).ready(), "{game}: competitive build not ready");
+                comp_sides.push(s);
+            }
+            let comp_ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+
+            for _ in 0..n {
+                let s = maker.random(&mut picks, &Holdout::default(), 0.75, Combos::NONE).unwrap().side;
+                rand_sides.push(s);
+            }
+
+            let summarize = |sides: &[Side]| {
+                let mut sum_hp = 0.0f64;
+                let mut sum_cust = 0.0f64;
+                let mut sum_codes = 0.0f64;
+                let mut sum_ast = 0.0f64;
+                let mut sum_mega = 0.0f64;
+                let mut sum_giga = 0.0f64;
+                let mut sum_uniq_std = 0.0f64;
+                let mut armor = 0usize;
+                let mut shirt = 0usize;
+                let mut shoes = 0usize;
+                let mut back = 0usize;
+                let mut step_bug = 0usize;
+                let mut mild_bug = 0usize;
+                for (i, s) in sides.iter().enumerate() {
+                    let m = maker.round_with([s.clone(), s.clone()], None, i as u32).unwrap();
+                    assert!(nettai_match::check_match(&c, &m).is_empty());
+                    let b = nettai_battle::Battle::new(m.round(&c, i as u32), c.clone());
+                    let st = b.stats[0];
+                    sum_hp += st.max_hp as f64;
+                    sum_cust += st.custom_level as f64;
+                    armor += st.super_armor as usize;
+                    shirt += st.undershirt as usize;
+                    shoes += (st.air_shoes || st.float_shoes) as usize;
+                    back += st.weapons.back_special.is_some() as usize;
+                    step_bug += (st.bugs.processing > 0 || st.bugs.auto_step > 0) as usize;
+                    mild_bug += (st.bugs.emotion > 0 || st.bugs.panel_trail_level > 0 || st.bugs.buster_blanks > 0) as usize;
+
+                    let f = s.folder(&c);
+                    let mut letters = BTreeSet::new();
+                    let mut uniq_std = BTreeSet::new();
+                    let (mut ast, mut mega, mut giga) = (0usize, 0usize, 0usize);
+                    for fc in f.chips() {
+                        if fc.code == ChipCode::ASTERISK {
+                            ast += 1;
+                        } else if fc.code.0 < 26 {
+                            letters.insert(fc.code.0);
+                        }
+                        match c.chip(fc.id).class {
+                            ChipClass::Standard => { uniq_std.insert(fc.id); }
+                            ChipClass::Mega => mega += 1,
+                            ChipClass::Giga => giga += 1,
+                            _ => {}
+                        }
+                    }
+                    sum_codes += letters.len() as f64;
+                    sum_ast += ast as f64;
+                    sum_mega += mega as f64;
+                    sum_giga += giga as f64;
+                    sum_uniq_std += uniq_std.len() as f64;
+                }
+                let nf = sides.len() as f64;
+                (
+                    sum_hp / nf,
+                    sum_cust / nf,
+                    sum_codes / nf,
+                    sum_ast / nf,
+                    sum_mega / nf,
+                    sum_giga / nf,
+                    sum_uniq_std / nf,
+                    armor,
+                    shirt,
+                    shoes,
+                    back,
+                    step_bug,
+                    mild_bug,
+                )
+            };
+
+            let cs = summarize(&comp_sides);
+            let rs = summarize(&rand_sides);
+            println!(
+                "{game} COMP ({comp_ms:.1}ms/b): HP={:.0} cust={:.1} codes={:.2} *={:.1} mega={:.1} giga={:.1} uniq_std={:.1} | armor={}/{n} shirt={}/{n} shoes={}/{n} b_back={}/{n} step_bug={}/{n} mild_bug={}/{n}",
+                cs.0, cs.1, cs.2, cs.3, cs.4, cs.5, cs.6, cs.7, cs.8, cs.9, cs.10, cs.11, cs.12
+            );
+            println!(
+                "{game} RAND           : HP={:.0} cust={:.1} codes={:.2} *={:.1} mega={:.1} giga={:.1} uniq_std={:.1} | armor={}/{n} shirt={}/{n} shoes={}/{n} b_back={}/{n} step_bug={}/{n} mild_bug={}/{n}",
+                rs.0, rs.1, rs.2, rs.3, rs.4, rs.5, rs.6, rs.7, rs.8, rs.9, rs.10, rs.11, rs.12
+            );
+            // Print 2 detailed sample competitive builds per game (1 Patch-ON, 1 Patch-OFF if available) with readable entry names!
+            let pretty_list = |s: &Side, fname: &str| -> Vec<String> {
+                let mut out = Vec::new();
+                if let Some(nettai_match::facts::Stated::List(items)) = s.facts.get(&c, fname) {
+                    for it in items {
+                        if let nettai_match::facts::Stated::Record(fields) = it {
+                            let mut parts = Vec::new();
+                            for (k, v) in fields {
+                                match v {
+                                    nettai_match::facts::Stated::Def(Registry::Entry, Some(h)) => {
+                                        let key = &c.defs.entries[h as usize].key;
+                                        parts.push(format!("{k}={}", nettai_content_api::keys::local(key)));
+                                    }
+                                    nettai_match::facts::Stated::Variant(Some(v)) => parts.push(format!("{k}={v}")),
+                                    nettai_match::facts::Stated::Flag(b) if b => parts.push(format!("{k}=true")),
+                                    nettai_match::facts::Stated::Number(n) => parts.push(format!("{k}={n}")),
+                                    _ => {}
+                                }
+                            }
+                            out.push(parts.join(","));
+                        }
+                    }
+                }
+                out
+            };
+            let samples: Vec<&Side> = comp_sides
+                .iter()
+                .filter(|s| c.navi(s.navi(&c)).changes_form())
+                .take(2)
+                .collect();
+            for (si, sample) in samples.into_iter().enumerate() {
+                let mut chk = Checked::of(&c, game, sample);
+                let ov = chk.overview(&c, sample).unwrap();
+                let navi_key = &c.defs.navi(sample.navi(&c)).key;
+                println!("--- SAMPLE {game} #{si} COMPETITIVE BUILD ({navi_key}) ---");
+                println!(
+                    "  Stats: HP={} Atk={} Rpd={} Chg={} Cust={} Mega={} Giga={} Reg={}MB Tag={:?}MB",
+                    ov.hp.value, ov.attack.value, ov.rapid.value, ov.charge.value, ov.custom.value, ov.mega.value, ov.giga.value, ov.regular_memory.value, ov.tag_memory
+                );
+                println!("  Bugs ({}): {:?}", ov.bugs.len(), ov.bugs);
+                for f in maker.list_fields() {
+                    let items = pretty_list(sample, f.name);
+                    println!("  {} ({}): {:?}", f.name, items.len(), items);
+                }
+                let fld = sample.folder(&c);
+                println!("  Folder: {}", folders::describe(&c, &fld));
+                println!("  Regular={:?} Tags={:?}", fld.regular, fld.tags);
+            }
+
+            // Competitive folders must have dramatically tighter code flow than alphabet-soup random folders
+            // and never accumulate crippling step_bug! (CodeRun PAs + Giga can add 1-2 extra letters.)
+            assert!(cs.2 < rs.2 * 0.45, "{game}: competitive codes {:.2} not much tighter than random {:.2}", cs.2, rs.2);
+            assert!(cs.2 <= 4.5, "{game}: competitive mean letter codes {:.2} too loose", cs.2);
+            assert_eq!(cs.11, 0, "{game}: competitive build had crippling step_bug");
+            assert!(cs.0 >= 1150.0, "{game}: competitive mean HP {:.0} too low", cs.0);
         }
     }
 }

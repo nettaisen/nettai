@@ -21,7 +21,7 @@
 
 use crate::pick::Picks;
 use nettai_battle::Battle;
-use nettai_battle::content::{ChipCode, Content};
+use nettai_battle::content::{ChipClass, ChipCode, ChipFlags, Content, Recipe, Trap};
 use nettai_battle::custom::folder::FOLDER_SIZE;
 use nettai_battle::custom::{FolderChip, SavedFolder};
 use nettai_content_api::{ChipHandle, Data};
@@ -317,6 +317,595 @@ pub fn random_folder_from(content: &Content, pool: &[ChipHandle], start: &[Folde
     let fits: Vec<u8> =
         (0..FOLDER_SIZE as u8).filter(|&i| b.check_folder(side, &chips, Some(i), None, true).is_empty()).collect();
     let regular = (!fits.is_empty()).then(|| fits[picks.below(fits.len())]);
+    SavedFolder { chips: chips.try_into().expect("30 chips"), regular, tags: None }
+}
+
+/// Synergy hints for [`competitive_folder`], derived purely from compiled
+/// build stats and forms (zero hardcoded chip names or game-specific logic).
+#[derive(Clone, Copy, Debug)]
+pub struct CompetitiveFolderOpts {
+    /// Bitmask of `ChipFamily` indices synergizing with the build's forms.
+    pub form_family_mask: u32,
+    /// Target share of `*`-code utility/staple chips (`0.25..0.55`).
+    pub asterisk_share: f32,
+    /// Mono-code (`1 letter + *`) vs dual-code (`2 letters + *`).
+    pub mono_code: bool,
+    /// Active NaviCust/Patch Card bugs present (increases `*` high-MB utility weight).
+    pub has_bugs: bool,
+    /// Whether to try seeding a compatible Program Advance recipe.
+    pub seed_pa: bool,
+    /// Prefer SlowGauge (`-1`), neutral (`0`), or FastGauge/FullCust (`+1`) for tempo/Regular chip.
+    pub prefer_gauge: i8,
+}
+
+impl Default for CompetitiveFolderOpts {
+    fn default() -> Self {
+        Self {
+            form_family_mask: 0,
+            asterisk_share: 0.35,
+            mono_code: true,
+            has_bugs: false,
+            seed_pa: true,
+            prefer_gauge: 1,
+        }
+    }
+}
+
+fn pick_weighted(weights: &[f32], picks: &mut Picks) -> Option<usize> {
+    let total: f32 = weights.iter().copied().filter(|w| w.is_finite() && *w > 0.0).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let u = ((picks.next() >> 11) as f64 / (1u64 << 53) as f64) as f32 * total;
+    let mut acc = 0.0f32;
+    let mut last = 0usize;
+    for (i, &w) in weights.iter().enumerate() {
+        if w > 0.0 && w.is_finite() {
+            acc += w;
+            last = i;
+            if acc >= u {
+                return Some(i);
+            }
+        }
+    }
+    Some(last)
+}
+
+fn chip_power_weight(content: &Content, id: ChipHandle, opts: &CompetitiveFolderOpts, prof: Option<&[f32; 25]>) -> f32 {
+    let d = content.chip(id);
+    if d.flags.contains(ChipFlags::DARK) {
+        return 0.08;
+    }
+    let real_dmg = prof.map_or(d.damage as f32, |p| (p[0].max(p[1]).max(p[2]) * 400.0).max(d.damage as f32));
+    let steals_area = prof.is_some_and(|p| p[7] > 0.15);
+    let grants_invis = prof.is_some_and(|p| p[10] > 0.5);
+    let grants_barrier = prof.is_some_and(|p| p[11] > 0.1);
+    let heals = prof.is_some_and(|p| p[12] > 0.3);
+    let pierces_guard = prof.is_some_and(|p| p[19] > 0.5);
+    let strips_ability = prof.is_some_and(|p| p[23] > 0.5);
+    let dispels_aura = prof.is_some_and(|p| p[24] > 0.5);
+    let gauge_delta = prof.map_or(0.0, |p| p[16]);
+    let is_anti_dmg = matches!(d.trap, Some(Trap::AntiDamage | Trap::BodyGuard));
+    let is_niche_passive = real_dmg < 10.0
+        && d.formula.is_none()
+        && !grants_invis
+        && !grants_barrier
+        && !steals_area
+        && !dispels_aura
+        && !is_anti_dmg
+        && !heals
+        && !strips_ability
+        && gauge_delta.abs() <= 0.15
+        && d.modifier.is_none();
+
+    let mut w = 0.25 + 0.55 * (d.rarity as f32) + (d.mb as f32 / 14.0).min(4.0);
+    if real_dmg > 0.0 {
+        w *= 0.60 + (real_dmg / 90.0).min(3.2);
+        if d.rarity == 0 && d.mb <= 10 && real_dmg <= 60.0 {
+            w *= 0.15;
+        }
+    } else if d.formula.is_some() {
+        w *= 2.5;
+    } else if is_niche_passive {
+        w *= 0.25;
+    } else {
+        w *= 2.2;
+    }
+    if grants_invis {
+        w *= 3.8;
+    }
+    if is_anti_dmg {
+        w *= 3.5;
+    }
+    if grants_barrier {
+        let b_str = prof.map_or(0.5, |p| p[11]);
+        w *= 2.2 + 2.0 * b_str.min(1.5);
+    }
+    if steals_area {
+        let s_str = prof.map_or(0.5, |p| p[7]);
+        w *= 2.5 + 1.8 * s_str.min(1.5);
+    }
+    if dispels_aura {
+        w *= 2.4;
+    }
+    if pierces_guard {
+        w *= 1.35;
+    }
+    if strips_ability {
+        w *= 2.2;
+    }
+    if d.modifier.is_some() {
+        w *= 1.35;
+    }
+    if d.flags.contains(ChipFlags::DIMMING) {
+        w *= 1.25;
+    }
+    if (opts.prefer_gauge > 0 && gauge_delta > 0.15) || (opts.prefer_gauge < 0 && gauge_delta < -0.15) {
+        w *= 2.8;
+    } else if (opts.prefer_gauge > 0 && gauge_delta < -0.15) || (opts.prefer_gauge < 0 && gauge_delta > 0.15) {
+        w *= 0.20;
+    }
+    if d.codes.contains(&ChipCode::ASTERISK) {
+        w *= 1.15;
+    }
+    if opts.form_family_mask != 0 && (d.family.0 as u32) < 32 && ((opts.form_family_mask >> d.family.0) & 1) != 0 {
+        w *= 1.50;
+    }
+    if opts.has_bugs && !d.flags.contains(ChipFlags::HAS_DAMAGE) && d.mb >= 25 && d.codes.contains(&ChipCode::ASTERISK) && is_niche_passive {
+        w *= 10.0;
+    }
+    w.max(0.02)
+}
+
+/// A high-synergy competitive-caliber folder built purely from engine metadata,
+/// optional 25-dim physics probe fingerprints (`nettai_ai::probe::chip_profiles`),
+/// and `Battle::check_folder` legality:
+/// - Strict 1-code (`mono_code`) or 2-code + `*` code discipline,
+/// - Dedicated defense (`Invis`, `AntiDmg`, `Barrier/Aura`), area (`AreaGrab`),
+///   aura-removal (`Wind`), and gauge tempo backbone discovered purely by physics,
+/// - `2-4x` copy stacking on Standard staples,
+/// - Mega & Giga cap filling (preferring matching-code Megas),
+/// - Optional Program Advance recipe seeding from `content.program_advances()`,
+/// - Smart utility/tempo Regular chip selection.
+pub fn competitive_folder(
+    content: &Content,
+    pool: &[ChipHandle],
+    b: &mut Battle,
+    side: u8,
+    picks: &mut Picks,
+    opts: CompetitiveFolderOpts,
+    profiles: Option<&[[f32; 25]]>,
+) -> SavedFolder {
+    assert!(!pool.is_empty(), "the rules let a folder hold no chip");
+    let prof_of = |id: ChipHandle| profiles.and_then(|ps| ps.get(id.0 as usize));
+    let weights: Vec<f32> = pool.iter().map(|&id| chip_power_weight(content, id, &opts, prof_of(id))).collect();
+
+    // 1. Score all 26 letter codes by Standard + Mega power depth, then sample 1 or 2 primary codes.
+    let mut code_scores = [0.0f32; 26];
+    for (&id, &w) in pool.iter().zip(&weights) {
+        let d = content.chip(id);
+        if matches!(d.class, ChipClass::Standard | ChipClass::Mega) {
+            for &c in &d.codes {
+                if c.0 < 26 {
+                    code_scores[c.0 as usize] += w;
+                }
+            }
+        }
+    }
+    let c1_weights: Vec<f32> = code_scores.iter().map(|&s| s.max(0.0).powf(1.8)).collect();
+    let code1 = ChipCode(pick_weighted(&c1_weights, picks).unwrap_or_else(|| picks.below(26)) as u8);
+    let mut primary_codes: Vec<ChipCode> = vec![code1];
+    if !opts.mono_code {
+        let mut c2_weights: Vec<f32> = code_scores.iter().map(|&s| s.max(0.0).powf(1.6)).collect();
+        c2_weights[code1.0 as usize] = 0.0;
+        if let Some(c2) = pick_weighted(&c2_weights, picks) {
+            primary_codes.push(ChipCode(c2 as u8));
+        }
+    }
+
+    let mut chips: Vec<FolderChip> = Vec::with_capacity(FOLDER_SIZE);
+    let try_push = |chips: &mut Vec<FolderChip>, b: &mut Battle, id: ChipHandle, code: ChipCode| -> bool {
+        if chips.len() >= FOLDER_SIZE {
+            return false;
+        }
+        chips.push(FolderChip::new(id, code));
+        if b.check_folder(side, chips, None, None, false).is_empty() {
+            true
+        } else {
+            chips.pop();
+            false
+        }
+    };
+
+    // 2. Fill Giga cap (preferring primary-code or `*` Gigas when available).
+    let giga_cap = (1 + b.stats[side as usize].giga_level as usize).min(3);
+    let gigas: Vec<(ChipHandle, f32)> = pool
+        .iter()
+        .zip(&weights)
+        .filter(|&(id, _)| content.chip(*id).class == ChipClass::Giga)
+        .map(|(&id, &w)| {
+            let d = content.chip(id);
+            let mult = if d.codes.iter().any(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c)) { 2.5 } else { 1.0 };
+            (id, w * mult)
+        })
+        .collect();
+    if !gigas.is_empty() {
+        let gw: Vec<f32> = gigas.iter().map(|x| x.1).collect();
+        let mut added = 0usize;
+        for _ in 0..(giga_cap * 4) {
+            if added >= giga_cap || chips.len() >= FOLDER_SIZE {
+                break;
+            }
+            let Some(i) = pick_weighted(&gw, picks) else { break };
+            let id = gigas[i].0;
+            let d = content.chip(id);
+            let code = d
+                .codes
+                .iter()
+                .copied()
+                .find(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c))
+                .unwrap_or_else(|| d.codes[picks.below(d.codes.len())]);
+            if try_push(&mut chips, b, id, code) {
+                added += 1;
+            }
+        }
+    }
+
+    // 3. Optional compatible Program Advance seeding (pure engine `content.program_advances()`).
+    if opts.seed_pa && chips.len() + 3 <= FOLDER_SIZE {
+        let mut pa_cands: Vec<(Vec<FolderChip>, f32)> = Vec::new();
+        for pa in content.program_advances() {
+            if pa.operation_battle_only {
+                continue;
+            }
+            let pa_dmg = content.chip(pa.result).damage.max(200) as f32;
+            match &pa.recipe {
+                Recipe::Sequence(ids) if ids.len() >= 2 && ids.len() <= 4 => {
+                    let mut seq = Vec::with_capacity(ids.len());
+                    let mut ok = true;
+                    for &cid in ids {
+                        if !pool.contains(&cid) {
+                            ok = false;
+                            break;
+                        }
+                        let d = content.chip(cid);
+                        let Some(code) = d.codes.iter().copied().find(|c| primary_codes.contains(c) || *c == ChipCode::ASTERISK) else {
+                            ok = false;
+                            break;
+                        };
+                        seq.push(FolderChip::new(cid, code));
+                    }
+                    if ok {
+                        pa_cands.push((seq, pa_dmg));
+                    }
+                }
+                Recipe::CodeRun { chip, count } if *count >= 3 && *count <= 4 && pool.contains(chip) => {
+                    let d = content.chip(*chip);
+                    let has_ast = d.codes.contains(&ChipCode::ASTERISK);
+                    let mut letters: Vec<u8> = d.codes.iter().filter(|c| c.0 < 26).map(|c| c.0).collect();
+                    letters.sort_unstable();
+                    letters.dedup();
+                    for start in 0..=26u8.saturating_sub(*count) {
+                        let run: Vec<u8> = (start..start + *count).collect();
+                        if !run.iter().any(|&c| primary_codes.contains(&ChipCode(c))) {
+                            continue;
+                        }
+                        let mut seq = Vec::with_capacity(*count as usize);
+                        let mut ok = true;
+                        for &c in &run {
+                            if letters.contains(&c) {
+                                seq.push(FolderChip::new(*chip, ChipCode(c)));
+                            } else if has_ast {
+                                seq.push(FolderChip::new(*chip, ChipCode::ASTERISK));
+                            } else {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if ok {
+                            pa_cands.push((seq, pa_dmg * 0.7));
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !pa_cands.is_empty() {
+            let pw: Vec<f32> = pa_cands.iter().map(|x| x.1).collect();
+            if let Some(i) = pick_weighted(&pw, picks) {
+                let sets = 1 + picks.below(2);
+                for _ in 0..sets {
+                    let saved_len = chips.len();
+                    let mut all_ok = true;
+                    for &fc in &pa_cands[i].0 {
+                        if !try_push(&mut chips, b, fc.id, fc.code) {
+                            all_ok = false;
+                            break;
+                        }
+                    }
+                    if !all_ok {
+                        chips.truncate(saved_len);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Fill Mega cap (strictly preferring Mega chips in `primary_codes` or `*`; off-code only if starved).
+    let mega_cap = (5 + b.stats[side as usize].mega_level as usize).min(9);
+    let mega_target = mega_cap.saturating_sub(picks.below(2)).max(2);
+    let on_code_megas: Vec<(ChipHandle, ChipCode, f32)> = pool
+        .iter()
+        .zip(&weights)
+        .filter(|&(id, _)| content.chip(*id).class == ChipClass::Mega)
+        .filter_map(|(&id, &w)| {
+            let d = content.chip(id);
+            d.codes
+                .iter()
+                .copied()
+                .find(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c))
+                .map(|c| (id, c, w))
+        })
+        .collect();
+    let mut mega_added = 0usize;
+    if !on_code_megas.is_empty() {
+        let mw: Vec<f32> = on_code_megas.iter().map(|x| x.2).collect();
+        for _ in 0..(mega_target * 6) {
+            if mega_added >= mega_target || chips.len() >= FOLDER_SIZE {
+                break;
+            }
+            let Some(i) = pick_weighted(&mw, picks) else { break };
+            let (id, code, _) = on_code_megas[i];
+            if try_push(&mut chips, b, id, code) {
+                mega_added += 1;
+            }
+        }
+    }
+    if mega_added < 2 {
+        let any_megas: Vec<(ChipHandle, ChipCode, f32)> = pool
+            .iter()
+            .zip(&weights)
+            .filter(|&(id, _)| content.chip(*id).class == ChipClass::Mega)
+            .filter_map(|(&id, &w)| content.chip(id).codes.first().copied().map(|c| (id, c, w)))
+            .collect();
+        if !any_megas.is_empty() {
+            let mw: Vec<f32> = any_megas.iter().map(|x| x.2).collect();
+            for _ in 0..8 {
+                if mega_added >= 2 || chips.len() >= FOLDER_SIZE {
+                    break;
+                }
+                let Some(i) = pick_weighted(&mw, picks) else { break };
+                let (id, code, _) = any_megas[i];
+                if try_push(&mut chips, b, id, code) {
+                    mega_added += 1;
+                }
+            }
+        }
+    }
+
+    // 5. Dedicated physics-discovered competitive defense/control/tempo backbone (all in `primary_codes` or `*`):
+    //    Invis (2-3x), AntiDmg / Barrier / LifeAura (2-4x), AreaGrab / PanelGrab (2-4x), Wind / Aura-strip (1-2x), Gauge tempo (1-2x).
+    let mut ast_added = 0usize;
+    let ast_target = (FOLDER_SIZE as f32 * opts.asterisk_share.clamp(0.20, 0.50)).round() as usize;
+    let pick_code_for = |id: ChipHandle, picks: &mut Picks| -> Option<ChipCode> {
+        let d = content.chip(id);
+        if d.codes.contains(&ChipCode::ASTERISK) {
+            Some(ChipCode::ASTERISK)
+        } else {
+            let matching: Vec<ChipCode> = d.codes.iter().copied().filter(|c| primary_codes.contains(c)).collect();
+            if matching.is_empty() { None } else { Some(matching[picks.below(matching.len())]) }
+        }
+    };
+    let add_role = |chips: &mut Vec<FolderChip>,
+                    ast_added: &mut usize,
+                    b: &mut Battle,
+                    picks: &mut Picks,
+                    target_n: usize,
+                    allow_off_code: bool,
+                    pred: &dyn Fn(ChipHandle, Option<&[f32; 25]>) -> f32| {
+        let mut cands: Vec<(ChipHandle, ChipCode, f32)> = Vec::new();
+        for &id in pool {
+            let d = content.chip(id);
+            if d.class != ChipClass::Standard || d.flags.contains(ChipFlags::DARK) {
+                continue;
+            }
+            let s = pred(id, prof_of(id));
+            if s <= 0.0 {
+                continue;
+            }
+            if let Some(code) = pick_code_for(id, picks) {
+                let mult = if code == ChipCode::ASTERISK { 2.5 } else { 1.4 };
+                cands.push((id, code, s * mult));
+            } else if allow_off_code && let Some(&code) = d.codes.first() {
+                cands.push((id, code, s * 0.25));
+            }
+        }
+        if cands.is_empty() {
+            return;
+        }
+        let cw: Vec<f32> = cands.iter().map(|x| x.2).collect();
+        let mut added = 0usize;
+        for _ in 0..24 {
+            if added >= target_n || chips.len() >= FOLDER_SIZE {
+                break;
+            }
+            let Some(i) = pick_weighted(&cw, picks) else { break };
+            let (id, code, _) = cands[i];
+            let want = (2 + picks.below(2)).min(target_n - added);
+            for _ in 0..want {
+                if try_push(chips, b, id, code) {
+                    added += 1;
+                    if code == ChipCode::ASTERISK {
+                        *ast_added += 1;
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+    };
+    if profiles.is_some() {
+        // 5a. Invis / invulnerability defense (2-3 copies, e.g. Invis *).
+        let n_invis = 2 + picks.below(2);
+        add_role(&mut chips, &mut ast_added, b, picks, n_invis, false, &|_id, p| {
+            p.map_or(0.0, |p| if p[10] > 0.5 { 1.0 } else { 0.0 })
+        });
+        // 5b. Counter-trap (`AntiDmg`) + Barrier/LifeAura defense (2-4 copies total).
+        let n_def = 2 + picks.below(3);
+        add_role(&mut chips, &mut ast_added, b, picks, n_def, true, &|id, p| {
+            let d = content.chip(id);
+            let trap_s = if matches!(d.trap, Some(Trap::AntiDamage | Trap::BodyGuard)) { 2.5 } else { 0.0 };
+            let bar_s = p.map_or(0.0, |p| if p[11] > 0.1 { 0.8 + 2.5 * p[11] } else { 0.0 });
+            trap_s + bar_s
+        });
+        // 5c. Area theft (`AreaGrab` / `PanelGrab`, 2-4 copies).
+        let n_area = 2 + picks.below(3);
+        add_role(&mut chips, &mut ast_added, b, picks, n_area, false, &|_id, p| {
+            p.map_or(0.0, |p| if p[7] > 0.15 { 0.5 + 3.0 * p[7] } else { 0.0 })
+        });
+        // 5d. Aura-dispel / Wind utility (1-2 copies, e.g. WindRack *, NorthWind *, AirSpin).
+        let n_wind = 1 + picks.below(2);
+        add_role(&mut chips, &mut ast_added, b, picks, n_wind, false, &|_id, p| {
+            p.map_or(0.0, |p| if p[24] > 0.5 { 1.0 } else { 0.0 })
+        });
+        // 5e. Gauge tempo (`FastGauge`/`FullCust` for fast archetypes, `SlowGauge` for BusterTank; 1-2 copies).
+        let n_gauge = 1 + picks.below(2);
+        add_role(&mut chips, &mut ast_added, b, picks, n_gauge, false, &|_id, p| {
+            p.map_or(0.0, |p| {
+                if opts.prefer_gauge >= 0 && p[16] > 0.15 {
+                    p[16]
+                } else if opts.prefer_gauge < 0 && p[16] < -0.15 {
+                    -p[16]
+                } else {
+                    0.0
+                }
+            })
+        });
+    }
+
+    // 5f. Top up remaining `*`-code utility/staple target if below `ast_target`.
+    let ast_pool: Vec<(ChipHandle, f32)> = pool
+        .iter()
+        .zip(&weights)
+        .filter(|&(id, _)| {
+            let d = content.chip(*id);
+            d.class == ChipClass::Standard && d.codes.contains(&ChipCode::ASTERISK)
+        })
+        .map(|(&id, &w)| (id, w))
+        .collect();
+    if !ast_pool.is_empty() {
+        let aw: Vec<f32> = ast_pool.iter().map(|x| x.1).collect();
+        for _ in 0..60 {
+            if ast_added >= ast_target || chips.len() >= FOLDER_SIZE {
+                break;
+            }
+            let Some(i) = pick_weighted(&aw, picks) else { break };
+            let id = ast_pool[i].0;
+            let d = content.chip(id);
+            let cur_copies = chips.iter().filter(|c| c.id == id).count();
+            let soft_cap = if d.trap.is_some() || d.modifier.is_some() { 2 } else { 4 };
+            if cur_copies >= soft_cap {
+                continue;
+            }
+            let copies = (2 + picks.below(2)).min(soft_cap - cur_copies).min(ast_target.saturating_sub(ast_added).max(1));
+            for _ in 0..copies {
+                if try_push(&mut chips, b, id, ChipCode::ASTERISK) {
+                    ast_added += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+
+    // 6. Stacked primary-code Standard core (strictly `primary_codes`, NOT extra `*` bloat!).
+    let core_pool: Vec<(ChipHandle, Vec<ChipCode>, f32)> = pool
+        .iter()
+        .zip(&weights)
+        .filter_map(|(&id, &w)| {
+            let d = content.chip(id);
+            if d.class != ChipClass::Standard {
+                return None;
+            }
+            let matching: Vec<ChipCode> = d.codes.iter().copied().filter(|c| primary_codes.contains(c)).collect();
+            if matching.is_empty() { None } else { Some((id, matching, w)) }
+        })
+        .collect();
+    if !core_pool.is_empty() {
+        let cw: Vec<f32> = core_pool.iter().map(|x| x.2).collect();
+        for _ in 0..240 {
+            if chips.len() >= FOLDER_SIZE {
+                break;
+            }
+            let Some(i) = pick_weighted(&cw, picks) else { break };
+            let (id, ref matching, _) = core_pool[i];
+            let d = content.chip(id);
+            let cur_copies = chips.iter().filter(|c| c.id == id).count();
+            let soft_cap = if d.trap.is_some() || d.modifier.is_some() { 2 } else { 4 };
+            if cur_copies >= soft_cap {
+                continue;
+            }
+            let code = matching[picks.below(matching.len())];
+            let copies = (2 + picks.below(3)).min(soft_cap - cur_copies);
+            for _ in 0..copies {
+                if !try_push(&mut chips, b, id, code) {
+                    break;
+                }
+            }
+        }
+    }
+
+    // 7. Safety fallback for unusual holdout/rule pools so folder always reaches 30 legal chips.
+    let mut tries = 0usize;
+    while chips.len() < FOLDER_SIZE {
+        tries += 1;
+        assert!(tries < 100_000, "no competitive folder the rules accept in the content's chips");
+        let id = pool[picks.below(pool.len())];
+        let d = content.chip(id);
+        let code = d
+            .codes
+            .iter()
+            .copied()
+            .find(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c))
+            .unwrap_or_else(|| d.codes[picks.below(d.codes.len())]);
+        try_push(&mut chips, b, id, code);
+    }
+
+    // 8. Smart Regular chip: strongly prefer tempo gauge (`FastGauge`/`SlowGauge`), `AreaGrab`, `Invis`, or `*` staples!
+    let reg_cands: Vec<(u8, f32)> = (0..FOLDER_SIZE as u8)
+        .filter(|&i| b.check_folder(side, &chips, Some(i), None, true).is_empty())
+        .map(|i| {
+            let fc = chips[i as usize];
+            let d = content.chip(fc.id);
+            let p = prof_of(fc.id);
+            let mut s = chip_power_weight(content, fc.id, &opts, p) * (1.0 + d.mb as f32 / 30.0);
+            if fc.code == ChipCode::ASTERISK {
+                s *= 2.2;
+            } else if primary_codes.contains(&fc.code) {
+                s *= 1.4;
+            }
+            if let Some(p) = p {
+                if (opts.prefer_gauge >= 0 && p[16] > 0.15) || (opts.prefer_gauge < 0 && p[16] < -0.15) {
+                    s *= 3.5;
+                } else if p[7] > 0.5 || p[10] > 0.5 {
+                    s *= 2.0;
+                }
+            }
+            (i, s)
+        })
+        .collect();
+    let regular = if reg_cands.is_empty() {
+        None
+    } else {
+        let mut sorted = reg_cands;
+        sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let top_k = sorted.len().min(3);
+        let rw: Vec<f32> = sorted[..top_k].iter().map(|x| x.1).collect();
+        Some(sorted[pick_weighted(&rw, picks).unwrap_or(0)].0)
+    };
+
     SavedFolder { chips: chips.try_into().expect("30 chips"), regular, tags: None }
 }
 

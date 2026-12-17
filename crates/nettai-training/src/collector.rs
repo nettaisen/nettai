@@ -75,6 +75,8 @@ pub struct CollectorConfig {
     pub content: Option<PathBuf>,
     pub randomize: f64,
     pub full_lists: f64,
+    /// Fraction of deals using procedural competitive high-synergy builds (`0.0` = pure broad random).
+    pub competitive_share: f64,
     pub max_fight_ticks: u32,
     pub practice: f64,
 }
@@ -87,10 +89,28 @@ impl Default for CollectorConfig {
             content: None,
             randomize: 0.75,
             full_lists: 0.5,
+            competitive_share: 0.0,
             max_fight_ticks: 18_000,
             practice: 0.25,
         }
     }
+}
+
+/// Draw a matched-tier pair of builds: both procedural competitive (with chance
+/// `cfg.competitive_share`) or both broad random (`Maker::random_with`).
+/// When `cfg.competitive_share <= 0.0`, consumes zero extra RNG so existing seeds stay bit-for-bit identical.
+fn draw_build_pair(game: &LoadedGame, cfg: &CollectorConfig, picks: &mut Picks, mirror: bool) -> Result<[crate::builds::Build; 2], String> {
+    let comp = cfg.competitive_share > 0.0 && crate::builds::chance(picks, cfg.competitive_share);
+    let draw_one = |picks: &mut Picks| -> Result<crate::builds::Build, String> {
+        if comp {
+            game.maker.draw_build(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, 1.0, Combos::NONE)
+        } else {
+            game.maker.random_with(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)
+        }
+    };
+    let b0 = draw_one(picks)?;
+    let b1 = if mirror { b0.clone() } else { draw_one(picks)? };
+    Ok([b0, b1])
 }
 
 /// Options for one [`Collector::collect`] batch.
@@ -794,12 +814,7 @@ fn run_duplicate_leg(
     sb: Option<&mut Scratch>,
 ) -> Result<DuelLegOutcome, String> {
     let mut picks = Picks::new(deal_seed as u32);
-    let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-    let b1 = if mirror {
-        b0.clone()
-    } else {
-        game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?
-    };
+    let [b0, b1] = draw_build_pair(game, cfg, &mut picks, mirror)?;
     let match_seed = picks.next() as u32;
     let a_seat = leg & 1;
     let m = if a_seat == 0 {
@@ -885,8 +900,7 @@ fn collect_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, false)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut battle = Set::of(&game.content, &m, m_seed).start();
@@ -964,8 +978,7 @@ fn collect_screen_rankings_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, false)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut b = Set::of(&game.content, &m, m_seed).start();
@@ -1471,8 +1484,7 @@ fn collect_custom_screen_cf_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, false)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut b = Set::of(&game.content, &m, m_seed).start();
@@ -2091,8 +2103,7 @@ fn collect_fight_cf_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, false)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut b = Set::of(&game.content, &m, m_seed).start();
@@ -2354,8 +2365,7 @@ fn collect_live_fight_cf_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, false)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let mut b = Set::of(&game.content, &m, m_seed).start();
@@ -2943,12 +2953,7 @@ fn collect_paired_selfplay_worker(
         let game = &games[g_idx];
 
         let mut picks = Picks::new(rng.next_u64() as u32);
-        let b0 = game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?;
-        let b1 = if opts.mirror {
-            b0.clone()
-        } else {
-            game.maker.random_with(&mut picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)?
-        };
+        let [b0, b1] = draw_build_pair(game, cfg, &mut picks, opts.mirror)?;
         let m_seed = picks.next() as u32;
         let m = game.maker.round_with([b0.side, b1.side], None, m_seed)?;
         let leg_seed = rng.next_u64();
