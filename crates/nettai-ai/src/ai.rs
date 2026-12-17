@@ -88,7 +88,6 @@ type ScreenAnswer = (u64, Result<ScreenOutcome, String>);
 #[derive(Clone)]
 struct ScreenOutcome {
     choice: Option<CustomScreenChoice>,
-    plan: Vec<CustomScreenChoice>,
     button_effects: [ButtonEffect; SLOTS],
 }
 
@@ -237,7 +236,7 @@ fn work(s: &Shared, net: Arc<Network>) {
                 }
                 sj.extra.parallel_custom_screen_sim = true;
                 let n = &names.as_ref().unwrap().1;
-                let dec = search::decide_custom_screen_with_telemetry(
+                let choice = search::decide_custom_screen_with_telemetry(
                     &sj.snap,
                     sj.side,
                     &sj.extra,
@@ -249,14 +248,11 @@ fn work(s: &Shared, net: Arc<Network>) {
                     &mut obs,
                     &mut scratch,
                     sj.telemetry.as_ref(),
-                );
-                let (choice, plan) = match dec {
-                    Some(d) => (Some(d.choice), d.plan),
-                    None => (None, Vec::new()),
-                };
+                )
+                .map(|d| d.choice);
                 Ok(WorkReply::Screen(
                     id,
-                    ScreenOutcome { choice, plan, button_effects: sj.extra.button_effects },
+                    ScreenOutcome { choice, button_effects: sj.extra.button_effects },
                 ))
             }
         }));
@@ -323,7 +319,6 @@ struct RoundState {
     buttons_probed: bool,
     last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
     pending_screen: Option<(u64, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
-    screen_plan: VecDeque<CustomScreenChoice>,
     opener_at: Option<u32>,
 }
 
@@ -424,7 +419,6 @@ impl AiController {
             buttons_probed: false,
             last_screen_sent: None,
             pending_screen: None,
-            screen_plan: VecDeque::new(),
             opener_at: None,
         }
     }
@@ -471,14 +465,12 @@ impl AiController {
             r.buttons_probed = false;
             r.last_screen_sent = None;
             r.pending_screen = None;
-            r.screen_plan.clear();
         }
         let s = &b.custom.sides[side as usize];
         let screen = s.screen.as_ref().filter(|_| s.in_custom)?;
         if screen.phase != Phase::Choosing {
             r.last_screen_sent = None;
             r.pending_screen = None;
-            r.screen_plan.clear();
             return None;
         }
 
@@ -500,7 +492,6 @@ impl AiController {
                         r.button_effects = out.button_effects;
                         r.buttons_probed = true;
                         let choice = out.choice?;
-                        r.screen_plan = out.plan.into_iter().collect();
                         r.screen_decisions = r.screen_decisions.saturating_add(1);
                         r.last_screen_sent = Some((choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
                         return Some(choice);
@@ -524,7 +515,6 @@ impl AiController {
             && screen.trade.is_some() == trade0
             && cur_att == att0
         {
-            r.screen_plan.clear();
             match prev {
                 CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => r.refused_slots |= 1 << sl,
                 CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => r.refused_forms |= 1 << k,
@@ -533,13 +523,6 @@ impl AiController {
         } else {
             // Re-probe buttons whenever the screen changed (e.g. FormOffer button lit up after picking a chip).
             r.buttons_probed = false;
-            // Replay cached follow-up choices from the winning simulated hand/form plan in 0ms
-            // instead of re-running the full micro-rollout on Cross/Beast turns or subsequent picks.
-            if let Some(next_choice) = r.screen_plan.pop_front() {
-                r.screen_decisions = r.screen_decisions.saturating_add(1);
-                r.last_screen_sent = Some((next_choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
-                return Some(next_choice);
-            }
         }
 
         let only_ok = r.screen_decisions >= self.net.screen_decisions();
@@ -592,7 +575,6 @@ impl AiController {
             &mut self.scratch,
             self.telemetry.as_ref(),
         )?;
-        r.screen_plan = dec.plan.into_iter().collect();
         r.screen_decisions = r.screen_decisions.saturating_add(1);
         r.last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
         Some(dec.choice)
