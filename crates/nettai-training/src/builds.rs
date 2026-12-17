@@ -859,6 +859,156 @@ impl Maker {
         Ok(())
     }
 
+    /// Mutate one list field (`navicust` or `patch_cards`) of `side` using
+    /// empirical entry win-rate multipliers (`entry_rates`: `EntryHandle -> rate in [0,1]`).
+    /// Drops 1–2 weak/random entries and re-packs higher-value entries via `recompile_setup_stats()`.
+    pub(crate) fn mutate_side_list(
+        &self,
+        side: &mut Side,
+        picks: &mut Picks,
+        target_patch: bool,
+        entry_rates: &HashMap<u16, f32>,
+    ) -> Result<bool, String> {
+        let content = &self.content;
+        let lists = self.list_fields();
+        let Some(f) = lists.into_iter().find(|f| f.name.contains("patch") == target_patch) else {
+            return Ok(false);
+        };
+        let FieldType::List(elem, room) = f.ty else {
+            return Ok(false);
+        };
+        let cpools = self.combat_pools();
+        let Some(pool) = cpools.get(f.name) else {
+            return Ok(false);
+        };
+        if pool.is_empty() {
+            return Ok(false);
+        }
+
+        // Parse current list entries back into `Vec<Entry>` from `side.facts`.
+        let mut entries: Vec<Entry> = Vec::new();
+        if let Some(nettai_match::facts::Stated::List(items)) = side.facts.get(content, f.name) {
+            for it in items {
+                if let nettai_match::facts::Stated::Record(fields) = it {
+                    let mut e = Vec::with_capacity(fields.len());
+                    for (k, v) in fields {
+                        let d = match v {
+                            nettai_match::facts::Stated::Flag(b) => Drawn::Bool(b),
+                            nettai_match::facts::Stated::Number(n) => Drawn::Int(n),
+                            nettai_match::facts::Stated::Variant(Some(s)) => Drawn::Name(s),
+                            nettai_match::facts::Stated::Variant(None) => Drawn::Nil,
+                            nettai_match::facts::Stated::Code(Some(c)) => Drawn::Code(c as u8),
+                            nettai_match::facts::Stated::Code(None) => Drawn::Nil,
+                            nettai_match::facts::Stated::Def(r, Some(h)) => Drawn::Def(r, h),
+                            nettai_match::facts::Stated::Def(_, None) => Drawn::Nil,
+                            _ => continue,
+                        };
+                        e.push((k, d));
+                    }
+                    if !e.is_empty() {
+                        entries.push(e);
+                    }
+                }
+            }
+        }
+
+        // Drop 1–2 entries (preferring lower empirically-rated ones) OR full repack 25% of the time.
+        let mut changed = false;
+        if !entries.is_empty() && picks.below(4) == 0 {
+            entries.clear();
+            changed = true;
+        } else if !entries.is_empty() {
+            let n_drop = (1 + picks.below(2)).min(entries.len());
+            for _ in 0..n_drop {
+                if entries.is_empty() {
+                    break;
+                }
+                // Pick the weaker of 2 random entries to drop.
+                let i = picks.below(entries.len());
+                let j = picks.below(entries.len());
+                let ri = entry_def_id(&entries[i]).and_then(|d| entry_rates.get(&d)).copied().unwrap_or(0.5);
+                let rj = entry_def_id(&entries[j]).and_then(|d| entry_rates.get(&d)).copied().unwrap_or(0.5);
+                entries.swap_remove(if rj < ri { j } else { i });
+                changed = true;
+            }
+        }
+
+        let _ = set_list(content, side, f.name, &entries);
+        let m0 = Match { sides: [side.clone(), side.clone()], ..Match::empty(content, &self.game)? };
+        let Ok(mut battle) = check::set_up(content, &m0) else {
+            return Ok(false);
+        };
+        let profile = sample_profile(picks);
+        let bare_stats = NaviStats::fresh(side.navi(content), content).unwrap_or(battle.stats[0]);
+        let mut cur_u = stat_utility(&battle.stats[0], &bare_stats, &profile);
+        let mut defs: HashMap<(Registry, Option<String>), Vec<u16>> = HashMap::new();
+        let max_add = (*room as usize).saturating_sub(entries.len()).min(if target_patch { 4 } else { 6 });
+
+        for _ in 0..max_add {
+            let mut best: Option<(Entry, f32)> = None;
+            for _ in 0..24 {
+                let a = &pool[picks.below(pool.len())];
+                let b = &pool[picks.below(pool.len())];
+                let wa = a.solo_gain * a.def_id.and_then(|d| entry_rates.get(&d)).copied().unwrap_or(0.5).powf(2.0);
+                let wb = b.solo_gain * b.def_id.and_then(|d| entry_rates.get(&d)).copied().unwrap_or(0.5).powf(2.0);
+                let cg = if wb > wa { b } else { a };
+                if cg.entries.is_empty() {
+                    continue;
+                }
+                let mut cand = cg.entries[picks.below(cg.entries.len())].clone();
+                if !target_patch && !cand.is_empty() {
+                    for (fname, fval) in &mut cand {
+                        if fname == "compressed" && picks.below(4) != 0 {
+                            *fval = Drawn::Bool(true);
+                        }
+                    }
+                    if picks.below(2) == 0 {
+                        let at = picks.below(cand.len());
+                        let field_name = cand[at].0.as_str();
+                        if matches!(field_name, "x" | "y" | "rotation") {
+                            let ty = match &**elem {
+                                FieldType::Record(fields) => fields.fields().iter().find(|g| g.name == field_name).map(|g| g.ty.clone()),
+                                _ => None,
+                            };
+                            if let Some(v) = ty.and_then(|ty| self.draw(&ty, picks, &mut defs)) {
+                                cand[at].1 = v;
+                            }
+                        }
+                    }
+                }
+                entries.push(cand.clone());
+                let before = side.clone();
+                let ok = set_list(content, side, f.name, &entries).is_ok()
+                    && self.accepted(side, &mut battle, f.name, Some(entries.len() - 1))?;
+                if ok {
+                    let st = battle.recompile_setup_stats();
+                    let delta = stat_utility(&st, &bare_stats, &profile) - cur_u;
+                    if delta > 0.25 && best.as_ref().is_none_or(|b| delta > b.1) {
+                        best = Some((cand, delta));
+                    }
+                }
+                entries.pop();
+                *side = before;
+                battle.setup.players[0].rules = side.facts.block().cloned();
+            }
+            if let Some((e, d)) = best {
+                entries.push(e);
+                let _ = set_list(content, side, f.name, &entries);
+                battle.setup.players[0].rules = side.facts.block().cloned();
+                cur_u += d;
+                changed = true;
+            } else {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+
+    /// Public helper exposing list fields for archive inspection and evolution.
+    pub fn list_field_names(&self) -> Vec<String> {
+        self.list_fields().into_iter().map(|f| f.name.to_string()).collect()
+    }
+
     /// Pre-score each list's valid solo entries once per `Maker` using real compiled
     /// `NaviStats`, automatically filtering PvE-only parts and discovering bug-stoppers
     /// (`BugStop`, `HubBatch`, etc.) with zero hardcoded names.

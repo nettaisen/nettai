@@ -75,8 +75,10 @@ pub struct CollectorConfig {
     pub content: Option<PathBuf>,
     pub randomize: f64,
     pub full_lists: f64,
-    /// Fraction of deals using procedural competitive high-synergy builds (`0.0` = pure broad random).
+    /// Fraction of deals using procedural/evolved competitive high-synergy builds (`0.0` = pure broad random).
     pub competitive_share: f64,
+    /// Optional directory holding evolved TOML archives (`exe6.toml`, `exe5.toml`, `exe4.toml`).
+    pub competitive_archive: Option<PathBuf>,
     pub max_fight_ticks: u32,
     pub practice: f64,
 }
@@ -90,19 +92,29 @@ impl Default for CollectorConfig {
             randomize: 0.75,
             full_lists: 0.5,
             competitive_share: 0.0,
+            competitive_archive: None,
             max_fight_ticks: 18_000,
             practice: 0.25,
         }
     }
 }
 
-/// Draw a matched-tier pair of builds: both procedural competitive (with chance
+/// Draw a matched-tier pair of builds: both evolved/procedural competitive (with chance
 /// `cfg.competitive_share`) or both broad random (`Maker::random_with`).
 /// When `cfg.competitive_share <= 0.0`, consumes zero extra RNG so existing seeds stay bit-for-bit identical.
 fn draw_build_pair(game: &LoadedGame, cfg: &CollectorConfig, picks: &mut Picks, mirror: bool) -> Result<[crate::builds::Build; 2], String> {
     let comp = cfg.competitive_share > 0.0 && crate::builds::chance(picks, cfg.competitive_share);
     let draw_one = |picks: &mut Picks| -> Result<crate::builds::Build, String> {
         if comp {
+            if !game.archive.is_empty() {
+                let base = &game.archive[picks.below(game.archive.len())];
+                let side = if picks.below(10) < 3 {
+                    crate::evolve_builds::light_mutate_for_training(&game.content, &game.name, base, picks)
+                } else {
+                    base.clone()
+                };
+                return Ok(crate::builds::Build { side });
+            }
             game.maker.draw_build(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, 1.0, Combos::NONE)
         } else {
             game.maker.random_with(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)
@@ -348,6 +360,18 @@ struct LoadedGame {
     content: Arc<Content>,
     maker: Maker,
     names: Names,
+    archive: Vec<nettai_match::Side>,
+}
+
+fn load_game_archive(cfg: &CollectorConfig, content: &Content, name: &str) -> Result<Vec<nettai_match::Side>, String> {
+    let Some(ref dir) = cfg.competitive_archive else {
+        return Ok(Vec::new());
+    };
+    let path = dir.join(format!("{name}.toml"));
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    crate::evolve_builds::load_archive(content, name, &path)
 }
 
 /// Multi-threaded game runner holding loaded game contents & build makers.
@@ -364,7 +388,8 @@ impl Collector {
             let content = load_game(cfg.content.as_deref(), name)?;
             let maker = Maker::new(&content)?;
             let names = Names::of(&content);
-            games.push(LoadedGame { name: name.clone(), content, maker, names });
+            let archive = load_game_archive(&cfg, &content, name)?;
+            games.push(LoadedGame { name: name.clone(), content, maker, names, archive });
         }
         Ok(Collector { cfg, games: Arc::new(games) })
     }
@@ -375,7 +400,8 @@ impl Collector {
         for (name, content) in contents {
             let maker = Maker::new(&content)?;
             let names = Names::of(&content);
-            games.push(LoadedGame { name, content, maker, names });
+            let archive = load_game_archive(&cfg, &content, &name)?;
+            games.push(LoadedGame { name, content, maker, names, archive });
         }
         Ok(Collector { cfg, games: Arc::new(games) })
     }

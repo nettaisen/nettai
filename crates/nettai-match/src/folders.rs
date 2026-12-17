@@ -538,6 +538,9 @@ pub fn competitive_folder(
             }
             let Some(i) = pick_weighted(&gw, picks) else { break };
             let id = gigas[i].0;
+            if chips.iter().any(|c| c.id == id) {
+                continue;
+            }
             let d = content.chip(id);
             let code = d
                 .codes
@@ -658,6 +661,9 @@ pub fn competitive_folder(
             }
             let Some(i) = pick_weighted(&mw, picks) else { break };
             let (id, code, _) = on_code_megas[i];
+            if chips.iter().any(|c| c.id == id) {
+                continue;
+            }
             if try_push(&mut chips, b, id, code) {
                 mega_added += 1;
             }

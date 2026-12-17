@@ -9,6 +9,7 @@
 pub mod bots;
 pub mod builds;
 pub mod collector;
+pub mod evolve_builds;
 pub mod heuristic;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

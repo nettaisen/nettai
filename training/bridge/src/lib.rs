@@ -232,7 +232,7 @@ fn batch_to_pydict<'py>(py: Python<'py>, batch: CollectedBatch) -> PyResult<Boun
 #[pymethods]
 impl PyPool {
     #[new]
-    #[pyo3(signature = (games, threads=8, content=None, randomize=0.75, full_lists=0.5, max_fight_ticks=18000, practice=0.25, competitive_share=0.0))]
+    #[pyo3(signature = (games, threads=8, content=None, randomize=0.75, full_lists=0.5, max_fight_ticks=18000, practice=0.25, competitive_share=0.0, competitive_archive=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -244,8 +244,19 @@ impl PyPool {
         max_fight_ticks: u32,
         practice: f64,
         competitive_share: f64,
+        competitive_archive: Option<std::path::PathBuf>,
     ) -> PyResult<PyPool> {
-        let cfg = CollectorConfig { games, threads, content, randomize, full_lists, competitive_share, max_fight_ticks, practice };
+        let cfg = CollectorConfig {
+            games,
+            threads,
+            content,
+            randomize,
+            full_lists,
+            competitive_share,
+            competitive_archive,
+            max_fight_ticks,
+            practice,
+        };
         let collector = py.detach(|| Collector::new(cfg)).map_err(err)?;
         Ok(PyPool { collector, net_cache: Mutex::new(HashMap::new()) })
     }

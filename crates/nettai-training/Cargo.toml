@@ -17,6 +17,8 @@ nettai-netplay = { path = "../nettai-netplay" }
 nettai-content = { path = "../nettai-content" }
 # Pure AI inference, exact simulation helpers, and protocol discovery (no frontend).
 nettai-ai = { path = "../nettai-ai" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 
 [features]
 # The test content of all three games (`nettai_match::testing`), for the
