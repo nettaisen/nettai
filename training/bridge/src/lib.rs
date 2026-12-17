@@ -8,7 +8,7 @@ use nettai_ai::net::{Heads, Network, SearchConfig};
 use nettai_ai::observe::Observation;
 use nettai_ai::spec as hspec;
 use nettai_training::collector::{
-    CollectOpts, CollectedBatch, Collector, CollectorConfig, FightCfOpts, GameDuelStats, HeuristicLevel, PairedSelfPlayOpts, ScreenCfOpts, SeatAgent,
+    CollectOpts, CollectedBatch, Collector, CollectorConfig, CustomScreenCfOpts, FightCfOpts, GameDuelStats, HeuristicLevel, PairedSelfPlayOpts, SeatAgent,
 };
 use numpy::ndarray::{Array1, Array2};
 use numpy::{IntoPyArray, PyReadonlyArrayDyn};
@@ -309,7 +309,7 @@ impl PyPool {
 
     #[pyo3(signature = (rounds, agent, opponent, seed=1, max_candidates=4, rollout_ticks=720, cf_temp=0.06))]
     #[allow(clippy::too_many_arguments)]
-    fn collect_screen_cf<'py>(
+    fn collect_custom_screen_cf<'py>(
         &self,
         py: Python<'py>,
         rounds: usize,
@@ -322,8 +322,8 @@ impl PyPool {
     ) -> PyResult<Bound<'py, PyDict>> {
         let ag = self.parse_agent(agent)?;
         let opp = self.parse_agent(opponent)?;
-        let opts = ScreenCfOpts { rounds, agent: ag, opponent: opp, seed, max_candidates, rollout_ticks, cf_temp };
-        let batch = py.detach(|| self.collector.collect_screen_cf(opts)).map_err(err)?;
+        let opts = CustomScreenCfOpts { rounds, agent: ag, opponent: opp, seed, max_candidates, rollout_ticks, cf_temp };
+        let batch = py.detach(|| self.collector.collect_custom_screen_cf(opts)).map_err(err)?;
         batch_to_pydict(py, batch)
     }
 

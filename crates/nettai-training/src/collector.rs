@@ -111,9 +111,9 @@ pub struct CollectOpts {
     pub teacher: Option<heuristic::Level>,
 }
 
-/// Options for pure self-play counterfactual Custom Screen rollouts ([`Collector::collect_screen_cf`]).
+/// Options for pure self-play counterfactual Custom Screen rollouts ([`Collector::collect_custom_screen_cf`]).
 #[derive(Clone)]
-pub struct ScreenCfOpts {
+pub struct CustomScreenCfOpts {
     pub rounds: usize,
     pub agent: SeatAgent,
     pub opponent: SeatAgent,
@@ -466,9 +466,9 @@ impl Collector {
     /// - `phase == 2`: root Custom Screen observations with `search_value == group_id`,
     ///   `pi_screen` = counterfactual softmax over tested candidates, `hp_delta = best_cf - mean_cf`,
     ///   `outcome = best_cf - worst_cf`, `opp_action = best_cand_action`.
-    pub fn collect_screen_cf(&self, opts: ScreenCfOpts) -> Result<CollectedBatch, String> {
+    pub fn collect_custom_screen_cf(&self, opts: CustomScreenCfOpts) -> Result<CollectedBatch, String> {
         let SeatAgent::Neural { ref net, ref knobs, .. } = opts.agent else {
-            return Err("collect_screen_cf requires a neural agent".into());
+            return Err("collect_custom_screen_cf requires a neural agent".into());
         };
         let net = net.clone();
         let knobs = knobs.clone();
@@ -489,7 +489,7 @@ impl Collector {
                 let next_gid = next_gid.clone();
                 let out_batches = out_batches.clone();
                 scope.spawn(move || {
-                    let res = collect_screen_cf_worker(&games, &cfg, &net, &knobs, &opts, &next, &next_gid);
+                    let res = collect_custom_screen_cf_worker(&games, &cfg, &net, &knobs, &opts, &next, &next_gid);
                     out_batches.lock().unwrap().push(res);
                 });
             }
@@ -1430,12 +1430,12 @@ fn screen_training_preview(before: &Battle, exchanged: &Battle, seed: u64) -> Op
 }
 
 #[allow(clippy::too_many_arguments)]
-fn collect_screen_cf_worker(
+fn collect_custom_screen_cf_worker(
     games: &[LoadedGame],
     cfg: &CollectorConfig,
     net: &Arc<Network>,
     knobs: &SearchConfig,
-    opts: &ScreenCfOpts,
+    opts: &CustomScreenCfOpts,
     next: &AtomicUsize,
     next_gid: &AtomicUsize,
 ) -> Result<CollectedBatch, String> {

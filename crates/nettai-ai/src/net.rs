@@ -745,7 +745,7 @@ impl Network {
     }
 
     /// Evaluate `StateEval` + decoupled long-term strategic trunk (`eval_lt_*`):
-    /// returns `[v_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
+    /// returns `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
     pub fn eval_state_eval_full(&self, obs: &Observation) -> Option<[f32; 5]> {
         self.state_eval.as_ref().map(|se| eval_state_eval_full(se, obs))
     }
@@ -1234,7 +1234,7 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
 }
 
 /// Evaluate HP-aware Spatial + 5-chip-order `StateEval` (+ optional decoupled long-term trunk)
-/// -> `[v_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
+/// -> `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
 fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     let gw = spec::SETS[spec::GENERAL].width;
     let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + if se.has_avail_forms { 24 } else { 0 };

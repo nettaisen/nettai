@@ -265,7 +265,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
     ]
 
     # 1. Screen CF shards (last shard strictly validation)
-    scr_paths = [data_dir / f"screen_cf_{i}.npz" for i in range(args.screen_shards)]
+    scr_paths = [data_dir / f"custom_screen_cf_{i}.npz" for i in range(args.screen_shards)]
     for i, p in enumerate(scr_paths):
         if i % args.shard_mod != args.shard_rem:
             continue
@@ -275,7 +275,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
         t0 = time.monotonic()
         opp = league_agents[i % len(league_agents)]
         sd = args.seed + 1000 + i * 97
-        b = cf_pool.collect_screen_cf(
+        b = cf_pool.collect_custom_screen_cf(
             args.screen_rounds,
             learner_greedy,
             opp,
@@ -285,7 +285,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
             cf_temp=0.06,
         )
         save_batch_npz(p, b, {"seed": np.int64(sd)})
-        print(f"[screen_cf {i}] {args.screen_rounds}r -> {b['n']:,} rows ({b['stats']['screen_decisions']:,} screens) in {time.monotonic()-t0:.1f}s", flush=True)
+        print(f"[custom_screen_cf {i}] {args.screen_rounds}r -> {b['n']:,} rows ({b['stats']['screen_decisions']:,} screens) in {time.monotonic()-t0:.1f}s", flush=True)
 
     # 2. Fight CF shards (last shard strictly validation)
     fcf_paths = [data_dir / f"fight_cf_{i}.npz" for i in range(args.fight_cf_shards)]
@@ -356,7 +356,7 @@ def main() -> None:
     parser.add_argument("--win-weight", type=float, default=0.40, help="weight on full-game win BCE loss")
     parser.add_argument("--crn-only-select", action="store_true", help="select best checkpoint purely by scr_adv + fcf_adv")
     parser.add_argument("--distill-base", action="store_true", help="warm-start StateEval scr/fcf heads from base FastLeaf/StateEval teacher")
-    parser.add_argument("--train-vhand", action="store_true", help="also train Transformer v_hand & screen head on screen_cf")
+    parser.add_argument("--train-vhand", action="store_true", help="also train Transformer v_hand & screen head on custom_screen_cf")
     parser.add_argument("--skip-collect", action="store_true")
     parser.add_argument("--collect-only", action="store_true", help="collect shards and exit without GPU training")
     parser.add_argument("--shard-mod", type=int, default=1, help="parallel collector shard modulo")
@@ -376,7 +376,7 @@ def main() -> None:
 
     if args.skip_collect:
         data_dir = args.output / "data"
-        scr_paths = sorted(data_dir.glob("screen_cf_*.npz"))
+        scr_paths = sorted(data_dir.glob("custom_screen_cf_*.npz"))
         fcf_paths = sorted(data_dir.glob("fight_cf_*.npz"))
         sp_paths = sorted(data_dir.glob("selfplay_*.npz"))
     else:
@@ -387,7 +387,7 @@ def main() -> None:
 
     extra_scr, extra_fcf, extra_sp = [], [], []
     for d in args.extra_data_dirs:
-        extra_scr.extend(sorted(d.glob("screen_cf_*.npz")))
+        extra_scr.extend(sorted(d.glob("custom_screen_cf_*.npz")))
         extra_fcf.extend(sorted(d.glob("fight_cf_*.npz")))
         extra_sp.extend(sorted(d.glob("selfplay_*.npz")))
 
@@ -431,7 +431,7 @@ def main() -> None:
     ts_va_z = (0.5 * (sp_val["leg_result"][ts_va_idx] + 1.0)).astype(np.float32)
 
     print(
-        f"Data summary: screen_cf train={len(scr_tr_groups):,} groups ({len(scr_tr_idx):,} hands), val={len(group_indices(scr_va_gids)):,} groups | "
+        f"Data summary: custom_screen_cf train={len(scr_tr_groups):,} groups ({len(scr_tr_idx):,} hands), val={len(group_indices(scr_va_gids)):,} groups | "
         f"fight_cf train={len(fcf_tr_groups):,} groups ({len(fcf_tr_idx):,} leaves), val={len(group_indices(fcf_va_gids)):,} groups | "
         f"selfplay train={len(sp_tr_idx):,} fight ({len(ts_tr_idx):,} turn-starts), val={len(sp_va_idx):,} ({len(ts_va_idx):,} turn-starts)",
         flush=True,
@@ -744,7 +744,7 @@ def main() -> None:
                     st[k].copy_(v.to(device))
             print(f"Merged peak decoupled long-term trunk eval_lt_* (bce={best_bce:.4f}) into unified StateEval v2.", flush=True)
 
-    # Calibrate StateEval screen (0 -> 0.080 on screen_cf) and fight_cf (2 -> 0.024 on fight_cf)
+    # Calibrate StateEval screen (0 -> 0.080 on custom_screen_cf) and fight_cf (2 -> 0.024 on fight_cf)
     # matching g4_plus_lt's proven natural scales (0.0835 / 0.0236) so leaf_v_weight=0.50 stays balanced!
     model.eval()
     with torch.no_grad():
@@ -767,7 +767,7 @@ def main() -> None:
         print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0800 | fight_cf_std_raw={fcf_std:.4f}->0.0240", flush=True)
 
     # Optionally fine-tune Transformer v_hand (cross-attention over hand x own_folder x avail_forms x opp_used x own_bugs)
-    # on BOTH screen_cf (CRN hand ranking) AND full-game turn-start outcomes (Z), calibrated to std=0.072.
+    # on BOTH custom_screen_cf (CRN hand ranking) AND full-game turn-start outcomes (Z), calibrated to std=0.072.
     if args.train_vhand:
         print("\n=== Fine-tuning Transformer Cross-Attention v_hand (CRN + Full-Game Turn-Start Z) ===", flush=True)
         vh_params = []

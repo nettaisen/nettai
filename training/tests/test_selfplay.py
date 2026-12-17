@@ -7,7 +7,7 @@ import torch
 from nettai_ai.evaluate import CONFIRM, GAMES, SP, evaluate_groups, ratings, reciprocal_sp
 from nettai_ai.hybrid_model import HybridModel, MODEL_SIZES, parse_hybrid_spec
 from nettai_ai.paired_grpo import collect, draw_logprob, paired_returns, update, update_terminal
-from nettai_ai.screen_cf import center, check_seeds, fit, merge
+from nettai_ai.custom_screen_cf import center, check_seeds, fit, merge
 from test_hybrid_model import _mock_csr_batch, _mock_raw_spec
 
 

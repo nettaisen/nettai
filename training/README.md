@@ -45,7 +45,7 @@ On CUDA, the trainer reuses sparse observations on the GPU across epochs when th
 ## Custom Screen
 
 ```sh
-uv run --no-sync python -m nettai_ai.screen_cf "$BASE" runs/screen.safetensors \
+uv run --no-sync python -m nettai_ai.custom_screen_cf "$BASE" runs/screen.safetensors \
   runs/first.npz runs/second.npz runs/validation.npz --collect 310000 --threads 16
 ```
 
