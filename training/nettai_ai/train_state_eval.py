@@ -260,7 +260,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
 
     learner_greedy = agent(args.base, **overrides)
     learner_explore = agent(args.base, greedy=False, temperature=0.65, **overrides)
-    league_agents = [learner_greedy] + [agent(p, **overrides) for p in args.league] + [
+    league_agents = [learner_greedy] + [agent(p) for p in args.league] + [
         agent(args.base, greedy=False, temperature=0.85, prior=0.02, **overrides)
     ]
 
@@ -280,7 +280,7 @@ def collect_all(args, spec, overrides: dict[str, Any]) -> tuple[list[Path], list
             learner_greedy,
             opp,
             seed=sd,
-            max_candidates=6,
+            max_candidates=8,
             rollout_ticks=args.screen_rollout_ticks,
             cf_temp=0.06,
         )
