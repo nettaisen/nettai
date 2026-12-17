@@ -24,6 +24,7 @@ use nettai_battle::{Battle, Content, PlayerTick};
 use nettai_content_api::PanelPos;
 use nettai_match::{Picks, Set};
 use nettai_netplay::rng::SplitMix64;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1183,6 +1184,7 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.two_ply = true;
             fk.evade_weight = knobs.evade_weight.min(0.35);
             fk.threat_weight = 0.0;
+            fk.sim_2p_weight = 0.0;
             fk.custom_screen_lookahead = if net.has_fast_leaf() { knobs.custom_screen_lookahead } else { 0 };
             fk.custom_screen_sim_k = 0;
             fk.greedy = true;
@@ -3034,6 +3036,7 @@ enum RuntimeSeat {
         button_effects: [ButtonEffect; SLOTS],
         buttons_probed: bool,
         last_screen_sent: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)>,
+        screen_plan: VecDeque<CustomScreenChoice>,
         in_screen: bool,
         fight_ticks: u32,
         rng: SplitMix64,
@@ -3074,6 +3077,7 @@ impl RuntimeSeat {
                     button_effects: [ButtonEffect::None; SLOTS],
                     buttons_probed: false,
                     last_screen_sent: None,
+                    screen_plan: VecDeque::new(),
                     in_screen: false,
                     fight_ticks: 0,
                     rng: SplitMix64::new(seed ^ 0x4B7B_21DA),
@@ -3505,6 +3509,7 @@ fn play_round_with_memories(
                     button_effects,
                     buttons_probed,
                     last_screen_sent,
+                    screen_plan,
                     in_screen,
                     fight_ticks: ft,
                     rng: srng,
@@ -3560,6 +3565,7 @@ fn play_round_with_memories(
                             *button_effects = [ButtonEffect::None; SLOTS];
                             *buttons_probed = false;
                             *last_screen_sent = None;
+                            screen_plan.clear();
                             shadow_screen_diverged[side] = false;
                         }
                         if let Some(screen) = b.custom.sides[side].screen.as_ref().filter(|s| s.phase == Phase::Choosing) {
@@ -3574,6 +3580,7 @@ fn play_round_with_memories(
                                 && screen.trade.is_some() == trade0
                                 && cur_att == att0
                             {
+                                screen_plan.clear();
                                 match prev {
                                     CustomScreenChoice::Pick(sl) | CustomScreenChoice::Press(sl) if (sl as usize) < SLOTS => *refused_slots |= 1 << sl,
                                     CustomScreenChoice::ChooseForm(k) if (k as usize) < FORM_LIST_ENTRIES => *refused_forms |= 1 << k,
@@ -3581,6 +3588,57 @@ fn play_round_with_memories(
                                 }
                             } else {
                                 *buttons_probed = false;
+                                if shadow_teacher[side].is_none()
+                                    && let Some(next_choice) = screen_plan.pop_front()
+                                {
+                                    if want_rec {
+                                        *button_effects = probe_custom_screen_buttons(b, s_u8);
+                                        *buttons_probed = true;
+                                        let only_ok = *screen_decisions >= net.screen_decisions();
+                                        let legal = legal_custom_screen_actions(b, s_u8, *refused_slots, *refused_forms, only_ok);
+                                        if let Some(a_idx) = custom_screen_choice_to_action(next_choice, screen)
+                                            && legal[a_idx]
+                                        {
+                                            let extra = ObservationExtras {
+                                                delay: knobs.delay,
+                                                log: attack_log,
+                                                refused_slots: *refused_slots,
+                                                refused_forms: *refused_forms,
+                                                screen_decisions: *screen_decisions,
+                                                only_ok,
+                                                button_effects: *button_effects,
+                                                enemy_stationary_ticks: *enemy_stationary_ticks,
+                                                own_stationary_ticks: *own_stationary_ticks,
+                                                memory: memories[side],
+                                                parallel_custom_screen_sim: false,
+                                            };
+                                            let mut ro = Observation::new();
+                                            observe::encode(b, s_u8, &game.names, &extra, &mut ro);
+                                            let mut pi_screen = [0.0f32; spec::SCREEN_ACTIONS];
+                                            pi_screen[a_idx] = 1.0;
+                                            let own_hp = sim::navi_hp(b, s_u8) as f32 / sim::navi_max_hp(b, s_u8).max(1) as f32;
+                                            let opp_hp = sim::navi_hp(b, s_u8 ^ 1) as f32 / sim::navi_max_hp(b, s_u8 ^ 1).max(1) as f32;
+                                            pending[side].push(PendingSample {
+                                                obs: ro,
+                                                phase: 2,
+                                                legal_screen: legal,
+                                                pi_fight: [0.0; spec::FIGHT_ACTIONS],
+                                                pi_screen,
+                                                opp_action: -1,
+                                                search_value: f32::NAN,
+                                                safe_fight_mask: 0,
+                                                draw: search::FightDraw::default(),
+                                                fight_tick_idx: Some(hp_timeline.len()),
+                                                own_hp_frac: own_hp,
+                                                opp_hp_frac: opp_hp,
+                                            });
+                                        }
+                                    }
+                                    *screen_decisions = screen_decisions.saturating_add(1);
+                                    *last_screen_sent = Some((next_choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
+                                    ticks[side] = PlayerTick::default().with_choice(Some(next_choice));
+                                    continue;
+                                }
                             }
                             if !*buttons_probed {
                                 *button_effects = probe_custom_screen_buttons(b, s_u8);
@@ -3688,6 +3746,7 @@ fn play_round_with_memories(
                                         });
                                     }
                                 }
+                                *screen_plan = dec.plan.into_iter().collect();
                                 *screen_decisions = screen_decisions.saturating_add(1);
                                 *last_screen_sent = Some((dec.choice, screen.selected, screen.form, screen.trade.is_some(), cur_att));
                                 ticks[side] = PlayerTick::default().with_choice(Some(dec.choice));
