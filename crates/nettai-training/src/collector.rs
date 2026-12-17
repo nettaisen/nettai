@@ -102,19 +102,26 @@ impl Default for CollectorConfig {
 /// Draw a matched-tier pair of builds: both evolved/procedural competitive (with chance
 /// `cfg.competitive_share`) or both broad random (`Maker::random_with`).
 /// When `cfg.competitive_share <= 0.0`, consumes zero extra RNG so existing seeds stay bit-for-bit identical.
+/// When `0.0 < cfg.competitive_share < 1.0` and an evolved archive is loaded, mixes 70% archive builds
+/// (half pure elite, half lightly mutated) with 30% fresh procedural competitive builds to prevent
+/// co-evolution local-maximum collapse while keeping power-matched pairs.
+/// When `cfg.competitive_share >= 1.0` and an archive is loaded, draws pure archive builds for clean eval.
 fn draw_build_pair(game: &LoadedGame, cfg: &CollectorConfig, picks: &mut Picks, mirror: bool) -> Result<[crate::builds::Build; 2], String> {
-    let comp = cfg.competitive_share > 0.0 && crate::builds::chance(picks, cfg.competitive_share);
+    let comp = cfg.competitive_share > 0.0 && (cfg.competitive_share >= 1.0 || crate::builds::chance(picks, cfg.competitive_share));
+    let pure_archive_eval = comp && cfg.competitive_share >= 1.0 && !game.archive.is_empty();
+    let use_archive = comp
+        && !game.archive.is_empty()
+        && (pure_archive_eval || picks.below(10) < 7);
     let draw_one = |picks: &mut Picks| -> Result<crate::builds::Build, String> {
-        if comp {
-            if !game.archive.is_empty() {
-                let base = &game.archive[picks.below(game.archive.len())];
-                let side = if picks.below(10) < 3 {
-                    crate::evolve_builds::light_mutate_for_training(&game.content, &game.name, base, picks)
-                } else {
-                    base.clone()
-                };
-                return Ok(crate::builds::Build { side });
-            }
+        if use_archive {
+            let base = &game.archive[picks.below(game.archive.len())];
+            let side = if !pure_archive_eval && picks.below(2) == 0 {
+                crate::evolve_builds::light_mutate_for_training(&game.content, &game.name, base, picks)
+            } else {
+                base.clone()
+            };
+            Ok(crate::builds::Build { side })
+        } else if comp {
             game.maker.draw_build(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, 1.0, Combos::NONE)
         } else {
             game.maker.random_with(picks, &Holdout::default(), cfg.randomize, cfg.full_lists, Combos::NONE)
