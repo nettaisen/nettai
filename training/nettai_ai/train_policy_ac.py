@@ -43,10 +43,16 @@ def load_checkpoint(path: Path, spec, device: torch.device) -> tuple[HybridModel
     arch = json.loads(meta["architecture"])
     cfg = HybridModelConfig(**arch["model"])
     has_se = any(k.startswith("eval_") for k in state)
-    has_se_v3 = "eval_film_ctx.weight" in state
+    has_se_v4 = "eval_film_folder.weight" in state
+    has_se_v3 = has_se_v4 or ("eval_film_ctx.weight" in state)
     has_se_v2 = has_se_v3 or ("eval_lt_fc1.weight" in state)
     model = HybridModel(
-        spec, cfg, use_state_eval=has_se, use_state_eval_v2=has_se_v2, use_state_eval_v3=has_se_v3
+        spec,
+        cfg,
+        use_state_eval=has_se,
+        use_state_eval_v2=has_se_v2,
+        use_state_eval_v3=has_se_v3,
+        use_state_eval_v4=has_se_v4,
     )
     model.load_state_dict(state, strict=False)
     return model.to(device).eval(), meta

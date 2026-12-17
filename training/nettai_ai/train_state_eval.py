@@ -364,6 +364,7 @@ def main() -> None:
     parser.add_argument("--extra-data-dirs", nargs="*", type=Path, default=[], help="earlier-gen data dirs to include in train split")
     parser.add_argument("--v2", action="store_true", help="StateEval v2: reserve avail_forms(24) + decoupled long-term strategic trunk (eval_lt_*)")
     parser.add_argument("--v3", action="store_true", help="StateEval v3: v2 + board/status/hand-conditioned FiLM modulation (eval_film_*)")
+    parser.add_argument("--v4", action="store_true", help="StateEval v4: v3 + own_folder FiLM modulation + folder_max(24) pooling")
     parser.add_argument("--td-lambda", type=float, default=0.85, help="TD(lambda) bootstrap for eval_lt targets (1.0 = pure Monte Carlo outcome Z)")
     args = parser.parse_args()
 
@@ -442,11 +443,14 @@ def main() -> None:
         meta = f.metadata()
     base_state = load_file(args.base)
     cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
-    use_v3 = args.v3 or ("eval_film_ctx.weight" in base_state)
+    use_v4 = args.v4 or ("eval_film_folder.weight" in base_state)
+    use_v3 = args.v3 or use_v4 or ("eval_film_ctx.weight" in base_state)
     use_v2 = args.v2 or use_v3 or ("eval_lt_fc1.weight" in base_state)
-    model = HybridModel(spec, cfg, use_state_eval=True, use_state_eval_v2=use_v2, use_state_eval_v3=use_v3).to(device)
+    model = HybridModel(
+        spec, cfg, use_state_eval=True, use_state_eval_v2=use_v2, use_state_eval_v3=use_v3, use_state_eval_v4=use_v4
+    ).to(device)
     # Copy all matching Transformer + StateEval tensors from base, preserving pretrained
-    # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder, avail_forms).
+    # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder, avail_forms, folder_max).
     own = model.state_dict()
     copied = 0
     copied_eval = 0
@@ -454,8 +458,14 @@ def main() -> None:
     for k, v in base_state.items():
         if k not in own:
             continue
-        if k == "eval_fc1.weight" and v.ndim == 2 and own[k].shape[0] == v.shape[0] and own[k].shape[1] == v.shape[1] + 24:
-            # Seamless v1 -> v2 upgrade: preserve all v1 columns, gently init 24 new avail_forms columns.
+        if (
+            k in ("eval_fc1.weight", "eval_lt_fc1.weight")
+            and v.ndim == 2
+            and own[k].shape[0] == v.shape[0]
+            and own[k].shape[1] - v.shape[1] in (24, 48)
+        ):
+            # Seamless v1/v2/v3 -> v4 upgrade: preserve all existing columns, gently init newly added avail_forms/folder_max columns.
+            diff = own[k].shape[1] - v.shape[1]
             v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
             fresh = own[k].clone()
             own[k][:, : v.shape[1]].copy_(v_dev)
@@ -464,7 +474,7 @@ def main() -> None:
                 own[k][:, : v.shape[1]][:, col_zero] = fresh[:, : v.shape[1]][:, col_zero] * 0.05
                 reinit_cols += int(col_zero.sum().item())
             own[k][:, v.shape[1] :] = fresh[:, v.shape[1] :] * 0.05
-            reinit_cols += 24
+            reinit_cols += diff
             copied_eval += 1
             continue
         if own[k].shape != v.shape:
@@ -490,7 +500,7 @@ def main() -> None:
             copied += 1
     print(
         f"Loaded {copied} Transformer tensors and {copied_eval} StateEval tensors from {args.base} "
-        f"(v2={use_v2}, v3={use_v3}, gently initialized {reinit_cols} newly-added eval columns).",
+        f"(v2={use_v2}, v3={use_v3}, v4={use_v4}, gently initialized {reinit_cols} newly-added eval columns).",
         flush=True,
     )
 
@@ -504,10 +514,16 @@ def main() -> None:
 
     # Evaluate legacy FastLeaf and baseline v_hand on the exact same held-out validation shards!
     has_base_se = any(k.startswith("eval_") for k in base_state)
-    base_is_v3 = "eval_film_ctx.weight" in base_state
+    base_is_v4 = "eval_film_folder.weight" in base_state
+    base_is_v3 = base_is_v4 or ("eval_film_ctx.weight" in base_state)
     base_is_v2 = base_is_v3 or ("eval_lt_fc1.weight" in base_state)
     base_eval_m = HybridModel(
-        spec, cfg, use_state_eval=has_base_se, use_state_eval_v2=base_is_v2, use_state_eval_v3=base_is_v3
+        spec,
+        cfg,
+        use_state_eval=has_base_se,
+        use_state_eval_v2=base_is_v2,
+        use_state_eval_v3=base_is_v3,
+        use_state_eval_v4=base_is_v4,
     ).to(device)
     base_eval_m.load_state_dict(base_state, strict=False)
     base_eval_m.eval()
@@ -742,7 +758,8 @@ def main() -> None:
             for k, v in best_win_state.items():
                 if k.startswith("eval_lt_"):
                     st[k].copy_(v.to(device))
-            print(f"Merged peak decoupled long-term trunk eval_lt_* (bce={best_bce:.4f}) into unified StateEval v2.", flush=True)
+            ver = "v4" if use_v4 else ("v3" if use_v3 else "v2")
+            print(f"Merged peak decoupled long-term trunk eval_lt_* (bce={best_bce:.4f}) into unified StateEval {ver}.", flush=True)
 
     # Calibrate StateEval screen (0 -> 0.080 on custom_screen_cf) and fight_cf (2 -> 0.024 on fight_cf)
     # matching g4_plus_lt's proven natural scales (0.0835 / 0.0236) so leaf_v_weight=0.50 stays balanced!

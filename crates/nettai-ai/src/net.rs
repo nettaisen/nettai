@@ -312,20 +312,21 @@ struct StateEvalLt {
     out: Linear,
 }
 
-/// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3`:
-/// multiplicatively gates every individual hand slot & form embedding against the current board,
-/// statuses/auras, panels, forms, and hand summary (`~4us` per leaf).
+/// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3/v4`:
+/// multiplicatively gates every individual hand slot, form embedding, and (v4) own-folder token
+/// against the current board, statuses/auras, panels, forms, and hand summary (`~5us` per leaf).
 struct StateEvalFilm {
     ctx: LeafLinear<64>,
     hand: Linear,
     form: Linear,
+    folder: Option<Linear>,
 }
 
 /// HP-aware Spatial + 5-chip-order NNUE state evaluator (`eval_*`):
 /// unmasked HP on general & player objects, 3x6 panel grid, all 5 ordered hand chips + sum + used,
 /// separate own/enemy + reserve available forms, column-major `LeafLinear` residual `512->256->256->3` MLP
 /// plus optional decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`)
-/// and optional v3 hand/form FiLM cross-interaction (`eval_film_*`).
+/// and optional v3/v4 hand/form/folder FiLM cross-interaction (`eval_film_*`).
 struct StateEval {
     names: Vec<f32>,
     panel: LeafLinear<16>,
@@ -335,6 +336,7 @@ struct StateEval {
     opp: LeafLinear<24>,
     folder: LeafLinear<24>,
     has_avail_forms: bool,
+    has_folder_max: bool,
     fc1: LeafLinear<512>,
     fc2: LeafLinear<256>,
     fc3: LeafLinear<256>,
@@ -594,14 +596,16 @@ impl Network {
                 let fw = spec::SETS[spec::FORMS].width;
                 let uw = spec::SETS[spec::OPP_USED].width;
                 let dw = spec::SETS[spec::OWN_FOLDER].width;
-                // v1: general(gw) + panels(320) + obj(96) + hand(224) + forms(48) + opp(24) + folder(24)
-                // v2: + avail_forms(24) (sum/5.0 over unmarked reserve form_list entries)
+                // v1: general(gw) + panels(320) + obj(96) + hand(224) + forms(48) + opp(24) + folder_sum(24)
+                // v2/v3: + avail_forms(24) (sum/5.0 over unmarked reserve form_list entries)
+                // v4: + folder_max(24) (max over FiLM-modulated own_folder tokens)
                 let eval_in_v1 = gw + 320 + 96 + 224 + 48 + 24 + 24;
                 let fc1_cols = w.0.get("eval_fc1.weight").map_or(eval_in_v1, |t| {
                     if t.shape.len() == 2 { t.shape[1] } else { eval_in_v1 }
                 });
-                let has_avail_forms = fc1_cols == eval_in_v1 + 24;
-                let eval_in = if has_avail_forms { eval_in_v1 + 24 } else { eval_in_v1 };
+                let has_folder_max = fc1_cols == eval_in_v1 + 48;
+                let has_avail_forms = fc1_cols == eval_in_v1 + 24 || has_folder_max;
+                let eval_in = eval_in_v1 + if has_avail_forms { 24 } else { 0 } + if has_folder_max { 24 } else { 0 };
                 let lt = if w.0.contains_key("eval_lt_fc1.weight") {
                     Some(StateEvalLt {
                         fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 256, eval_in)?),
@@ -613,10 +617,16 @@ impl Network {
                 };
                 let film = if w.0.contains_key("eval_film_ctx.weight") {
                     let ctx_dim = gw + 32 + 96 + 48 + 32;
+                    let folder = if w.0.contains_key("eval_film_folder.weight") {
+                        Some(w.linear("eval_film_folder", 48, 64)?)
+                    } else {
+                        None
+                    };
                     Some(StateEvalFilm {
                         ctx: LeafLinear::pack(w.linear("eval_film_ctx", 64, ctx_dim)?),
                         hand: w.linear("eval_film_hand", 64, 64)?,
                         form: w.linear("eval_film_form", 48, 64)?,
+                        folder,
                     })
                 } else {
                     None
@@ -630,6 +640,7 @@ impl Network {
                     opp: LeafLinear::pack(w.linear("eval_opp", 24, uw)?),
                     folder: LeafLinear::pack(w.linear("eval_folder", 24, dw)?),
                     has_avail_forms,
+                    has_folder_max,
                     fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
                     fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
                     fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
@@ -730,6 +741,10 @@ impl Network {
 
     pub fn has_state_eval_lt(&self) -> bool {
         self.state_eval.as_ref().is_some_and(|se| se.lt.is_some())
+    }
+
+    pub fn has_state_eval_v4(&self) -> bool {
+        self.state_eval.as_ref().is_some_and(|se| se.has_folder_max)
     }
 
     pub fn has_vhand(&self) -> bool {
@@ -1237,7 +1252,7 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
 /// -> `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
 fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     let gw = spec::SETS[spec::GENERAL].width;
-    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + if se.has_avail_forms { 24 } else { 0 };
+    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + if se.has_avail_forms { 24 } else { 0 } + if se.has_folder_max { 24 } else { 0 };
     let mut feat = [0.0f32; 1024];
     debug_assert!(eval_in <= feat.len());
     let mut at = 0usize;
@@ -1443,19 +1458,25 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         at += 24;
     }
 
-    // 7. own_folder: sum/16.0(24)
+    // 7. own_folder: sum/16.0(24) (+ v4 FiLM-modulated max(24) appended at folder_max_at)
+    let folder_at = at;
+    let mut folder_raw = [[0.0f32; 24]; spec::OWN_FOLDER_TOKENS];
+    let mut folder_present = [false; spec::OWN_FOLDER_TOKENS];
+    let mut folder_any = false;
     {
         let buf = &obs.sets[spec::OWN_FOLDER];
         let w = spec::SETS[spec::OWN_FOLDER].width;
         let nid = spec::SETS[spec::OWN_FOLDER].ids;
         let mut sum = [0.0f32; 24];
-        for i in 0..buf.mask.len() {
+        for i in 0..buf.mask.len().min(spec::OWN_FOLDER_TOKENS) {
             if !buf.mask[i] {
                 continue;
             }
-            proj12_relu(&se.folder, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..24]);
+            folder_present[i] = true;
+            folder_any = true;
+            proj12_relu(&se.folder, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut folder_raw[i]);
             for j in 0..24 {
-                sum[j] += tmp[j];
+                sum[j] += folder_raw[i][j];
             }
         }
         for j in 0..24 {
@@ -1469,6 +1490,26 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     if se.has_avail_forms {
         for j in 0..24 {
             feat[at + j] = avail_sum[j] * 0.2;
+        }
+        at += 24;
+    }
+
+    // 9. v4 folder_max: max(24) over own_folder tokens (appended after avail_forms for lossless v3->v4 warm-start!)
+    let folder_max_at = at;
+    if se.has_folder_max {
+        if folder_any && se.film.as_ref().and_then(|f| f.folder.as_ref()).is_none() {
+            let mut mx = [f32::NEG_INFINITY; 24];
+            for i in 0..spec::OWN_FOLDER_TOKENS {
+                if !folder_present[i] {
+                    continue;
+                }
+                for j in 0..24 {
+                    if folder_raw[i][j] > mx[j] {
+                        mx[j] = folder_raw[i][j];
+                    }
+                }
+            }
+            feat[at..at + 24].copy_from_slice(&mx);
         }
         at += 24;
     }
@@ -1547,6 +1588,39 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         if se.has_avail_forms && has_avail {
             for j in 0..24 {
                 feat[avail_at + j] = (feat[avail_at + j] * fg[j] + fb[j]).max(0.0);
+            }
+        }
+        if let Some(ref f_folder) = film.folder {
+            let mut fd_mod = [0.0f32; 48];
+            linear(f_folder, &ch, &mut fd_mod);
+            let mut dg = [0.0f32; 24];
+            for j in 0..24 {
+                dg[j] = 1.0 + fd_mod[j].tanh();
+            }
+            let db = &fd_mod[24..48];
+            let mut d_sum = [0.0f32; 24];
+            let mut d_mx = [f32::NEG_INFINITY; 24];
+            for i in 0..spec::OWN_FOLDER_TOKENS {
+                if !folder_present[i] {
+                    continue;
+                }
+                for j in 0..24 {
+                    let v = (folder_raw[i][j] * dg[j] + db[j]).max(0.0);
+                    d_sum[j] += v;
+                    if v > d_mx[j] {
+                        d_mx[j] = v;
+                    }
+                }
+            }
+            for j in 0..24 {
+                feat[folder_at + j] = d_sum[j] * 0.0625;
+            }
+            if se.has_folder_max {
+                if folder_any {
+                    feat[folder_max_at..folder_max_at + 24].copy_from_slice(&d_mx);
+                } else {
+                    feat[folder_max_at..folder_max_at + 24].fill(0.0);
+                }
             }
         }
     }

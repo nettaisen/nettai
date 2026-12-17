@@ -1681,7 +1681,7 @@ fn collect_custom_screen_cf_worker(
                         for (_, _, b_k, _) in &mut branches {
                             let own0 = hp_frac(b_k, 0);
                             let opp0 = hp_frac(b_k, 1);
-                            let summary = play_round(
+                            let summary = play_round_with_memories(
                                 b_k,
                                 game,
                                 &cf_cfg,
@@ -1697,11 +1697,30 @@ fn collect_custom_screen_cf_worker(
                                 None,
                                 g_idx as i8,
                                 None,
+                                memories,
                             );
                             let own1 = hp_frac(b_k, 0);
                             let opp1 = hp_frac(b_k, 1);
-                            let term = summary.result[0] as f32;
-                            let cf_ret = (own1 - own0) - (opp1 - opp0) + 0.50 * term;
+                            let hp_swing = (own1 - own0) - (opp1 - opp0);
+                            let cf_ret = if b_k.round_end().is_some() {
+                                let term = summary.result[0] as f32;
+                                hp_swing + 0.50 * term
+                            } else if net.has_state_eval_lt() {
+                                // Bootstrapped TD(n) multi-turn target: short rollout HP delta + decoupled
+                                // long-term continuation value seeing remaining folder/reserve forms/bugs/opp_used.
+                                let end_extra = ObservationExtras {
+                                    delay: knobs.delay,
+                                    memory: summary.memories[0],
+                                    ..ObservationExtras::default()
+                                };
+                                observe::encode_fast_leaf(b_k, 0, &game.names, &end_extra, &mut obs);
+                                let lt_end = net
+                                    .eval_state_eval_full(&obs)
+                                    .map_or(0.0, |[_, _, _, _, lt_fight]| (0.5 * lt_fight).tanh());
+                                hp_swing + 0.35 * lt_end
+                            } else {
+                                hp_swing
+                            };
                             rets.push(cf_ret);
                         }
                         let mean_ret: f32 = rets.iter().sum::<f32>() / rets.len() as f32;
@@ -2242,8 +2261,26 @@ fn collect_fight_cf_worker(
                     );
                     let own_end = hp_frac(&b_k, 0);
                     let opp_end = hp_frac(&b_k, 1);
-                    let term = summary.result[0] as f32;
-                    (own_end - own_leaf) - (opp_end - opp_leaf) + 0.25 * term
+                    let hp_swing = (own_end - own_leaf) - (opp_end - opp_leaf);
+                    if b_k.round_end().is_some() {
+                        let term = summary.result[0] as f32;
+                        hp_swing + 0.25 * term
+                    } else if net.has_state_eval_lt() {
+                        // Bootstrapped TD(n) post-leaf continuation target (subtracts leaf HP baseline so
+                        // pre-leaf damage is never double-counted while preserving end-of-rollout resource value).
+                        let end_extra = ObservationExtras {
+                            delay: knobs.delay,
+                            memory: summary.memories[0],
+                            ..ObservationExtras::default()
+                        };
+                        observe::encode_fast_leaf(&b_k, 0, &game.names, &end_extra, &mut obs);
+                        let lt_end = net
+                            .eval_state_eval_full(&obs)
+                            .map_or(0.0, |[_, _, _, _, lt_fight]| (0.5 * lt_fight).tanh());
+                        hp_swing + 0.25 * (lt_end - (1.8 * hp_lead_leaf).tanh())
+                    } else {
+                        hp_swing
+                    }
                 };
                 results.push((tag, leaf_obs, future_ret, hp_lead_leaf));
             }

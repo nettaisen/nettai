@@ -311,6 +311,73 @@ def test_pytorch_rust_state_eval_v3_parity(tmp_path):
         assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
 
 
+def test_pytorch_rust_state_eval_v4_parity(tmp_path):
+    """Verify StateEval v4 lossless v3->v4 warm-start AND non-zero folder FiLM + folder_max PyTorch <-> Rust parity."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    torch.manual_seed(37)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    m_v3 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v3=True)
+    m_v4 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v4=True)
+    with torch.no_grad():
+        for mod in (m_v3.eval_film_ctx, m_v3.eval_film_hand, m_v3.eval_film_form):
+            mod.weight.normal_(0.0, 0.25)
+            mod.bias.normal_(0.0, 0.10)
+        st3 = m_v3.state_dict()
+        st4 = m_v4.state_dict()
+        for k, v in st3.items():
+            if k in ("eval_fc1.weight", "eval_lt_fc1.weight"):
+                st4[k][:, : v.shape[1]].copy_(v)
+                st4[k][:, v.shape[1] :].zero_()
+            elif k in st4 and st4[k].shape == v.shape:
+                st4[k].copy_(v)
+        m_v4.load_state_dict(st4)
+    m_v3.eval()
+    m_v4.eval()
+
+    pool = nettai_gym.HybridPool(games=["exe6"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=8,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=109,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    assert batch["n"] >= 4
+    phase = batch["phase"]
+    fight_idxs = np.where(phase == 1)[0][:6]
+    screen_idxs = np.where(phase == 2)[0][:4]
+    idxs = np.concatenate([fight_idxs, screen_idxs])
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+    assert obs["mask"]["own_folder"].any(), "test states must include own_folder tokens"
+
+    # 1. Exact identity warm-start from v3 when eval_film_folder & new folder_max columns are zero.
+    with torch.no_grad():
+        assert torch.allclose(m_v3.forward_state_eval(obs), m_v4.forward_state_eval(obs), atol=1e-5)
+        assert torch.allclose(m_v3.forward_state_eval_lt(obs), m_v4.forward_state_eval_lt(obs), atol=1e-5)
+
+        # 2. Populate non-zero folder FiLM + folder_max weights and verify exact PyTorch <-> Rust parity.
+        m_v4.eval_film_folder.weight.normal_(0.0, 0.35)
+        m_v4.eval_film_folder.bias.normal_(0.0, 0.15)
+        m_v4.eval_fc1.weight[:, -24:].normal_(0.0, 0.25)
+        m_v4.eval_lt_fc1.weight[:, -24:].normal_(0.0, 0.25)
+        for p in m_v4.parameters():
+            p.mul_(1.2)
+        py_se = m_v4.forward_state_eval(obs)
+        py_lt = m_v4.forward_state_eval_lt(obs)
+
+    wpath = tmp_path / "state_eval_v4_parity.safetensors"
+    save_hybrid_weights(m_v4, wpath, levels=DEFAULT_LEVELS, k=4)
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert rs["state_eval_lt"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+        assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
+
+
 
 
 def test_duel_seeds_matches_separate_mirrored_deals():

@@ -241,13 +241,15 @@ class HybridModel(nn.Module):
         use_state_eval: bool = False,
         use_state_eval_v2: bool = False,
         use_state_eval_v3: bool = False,
+        use_state_eval_v4: bool = False,
     ):
         super().__init__()
         self.spec = spec
         self.cfg = cfg
         self.use_fl2 = use_fl2
-        self.use_state_eval_v3 = use_state_eval_v3
-        self.use_state_eval_v2 = use_state_eval_v2 or use_state_eval_v3
+        self.use_state_eval_v4 = use_state_eval_v4
+        self.use_state_eval_v3 = use_state_eval_v3 or use_state_eval_v4
+        self.use_state_eval_v2 = use_state_eval_v2 or self.use_state_eval_v3
         self.use_state_eval = use_state_eval or self.use_state_eval_v2
         pointer = spec.set(cfg.pointer_set)
         self.n_slots = pointer.count
@@ -304,7 +306,11 @@ class HybridModel(nn.Module):
             self.eval_form = nn.Linear(fw, 24)
             self.eval_opp = nn.Linear(uw, 24)
             self.eval_folder = nn.Linear(dw, 24)
-            eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + (24 if self.use_state_eval_v2 else 0)
+            eval_in = (
+                gw + 320 + 96 + 224 + 48 + 24 + 24
+                + (24 if self.use_state_eval_v2 else 0)
+                + (24 if self.use_state_eval_v4 else 0)
+            )
             self.eval_fc1 = nn.Linear(eval_in, 512)
             self.eval_fc2 = nn.Linear(512, 256)
             self.eval_fc3 = nn.Linear(256, 256)
@@ -327,6 +333,10 @@ class HybridModel(nn.Module):
                 nn.init.zeros_(self.eval_film_hand.bias)
                 nn.init.zeros_(self.eval_film_form.weight)
                 nn.init.zeros_(self.eval_film_form.bias)
+                if self.use_state_eval_v4:
+                    self.eval_film_folder = nn.Linear(64, 48)
+                    nn.init.zeros_(self.eval_film_folder.weight)
+                    nn.init.zeros_(self.eval_film_folder.bias)
         elif use_fl2:
             self.fl2_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.fl2_names.weight, std=0.05)
@@ -668,7 +678,8 @@ class HybridModel(nn.Module):
             avail_any = avail_m.any(dim=1, keepdim=True)
             f_avail = (fh * avail_m.unsqueeze(-1).to(dt)).sum(dim=1) * 0.2
 
-        # StateEval v3: board/status/form/hand-summary FiLM modulation on each hand slot & form slot.
+        # StateEval v3/v4: board/status/form/hand-summary FiLM modulation on hand, form, and (v4) own_folder slots.
+        ch = None
         if self.use_state_eval_v3:
             ctx = torch.cat([f_gen, p_mean, p_mx, f_obj, own_mx, opp_mx, h_sum_raw], dim=-1)
             ch = F.relu(self.eval_film_ctx(ctx))
@@ -698,18 +709,32 @@ class HybridModel(nn.Module):
         else:
             f_opp = torch.zeros((B, 24), dtype=dt, device=dev)
 
-        # 7. own_folder: sum/16.0(24)
+        # 7. own_folder: sum/16.0(24) (+ v4 FiLM-modulated max(24) appended at slot 9)
+        f_folder_max = None
         if self._se_has_folder:
             dfm = obs["mask"]["own_folder"]
             dfh = _proj12_relu("own_folder", self.eval_folder)
+            if self.use_state_eval_v4 and ch is not None:
+                fd_mod = self.eval_film_folder(ch)
+                dg = 1.0 + torch.tanh(fd_mod[:, :24])
+                db = fd_mod[:, 24:]
+                dfh = F.relu(dfh * dg.unsqueeze(1) + db.unsqueeze(1))
             f_folder = (dfh * dfm.unsqueeze(-1).to(dt)).sum(dim=1) * 0.0625
+            if self.use_state_eval_v4:
+                d_mx = dfh.masked_fill(~dfm.unsqueeze(-1), float("-inf")).max(dim=1).values
+                f_folder_max = torch.where(dfm.any(dim=1, keepdim=True), d_mx, torch.zeros((B, 24), dtype=dt, device=dev))
         else:
             f_folder = torch.zeros((B, 24), dtype=dt, device=dev)
+            if self.use_state_eval_v4:
+                f_folder_max = torch.zeros((B, 24), dtype=dt, device=dev)
 
         parts = [f_gen, f_panel, f_obj, f_hand, f_form, f_opp, f_folder]
         # 8. avail_forms: sum/5.0(24) over unmarked reserve form_list entries (role==2 && marked<0.5)
         if f_avail is not None:
             parts.append(f_avail)
+        # 9. v4 folder_max: max(24) over FiLM-modulated own_folder tokens (appended after avail_forms for lossless v3->v4 warm-start!)
+        if f_folder_max is not None:
+            parts.append(f_folder_max)
 
         return torch.cat(parts, dim=-1)
 
