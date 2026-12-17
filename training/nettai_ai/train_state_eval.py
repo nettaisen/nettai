@@ -648,9 +648,10 @@ def main() -> None:
                 if args.distill_base and t_sp_scr is not None:
                     l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
                     l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
-                    # Only distill fight_cf on selfplay (never sp_scr, whose HP-variance grew across gens and crushed fcf!)
-                    l_sp_d = F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + 0.8 * l_ds + 1.5 * l_df + 1.5 * l_sp_d + 1.0 * loss_win
+                    # Distill BOTH v_screen (head 0, preserving mid-game HP/status/panel calibration)
+                    # and v_fight_cf (head 2) on 1M diverse self-play states!
+                    l_sp_d = 0.6 * F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
+                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + 0.8 * l_ds + 1.5 * l_df + 1.8 * l_sp_d + 1.0 * loss_win
                 else:
                     loss = 1.4 * loss_scr + 1.2 * loss_fcf + 1.0 * loss_win
             else:
@@ -743,8 +744,8 @@ def main() -> None:
                     st[k].copy_(v.to(device))
             print(f"Merged peak decoupled long-term trunk eval_lt_* (bce={best_bce:.4f}) into unified StateEval v2.", flush=True)
 
-    # Calibrate StateEval screen (0 -> 0.072 on screen_cf) and fight_cf (2 -> 0.032 on fight_cf)
-    # directly on their own counterfactual distributions so cross-gen HP variance never shrinks fcf!
+    # Calibrate StateEval screen (0 -> 0.080 on screen_cf) and fight_cf (2 -> 0.024 on fight_cf)
+    # matching g4_plus_lt's proven natural scales (0.0835 / 0.0236) so leaf_v_weight=0.50 stays balanced!
     model.eval()
     with torch.no_grad():
         sample_scr = scr_tr_idx[: min(4096, len(scr_tr_idx))]
@@ -752,7 +753,7 @@ def main() -> None:
         scr_std = float(p_scr.std().item())
         scr_mean = float(p_scr.mean().item())
         if scr_std > 1e-5:
-            scale_s = 0.072 / scr_std
+            scale_s = 0.080 / scr_std
             model.eval_out.weight[0].mul_(scale_s)
             model.eval_out.bias[0].sub_(scr_mean).mul_(scale_s)
         sample_fcf = fcf_tr_idx[: min(8192, len(fcf_tr_idx))]
@@ -760,10 +761,10 @@ def main() -> None:
         fcf_std = float(p_fcf.std().item())
         fcf_mean = float(p_fcf.mean().item())
         if fcf_std > 1e-5:
-            scale_f = 0.032 / fcf_std
+            scale_f = 0.024 / fcf_std
             model.eval_out.weight[2].mul_(scale_f)
             model.eval_out.bias[2].sub_(fcf_mean).mul_(scale_f)
-        print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0720 | fight_cf_std_raw={fcf_std:.4f}->0.0320", flush=True)
+        print(f"Calibrated StateEval: screen_std_raw={scr_std:.4f}->0.0800 | fight_cf_std_raw={fcf_std:.4f}->0.0240", flush=True)
 
     # Optionally fine-tune Transformer v_hand (cross-attention over hand x own_folder x avail_forms x opp_used x own_bugs)
     # on BOTH screen_cf (CRN hand ranking) AND full-game turn-start outcomes (Z), calibrated to std=0.072.
