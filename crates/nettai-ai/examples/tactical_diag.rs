@@ -12,6 +12,7 @@ use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, Observa
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
+use nettai_battle::content::ChipClass;
 use nettai_battle::custom::screen::{FORM_LIST_ENTRIES, Phase, SLOTS};
 use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
@@ -94,12 +95,72 @@ fn is_slash_cross(b: &Battle, f: FormHandle) -> bool {
     b.content.defs.forms[f.0 as usize].key.ends_with("slash_cross")
 }
 
+fn is_high_value_chip(b: &Battle, id: ChipHandle) -> bool {
+    let c = b.content.defs.chip(id);
+    matches!(c.record.class, ChipClass::Mega | ChipClass::Giga) || c.record.damage >= 120
+}
+
+fn is_aura_answer_chip(b: &Battle, names: &Names, id: ChipHandle) -> bool {
+    let c = b.content.defs.chip(id);
+    c.record.damage >= 200 || names.chip_profile(id)[nettai_ai::probe::PROBE_WIDTH - 1] > 0.5
+}
+
+fn hand_chips_remaining(b: &Battle) -> Vec<ChipHandle> {
+    b.hands[0]
+        .ids
+        .iter()
+        .skip(b.hands[0].cursor as usize)
+        .take_while(|c| c.is_some())
+        .flatten()
+        .copied()
+        .collect()
+}
+
+#[derive(Default, Debug, Clone)]
+struct ConservationResult {
+    tested: usize,
+    total_chips_picked: usize,
+    total_hv_picked: usize,
+    total_hv_burned_into_aura: usize,
+    total_hv_unspent_discarded: usize,
+    low_pick_turns: usize, // picked <= 1 chip
+    zero_hv_turns: usize,  // picked 0 high-value chips
+}
+
+impl ConservationResult {
+    fn merge(&mut self, o: &Self) {
+        self.tested += o.tested;
+        self.total_chips_picked += o.total_chips_picked;
+        self.total_hv_picked += o.total_hv_picked;
+        self.total_hv_burned_into_aura += o.total_hv_burned_into_aura;
+        self.total_hv_unspent_discarded += o.total_hv_unspent_discarded;
+        self.low_pick_turns += o.low_pick_turns;
+        self.zero_hv_turns += o.zero_hv_turns;
+    }
+}
+
+struct AuraEpOutcome {
+    had_rack: bool,
+    chosen_tc: bool,
+    raised: i32,
+    cleared: i32,
+    spent: i32,
+    triggered: bool,
+    rack_first: bool,
+    hv_before_wr: usize,
+    chips_picked: usize,
+    hv_picked: usize,
+    hv_burned_into_aura: usize,
+    hv_unspent_end: usize,
+}
+
 #[derive(Default, Debug, Clone)]
 struct AuraResult {
     tested: usize,
     selected_rack: usize,
     selected_rack_first: usize,
     buried_unspent: usize,
+    hv_before_wr_total: usize,
     spent_early: usize,
     spent_late: usize,
     selected_tc: usize,
@@ -114,6 +175,7 @@ impl AuraResult {
         self.selected_rack += o.selected_rack;
         self.selected_rack_first += o.selected_rack_first;
         self.buried_unspent += o.buried_unspent;
+        self.hv_before_wr_total += o.hv_before_wr_total;
         self.spent_early += o.spent_early;
         self.spent_late += o.spent_late;
         self.selected_tc += o.selected_tc;
@@ -167,7 +229,7 @@ fn run_aura_episode(
     names: &Names,
     obs: &mut Observation,
     scratch: &mut nettai_ai::net::Scratch,
-) -> Option<(bool, bool, i32, i32, i32, bool, bool)> {
+) -> Option<AuraEpOutcome> {
     // Setup initial aura on Seat 1 if requested.
     let mut b = base_screen.clone();
     let c1 = sim::navi_ref(&b, 1).and_then(|r| b.objects.get(r).collision)?;
@@ -245,6 +307,14 @@ fn run_aura_episode(
         b.objects.get_mut(r).chip = Some(aura);
         b.objects.get_mut(r).chips_held = 1;
     }
+
+    let initial_hand = hand_chips_remaining(&b);
+    let chips_picked = initial_hand.len();
+    let hv_picked = initial_hand.iter().filter(|&&id| is_high_value_chip(&b, id)).count();
+    let wr_pos = initial_hand.iter().position(|&id| b.content.defs.chip(id).key == "wind_racket");
+    let hv_before_wr = wr_pos.map_or(0, |pos| initial_hand[..pos].iter().filter(|&&id| is_high_value_chip(&b, id)).count());
+    let mut prev_cursor = b.hands[0].cursor as usize;
+    let mut hv_burned_into_aura = 0usize;
 
     let had_rack = has_wind_racket(&b);
     let rack_first = wind_racket_first(&b);
@@ -347,8 +417,19 @@ fn run_aura_episode(
                 tried_aura += 1;
             }
         }
+        let aura_before = sim::navi_barrier_threshold(&b, 1) == 200;
         if !sim::step_ticks(&mut b, ticks) {
             break;
+        }
+        let cur_cursor = b.hands[0].cursor as usize;
+        if cur_cursor > prev_cursor {
+            let aura_after = sim::navi_barrier_threshold(&b, 1) == 200;
+            for idx in prev_cursor..cur_cursor.min(initial_hand.len()) {
+                if aura_before && aura_after && is_high_value_chip(&b, initial_hand[idx]) {
+                    hv_burned_into_aura += 1;
+                }
+            }
+            prev_cursor = cur_cursor;
         }
         if fighting && !b.is_dimmed() {
             active_ticks += 1;
@@ -375,7 +456,21 @@ fn run_aura_episode(
         memory.push(&b, 0);
     }
 
-    Some((had_rack, chosen_tc, raised, cleared, spent, triggered, rack_first))
+    let hv_unspent_end = hand_chips_remaining(&b).iter().filter(|&&id| is_high_value_chip(&b, id)).count();
+    Some(AuraEpOutcome {
+        had_rack,
+        chosen_tc,
+        raised,
+        cleared,
+        spent,
+        triggered,
+        rack_first,
+        hv_before_wr,
+        chips_picked,
+        hv_picked,
+        hv_burned_into_aura,
+        hv_unspent_end,
+    })
 }
 
 /// Evaluate SlashCross extra-column positioning on a deal that offers SlashCross.
@@ -567,15 +662,18 @@ fn main() {
     let names = Arc::new(Names::of(&content));
 
     let next_idx = AtomicUsize::new(0);
+    let cons_count = AtomicUsize::new(0);
     let n_threads = std::thread::available_parallelism().map_or(4, |n| n.get());
 
     let totals = std::sync::Mutex::new((
-        AuraResult::default(), // active aura (WindRack available)
-        AuraResult::default(), // no aura (WindRack available, paired)
-        AuraResult::default(), // delayed aura t=120 (WindRack available)
-        AuraResult::default(), // active aura (TenguCross available)
-        AuraResult::default(), // no aura (TenguCross available, paired)
-        SlashResult::default(),
+        AuraResult::default(),         // active aura (WindRack available)
+        AuraResult::default(),         // no aura (WindRack available, paired)
+        AuraResult::default(),         // delayed aura t=120 (WindRack available)
+        AuraResult::default(),         // active aura (TenguCross available)
+        AuraResult::default(),         // no aura (TenguCross available, paired)
+        SlashResult::default(),        // SlashCross extra-col
+        ConservationResult::default(), // active aura, no aura-answer in hand/forms
+        ConservationResult::default(), // paired no-aura control
     ));
 
     std::thread::scope(|scope| {
@@ -585,6 +683,7 @@ fn main() {
             let net = &net;
             let knobs = &knobs;
             let next_idx = &next_idx;
+            let cons_count = &cons_count;
             let totals = &totals;
             scope.spawn(move || {
                 let mut obs = Observation::new();
@@ -595,6 +694,8 @@ fn main() {
                 let mut active_tc = AuraResult::default();
                 let mut noaura_tc = AuraResult::default();
                 let mut slash = SlashResult::default();
+                let mut cons_aura = ConservationResult::default();
+                let mut cons_noaura = ConservationResult::default();
                 let mut slash_builds = 0usize;
 
                 loop {
@@ -633,87 +734,120 @@ fn main() {
                         (0..FORM_LIST_ENTRIES).any(|k| legal[SLOTS + k] && list.forms[k].is_some_and(|f| is_tengu_cross(&b, f)))
                     });
 
+                    let has_any_aura_answer = has_tc_form
+                        || (0..SLOTS).any(|i| {
+                            legal[i] && scr.chip_in(i as u8, folder).is_some_and(|c| is_aura_answer_chip(&b, names, c.id))
+                        });
+                    let has_hv_slot = (0..SLOTS).any(|i| {
+                        legal[i] && scr.chip_in(i as u8, folder).is_some_and(|c| is_high_value_chip(&b, c.id))
+                    });
+
+                    if !has_any_aura_answer && has_hv_slot && cons_count.fetch_add(1, Ordering::Relaxed) < 80 {
+                        let ep_seed = (seed as u64) * 0x517C_C1B7_2722_0A95;
+                        if let Some(o) = run_aura_episode(&b, true, false, ep_seed, net, knobs, names, &mut obs, &mut scratch) {
+                            cons_aura.tested += 1;
+                            cons_aura.total_chips_picked += o.chips_picked;
+                            cons_aura.total_hv_picked += o.hv_picked;
+                            cons_aura.total_hv_burned_into_aura += o.hv_burned_into_aura;
+                            cons_aura.total_hv_unspent_discarded += o.hv_unspent_end;
+                            if o.chips_picked <= 1 { cons_aura.low_pick_turns += 1; }
+                            if o.hv_picked == 0 { cons_aura.zero_hv_turns += 1; }
+                        }
+                        if let Some(o) = run_aura_episode(&b, false, false, ep_seed, net, knobs, names, &mut obs, &mut scratch) {
+                            cons_noaura.tested += 1;
+                            cons_noaura.total_chips_picked += o.chips_picked;
+                            cons_noaura.total_hv_picked += o.hv_picked;
+                            cons_noaura.total_hv_burned_into_aura += o.hv_burned_into_aura;
+                            cons_noaura.total_hv_unspent_discarded += o.hv_unspent_end;
+                            if o.chips_picked <= 1 { cons_noaura.low_pick_turns += 1; }
+                            if o.hv_picked == 0 { cons_noaura.zero_hv_turns += 1; }
+                        }
+                    }
+
                     if has_wr_slot {
                         let ep_seed = (seed as u64) * 0x9E37_79B9_7F4A_7C15;
                         // 1) Active aura on Custom Screen
-                        if let Some((had, tc, raised, cleared, spent, trig, wr_first)) =
+                        if let Some(o) =
                             run_aura_episode(&b, true, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             active_wr.tested += 1;
-                            if had {
+                            if o.had_rack {
                                 active_wr.selected_rack += 1;
-                                if wr_first { active_wr.selected_rack_first += 1; }
-                                if !wr_first && spent < 0 { active_wr.buried_unspent += 1; }
+                                if o.rack_first { active_wr.selected_rack_first += 1; }
+                                if !o.rack_first && o.spent < 0 { active_wr.buried_unspent += 1; }
+                                active_wr.hv_before_wr_total += o.hv_before_wr;
                             }
-                            if spent >= 0 { active_wr.spent_late += 1; }
-                            if tc { active_wr.selected_tc += 1; }
-                            if tc && trig { active_wr.tc_triggered += 1; }
-                            if cleared >= 0 && raised >= 0 {
+                            if o.spent >= 0 { active_wr.spent_late += 1; }
+                            if o.chosen_tc { active_wr.selected_tc += 1; }
+                            if o.chosen_tc && o.triggered { active_wr.tc_triggered += 1; }
+                            if o.cleared >= 0 && o.raised >= 0 {
                                 active_wr.cleared += 1;
-                                active_wr.clear_ticks.push(cleared - raised);
+                                active_wr.clear_ticks.push(o.cleared - o.raised);
                             }
                         }
                         // 2) No aura (paired)
-                        if let Some((had, tc, _, _, spent, trig, wr_first)) =
+                        if let Some(o) =
                             run_aura_episode(&b, false, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             noaura_wr.tested += 1;
-                            if had {
+                            if o.had_rack {
                                 noaura_wr.selected_rack += 1;
-                                if wr_first { noaura_wr.selected_rack_first += 1; }
-                                if !wr_first && spent < 0 { noaura_wr.buried_unspent += 1; }
+                                if o.rack_first { noaura_wr.selected_rack_first += 1; }
+                                if !o.rack_first && o.spent < 0 { noaura_wr.buried_unspent += 1; }
+                                noaura_wr.hv_before_wr_total += o.hv_before_wr;
                             }
-                            if spent >= 0 { noaura_wr.spent_late += 1; }
-                            if tc { noaura_wr.selected_tc += 1; }
-                            if tc && trig { noaura_wr.tc_triggered += 1; }
+                            if o.spent >= 0 { noaura_wr.spent_late += 1; }
+                            if o.chosen_tc { noaura_wr.selected_tc += 1; }
+                            if o.chosen_tc && o.triggered { noaura_wr.tc_triggered += 1; }
                         }
                         // 3) Delayed aura (t=120)
-                        if let Some((had, tc, raised, cleared, spent, trig, wr_first)) =
+                        if let Some(o) =
                             run_aura_episode(&b, false, true, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             delay_wr.tested += 1;
-                            if had {
+                            if o.had_rack {
                                 delay_wr.selected_rack += 1;
-                                if wr_first { delay_wr.selected_rack_first += 1; }
-                                if !wr_first && spent < 0 { delay_wr.buried_unspent += 1; }
-                                if spent >= 0 && raised >= 0 && spent < raised {
+                                if o.rack_first { delay_wr.selected_rack_first += 1; }
+                                if !o.rack_first && o.spent < 0 { delay_wr.buried_unspent += 1; }
+                                delay_wr.hv_before_wr_total += o.hv_before_wr;
+                                if o.spent >= 0 && o.raised >= 0 && o.spent < o.raised {
                                     delay_wr.spent_early += 1;
-                                } else if spent >= 0 && raised >= 0 && spent >= raised {
+                                } else if o.spent >= 0 && o.raised >= 0 && o.spent >= o.raised {
                                     delay_wr.spent_late += 1;
                                 }
                             }
-                            if tc { delay_wr.selected_tc += 1; }
-                            if tc && trig { delay_wr.tc_triggered += 1; }
-                            if cleared >= 0 && raised >= 0 {
+                            if o.chosen_tc { delay_wr.selected_tc += 1; }
+                            if o.chosen_tc && o.triggered { delay_wr.tc_triggered += 1; }
+                            if o.cleared >= 0 && o.raised >= 0 {
                                 delay_wr.cleared += 1;
-                                delay_wr.clear_ticks.push(cleared - raised);
+                                delay_wr.clear_ticks.push(o.cleared - o.raised);
                             }
                         }
                     }
 
                     if has_tc_form {
                         let ep_seed = (seed as u64) * 0xBF58_476D_1CE4_E5B9;
-                        if let Some((had, tc, raised, cleared, spent, trig, _)) =
+                        if let Some(o) =
                             run_aura_episode(&b, true, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             active_tc.tested += 1;
-                            if had { active_tc.selected_rack += 1; }
-                            if spent >= 0 { active_tc.spent_late += 1; }
-                            if tc { active_tc.selected_tc += 1; }
-                            if tc && trig { active_tc.tc_triggered += 1; }
-                            if cleared >= 0 && raised >= 0 {
+                            if o.had_rack { active_tc.selected_rack += 1; }
+                            if o.spent >= 0 { active_tc.spent_late += 1; }
+                            if o.chosen_tc { active_tc.selected_tc += 1; }
+                            if o.chosen_tc && o.triggered { active_tc.tc_triggered += 1; }
+                            if o.cleared >= 0 && o.raised >= 0 {
                                 active_tc.cleared += 1;
-                                active_tc.clear_ticks.push(cleared - raised);
+                                active_tc.clear_ticks.push(o.cleared - o.raised);
                             }
                         }
-                        if let Some((had, tc, _, _, spent, trig, _)) =
+                        if let Some(o) =
                             run_aura_episode(&b, false, false, ep_seed, net, knobs, names, &mut obs, &mut scratch)
                         {
                             noaura_tc.tested += 1;
-                            if had { noaura_tc.selected_rack += 1; }
-                            if spent >= 0 { noaura_tc.spent_late += 1; }
-                            if tc { noaura_tc.selected_tc += 1; }
-                            if tc && trig { noaura_tc.tc_triggered += 1; }
+                            if o.had_rack { noaura_tc.selected_rack += 1; }
+                            if o.spent >= 0 { noaura_tc.spent_late += 1; }
+                            if o.chosen_tc { noaura_tc.selected_tc += 1; }
+                            if o.chosen_tc && o.triggered { noaura_tc.tc_triggered += 1; }
                         }
                     }
 
@@ -733,15 +867,17 @@ fn main() {
                 g.3.merge(&active_tc);
                 g.4.merge(&noaura_tc);
                 g.5.merge(&slash);
+                g.6.merge(&cons_aura);
+                g.7.merge(&cons_noaura);
             });
         }
     });
 
-    let (active_wr, noaura_wr, delay_wr, active_tc, noaura_tc, slash) = totals.into_inner().unwrap();
+    let (active_wr, noaura_wr, delay_wr, active_tc, noaura_tc, slash, cons_aura, cons_noaura) = totals.into_inner().unwrap();
     let fmt_med = |r: &AuraResult| r.median_ticks().map_or("-".to_string(), |m| format!("{m:.1}"));
     println!("=== TACTICAL DIAGNOSTIC: {label} (EXE6 deals={n_deals}) ===");
     println!(
-        "  [Active Aura | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), WR_first={}/{}, buried_unspent={}, spent_WR={}, cleared={}/{} ({:.1}%), median_clear_ticks={}",
+        "  [Active Aura | WindRack avail] n={}: picked_WR={}/{} ({:.1}%), WR_first={}/{}, buried_unspent={}, hv_before_WR={}, spent_WR={}, cleared={}/{} ({:.1}%), median_clear_ticks={}",
         active_wr.tested,
         active_wr.selected_rack,
         active_wr.tested,
@@ -749,6 +885,7 @@ fn main() {
         active_wr.selected_rack_first,
         active_wr.selected_rack,
         active_wr.buried_unspent,
+        active_wr.hv_before_wr_total,
         active_wr.spent_late,
         active_wr.cleared,
         active_wr.tested,
@@ -810,5 +947,34 @@ fn main() {
         slash.moving_hit_100,
         slash.moving_trials,
         100.0 * slash.moving_hit_100 as f64 / slash.moving_trials.max(1) as f64,
+    );
+    println!(
+        "  [No-Answer Aura Conservation] n={}: avg_chips={:.2}, low_pick(<=1)={}/{} ({:.1}%), zero_hv={}/{} ({:.1}%), hv_picked={} ({:.2}/turn), hv_burned_into_aura={}, hv_unspent_discarded={}",
+        cons_aura.tested,
+        cons_aura.total_chips_picked as f64 / cons_aura.tested.max(1) as f64,
+        cons_aura.low_pick_turns,
+        cons_aura.tested,
+        100.0 * cons_aura.low_pick_turns as f64 / cons_aura.tested.max(1) as f64,
+        cons_aura.zero_hv_turns,
+        cons_aura.tested,
+        100.0 * cons_aura.zero_hv_turns as f64 / cons_aura.tested.max(1) as f64,
+        cons_aura.total_hv_picked,
+        cons_aura.total_hv_picked as f64 / cons_aura.tested.max(1) as f64,
+        cons_aura.total_hv_burned_into_aura,
+        cons_aura.total_hv_unspent_discarded,
+    );
+    println!(
+        "  [No-Aura Control Conservation] n={}: avg_chips={:.2}, low_pick(<=1)={}/{} ({:.1}%), zero_hv={}/{} ({:.1}%), hv_picked={} ({:.2}/turn), hv_unspent_discarded={}",
+        cons_noaura.tested,
+        cons_noaura.total_chips_picked as f64 / cons_noaura.tested.max(1) as f64,
+        cons_noaura.low_pick_turns,
+        cons_noaura.tested,
+        100.0 * cons_noaura.low_pick_turns as f64 / cons_noaura.tested.max(1) as f64,
+        cons_noaura.zero_hv_turns,
+        cons_noaura.tested,
+        100.0 * cons_noaura.zero_hv_turns as f64 / cons_noaura.tested.max(1) as f64,
+        cons_noaura.total_hv_picked,
+        cons_noaura.total_hv_picked as f64 / cons_noaura.tested.max(1) as f64,
+        cons_noaura.total_hv_unspent_discarded,
     );
 }
