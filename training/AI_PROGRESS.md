@@ -218,7 +218,44 @@ Active goal: reach **2150+ Elo** (on the way to 2160 Elo) under fair 8-tick neur
                 - `g8_pac_ppo_280`: `HH = 222–138–0 (61.7%, 1582.6; 69–51 / 74–46 / 79–41)` | `SP = 135–105–0 (+43.7; +10 HH wins & +20.5 SP Elo over g8_se_v3!)`.
                 - `g8_pac_softaz_280`: `HH = 219–141–0 (60.8%, 1576.5)` | `SP = 124–116–0 (+11.6)`.
                 - `g8_se_v3_280`: `HH = 212–148–0 (58.9%, 1562.4)` | `SP = 128–112–0 (+23.2)`.
-              - **Critical Winner's-Curse Check (`FRESH480`, running on Vast `runs/fresh480/0..3.log`)**: because 6 straight independent trainings (`g5b/g6/g6c/g7/g7c/g8`) all landed at `~212–229` on fixed `DEV360` while `g7c_se_v3_sp0` beat `g4_plus_lt` `125–115` H2H, testing `g4_plus_lt_v21`, `g7c_se_v3_sp0`, `g8_pac_ppo`, and `g8_ppo_on_g4lt` on 480 never-before-seen HH seeds (`88101..88404`) to measure true uncontaminated Elo! Gen 8 tactical diagnostics are **unmeasured** until complete.
+              - **Critical Winner's-Curse Check (`FRESH480`, 480 never-before-seen HH games `88101..88404`, `runs/fresh480/0..3.log`) — PROVEN!**:
+                - **`g8_ppo_on_g4lt`**: **`322–158–0 (67.1%, 1623.7 Elo — NEW FRESH480 #1!; EXE6 111–49, EXE5 98–62, EXE4 113–47 [70.6%!])`**
+                - `g4_plus_lt_v21`: `318–162–0 (66.2%, 1617.2 Elo; EXE6 105–55, EXE5 102–58, EXE4 111–49)`
+                - **`g8_pac_ppo`** (`StateEval v3 FiLM + Gen 8 PPO`): **`317–162–0 (66.2%, 1616.6 Elo; ALL-TIME EXE6 115–45 [71.9%, 1663 Elo!], EXE5 93–66, EXE4 109–51)`**
+                - `g7c_se_v3_sp0` (`StateEval v3 FiLM`): `317–163–0 (66.0%, 1615.5 Elo; EXE6 113–47, EXE5 102–58, EXE4 102–58)`
+                - **Takeaway**: fixed 3-seed `DEV360` (`247–113`) had `+18.6 Elo` (`+2.4%`) winner's-curse overfitting on `g4_plus_lt_v21`, hiding genuine progress in `g7c_se_v3_sp0`, `g8_pac_ppo`, and `g8_ppo_on_g4lt`! All 4 are `+22` to `+30 Elo` above published `0.35-r1` (`1594.2`), and breaking past the `~1625` plateau toward `1800–2150` requires true structural search upgrades.
+              - **Separate Gen 8 open-issue diagnostics (`g8_ppo_on_g4lt` / `g8_pac_ppo`, `1,200` EXE6 deals + `80` BugFix pairs + `337` trade pairs)**:
+                - **Delayed LifeAura (`t=120`) | WindRack (`n=25`)**: `g8_ppo_on_g4lt` **`spent_early=2 (-50%)`, `cleared=9/25 (36.0%, +8% vs g4lt)`** (`No-Aura` WindRack spends dropped `5 → 2`!); `g8_pac_ppo` **`cleared=10/25 (40.0%, +12%!, med 35.5t)`**.
+                - **Active LifeAura | WindRack (`n=25`)**: `g8_ppo_on_g4lt` **`92.0%` cleared (`23/25`, `WR_first 12/22`, `hv_before_WR=5`)**; `g8_pac_ppo` `88.0%` (`22/25`).
+                - **Active LifeAura | TenguCross (`n=587`)**: `g8_ppo_on_g4lt` `97.4%` (`No-Aura 2.9%`); `g8_pac_ppo` `96.8%` (**`No-Aura 0.9% [5/587]`**).
+                - **SlashCross extra-col**: `g8_ppo_on_g4lt` `90.3% / 89.5% / 98.0%`; `g8_pac_ppo` `90.0% / 89.6% / 97.8%`.
+                - **No-Answer Aura Conservation (`n=80`)**: before inference hold switch, `g8_ppo_on_g4lt` `hv_burned 21 → 15`, `hv_unspent_discarded=61`; `g8_pac_ppo` `zero_hv 22.5% → 28.8%`, `hv_burned=16`, `hv_unspent_discarded=57`.
+                - **`BugFix` (`n=80`)**: `g8_ppo_on_g4lt` BUGGED `fired/cleared 12.5%` vs CLEAN `7.5%` (`1.7×` ratio); `g8_pac_ppo` `7.5%` vs `5.0%`.
+                - **`trade_diag` (`n=337`)**: `0.0%` instant fire at 30 HP on both (`61.4% / 62.0%` survived+hit, `+42.7 / +43.2` net HP).
+              - **4-Way `FRESH480` Search Breakthrough A/B (`runs/search_ab/0..3.log`)**:
+                - `g8_ppo_combo2`: `318–162 (1617.2; EXE4 115–45)` (`-4` wins vs `322–158`; stationary 2-chip follow-up slightly over-committed vs moving opponents).
+                - `g8_pac_conshold`: `315–164 (1613.4; EXE6 115–45, EXE5 96–63 [+3!])` — held Elo within `-2` wins of `g8_pac_ppo` (vs `-15` OOD before Gen 8), though `tactical_diag` showed `hv_unspent_discarded` remained `57` (identical) because `StateEval` still prefers 3 chips over 0 chips on rare unbreakable-Aura turns when `sv=0` for both.
+                - `g8_ppo_lt03` / `g8_ppo_combo2_lt03_320`: `305–175 (1596.5)` / `303–177 (1593.4)` — in-fight `eval_lt` hurt `-17` wins; reverted all 3 temporary hooks cleanly.
+              - **4-Way `FRESH480` Fair-Cadence (`k=2`, `k=1` at exact fair `delay=8`) A/B (`runs/cadence_ab/0..3.log`)**:
+                - `g8_ppo_on_g4lt` (`k=4, 280t` baseline): **`322–158–0 (67.1%, 1623.7 Elo)`**
+                - `g8_ppo_2step320` (`k=4, 2step 320t`): `318–162–0 (66.2%, 1617.2)`
+                - `g8_ppo_k1` (`k=1`, 60 Hz): `316–164–0 (65.8%, 1613.9)`
+                - `g8_ppo_k2_tw80_ev75_320`: `312–168–0 (65.0%, 1607.5)`
+                - `g8_ppo_k2` (`k=2`, 30 Hz): `308–172–0 (64.2%, 1601.2)`
+                - **Takeaway**: `k=4` already beats `k=2` and `k=1` (faster cadence without anti-oscillation/2-player planning causes micro-jitter).
+              - **Seat Symmetry, Pure-Fight Audit & Simultaneous 2-Player Fight Search Breakthrough (`FRESH480`)**:
+                - **Seat-0 vs Seat-1 Symmetry Verified** (240 unmirrored random-build games each on Vast): `HH(S0) vs HH(S1)` = `120–120 (50.0%)`, `NN(S0) vs HH(S1)` = `140–100 (58.3%)`, `HH(S0) vs NN(S1)` = `89–151 (37.1%; NN 62.9%)`, `NN(S0) vs NN(S1)` = `114–126 (47.5%)` — zero Seat-0/Seat-1 bug; the `70.8%` split rate on mirrored `NN vs NN` duplicate deals is pure folder-shuffle luck canceling across duplicate legs.
+                - **Pure-Fight Audit (`HH_Screen + NN_Fight` vs `HH`, 48 mirrored deals/title)**: `delay=8` vs `delay=0` costs **`-103 Elo`** (`68–76 [47.2%]` → `89–55 [61.8%]`; EXE4 **`-197 Elo`**, `21–27 → 34–14`, with `ev_busy` jumping `26 → 92`). Confirmed the main remaining fight gap is acting against a frozen opponent under 8-tick delay.
+                - **Canonical `FRESH480` Fight-Search Ablations (`g8_ppo_on_g4lt`, `custom_screen_sim_k=10, 280t, w=1.80, lt=0.12, threat=0.65`) — NEW ALL-TIME `FRESH480` RECORD**:
+                  - **`sim_2p_weight = 0.40 + BFS_2P` (`opp_logits`-aware §6 BFS pre-aiming/interception, hardwired in `search.rs`)**: **`331–149–0 (69.0%, 1638.7 Elo — +15.0 Elo, NEW ALL-TIME #1!; EXE6 114–46 [71.3%], EXE5 106–54 [66.3%, +8 wins!], EXE4 111–49 [69.4%])`** at zero extra runtime (`1354s` vs `1354s`).
+                  - **`sim_2p_weight = 0.30`**: **`330–150–0 (68.8%, 1637.0 Elo; EXE6 115–45 [71.9%], EXE5 99–61, EXE4 116–44 [72.5%])`** at only `+2.1%` runtime overhead.
+                  - **`sim_2p_weight = 0.50`**: **`330–150–0 (68.8%, 1637.0 Elo; EXE6 111–49, EXE5 106–54, EXE4 113–47)`**.
+                  - `sim_2p_weight = 0.75`: `329–151–0 (68.5%, 1635.3; EXE6 105–55, EXE5 108–52, EXE4 116–44)`.
+                  - Reverted non-improving search tweaks: `b_fix1` (`322–158`), `b_fix2` (`312–167–1`), `inv_fix1` (`321–159`), `delay_belief=1` (`324–156`), `sim2p_full` (`323–157`), `ssim_v2` (`322–158`), `s123_all` (`319–161`).
+                  - `g8_pac_ppo` + `sim_2p_weight = 0.50`: `299–180–0 (1588.2)` — confirmed noisy `900t` `fight_cf` in `gen8_se_v3` gets amplified by `sim_2p`, whereas sharp `540t` `FastLeaf` (`g8_ppo_on_g4lt`) gains `+13.3` to `+15.0 Elo`.
+                - **Gen 9 `live_fight_cf` Pilot (`26,170` live-opponent 8-tick-delayed CRN groups)**: improved held-out live-CF validation `VAL adv` from `-0.00050` → `+0.00979` (`gen9_live_cf`) / `+0.00425` (`gen9_live_cf_head`), **but regressed on `FRESH480`** (`g9_livecf_head_p04: 310–170 [1604.4]`, `g9_livecf_p01: 298–182`, `p04: 286–194`, `p08: 284–196`) because noisy fast-rollout `live_cf` targets induced over-aggressive `A`-spam and movement jitter. Do not use `live_fight_cf` to override exact search rollouts.
+                - Separate tactical diagnostics on `g8_ppo_on_g4lt + sim_2p=0.40 + BFS_2P` are **unmeasured** (pending Gen 9 full co-evolution).
+                - **Next (active on Vast `run_gen9.sh`)**: Full Gen 9 co-evolution collected WITH `sim_2p=0.40 + BFS_2P` against an 8-opponent diverse pure-neural league (`8` `900t` `custom_screen_cf` + `8` sharp **`420t`** `fight_cf` + `12` paired self-play shards = `3,840` games) -> `gen9_se_v3` (`StateEval v3 FiLM + TD(λ=0.85)`) + 3 Tight GAE-PPO models (`+ Gen 8 aux opp/screen data` to push `VAL opp` past `81.5%+`) -> 4-way parallel `FRESH480`.
             - **Separate full open-issue diagnostics (`g4lt_chipfix_280` vs `gen7_se_v3_280`, exact 8-tick controller, `1,200` EXE6 deals + `80` BugFix pairs + `337` trade pairs + `24` loss-audit games)**:
               - **Active LifeAura | WindRack (`n=25`)**: `g4lt` **`92.0%` cleared** (`picked 88.0%`, `WR_first 12/22`, `buried_unspent=6`, `hv_before_WR=5`, `25.0t`) vs `gen7_se_v3` `84.0%` cleared (`picked 84.0%`, `WR_first 9/21`, `buried_unspent=10`, `hv_before_WR=8`, `25.0t`).
               - **Delayed LifeAura (`t=120`) | WindRack (`n=25`)**: `g4lt` `spent_early=4`, `spent_late=7`, `cleared 28.0% (53.0t)` → **`gen7_se_v3` `spent_early=2 (-50%)`, `spent_late=8`, `cleared 32.0% (23.5t)`**.

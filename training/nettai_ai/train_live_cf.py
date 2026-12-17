@@ -30,6 +30,7 @@ from .hybrid_model import (
     save_hybrid_weights,
 )
 from .observations import gatherer
+from .train_policy_ac import load_checkpoint
 from .train_state_eval import load_batch_npz, merge_npz_batches, save_batch_npz
 
 
@@ -104,15 +105,15 @@ def eval_live_cf(model: HybridModel, g_fn, batch: dict[str, Any], device: torch.
     chosen_adv = targets[np.arange(n), best_p]
     oracle_adv = targets[np.arange(n), best_t]
     top1 = (chosen_adv >= oracle_adv - 1e-5).mean()
-    # Action breakdown: action 0/10 = stand/stand+B, moves = dirs (1..4, 11..14), A = (5..9, 15..19)
-    is_stand = np.isin(best_p, [0, 10])
-    is_move = np.isin(best_p, [1, 2, 3, 4, 11, 12, 13, 14])
-    is_a = np.isin(best_p, [5, 6, 7, 8, 9, 15, 16, 17, 18, 19])
+    # Action breakdown (`act.rs`: dir*4 + A*2 + B*1): stand=(0,1), moves=(4,5,8,9,12,13,16,17), A=(a & 2 != 0)
+    is_stand = np.isin(best_p, [0, 1])
+    is_move = np.isin(best_p, [4, 5, 8, 9, 12, 13, 16, 17])
+    is_a = (best_p & 2) != 0
     # Also compute average return of choosing stand (when stand is in mask)
     stand_vals = []
     for i in range(n):
-        if bits[i, 10]:
-            stand_vals.append(targets[i, 10])
+        if bits[i, 1]:
+            stand_vals.append(targets[i, 1])
         elif bits[i, 0]:
             stand_vals.append(targets[i, 0])
     return {
@@ -201,13 +202,8 @@ def main() -> None:
     val_batch = load_batch_npz(paths[-1], spec)
     print(f"Loaded live_cf: train={train_batch['n']:,} groups, val={val_batch['n']:,} groups", flush=True)
 
-    with safe_open(args.base, framework="pt") as f:
-        meta = dict(f.metadata() or {})
-    state = load_file(args.base)
-    cfg = HybridModelConfig(**json.loads(meta["architecture"])["model"])
-    has_se = any(k.startswith("eval_") for k in state)
-    model = HybridModel(spec, cfg, use_state_eval=has_se).to(device)
-    model.load_state_dict(state, strict=False)
+    model, meta = load_checkpoint(args.base, spec, device)
+    cfg = model.cfg
 
     g_tr = gatherer(train_batch, spec, device)
     g_va = gatherer(val_batch, spec, device)

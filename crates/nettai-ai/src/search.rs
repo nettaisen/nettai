@@ -1936,6 +1936,7 @@ pub fn decide_fight_recording(
     // when visibly ready (`p >= 0.06`), tilting weights toward the opponent's best response
     // (`w_i ∝ p_i * exp(-3.0 * (V(a, o_i) - v_min))`). Penalizes whiffable attacks into moving/shielding opponents
     // while rewarding pre-fire reads and frame-traps against predicted opponent movement!
+    let mut top_opp_move_for_bfs: Option<(Keys, f32, f32)> = None;
     if knobs.sim_2p_weight > 0.0
         && knobs.candidates >= 6
         && sim::navi_idle(&sim, other)
@@ -1985,6 +1986,12 @@ pub fn decide_fight_recording(
         if !ranked_opp.is_empty() {
             let sum_m: f32 = ranked_opp.iter().map(|&(_, p)| p).sum();
             let p_stat = (1.0 - sum_m).max(0.20);
+            if let Some(&(o_dir, o_p)) = ranked_opp.first()
+                && o_dir != (Keys::LEFT | Keys::B)
+                && o_p >= 0.12
+            {
+                top_opp_move_for_bfs = Some((o_dir, o_p, p_stat));
+            }
             let sim_h = knobs.horizon.min(40);
             let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
             let mut evaluated = [false; spec::FIGHT_ACTIONS];
@@ -2205,6 +2212,43 @@ pub fn decide_fight_recording(
                         4 => 0.84,
                         _ => 0.80,
                     };
+                    // Simultaneous predicted-opponent step (`dist == 0`, when `sim_2p_weight > 0`) so BFS
+                    // both pre-aims into predicted opponent movement and discounts chasing a moving opponent.
+                    let mid_2p_opt: Option<(Battle, AttackHistory, f32, f32)> = if dist == 0
+                        && knobs.sim_2p_weight > 0.0
+                        && let Some((o_dir, o_p, p_stat_o)) = top_opp_move_for_bfs
+                    {
+                        let mut m2 = cur.clone();
+                        let mut m2_log = cur_log;
+                        let mut moved2 = false;
+                        for t2 in 0..14u32 {
+                            let mut press = [Keys::empty(); 2];
+                            press[me] = if t2 < knobs.k { step_keys } else { keep_hold };
+                            press[other_idx] = if t2 < knobs.k { o_dir } else { opp0_hold };
+                            if !sim::step_battle(&mut m2, press) {
+                                moved2 = false;
+                                break;
+                            }
+                            m2_log.push(&m2);
+                            if m2.round_end().is_some() || !sim::fight_runs(&m2) || m2.is_dimmed() {
+                                moved2 = false;
+                                break;
+                            }
+                            if sim::navi_panel(&m2, side) != Some(cp) {
+                                moved2 = true;
+                            }
+                            if moved2 && sim::navi_idle(&m2, side) {
+                                break;
+                            }
+                        }
+                        if moved2 && sim::navi_idle(&m2, side) {
+                            Some((m2, m2_log, o_p, p_stat_o))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
                     for &follow_keys in &follow_keys_list[..n_follow] {
                         let want_strat = strat_active && follow_keys.contains(Keys::A);
                         let mut fleaf_slot: Option<(Battle, AttackHistory)> = None;
@@ -2272,6 +2316,36 @@ pub fn decide_fight_recording(
                         } else {
                             v_raw
                         };
+                        if let Some((ref m2, m2_log, o_p, p_stat_o)) = mid_2p_opt
+                            && (is_follow_atk || follow_keys.contains(Keys::A))
+                        {
+                            let v_m2 = rollout_and_eval_attack_delayed_leaf(
+                                m2,
+                                side,
+                                follow_keys,
+                                follow_fticks,
+                                follow_keys & Keys::B,
+                                opp0_hold,
+                                0,
+                                knobs,
+                                follow_horizon,
+                                m2_log,
+                                ctx.enemy_stationary_ticks,
+                                &ctx.memory,
+                                names,
+                                net,
+                                obs,
+                                scratch,
+                                None,
+                                None,
+                            );
+                            let vmin = v_raw.min(v_m2);
+                            let w0 = p_stat_o * (-3.0 * (v_raw - vmin)).clamp(-12.0, 0.0).exp();
+                            let w1 = o_p * (-3.0 * (v_m2 - vmin)).clamp(-12.0, 0.0).exp();
+                            let v_qre = if w0 + w1 > 1e-6 { (w0 * v_raw + w1 * v_m2) / (w0 + w1) } else { v_raw };
+                            let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
+                            v_step = (1.0 - w2p) * v_step + w2p * v_qre;
+                        }
                         // Keep 2-ply `step -> fire_a` strictly consistent with Pass-1c 6-layer Transformer
                         // `V_strat` (`eval_hp_delta`) ONLY when branch-and-bound passes so chip conservation
                         // never creates a `step -> fire` dance loop!
