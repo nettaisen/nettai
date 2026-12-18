@@ -2145,16 +2145,22 @@ fn collect_fight_cf_worker(
         // `MatchMemory` (`opp_used` card counting) across segments so `StateEval` sees real
         // opponent chip history for resource-optionality / delayed-LifeAura decisions!
         let mut round_memories = [MatchMemory::default(), MatchMemory::default()];
+        let mut next_short_step = false;
         for ckpt in 0..16u32 {
             if b.round_end().is_some() {
                 break;
             }
-            // Small jitter on first segment so we sample early, mid, and late turn states.
+            // Small jitter on first segment so we sample early, mid, and late turn states;
+            // shorten interval when holding any generic zero-damage (`dmg == 0`) utility chip
+            // so BugFix/Invis/Barrier/AreaGrab/FastGauge/traps get dense multi-turn coverage.
             step_cfg.max_fight_ticks = if ckpt == 0 {
                 16 + (rng.next_u64() % opts.sample_every.max(24) as u64) as u32
+            } else if next_short_step {
+                (opts.sample_every / 3).max(18)
             } else {
                 opts.sample_every.max(30)
             };
+            next_short_step = false;
             let seg = play_round_with_memories(
                 &mut b,
                 game,
@@ -2198,6 +2204,16 @@ fn collect_fight_cf_worker(
             }
 
             let has_chip = b.hands[0].remaining() > 0;
+            let has_zero_dmg_chip = (0..b.hands[0].remaining() as usize).any(|i| {
+                b.hands[0]
+                    .ids
+                    .get(b.hands[0].cursor as usize + i)
+                    .and_then(|&o| o)
+                    .is_some_and(|id| b.content.chip(id).damage == 0)
+            });
+            if has_zero_dmg_chip {
+                next_short_step = true;
+            }
             if !has_chip && (rng.next_u64() % 3) != 0 {
                 continue;
             }

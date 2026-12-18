@@ -369,6 +369,7 @@ def main() -> None:
     parser.add_argument("--win-weight", type=float, default=0.40, help="weight on full-game win BCE loss")
     parser.add_argument("--crn-only-select", action="store_true", help="select best checkpoint purely by scr_adv + fcf_adv")
     parser.add_argument("--distill-base", action="store_true", help="warm-start StateEval scr/fcf heads from base FastLeaf/StateEval teacher")
+    parser.add_argument("--distill-scale", type=float, default=1.0, help="multiplier on teacher-distillation tether weights (lower frees CRN learning on multi-gen corpora)")
     parser.add_argument("--train-vhand", action="store_true", help="also train Transformer v_hand & screen head on custom_screen_cf")
     parser.add_argument("--skip-collect", action="store_true")
     parser.add_argument("--collect-only", action="store_true", help="collect shards and exit without GPU training")
@@ -680,9 +681,10 @@ def main() -> None:
                     l_ds = F.smooth_l1_loss(s_out, t_scr_scr[s_local], beta=0.05)
                     l_df = F.smooth_l1_loss(f_out, t_fcf_fcf[f_local], beta=0.05)
                     # Distill BOTH v_screen (head 0, preserving mid-game HP/status/panel calibration)
-                    # and v_fight_cf (head 2) on 1M diverse self-play states!
+                    # and v_fight_cf (head 2) on diverse self-play states, scaled by `--distill-scale`.
                     l_sp_d = 0.6 * F.smooth_l1_loss(sp_all[:, 0], t_sp_scr[w_sel], beta=0.05) + F.smooth_l1_loss(sp_all[:, 2], t_sp_fcf[w_sel], beta=0.05)
-                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + 0.8 * l_ds + 1.5 * l_df + 1.8 * l_sp_d + 1.0 * loss_win
+                    ds = float(args.distill_scale)
+                    loss = 1.0 * loss_scr + 0.9 * loss_fcf + ds * (0.8 * l_ds + 1.5 * l_df + 1.8 * l_sp_d) + 1.0 * loss_win
                 else:
                     loss = 1.4 * loss_scr + 1.2 * loss_fcf + 1.0 * loss_win
             else:

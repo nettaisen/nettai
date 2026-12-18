@@ -4,11 +4,12 @@
 //!   cargo run --release -p nettai-training --example evolve_builds -- \
 //!     --out training/runs/evolved_builds --threads 96 --games exe6,exe5,exe4 --generations 20
 
-use nettai_training::collector::load_game;
+use nettai_training::collector::{load_game, quiet_engine_panics};
 use nettai_training::evolve_builds::{EvolveConfig, evolve_game, save_archive};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    quiet_engine_panics();
     let args: Vec<String> = std::env::args().collect();
     let mut out_dir = PathBuf::from("training/runs/evolved_builds");
     let mut content_dir = PathBuf::from("content");

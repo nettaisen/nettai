@@ -4187,6 +4187,8 @@ dependencies = [
  "nettai-content-api",
  "nettai-match",
  "nettai-netplay",
+ "serde",
+ "toml 0.8.23",
 ]
 
 [[package]]

@@ -241,6 +241,7 @@ def main() -> None:
     parser.add_argument("--kl", type=float, default=0.04)
     parser.add_argument("--ppo-weight", type=float, default=1.0, help="weight on GAE-PPO policy gradient loss")
     parser.add_argument("--distill-search-weight", type=float, default=0.0, help="AlphaZero search-policy distillation weight on winning pi_fight rows")
+    parser.add_argument("--opp-move-weight", type=float, default=0.0, help="conditional directional opp_logits CE weight on moving frames (olbl >= 4, keeps stand/move marginal calibrated)")
     parser.add_argument("--screen-kl", type=float, default=0.05, help="KL anchor on legal screen logits to prevent screen-head drift")
     parser.add_argument("--screen-lr-mult", type=float, default=0.5, help="LR multiplier for screen heads (entry/ptr/slots)")
     parser.add_argument("--epochs", type=int, default=4)
@@ -371,10 +372,11 @@ def main() -> None:
                 ref_scr_probs[sl] = F.softmax(r_sl, dim=-1)
 
     # Check initial val opp, search-distill fight, & screen accuracy
-    def eval_val() -> tuple[float, float, float, float, float]:
+    def eval_val() -> tuple[float, float, float, float, float, float]:
         model.eval()
         g_val = gatherer(val_batch, spec, device)
         ce_sum, hits, tot = 0.0, 0, 0
+        dir_hits, dir_tot = 0, 0
         f_ce, f_hits, f_tot = 0.0, 0, 0
         with torch.no_grad():
             for s0 in range(0, len(val_opp), 512):
@@ -384,6 +386,12 @@ def main() -> None:
                 ce_sum += float(F.cross_entropy(opp, lbl, reduction="sum").item())
                 hits += int((opp.argmax(-1) == lbl).sum().item())
                 tot += len(idx)
+                mv = lbl >= 4
+                if bool(mv.any()):
+                    pred_dir = (opp[mv, 4:].argmax(-1) // 4)
+                    true_dir = ((lbl[mv] - 4) // 4)
+                    dir_hits += int((pred_dir == true_dir).sum().item())
+                    dir_tot += int(mv.sum().item())
             for s0 in range(0, len(val_fdist), 512):
                 idx = val_fdist[s0 : s0 + 512]
                 fl = model(g_val(idx))[2]
@@ -405,14 +413,15 @@ def main() -> None:
         return (
             ce_sum / max(tot, 1),
             hits / max(tot, 1),
+            dir_hits / max(dir_tot, 1),
             s_ce / max(s_tot, 1),
             f_ce / max(f_tot, 1),
             f_hits / max(f_tot, 1),
         )
 
-    v_ce0, v_acc0, v_sce0, v_fce0, v_facc0 = eval_val()
+    v_ce0, v_acc0, v_dacc0, v_sce0, v_fce0, v_facc0 = eval_val()
     print(
-        f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} | val scr_ce={v_sce0:.4f} | "
+        f"Baseline val opp: ce={v_ce0:.4f} acc={v_acc0:.3%} dir_acc={v_dacc0:.3%} | val scr_ce={v_sce0:.4f} | "
         f"val f_ce={v_fce0:.4f} f_acc={v_facc0:.3%}",
         flush=True,
     )
@@ -467,6 +476,11 @@ def main() -> None:
             _, _, dropped, opp_out, _ = model(oobs, name_dropout=0.25)
             inv_loss = F.kl_div(dropped.log_softmax(-1), teacher, reduction="batchmean")
             opp_loss = F.cross_entropy(opp_out, olbl)
+            if args.opp_move_weight > 0.0:
+                mv = olbl >= 4
+                if bool(mv.any()):
+                    opp_dir_loss = F.cross_entropy(opp_out[mv, 4:], olbl[mv] - 4)
+                    opp_loss = opp_loss + args.opp_move_weight * opp_dir_loss
 
             loss = args.ppo_weight * pol_loss + args.kl * kl_loss + 0.015 * scale_loss + 0.25 * opp_loss + 0.08 * inv_loss
 
@@ -510,7 +524,7 @@ def main() -> None:
             pols.append(float(pol_loss.detach().item()))
             opps.append(float(opp_loss.detach().item()))
 
-        v_ce, v_acc, v_sce, v_fce, v_facc = eval_val()
+        v_ce, v_acc, v_dacc, v_sce, v_fce, v_facc = eval_val()
         sel_score = (
             v_ce
             + (0.5 * v_sce if args.train_screen else 0.0)
@@ -526,7 +540,7 @@ def main() -> None:
         vf_str = f" f_ce={v_fce:.4f}({v_facc:.2%})" if len(val_fdist) else ""
         print(
             f"ep {ep:2d}/{args.epochs} | pol={np.mean(pols):+.4f} kl={np.mean(kls):.5f}{skl_str}{fd_str} "
-            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} scr_ce={v_sce:.4f}{vf_str}{mark}",
+            f"clip={np.mean(clips):.2%} opp_ce={np.mean(opps):.4f} | VAL opp ce={v_ce:.4f} acc={v_acc:.3%} dir={v_dacc:.3%} scr_ce={v_sce:.4f}{vf_str}{mark}",
             flush=True,
         )
 
