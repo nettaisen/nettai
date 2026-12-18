@@ -71,6 +71,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     other => return Err(format!("unknown level: {other}").into()),
                 };
             }
+            "--weights" => {
+                i += 1;
+                for p in args[i].split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                    cfg.neural_weights.push(PathBuf::from(p));
+                }
+            }
+            "--neural-full" => {
+                cfg.neural_full = true;
+            }
+            "--seed-archive" => {
+                i += 1;
+                cfg.seed_archive = Some(PathBuf::from(&args[i]));
+            }
             other => {
                 return Err(format!("unknown arg: {other}").into());
             }

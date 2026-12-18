@@ -17,23 +17,28 @@
 
 use crate::builds::{Combos, Holdout, Maker};
 use crate::heuristic;
+use nettai_ai::net::{Network, Scratch, SearchConfig};
+use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use nettai_ai::probe;
+use nettai_ai::protocol::ButtonEffect;
+use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
 use nettai_battle::battle::mode;
 use nettai_battle::content::{ChipClass, ChipCode, ChipFlags, Content, PlayerFact};
 use nettai_battle::custom::folder::FOLDER_SIZE;
+use nettai_battle::custom::screen::{Phase, SLOTS};
 use nettai_battle::custom::FolderChip;
-use nettai_battle::input::Keys;
+use nettai_battle::input::{CustomScreenChoice, Keys};
 use nettai_battle::setup::GaugeSpeed;
 use nettai_battle::PlayerTick;
-use nettai_content_api::{ChipHandle, Registry};
+use nettai_content_api::{ChipHandle, PanelPos, Registry};
 use nettai_match::build::Checked;
 use nettai_match::file::{SideFile, resolve_side, side_file};
 use nettai_match::{Match, Picks, Set, Side, check, folders};
 use nettai_netplay::rng::SplitMix64;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -231,27 +236,354 @@ fn inspect_build(content: &Arc<Content>, game: &str, side: &Side, top_codes: &[u
     })
 }
 
+/// Evaluator used on BOTH seats during mirrored build-strength matches.
+#[derive(Clone)]
+enum BuildEvaluator {
+    Heuristic(heuristic::Level),
+    /// Historical league of neural checkpoints (rotates per mirrored pair to prevent
+    /// co-evolution local-maximum lock-in; both seats of every pair use the same checkpoint).
+    NeuralLeague {
+        nets: Vec<Arc<Network>>,
+        knobs: Vec<SearchConfig>,
+        label: String,
+    },
+}
+
+struct NeuralSeat {
+    net: Arc<Network>,
+    knobs: SearchConfig,
+    names: Arc<Names>,
+    rng: SplitMix64,
+    obs: Observation,
+    scratch: Scratch,
+    ring: FightHistory,
+    attack_log: AttackHistory,
+    memory: MatchMemory,
+    my_inputs: [Keys; 64],
+    held_first: Keys,
+    held_after: Keys,
+    held_first_ticks: u8,
+    decision_age: u32,
+    cmd_queue: Vec<(Keys, u8)>,
+    cmd_dimmed_only: bool,
+    enemy_last_panel: Option<PanelPos>,
+    enemy_stationary_ticks: u32,
+    own_last_panel: Option<PanelPos>,
+    own_stationary_ticks: u32,
+    protocol_cache: ProtocolCache,
+    in_screen: bool,
+    screen_decisions: u16,
+    refused_slots: u16,
+    refused_forms: u8,
+    button_effects: [ButtonEffect; SLOTS],
+    buttons_probed: bool,
+    fight_ticks: u32,
+}
+
+impl NeuralSeat {
+    fn new(net: Arc<Network>, knobs: SearchConfig, names: Arc<Names>, seed: u64) -> Self {
+        let scratch = net.scratch();
+        let ring = FightHistory::new(knobs.delay, knobs.k);
+        Self {
+            net,
+            knobs,
+            names,
+            rng: SplitMix64::new(seed ^ 0x4B7B_21DA),
+            obs: Observation::new(),
+            scratch,
+            ring,
+            attack_log: AttackHistory::default(),
+            memory: MatchMemory::default(),
+            my_inputs: [Keys::empty(); 64],
+            held_first: Keys::empty(),
+            held_after: Keys::empty(),
+            held_first_ticks: 0,
+            decision_age: 0,
+            cmd_queue: Vec::new(),
+            cmd_dimmed_only: false,
+            enemy_last_panel: None,
+            enemy_stationary_ticks: 0,
+            own_last_panel: None,
+            own_stationary_ticks: 0,
+            protocol_cache: ProtocolCache::default(),
+            in_screen: false,
+            screen_decisions: 0,
+            refused_slots: 0,
+            refused_forms: 0,
+            button_effects: [ButtonEffect::None; SLOTS],
+            buttons_probed: false,
+            fight_ticks: 0,
+        }
+    }
+
+    fn reset_fight(&mut self) {
+        self.ring.clear();
+        self.my_inputs = [Keys::empty(); 64];
+        self.held_first = Keys::empty();
+        self.held_after = Keys::empty();
+        self.held_first_ticks = 0;
+        self.decision_age = 0;
+        self.cmd_queue.clear();
+        self.cmd_dimmed_only = false;
+        self.enemy_last_panel = None;
+        self.enemy_stationary_ticks = 0;
+        self.own_last_panel = None;
+        self.own_stationary_ticks = 0;
+        self.memory.clear_turn_temporal();
+        self.fight_ticks = 0;
+    }
+
+    fn screen_tick(&mut self, battle: &nettai_battle::Battle, side: u8) -> Option<CustomScreenChoice> {
+        if !self.in_screen {
+            self.in_screen = true;
+            self.screen_decisions = 0;
+            self.refused_slots = 0;
+            self.refused_forms = 0;
+            self.buttons_probed = false;
+            self.reset_fight();
+        }
+        let scr = battle.custom.sides[side as usize].screen.as_ref().filter(|s| s.phase == Phase::Choosing)?;
+        if !self.buttons_probed {
+            self.button_effects = probe_custom_screen_buttons(battle, side);
+            self.buttons_probed = true;
+        }
+        let only_ok = self.screen_decisions >= 18;
+        let extra = ObservationExtras {
+            delay: self.knobs.delay,
+            log: self.attack_log,
+            refused_slots: self.refused_slots,
+            refused_forms: self.refused_forms,
+            screen_decisions: self.screen_decisions,
+            only_ok,
+            button_effects: self.button_effects,
+            enemy_stationary_ticks: self.enemy_stationary_ticks,
+            own_stationary_ticks: self.own_stationary_ticks,
+            memory: self.memory,
+            parallel_custom_screen_sim: false,
+        };
+        let dec = search::decide_custom_screen(
+            battle,
+            side,
+            &extra,
+            &self.knobs,
+            self.knobs.temperature,
+            self.rng.next_u64(),
+            &self.names,
+            &self.net,
+            &mut self.obs,
+            &mut self.scratch,
+        )?;
+        let _ = scr;
+        self.screen_decisions = self.screen_decisions.saturating_add(1);
+        Some(dec.choice)
+    }
+
+    fn fight_tick(&mut self, battle: &nettai_battle::Battle, side: u8) -> Keys {
+        if self.in_screen {
+            self.in_screen = false;
+        }
+        self.attack_log.push(battle);
+        self.memory.push(battle, side);
+        if !sim::fight_runs(battle) {
+            return Keys::empty();
+        }
+        let ft = self.fight_ticks;
+        self.ring.record(ft, battle, self.attack_log, self.memory);
+        let k = self.knobs.k.max(1);
+        if self.cmd_dimmed_only && !battle.is_dimmed() {
+            self.cmd_queue.clear();
+            self.cmd_dimmed_only = false;
+        }
+        if self.cmd_queue.is_empty() && ft % k == 0 {
+            if let Some((snap_tick, snap, attack_log, memory)) = self.ring.take(ft) {
+                let ep = if snap.sees(side, side ^ 1) { sim::enemy_seen_panel(&snap, side) } else { None };
+                match (ep, self.enemy_last_panel) {
+                    (Some(cur), Some(prev)) if cur == prev => self.enemy_stationary_ticks = self.enemy_stationary_ticks.saturating_add(k),
+                    (Some(cur), _) => {
+                        self.enemy_last_panel = Some(cur);
+                        self.enemy_stationary_ticks = 0;
+                    }
+                    (None, _) => {}
+                }
+                let mut past = Vec::new();
+                for t in snap_tick..ft {
+                    past.push(self.my_inputs[(t as usize) % 64]);
+                }
+                let ctx = FightContext {
+                    snap,
+                    side,
+                    past_inputs: past,
+                    luck: self.rng.next_u64(),
+                    knobs: self.knobs.clone(),
+                    attack_log,
+                    enemy_stationary_ticks: self.enemy_stationary_ticks,
+                    own_stationary_ticks: self.own_stationary_ticks,
+                    memory,
+                    protocol_cache: self.protocol_cache.clone(),
+                    search_temp: self.knobs.temperature,
+                    telemetry: None,
+                };
+                let dec = search::decide_fight(ctx, &self.names, &self.net, &mut self.obs, &mut self.scratch);
+                self.held_first = dec.first;
+                self.held_after = dec.after;
+                self.held_first_ticks = dec.first_ticks;
+                self.decision_age = 0;
+                if !dec.cmd_queue.is_empty() {
+                    self.cmd_queue = dec.cmd_queue;
+                    self.cmd_dimmed_only = dec.cmd_dimmed_only;
+                }
+                self.protocol_cache = dec.protocol_cache;
+            }
+        }
+        let out = if !self.cmd_queue.is_empty() {
+            let keys = self.cmd_queue[0].0;
+            if self.cmd_queue[0].1 <= 1 {
+                self.cmd_queue.remove(0);
+            } else {
+                self.cmd_queue[0].1 -= 1;
+            }
+            keys
+        } else if self.decision_age < self.held_first_ticks as u32 {
+            self.held_first
+        } else {
+            self.held_after
+        };
+        if !battle.is_dimmed() {
+            let op = sim::navi_panel(battle, side);
+            match (op, self.own_last_panel) {
+                (Some(cur), Some(prev)) if cur == prev => self.own_stationary_ticks = self.own_stationary_ticks.saturating_add(1),
+                (Some(cur), _) => {
+                    self.own_last_panel = Some(cur);
+                    self.own_stationary_ticks = 0;
+                }
+                (None, _) => {}
+            }
+        }
+        self.my_inputs[(ft as usize) % 64] = out & !(Keys::L | Keys::R);
+        self.decision_age = self.decision_age.saturating_add(1);
+        self.fight_ticks = self.fight_ticks.wrapping_add(1);
+        out
+    }
+}
+
+enum SeatPlayer {
+    Heuristic(heuristic::Fighter),
+    Neural(Box<NeuralSeat>),
+}
+
+impl SeatPlayer {
+    fn screen_tick(&mut self, battle: &nettai_battle::Battle, side: u8) -> Option<CustomScreenChoice> {
+        match self {
+            SeatPlayer::Heuristic(f) => f.screen_tick(battle, side),
+            SeatPlayer::Neural(ai) => ai.screen_tick(battle, side),
+        }
+    }
+
+    fn fight_tick(&mut self, battle: &nettai_battle::Battle, side: u8) -> Keys {
+        match self {
+            SeatPlayer::Heuristic(f) => f.fight_tick(battle, side),
+            SeatPlayer::Neural(ai) => ai.fight_tick(battle, side),
+        }
+    }
+}
+
+impl BuildEvaluator {
+    fn from_config(cfg: &EvolveConfig) -> Result<Self, String> {
+        if cfg.neural_weights.is_empty() {
+            return Ok(BuildEvaluator::Heuristic(cfg.level));
+        }
+        let mut nets = Vec::with_capacity(cfg.neural_weights.len());
+        let mut knobs = Vec::with_capacity(cfg.neural_weights.len());
+        let mut names = Vec::with_capacity(cfg.neural_weights.len());
+        for path in &cfg.neural_weights {
+            let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+            let net = Arc::new(Network::from_safetensors(&bytes)?);
+            let mut k = net
+                .level("hard")
+                .cloned()
+                .ok_or_else(|| format!("missing 'hard' level in {}", path.display()))?;
+            k.delay = 8;
+            k.leaf_v_weight = if net.has_state_eval_v4() { 0.30 } else { 0.50 };
+            k.evade_weight = 0.25;
+            k.threat_weight = 0.65;
+            k.custom_screen_sim_2step = false;
+            k.custom_screen_sim_weight = 1.80;
+            k.custom_screen_sim_lt_weight = 0.12;
+            if cfg.neural_full {
+                k.candidates = k.candidates.max(6);
+                k.horizon = 52;
+                k.sim_2p_weight = 0.40;
+                k.custom_screen_sim_k = 10;
+                k.custom_screen_sim_ticks = 280;
+            } else {
+                // Fast neural build-eval mode: full Transformer + StateEval v4 Custom Screen + fast search.
+                k.candidates = 2;
+                k.horizon = 36;
+                k.sim_2p_weight = 0.0;
+                k.custom_screen_sim_k = 4;
+                k.custom_screen_sim_ticks = 180;
+            }
+            let stem = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or("net");
+            names.push(stem.to_string());
+            nets.push(net);
+            knobs.push(k);
+        }
+        let mode_tag = if cfg.neural_full { "hard" } else { "fast" };
+        let label = format!("neural_{mode_tag}[{}]", names.join("+"));
+        Ok(BuildEvaluator::NeuralLeague { nets, knobs, label })
+    }
+
+    fn label(&self) -> String {
+        match self {
+            BuildEvaluator::Heuristic(lvl) => format!("heuristic_{lvl:?}").to_lowercase(),
+            BuildEvaluator::NeuralLeague { label, .. } => label.clone(),
+        }
+    }
+
+    fn make_pair(&self, names: &Arc<Names>, pair_idx: usize, seed: u64) -> [SeatPlayer; 2] {
+        match self {
+            BuildEvaluator::Heuristic(lvl) => [
+                SeatPlayer::Heuristic(heuristic::Fighter::inline(*lvl, seed ^ 0xA11CE).with_open_custom(false)),
+                SeatPlayer::Heuristic(heuristic::Fighter::inline(*lvl, seed ^ 0xB0B05).with_open_custom(false)),
+            ],
+            BuildEvaluator::NeuralLeague { nets, knobs, .. } => {
+                let idx = pair_idx % nets.len();
+                let net = &nets[idx];
+                let k = &knobs[idx];
+                [
+                    SeatPlayer::Neural(Box::new(NeuralSeat::new(Arc::clone(net), k.clone(), Arc::clone(names), seed ^ 0xA11CE))),
+                    SeatPlayer::Neural(Box::new(NeuralSeat::new(Arc::clone(net), k.clone(), Arc::clone(names), seed ^ 0xB0B05))),
+                ]
+            }
+        }
+    }
+}
+
 /// Play one full round between `a` (seat 0) and `b` (seat 1) using identical
-/// `Heuristic` level on both seats (fair 8-tick delay, public state only).
+/// evaluator on both seats (fair 8-tick delay, public state only).
 /// Returns `+1.0` if seat 0 won, `0.0` if seat 1 won, `0.5` on draw/timeout.
+#[allow(clippy::too_many_arguments)]
 fn play_build_match(
     content: &Arc<Content>,
     maker: &Maker,
+    names: &Arc<Names>,
     a: &Side,
     b: &Side,
     seed: u64,
     max_fight_ticks: u32,
-    level: heuristic::Level,
+    eval: &BuildEvaluator,
+    pair_idx: usize,
 ) -> f32 {
     let m_seed = (seed & 0xFFFF_FFFF) as u32;
     let Ok(m) = maker.round_with([a.clone(), b.clone()], None, m_seed) else {
         return 0.5;
     };
     let mut battle = Set::of(content, &m, m_seed).start();
-    let mut fighters = [
-        heuristic::Fighter::inline(level, seed ^ 0xA11CE).with_open_custom(false),
-        heuristic::Fighter::inline(level, seed ^ 0xB0B05).with_open_custom(false),
-    ];
+    let mut fighters = eval.make_pair(names, pair_idx, seed);
     let mut rng = SplitMix64::new(seed ^ 0x9E37_79B9);
     let mut opener_at: Option<u32> = None;
     let mut opener_side = 0usize;
@@ -662,6 +994,12 @@ pub struct EvolveConfig {
     pub val_deals: usize,
     pub max_fight_ticks: u32,
     pub level: heuristic::Level,
+    /// Optional neural AI checkpoint league (overrides `level` when non-empty).
+    pub neural_weights: Vec<PathBuf>,
+    /// Use full `hard` search instead of fast neural mode when evaluating builds with neural AIs.
+    pub neural_full: bool,
+    /// Optional prior archive TOML (or directory containing `{game}.toml`) to warm-start Phase 1.
+    pub seed_archive: Option<PathBuf>,
 }
 
 impl Default for EvolveConfig {
@@ -676,6 +1014,9 @@ impl Default for EvolveConfig {
             val_deals: 48,
             max_fight_ticks: 6_000,
             level: heuristic::Level::Hard,
+            neural_weights: Vec::new(),
+            neural_full: false,
+            seed_archive: None,
         }
     }
 }
@@ -701,17 +1042,42 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
     let mut rng = SplitMix64::new(cfg.seed);
     let n_threads = cfg.threads.max(1);
 
-    println!("\n==================== EVOLVING {game} (threads={n_threads}) ====================");
+    let eval = BuildEvaluator::from_config(cfg)?;
+    println!(
+        "\n==================== EVOLVING {game} (threads={n_threads}, eval={}) ====================",
+        eval.label()
+    );
 
     // ---- Phase 1: Empirical Win-Rate Screening ----
     let t0 = std::time::Instant::now();
     let seed_pool_n = 96usize;
     let mut init_sides: Vec<Side> = Vec::with_capacity(seed_pool_n);
-    {
+    // Optional warm-start from a previous archive (keeps up to half the seed pool from prior
+    // elites and fills the rest with fresh procedural builds to prevent local-maximum lock-in).
+    if let Some(seed_path) = &cfg.seed_archive {
+        let p = if seed_path.is_dir() {
+            seed_path.join(format!("{game}.toml"))
+        } else {
+            seed_path.clone()
+        };
+        if p.exists() {
+            match load_archive(content, game, &p) {
+                Ok(mut prior) => {
+                    let take = prior.len().min(seed_pool_n / 2);
+                    prior.truncate(take);
+                    println!("[{game}] Warm-started Phase 1 with {take} elites from {}", p.display());
+                    init_sides.extend(prior);
+                }
+                Err(e) => eprintln!("[{game}] Warning: could not load seed archive {}: {e}", p.display()),
+            }
+        }
+    }
+    let fresh_n = seed_pool_n.saturating_sub(init_sides.len());
+    if fresh_n > 0 {
         let next = AtomicUsize::new(0);
-        let built: Vec<std::sync::Mutex<Option<Side>>> = (0..seed_pool_n).map(|_| std::sync::Mutex::new(None)).collect();
+        let built: Vec<std::sync::Mutex<Option<Side>>> = (0..fresh_n).map(|_| std::sync::Mutex::new(None)).collect();
         std::thread::scope(|s| {
-            for _ in 0..n_threads.min(seed_pool_n) {
+            for _ in 0..n_threads.min(fresh_n) {
                 let maker = &maker;
                 let next = &next;
                 let built = &built;
@@ -719,7 +1085,7 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
                 s.spawn(move || {
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
-                        if i >= seed_pool_n {
+                        if i >= fresh_n {
                             break;
                         }
                         let mut p = Picks::new(base_seed.wrapping_add(i as u64 * 1009) as u32);
@@ -761,7 +1127,7 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
         .collect();
 
     let t1 = std::time::Instant::now();
-    let screen_scores = eval_pairs_parallel(content, &maker, &init_sides, &screen_pairs, n_threads, cfg.max_fight_ticks, cfg.level);
+    let screen_scores = eval_pairs_parallel(content, &maker, &init_sides, &screen_pairs, n_threads, cfg.max_fight_ticks, &eval);
     let mut init_w = vec![0.0f32; init_sides.len()];
     let mut init_n = vec![0.0f32; init_sides.len()];
     for (&(a, b, _), &sa) in screen_pairs.iter().zip(&screen_scores) {
@@ -912,7 +1278,7 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
             }
         }
 
-        let scores = eval_pairs_parallel(content, &maker, &combined, &eval_pairs, n_threads, cfg.max_fight_ticks, cfg.level);
+        let scores = eval_pairs_parallel(content, &maker, &combined, &eval_pairs, n_threads, cfg.max_fight_ticks, &eval);
         let mut off_w = vec![0.0f32; offspring.len()];
         let mut off_n = vec![0.0f32; offspring.len()];
         let mut off_opp_elo = vec![0.0f32; offspring.len()];
@@ -990,8 +1356,8 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
             rand_sides.push(b.side);
         }
     }
-    let val_vs_rand = head_to_head_rate(content, &maker, &top_sides, &rand_sides, cfg.val_deals, cfg.seed ^ 0x1111, n_threads, cfg.max_fight_ticks, cfg.level);
-    let val_vs_gen0 = head_to_head_rate(content, &maker, &top_sides, &gen0_snapshot, cfg.val_deals, cfg.seed ^ 0x2222, n_threads, cfg.max_fight_ticks, cfg.level);
+    let val_vs_rand = head_to_head_rate(content, &maker, &top_sides, &rand_sides, cfg.val_deals, cfg.seed ^ 0x1111, n_threads, cfg.max_fight_ticks, &eval);
+    let val_vs_gen0 = head_to_head_rate(content, &maker, &top_sides, &gen0_snapshot, cfg.val_deals, cfg.seed ^ 0x2222, n_threads, cfg.max_fight_ticks, &eval);
     println!(
         "[{game} VALIDATION (same AI both seats, {}g each)] Evolved Top-{top_k} vs Random: {:.1}% | vs Gen-0 Competitive: {:.1}%",
         cfg.val_deals * 2,
@@ -1036,7 +1402,7 @@ pub fn evolve_game(content: &Arc<Content>, game: &str, cfg: &EvolveConfig) -> Re
     Ok(BuildArchiveFile {
         game: game.to_string(),
         generation: cfg.generations as u32,
-        evaluator: format!("heuristic_{:?}", cfg.level).to_lowercase(),
+        evaluator: eval.label(),
         builds,
     })
 }
@@ -1048,14 +1414,16 @@ fn eval_pairs_parallel(
     pairs: &[(usize, usize, u64)],
     n_threads: usize,
     max_fight_ticks: u32,
-    level: heuristic::Level,
+    eval: &BuildEvaluator,
 ) -> Vec<f32> {
+    let names = Arc::new(Names::of(content));
     let next = AtomicUsize::new(0);
     let results: Vec<std::sync::Mutex<f32>> = (0..pairs.len()).map(|_| std::sync::Mutex::new(1.0)).collect();
     std::thread::scope(|s| {
         for _ in 0..n_threads.min(pairs.len().max(1)) {
             let content = content;
             let maker = maker;
+            let names = &names;
             let next = &next;
             let results = &results;
             s.spawn(move || {
@@ -1065,8 +1433,8 @@ fn eval_pairs_parallel(
                         break;
                     }
                     let (a, b, sd) = pairs[i];
-                    let leg0 = play_build_match(content, maker, &sides[a], &sides[b], sd, max_fight_ticks, level);
-                    let leg1 = 1.0 - play_build_match(content, maker, &sides[b], &sides[a], sd ^ 0x5555, max_fight_ticks, level);
+                    let leg0 = play_build_match(content, maker, names, &sides[a], &sides[b], sd, max_fight_ticks, eval, i);
+                    let leg1 = 1.0 - play_build_match(content, maker, names, &sides[b], &sides[a], sd ^ 0x5555, max_fight_ticks, eval, i);
                     *results[i].lock().unwrap() = leg0 + leg1;
                 }
             });
@@ -1085,7 +1453,7 @@ fn head_to_head_rate(
     seed: u64,
     n_threads: usize,
     max_fight_ticks: u32,
-    level: heuristic::Level,
+    eval: &BuildEvaluator,
 ) -> f32 {
     if group_a.is_empty() || group_b.is_empty() || deals == 0 {
         return 0.5;
@@ -1101,7 +1469,7 @@ fn head_to_head_rate(
             (a, b, rng.next_u64())
         })
         .collect();
-    let scores = eval_pairs_parallel(content, maker, &combined, &pairs, n_threads, max_fight_ticks, level);
+    let scores = eval_pairs_parallel(content, maker, &combined, &pairs, n_threads, max_fight_ticks, eval);
     scores.iter().sum::<f32>() / (deals as f32 * 2.0)
 }
 

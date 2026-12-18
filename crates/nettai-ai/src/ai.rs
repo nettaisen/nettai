@@ -328,6 +328,7 @@ pub struct AiController {
     knobs: SearchConfig,
     seed: u64,
     open_custom: bool,
+    parallel_custom_screen_sim: bool,
     rng: SplitMix64,
     round: Option<RoundState>,
     worker: Option<Worker>,
@@ -351,6 +352,7 @@ impl AiController {
             knobs,
             seed,
             open_custom: true,
+            parallel_custom_screen_sim: true,
             rng: SplitMix64::new(seed ^ 0x4B7B_21DA),
             round: None,
             worker,
@@ -363,13 +365,35 @@ impl AiController {
     }
 
     pub fn inline(net: Arc<Network>, level: Difficulty, seed: u64) -> Result<AiController, String> {
-        let mut ai = AiController::of(net, level, seed)?;
-        ai.worker = None;
-        Ok(ai)
+        let knobs = net
+            .level(level.name())
+            .ok_or_else(|| format!("weights have no level {}", level.name()))?
+            .clone();
+        let scratch = net.scratch();
+        Ok(AiController {
+            net,
+            knobs,
+            seed,
+            open_custom: true,
+            parallel_custom_screen_sim: false,
+            rng: SplitMix64::new(seed ^ 0x4B7B_21DA),
+            round: None,
+            worker: None,
+            pending: None,
+            obs: Observation::new(),
+            scratch,
+            error: None,
+            telemetry: None,
+        })
     }
 
     pub fn with_open_custom(mut self, open: bool) -> AiController {
         self.open_custom = open;
+        self
+    }
+
+    pub fn with_knobs(mut self, knobs: SearchConfig) -> AiController {
+        self.knobs = knobs;
         self
     }
 
@@ -560,7 +584,7 @@ impl AiController {
         }
         let mut extra = extra;
         extra.button_effects = r.button_effects;
-        extra.parallel_custom_screen_sim = true;
+        extra.parallel_custom_screen_sim = self.parallel_custom_screen_sim;
         let names = r.names.get_or_insert_with(|| Names::of(&b.content));
         let dec = search::decide_custom_screen_with_telemetry(
             b,
