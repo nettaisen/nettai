@@ -3868,8 +3868,7 @@ pub fn decide_custom_screen_with_telemetry(
     let log_pi = log_softmax(&logits);
     let mut order: Vec<usize> = (0..spec::SCREEN_ACTIONS).filter(|&i| logits[i].is_finite()).collect();
     order.sort_by(|&a, &b| logits[b].total_cmp(&logits[a]).then(a.cmp(&b)));
-    let v4_hold = net.has_state_eval_v4();
-    let mut top_m: Vec<usize> = Vec::with_capacity(16);
+    let mut top_m: Vec<usize> = Vec::with_capacity(14);
     if screen.selected == 0 {
         let side_folder = &b.custom.sides[side as usize].folder;
         let mut seen_chip_code: Vec<(ChipHandle, u8)> = Vec::with_capacity(10);
@@ -3897,14 +3896,6 @@ pub fn decide_custom_screen_with_telemetry(
             if i >= SLOTS && !top_m.contains(&i) {
                 top_m.push(i);
             }
-        }
-        // StateEval v4: include legal 0-chip OK conservation hold so multi-turn value &
-        // micro-rollout + eval_lt can save high-value chips instead of wasting them (e.g. into Aura).
-        if v4_hold
-            && let Some(ok_slot) = (0..SLOTS).find(|&i| legal[i] && matches!(screen.slots[i].kind, SlotKind::Ok))
-            && !top_m.contains(&ok_slot)
-        {
-            top_m.push(ok_slot);
         }
         if let Some(&first_a) = order.first()
             && !top_m.contains(&first_a)
@@ -4079,23 +4070,6 @@ pub fn decide_custom_screen_with_telemetry(
                 }
             }
         }
-        // StateEval v4: also evaluate 1-chip conservation hold (`Pick(a) -> OK`) alongside maximal
-        // hand completion so a single key chip (e.g. BugFix / answer chip) can be played without
-        // forcing unrelated same-code reserve chips out of the folder on the same turn.
-        if v4_hold
-            && screen.selected == 0
-            && after_first.round.mode == mode::CUSTOM
-            && matches!(choice, CustomScreenChoice::Pick(_))
-        {
-            let end_hold1 = preview_custom_screen_choice(&after_first, side, CustomScreenChoice::Ok, rng.next_u64());
-            let v_hold1 = score_fight_start(&end_hold1, obs, scratch);
-            if v_hold1 > alt_branch_v {
-                alt_branch_v = v_hold1;
-                if want_screen_sim {
-                    alt_branch_end = Some(end_hold1);
-                }
-            }
-        }
         let end_b = if matches!(choice, CustomScreenChoice::Ok) {
             after_first
         } else {
@@ -4223,19 +4197,18 @@ pub fn decide_custom_screen_with_telemetry(
             (h.ids, h.damage, eb.stats[side as usize].form)
         };
         let k_limit = if knobs.custom_screen_sim_k > 0 { knobs.custom_screen_sim_k } else { 8 };
-        let is_guaranteed_action = |a: usize| {
+        let is_form_action = |a: usize| {
             a >= SLOTS
                 || (a < SLOTS
                     && matches!(screen.slots[a].kind, SlotKind::Button { .. })
                     && !matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal))
-                || (v4_hold && screen.selected == 0 && a < SLOTS && matches!(screen.slots[a].kind, SlotKind::Ok))
         };
         let forms_guaranteed = screen.selected == 0 || has_form_btn_now;
         for &a in &sim_cands {
             if chosen_sim.len() >= k_limit {
                 break;
             }
-            if forms_guaranteed && is_guaranteed_action(a) {
+            if forms_guaranteed && is_form_action(a) {
                 continue;
             }
             if let Some(ref eb) = best_end[a] {
@@ -4246,12 +4219,12 @@ pub fn decide_custom_screen_with_telemetry(
                 }
             }
         }
-        // Always include all legal form-list entries (e.g. every Cross), non-Redeal special
-        // buttons (Beast Out, Soul/FormOffer, Capsule), and (v4) 0-chip OK conservation hold so
-        // elemental/aura counter-forms and chip conservation are always physics-checked.
+        // Always include all legal form-list entries (e.g. every Cross) and non-Redeal special
+        // buttons (Beast Out, Soul/FormOffer, Capsule) so elemental/aura counter-forms and
+        // transformations are always physics-checked.
         if screen.selected == 0 || has_form_btn_now {
             for &a in &sim_cands {
-                if is_guaranteed_action(a) && !chosen_sim.contains(&a) {
+                if is_form_action(a) && !chosen_sim.contains(&a) {
                     if let Some(ref eb) = best_end[a] {
                         let sig = hand_sig(eb);
                         if !seen_sigs.contains(&sig) {
