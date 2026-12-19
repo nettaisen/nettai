@@ -243,6 +243,7 @@ class HybridModel(nn.Module):
         use_state_eval_v3: bool = False,
         use_state_eval_v4: bool = False,
         use_state_eval_v5: bool = False,
+        eval_hidden: int = 512,
     ):
         super().__init__()
         self.spec = spec
@@ -253,6 +254,9 @@ class HybridModel(nn.Module):
         self.use_state_eval_v3 = use_state_eval_v3 or self.use_state_eval_v4
         self.use_state_eval_v2 = use_state_eval_v2 or self.use_state_eval_v3
         self.use_state_eval = use_state_eval or self.use_state_eval_v2
+        if eval_hidden not in (512, 768, 1024):
+            raise ValueError(f"eval_hidden must be 512, 768, or 1024, got {eval_hidden}")
+        self.eval_hidden = eval_hidden
         pointer = spec.set(cfg.pointer_set)
         self.n_slots = pointer.count
         self.n_entries = spec.screen_actions - self.n_slots
@@ -314,14 +318,18 @@ class HybridModel(nn.Module):
                 + (24 if self.use_state_eval_v4 else 0)
                 + (144 if self.use_state_eval_v5 else 0)
             )
-            self.eval_fc1 = nn.Linear(eval_in, 512)
-            self.eval_fc2 = nn.Linear(512, 256)
-            self.eval_fc3 = nn.Linear(256, 256)
-            self.eval_out = nn.Linear(256, 3)
+            h1 = self.eval_hidden
+            h2 = h1 // 2
+            self.eval_fc1 = nn.Linear(eval_in, h1)
+            self.eval_fc2 = nn.Linear(h1, h2)
+            self.eval_fc3 = nn.Linear(h2, h2)
+            self.eval_out = nn.Linear(h2, 3)
             if self.use_state_eval_v2:
-                self.eval_lt_fc1 = nn.Linear(eval_in, 256)
-                self.eval_lt_fc2 = nn.Linear(256, 128)
-                self.eval_lt_out = nn.Linear(128, 2)
+                lt_h1 = h1 // 2
+                lt_h2 = h1 // 4
+                self.eval_lt_fc1 = nn.Linear(eval_in, lt_h1)
+                self.eval_lt_fc2 = nn.Linear(lt_h1, lt_h2)
+                self.eval_lt_out = nn.Linear(lt_h2, 2)
                 out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out, self.eval_lt_out)
             else:
                 out_layers = (self.value2, self.hp2, self.vhand2, self.fight2, self.opp2, self.entry2, self.ptr2, self.eval_out)

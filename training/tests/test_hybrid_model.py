@@ -445,6 +445,47 @@ def test_pytorch_rust_state_eval_v5_parity(tmp_path):
         assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
 
 
+@pytest.mark.parametrize("eval_hidden", [768, 1024])
+def test_pytorch_rust_state_eval_wide_parity(tmp_path, eval_hidden):
+    """Verify scaled StateEval v4 (768 and 1024 hidden width) PyTorch <-> Rust parity."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    torch.manual_seed(71 + eval_hidden)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    m = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v4=True, eval_hidden=eval_hidden)
+    with torch.no_grad():
+        for mod in (m.eval_film_ctx, m.eval_film_hand, m.eval_film_form, m.eval_film_folder):
+            mod.weight.normal_(0.0, 0.20)
+            mod.bias.normal_(0.0, 0.08)
+    m.eval()
+
+    pool = nettai_gym.HybridPool(games=["exe6"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=6,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=233,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    idxs = np.where(batch["phase"] == 1)[0][:6]
+    assert len(idxs) >= 2
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+    with torch.no_grad():
+        py_se = m.forward_state_eval(obs)
+        py_lt = m.forward_state_eval_lt(obs)
+
+    wpath = tmp_path / f"state_eval_v4_w{eval_hidden}.safetensors"
+    save_hybrid_weights(m, wpath, levels=DEFAULT_LEVELS, k=4)
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert rs["state_eval_lt"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+        assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
+
+
 def test_duel_seeds_matches_separate_mirrored_deals():
     bridge = pytest.importorskip("nettai_gym")
     pool = bridge.HybridPool(["exe6", "exe5"], threads=3, max_fight_ticks=300)

@@ -305,11 +305,19 @@ struct FastLeafV2 {
 
 /// Decoupled long-term strategic trunk (`eval_lt_*`): trained strictly on full-game outcomes so
 /// long-horizon planning (Cross conservation, bug fixes, late-game survival) never pollutes the
-/// tactical CRN trunk (`eval_fc1..3`).
-struct StateEvalLt {
-    fc1: LeafLinear<256>,
-    fc2: LeafLinear<128>,
-    out: Linear,
+/// tactical CRN trunk (`eval_fc1..3`). Supports standard (`256->128`) and scaled (`384->192`, `512->256`).
+enum StateEvalLt {
+    W256 { fc1: LeafLinear<256>, fc2: LeafLinear<128>, out: Linear },
+    W384 { fc1: LeafLinear<384>, fc2: LeafLinear<192>, out: Linear },
+    W512 { fc1: LeafLinear<512>, fc2: LeafLinear<256>, out: Linear },
+}
+
+/// Residual MLP trunk for `StateEval` (`eval_fc1..3`, `eval_out`), supporting standard `512->256->256`
+/// and scaled `768->384->384` / `1024->512->512` widths with full const-generic SIMD auto-vectorization.
+enum StateEvalMlp {
+    W512 { fc1: LeafLinear<512>, fc2: LeafLinear<256>, fc3: LeafLinear<256>, out: Linear },
+    W768 { fc1: LeafLinear<768>, fc2: LeafLinear<384>, fc3: LeafLinear<384>, out: Linear },
+    W1024 { fc1: LeafLinear<1024>, fc2: LeafLinear<512>, fc3: LeafLinear<512>, out: Linear },
 }
 
 /// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3/v4/v5`:
@@ -341,10 +349,7 @@ struct StateEval {
     has_avail_forms: bool,
     has_folder_max: bool,
     has_navi_split: bool,
-    fc1: LeafLinear<512>,
-    fc2: LeafLinear<256>,
-    fc3: LeafLinear<256>,
-    out: Linear,
+    mlp: StateEvalMlp,
     lt: Option<StateEvalLt>,
     film: Option<StateEvalFilm>,
 }
@@ -615,14 +620,54 @@ impl Network {
                     + if has_avail_forms { 24 } else { 0 }
                     + if has_folder_max { 24 } else { 0 }
                     + if has_navi_split { 144 } else { 0 };
+                let fc1_rows = w.0.get("eval_fc1.weight").map_or(512, |t| {
+                    if t.shape.len() == 2 { t.shape[0] } else { 512 }
+                });
                 let lt = if w.0.contains_key("eval_lt_fc1.weight") {
-                    Some(StateEvalLt {
-                        fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 256, eval_in)?),
-                        fc2: LeafLinear::pack(w.linear("eval_lt_fc2", 128, 256)?),
-                        out: w.linear("eval_lt_out", 2, 128)?,
+                    let lt_rows = w.0.get("eval_lt_fc1.weight").map_or(256, |t| {
+                        if t.shape.len() == 2 { t.shape[0] } else { 256 }
+                    });
+                    Some(match lt_rows {
+                        256 => StateEvalLt::W256 {
+                            fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 256, eval_in)?),
+                            fc2: LeafLinear::pack(w.linear("eval_lt_fc2", 128, 256)?),
+                            out: w.linear("eval_lt_out", 2, 128)?,
+                        },
+                        384 => StateEvalLt::W384 {
+                            fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 384, eval_in)?),
+                            fc2: LeafLinear::pack(w.linear("eval_lt_fc2", 192, 384)?),
+                            out: w.linear("eval_lt_out", 2, 192)?,
+                        },
+                        512 => StateEvalLt::W512 {
+                            fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 512, eval_in)?),
+                            fc2: LeafLinear::pack(w.linear("eval_lt_fc2", 256, 512)?),
+                            out: w.linear("eval_lt_out", 2, 256)?,
+                        },
+                        other => return Err(format!("unsupported eval_lt_fc1 width {other} (expected 256, 384, or 512)")),
                     })
                 } else {
                     None
+                };
+                let mlp = match fc1_rows {
+                    512 => StateEvalMlp::W512 {
+                        fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
+                        fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
+                        fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
+                        out: w.linear("eval_out", 3, 256)?,
+                    },
+                    768 => StateEvalMlp::W768 {
+                        fc1: LeafLinear::pack(w.linear("eval_fc1", 768, eval_in)?),
+                        fc2: LeafLinear::pack(w.linear("eval_fc2", 384, 768)?),
+                        fc3: LeafLinear::pack(w.linear("eval_fc3", 384, 384)?),
+                        out: w.linear("eval_out", 3, 384)?,
+                    },
+                    1024 => StateEvalMlp::W1024 {
+                        fc1: LeafLinear::pack(w.linear("eval_fc1", 1024, eval_in)?),
+                        fc2: LeafLinear::pack(w.linear("eval_fc2", 512, 1024)?),
+                        fc3: LeafLinear::pack(w.linear("eval_fc3", 512, 512)?),
+                        out: w.linear("eval_out", 3, 512)?,
+                    },
+                    other => return Err(format!("unsupported eval_fc1 width {other} (expected 512, 768, or 1024)")),
                 };
                 let film = if w.0.contains_key("eval_film_ctx.weight") {
                     let ctx_dim = gw + 32 + 96 + 48 + 32;
@@ -657,10 +702,7 @@ impl Network {
                     has_avail_forms,
                     has_folder_max,
                     has_navi_split,
-                    fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
-                    fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
-                    fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
-                    out: w.linear("eval_out", 3, 256)?,
+                    mlp,
                     lt,
                     film,
                 })
@@ -1717,33 +1759,51 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
 
     debug_assert_eq!(at, eval_in);
 
-    let mut h1 = [0.0f32; 512];
-    se.fc1.relu(&feat[..at], &[], &mut h1);
-    let mut h2 = [0.0f32; 256];
-    se.fc2.relu(&h1, &[], &mut h2);
-    let mut h3 = [0.0f32; 256];
-    se.fc3.relu_add(&h2, &h2, &mut h3);
     let mut out = [0.0f32; 5];
-    for r in 0..3 {
-        let row = &se.out.w[r * 256..(r + 1) * 256];
-        let mut acc = se.out.b[r];
-        for c in 0..256 {
-            acc += row[c] * h3[c];
-        }
-        out[r] = acc;
+    macro_rules! run_mlp {
+        ($n1:expr, $n2:expr, $fc1:expr, $fc2:expr, $fc3:expr, $lin_out:expr) => {{
+            let mut h1 = [0.0f32; $n1];
+            $fc1.relu(&feat[..at], &[], &mut h1);
+            let mut h2 = [0.0f32; $n2];
+            $fc2.relu(&h1, &[], &mut h2);
+            let mut h3 = [0.0f32; $n2];
+            $fc3.relu_add(&h2, &h2, &mut h3);
+            for r in 0..3 {
+                let row = &$lin_out.w[r * $n2..(r + 1) * $n2];
+                let mut acc = $lin_out.b[r];
+                for c in 0..$n2 {
+                    acc += row[c] * h3[c];
+                }
+                out[r] = acc;
+            }
+        }};
+    }
+    match &se.mlp {
+        StateEvalMlp::W512 { fc1, fc2, fc3, out: lin_out } => run_mlp!(512, 256, fc1, fc2, fc3, lin_out),
+        StateEvalMlp::W768 { fc1, fc2, fc3, out: lin_out } => run_mlp!(768, 384, fc1, fc2, fc3, lin_out),
+        StateEvalMlp::W1024 { fc1, fc2, fc3, out: lin_out } => run_mlp!(1024, 512, fc1, fc2, fc3, lin_out),
     }
     if let Some(ref lt) = se.lt {
-        let mut l1 = [0.0f32; 256];
-        lt.fc1.relu(&feat[..at], &[], &mut l1);
-        let mut l2 = [0.0f32; 128];
-        lt.fc2.relu(&l1, &[], &mut l2);
-        for r in 0..2 {
-            let row = &lt.out.w[r * 128..(r + 1) * 128];
-            let mut acc = lt.out.b[r];
-            for c in 0..128 {
-                acc += row[c] * l2[c];
-            }
-            out[3 + r] = acc;
+        macro_rules! run_lt {
+            ($n1:expr, $n2:expr, $fc1:expr, $fc2:expr, $lin_out:expr) => {{
+                let mut l1 = [0.0f32; $n1];
+                $fc1.relu(&feat[..at], &[], &mut l1);
+                let mut l2 = [0.0f32; $n2];
+                $fc2.relu(&l1, &[], &mut l2);
+                for r in 0..2 {
+                    let row = &$lin_out.w[r * $n2..(r + 1) * $n2];
+                    let mut acc = $lin_out.b[r];
+                    for c in 0..$n2 {
+                        acc += row[c] * l2[c];
+                    }
+                    out[3 + r] = acc;
+                }
+            }};
+        }
+        match lt {
+            StateEvalLt::W256 { fc1, fc2, out: lin_out } => run_lt!(256, 128, fc1, fc2, lin_out),
+            StateEvalLt::W384 { fc1, fc2, out: lin_out } => run_lt!(384, 192, fc1, fc2, lin_out),
+            StateEvalLt::W512 { fc1, fc2, out: lin_out } => run_lt!(512, 256, fc1, fc2, lin_out),
         }
     }
     out

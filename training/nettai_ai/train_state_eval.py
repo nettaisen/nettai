@@ -380,6 +380,7 @@ def main() -> None:
     parser.add_argument("--v3", action="store_true", help="StateEval v3: v2 + board/status/hand-conditioned FiLM modulation (eval_film_*)")
     parser.add_argument("--v4", action="store_true", help="StateEval v4: v3 + own_folder FiLM modulation + folder_max(24) pooling")
     parser.add_argument("--v5", action="store_true", help="StateEval v5: v4 + separated own/enemy Navi(48+48) & non-Navi max(48) + navi FiLM residual")
+    parser.add_argument("--eval-hidden", type=int, default=0, choices=[0, 512, 768, 1024], help="StateEval MLP hidden width (0 = inherit from base or 512)")
     parser.add_argument("--td-lambda", type=float, default=0.85, help="TD(lambda) bootstrap for eval_lt targets (1.0 = pure Monte Carlo outcome Z)")
     parser.add_argument("--competitive-share", type=float, default=0.5, help="fraction of training deals using procedural high-synergy competitive builds (0.0 = pure random)")
     parser.add_argument("--competitive-archive", type=Path, default=None, help="directory containing evolved exe6/exe5/exe4.toml build archives")
@@ -464,6 +465,8 @@ def main() -> None:
     use_v4 = args.v4 or use_v5 or ("eval_film_folder.weight" in base_state)
     use_v3 = args.v3 or use_v4 or ("eval_film_ctx.weight" in base_state)
     use_v2 = args.v2 or use_v3 or ("eval_lt_fc1.weight" in base_state)
+    base_eval_hidden = int(base_state["eval_fc1.weight"].shape[0]) if "eval_fc1.weight" in base_state else 512
+    eval_hidden = args.eval_hidden if args.eval_hidden > 0 else base_eval_hidden
     model = HybridModel(
         spec,
         cfg,
@@ -472,6 +475,7 @@ def main() -> None:
         use_state_eval_v3=use_v3,
         use_state_eval_v4=use_v4,
         use_state_eval_v5=use_v5,
+        eval_hidden=eval_hidden,
     ).to(device)
     # Copy all matching Transformer + StateEval tensors from base, preserving pretrained
     # weights while gently initializing any newly-added zeroed feature slices (e.g. own_bugs, own_folder, avail_forms, folder_max).
@@ -502,6 +506,30 @@ def main() -> None:
             copied_eval += 1
             continue
         if own[k].shape != v.shape:
+            # Function-preserving MLP width expansion (e.g. 512 -> 768 or 1024):
+            # copy pretrained sub-block cleanly into [0..r, 0..c], gently init extra input rows
+            # and near-zero extra outgoing columns so Epoch-0 predictions match the base model!
+            if (
+                k.startswith(("eval_fc", "eval_out", "eval_lt_"))
+                and own[k].ndim == v.ndim
+                and all(own[k].shape[d] >= v.shape[d] for d in range(v.ndim))
+            ):
+                v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
+                fresh = own[k].clone()
+                if v.ndim == 2:
+                    r0, c0 = v.shape
+                    own[k].zero_()
+                    if own[k].shape[0] > r0:
+                        own[k][r0:, :c0] = fresh[r0:, :c0] * 0.05
+                    if own[k].shape[1] > c0:
+                        # Near-zero outgoing weights from new hidden units preserve base output at Ep 0.
+                        own[k][:, c0:] = fresh[:, c0:] * 0.01
+                    own[k][:r0, :c0].copy_(v_dev)
+                elif v.ndim == 1:
+                    r0 = v.shape[0]
+                    own[k].zero_()
+                    own[k][:r0].copy_(v_dev)
+                copied_eval += 1
             continue
         if k.startswith("eval_"):
             v_dev = v.to(device=own[k].device, dtype=own[k].dtype)
@@ -550,6 +578,7 @@ def main() -> None:
         use_state_eval_v3=base_is_v3,
         use_state_eval_v4=base_is_v4,
         use_state_eval_v5=base_is_v5,
+        eval_hidden=base_eval_hidden,
     ).to(device)
     base_eval_m.load_state_dict(base_state, strict=False)
     base_eval_m.eval()

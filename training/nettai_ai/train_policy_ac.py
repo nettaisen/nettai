@@ -47,6 +47,7 @@ def load_checkpoint(path: Path, spec, device: torch.device) -> tuple[HybridModel
     has_se_v4 = has_se_v5 or ("eval_film_folder.weight" in state)
     has_se_v3 = has_se_v4 or ("eval_film_ctx.weight" in state)
     has_se_v2 = has_se_v3 or ("eval_lt_fc1.weight" in state)
+    eval_hidden = int(state["eval_fc1.weight"].shape[0]) if "eval_fc1.weight" in state else 512
     model = HybridModel(
         spec,
         cfg,
@@ -55,6 +56,7 @@ def load_checkpoint(path: Path, spec, device: torch.device) -> tuple[HybridModel
         use_state_eval_v3=has_se_v3,
         use_state_eval_v4=has_se_v4,
         use_state_eval_v5=has_se_v5,
+        eval_hidden=eval_hidden,
     )
     model.load_state_dict(state, strict=False)
     return model.to(device).eval(), meta
