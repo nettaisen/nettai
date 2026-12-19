@@ -636,57 +636,36 @@ pub fn competitive_folder(
         }
     }
 
-    // 4. Fill Mega cap (strictly preferring Mega chips in `primary_codes` or `*`; off-code only if starved).
+    // 4. Fill Mega cap (preferring Mega chips in `primary_codes` or `*`, while allowing strong off-code Mega splashes).
     let mega_cap = (5 + b.stats[side as usize].mega_level as usize).min(9);
     let mega_target = mega_cap.saturating_sub(picks.below(2)).max(2);
-    let on_code_megas: Vec<(ChipHandle, ChipCode, f32)> = pool
+    let megas: Vec<(ChipHandle, ChipCode, f32)> = pool
         .iter()
         .zip(&weights)
-        .filter(|&(id, _)| content.chip(*id).class == ChipClass::Mega)
+        .filter(|&(id, _)| content.chip(*id).class == ChipClass::Mega && !content.chip(*id).flags.contains(ChipFlags::DARK))
         .filter_map(|(&id, &w)| {
             let d = content.chip(id);
-            d.codes
-                .iter()
-                .copied()
-                .find(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c))
-                .map(|c| (id, c, w))
+            if let Some(c) = d.codes.iter().copied().find(|c| *c == ChipCode::ASTERISK || primary_codes.contains(c)) {
+                Some((id, c, w * 2.5))
+            } else {
+                d.codes.first().copied().map(|c| (id, c, w))
+            }
         })
         .collect();
     let mut mega_added = 0usize;
-    if !on_code_megas.is_empty() {
-        let mw: Vec<f32> = on_code_megas.iter().map(|x| x.2).collect();
+    if !megas.is_empty() {
+        let mw: Vec<f32> = megas.iter().map(|x| x.2).collect();
         for _ in 0..(mega_target * 6) {
             if mega_added >= mega_target || chips.len() >= FOLDER_SIZE {
                 break;
             }
             let Some(i) = pick_weighted(&mw, picks) else { break };
-            let (id, code, _) = on_code_megas[i];
+            let (id, code, _) = megas[i];
             if chips.iter().any(|c| c.id == id) {
                 continue;
             }
             if try_push(&mut chips, b, id, code) {
                 mega_added += 1;
-            }
-        }
-    }
-    if mega_added < 2 {
-        let any_megas: Vec<(ChipHandle, ChipCode, f32)> = pool
-            .iter()
-            .zip(&weights)
-            .filter(|&(id, _)| content.chip(*id).class == ChipClass::Mega)
-            .filter_map(|(&id, &w)| content.chip(id).codes.first().copied().map(|c| (id, c, w)))
-            .collect();
-        if !any_megas.is_empty() {
-            let mw: Vec<f32> = any_megas.iter().map(|x| x.2).collect();
-            for _ in 0..8 {
-                if mega_added >= 2 || chips.len() >= FOLDER_SIZE {
-                    break;
-                }
-                let Some(i) = pick_weighted(&mw, picks) else { break };
-                let (id, code, _) = any_megas[i];
-                if try_push(&mut chips, b, id, code) {
-                    mega_added += 1;
-                }
             }
         }
     }
@@ -711,10 +690,13 @@ pub fn competitive_folder(
                     target_n: usize,
                     allow_off_code: bool,
                     pred: &dyn Fn(ChipHandle, Option<&[f32; 25]>) -> f32| {
-        let mut cands: Vec<(ChipHandle, ChipCode, f32)> = Vec::new();
+        let mut cands: Vec<(ChipHandle, ChipCode, bool, f32)> = Vec::new();
         for &id in pool {
             let d = content.chip(id);
-            if d.class != ChipClass::Standard || d.flags.contains(ChipFlags::DARK) {
+            if !matches!(d.class, ChipClass::Standard | ChipClass::Mega) || d.flags.contains(ChipFlags::DARK) {
+                continue;
+            }
+            if d.class == ChipClass::Mega && chips.iter().any(|c| c.id == id) {
                 continue;
             }
             let s = pred(id, prof_of(id));
@@ -723,23 +705,34 @@ pub fn competitive_folder(
             }
             if let Some(code) = pick_code_for(id, picks) {
                 let mult = if code == ChipCode::ASTERISK { 2.5 } else { 1.4 };
-                cands.push((id, code, s * mult));
+                cands.push((id, code, true, s * mult));
             } else if allow_off_code && let Some(&code) = d.codes.first() {
-                cands.push((id, code, s * 0.25));
+                let mult = if d.class == ChipClass::Mega { 0.80 } else { 0.30 };
+                cands.push((id, code, false, s * mult));
             }
         }
         if cands.is_empty() {
             return;
         }
-        let cw: Vec<f32> = cands.iter().map(|x| x.2).collect();
+        let cw: Vec<f32> = cands.iter().map(|x| x.3).collect();
         let mut added = 0usize;
         for _ in 0..24 {
             if added >= target_n || chips.len() >= FOLDER_SIZE {
                 break;
             }
             let Some(i) = pick_weighted(&cw, picks) else { break };
-            let (id, code, _) = cands[i];
-            let want = (2 + picks.below(2)).min(target_n - added);
+            let (id, code, on_code, _) = cands[i];
+            let d = content.chip(id);
+            if d.class == ChipClass::Mega && chips.iter().any(|c| c.id == id) {
+                continue;
+            }
+            let want = if d.class == ChipClass::Mega {
+                1
+            } else if on_code {
+                (2 + picks.below(2)).min(target_n - added)
+            } else {
+                (1 + picks.below(2)).min(target_n - added)
+            };
             for _ in 0..want {
                 if try_push(chips, b, id, code) {
                     added += 1;
@@ -755,7 +748,7 @@ pub fn competitive_folder(
     if profiles.is_some() {
         // 5a. Invis / invulnerability defense (2-3 copies, e.g. Invis *).
         let n_invis = 2 + picks.below(2);
-        add_role(&mut chips, &mut ast_added, b, picks, n_invis, false, &|_id, p| {
+        add_role(&mut chips, &mut ast_added, b, picks, n_invis, true, &|_id, p| {
             p.map_or(0.0, |p| if p[10] > 0.5 { 1.0 } else { 0.0 })
         });
         // 5b. Counter-trap (`AntiDmg`) + Barrier/LifeAura defense (2-4 copies total).
@@ -768,17 +761,17 @@ pub fn competitive_folder(
         });
         // 5c. Area theft (`AreaGrab` / `PanelGrab`, 2-4 copies).
         let n_area = 2 + picks.below(3);
-        add_role(&mut chips, &mut ast_added, b, picks, n_area, false, &|_id, p| {
+        add_role(&mut chips, &mut ast_added, b, picks, n_area, true, &|_id, p| {
             p.map_or(0.0, |p| if p[7] > 0.15 { 0.5 + 3.0 * p[7] } else { 0.0 })
         });
         // 5d. Aura-dispel / Wind utility (1-2 copies, e.g. WindRack *, NorthWind *, AirSpin).
         let n_wind = 1 + picks.below(2);
-        add_role(&mut chips, &mut ast_added, b, picks, n_wind, false, &|_id, p| {
+        add_role(&mut chips, &mut ast_added, b, picks, n_wind, true, &|_id, p| {
             p.map_or(0.0, |p| if p[24] > 0.5 { 1.0 } else { 0.0 })
         });
         // 5e. Gauge tempo (`FastGauge`/`FullCust` for fast archetypes, `SlowGauge` for BusterTank; 1-2 copies).
         let n_gauge = 1 + picks.below(2);
-        add_role(&mut chips, &mut ast_added, b, picks, n_gauge, false, &|_id, p| {
+        add_role(&mut chips, &mut ast_added, b, picks, n_gauge, true, &|_id, p| {
             p.map_or(0.0, |p| {
                 if opts.prefer_gauge >= 0 && p[16] > 0.15 {
                     p[16]

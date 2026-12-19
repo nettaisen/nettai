@@ -242,13 +242,15 @@ class HybridModel(nn.Module):
         use_state_eval_v2: bool = False,
         use_state_eval_v3: bool = False,
         use_state_eval_v4: bool = False,
+        use_state_eval_v5: bool = False,
     ):
         super().__init__()
         self.spec = spec
         self.cfg = cfg
         self.use_fl2 = use_fl2
-        self.use_state_eval_v4 = use_state_eval_v4
-        self.use_state_eval_v3 = use_state_eval_v3 or use_state_eval_v4
+        self.use_state_eval_v5 = use_state_eval_v5
+        self.use_state_eval_v4 = use_state_eval_v4 or use_state_eval_v5
+        self.use_state_eval_v3 = use_state_eval_v3 or self.use_state_eval_v4
         self.use_state_eval_v2 = use_state_eval_v2 or self.use_state_eval_v3
         self.use_state_eval = use_state_eval or self.use_state_eval_v2
         pointer = spec.set(cfg.pointer_set)
@@ -310,6 +312,7 @@ class HybridModel(nn.Module):
                 gw + 320 + 96 + 224 + 48 + 24 + 24
                 + (24 if self.use_state_eval_v2 else 0)
                 + (24 if self.use_state_eval_v4 else 0)
+                + (144 if self.use_state_eval_v5 else 0)
             )
             self.eval_fc1 = nn.Linear(eval_in, 512)
             self.eval_fc2 = nn.Linear(512, 256)
@@ -337,6 +340,10 @@ class HybridModel(nn.Module):
                     self.eval_film_folder = nn.Linear(64, 48)
                     nn.init.zeros_(self.eval_film_folder.weight)
                     nn.init.zeros_(self.eval_film_folder.bias)
+                if self.use_state_eval_v5:
+                    self.eval_film_navi = nn.Linear(96, 64)
+                    nn.init.zeros_(self.eval_film_navi.weight)
+                    nn.init.zeros_(self.eval_film_navi.bias)
         elif use_fl2:
             self.fl2_names = nn.Embedding(spec.buckets + 1, 12, padding_idx=0)
             nn.init.normal_(self.fl2_names.weight, std=0.05)
@@ -643,14 +650,29 @@ class HybridModel(nn.Module):
         p_mx = torch.where(pm.any(dim=1, keepdim=True), p_mx, torch.zeros_like(p_mx))
         f_panel = torch.cat([p_grid, p_mean, p_mx], dim=-1)
 
-        # 3. objects: mean(48) + max(48) = 96 (HP unmasked!)
+        # 3. objects: mean(48) + max(48) = 96 (HP unmasked!), plus v5 separated own/opp Navi + non-Navi objects (+144)
         om = obs["mask"]["objects"]
+        ox = obs["x"]["objects"]
         oh = _proj12_relu("objects", self.eval_obj)
         omf = om.unsqueeze(-1).to(dt)
         o_mean = (oh * omf).sum(dim=1) / omf.sum(dim=1).clamp(min=1.0)
         o_mx = oh.masked_fill(~om.unsqueeze(-1), float("-inf")).max(dim=1).values
         o_mx = torch.where(om.any(dim=1, keepdim=True), o_mx, torch.zeros_like(o_mx))
         f_obj = torch.cat([o_mean, o_mx], dim=-1)
+        f_navi_split = None
+        own_navi_emb = None
+        opp_navi_emb = None
+        if self.use_state_eval_v5:
+            own_om = om & (ox[..., 11] > 0.5)
+            opp_om = om & (ox[..., 12] > 0.5)
+            oth_om = om & ~(own_om | opp_om)
+            own_navi_emb = oh.masked_fill(~own_om.unsqueeze(-1), float("-inf")).max(dim=1).values
+            own_navi_emb = torch.where(own_om.any(dim=1, keepdim=True), own_navi_emb, torch.zeros((B, 48), dtype=dt, device=dev))
+            opp_navi_emb = oh.masked_fill(~opp_om.unsqueeze(-1), float("-inf")).max(dim=1).values
+            opp_navi_emb = torch.where(opp_om.any(dim=1, keepdim=True), opp_navi_emb, torch.zeros((B, 48), dtype=dt, device=dev))
+            oth_obj_emb = oh.masked_fill(~oth_om.unsqueeze(-1), float("-inf")).max(dim=1).values
+            oth_obj_emb = torch.where(oth_om.any(dim=1, keepdim=True), oth_obj_emb, torch.zeros((B, 48), dtype=dt, device=dev))
+            f_navi_split = torch.cat([own_navi_emb, opp_navi_emb, oth_obj_emb], dim=-1)
 
         # 4. hand: tok0..tok4 (5*32=160) + sum/5.0(32) + used(32) = 224
         hm = obs["mask"]["hand"]
@@ -678,11 +700,13 @@ class HybridModel(nn.Module):
             avail_any = avail_m.any(dim=1, keepdim=True)
             f_avail = (fh * avail_m.unsqueeze(-1).to(dt)).sum(dim=1) * 0.2
 
-        # StateEval v3/v4: board/status/form/hand-summary FiLM modulation on hand, form, and (v4) own_folder slots.
+        # StateEval v3/v4/v5: board/status/form/hand-summary (+ v5 undiluted own/opp Navi) FiLM modulation.
         ch = None
         if self.use_state_eval_v3:
             ctx = torch.cat([f_gen, p_mean, p_mx, f_obj, own_mx, opp_mx, h_sum_raw], dim=-1)
             ch = F.relu(self.eval_film_ctx(ctx))
+            if self.use_state_eval_v5 and own_navi_emb is not None and opp_navi_emb is not None:
+                ch = F.relu(ch + self.eval_film_navi(torch.cat([own_navi_emb, opp_navi_emb], dim=-1)))
             fh_mod = self.eval_film_hand(ch)
             hg = 1.0 + torch.tanh(fh_mod[:, :32])
             hb = fh_mod[:, 32:]
@@ -735,6 +759,9 @@ class HybridModel(nn.Module):
         # 9. v4 folder_max: max(24) over FiLM-modulated own_folder tokens (appended after avail_forms for lossless v3->v4 warm-start!)
         if f_folder_max is not None:
             parts.append(f_folder_max)
+        # 10. v5 navi_split: undiluted own_navi(48) + opp_navi(48) + other_obj_max(48) (appended for lossless v4->v5 warm-start!)
+        if f_navi_split is not None:
+            parts.append(f_navi_split)
 
         return torch.cat(parts, dim=-1)
 

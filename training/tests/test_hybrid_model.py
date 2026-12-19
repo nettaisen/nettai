@@ -378,6 +378,71 @@ def test_pytorch_rust_state_eval_v4_parity(tmp_path):
         assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
 
 
+def test_pytorch_rust_state_eval_v5_parity(tmp_path):
+    """Verify StateEval v5 lossless v4->v5 warm-start AND non-zero Navi-split + navi FiLM PyTorch <-> Rust parity."""
+    nettai_gym = pytest.importorskip("nettai_gym")
+    torch.manual_seed(53)
+    spec = parse_hybrid_spec(nettai_gym.hybrid_spec())
+    m_v4 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v4=True)
+    m_v5 = HybridModel(spec, MODEL_SIZES["tiny"], use_state_eval_v5=True)
+    with torch.no_grad():
+        for mod in (m_v4.eval_film_ctx, m_v4.eval_film_hand, m_v4.eval_film_form, m_v4.eval_film_folder):
+            mod.weight.normal_(0.0, 0.25)
+            mod.bias.normal_(0.0, 0.10)
+        st4 = m_v4.state_dict()
+        st5 = m_v5.state_dict()
+        for k, v in st4.items():
+            if k in ("eval_fc1.weight", "eval_lt_fc1.weight"):
+                st5[k][:, : v.shape[1]].copy_(v)
+                st5[k][:, v.shape[1] :].zero_()
+            elif k in st5 and st5[k].shape == v.shape:
+                st5[k].copy_(v)
+        m_v5.load_state_dict(st5)
+    m_v4.eval()
+    m_v5.eval()
+
+    pool = nettai_gym.HybridPool(games=["exe6"], threads=2, max_fight_ticks=1200)
+    batch = pool.collect(
+        rounds=8,
+        seat0={"kind": "heuristic", "level": "normal"},
+        seat1={"kind": "bot", "name": "masher"},
+        seed=211,
+        delay=(8, 12),
+        k=4,
+        record_seats=(True, False),
+        fight_sample_rate=0.5,
+    )
+    assert batch["n"] >= 4
+    phase = batch["phase"]
+    fight_idxs = np.where(phase == 1)[0][:6]
+    screen_idxs = np.where(phase == 2)[0][:4]
+    idxs = np.concatenate([fight_idxs, screen_idxs])
+    obs = unpack_csr_batch(batch, idxs, spec, torch.device("cpu"))
+    assert obs["mask"]["objects"].any(), "test states must include object tokens"
+
+    # 1. Exact identity warm-start from v4 when eval_film_navi & new navi_split columns are zero.
+    with torch.no_grad():
+        assert torch.allclose(m_v4.forward_state_eval(obs), m_v5.forward_state_eval(obs), atol=1e-5)
+        assert torch.allclose(m_v4.forward_state_eval_lt(obs), m_v5.forward_state_eval_lt(obs), atol=1e-5)
+
+        # 2. Populate non-zero navi FiLM + navi_split weights and verify exact PyTorch <-> Rust parity.
+        m_v5.eval_film_navi.weight.normal_(0.0, 0.30)
+        m_v5.eval_film_navi.bias.normal_(0.0, 0.12)
+        m_v5.eval_fc1.weight[:, -144:].normal_(0.0, 0.20)
+        m_v5.eval_lt_fc1.weight[:, -144:].normal_(0.0, 0.20)
+        for p in m_v5.parameters():
+            p.mul_(1.2)
+        py_se = m_v5.forward_state_eval(obs)
+        py_lt = m_v5.forward_state_eval_lt(obs)
+
+    wpath = tmp_path / "state_eval_v5_parity.safetensors"
+    save_hybrid_weights(m_v5, wpath, levels=DEFAULT_LEVELS, k=4)
+    for row, idx in enumerate(idxs):
+        rs = nettai_gym.hybrid_rust_forward(str(wpath), batch, int(idx))
+        assert rs["state_eval"] is not None
+        assert rs["state_eval_lt"] is not None
+        assert np.max(np.abs(py_se[row].numpy() - rs["state_eval"])) < 1e-4
+        assert np.max(np.abs(py_lt[row].numpy() - rs["state_eval_lt"])) < 1e-4
 
 
 def test_duel_seeds_matches_separate_mirrored_deals():

@@ -3265,8 +3265,9 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         let mut c = base.clone();
         let mut und = 0u32;
         let mut t = 0u32;
-        let cap = h * 4 + 120;
-        while und < h && t < cap {
+        let base_cap = h * 4 + 120;
+        let mut ever_dimmed = false;
+        while und < h && t < if ever_dimmed { 540 } else { base_cap } {
             let mut p = [Keys::empty(); 2];
             p[me] = if t < s_ft { s_keys } else { s_after };
             p[other_idx] = if t < 4 { o_keys } else { o_after };
@@ -3274,7 +3275,9 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                 break;
             }
             t += 1;
-            if !c.is_dimmed() {
+            if c.is_dimmed() {
+                ever_dimmed = true;
+            } else {
                 und += 1;
             }
             if c.round_end().is_some() || !sim::fight_runs(&c) {
@@ -3282,6 +3285,110 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             }
         }
         c
+    };
+    let step_roll_chip = |base: &Battle, s_keys: Keys, s_ft: u32, s_after: Keys, o_keys: Keys, o_after: Keys, h: u32| -> (Battle, Option<u32>) {
+        let mut c = base.clone();
+        let reads_a0 = c.dimmed_key_reads(side, Keys::A);
+        let attacks0 = count_side_attacks(&c, side);
+        let mut und = 0u32;
+        let mut t = 0u32;
+        let base_cap = h * 4 + 120;
+        let mut ever_dimmed = false;
+        while und < h && t < if ever_dimmed { 540 } else { base_cap } {
+            let mut p = [Keys::empty(); 2];
+            p[me] = if t < s_ft { s_keys } else { s_after };
+            p[other_idx] = if t < 4 { o_keys } else { o_after };
+            if !sim::step_battle(&mut c, p) {
+                break;
+            }
+            t += 1;
+            if c.is_dimmed() {
+                ever_dimmed = true;
+            } else {
+                und += 1;
+            }
+            // Interactive dimming chip detected via exact engine protocol (`dimmed_key_reads`):
+            // probe fast timed `A|B` confirms so interactive Mega/Giga chips score their true damage!
+            if t >= 4 && c.is_dimmed() && c.dimmed_key_reads(side, Keys::A) != reads_a0 {
+                let run_aim = |st_b: &Battle, press_ab: bool| -> Battle {
+                    let mut b2 = st_b.clone();
+                    let mut u2 = 0u32;
+                    let mut t2 = 0u32;
+                    while u2 < 12 && t2 < 260 {
+                        let mut p2 = [Keys::empty(); 2];
+                        p2[me] = if press_ab && t2 < 2 { Keys::A | Keys::B } else { Keys::empty() };
+                        if !sim::step_battle(&mut b2, p2) {
+                            break;
+                        }
+                        t2 += 1;
+                        if !b2.is_dimmed() {
+                            u2 += 1;
+                        }
+                        if b2.round_end().is_some() || !sim::fight_runs(&b2) {
+                            break;
+                        }
+                    }
+                    b2
+                };
+                let mut best_leaf = run_aim(&c, false);
+                let mut best_v = eff_hp_diff_only(&best_leaf, side);
+                let mut best_delay: Option<u32> = None;
+                let mut future = c;
+                for si in 0..4u32 {
+                    if si > 0 {
+                        let mut ok = true;
+                        for _ in 0..16u32 {
+                            if !sim::step_battle(&mut future, [Keys::empty(); 2]) || !future.is_dimmed() {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if !ok {
+                            break;
+                        }
+                    }
+                    let leaf = run_aim(&future, true);
+                    let v = eff_hp_diff_only(&leaf, side);
+                    if v > best_v {
+                        best_v = v;
+                        best_leaf = leaf;
+                        best_delay = Some(si * 16);
+                    }
+                }
+                return (best_leaf, best_delay);
+            }
+            if c.round_end().is_some() || !sim::fight_runs(&c) {
+                break;
+            }
+        }
+        // Quiescence extension for slow/delayed chip attacks still in flight at `h`.
+        let has_atk = count_side_attacks(&c, side) > attacks0;
+        let delayed = !has_atk && chip_action_active(&c, side);
+        if c.round_end().is_none() && sim::fight_runs(&c) && (has_atk || delayed) {
+            let mut ext_und = und + if delayed { 72 } else { 24 };
+            let ext_cap = t + if delayed { 120 } else { 48 };
+            let mut in_windup = delayed;
+            while und < ext_und && t < ext_cap {
+                let mut p = [Keys::empty(); 2];
+                p[me] = s_after;
+                p[other_idx] = o_after;
+                if !sim::step_battle(&mut c, p) {
+                    break;
+                }
+                t += 1;
+                if !c.is_dimmed() {
+                    und += 1;
+                }
+                if in_windup && !chip_action_active(&c, side) {
+                    in_windup = false;
+                    ext_und = ext_und.min(und + 24);
+                }
+                if c.round_end().is_some() || !sim::fight_runs(&c) {
+                    break;
+                }
+            }
+        }
+        (c, None)
     };
 
     let can_b_of = |b: &Battle, s: u8| -> bool {
@@ -3303,7 +3410,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
     };
 
     let step_k = 6u32;
-    let max_total = ticks.saturating_mul(6).max(600);
+    let max_total = ticks.saturating_mul(12).max(1200);
     let mut undimmed = 0u32;
     let mut total = 0u32;
     let mut prev_me_b = false;
@@ -3386,6 +3493,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         let mut me_first = me_keep_b;
         let mut me_ft = step_k;
         let mut me_after = me_keep_b;
+        let mut me_confirm_delay: Option<u32> = None;
         if !cur.is_dimmed() && sim::navi_idle(&cur, side) {
             let st_m = if let Some((mut c, mut und, mut t)) = st_o_carry {
                 let cap = 32u32 * 4 + 120;
@@ -3417,7 +3525,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                 });
 
             if has_chip {
-                let l = step_roll(&cur, Keys::A | me_keep_b, 2, me_keep_b, opp_first, opp_after, 40);
+                let (l, cdelay) = step_roll_chip(&cur, Keys::A | me_keep_b, 2, me_keep_b, opp_first, opp_after, 40);
                 let v = eff_hp_diff_only(&l, side);
                 let state_changed = sim::owned_panel_count(&l, side) > sim::owned_panel_count(&st_m, side)
                     || sim::navi_status(&l, side) != sim::navi_status(&st_m, side)
@@ -3431,6 +3539,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                     me_first = Keys::A | me_keep_b;
                     me_ft = 2;
                     me_after = me_keep_b;
+                    me_confirm_delay = cdelay;
                 }
             }
             if me_b_full {
@@ -3645,11 +3754,24 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             }
         }
 
-        // Advance `cur` by `step_k` undimmed ticks.
+        // Advance `cur` by `step_k` undimmed ticks (delivering any interactive dimming confirm cleanly).
         let mut step_und = 0u32;
         let mut st = 0u32;
+        let cur_reads_a0 = cur.dimmed_key_reads(side, Keys::A);
+        let mut interactive_started_at: Option<u32> = None;
         while step_und < step_k && undimmed < ticks && total < max_total {
-            let k_me = if st < me_ft {
+            if let Some(delay) = me_confirm_delay
+                && interactive_started_at.is_none()
+                && cur.is_dimmed()
+                && cur.dimmed_key_reads(side, Keys::A) != cur_reads_a0
+            {
+                interactive_started_at = Some(st + delay);
+            }
+            let k_me = if let Some(at) = interactive_started_at
+                && cur.is_dimmed()
+            {
+                if st >= at && st < at + 2 { Keys::A | Keys::B } else { Keys::empty() }
+            } else if st < me_ft {
                 me_first
             } else if me_after == (Keys::LEFT | Keys::B) && st < me_ft + 2 {
                 Keys::LEFT | Keys::B

@@ -2337,7 +2337,7 @@ fn collect_fight_cf_worker(
                         let lt_end = net
                             .eval_state_eval_full(&obs)
                             .map_or(0.0, |[_, _, _, _, lt_fight]| (0.5 * lt_fight).tanh());
-                        hp_swing + 0.40 * (lt_end - (1.8 * hp_lead_leaf).tanh())
+                        hp_swing + 0.25 * (lt_end - (1.8 * hp_lead_leaf).tanh())
                     } else {
                         hp_swing
                     }

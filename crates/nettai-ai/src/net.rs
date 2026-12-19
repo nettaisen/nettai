@@ -312,21 +312,24 @@ struct StateEvalLt {
     out: Linear,
 }
 
-/// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3/v4`:
+/// Board/status/form/hand-conditioned FiLM modulation (`eval_film_*`) for `StateEval v3/v4/v5`:
 /// multiplicatively gates every individual hand slot, form embedding, and (v4) own-folder token
-/// against the current board, statuses/auras, panels, forms, and hand summary (`~5us` per leaf).
+/// against the current board, statuses/auras, panels, forms, hand summary, and (v5) undiluted
+/// own/enemy Navi embeddings (`~6us` per leaf).
 struct StateEvalFilm {
     ctx: LeafLinear<64>,
     hand: Linear,
     form: Linear,
     folder: Option<Linear>,
+    navi: Option<Linear>,
 }
 
 /// HP-aware Spatial + 5-chip-order NNUE state evaluator (`eval_*`):
 /// unmasked HP on general & player objects, 3x6 panel grid, all 5 ordered hand chips + sum + used,
-/// separate own/enemy + reserve available forms, column-major `LeafLinear` residual `512->256->256->3` MLP
-/// plus optional decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`)
-/// and optional v3/v4 hand/form/folder FiLM cross-interaction (`eval_film_*`).
+/// separate own/enemy + reserve available forms, (v5) explicit separated own/enemy Navi + non-Navi
+/// object embeddings, column-major `LeafLinear` residual `512->256->256->3` MLP plus optional
+/// decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`)
+/// and optional v3/v4/v5 hand/form/folder FiLM cross-interaction (`eval_film_*`).
 struct StateEval {
     names: Vec<f32>,
     panel: LeafLinear<16>,
@@ -337,6 +340,7 @@ struct StateEval {
     folder: LeafLinear<24>,
     has_avail_forms: bool,
     has_folder_max: bool,
+    has_navi_split: bool,
     fc1: LeafLinear<512>,
     fc2: LeafLinear<256>,
     fc3: LeafLinear<256>,
@@ -599,13 +603,18 @@ impl Network {
                 // v1: general(gw) + panels(320) + obj(96) + hand(224) + forms(48) + opp(24) + folder_sum(24)
                 // v2/v3: + avail_forms(24) (sum/5.0 over unmarked reserve form_list entries)
                 // v4: + folder_max(24) (max over FiLM-modulated own_folder tokens)
+                // v5: + own_navi(48) + opp_navi(48) + other_obj_max(48) (+144, total +192 over v1)
                 let eval_in_v1 = gw + 320 + 96 + 224 + 48 + 24 + 24;
                 let fc1_cols = w.0.get("eval_fc1.weight").map_or(eval_in_v1, |t| {
                     if t.shape.len() == 2 { t.shape[1] } else { eval_in_v1 }
                 });
-                let has_folder_max = fc1_cols == eval_in_v1 + 48;
+                let has_navi_split = fc1_cols == eval_in_v1 + 192;
+                let has_folder_max = fc1_cols == eval_in_v1 + 48 || has_navi_split;
                 let has_avail_forms = fc1_cols == eval_in_v1 + 24 || has_folder_max;
-                let eval_in = eval_in_v1 + if has_avail_forms { 24 } else { 0 } + if has_folder_max { 24 } else { 0 };
+                let eval_in = eval_in_v1
+                    + if has_avail_forms { 24 } else { 0 }
+                    + if has_folder_max { 24 } else { 0 }
+                    + if has_navi_split { 144 } else { 0 };
                 let lt = if w.0.contains_key("eval_lt_fc1.weight") {
                     Some(StateEvalLt {
                         fc1: LeafLinear::pack(w.linear("eval_lt_fc1", 256, eval_in)?),
@@ -622,11 +631,17 @@ impl Network {
                     } else {
                         None
                     };
+                    let navi = if w.0.contains_key("eval_film_navi.weight") {
+                        Some(w.linear("eval_film_navi", 64, 96)?)
+                    } else {
+                        None
+                    };
                     Some(StateEvalFilm {
                         ctx: LeafLinear::pack(w.linear("eval_film_ctx", 64, ctx_dim)?),
                         hand: w.linear("eval_film_hand", 64, 64)?,
                         form: w.linear("eval_film_form", 48, 64)?,
                         folder,
+                        navi,
                     })
                 } else {
                     None
@@ -641,6 +656,7 @@ impl Network {
                     folder: LeafLinear::pack(w.linear("eval_folder", 24, dw)?),
                     has_avail_forms,
                     has_folder_max,
+                    has_navi_split,
                     fc1: LeafLinear::pack(w.linear("eval_fc1", 512, eval_in)?),
                     fc2: LeafLinear::pack(w.linear("eval_fc2", 256, 512)?),
                     fc3: LeafLinear::pack(w.linear("eval_fc3", 256, 256)?),
@@ -1252,8 +1268,17 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
 /// -> `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
 fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     let gw = spec::SETS[spec::GENERAL].width;
-    let eval_in = gw + 320 + 96 + 224 + 48 + 24 + 24 + if se.has_avail_forms { 24 } else { 0 } + if se.has_folder_max { 24 } else { 0 };
-    let mut feat = [0.0f32; 1024];
+    let eval_in = gw
+        + 320
+        + 96
+        + 224
+        + 48
+        + 24
+        + 24
+        + if se.has_avail_forms { 24 } else { 0 }
+        + if se.has_folder_max { 24 } else { 0 }
+        + if se.has_navi_split { 144 } else { 0 };
+    let mut feat = [0.0f32; 1152];
     debug_assert!(eval_in <= feat.len());
     let mut at = 0usize;
 
@@ -1315,23 +1340,61 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         at += 320;
     }
 
-    // 3. objects: mean(48) + max(48) = 96 (HP UNMASKED!)
+    // 3. objects: mean(48) + max(48) = 96 (HP UNMASKED!), plus v5 separated own_navi(48) / opp_navi(48) / other_obj_max(48)
+    let mut own_navi_emb = [0.0f32; 48];
+    let mut opp_navi_emb = [0.0f32; 48];
+    let mut oth_obj_emb = [0.0f32; 48];
     {
         let buf = &obs.sets[spec::OBJECTS];
         let w = spec::SETS[spec::OBJECTS].width;
         let nid = spec::SETS[spec::OBJECTS].ids;
         let mut sum = [0.0f32; 48];
         let mut mx = [f32::NEG_INFINITY; 48];
+        let mut own_mx = [f32::NEG_INFINITY; 48];
+        let mut opp_mx = [f32::NEG_INFINITY; 48];
+        let mut oth_mx = [f32::NEG_INFINITY; 48];
+        let mut has_own_n = false;
+        let mut has_opp_n = false;
+        let mut has_oth_o = false;
         let mut cnt = 0usize;
         for i in 0..buf.mask.len() {
             if !buf.mask[i] {
                 continue;
             }
-            proj12_relu(&se.obj, &se.names, &buf.x[i * w..(i + 1) * w], &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..48]);
+            let src = &buf.x[i * w..(i + 1) * w];
+            proj12_relu(&se.obj, &se.names, src, &buf.ids[i * nid..(i + 1) * nid], &mut tmp[..48]);
             for j in 0..48 {
                 sum[j] += tmp[j];
                 if tmp[j] > mx[j] {
                     mx[j] = tmp[j];
+                }
+            }
+            if se.has_navi_split {
+                let is_own_p = src[spec::objects::player] > 0.5;
+                let is_opp_p = src[spec::objects::player + 1] > 0.5;
+                if is_own_p {
+                    has_own_n = true;
+                    for j in 0..48 {
+                        if tmp[j] > own_mx[j] {
+                            own_mx[j] = tmp[j];
+                        }
+                    }
+                }
+                if is_opp_p {
+                    has_opp_n = true;
+                    for j in 0..48 {
+                        if tmp[j] > opp_mx[j] {
+                            opp_mx[j] = tmp[j];
+                        }
+                    }
+                }
+                if !is_own_p && !is_opp_p {
+                    has_oth_o = true;
+                    for j in 0..48 {
+                        if tmp[j] > oth_mx[j] {
+                            oth_mx[j] = tmp[j];
+                        }
+                    }
                 }
             }
             cnt += 1;
@@ -1342,6 +1405,15 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
                 feat[at + j] = sum[j] * inv;
                 feat[at + 48 + j] = mx[j];
             }
+        }
+        if has_own_n {
+            own_navi_emb.copy_from_slice(&own_mx);
+        }
+        if has_opp_n {
+            opp_navi_emb.copy_from_slice(&opp_mx);
+        }
+        if has_oth_o {
+            oth_obj_emb.copy_from_slice(&oth_mx);
         }
         at += 96;
     }
@@ -1514,6 +1586,14 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         at += 24;
     }
 
+    // 10. v5 navi_split: undiluted own_navi(48) + opp_navi(48) + other_obj_max(48) (appended for lossless v4->v5 warm-start!)
+    if se.has_navi_split {
+        feat[at..at + 48].copy_from_slice(&own_navi_emb);
+        feat[at + 48..at + 96].copy_from_slice(&opp_navi_emb);
+        feat[at + 96..at + 144].copy_from_slice(&oth_obj_emb);
+        at += 144;
+    }
+
     // StateEval v3: board/status/form/hand-summary FiLM modulation on each hand slot & form slot.
     if let Some(ref film) = se.film {
         let ctx_dim = gw + 32 + 96 + 48 + 32;
@@ -1538,6 +1618,16 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
 
         let mut ch = [0.0f32; 64];
         film.ctx.relu(&ctx[..ctx_dim], &[], &mut ch);
+        if let Some(ref f_navi) = film.navi {
+            let mut navi_pair = [0.0f32; 96];
+            navi_pair[..48].copy_from_slice(&own_navi_emb);
+            navi_pair[48..96].copy_from_slice(&opp_navi_emb);
+            let mut navi_delta = [0.0f32; 64];
+            linear(f_navi, &navi_pair, &mut navi_delta);
+            for j in 0..64 {
+                ch[j] = (ch[j] + navi_delta[j]).max(0.0);
+            }
+        }
 
         let mut fh_mod = [0.0f32; 64];
         linear(&film.hand, &ch, &mut fh_mod);

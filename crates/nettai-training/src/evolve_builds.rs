@@ -150,6 +150,18 @@ impl EmpiricalRatings {
         (w + 6.0) / (n + 12.0)
     }
 
+    pub fn code_rate(&self, code: ChipCode) -> f32 {
+        if code == ChipCode::ASTERISK {
+            return 1.0;
+        }
+        if (code.0 as usize) < 26 {
+            let (w, n) = self.codes[code.0 as usize];
+            (w + 4.0) / (n + 8.0)
+        } else {
+            0.5
+        }
+    }
+
     pub fn entry_rates_map(&self) -> HashMap<u16, f32> {
         self.entries
             .iter()
@@ -714,14 +726,21 @@ pub fn mutate_folder_guided(
     }
     let is_buster = st.gauge_speed == GaugeSpeed::Slow || (st.attack >= 4 && st.rapid >= 4);
 
-    // Score each current chip slot so weaker / off-code / mismatched-gauge chips are dropped first!
+    // Score each current chip slot so weaker / mismatched-gauge chips are dropped first,
+    // while strong empirically-winning off-code splashes (Giga, Mega, or Standard) survive!
     let slot_badness = |fc: FolderChip| -> f32 {
         let d = content.chip(fc.id);
         let p = profs.get(fc.id.0 as usize);
-        let mut score = ratings.chip_rate(fc.id);
+        let rate = ratings.chip_rate(fc.id);
+        let mut score = rate;
         let on_code = fc.code == ChipCode::ASTERISK || primary_codes.contains(&fc.code);
-        if !on_code && d.class != ChipClass::Giga {
-            score -= 0.25;
+        if !on_code {
+            match d.class {
+                ChipClass::Giga => {}
+                ChipClass::Mega => score -= if rate >= 0.48 { 0.04 } else { 0.12 },
+                ChipClass::Standard => score -= if rate >= 0.50 { 0.08 } else { 0.20 },
+                _ => score -= 0.15,
+            }
         }
         if let Some(p) = p {
             // Penalize SloGauge on low-Atk non-buster builds and FstGauge on SlowBuster builds!
@@ -756,8 +775,10 @@ pub fn mutate_folder_guided(
         return Ok(false);
     }
 
-    // Build empirically-weighted replacement candidates strictly in `primary_codes` or `*` (plus Gigas if Giga cap open).
-    let mut cands: Vec<(ChipHandle, ChipCode, f32)> = Vec::new();
+    // Build empirically-weighted replacement candidates: primary codes & `*` at full weight,
+    // plus off-code splashes across ALL classes (Giga, Mega, and Standard) whenever empirically
+    // strong or high-utility so real meta splashes emerge naturally from win-rate selection.
+    let mut cands: Vec<(ChipHandle, ChipCode, bool, f32)> = Vec::new();
     for &id in &pool {
         let d = content.chip(id);
         if d.flags.contains(ChipFlags::DARK) {
@@ -772,21 +793,34 @@ pub fn mutate_folder_guided(
                 continue;
             }
         }
-        let code_opt = if d.codes.contains(&ChipCode::ASTERISK) {
-            Some(ChipCode::ASTERISK)
-        } else if let Some(&c) = d.codes.iter().find(|c| primary_codes.contains(c)) {
-            Some(c)
-        } else if d.class == ChipClass::Giga {
-            d.codes.first().copied()
-        } else {
-            None
-        };
-        let Some(code) = code_opt else { continue };
         let rate = ratings.chip_rate(id);
+        let high_util = p.is_some_and(|p| p[10] > 0.5 || p[7] > 0.5 || p[11] > 0.5 || p[24] > 0.5) || d.trap.is_some();
+        let best_off_code = || -> Option<ChipCode> {
+            d.codes
+                .iter()
+                .copied()
+                .max_by(|&a, &b| ratings.code_rate(a).total_cmp(&ratings.code_rate(b)))
+        };
+        let (code, on_code, splash_mult) = if d.codes.contains(&ChipCode::ASTERISK) {
+            (ChipCode::ASTERISK, true, 1.0)
+        } else if let Some(&c) = d.codes.iter().find(|c| primary_codes.contains(c)) {
+            (c, true, 1.0)
+        } else if d.class == ChipClass::Giga {
+            let Some(c) = best_off_code() else { continue };
+            (c, false, 1.0)
+        } else if d.class == ChipClass::Mega {
+            let Some(c) = best_off_code() else { continue };
+            let m = if rate >= 0.50 || high_util { 0.55 } else { 0.25 };
+            (c, false, m)
+        } else {
+            let Some(c) = best_off_code() else { continue };
+            let m = if rate >= 0.52 || high_util { 0.22 } else { 0.06 };
+            (c, false, m)
+        };
         // Strong nonlinear preference for proven winners!
-        let mut w = (rate / 0.50).powf(4.0);
+        let mut w = (rate / 0.50).powf(4.0) * splash_mult;
         if let Some(p) = p {
-            if p[10] > 0.5 || p[7] > 0.5 || p[11] > 0.5 || p[24] > 0.5 || d.trap.is_some() {
+            if high_util {
                 w *= 1.5;
             }
             if (!is_buster && p[16] > 0.15) || (is_buster && p[16] < -0.15) {
@@ -796,13 +830,13 @@ pub fn mutate_folder_guided(
         if matches!(d.class, ChipClass::Mega | ChipClass::Giga) {
             w *= 1.6;
         }
-        cands.push((id, code, w.max(0.01)));
+        cands.push((id, code, on_code, w.max(0.01)));
     }
     if cands.is_empty() {
         return Ok(false);
     }
 
-    let cw: Vec<f32> = cands.iter().map(|x| x.2).collect();
+    let cw: Vec<f32> = cands.iter().map(|x| x.3).collect();
     let total_w: f32 = cw.iter().sum();
     let pick_cand = |picks: &mut Picks| -> usize {
         let mut u = ((picks.next() >> 11) as f64 / (1u64 << 53) as f64) as f32 * total_w;
@@ -819,13 +853,14 @@ pub fn mutate_folder_guided(
         if chips.len() >= FOLDER_SIZE {
             break;
         }
-        let (id, code, _) = cands[pick_cand(picks)];
+        let (id, code, on_code, _) = cands[pick_cand(picks)];
         let d = content.chip(id);
         if matches!(d.class, ChipClass::Mega | ChipClass::Giga) && chips.iter().any(|c| c.id == id) {
             continue;
         }
         let want = if d.class == ChipClass::Standard {
-            (2 + picks.below(3)).min(FOLDER_SIZE - chips.len())
+            let copies = if on_code { 2 + picks.below(3) } else { 1 + picks.below(2) };
+            copies.min(FOLDER_SIZE - chips.len())
         } else {
             1
         };
