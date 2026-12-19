@@ -246,7 +246,10 @@ fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
     if other_hp == 0 && own_hp > 0 {
         return 1.5;
     }
-    own_frac - other_frac
+    // Nonlinear HP-ratio survival utility: values equal HP trades negatively when behind in HP
+    // (avoiding suicidal trades) and positively when ahead (pressing lethal advantage).
+    let lin = own_frac - other_frac;
+    lin + 0.25 * lin / (own_frac + other_frac + 0.15)
 }
 
 /// Evaluate a battle leaf state with `V(leaf)` (zero heuristics!).
@@ -1812,7 +1815,7 @@ pub fn decide_fight_recording(
     };
     if threat_w > 0.0
         && knobs.candidates >= 6
-        && sim::navi_idle(&sim, other)
+        && (sim::navi_idle(&sim, other) || opp_vis_buster_held)
         && sim::navi_ref(&sim, other).is_some_and(|r| sim::seen_to(&sim, r, side))
         && (threat_b_active || opp_vis_buster_held)
     {
