@@ -73,7 +73,7 @@ use crate::screens::{Screen, ScreenId, practice, settings};
 use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::{Dialog, Shell};
 use crate::sound::Cue;
-use nettai_gamepad::Button;
+use anypad::Button;
 use nettai_battle::{BattleResult, ContentHash};
 use nettai_frontend::driver::{Driver, StopReason};
 use nettai_frontend::lobby::{Agreement, Settings};

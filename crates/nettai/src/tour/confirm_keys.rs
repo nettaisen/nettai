@@ -11,7 +11,7 @@ use super::{Pair, SETTLE, Step, Tour};
 use crate::input::Buttons;
 use crate::errors::UserError;
 use crate::input::{Bindings, button_index};
-use nettai_gamepad::Button;
+use anypad::Button;
 use crate::screens::ScreenId;
 use crate::shell::App;
 use slint::ComponentHandle;

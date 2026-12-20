@@ -105,7 +105,7 @@ Esc opens the menu during a battle. Everything can be rebound in Settings.
 
 ## Building from source
 
-You need Rust (stable, edition 2024), CMake (for SDL), and the Legacy Collection.
+You need Rust (stable, edition 2024) and the Legacy Collection.
 
 ```sh
 git clone --recursive https://github.com/nettaisen/nettai.git
@@ -116,8 +116,8 @@ cargo run --release -p nettai
 In an existing clone or a new worktree, run `git submodule update --init` to get the content. Run from the
 repository, the app plays the checkout's `content/` and downloads nothing.
 
-On Linux, also install the development packages for ALSA, fontconfig, udev, Wayland and xkbcommon (on
-Debian/Ubuntu: `cmake pkg-config libasound2-dev libfontconfig1-dev libudev-dev libwayland-dev libxkbcommon-dev`).
+On Linux, also install the development packages for ALSA, fontconfig, Wayland and xkbcommon (on
+Debian/Ubuntu: `pkg-config libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev`).
 
 ### The ROMs
 
@@ -176,7 +176,7 @@ and the WASI SDK; see [docs/app.md](docs/app.md) §6.
 | `crates/nettai-netplay`, `nettai-rtc`, `nettai-signaling` | Rollback netplay, its WebRTC transport, and the signaling server's protocol and client |
 | `crates/nettai-replay`, `nettai-video` | The replay format; replays exported as MP4 |
 | `crates/nettai`, `nettai-ui` | The app (Slint), and its UI files |
-| `crates/nettai-files`, `nettai-threads`, `nettai-dialogs`, `nettai-gamepad` | What the app asks of the system, the same on the desktop, in a browser and on a phone, a crate a concern |
+| `crates/nettai-files`, `nettai-threads`, `nettai-dialogs` | What the app asks of the system, the same on the desktop, in a browser and on a phone, a crate a concern |
 | `crates/nettai-updater` | The app's own updates from the GitHub releases: Velopack's on the desktop, the release's APK on Android |
 | `crates/nettai-tools` | `nettai-tool`, the command line |
 | `crates/nettai-training`, `training/` | A learned AI opponent (work in progress): the Rust side and the Python trainer |

@@ -227,12 +227,11 @@ jobs:
         with:
           name: icons
           path: ${{ runner.temp }}/icons
-      # ALSA (cpal), fontconfig (Slint's text), udev (SDL's gamepads), Wayland and xkbcommon (the window); squashfs-tools
-      # for vpk's AppImage.
+      # ALSA (cpal), fontconfig (Slint's text), Wayland and xkbcommon (the window); squashfs-tools for vpk's AppImage.
       - name: Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends cmake pkg-config libasound2-dev libfontconfig1-dev libudev-dev libwayland-dev libxkbcommon-dev squashfs-tools
+          sudo apt-get install --yes --no-install-recommends pkg-config libasound2-dev libfontconfig1-dev libwayland-dev libxkbcommon-dev squashfs-tools
       - name: Rust
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2

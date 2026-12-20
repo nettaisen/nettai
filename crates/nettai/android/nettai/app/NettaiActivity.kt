@@ -16,15 +16,15 @@ import android.view.inputmethod.EditorInfo
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
+import anypad.Gamepads
 import com.google.androidgamesdk.GameActivity
 import com.google.androidgamesdk.gametextinput.InputConnection
 import com.google.androidgamesdk.gametextinput.Settings
-import nettai.gamepad.NettaiGamepads
 
 /**
  * The app's activity: Android's GameActivity, which loads the library (the manifest's android.app.lib_name) and runs
  * its android_main (crates/nettai/src/activity.rs). A GameActivity's Java side sees input before native code (a
- * NativeActivity's doesn't), so a gamepad's events go to nettai-gamepad first ([NettaiGamepads]), and winit, the
+ * NativeActivity's doesn't), so a gamepad's events go to anypad first ([Gamepads]), and winit, the
  * app's window, never makes touches of a stick's motion.
  */
 class NettaiActivity : GameActivity() {
@@ -55,10 +55,10 @@ class NettaiActivity : GameActivity() {
 
     private external fun safeArea(left: Int, top: Int, right: Int, bottom: Int)
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = NettaiGamepads.take(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = Gamepads.take(event) || super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        NettaiGamepads.take(event) || super.dispatchGenericMotionEvent(event)
+        Gamepads.take(event) || super.dispatchGenericMotionEvent(event)
 
     /**
      * What the soft keyboard typed, to the field being typed in (crates/nettai/src/activity.rs: `typed`): [before]

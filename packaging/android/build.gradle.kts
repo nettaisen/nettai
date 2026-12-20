@@ -6,11 +6,12 @@
 //   nettai.version      the version, and nettai.versionCode its number (0.17.0: 17000)
 //   nettai.verifier     rustls-platform-verifier's AAR (its Kotlin, which the certificate checks call through JNI,
 //                       and its network security config), pinned by package.sh
+//   nettai.anypad       anypad's android folder (its Kotlin), where cargo has that crate's source
 //   nettai.keystore     the keystore to sign with, nettai.keystorePassword its password and nettai.keyAlias the key's
 //   nettai.debuggable   1: the APK says it is debuggable (`adb shell run-as` reads and writes its files)
 //
 // The Kotlin is every crate's android/ folder's (the app's NettaiActivity, NettaiAwake and NettaiHaptics,
-// nettai-dialogs' NettaiFiles, nettai-gamepad's NettaiGamepads), compiled by AGP's own Kotlin; R8 shrinks it with the
+// nettai-dialogs' NettaiFiles) and anypad's (Gamepads), compiled by AGP's own Kotlin; R8 shrinks it with the
 // libraries' and takes out what nothing uses (the Kotlin standard library's most of all), keeping what the native code
 // calls by name (proguard-rules.pro).
 plugins {
@@ -39,7 +40,7 @@ android {
 
     sourceSets["main"].apply {
         manifest.srcFile("AndroidManifest.xml")
-        kotlin.srcDirs(crates.listFiles()!!.map { it.resolve("android") }.filter { it.isDirectory }.sorted())
+        kotlin.srcDirs(crates.listFiles()!!.map { it.resolve("android") }.filter { it.isDirectory }.sorted() + file(setting("nettai.anypad")))
         jniLibs.srcDir(out.resolve("jniLibs"))
         assets.srcDir(out.resolve("assets"))
         res.srcDir(out.resolve("res"))

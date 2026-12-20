@@ -2618,7 +2618,7 @@ A replay that fails as it is opened, or whose engine stops as it plays, is its l
 ## 8. Behind the screens
 
 1. **Gamepads** through `https://github.com/tangobattle/gamepad-facade` (a git dependency); gilrs goes. (Since
-   2026-10-30 the workspace's own nettai-gamepad, which started as it.)
+   2026-10-30 the workspace's own nettai-gamepad, which started as it, and since 2026-12-19 `anypad`.)
 2. **Invite codes** are issued by the signaling server (`signaling/`), which the client asks for one; the client
    never makes one up. Six characters of an alphabet without look-alikes, shown grouped in threes.
 3. **In battle**, Start opens nettai's menu and the game's own pause never runs; L never runs away.
