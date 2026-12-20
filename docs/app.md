@@ -1607,11 +1607,18 @@ one).
     adb shell am start -n net.n1gp.nettai/nettai.app.NettaiActivity
 
 The Legacy Collection's ROMs go in as the app keeps them, its data folder's `.stowed/roms/<code>.zip` (copied in with
-`adb shell run-as net.n1gp.nettai`), or through CHOOSE FOLDER from a folder pushed to the device. A gamepad's
-presses are `adb shell input gamepad keyevent --duration 150 KEYCODE_BUTTON_B` (and the d-pad's keycodes), a
-stick's `adb shell input joystick motionevent MOVE 0 0.95`.
+`adb shell run-as net.n1gp.nettai`), or through CHOOSE FOLDER from a folder pushed to the device. A gamepad is
+one `adb shell uinput -` makes of the JSON lines on its input, for as long as that stays open (`adb shell input gamepad`
+sends events that come from no device, which anypad leaves alone). An Xbox 360 controller, its d-pad pressed to the
+right and let go (a `command` of `inject` takes type, code and value triples as Linux's input events have them: 1 and
+305 is B, 3 and 0 the left stick across, -32768 to 32767):
 
-**What ran** (2026-10-29, the emulator: Android 16, Pixel 8 size, 1080×2400): the first start's screen; the games'
+    {"id":1,"command":"register","name":"Microsoft X-Box 360 pad","vid":1118,"pid":654,"bus":"usb","configuration":[{"type":100,"data":[1,3]},{"type":101,"data":[304,305,307,308,310,311,314,315,316,317,318]},{"type":103,"data":[0,1,16,17]}],"abs_info":[{"code":0,"info":{"value":0,"minimum":-32768,"maximum":32767,"fuzz":16,"flat":128,"resolution":0}},{"code":1,"info":{"value":0,"minimum":-32768,"maximum":32767,"fuzz":16,"flat":128,"resolution":0}},{"code":16,"info":{"value":0,"minimum":-1,"maximum":1,"fuzz":0,"flat":0,"resolution":0}},{"code":17,"info":{"value":0,"minimum":-1,"maximum":1,"fuzz":0,"flat":0,"resolution":0}}]}
+    {"id":1,"command":"inject","events":[3,16,1,0,0,0]}
+    {"id":1,"command":"inject","events":[3,16,0,0,0,0]}
+
+**What ran** (2026-12-19, with anypad, the release APK: such a controller's d-pad and stick moving a dialog's focus, its
+button bound to A pressing OK, and the app going on as it was unplugged. 2026-10-29, the emulator: Android 16, Pixel 8 size, 1080×2400): the first start's screen; the games'
 content downloaded over HTTPS; with the ROMs in, BN6 loaded and the main menu with its demo battle; Play, a field
 typed on the soft keyboard and with `adb shell input text`, a new build, its page, Practice, a battle on the custom
 screen; the phone turned to landscape and back; the app sent home and brought back (the window made anew, the
