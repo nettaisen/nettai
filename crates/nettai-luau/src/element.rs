@@ -120,6 +120,29 @@ pub(crate) fn primary_value(lua: &Lua, n: u8) -> mlua::Result<LuaValue> {
     if (n as usize) < PRIMARY_ELEMENTS.len() { crate::choice::value_of(lua, ChoiceKind::PrimaryElement, n) } else { Ok(LuaValue::Nil) }
 }
 
+/// Registry key for the 512-slot 1-based Lua array of interned `Element` / `SecondaryElements`.
+static ELEMENT_CACHE_KEY: u8 = 0;
+
+/// Push an interned `Element(b)` or `SecondaryElements(b & 0xF0)` directly onto `state`'s stack
+/// if already cached (returns `false` on first-ever miss so caller can fall back and intern it).
+#[inline]
+pub(crate) unsafe fn push_cached(state: *mut mlua::ffi::lua_State, at: usize) -> bool {
+    unsafe {
+        if mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &ELEMENT_CACHE_KEY as *const u8 as *const _)
+            == mlua::ffi::LUA_TTABLE
+        {
+            if mlua::ffi::lua_rawgeti(state, -1, (at + 1) as mlua::ffi::lua_Integer) != mlua::ffi::LUA_TNIL {
+                mlua::ffi::lua_remove(state, -2);
+                return true;
+            }
+            mlua::ffi::lua_pop(state, 2);
+            return false;
+        }
+        mlua::ffi::lua_pop(state, 1);
+        false
+    }
+}
+
 /// The values made so far, one per byte: the elements, then their
 /// secondary elements' views.
 #[derive(Default)]
@@ -138,8 +161,30 @@ fn interned(lua: &Lua, at: usize, make: impl FnOnce() -> mlua::Result<AnyUserDat
     let mut kept = interned.0.borrow_mut();
     if kept.is_empty() {
         kept.resize(512, None);
+        let tbl = lua.create_table()?;
+        lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+            unsafe {
+                raw.push(&tbl)?;
+                mlua::ffi::lua_rawsetp(raw.state(), mlua::ffi::LUA_REGISTRYINDEX, &ELEMENT_CACHE_KEY as *const u8 as *const _);
+            }
+            Ok(())
+        })?;
     }
     kept[at] = Some(ud.clone());
+    drop(kept);
+    let _ = lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+        unsafe {
+            let state = raw.state();
+            if mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &ELEMENT_CACHE_KEY as *const u8 as *const _)
+                == mlua::ffi::LUA_TTABLE
+            {
+                raw.push(&ud)?;
+                mlua::ffi::lua_rawseti(state, -2, (at + 1) as mlua::ffi::lua_Integer);
+            }
+            mlua::ffi::lua_pop(state, 1);
+        }
+        Ok(())
+    });
     Ok(ud)
 }
 

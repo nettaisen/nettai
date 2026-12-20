@@ -30,8 +30,11 @@ pub fn presses_l(t: u32, at: u32) -> bool {
 
 /// Step `b` one tick with full `PlayerTick` inputs; returns `false` if the engine stopped or panicked.
 pub fn step_ticks(b: &mut Battle, ticks: [PlayerTick; 2]) -> bool {
-    let input = nettai_netplay::standin::tick_input(b, ticks.map(|t| t.word()));
-    let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.step(&input)));
+    let r = &b.round;
+    let events = nettai_battle::battle::TickEvents {
+        link_closed: r.top == nettai_battle::battle::top::END && r.mode == 0 && r.sub == 4 && r.init == 4,
+    };
+    let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.tick(&ticks, events)));
     match stepped {
         Ok(()) => !b.is_stopped(),
         Err(_) => false,
@@ -41,6 +44,50 @@ pub fn step_ticks(b: &mut Battle, ticks: [PlayerTick; 2]) -> bool {
 /// Step `b` one tick with raw held buttons for both sides.
 pub fn step_battle(b: &mut Battle, held: [Keys; 2]) -> bool {
     step_ticks(b, held.map(PlayerTick::buttons))
+}
+
+/// Fast inner-loop step without per-tick `catch_unwind` (callers must wrap the rollout loop in `catch_unwind`
+/// or tolerate engine stop checks). Bit-for-bit identical to [`step_battle`].
+#[inline]
+pub fn step_battle_unchecked(b: &mut Battle, held: [Keys; 2]) -> bool {
+    let r = &b.round;
+    let events = nettai_battle::battle::TickEvents {
+        link_closed: r.top == nettai_battle::battle::top::END && r.mode == 0 && r.sub == 4 && r.init == 4,
+    };
+    b.tick(&held.map(PlayerTick::buttons), events);
+    !b.is_stopped()
+}
+
+thread_local! {
+    static SCRATCH_BATTLES: std::cell::RefCell<Vec<Box<Battle>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Run `f` with a zero-allocation thread-local scratch [`Battle`] populated via `Battle::clone_from(src)`.
+/// Safely supports nested calls via a small per-thread stack of scratch buffers.
+pub fn with_scratch_battle<R>(src: &Battle, f: impl FnOnce(&mut Battle) -> R) -> R {
+    struct Guard(Option<Box<Battle>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if let Some(b) = self.0.take() {
+                SCRATCH_BATTLES.with(|pool| {
+                    let mut v = pool.borrow_mut();
+                    if v.len() < 4 {
+                        v.push(b);
+                    }
+                });
+            }
+        }
+    }
+    let buf = SCRATCH_BATTLES.with(|pool| pool.borrow_mut().pop());
+    let b = match buf {
+        Some(mut existing) => {
+            (*existing).clone_from(src);
+            existing
+        }
+        None => Box::new(src.clone()),
+    };
+    let mut guard = Guard(Some(b));
+    f(guard.0.as_mut().unwrap())
 }
 
 /// Publicly visible held charge button for the opponent of `viewer`.

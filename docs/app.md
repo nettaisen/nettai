@@ -217,10 +217,10 @@ arrive. While the battle has the keys, they don't reach the menus. The battle's 
 - in a practice battle, R (or F5) starts the set over, unless the player bound it to a button;
 - in an online match, Tab held shows both builds (§4): no button can be bound to it.
 
-**The gamepads** are read through nettai-gamepad (the workspace's crate: SDL3 on the desktop, the browser's Gamepad
-API, GameController on iOS and Android's gamepad events, behind one small API; it started as
-tangobattle/gamepad-facade, the user's choice) and polled each frame (`input::Pad`). Every pad plays the one
-player:
+**The gamepads** are read through [anypad](https://github.com/bigfarts/anypad) (the user's own library, all Rust: the
+controllers themselves over HID and USB on the desktop, with the system's interfaces for the rest; the browser's
+Gamepad API, GameController on iOS and Android's gamepad events) and polled each frame (`input::Pad`). It is a port of
+SDL's gamepads, and took the place of SDL3 on 2026-12-19. Every pad plays the one player:
 
 - the buttons are bound as the keys are; the defaults lie as a Nintendo pad's face buttons do (the user: "A should be gamepad east,
   B should be gamepad south, navi change left should be gamepad west, navi change right be gamepad north"): the east button A, the
@@ -232,13 +232,11 @@ player:
 
 In the menus the same presses navigate (§11), and the key hints switch to the pad's buttons once it is used.
 
-**A terminate request closes the app** (`quit.rs`: the system's SIGTERM, and SIGINT, a terminal's Ctrl+C). It
-did nothing before: the gamepads' library starts SDL, which takes both signals and turns each into an event of
-its own queue, and the library hands on a pad's events alone, so only a kill ended the app. The app takes the
-two signals itself once SDL has started (the last to take them has them): its handler writes a byte to a pipe,
-and a thread waiting on the pipe ends the window's event loop on the window's thread, so `main` returns as it
-does when the window's close button is pressed, and what the app holds is dropped in order (a recording's file
-flushed, a link closed; the settings are written as each changes). A second request while it closes is the
+**A terminate request closes the app** (`quit.rs`: the system's SIGTERM, and SIGINT, a terminal's Ctrl+C). Left to
+the system, either would end it where it stands, so the app takes the two signals itself: its handler writes a byte
+to a pipe, and a thread waiting on the pipe ends the window's event loop on the window's thread, so `main` returns
+as it does when the window's close button is pressed, and what the app holds is dropped in order (a recording's file
+flushed, a link closed, the controllers put back as they were; the settings are written as each changes). A second request while it closes is the
 system's own again. Run on macOS: the app ended with status 0 in 0.3 to 0.4 seconds, from the main menu and
 from a practice battle, on SIGTERM and on SIGINT. Windows has no such signals and nothing is taken there.
 
@@ -1471,12 +1469,9 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   samples every platform's codecs are, made the MP4 the same way. The MP4 is made in the temporary folder's
   `outgoing` and handed over once whole (above).
 - **Input:** touch is the on-screen pad (`TouchPad`, battle.slint; §11, "The on-screen pad"), which takes the
-  window's touches itself, every finger its own; no touch screen has run it. Gamepads are nettai-gamepad's phone
-  backends (no SDL there: its iOS joystick code needs its UIKit video, its Android one its Java classes): iOS's
-  GameController framework (every pad with the extended gamepad profile, read each poll), and Android's gamepad
-  key and motion events, which the activity hands over before the rest of the app hears them (below, "Android").
-  No pad has run: the iOS backend's calls ran on macOS (the same framework) with none attached, and Android's ran
-  in the emulator on events adb made.
+  window's touches itself, every finger its own; no touch screen has run it. Gamepads are anypad's on a phone as everywhere: iOS's GameController
+  framework, and Android's gamepad key and motion events, which the activity hands over before the rest of the app
+  hears them (below, "Android"). No real pad has run.
 - **Text:** the system's input method works through winit on iOS; on Android, below.
 - **Updates:** Android's app updates itself from the release's APK (§19, "Updates"; nettai-updater's
   `platform/android.rs`). iOS's is its sideloading tool's (AltStore's source, §19): it has nettai-updater's
@@ -1555,11 +1550,10 @@ GameActivity's Java side takes first (below); what winit 0.30's Android input la
   its text back into keys, which looped through `Typing`.
 - **Gamepads:** a GameActivity's Java side sees input before native code (a NativeActivity's doesn't), so the
   activity's `dispatchKeyEvent` and `dispatchGenericMotionEvent` give a gamepad's or a joystick's events (by their
-  source) to nettai-gamepad first: its Kotlin (`crates/nettai-gamepad/android/nettai/gamepad/NettaiGamepads.kt`)
-  hands each to Rust through native methods (a key's down and up; a motion's sticks, hat and triggers) and keeps it
-  from the rest of the app, so winit never makes touches of a stick's motion; any other key goes on, as a
-  keyboard's. The app's thread takes what was handed over at its next poll, mapped by `android_map.rs`; pads come
-  and go by a look at `InputDevice.getDeviceIds` each second. The default binding is Nintendo's layout: East is
+  source) to anypad first: its Kotlin (`Gamepads.kt`, in the crate's own source) hands each to Rust through native
+  methods and keeps it from the rest of the app, so winit never makes touches of a stick's motion; any other key goes
+  on, as a keyboard's. The app's thread takes what they come to at its next poll; pads come and go by a look at
+  `InputDevice.getDeviceIds` each second. The default binding is Nintendo's layout: East is
   the GBA's A, South its B.
 
 **The APK:** `packaging/android/package.sh`, arm64, Android 8 (API 26) and later, target API 34. The script makes
@@ -1575,7 +1569,8 @@ then runs Gradle in packaging/android on them (their paths as `-P` properties): 
 Gradle 9.8.1 and checks its zip's SHA-256; `build.gradle.kts` is AGP 9.5.0 with its own Kotlin (2.2.10), on a
 JDK 17 (`JAVA_HOME`). Gradle
 - compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`, `NettaiAwake` and `NettaiHaptics`,
-  nettai-gamepad's `NettaiGamepads`, nettai-dialogs' `NettaiFiles`, nettai-updater's `NettaiUpdater`);
+  nettai-dialogs' `NettaiFiles`, nettai-updater's `NettaiUpdater`) and anypad's `Gamepads`, from the source cargo has
+  of it;
 - adds GameActivity (`androidx.games:games-activity:4.4.0`), AppCompat (`androidx.appcompat:appcompat:1.7.1`,
   GameActivity's base class) and the verifier's AAR;
 - shrinks the code and resources with R8 (`proguard-rules.pro` keeps what native code finds by name: the crates'
@@ -1612,11 +1607,18 @@ one).
     adb shell am start -n net.n1gp.nettai/nettai.app.NettaiActivity
 
 The Legacy Collection's ROMs go in as the app keeps them, its data folder's `.stowed/roms/<code>.zip` (copied in with
-`adb shell run-as net.n1gp.nettai`), or through CHOOSE FOLDER from a folder pushed to the device. A gamepad's
-presses are `adb shell input gamepad keyevent --duration 150 KEYCODE_BUTTON_B` (and the d-pad's keycodes), a
-stick's `adb shell input joystick motionevent MOVE 0 0.95`.
+`adb shell run-as net.n1gp.nettai`), or through CHOOSE FOLDER from a folder pushed to the device. A gamepad is
+one `adb shell uinput -` makes of the JSON lines on its input, for as long as that stays open (`adb shell input gamepad`
+sends events that come from no device, which anypad leaves alone). An Xbox 360 controller, its d-pad pressed to the
+right and let go (a `command` of `inject` takes type, code and value triples as Linux's input events have them: 1 and
+305 is B, 3 and 0 the left stick across, -32768 to 32767):
 
-**What ran** (2026-10-29, the emulator: Android 16, Pixel 8 size, 1080×2400): the first start's screen; the games'
+    {"id":1,"command":"register","name":"Microsoft X-Box 360 pad","vid":1118,"pid":654,"bus":"usb","configuration":[{"type":100,"data":[1,3]},{"type":101,"data":[304,305,307,308,310,311,314,315,316,317,318]},{"type":103,"data":[0,1,16,17]}],"abs_info":[{"code":0,"info":{"value":0,"minimum":-32768,"maximum":32767,"fuzz":16,"flat":128,"resolution":0}},{"code":1,"info":{"value":0,"minimum":-32768,"maximum":32767,"fuzz":16,"flat":128,"resolution":0}},{"code":16,"info":{"value":0,"minimum":-1,"maximum":1,"fuzz":0,"flat":0,"resolution":0}},{"code":17,"info":{"value":0,"minimum":-1,"maximum":1,"fuzz":0,"flat":0,"resolution":0}}]}
+    {"id":1,"command":"inject","events":[3,16,1,0,0,0]}
+    {"id":1,"command":"inject","events":[3,16,0,0,0,0]}
+
+**What ran** (2026-12-19, with anypad, the release APK: such a controller's d-pad and stick moving a dialog's focus, its
+button bound to A pressing OK, and the app going on as it was unplugged. 2026-10-29, the emulator: Android 16, Pixel 8 size, 1080×2400): the first start's screen; the games'
 content downloaded over HTTPS; with the ROMs in, BN6 loaded and the main menu with its demo battle; Play, a field
 typed on the soft keyboard and with `adb shell input text`, a new build, its page, Practice, a battle on the custom
 screen; the phone turned to landscape and back; the app sent home and brought back (the window made anew, the
@@ -2786,7 +2788,7 @@ dialog's title and message):
   can't be done is at the end of its row, in the error red.
 
 What the code said goes to the log alone (`errors::log`: `nettai.log` in the data folder, a line a failure with
-its time and what was being done). nettai-gamepad's warnings go there too.
+its time and what was being done). anypad's warnings go there too.
 
 The libraries' errors are typed the same way, a kind for the player and a detail in English for the log
 (docs/design/rollback.md §4.9): `UserError::of_link` (nettai-rtc's `ErrorKind`), `of_lobby` (the lobby's
@@ -3141,8 +3143,9 @@ CPU).
 
 The generated module is 3.3 MB (28,204 lines, 102 components) from 4,316 lines of Slint with 18 `if`s and 6
 `for`s. The first app's whole clean build wasn't run again for the new one: the engine's crates, most of it, are
-the same. One dependency is new and slow: nettai-gamepad's SDL3 is built from its source with cmake, about three
-and a half minutes of a clean build on the loaded machine (gilrs, which it replaces, took 23 seconds), once.
+the same. One dependency was new and slow: SDL3, for the gamepads, built from its source with cmake, about three
+and a half minutes of a clean build on the loaded machine (gilrs, which it replaced, took 23 seconds), once. It is
+gone since 2026-12-19 (anypad, §1).
 
 **With Play** (2026-10-12; one script before the screen was written and after, on the branch it was written
 on, before Practice and Builds were merged into it: dev profile, sccache off, the two crates cleaned with their
@@ -3634,7 +3637,7 @@ drove the dummy, and it played their buttons back): "get rid of recording suppor
 went, from the menu and from the library.
 
 **A second pad.** With the dummy's Action "A second pad", the second gamepad used (the pads are known in the
-order each was first pressed, `input::Pad`) is the dummy's: what it holds is the dummy's buttons, in the fight
+order each was first used, by a press or a stick: `input::Pad`) is the dummy's: what it holds is the dummy's buttons, in the fight
 and on its custom screen (the library's `LivePlayer::set_second_pad`, each frame before the ticks; its START
 reaches the battle on the custom screen alone, the menu being the player's), and its
 presses are neither the player's nor the menus' (`Pad::apart`). With one pad or none the dummy stands still and
@@ -4364,7 +4367,7 @@ dark scheme (`Palette.color-scheme`, set by the screen: the app uses no other st
 **Where the list comes from** (`crates/nettai/build.rs`). At build time, the packages `cargo tree -p nettai`
 lists for the target being built, with the features a build of the app alone gives them (`-e normal`: not the
 tools that build or test it; `cargo metadata` would unify the whole workspace's features and list packages the app
-never builds), and the sources of a library a build script compiles into it (a `*-src` package: SDL's, Luau's).
+never builds), and the sources of a library a build script compiles into it (a `*-src` package: Luau's).
 `cargo metadata` says where each one's files are; its license files are those named LICENSE, LICENCE, COPYING,
 COPYRIGHT, NOTICE or UNLICENSE (in its folder or a folder of its own), everything in a `LICENSES` folder, and the
 file its manifest names. The workspace's own crates are not listed. The fonts and their
@@ -4488,8 +4491,8 @@ A package's build sets `NETTAI_PACKAGED`: it then has no development content dir
 only the content it downloads into its store (§20). The app builds without the content submodules, and the
 workflow's build jobs check none out. The version is `$NETTAI_VERSION` (`-Version` on Windows), else the app crate's.
 
-Besides Rust, a build needs CMake, for SDL; on Windows on Arm, LLVM's `clang` and `clang-cl` too (above). (nettai-rtc's
-WebRTC is str0m, pure Rust: it needed CMake and libclang too while it was libdatachannel's.)
+A build needs no CMake: the gamepads are anypad's and nettai-rtc's WebRTC is str0m, both Rust, where SDL and
+libdatachannel needed it. On Windows on Arm it needs LLVM's `clang` and `clang-cl` (above).
 
 The workflow (`.github/workflows/release.yml`) is run by hand on main (`gh workflow run release.yml --ref main`), after
 the version in Cargo.toml is bumped and pushed. The icons are made once, on Linux; then Windows (x64 on

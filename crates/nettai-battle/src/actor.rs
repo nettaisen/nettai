@@ -480,13 +480,25 @@ pub struct ActorData {
 }
 
 /// The actor-data pool.
-#[derive(Clone, Debug, Default, Hash)]
+#[derive(Debug, Default, Hash)]
 pub struct Actors {
     slots: [ActorData; SLOTS],
     in_use: u8,
     /// The actors' content actions' states, each at its actor's slot (its
     /// attack state's `ActionVars::Content` says which layout).
     action_states: nettai_content_api::StateArena<SLOTS>,
+}
+
+impl Clone for Actors {
+    fn clone(&self) -> Self {
+        Self { slots: self.slots.clone(), in_use: self.in_use, action_states: self.action_states.clone() }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.slots.clone_from(&source.slots);
+        self.in_use = source.in_use;
+        self.action_states.clone_from(&source.action_states);
+    }
 }
 
 impl Actors {

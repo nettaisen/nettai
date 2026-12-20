@@ -142,7 +142,6 @@ pub fn run() -> Result<(), slint::PlatformError> {
         }
     });
     app.borrow_mut().start();
-    // (After the app's own start: the gamepads' library has taken the terminate requests by now.)
     quit::watch();
 
     // The clock: before each frame is drawn, the app's frame; after it, the next frame asked for.

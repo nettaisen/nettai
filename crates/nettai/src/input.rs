@@ -6,14 +6,14 @@
 //! bindings ([`Bindings`], kept in the settings). The menus' keys are fixed (the arrows, Enter, Esc, Tab: the
 //! user tried the keys bound to A and B and went back, "actually z and x for navigation is not very good,
 //! enter + esc was fine"), with the keys bound to L and R as their previous and next ([`menu_action`]). A
-//! gamepad is read through nettai-gamepad and polled each frame ([`Pad::poll`]): its bound buttons for the
+//! gamepad is read through anypad and polled each frame ([`Pad::poll`]): its bound buttons for the
 //! battle, and its presses as the menus' actions by the same bindings, the buttons bound to A and B confirming
 //! and going back ([`Bindings::pad_action`]). On a phone
 //! the battle's buttons are drawn under the picture, and the window's touches are theirs ([`TouchPad`]): each
 //! finger by itself, so a direction and a button are held together.
 
 use crate::nav::Rect;
-use nettai_gamepad::{Axis, Button, EventKind, Id};
+use anypad::{Axis, Button, EventKind, Gamepads, Id};
 use nettai_battle::input::{Joypad, Keys as GbaKeys};
 use nettai_frontend::player::time_of;
 use i_slint_backend_winit::winit::event::{ElementState, KeyEvent};
@@ -603,17 +603,19 @@ pub struct PadEvents {
     pub at: Option<Instant>,
 }
 
-/// The gamepads, through nettai-gamepad. Every pad plays the one player, unless practice's dummy has the second
+/// The gamepads, through anypad. Every pad plays the one player, unless practice's dummy has the second
 /// ([`Pad::apart`]).
 #[derive(Default)]
 pub struct Pad {
+    /// The system's gamepads, while they can be read.
+    gamepads: Option<Gamepads>,
     /// The buttons held, as pad buttons, by the pad holding them (the bindings may change under them).
     down: Vec<(Id, Button)>,
     /// Each pad's left stick: where it is, and the directions it holds as GBA buttons.
     sticks: Vec<(Id, (f32, f32), Buttons)>,
     /// Each pad's right stick, up and down (up negative): it scrolls ([`Pad::scroll_speed`]).
     tilts: Vec<(Id, f32)>,
-    /// The pads, in the order they were first used (a pad is known by its first event).
+    /// The pads, in the order they were first used ([`is_use`]).
     pads: Vec<Id>,
     /// The second pad is practice's dummy's (its Action "a second pad"): its buttons aren't the player's, and
     /// its presses don't reach the menus.
@@ -625,8 +627,8 @@ pub struct Pad {
 impl Pad {
     /// Start reading gamepads: on the thread that polls them (the UI's).
     pub fn start() -> Pad {
-        nettai_gamepad::init("nettai");
-        Pad::default()
+        let gamepads = Gamepads::new().map_err(|why| crate::errors::log("starting to read gamepads", &why)).ok();
+        Pad { gamepads, ..Pad::default() }
     }
 
     /// Whether `id` is the dummy's pad: the second used, while it is apart.
@@ -661,15 +663,20 @@ impl Pad {
 
     /// Take what the pads did since the last poll (the dummy's pad's presses aren't the menus').
     pub fn poll(&mut self, bindings: &Bindings, now: Instant) -> PadEvents {
+        let events = self.gamepads.as_mut().map(Gamepads::poll).unwrap_or_default();
+        self.take(events, bindings, now)
+    }
+
+    fn take(&mut self, events: Vec<anypad::Event>, bindings: &Bindings, now: Instant) -> PadEvents {
         let mut out = PadEvents::default();
-        while let Some(event) = nettai_gamepad::next_event() {
-            let id = event.id;
-            if !matches!(event.kind, EventKind::Disconnected) && !self.pads.contains(&id) {
+        for event in events {
+            let id = event.pad;
+            if is_use(event.kind) && !self.pads.contains(&id) {
                 self.pads.push(id);
             }
             let dummys = self.dummys(id);
             match event.kind {
-                EventKind::ButtonDown(button) => {
+                EventKind::Pressed(button) => {
                     if !self.down.contains(&(id, button)) {
                         self.down.push((id, button));
                     }
@@ -685,17 +692,17 @@ impl Pad {
                         self.repeat.start(action, now);
                     }
                 }
-                EventKind::ButtonUp(button) => {
+                EventKind::Released(button) => {
                     self.down.retain(|d| *d != (id, button));
                     if !dummys && matches!(button, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight) {
                         self.repeat.stop();
                     }
                 }
-                EventKind::AxisMotion { axis: Axis::RightY, value } => match self.tilts.iter_mut().find(|(of, _)| *of == id) {
+                EventKind::Moved(Axis::RightY, value) => match self.tilts.iter_mut().find(|(of, _)| *of == id) {
                     Some((_, at)) => *at = value,
                     None => self.tilts.push((id, value)),
                 },
-                EventKind::AxisMotion { axis, value } => {
+                EventKind::Moved(axis, value) => {
                     let at = match self.sticks.iter().position(|(of, ..)| *of == id) {
                         Some(at) => at,
                         None => {
@@ -747,7 +754,8 @@ impl Pad {
                         self.repeat.stop();
                     }
                 }
-                EventKind::Connected => {}
+                // (Nothing here shows a battery, or asks for a touchpad's fingers or a sensor.)
+                EventKind::Connected | EventKind::Touched { .. } | EventKind::Lifted { .. } | EventKind::Sensed(_) | EventKind::Battery(_) => {}
             }
         }
         // A direction held repeats, as a key does.
@@ -755,6 +763,16 @@ impl Pad {
             out.actions.push(action);
         }
         out
+    }
+}
+
+/// Whether an event is its player's using the pad: a press, or a stick or a trigger moved halfway. (Every pad says it is
+/// there as it comes, and a stick at rest may stir by itself.)
+fn is_use(event: EventKind) -> bool {
+    match event {
+        EventKind::Pressed(_) => true,
+        EventKind::Moved(_, at) => at.abs() > 0.5,
+        _ => false,
     }
 }
 
@@ -1134,6 +1152,27 @@ mod tests {
         assert_eq!(Scroll::Bottom.to(10.0, 1000.0, 400.0), 1000.0);
         assert_eq!(Scroll::Top.to(10.0, 1000.0, 400.0), 0.0);
         assert_eq!(Scroll::Bottom.to(0.0, -5.0, 400.0), 0.0, "nothing to scroll");
+    }
+
+    /// Practice's dummy has the second pad that is used, whichever came first, and its presses aren't the player's.
+    #[test]
+    fn the_second_pad_used_is_the_dummys() {
+        let (bindings, now) = (Bindings::default(), Instant::now());
+        let (idle, first, second) = (Id(1), Id(2), Id(3));
+        let mut pad = Pad { apart: true, ..Pad::default() };
+        let mut take = |pads: &[(Id, EventKind)]| {
+            let events = pads.iter().map(|(pad, kind)| anypad::Event { pad: *pad, kind: *kind }).collect();
+            let pressed = pad.take(events, &bindings, now).pressed;
+            (pressed, pad.held(&bindings), pad.second(&bindings))
+        };
+        let none = Buttons::empty();
+        let came = [idle, second, first].map(|id| (id, EventKind::Connected));
+        assert_eq!(take(&came), (none, none, None));
+        assert_eq!(take(&[(idle, EventKind::Moved(Axis::LeftX, 0.1))]), (none, none, None), "its stick stirs");
+        assert_eq!(take(&[(first, EventKind::Pressed(Button::East))]), (Buttons::A, Buttons::A, None));
+        assert_eq!(take(&[(second, EventKind::Moved(Axis::LeftX, -1.0))]), (none, Buttons::A, Some(Buttons::LEFT)));
+        assert_eq!(take(&[(first, EventKind::Released(Button::East)), (second, EventKind::Pressed(Button::South))]), (none, none, Some(Buttons::LEFT | Buttons::B)));
+        assert_eq!(take(&[(first, EventKind::Disconnected)]), (none, Buttons::LEFT | Buttons::B, None), "the only one left is the player's");
     }
 
     /// The right stick scrolls past its dead zone, up negative, faster the further it is tilted; the dummy's pad's

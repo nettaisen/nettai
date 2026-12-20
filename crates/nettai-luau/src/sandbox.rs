@@ -85,6 +85,7 @@ pub fn new_vm(debug_print: bool) -> mlua::Result<Lua> {
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     crate::wasm::initialize();
     let lua = Lua::new_with(StdLib::STRING | StdLib::TABLE | StdLib::BIT | StdLib::MATH, LuaOptions::default())?;
+    crate::fast::install_useratom(&lua, crate::bind::atom_pool());
     let g = lua.globals();
     for name in
         ["collectgarbage", "gcinfo", "getfenv", "setfenv", "loadstring", "newproxy", "load", "dofile", "loadfile"]

@@ -1642,10 +1642,10 @@ impl Screen for Replays {
         true
     }
 
-    fn button(&mut self, shell: &mut Shell, button: nettai_gamepad::Button) -> bool {
+    fn button(&mut self, shell: &mut Shell, button: anypad::Button) -> bool {
         // Select shows both builds, or puts them away.
         match &mut self.watching {
-            Some(w) if !self.up_next && button == nettai_gamepad::Button::Back => {
+            Some(w) if !self.up_next && button == anypad::Button::Back => {
                 w.toggle_builds(shell);
                 true
             }

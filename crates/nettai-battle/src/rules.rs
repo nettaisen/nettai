@@ -32,7 +32,7 @@ pub(crate) enum NaviBug {
 
 /// A side's rules in a battle: the game's rules' state of the side (none:
 /// the content has no rules).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Default, PartialEq, Eq, Hash)]
 pub struct SideRules {
     pub state: Option<Block>,
     /// The hooks the rules said not to call (`RulesHook::bit`s:
@@ -44,6 +44,22 @@ pub struct SideRules {
     /// The rules' last `navi_palette` answer, and what it was asked from
     /// (`Battle::rules_navi_palette`).
     pub palette: Option<(PaletteInputs, Option<u8>)>,
+}
+
+impl Clone for SideRules {
+    fn clone(&self) -> Self {
+        Self { state: self.state.clone(), muted: self.muted, panels: self.panels, palette: self.palette }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        match (&mut self.state, &source.state) {
+            (Some(dst), Some(src)) => dst.clone_from(src),
+            _ => self.state = source.state.clone(),
+        }
+        self.muted = source.muted;
+        self.panels = source.panels;
+        self.palette = source.palette;
+    }
 }
 
 /// What a navi's palette may depend on, of what changes in battle (the

@@ -2,7 +2,7 @@
 //! for the target being built, each with its name, version, license, repository and the license files it
 //! ships, and the fonts the UI bundles with theirs. The packages are those `cargo tree -p nettai` lists, with
 //! the features a build of the app alone gives them (not the tools that build or test it), and the sources of
-//! a library a build script compiles into it (a `*-src` package: SDL's, Luau's); `cargo metadata` says where
+//! a library a build script compiles into it (a `*-src` package: Luau's); `cargo metadata` says where
 //! each is. Written to `licenses.rs`: the texts once each (many packages ship the same), the packages by
 //! name, each with its files' names and texts. The workspace's own crates are nettai's, and are none of it.
 
@@ -37,7 +37,7 @@ const FUSION_PIXEL: [&str; 4] = [
 ];
 
 /// A package's license files: by name, in its folder, in a `LICENSES` folder, or in a folder of its own (a
-/// library it builds from source keeps its license there: SDL's, Luau's).
+/// library it builds from source keeps its license there: Luau's).
 fn is_license_file(name: &str) -> bool {
     let name = name.to_ascii_uppercase();
     ["LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE"].iter().any(|start| name.starts_with(start))

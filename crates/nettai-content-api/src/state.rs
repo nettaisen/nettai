@@ -917,12 +917,23 @@ pub struct StateId(pub u16);
 /// game's memory does. The bytes follow from what each slot last took, so
 /// two battles that ran the same ticks have the same arena, and the
 /// arena's `Hash` (the digest's) covers every block and its slot.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Debug, PartialEq, Eq, Hash)]
 pub struct StateArena<const SLOTS: usize> {
     bytes: Vec<u8>,
     /// Each slot's block's size, in slot order (where a block starts is the
     /// sum of the sizes below it).
     sizes: [u32; SLOTS],
+}
+
+impl<const SLOTS: usize> Clone for StateArena<SLOTS> {
+    fn clone(&self) -> Self {
+        Self { bytes: self.bytes.clone(), sizes: self.sizes }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.bytes.clone_from(&source.bytes);
+        self.sizes = source.sizes;
+    }
 }
 
 impl<const SLOTS: usize> Default for StateArena<SLOTS> {
@@ -1005,10 +1016,21 @@ impl StateMut<'_> {
 /// A game's rules' state of a side, or a player's setup of them: the
 /// values of a schema's fields in a block of the schema's own size. Cloned with the battle (the setup is the round's,
 /// read-only in battle) and digested with it.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub struct Block {
     id: StateId,
     bytes: Vec<u8>,
+}
+
+impl Clone for Block {
+    fn clone(&self) -> Self {
+        Self { id: self.id, bytes: self.bytes.clone() }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.id = source.id;
+        self.bytes.clone_from(&source.bytes);
+    }
 }
 
 impl Block {

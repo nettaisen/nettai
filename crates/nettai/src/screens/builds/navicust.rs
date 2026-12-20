@@ -1153,14 +1153,14 @@ impl Tab for Navicust {
     }
 
     /// The piece in hand: the pad's shoulders turn it, its north button compresses it.
-    fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: nettai_gamepad::Button) -> bool {
+    fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: anypad::Button) -> bool {
         if self.held.is_none() {
             return false;
         }
         match button {
-            nettai_gamepad::Button::LeftShoulder => self.turn(shell, draft, false),
-            nettai_gamepad::Button::RightShoulder => self.turn(shell, draft, true),
-            nettai_gamepad::Button::North => self.compress(shell, draft),
+            anypad::Button::LeftShoulder => self.turn(shell, draft, false),
+            anypad::Button::RightShoulder => self.turn(shell, draft, true),
+            anypad::Button::North => self.compress(shell, draft),
             _ => return false,
         }
         true

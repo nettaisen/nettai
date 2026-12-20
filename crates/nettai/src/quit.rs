@@ -1,13 +1,11 @@
 //! A terminate request from outside the app (the system's SIGTERM; SIGINT, a terminal's Ctrl+C): the app closes
 //! as its window's close button closes it.
 //!
-//! The gamepads' library starts SDL, and SDL takes both signals for itself and turns each into an event of its
-//! own queue. Nothing of the app reads that event (the library hands on a pad's events alone), so a terminate
-//! request did nothing at all, and only a kill ended the app. So the app takes the two signals itself, after
-//! SDL has started: its handler writes a byte to a pipe, which is all a handler may safely do, and a thread
-//! waiting on the pipe has the window's event loop end, on the window's own thread. `main` then returns as it
-//! does when the last window closes, and what the app holds is dropped in order (a recording's file flushed, a
-//! link closed). The settings are written as each changes: there is nothing left to save.
+//! Left to the system, either would end the app where it stands. So the app takes the two signals itself: its
+//! handler writes a byte to a pipe, which is all a handler may safely do, and a thread waiting on the pipe has the
+//! window's event loop end, on the window's own thread. `main` then returns as it does when the last window
+//! closes, and what the app holds is dropped in order (a recording's file flushed, a link closed, the controllers
+//! put back as they were). The settings are written as each changes: there is nothing left to save.
 //!
 //! A second request, while the app is closing, ends it as the system would have: the handlers are the
 //! system's own again by then.
@@ -21,8 +19,7 @@ pub fn asked() -> bool {
 
 static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Take terminate requests from here on. Called once, after the gamepads' library has started (it is SDL's
-/// start that takes the signals: the last to take them has them).
+/// Take terminate requests from here on. Called once.
 #[cfg(unix)]
 pub fn watch() {
     use std::sync::atomic::{AtomicI32, Ordering};

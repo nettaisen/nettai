@@ -53,6 +53,8 @@ thread_local! {
     static CACHE: RefCell<Vec<(ContentHash, Behaviors)>> = const { RefCell::new(Vec::new()) };
     /// Runtimes callers chose ([`with_runtime`]), innermost last.
     static CHOSEN: RefCell<Vec<Behaviors>> = const { RefCell::new(Vec::new()) };
+    /// Fast flag avoiding `CHOSEN` RefCell borrow on the common unchosen path.
+    static CHOSEN_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     /// Runtimes this thread loaded for its cache ([`Behaviors::loads`]).
     static LOADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -184,9 +186,11 @@ pub fn with_runtime<R>(runtime: &Behaviors, f: impl FnOnce() -> R) -> R {
     impl Drop for Pop {
         fn drop(&mut self) {
             CHOSEN.with(|c| c.borrow_mut().pop());
+            CHOSEN_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
         }
     }
     CHOSEN.with(|c| c.borrow_mut().push(runtime.clone()));
+    CHOSEN_DEPTH.with(|d| d.set(d.get() + 1));
     let _pop = Pop;
     f()
 }
@@ -195,7 +199,9 @@ pub fn with_runtime<R>(runtime: &Behaviors, f: impl FnOnce() -> R) -> R {
 fn loaded(b: &Battle) -> Rc<Loaded> {
     // A runtime the caller chose runs whatever it was loaded from (tests
     // run edited scripts on a battle this way).
-    if let Some(chosen) = CHOSEN.with(|c| c.borrow().last().cloned()) {
+    if CHOSEN_DEPTH.with(|d| d.get() != 0)
+        && let Some(chosen) = CHOSEN.with(|c| c.borrow().last().cloned())
+    {
         return chosen.loaded.expect("content kinds, actions and hooks come from loaded scripts");
     }
     Behaviors::cached(b.setup.content, &b.content)

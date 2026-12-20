@@ -15,7 +15,7 @@ use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
 use nettai_render::Projection;
-use nettai_gamepad::Button;
+use anypad::Button;
 use nettai_ui::{PadBinding, PadButton, SettingsView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, ModelRc, VecModel};

@@ -790,9 +790,9 @@ impl Tab for Folder {
     }
 
     /// The pad's Select tags.
-    fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: nettai_gamepad::Button) -> bool {
+    fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: anypad::Button) -> bool {
         match (button, Folder::focused_slot(shell)) {
-            (nettai_gamepad::Button::Back, Some(slot)) => self.tag(shell, draft, slot),
+            (anypad::Button::Back, Some(slot)) => self.tag(shell, draft, slot),
             _ => return false,
         }
         true
