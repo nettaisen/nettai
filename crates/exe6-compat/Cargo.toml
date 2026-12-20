@@ -12,6 +12,8 @@ nettai-battle.workspace = true
 nettai-content-api = { path = "../nettai-content-api" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
+# A recorded battle's file, compressed or not (the `trace` feature).
+nettai-recording = { path = "../nettai-recording", optional = true }
 toml = "0.8"
 # A save's import (src/import.rs): the side it gives, by its game's facts.
 nettai-match = { path = "../nettai-match" }
@@ -22,7 +24,7 @@ nettai-match = { path = "../nettai-match" }
 builtin = []
 # Recorded battles (golden traces): reading them, replaying them through
 # the engine, and comparing it with them.
-trace = ["dep:serde_json", "builtin"]
+trace = ["dep:serde_json", "dep:nettai-recording", "builtin"]
 
 [dev-dependencies]
 # The tests' compat: this repository's, built in.

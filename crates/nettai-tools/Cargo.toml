@@ -20,6 +20,7 @@ nettai-video = { path = "../nettai-video" }
 exe6-compat = { path = "../exe6-compat", features = ["trace"] }
 exe5-compat = { path = "../exe5-compat", features = ["trace"] }
 exe4-compat = { path = "../exe4-compat", features = ["trace"] }
+nettai-recording = { path = "../nettai-recording" }
 nettai-assets = { path = "../nettai-assets" }
 # The sound's lookups and the audit's mixing (no audio device).
 nettai-audio = { path = "../nettai-audio", default-features = false }

@@ -316,7 +316,7 @@ pub struct Round {
 /// Split a trace into rounds. Another game's recording is an error
 /// ("an exe5 recording"), and so is one that names no game ([`NO_GAME`]).
 pub fn rounds(path: impl AsRef<std::path::Path>) -> std::io::Result<Vec<Round>> {
-    let f = std::io::BufReader::new(std::fs::File::open(path)?);
+    let f = nettai_recording::open(path)?;
     let mut rounds: Vec<Round> = Vec::new();
     let mut pending_exchanges = Vec::new();
     for l in f.lines() {

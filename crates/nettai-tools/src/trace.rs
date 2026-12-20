@@ -193,7 +193,7 @@ pub fn trace_game(path: &std::path::Path) -> Result<String, String> {
     struct Stated {
         game: Option<String>,
     }
-    let file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    let file = nettai_recording::open(path).map_err(|e| e.to_string())?;
     for line in file.lines() {
         let line = line.map_err(|e| e.to_string())?;
         if !line.starts_with("{\"setup\"") {

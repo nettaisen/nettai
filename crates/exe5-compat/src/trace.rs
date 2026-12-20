@@ -307,8 +307,8 @@ pub fn parse_line(l: &str) -> Result<Line, String> {
 /// A recording's lines.
 pub fn read(path: impl AsRef<std::path::Path>) -> Result<Vec<Line>, String> {
     let path = path.as_ref();
-    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    std::io::BufReader::new(f)
+    nettai_recording::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
         .lines()
         .enumerate()
         .map(|(n, l)| {
