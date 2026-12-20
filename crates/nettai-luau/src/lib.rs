@@ -33,6 +33,7 @@ mod choice;
 pub mod coverage;
 mod define;
 mod element;
+mod fast;
 mod names;
 mod schema;
 pub mod sandbox;
@@ -293,6 +294,8 @@ pub(crate) struct Bound {
     assets: RefCell<define::AssetTables>,
     /// The handles given out again (`bind::Handles`).
     pub handles: bind::Handles,
+    /// Per-VM direct-mapped cache from `(StateId, interned_str_ptr)` -> field index.
+    pub(crate) state_fields: fast::StateFieldCache,
 }
 
 impl Bound {
@@ -302,6 +305,11 @@ impl Bound {
             LuaValue::Table(t) => self.defs.get(&(t.to_pointer() as usize)).copied(),
             _ => None,
         }
+    }
+
+    #[inline]
+    pub(crate) fn def_by_ptr(&self, ptr: usize) -> Option<(Registry, u16)> {
+        self.defs.get(&ptr).copied()
     }
 
     /// Definition `h` of `registry` as a script value.
@@ -392,13 +400,30 @@ impl LuauContent {
             defs.insert(t.to_pointer() as usize, (*registry, *h));
             tables.insert((*registry, *h), t);
         }
-        let mut functions = Vec::with_capacity(plan.functions.len());
-        for source in &plan.functions {
-            functions.push(
-                resolve_function(source, &defined)
-                    .map_err(|e| ContentError::new(format!("loading Luau content: {e}")))?,
-            );
+        let def_table = lua.create_table().map_err(err)?;
+        for (&(registry, h), t) in &tables {
+            if (h as usize) < 4096 {
+                def_table.raw_set((registry as i64) * 4096 + (h as i64) + 1, t.clone()).map_err(err)?;
+            }
         }
+        let mut functions = Vec::with_capacity(plan.functions.len());
+        let fn_table = lua.create_table().map_err(err)?;
+        for (idx, source) in plan.functions.iter().enumerate() {
+            let f = resolve_function(source, &defined)
+                .map_err(|e| ContentError::new(format!("loading Luau content: {e}")))?;
+            fn_table.raw_set((idx + 1) as i64, f.clone()).map_err(err)?;
+            functions.push(f);
+        }
+        lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+            unsafe {
+                raw.push(&fn_table)?;
+                mlua::ffi::lua_rawsetp(raw.state(), mlua::ffi::LUA_REGISTRYINDEX, &FN_TABLE_KEY as *const u8 as *const _);
+                raw.push(&def_table)?;
+                mlua::ffi::lua_rawsetp(raw.state(), mlua::ffi::LUA_REGISTRYINDEX, &DEF_CACHE_KEY as *const u8 as *const _);
+            }
+            Ok(())
+        })
+        .map_err(err)?;
         Ok(LuauContent {
             lua,
             bound: Bound {
@@ -409,6 +434,7 @@ impl LuauContent {
                 keys,
                 assets: RefCell::new(assets),
                 handles: bind::Handles::default(),
+                state_fields: fast::StateFieldCache::default(),
             },
             functions,
             sources: plan.functions.clone(),
@@ -446,6 +472,152 @@ impl LuauContent {
         }
         result
     }
+
+    #[cold]
+    unsafe fn pop_pcall_error(state: *mut mlua::ffi::lua_State, top: std::ffi::c_int) -> ContentError {
+        unsafe {
+            let mut len = 0usize;
+            let ptr = mlua::ffi::luaL_tolstring(state, -1, &mut len);
+            let msg = if !ptr.is_null() {
+                String::from_utf8_lossy(std::slice::from_raw_parts(ptr as *const u8, len)).into_owned()
+            } else {
+                "Luau runtime error".to_string()
+            };
+            mlua::ffi::lua_settop(state, top);
+            ContentError::new(msg)
+        }
+    }
+
+    fn fast_pcall_1(&self, f: FnId, handle_slot: std::ffi::c_int) -> Result<(), ContentError> {
+        unsafe {
+            let state = self.lua.state();
+            let top = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_checkstack(state, 4);
+            mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &FN_TABLE_KEY as *const u8 as *const _);
+            mlua::ffi::lua_rawgeti(state, -1, (f.0 as mlua::ffi::lua_Integer) + 1);
+            mlua::ffi::lua_remove(state, -2);
+            bind::push_handle_cache_table(state);
+            mlua::ffi::lua_rawgeti(state, -1, mlua::ffi::lua_Integer::from(handle_slot));
+            mlua::ffi::lua_remove(state, -2);
+            let status = mlua::ffi::lua_pcall(state, 1, 0, 0);
+            if status == mlua::ffi::LUA_OK {
+                Ok(())
+            } else {
+                Err(Self::pop_pcall_error(state, top))
+            }
+        }
+    }
+
+    fn fast_pcall_2(&self, f: FnId, slot1: std::ffi::c_int, slot2: std::ffi::c_int) -> Result<(), ContentError> {
+        unsafe {
+            let state = self.lua.state();
+            let top = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_checkstack(state, 5);
+            mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &FN_TABLE_KEY as *const u8 as *const _);
+            mlua::ffi::lua_rawgeti(state, -1, (f.0 as mlua::ffi::lua_Integer) + 1);
+            mlua::ffi::lua_remove(state, -2);
+            bind::push_handle_cache_table(state);
+            mlua::ffi::lua_rawgeti(state, -1, mlua::ffi::lua_Integer::from(slot1));
+            mlua::ffi::lua_rawgeti(state, -2, mlua::ffi::lua_Integer::from(slot2));
+            mlua::ffi::lua_remove(state, -3);
+            let status = mlua::ffi::lua_pcall(state, 2, 0, 0);
+            if status == mlua::ffi::LUA_OK {
+                Ok(())
+            } else {
+                Err(Self::pop_pcall_error(state, top))
+            }
+        }
+    }
+
+    fn fast_pcall_2ints(&self, f: FnId, a: i32, b: i32) -> Result<(), ContentError> {
+        unsafe {
+            let state = self.lua.state();
+            let top = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_checkstack(state, 4);
+            mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &FN_TABLE_KEY as *const u8 as *const _);
+            mlua::ffi::lua_rawgeti(state, -1, (f.0 as mlua::ffi::lua_Integer) + 1);
+            mlua::ffi::lua_remove(state, -2);
+            mlua::ffi::lua_pushinteger(state, a as mlua::ffi::lua_Integer);
+            mlua::ffi::lua_pushinteger(state, b as mlua::ffi::lua_Integer);
+            let status = mlua::ffi::lua_pcall(state, 2, 0, 0);
+            if status == mlua::ffi::LUA_OK {
+                Ok(())
+            } else {
+                Err(Self::pop_pcall_error(state, top))
+            }
+        }
+    }
+    fn fast_pcall_rules(&self, f: FnId, side: u8, navi_slot: Option<std::ffi::c_int>) -> Result<LuaValue, ContentError> {
+        unsafe {
+            let state = self.lua.state();
+            let top = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_checkstack(state, 5);
+            mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &FN_TABLE_KEY as *const u8 as *const _);
+            mlua::ffi::lua_rawgeti(state, -1, (f.0 as mlua::ffi::lua_Integer) + 1);
+            mlua::ffi::lua_remove(state, -2);
+            mlua::ffi::lua_pushinteger(state, mlua::ffi::lua_Integer::from(side));
+            let nargs = if let Some(slot) = navi_slot {
+                bind::push_handle_cache_table(state);
+                mlua::ffi::lua_rawgeti(state, -1, mlua::ffi::lua_Integer::from(slot));
+                mlua::ffi::lua_remove(state, -2);
+                2
+            } else {
+                1
+            };
+            let status = mlua::ffi::lua_pcall(state, nargs, 1, 0);
+            if status != mlua::ffi::LUA_OK {
+                return Err(Self::pop_pcall_error(state, top));
+            }
+            let v = match mlua::ffi::lua_type(state, -1) {
+                mlua::ffi::LUA_TNIL => {
+                    mlua::ffi::lua_pop(state, 1);
+                    LuaValue::Nil
+                }
+                mlua::ffi::LUA_TBOOLEAN => {
+                    let b = mlua::ffi::lua_toboolean(state, -1) != 0;
+                    mlua::ffi::lua_pop(state, 1);
+                    LuaValue::Boolean(b)
+                }
+                mlua::ffi::LUA_TNUMBER => {
+                    let n = mlua::ffi::lua_tonumber(state, -1);
+                    mlua::ffi::lua_pop(state, 1);
+                    LuaValue::Number(n)
+                }
+                _ => self
+                    .lua
+                    .exec_raw_lua(|raw| raw.pop_value())
+            };
+            Ok(v)
+        }
+    }
+}
+
+/// Registry key for the 1-based Lua array of bound `LuauContent` functions.
+static FN_TABLE_KEY: u8 = 0;
+/// Registry key for the flat 1-based Lua array of definition tables (`(registry * 4096) + h + 1`).
+static DEF_CACHE_KEY: u8 = 0;
+
+/// Push definition table `(registry, h)` directly onto `state`'s stack if cached.
+#[inline]
+pub(crate) unsafe fn push_def_cached(state: *mut mlua::ffi::lua_State, r: Registry, h: u16) -> bool {
+    if (h as usize) >= 4096 {
+        return false;
+    }
+    unsafe {
+        if mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &DEF_CACHE_KEY as *const u8 as *const _)
+            == mlua::ffi::LUA_TTABLE
+        {
+            let slot = (r as mlua::ffi::lua_Integer) * 4096 + (h as mlua::ffi::lua_Integer) + 1;
+            if mlua::ffi::lua_rawgeti(state, -1, slot) != mlua::ffi::LUA_TNIL {
+                mlua::ffi::lua_remove(state, -2);
+                return true;
+            }
+            mlua::ffi::lua_pop(state, 2);
+            return false;
+        }
+        mlua::ffi::lua_pop(state, 1);
+        false
+    }
 }
 
 impl ContentHost for LuauContent {
@@ -458,6 +630,15 @@ impl ContentHost for LuauContent {
     }
 
     fn update_object(&self, api: &mut dyn CoreApi, f: FnId, me: ObjectRef) -> Result<(), ContentError> {
+        if !self.collect_garbage && !coverage::recording() {
+            if let Ok(Some(obj_slot)) = bind::Handles::ensure_object_slot(&self.lua, &self.bound, me) {
+                let enter = bind::Enter::new(api, &self.bound, None);
+                if !enter.nested() {
+                    BUDGET.with(|b| b.set(self.budget));
+                }
+                return self.fast_pcall_1(f, obj_slot);
+            }
+        }
         let o = bind::object(&self.lua, &self.bound, me).map_err(|e| ContentError::new(e.to_string()))?;
         self.call(f, api, None, o)
     }
@@ -470,14 +651,95 @@ impl ContentHost for LuauContent {
         state: StateId,
         rules: Option<u8>,
     ) -> Result<(), ContentError> {
+        if !self.collect_garbage && !coverage::recording() {
+            if let Ok(Some(obj_slot)) = bind::Handles::ensure_object_slot(&self.lua, &self.bound, me)
+                && let Ok(st_slot) = bind::Handles::ensure_action_state_slot(&self.lua, &self.bound, me, state)
+            {
+                let enter = bind::Enter::new(api, &self.bound, rules.map(|side| bind::RulesCtx { side }));
+                if !enter.nested() {
+                    BUDGET.with(|b| b.set(self.budget));
+                }
+                return self.fast_pcall_2(f, obj_slot, st_slot);
+            }
+        }
         let o = bind::object(&self.lua, &self.bound, me).map_err(|e| ContentError::new(e.to_string()))?;
         // The state of the action being run, even after the update leaves
         // it (the game's attack variables outlive the action).
-        let s = bind::action_state(&self.lua, me, state).map_err(|e| ContentError::new(e.to_string()))?;
+        let s = bind::action_state(&self.lua, &self.bound, me, state).map_err(|e| ContentError::new(e.to_string()))?;
         self.call(f, api, rules.map(|side| bind::RulesCtx { side }), (o, s))
     }
 
     fn call_hook(&self, api: &mut dyn CoreApi, f: FnId, call: HookCall) -> Result<Value, ContentError> {
+        // Fast raw C-API path for high-frequency void hooks (`FormNavi`, `Panel::Tick/Stand/MoveEnd`).
+        if !self.collect_garbage && !coverage::recording() {
+            match call {
+                HookCall::FormNavi { navi }
+                | HookCall::Panel(nettai_content_api::PanelCall::Stand { body: navi } | nettai_content_api::PanelCall::MoveEnd { body: navi }) => {
+                    if let Ok(Some(obj_slot)) = bind::Handles::ensure_object_slot(&self.lua, &self.bound, navi) {
+                        let enter = bind::Enter::new(api, &self.bound, None);
+                        if !enter.nested() {
+                            BUDGET.with(|b| b.set(self.budget));
+                        }
+                        self.fast_pcall_1(f, obj_slot)?;
+                        return Ok(Value::Nil);
+                    }
+                }
+                HookCall::Panel(
+                    nettai_content_api::PanelCall::Tick { x, y }
+                    | nettai_content_api::PanelCall::Changed { x, y }
+                    | nettai_content_api::PanelCall::Start { x, y },
+                ) => {
+                    let enter = bind::Enter::new(api, &self.bound, None);
+                    if !enter.nested() {
+                        BUDGET.with(|b| b.set(self.budget));
+                    }
+                    self.fast_pcall_2ints(f, i32::from(x), i32::from(y))?;
+                    return Ok(Value::Nil);
+                }
+                HookCall::Rules {
+                    side,
+                    hook,
+                    navi,
+                    chip: None,
+                    weapon: None,
+                    entry: None,
+                    place: None,
+                    member: None,
+                    mood: None,
+                } if !hook.for_tools()
+                    && !matches!(
+                        hook,
+                        nettai_content_api::RulesHook::CustomChooseForm
+                            | nettai_content_api::RulesHook::CustomChipPicked
+                            | nettai_content_api::RulesHook::CustomChipTakenBack
+                            | nettai_content_api::RulesHook::ButtonTakenBack
+                            | nettai_content_api::RulesHook::SwitchRequested
+                            | nettai_content_api::RulesHook::MemberBusy
+                            | nettai_content_api::RulesHook::SwitchAsked
+                            | nettai_content_api::RulesHook::NaviSwitched
+                    ) =>
+                {
+                    let navi_slot = match navi {
+                        Some(o) => match bind::Handles::ensure_object_slot(&self.lua, &self.bound, o) {
+                            Ok(Some(slot)) => Some(Some(slot)),
+                            _ => None,
+                        },
+                        None => Some(None),
+                    };
+                    if let Some(navi_slot) = navi_slot {
+                        let enter = bind::Enter::new(api, &self.bound, Some(bind::RulesCtx { side }));
+                        if !enter.nested() {
+                            BUDGET.with(|b| b.set(self.budget));
+                        }
+                        let v = self.fast_pcall_rules(f, side, navi_slot)?;
+                        drop(enter);
+                        return bind::hook_result(v, call, &self.bound)
+                            .map_err(|e| ContentError::new(format!("{}: {e}", self.describe(f))));
+                    }
+                }
+                _ => {}
+            }
+        }
         let args = bind::hook_args(&self.lua, call, &self.bound).map_err(|e| ContentError::new(e.to_string()))?;
         let rules = match call {
             HookCall::Rules { side, .. } => Some(bind::RulesCtx { side }),

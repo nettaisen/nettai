@@ -103,13 +103,19 @@ fn rules_ctx(what: &str) -> mlua::Result<RulesCtx> {
 }
 
 /// Run `f` against the engine of the running call.
-fn with<R>(f: impl FnOnce(&mut dyn CoreApi, &Bound) -> mlua::Result<R>) -> mlua::Result<R> {
+pub(crate) fn with<R>(f: impl FnOnce(&mut dyn CoreApi, &Bound) -> mlua::Result<R>) -> mlua::Result<R> {
     let (api, bound) = CTX
         .with(|c| c.get())
         .ok_or_else(|| mlua::Error::runtime("the battle is only reachable while content runs"))?;
     // SAFETY: set by a live `Enter`, which holds the exclusive borrow.
     // Callbacks don't nest `with` calls, so this is the only reference.
     f(unsafe { &mut *api.as_ptr() }, unsafe { &*bound.as_ptr() })
+}
+
+/// Fast raw CTX getter for C-API metamethods (avoids allocating an Error on None).
+#[inline(always)]
+pub(crate) fn raw_ctx() -> Option<Ctx> {
+    CTX.with(|c| c.get())
 }
 
 /// Read what the binding knows (definitions, assets) during the running
@@ -136,14 +142,112 @@ fn bound<R>(f: impl FnOnce(&Bound) -> mlua::Result<R>) -> mlua::Result<R> {
 /// given again from a new one; and a handle is borrowed only shared, a call
 /// further out may hold it: its fields' setters take it as a function's
 /// argument, `object_of`.)
+/// Registry key for the VM's 1-based Lua array of cached userdata handles.
+pub(crate) static HANDLE_CACHE_KEY: u8 = 0;
+
+/// Push the VM's `HANDLE_CACHE` Lua table onto `state`'s stack.
+#[inline]
+pub(crate) unsafe fn push_handle_cache_table(state: *mut mlua::ffi::lua_State) {
+    unsafe {
+        mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &HANDLE_CACHE_KEY as *const u8 as *const _);
+    }
+}
+
+/// Tiny open-addressing pointer -> `Handle` table for O(1) (~2ns) C-API dispatch
+/// without SipHash or `mlua` RefCell userdata borrows.
+pub(crate) struct PtrMap {
+    keys: Vec<usize>,
+    vals: Vec<Handle>,
+    mask: usize,
+    len: usize,
+}
+
+impl Default for PtrMap {
+    fn default() -> Self {
+        Self::with_cap(512)
+    }
+}
+
+impl PtrMap {
+    fn with_cap(cap: usize) -> Self {
+        debug_assert!(cap.is_power_of_two());
+        Self {
+            keys: vec![0; cap],
+            vals: vec![Handle::Object(ObjectRef { pool: nettai_content_api::Pool::Actor, slot: 0 }); cap],
+            mask: cap - 1,
+            len: 0,
+        }
+    }
+
+    #[inline(always)]
+    fn hash(k: usize) -> usize {
+        // Fibonacci hash of GCObject address (aligned to >= 8 bytes).
+        (k >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15usize)
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self, key: usize) -> Option<Handle> {
+        if key == 0 {
+            return None;
+        }
+        let mut idx = Self::hash(key) & self.mask;
+        loop {
+            let k = unsafe { *self.keys.get_unchecked(idx) };
+            if k == key {
+                return Some(unsafe { *self.vals.get_unchecked(idx) });
+            }
+            if k == 0 {
+                return None;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    pub(crate) fn insert(&mut self, key: usize, val: Handle) {
+        if key == 0 {
+            return;
+        }
+        if (self.len + 1) * 2 > self.keys.len() {
+            let old_keys = std::mem::take(&mut self.keys);
+            let old_vals = std::mem::take(&mut self.vals);
+            *self = Self::with_cap(old_keys.len() * 2);
+            for (k, v) in old_keys.into_iter().zip(old_vals) {
+                if k != 0 {
+                    self.insert(k, v);
+                }
+            }
+        }
+        let mut idx = Self::hash(key) & self.mask;
+        loop {
+            let k = self.keys[idx];
+            if k == 0 {
+                self.keys[idx] = key;
+                self.vals[idx] = val;
+                self.len += 1;
+                return;
+            }
+            if k == key {
+                self.vals[idx] = val;
+                return;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Handles {
     kept: std::cell::RefCell<Vec<Option<AnyUserData>>>,
+    /// Action-state handles (`StateOf::ActionAs(o, id)`), cached per `(o, id)` so
+    /// `update_action` does not allocate a new userdata on every tick.
+    action_states: std::cell::RefCell<std::collections::HashMap<(ObjectRef, StateId), (usize, AnyUserData)>>,
+    /// Non-moving Luau userdata pointer -> `Handle`, for raw C-API fast-paths.
+    by_ptr: std::cell::RefCell<PtrMap>,
 }
 
 /// What a handle names, for [`Handles`].
 #[derive(Clone, Copy)]
-enum Handle {
+pub(crate) enum Handle {
     Object(ObjectRef),
     Sprite(ObjectRef),
     Collision(ObjectRef),
@@ -165,10 +269,10 @@ impl Handles {
     /// console's and each one's), and what hit its collision.
     const OBJECT_VIEWS: usize = 18;
     const VIEWS: usize = 5 * Handles::OBJECTS + 4 + 2 * (1 + Handles::MEMBERS);
-    const LEN: usize = Handles::VIEWS + Handles::OBJECT_VIEWS * Handles::OBJECTS + 3 + 2 * Handles::HAND + 2;
+    pub(crate) const LEN: usize = Handles::VIEWS + Handles::OBJECT_VIEWS * Handles::OBJECTS + 3 + 2 * Handles::HAND + 2;
 
     /// Where the handle of `h` is kept (none: one not kept, made each time).
-    fn place(h: Handle) -> Option<usize> {
+    pub(crate) fn place(h: Handle) -> Option<usize> {
         let object = |o: ObjectRef| ((o.pool as usize) < 4 && o.slot < 32).then(|| (o.pool as usize) * 32 + o.slot as usize);
         let side = |s: u8| (s < 2).then_some(s as usize);
         let rules = 5 * Handles::OBJECTS;
@@ -212,6 +316,63 @@ impl Handles {
                 View::Listening(s) => side(s).map(|s| shared + 3 + 2 * Handles::HAND + s),
             },
         }
+    }
+
+    #[inline(always)]
+    pub(crate) fn lookup_ptr(&self, ptr: usize) -> Option<Handle> {
+        self.by_ptr.borrow().get(ptr)
+    }
+
+    /// Store `ud` into the VM's `HANDLE_CACHE` Lua array at 1-based slot `at + 1`.
+    fn store_in_lua_cache(lua: &Lua, at: usize, ud: &AnyUserData) {
+        let _ = lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+            unsafe {
+                let state = raw.state();
+                if mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &HANDLE_CACHE_KEY as *const u8 as *const _)
+                    == mlua::ffi::LUA_TTABLE
+                {
+                    raw.push(ud)?;
+                    mlua::ffi::lua_rawseti(state, -2, (at + 1) as mlua::ffi::lua_Integer);
+                }
+                mlua::ffi::lua_pop(state, 1);
+            }
+            Ok(())
+        });
+    }
+
+    /// Ensure an `Object` handle is cached and return its 1-based slot in `HANDLE_CACHE`.
+    pub(crate) fn ensure_object_slot(lua: &Lua, bound: &Bound, o: ObjectRef) -> mlua::Result<Option<std::ffi::c_int>> {
+        let Some(at) = Handles::place(Handle::Object(o)) else { return Ok(None) };
+        if bound.handles.kept.borrow().get(at).is_some_and(Option::is_some) {
+            return Ok(Some((at + 1) as std::ffi::c_int));
+        }
+        let _ = Handles::get_in(lua, bound, Handle::Object(o))?;
+        Ok(Some((at + 1) as std::ffi::c_int))
+    }
+
+    /// Ensure an `ActionAs` state handle is cached and return its 1-based slot in `HANDLE_CACHE`.
+    pub(crate) fn ensure_action_state_slot(lua: &Lua, bound: &Bound, o: ObjectRef, state: StateId) -> mlua::Result<std::ffi::c_int> {
+        if let Some(&(slot, _)) = bound.handles.action_states.borrow().get(&(o, state)) {
+            return Ok((slot + 1) as std::ffi::c_int);
+        }
+        let ud = lua.create_userdata(State(StateOf::ActionAs(o, state)))?;
+        let ptr = ud.to_pointer() as usize;
+        let mut map = bound.handles.action_states.borrow_mut();
+        let slot = Handles::LEN + map.len();
+        map.insert((o, state), (slot, ud.clone()));
+        drop(map);
+        bound.handles.by_ptr.borrow_mut().insert(ptr, Handle::State(StateOf::ActionAs(o, state)));
+        Self::store_in_lua_cache(lua, slot, &ud);
+        Ok((slot + 1) as std::ffi::c_int)
+    }
+
+    /// Cached `ActionAs` handle as `AnyUserData`.
+    pub(crate) fn get_action_state(lua: &Lua, bound: &Bound, o: ObjectRef, state: StateId) -> mlua::Result<AnyUserData> {
+        if let Some((_, ud)) = bound.handles.action_states.borrow().get(&(o, state)) {
+            return Ok(ud.clone());
+        }
+        let _ = Self::ensure_action_state_slot(lua, bound, o, state)?;
+        Ok(bound.handles.action_states.borrow()[&(o, state)].1.clone())
     }
 
     /// The handle of `h`: the one given before, if any.
@@ -259,11 +420,15 @@ impl Handles {
             return Ok(ud.clone());
         }
         let ud = make()?;
+        let ptr = ud.to_pointer() as usize;
         let mut kept = handles.kept.borrow_mut();
         if kept.is_empty() {
             kept.resize(Handles::LEN, None);
         }
         kept[at] = Some(ud.clone());
+        drop(kept);
+        handles.by_ptr.borrow_mut().insert(ptr, h);
+        Self::store_in_lua_cache(lua, at, &ud);
         Ok(ud)
     }
 }
@@ -320,7 +485,7 @@ fn api_error(e: ApiError) -> mlua::Error {
 // ---- Numbers ----------------------------------------------------------------------
 
 /// Largest integer a double holds exactly.
-const EXACT: f64 = 9_007_199_254_740_992.0;
+pub(crate) const EXACT: f64 = 9_007_199_254_740_992.0;
 
 /// What a message names a value by, made only for the message (a state's
 /// part's name is built from its path).
@@ -578,7 +743,7 @@ impl mlua::FromLua for Name {
 
 /// A named field's type, made once for the program: `ty()` makes it anew
 /// each time (an enum's, a list of its names).
-trait FieldTypes: Copy + 'static {
+pub(crate) trait FieldTypes: Copy + 'static {
     fn all() -> &'static [Self];
     fn made(self) -> FieldType;
     fn types() -> &'static std::sync::OnceLock<Vec<FieldType>>;
@@ -680,7 +845,7 @@ fn to_api_as(v: LuaValue, ty: &FieldType, what: What) -> mlua::Result<Value> {
         LuaValue::UserData(ud) => {
             if let Ok(o) = ud.borrow::<Object>() {
                 Value::Object(o.0)
-            } else if let Ok(p) = ud.borrow::<LVec3>() {
+            } else if let Some(p) = LVec3::from_ud(&ud) {
                 Value::Vec3(p.0)
             } else {
                 return Err(mlua::Error::runtime(format!(
@@ -713,7 +878,7 @@ fn from_api(lua: &Lua, v: Value, ty: &FieldType) -> mlua::Result<LuaValue> {
             _ => LuaValue::Number(i as f64),
         },
         Value::Object(o) => LuaValue::UserData(object_handle(lua, o)?),
-        Value::Vec3(p) => LuaValue::UserData(lua.create_userdata(LVec3(p))?),
+        Value::Vec3(p) => mlua::IntoLua::into_lua(LVec3(p), lua)?,
         Value::Def(r, h) => LuaValue::Table(bound(|b| b.def_value(r, h))?),
         Value::Asset(k, h) => LuaValue::Table(bound(|b| b.asset_value(k, h))?),
         Value::Code(c) => LuaValue::String(lua.create_string([c])?),
@@ -724,7 +889,7 @@ fn from_api(lua: &Lua, v: Value, ty: &FieldType) -> mlua::Result<LuaValue> {
 /// content names (docs/design/scripting.md §2.1): the engine's field is the
 /// same word, and only its form in Luau differs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Shown {
+pub(crate) enum Shown {
     /// As the field's type says.
     Plain,
     /// An element byte: an `Element`.
@@ -753,7 +918,7 @@ impl Shown {
     /// How a field of type `ty` is shown when nothing else says: a choice
     /// as its kind's value (an engine field of named variants is one of the
     /// engine's choices), anything else as its type says.
-    fn of(ty: &FieldType) -> Shown {
+    pub(crate) fn of(ty: &FieldType) -> Shown {
         match ty {
             FieldType::Enum(names) => Shown::Choice(
                 crate::choice::kind_of(names).unwrap_or_else(|| panic!("the engine's field of {} is no choice", names.join(" | "))),
@@ -904,42 +1069,141 @@ fn object_of(ud: &AnyUserData) -> mlua::Result<ObjectRef> {
     Ok(ud.borrow::<Object>()?.0)
 }
 
+/// Bridges [`crate::fast::FieldSink`] to `mlua`'s `UserDataFields` so every userdata type
+/// declares its fields once (single source of truth for both `mlua` fallback and C-API fast-paths).
+struct MluaSink<'a, T: UserData + 'static, F: UserDataFields<T>, H: Copy + 'static> {
+    fields: &'a mut F,
+    extract: fn(&T) -> H,
+}
+
+impl<T: UserData + 'static, F: UserDataFields<T>, H: Copy + 'static> crate::fast::FieldSink<H> for MluaSink<'_, T, F, H> {
+    fn shown_get(
+        &mut self,
+        name: &'static str,
+        ty: &'static FieldType,
+        shown: Shown,
+        get: impl Fn(&mut dyn CoreApi, H) -> mlua::Result<Value> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |lua, this| {
+            let v = with(|api, _| get(api, extract(this)))?;
+            show(lua, v, ty, shown)
+        });
+    }
+
+    fn shown_set(
+        &mut self,
+        name: &'static str,
+        ty: &'static FieldType,
+        shown: Shown,
+        set: impl Fn(&mut dyn CoreApi, H, Value) -> mlua::Result<()> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_function_set(name, move |_, this, v: LuaValue| {
+            let h = extract(&*this.borrow::<T>()?);
+            let v = take(v, ty, shown, name)?;
+            with(|api, _| set(api, h, v))
+        });
+    }
+
+    fn bool_get(
+        &mut self,
+        name: &'static str,
+        get: impl Fn(&mut dyn CoreApi, H) -> mlua::Result<bool> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |_, this| with(|api, _| get(api, extract(this))));
+    }
+
+    fn bool_set(
+        &mut self,
+        name: &'static str,
+        set: impl Fn(&mut dyn CoreApi, H, bool) -> mlua::Result<()> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_function_set(name, move |_, this, on: bool| {
+            let h = extract(&*this.borrow::<T>()?);
+            with(|api, _| set(api, h, on))
+        });
+    }
+
+    fn u16_get(
+        &mut self,
+        name: &'static str,
+        get: impl Fn(&mut dyn CoreApi, H) -> mlua::Result<u16> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |_, this| with(|api, _| get(api, extract(this))));
+    }
+
+    fn u16_set(
+        &mut self,
+        name: &'static str,
+        what: &'static str,
+        set: impl Fn(&mut dyn CoreApi, H, u16) -> mlua::Result<()> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_function_set(name, move |_, this, v: LuaValue| {
+            let h = extract(&*this.borrow::<T>()?);
+            let v = u16_arg(v, what)?;
+            with(|api, _| set(api, h, v))
+        });
+    }
+
+    fn i64_get(
+        &mut self,
+        name: &'static str,
+        get: impl Fn(&mut dyn CoreApi, H) -> mlua::Result<i64> + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |_, this| with(|api, _| get(api, extract(this))));
+    }
+
+    fn choice_get(
+        &mut self,
+        name: &'static str,
+        kind: ChoiceKind,
+        get: impl Fn(&mut dyn CoreApi, H) -> u8 + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |lua, this| {
+            let idx = with(|api, _| Ok(get(api, extract(this))))?;
+            crate::choice::value_of(lua, kind, idx)
+        });
+    }
+
+    fn handle_get(
+        &mut self,
+        name: &'static str,
+        get: impl Fn(H) -> Handle + Send + Sync + 'static,
+    ) {
+        let extract = self.extract;
+        self.fields.add_field_method_get(name, move |lua, this| Handles::get(lua, get(extract(this))));
+    }
+}
+
 /// A handle to an object slot (`Object` in core.d.luau). Like the game's
 /// pointers, it can outlive the object.
 #[derive(Clone, Copy)]
 pub struct Object(pub ObjectRef);
 
-impl UserData for Object {
-    fn register(registry: &mut mlua::UserDataRegistry<Self>) {
-        Self::add_fields(registry);
-        Self::add_methods(registry);
-        // `obj:method()` resolves through `__namecall`, skipping `__index`.
-        registry.enable_namecall();
-    }
-
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+impl Object {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
         for &f in ObjectField::ALL {
             let shown = match f {
                 ObjectField::Element => Shown::Element,
                 ObjectField::Flip => Shown::Turned,
                 _ => Shown::of(f.field_type()),
             };
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| api.get(this.0, f).map_err(api_error))?;
-                show(lua, v, f.field_type(), shown)
-            });
+            s.shown_get(f.name(), f.field_type(), shown, move |api, o| api.get(o, f).map_err(api_error));
             if f.writable() {
-                fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                    let o = object_of(&this)?;
-                    let v = take(v, f.field_type(), shown, f.name())?;
-                    with(|api, _| api.set(o, f, v).map_err(api_error))
-                });
+                s.shown_set(f.name(), f.field_type(), shown, move |api, o, v| api.set(o, f, v).map_err(api_error));
             }
         }
-        // The side whose way it faces: its own, or the other turned (its
-        // alliance ^ flip).
-        fields.add_field_method_get("facing_side", |_, this| {
-            let (side, flip) = with(|api, _| Ok((api.get(this.0, ObjectField::Alliance).map_err(api_error)?, api.get(this.0, ObjectField::Flip).map_err(api_error)?)))?;
+        // The side whose way it faces: its own, or the other turned (its alliance ^ flip).
+        s.i64_get("facing_side", |api, o| {
+            let side = api.get(o, ObjectField::Alliance).map_err(api_error)?;
+            let flip = api.get(o, ObjectField::Flip).map_err(api_error)?;
             match (side, flip) {
                 (Value::Int(side), Value::Int(flip)) => Ok(side ^ flip),
                 _ => unreachable!("alliance and flip are bytes"),
@@ -951,30 +1215,46 @@ impl UserData for Object {
                 ActorField::NoChargeTimer => Shown::Holds,
                 _ => Shown::of(f.field_type()),
             };
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| api.actor_get(this.0, f).map_err(api_error))?;
-                show(lua, v, f.field_type(), shown)
-            });
+            s.shown_get(f.name(), f.field_type(), shown, move |api, o| api.actor_get(o, f).map_err(api_error));
             if f.writable() {
-                fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                    let o = object_of(&this)?;
-                    let v = take(v, f.field_type(), shown, f.name())?;
-                    with(|api, _| api.actor_set(o, f, v).map_err(api_error))
-                });
+                s.shown_set(f.name(), f.field_type(), shown, move |api, o, v| api.actor_set(o, f, v).map_err(api_error));
             }
         }
         for &f in OverlayField::ALL {
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| api.overlay_get(this.0, f).map_err(api_error))?;
-                show(lua, v, f.field_type(), Shown::of(f.field_type()))
-            });
-            fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                let o = object_of(&this)?;
-                let v = take(v, f.field_type(), Shown::of(f.field_type()), f.name())?;
-                with(|api, _| api.overlay_set(o, f, v).map_err(api_error))
-            });
+            let shown = Shown::of(f.field_type());
+            s.shown_get(f.name(), f.field_type(), shown, move |api, o| api.overlay_get(o, f).map_err(api_error));
+            s.shown_set(f.name(), f.field_type(), shown, move |api, o, v| api.overlay_set(o, f, v).map_err(api_error));
         }
-        fields.add_field_method_get("pool", |lua, this| crate::choice::value_of(lua, ChoiceKind::Pool, this.0.pool as u8));
+        s.choice_get("pool", ChoiceKind::Pool, |_, o| o.pool as u8);
+        s.choice_get("lifecycle", ChoiceKind::Lifecycle, |api, o| api.lifecycle(o) as u8);
+        s.i64_get("facing", |api, o| Ok(i64::from(api.facing(o))));
+        s.handle_get("sprite", Handle::Sprite);
+        s.handle_get("collision", Handle::Collision);
+        s.handle_get("state", |o| Handle::State(StateOf::Object(o)));
+        s.handle_get("attack_state", |o| Handle::State(StateOf::Action(o)));
+        // Its named members, each a view's properties.
+        s.handle_get("status", |o| Handle::View(View::Statuses(o)));
+        s.handle_get("status_timers", |o| Handle::View(View::StatusTimers(o)));
+        s.handle_get("requests", |o| Handle::View(View::Requests(o)));
+        s.handle_get("navi_flags", |o| Handle::View(View::NaviFlags(o)));
+        for &pad in Pad::ALL {
+            s.handle_get(pad.name(), move |o| Handle::View(View::Buttons(o, pad)));
+        }
+        s.handle_get("obstacle_flags", |o| Handle::View(View::ObstacleFlags(o)));
+        s.handle_get("form_traits", |o| Handle::View(View::FormTraits(o)));
+    }
+}
+
+impl UserData for Object {
+    fn register(registry: &mut mlua::UserDataRegistry<Self>) {
+        Self::add_fields(registry);
+        Self::add_methods(registry);
+        // `obj:method()` resolves through `__namecall`, skipping `__index`.
+        registry.enable_namecall();
+    }
+
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
         fields.add_field_method_get("kind", |lua, this| {
             let kind = with(|api, _| Ok(api.object_kind(this.0)))?;
             match kind {
@@ -982,30 +1262,11 @@ impl UserData for Object {
                 None => Ok(LuaValue::Nil),
             }
         });
-        fields.add_field_method_get("lifecycle", |lua, this| {
-            let l = with(|api, _| Ok(api.lifecycle(this.0)))?;
-            crate::choice::value_of(lua, ChoiceKind::Lifecycle, l as u8)
-        });
         fields.add_field_function_set("lifecycle", |_, this, v: LuaValue| {
             let o = object_of(&this)?;
             let l = crate::choice::parsed(&v, ChoiceKind::Lifecycle, "lifecycle", Lifecycle::from_name)?;
             with(|api, _| Ok(api.set_lifecycle_only(o, l)))
         });
-        fields.add_field_method_get("facing", |_, this| with(|api, _| Ok(api.facing(this.0))));
-        fields.add_field_method_get("sprite", |lua, this| Handles::get(lua, Handle::Sprite(this.0)));
-        fields.add_field_method_get("collision", |lua, this| Handles::get(lua, Handle::Collision(this.0)));
-        fields.add_field_method_get("state", |lua, this| state_handle(lua, StateOf::Object(this.0)));
-        fields.add_field_method_get("attack_state", |lua, this| state_handle(lua, StateOf::Action(this.0)));
-        // Its named members, each a view's properties.
-        fields.add_field_method_get("status", |lua, this| view(lua, View::Statuses(this.0)));
-        fields.add_field_method_get("status_timers", |lua, this| view(lua, View::StatusTimers(this.0)));
-        fields.add_field_method_get("requests", |lua, this| view(lua, View::Requests(this.0)));
-        fields.add_field_method_get("navi_flags", |lua, this| view(lua, View::NaviFlags(this.0)));
-        for &pad in Pad::ALL {
-            fields.add_field_method_get(pad.name(), move |lua, this| view(lua, View::Buttons(this.0, pad)));
-        }
-        fields.add_field_method_get("obstacle_flags", |lua, this| view(lua, View::ObstacleFlags(this.0)));
-        fields.add_field_method_get("form_traits", |lua, this| view(lua, View::FormTraits(this.0)));
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -1035,7 +1296,7 @@ impl UserData for Object {
         // Drives: what the engine runs in the object's place of the update order instead of its kind's update.
         methods.add_method("follow", |_, this, (target, spec): (mlua::UserDataRef<Object>, mlua::Table)| {
             use nettai_content_api::{Drive, Follow, Held};
-            let offset = vec3_arg(spec.raw_get::<Option<mlua::UserDataRef<LVec3>>>("offset")?);
+            let offset = vec3_arg(spec.raw_get::<Option<LVec3>>("offset")?);
             let mut looks = 0u16;
             let set = spec.raw_get::<LuaValue>("looks")?;
             if !set.is_nil() {
@@ -1390,7 +1651,23 @@ impl UserData for Object {
 
 /// An object's sprite (`Sprite` in core.d.luau).
 #[derive(Clone, Copy)]
-pub struct Sprite(ObjectRef);
+pub struct Sprite(pub(crate) ObjectRef);
+
+impl Sprite {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &f in SpriteField::ALL {
+            let shown = sprite_shown(f);
+            if shown == Shown::Parts {
+                s.handle_get(f.name(), |o| Handle::View(View::HiddenParts(o, None)));
+            } else {
+                s.shown_get(f.name(), f.field_type(), shown, move |api, o| Ok(api.sprite_get(o, f)));
+            }
+            if f.writable() {
+                s.shown_set(f.name(), f.field_type(), shown, move |api, o, v| api.sprite_set(o, f, v).map_err(api_error));
+            }
+        }
+    }
+}
 
 impl UserData for Sprite {
     fn register(registry: &mut mlua::UserDataRegistry<Self>) {
@@ -1400,23 +1677,7 @@ impl UserData for Sprite {
     }
 
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in SpriteField::ALL {
-            let shown = sprite_shown(f);
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                if shown == Shown::Parts {
-                    return Ok(LuaValue::UserData(view(lua, View::HiddenParts(this.0, None))?));
-                }
-                let v = with(|api, _| Ok(api.sprite_get(this.0, f)))?;
-                show(lua, v, f.field_type(), shown)
-            });
-            if f.writable() {
-                fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                    let o = this.borrow::<Sprite>()?.0;
-                    let v = take(v, f.field_type(), shown, f.name())?;
-                    with(|api, _| api.sprite_set(o, f, v).map_err(api_error))
-                });
-            }
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -1489,7 +1750,7 @@ fn facing_arg(v: LuaValue, what: &str) -> mlua::Result<u8> {
 }
 
 /// How a sprite field is shown.
-fn sprite_shown(f: SpriteField) -> Shown {
+pub(crate) fn sprite_shown(f: SpriteField) -> Shown {
     if f == SpriteField::HiddenParts { Shown::Parts } else { Shown::of(f.field_type()) }
 }
 
@@ -1504,7 +1765,25 @@ fn set_sprite_flip(o: ObjectRef, flip: u8) -> mlua::Result<()> {
 
 /// An object's collision registration (`Collision` in core.d.luau).
 #[derive(Clone, Copy)]
-pub struct Collision(ObjectRef);
+pub struct Collision(pub(crate) ObjectRef);
+
+impl Collision {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        s.handle_get("hit_by", |o| Handle::View(View::HitBy(o)));
+        for &f in CollisionField::ALL {
+            // (The element is its two bytes as one `Element`, below; the
+            // guard's directions are `guarded_from`.)
+            if matches!(f, CollisionField::Element | CollisionField::SecondaryElement | CollisionField::GuardDirs) {
+                continue;
+            }
+            let shown = if f == CollisionField::DamageElements { Shown::Secondary } else { Shown::of(f.field_type()) };
+            s.shown_get(f.name(), f.field_type(), shown, move |api, o| api.collision_get(o, f).map_err(api_error));
+            if f.writable() && f != CollisionField::HitModBase {
+                s.shown_set(f.name(), f.field_type(), shown, move |api, o, v| api.collision_set(o, f, v).map_err(api_error));
+            }
+        }
+    }
+}
 
 impl UserData for Collision {
     fn register(registry: &mut mlua::UserDataRegistry<Self>) {
@@ -1514,33 +1793,14 @@ impl UserData for Collision {
     }
 
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("hit_by", |lua, this| view(lua, View::HitBy(this.0)));
-        for &f in CollisionField::ALL {
-            // (The element is its two bytes as one `Element`, below; the
-            // guard's directions are `guarded_from`.)
-            if matches!(f, CollisionField::Element | CollisionField::SecondaryElement | CollisionField::GuardDirs) {
-                continue;
-            }
-            let shown = if f == CollisionField::DamageElements { Shown::Secondary } else { Shown::of(f.field_type()) };
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| api.collision_get(this.0, f).map_err(api_error))?;
-                show(lua, v, f.field_type(), shown)
-            });
-            if f.writable() {
-                fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                    let o = this.borrow::<Collision>()?.0;
-                    // (A hit modifier by its bits' names, or a byte copied whole.)
-                    if f == CollisionField::HitModBase {
-                        return with(|api, _| {
-                            let bits = hit_modifier_arg(api, &v, f.name())?;
-                            api.collision_set(o, f, Value::Int(bits as i64)).map_err(api_error)
-                        });
-                    }
-                    let v = take(v, f.field_type(), shown, f.name())?;
-                    with(|api, _| api.collision_set(o, f, v).map_err(api_error))
-                });
-            }
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
+        fields.add_field_function_set(CollisionField::HitModBase.name(), |_, this, v: LuaValue| {
+            let o = this.borrow::<Collision>()?.0;
+            with(|api, _| {
+                let bits = hit_modifier_arg(api, &v, CollisionField::HitModBase.name())?;
+                api.collision_set(o, CollisionField::HitModBase, Value::Int(bits as i64)).map_err(api_error)
+            })
+        });
         // The element its hits carry: the primary element (CollisionData+0x02)
         // and the secondary elements (+0x19) as one value, as setup and
         // `sub_8019F8C` take them from an element byte (the low four bits and
@@ -1662,6 +1922,34 @@ pub enum StateOf {
 }
 
 impl State {
+    /// Run `f` read-only on the state's fields without cloning `Setup`.
+    fn with_fields_read<R>(
+        self,
+        f: impl FnOnce(&dyn nettai_content_api::Fields, &Bound) -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        with(|api, bound| {
+            let view;
+            let s: &dyn nettai_content_api::Fields = match self.0 {
+                StateOf::Object(o) => {
+                    view = api.state_mut(o).ok_or_else(|| api_error(ApiError::NoState(o)))?;
+                    &view
+                }
+                StateOf::Action(o) => {
+                    view = api.action_state_mut(o).map_err(api_error)?;
+                    &view
+                }
+                StateOf::ActionAs(o, id) => {
+                    view = api.attack_state_for(o, id).map_err(api_error)?;
+                    &view
+                }
+                StateOf::Rules(c) => api.rules_state_mut(c.side).map_err(api_error)?,
+                StateOf::Stats(side) => api.navi_game_stats_mut(side).map_err(api_error)?,
+                StateOf::Setup(c) => api.rules_setup(c.side).map_err(api_error)?,
+            };
+            f(s, bound)
+        })
+    }
+
     /// Run `f` on the state's fields (`write`: to store into them). `key`
     /// names the field a write to a player's setup is refused for (made only
     /// then).
@@ -1707,6 +1995,22 @@ impl State {
         })
     }
 
+    /// Run `f` read-only on the state's field `key` (zero-alloc for `Setup`).
+    fn with_state_read<R>(
+        self,
+        key: &Name,
+        f: impl FnOnce(&dyn nettai_content_api::Fields, &nettai_content_api::Schema, usize) -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        self.with_fields_read(|s, bound| {
+            let schema = bound.manifest.schema(s.id());
+            let i = match field_named(schema, key.as_bytes()) {
+                Some(i) => i,
+                None => return Err(field_missing(schema, key.to_str()?)),
+            };
+            f(s, schema, i)
+        })
+    }
+
     /// Run `f` on the state's field `key` (by its index in the state's
     /// layout). (A key that is no UTF-8 is refused as `LuaString::to_str`
     /// refuses it, before anything else: no field has its name.)
@@ -1728,7 +2032,7 @@ impl State {
 }
 
 /// Field `name` of a layout or a record, as `Schema::index_of` finds it.
-fn field_named(schema: &nettai_content_api::Schema, n: &[u8]) -> Option<usize> {
+pub(crate) fn field_named(schema: &nettai_content_api::Schema, n: &[u8]) -> Option<usize> {
     let (Some(&first), Some(&last)) = (n.first(), n.last()) else {
         return schema.fields().iter().position(|f| f.name.is_empty());
     };
@@ -1755,7 +2059,7 @@ impl UserData for State {
         methods.add_meta_method(MetaMethod::Index, |lua, this, key: Name| {
             // (A scalar's value; else the part the field is, in the state's
             // layout.)
-            let got = this.with_state(&key, false, |s, schema, i| {
+            let got = this.with_state_read(&key, |s, schema, i| {
                 let ty = &schema.field(i).ty;
                 if ty.is_scalar() { from_api(lua, s.get(schema, i).load(), ty).map(Ok) } else { Ok(Err((s.id(), i))) }
             })?;
@@ -2060,10 +2364,10 @@ impl UserData for StatePart {
 /// party (`battle.member(side, m)`): the engine's by their names, and its
 /// game's own (the rules' `stats`) by theirs, as a state's fields.
 #[derive(Clone, Copy)]
-pub struct Navi(nettai_content_api::StatsOf);
+pub struct Navi(pub(crate) nettai_content_api::StatsOf);
 
-impl UserData for Navi {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+impl Navi {
+    fn define_fields<S: crate::fast::FieldSink<nettai_content_api::StatsOf>>(s: &mut S) {
         for &f in NaviStat::ALL {
             let shown = match f {
                 NaviStat::Element => Shown::Element,
@@ -2076,18 +2380,17 @@ impl UserData for Navi {
                 | NaviStat::Folder2TagB => Shown::NoneAt0xFF,
                 _ => Shown::of(f.field_type()),
             };
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| Ok(api.navi_stat(this.0, f)))?;
-                show(lua, v, f.field_type(), shown)
-            });
+            s.shown_get(f.name(), f.field_type(), shown, move |api, of| Ok(api.navi_stat(of, f)));
             if f.writable() {
-                fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                    let of = this.borrow::<Navi>()?.0;
-                    let v = take(v, f.field_type(), shown, f.name())?;
-                    with(|api, _| api.set_navi_stat(of, f, v).map_err(api_error))
-                });
+                s.shown_set(f.name(), f.field_type(), shown, move |api, of, v| api.set_navi_stat(of, f, v).map_err(api_error));
             }
         }
+    }
+}
+
+impl UserData for Navi {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
@@ -2108,7 +2411,7 @@ impl UserData for Navi {
 /// `battle.hud(side).gauge`). Made once and given again ([`Handles`]), so
 /// reading a member allocates nothing; an unknown member is an error.
 #[derive(Clone, Copy)]
-enum View {
+pub(crate) enum View {
     Statuses(ObjectRef),
     StatusTimers(ObjectRef),
     Requests(ObjectRef),
@@ -2131,92 +2434,115 @@ fn view(lua: &Lua, v: View) -> mlua::Result<AnyUserData> {
 
 /// `me.status`: an object's status flags (its collision data's).
 #[derive(Clone, Copy)]
-struct Statuses(ObjectRef);
+pub(crate) struct Statuses(pub(crate) ObjectRef);
+
+impl Statuses {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &f in StatusFlag::ALL {
+            s.bool_get(f.name(), move |api, o| api.status(o, f).map_err(api_error));
+            s.bool_set(f.name(), move |api, o, on| api.set_status(o, f, on).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for Statuses {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in StatusFlag::ALL {
-            fields.add_field_method_get(f.name(), move |_, this| with(|api, _| api.status(this.0, f).map_err(api_error)));
-            fields.add_field_function_set(f.name(), move |_, this, on: bool| {
-                let o = this.borrow::<Statuses>()?.0;
-                with(|api, _| api.set_status(o, f, on).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
 /// `me.status_timers`: an object's status timers.
 #[derive(Clone, Copy)]
-struct StatusTimers(ObjectRef);
+pub(crate) struct StatusTimers(pub(crate) ObjectRef);
+
+impl StatusTimers {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &t in StatusTimer::ALL {
+            s.u16_get(t.name(), move |api, o| api.status_timer(o, t).map_err(api_error));
+            s.u16_set(t.name(), "status timer", move |api, o, v| api.set_status_timer(o, t, v).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for StatusTimers {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &t in StatusTimer::ALL {
-            fields.add_field_method_get(t.name(), move |_, this| with(|api, _| api.status_timer(this.0, t).map_err(api_error)));
-            fields.add_field_function_set(t.name(), move |_, this, v: LuaValue| {
-                let o = this.borrow::<StatusTimers>()?.0;
-                let v = u16_arg(v, "status timer")?;
-                with(|api, _| api.set_status_timer(o, t, v).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
 /// `me.requests`: a navi's requests.
 #[derive(Clone, Copy)]
-struct Requests(ObjectRef);
+pub(crate) struct Requests(pub(crate) ObjectRef);
+
+impl Requests {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &f in RequestFlag::ALL {
+            s.bool_get(f.name(), move |api, o| api.request(o, f).map_err(api_error));
+            s.bool_set(f.name(), move |api, o, on| api.set_request(o, f, on).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for Requests {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in RequestFlag::ALL {
-            fields.add_field_method_get(f.name(), move |_, this| with(|api, _| api.request(this.0, f).map_err(api_error)));
-            fields.add_field_function_set(f.name(), move |_, this, on: bool| {
-                let o = this.borrow::<Requests>()?.0;
-                with(|api, _| api.set_request(o, f, on).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
 /// `me.navi_flags`: a navi's state flags.
 #[derive(Clone, Copy)]
-struct NaviFlags(ObjectRef);
+pub(crate) struct NaviFlags(pub(crate) ObjectRef);
+
+impl NaviFlags {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &f in NaviState::ALL {
+            s.bool_get(f.name(), move |api, o| api.navi_state(o, f).map_err(api_error));
+            s.bool_set(f.name(), move |api, o, on| api.set_navi_state(o, f, on).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for NaviFlags {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in NaviState::ALL {
-            fields.add_field_method_get(f.name(), move |_, this| with(|api, _| api.navi_state(this.0, f).map_err(api_error)));
-            fields.add_field_function_set(f.name(), move |_, this, on: bool| {
-                let o = this.borrow::<NaviFlags>()?.0;
-                with(|api, _| api.set_navi_state(o, f, on).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
 /// `me.held`, `me.pressed`, `me.dimmed_held`, `me.dimmed_pressed`: a navi's
 /// buttons in one of its records (read-only).
 #[derive(Clone, Copy)]
-struct Buttons(ObjectRef, Pad);
+pub(crate) struct Buttons(pub(crate) ObjectRef, pub(crate) Pad);
+
+impl Buttons {
+    fn define_fields<S: crate::fast::FieldSink<(ObjectRef, Pad)>>(s: &mut S) {
+        for &key in Key::ALL {
+            s.bool_get(key.name(), move |api, (o, pad)| api.key(o, pad, key).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for Buttons {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &key in Key::ALL {
-            fields.add_field_method_get(key.name(), move |_, this| with(|api, _| api.key(this.0, this.1, key).map_err(api_error)));
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| (this.0, this.1) });
     }
 }
 
 /// `me.obstacle_flags`: what other objects asked of a field object
 /// (read-only).
 #[derive(Clone, Copy)]
-struct ObstacleFlags(ObjectRef);
+pub(crate) struct ObstacleFlags(pub(crate) ObjectRef);
+
+impl ObstacleFlags {
+    fn define_fields<S: crate::fast::FieldSink<ObjectRef>>(s: &mut S) {
+        for &f in nettai_content_api::api::ObstacleFlag::ALL {
+            s.bool_get(f.name(), move |api, o| api.obstacle_flag(o, f).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for ObstacleFlags {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in nettai_content_api::api::ObstacleFlag::ALL {
-            fields.add_field_method_get(f.name(), move |_, this| with(|api, _| api.obstacle_flag(this.0, f).map_err(api_error)));
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
@@ -2240,52 +2566,54 @@ impl UserData for FormTraits {
 /// `o:console(side)`: an object's fields as side `side`'s console has them:
 /// `visible`, which the consoles each decide.
 #[derive(Clone, Copy)]
-struct ObjectConsole(ObjectRef, u8);
+pub(crate) struct ObjectConsole(pub(crate) ObjectRef, pub(crate) u8);
+
+impl ObjectConsole {
+    fn define_fields<S: crate::fast::FieldSink<(ObjectRef, u8)>>(s: &mut S) {
+        let f = ObjectField::Visible;
+        let shown = Shown::of(f.field_type());
+        s.shown_get(f.name(), f.field_type(), shown, move |api, (o, side)| api.get_for(o, f, side).map_err(api_error));
+        s.shown_set(f.name(), f.field_type(), shown, move |api, (o, side), v| api.set_for(o, f, side, v).map_err(api_error));
+    }
+}
 
 impl UserData for ObjectConsole {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        let f = ObjectField::Visible;
-        fields.add_field_method_get(f.name(), move |lua, this| {
-            let v = with(|api, _| api.get_for(this.0, f, this.1).map_err(api_error))?;
-            show(lua, v, f.field_type(), Shown::of(f.field_type()))
-        });
-        fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-            let ObjectConsole(o, side) = *this.borrow::<ObjectConsole>()?;
-            let v = take(v, f.field_type(), Shown::of(f.field_type()), f.name())?;
-            with(|api, _| api.set_for(o, f, side, v).map_err(api_error))
-        });
+        Self::define_fields(&mut MluaSink { fields, extract: |this| (this.0, this.1) });
     }
 }
 
 /// The sprite fields the consoles draw each their own way (where the
 /// original's consoles decide a look by their own side).
-const CONSOLE_LOOKS: [SpriteField; 6] =
+pub(crate) const CONSOLE_LOOKS: [SpriteField; 6] =
     [SpriteField::Palette, SpriteField::HFlip, SpriteField::ColorShader, SpriteField::Alpha, SpriteField::Mosaic, SpriteField::HiddenParts];
 
 /// `sprite:console(side)`: a sprite's fields as side `side`'s console draws
 /// them: each its own way for [`CONSOLE_LOOKS`], which are set there alone;
 /// the others alike (read as the sprite's).
 #[derive(Clone, Copy)]
-struct SpriteConsole(ObjectRef, u8);
+pub(crate) struct SpriteConsole(pub(crate) ObjectRef, pub(crate) u8);
+
+impl SpriteConsole {
+    fn define_fields<S: crate::fast::FieldSink<(ObjectRef, u8)>>(s: &mut S) {
+        for &f in SpriteField::ALL {
+            let shown = sprite_shown(f);
+            if shown == Shown::Parts {
+                s.handle_get(f.name(), |(o, side)| Handle::View(View::HiddenParts(o, Some(side))));
+            } else {
+                s.shown_get(f.name(), f.field_type(), shown, move |api, (o, side)| Ok(api.sprite_get_for(o, f, side)));
+            }
+        }
+        for f in CONSOLE_LOOKS {
+            let shown = sprite_shown(f);
+            s.shown_set(f.name(), f.field_type(), shown, move |api, (o, side), v| api.sprite_set_for(o, f, side, v).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for SpriteConsole {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in SpriteField::ALL {
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                if sprite_shown(f) == Shown::Parts {
-                    return Ok(LuaValue::UserData(view(lua, View::HiddenParts(this.0, Some(this.1)))?));
-                }
-                let v = with(|api, _| Ok(api.sprite_get_for(this.0, f, this.1)))?;
-                show(lua, v, f.field_type(), sprite_shown(f))
-            });
-        }
-        for f in CONSOLE_LOOKS {
-            fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                let SpriteConsole(o, side) = *this.borrow::<SpriteConsole>()?;
-                let v = take(v, f.field_type(), sprite_shown(f), f.name())?;
-                with(|api, _| api.sprite_set_for(o, f, side, v).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| (this.0, this.1) });
     }
 }
 
@@ -2335,13 +2663,14 @@ impl UserData for HiddenParts {
 /// side's (setting a field sets each side's; the fields every console shows
 /// alike are read and set so alone).
 #[derive(Clone, Copy)]
-struct Hud(Option<u8>);
+pub(crate) struct Hud(pub(crate) Option<u8>);
 
-impl UserData for Hud {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+impl Hud {
+    fn define_fields<S: crate::fast::FieldSink<Option<u8>>>(s: &mut S) {
         for &f in HudField::ALL {
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let side = match this.0 {
+            let shown = Shown::of(f.field_type());
+            s.shown_get(f.name(), f.field_type(), shown, move |api, opt_side| {
+                let side = match opt_side {
                     Some(side) => side,
                     // (Every console shows it alike: any side's.)
                     None if f.shared() => 0,
@@ -2352,15 +2681,16 @@ impl UserData for Hud {
                         )));
                     }
                 };
-                let v = with(|api, _| Ok(api.hud(f, side)))?;
-                show(lua, v, f.field_type(), Shown::of(f.field_type()))
+                Ok(api.hud(f, side))
             });
-            fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                let side = this.borrow::<Hud>()?.0;
-                let v = take(v, f.field_type(), Shown::of(f.field_type()), f.name())?;
-                with(|api, _| api.set_hud(f, side, v).map_err(api_error))
-            });
+            s.shown_set(f.name(), f.field_type(), shown, move |api, side, v| api.set_hud(f, side, v).map_err(api_error));
         }
+    }
+}
+
+impl UserData for Hud {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
@@ -2368,32 +2698,41 @@ impl UserData for Hud {
 /// ones too): each field nil past its entries, and setting one there an
 /// error.
 #[derive(Clone, Copy)]
-struct HandEntry(u8, u8);
+pub(crate) struct HandEntry(pub(crate) u8, pub(crate) u8);
+
+impl HandEntry {
+    fn define_fields<S: crate::fast::FieldSink<(u8, u8)>>(s: &mut S) {
+        for &f in HandField::ALL {
+            if f == HandField::Marks {
+                continue;
+            }
+            let shown = Shown::of(f.field_type());
+            s.shown_get(f.name(), f.field_type(), shown, move |api, (side, i)| Ok(api.hand_entry(side, i, f)));
+            s.shown_set(f.name(), f.field_type(), shown, move |api, (side, i), v| api.set_hand_entry(side, i, f, v).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for HandEntry {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for &f in HandField::ALL {
-            fields.add_field_method_get(f.name(), move |lua, this| {
-                let v = with(|api, _| Ok(api.hand_entry(this.0, this.1, f)))?;
-                // (Its marks by name, a view: `NamedBits::Mark`.)
-                if let (HandField::Marks, Value::Int(_)) = (f, &v) {
-                    let HandEntry(side, i) = *this;
-                    return Ok(LuaValue::UserData(lua.create_userdata(HandMarks(side, i))?));
-                }
-                show(lua, v, f.field_type(), Shown::of(f.field_type()))
-            });
-            fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
-                let HandEntry(side, i) = *this.borrow::<HandEntry>()?;
-                if f == HandField::Marks {
-                    return with(|api, _| {
-                        let bits = named_bits(api, NamedBits::Mark, &v, "marks")?;
-                        api.set_hand_entry(side, i, f, Value::Int(bits as i64)).map_err(api_error)
-                    });
-                }
-                let v = take(v, f.field_type(), Shown::of(f.field_type()), f.name())?;
-                with(|api, _| api.set_hand_entry(side, i, f, v).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| (this.0, this.1) });
+        let f = HandField::Marks;
+        fields.add_field_method_get(f.name(), move |lua, this| {
+            let v = with(|api, _| Ok(api.hand_entry(this.0, this.1, f)))?;
+            // (Its marks by name, a view: `NamedBits::Mark`.)
+            if let Value::Int(_) = &v {
+                let HandEntry(side, i) = *this;
+                return Ok(LuaValue::UserData(lua.create_userdata(HandMarks(side, i))?));
+            }
+            show(lua, v, f.field_type(), Shown::of(f.field_type()))
+        });
+        fields.add_field_function_set(f.name(), move |_, this, v: LuaValue| {
+            let HandEntry(side, i) = *this.borrow::<HandEntry>()?;
+            with(|api, _| {
+                let bits = named_bits(api, NamedBits::Mark, &v, "marks")?;
+                api.set_hand_entry(side, i, f, Value::Int(bits as i64)).map_err(api_error)
+            })
+        });
     }
 }
 
@@ -2404,17 +2743,20 @@ impl UserData for HandEntry {
 /// (`custom.*`, `window.*`, `button.*`: no identifier names them) are
 /// always called.
 #[derive(Clone, Copy)]
-struct Listening(u8);
+pub(crate) struct Listening(pub(crate) u8);
+
+impl Listening {
+    fn define_fields<S: crate::fast::FieldSink<u8>>(s: &mut S) {
+        for hook in RulesHook::ALL.into_iter().filter(|h| !h.name().contains('.')) {
+            s.bool_get(hook.name(), move |api, side| api.listening(side, hook).map_err(api_error));
+            s.bool_set(hook.name(), move |api, side, on| api.listen(side, hook, on).map_err(api_error));
+        }
+    }
+}
 
 impl UserData for Listening {
     fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        for hook in RulesHook::ALL.into_iter().filter(|h| !h.name().contains('.')) {
-            fields.add_field_method_get(hook.name(), move |_, this| with(|api, _| api.listening(this.0, hook).map_err(api_error)));
-            fields.add_field_function_set(hook.name(), move |_, this, on: bool| {
-                let side = this.borrow::<Listening>()?.0;
-                with(|api, _| api.listen(side, hook, on).map_err(api_error))
-            });
-        }
+        Self::define_fields(&mut MluaSink { fields, extract: |this| this.0 });
     }
 }
 
@@ -2459,37 +2801,173 @@ impl UserData for BattleEffects {
 
 // ---- Vec3 ------------------------------------------------------------------------------------
 
-/// A 16.16 fixed-point vector: three `i32`, wrapping on `+` and `-`.
-/// Immutable, like a number.
-#[derive(Clone, Copy)]
-pub struct LVec3(pub Vec3);
+/// Luau userdata tag reserved for plain 12-byte [`Vec3`] values (tag 1 is `mlua`).
+pub(crate) const VEC3_TAG: std::ffi::c_int = 2;
 
-impl UserData for LVec3 {
-    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
-        fields.add_field_method_get("x", |_, this| Ok(this.0.x));
-        fields.add_field_method_get("y", |_, this| Ok(this.0.y));
-        fields.add_field_method_get("z", |_, this| Ok(this.0.z));
-    }
-
-    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods
-            .add_meta_function(MetaMethod::Add, |_, (a, b): (mlua::UserDataRef<LVec3>, mlua::UserDataRef<LVec3>)| {
-                Ok(LVec3(a.0.wrapping_add(b.0)))
-            });
-        methods
-            .add_meta_function(MetaMethod::Sub, |_, (a, b): (mlua::UserDataRef<LVec3>, mlua::UserDataRef<LVec3>)| {
-                Ok(LVec3(a.0.wrapping_sub(b.0)))
-            });
-        methods.add_meta_method(MetaMethod::Eq, |_, this, other: AnyUserData| {
-            Ok(other.borrow::<LVec3>().is_ok_and(|o| o.0 == this.0))
-        });
-        methods.add_meta_method(MetaMethod::ToString, |_, this, ()| {
-            Ok(format!("Vec3({:#x}, {:#x}, {:#x})", this.0.x, this.0.y, this.0.z))
-        });
+/// Push a plain 12-byte tagged [`Vec3`] userdata directly onto `state`'s stack (~12 ns, zero `mlua` wrapper).
+#[inline(always)]
+pub(crate) unsafe fn push_vec3(state: *mut mlua::ffi::lua_State, v: Vec3) {
+    unsafe {
+        let p = mlua::ffi::lua_newuserdatataggedwithmetatable(state, std::mem::size_of::<Vec3>(), VEC3_TAG) as *mut Vec3;
+        std::ptr::write(p, v);
     }
 }
 
-fn vec3_arg(v: Option<mlua::UserDataRef<LVec3>>) -> Vec3 {
+/// Read a tagged [`Vec3`] userdata from stack slot `idx` (~1 ns).
+#[inline(always)]
+pub(crate) unsafe fn read_vec3(state: *mut mlua::ffi::lua_State, idx: std::ffi::c_int) -> Option<Vec3> {
+    let p = unsafe { mlua::ffi::lua_touserdatatagged(state, idx, VEC3_TAG) as *const Vec3 };
+    if p.is_null() { None } else { Some(unsafe { *p }) }
+}
+
+/// A 16.16 fixed-point vector: three `i32`, wrapping on `+` and `-`.
+/// Immutable, like a number. Stored directly as a Luau tagged userdata (`VEC3_TAG`).
+#[derive(Clone, Copy)]
+pub struct LVec3(pub Vec3);
+
+impl LVec3 {
+    fn from_ud(ud: &AnyUserData) -> Option<LVec3> {
+        let lua = ud.weak_lua().try_upgrade()?;
+        lua.exec_raw_lua(|raw| unsafe {
+            let state = raw.state();
+            if raw.push(ud).is_err() {
+                return None;
+            }
+            let out = read_vec3(state, -1).map(LVec3);
+            mlua::ffi::lua_pop(state, 1);
+            out
+        })
+    }
+}
+
+impl mlua::IntoLua for LVec3 {
+    fn into_lua(self, lua: &Lua) -> mlua::Result<LuaValue> {
+        lua.exec_raw_lua(|raw| unsafe {
+            push_vec3(raw.state(), self.0);
+            Ok(raw.pop_value())
+        })
+    }
+
+    unsafe fn push_into_stack(self, lua: &mlua::state::RawLua) -> mlua::Result<()> {
+        unsafe { push_vec3(lua.state(), self.0); }
+        Ok(())
+    }
+}
+
+impl mlua::FromLua for LVec3 {
+    fn from_lua(value: LuaValue, _lua: &Lua) -> mlua::Result<Self> {
+        match &value {
+            LuaValue::UserData(ud) => LVec3::from_ud(ud).ok_or_else(|| mlua::Error::FromLuaConversionError {
+                from: "userdata",
+                to: "Vec3".to_string(),
+                message: None,
+            }),
+            v => Err(mlua::Error::FromLuaConversionError {
+                from: v.type_name(),
+                to: "Vec3".to_string(),
+                message: None,
+            }),
+        }
+    }
+
+    unsafe fn from_stack(idx: std::ffi::c_int, lua: &mlua::state::RawLua) -> mlua::Result<Self> {
+        unsafe {
+            read_vec3(lua.state(), idx).map(LVec3).ok_or_else(|| mlua::Error::FromLuaConversionError {
+                from: "value",
+                to: "Vec3".to_string(),
+                message: None,
+            })
+        }
+    }
+}
+
+fn install_vec3_metatable(lua: &Lua) -> mlua::Result<()> {
+    unsafe extern "C-unwind" fn vec3_index(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let Some(v) = read_vec3(state, 1) else {
+                mlua::ffi::luaL_error(state, c"expected Vec3".as_ptr());
+            };
+            let mut len = 0usize;
+            let ptr = mlua::ffi::lua_tolstring(state, 2, &mut len);
+            if !ptr.is_null() && len == 1 {
+                match *(ptr as *const u8) {
+                    b'x' => { mlua::ffi::lua_pushnumber(state, f64::from(v.x)); return 1; }
+                    b'y' => { mlua::ffi::lua_pushnumber(state, f64::from(v.y)); return 1; }
+                    b'z' => { mlua::ffi::lua_pushnumber(state, f64::from(v.z)); return 1; }
+                    _ => {}
+                }
+            }
+            mlua::ffi::luaL_error(state, c"attempt to get an unknown field on Vec3".as_ptr());
+        }
+    }
+    unsafe extern "C-unwind" fn vec3_newindex(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe { mlua::ffi::luaL_error(state, c"Vec3 is immutable".as_ptr()); }
+    }
+    unsafe extern "C-unwind" fn vec3_add(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let (Some(a), Some(b)) = (read_vec3(state, 1), read_vec3(state, 2)) else {
+                mlua::ffi::luaL_error(state, c"Vec3 + Vec3 expected".as_ptr());
+            };
+            push_vec3(state, a.wrapping_add(b));
+            1
+        }
+    }
+    unsafe extern "C-unwind" fn vec3_sub(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let (Some(a), Some(b)) = (read_vec3(state, 1), read_vec3(state, 2)) else {
+                mlua::ffi::luaL_error(state, c"Vec3 - Vec3 expected".as_ptr());
+            };
+            push_vec3(state, a.wrapping_sub(b));
+            1
+        }
+    }
+    unsafe extern "C-unwind" fn vec3_eq(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let eq = match (read_vec3(state, 1), read_vec3(state, 2)) {
+                (Some(a), Some(b)) => a == b,
+                _ => false,
+            };
+            mlua::ffi::lua_pushboolean(state, std::ffi::c_int::from(eq));
+            1
+        }
+    }
+    unsafe extern "C-unwind" fn vec3_tostring(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let Some(v) = read_vec3(state, 1) else {
+                mlua::ffi::lua_pushlstring(state, c"Vec3".as_ptr(), 4);
+                return 1;
+            };
+            let s = format!("Vec3({:#x}, {:#x}, {:#x})", v.x, v.y, v.z);
+            mlua::ffi::lua_pushlstring(state, s.as_ptr() as *const std::ffi::c_char, s.len());
+            1
+        }
+    }
+    lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+        unsafe {
+            let state = raw.state();
+            mlua::ffi::lua_createtable(state, 0, 8);
+            let set_fn = |name: &std::ffi::CStr, f: mlua::ffi::lua_CFunction| {
+                mlua::ffi::lua_pushcclosured(state, f, name.as_ptr(), 0);
+                mlua::ffi::lua_setfield(state, -2, name.as_ptr());
+            };
+            set_fn(c"__index", vec3_index);
+            set_fn(c"__newindex", vec3_newindex);
+            set_fn(c"__add", vec3_add);
+            set_fn(c"__sub", vec3_sub);
+            set_fn(c"__eq", vec3_eq);
+            set_fn(c"__tostring", vec3_tostring);
+            mlua::ffi::lua_pushlstring(state, c"Vec3".as_ptr(), 4);
+            mlua::ffi::lua_setfield(state, -2, c"__type".as_ptr());
+            mlua::ffi::lua_pushboolean(state, 0);
+            mlua::ffi::lua_setfield(state, -2, c"__metatable".as_ptr());
+            mlua::ffi::lua_setreadonly(state, -1, 1);
+            mlua::ffi::lua_setuserdatametatable(state, VEC3_TAG);
+        }
+        Ok(())
+    })
+}
+
+fn vec3_arg(v: Option<LVec3>) -> Vec3 {
     v.map_or(Vec3::default(), |p| p.0)
 }
 
@@ -2533,6 +3011,7 @@ fn table_int(t: &mlua::Table, key: &str) -> mlua::Result<i64> {
 /// Install `battle`, `field`, `dimming`, `navi_chip`, `obstacle`, `Vec3`,
 /// `Element` and `int`.
 pub fn install(lua: &Lua) -> mlua::Result<()> {
+    install_vec3_metatable(lua)?;
     let g = lua.globals();
     g.set("battle", battle_lib(lua)?)?;
     g.set("field", field_lib(lua)?)?;
@@ -2557,12 +3036,74 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
 
     let vec3 = lua.create_table()?;
     let wrap = |v: LuaValue, what| -> mlua::Result<i32> { Ok(int(&v, what)? as i32) };
-    lib_fn!(lua, vec3, "new", move |_, (x, y, z): (LuaValue, LuaValue, LuaValue)| {
+    let fb_new = lua.create_function(move |_, (x, y, z): (LuaValue, LuaValue, LuaValue)| {
         Ok(LVec3(Vec3 { x: wrap(x, "x")?, y: wrap(y, "y")?, z: wrap(z, "z")? }))
-    });
-    lib_fn!(lua, vec3, "px", move |_, (x, y, z): (LuaValue, LuaValue, LuaValue)| {
+    })?;
+    let fb_px = lua.create_function(move |_, (x, y, z): (LuaValue, LuaValue, LuaValue)| {
         Ok(LVec3(Vec3 { x: wrap(x, "x")? << 16, y: wrap(y, "y")? << 16, z: wrap(z, "z")? << 16 }))
-    });
+    })?;
+    unsafe extern "C-unwind" fn vec3_new_c(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            if mlua::ffi::lua_gettop(state) == 3
+                && mlua::ffi::lua_type(state, 1) == mlua::ffi::LUA_TNUMBER
+                && mlua::ffi::lua_type(state, 2) == mlua::ffi::LUA_TNUMBER
+                && mlua::ffi::lua_type(state, 3) == mlua::ffi::LUA_TNUMBER
+            {
+                let x = mlua::ffi::lua_tonumber(state, 1);
+                let y = mlua::ffi::lua_tonumber(state, 2);
+                let z = mlua::ffi::lua_tonumber(state, 3);
+                if x.fract() == 0.0 && y.fract() == 0.0 && z.fract() == 0.0
+                    && x.abs() <= EXACT && y.abs() <= EXACT && z.abs() <= EXACT
+                {
+                    push_vec3(state, Vec3 { x: (x as i64) as i32, y: (y as i64) as i32, z: (z as i64) as i32 });
+                    return 1;
+                }
+            }
+            let n = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_pushvalue(state, mlua::ffi::lua_upvalueindex(1));
+            mlua::ffi::lua_insert(state, 1);
+            mlua::ffi::lua_call(state, n, 1);
+            1
+        }
+    }
+    unsafe extern "C-unwind" fn vec3_px_c(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            if mlua::ffi::lua_gettop(state) == 3
+                && mlua::ffi::lua_type(state, 1) == mlua::ffi::LUA_TNUMBER
+                && mlua::ffi::lua_type(state, 2) == mlua::ffi::LUA_TNUMBER
+                && mlua::ffi::lua_type(state, 3) == mlua::ffi::LUA_TNUMBER
+            {
+                let x = mlua::ffi::lua_tonumber(state, 1);
+                let y = mlua::ffi::lua_tonumber(state, 2);
+                let z = mlua::ffi::lua_tonumber(state, 3);
+                if x.fract() == 0.0 && y.fract() == 0.0 && z.fract() == 0.0
+                    && x.abs() <= EXACT && y.abs() <= EXACT && z.abs() <= EXACT
+                {
+                    push_vec3(state, Vec3 { x: ((x as i64) as i32) << 16, y: ((y as i64) as i32) << 16, z: ((z as i64) as i32) << 16 });
+                    return 1;
+                }
+            }
+            let n = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_pushvalue(state, mlua::ffi::lua_upvalueindex(1));
+            mlua::ffi::lua_insert(state, 1);
+            mlua::ffi::lua_call(state, n, 1);
+            1
+        }
+    }
+    lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+        unsafe {
+            let state = raw.state();
+            raw.push(&vec3)?;
+            raw.push(&fb_new)?;
+            mlua::ffi::lua_pushcclosured(state, vec3_new_c, c"Vec3.new".as_ptr(), 1);
+            mlua::ffi::lua_setfield(state, -2, c"new".as_ptr());
+            raw.push(&fb_px)?;
+            mlua::ffi::lua_pushcclosured(state, vec3_px_c, c"Vec3.px".as_ptr(), 1);
+            mlua::ffi::lua_setfield(state, -2, c"px".as_ptr());
+            mlua::ffi::lua_pop(state, 1);
+        }
+        Ok(())
+    })?;
     vec3.set("zero", LVec3(Vec3::default()))?;
     g.set("Vec3", vec3)?;
 
@@ -2574,7 +3115,116 @@ pub fn install(lua: &Lua) -> mlua::Result<()> {
     crate::choice::install(lua, &g)?;
     g.set("rules", rules_lib(lua)?)?;
     g.set("custom", custom_lib(lua)?)?;
+    // Initialize the VM's handle cache table and install raw C-API fast-path metamethods.
+    let handle_cache = lua.create_table()?;
+    lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+        unsafe {
+            raw.push(&handle_cache)?;
+            mlua::ffi::lua_rawsetp(raw.state(), mlua::ffi::LUA_REGISTRYINDEX, &HANDLE_CACHE_KEY as *const u8 as *const _);
+        }
+        Ok(())
+    })?;
+    crate::fast::wrap_state_metatable(lua, State(StateOf::Rules(RulesCtx { side: 0 })))?;
+    fast_registry().install(lua)?;
     Ok(())
+}
+
+/// Program-wide atom pool and fast dispatch tables built once from each userdata type's
+/// `define_fields` (single source of truth with `UserData::add_fields`).
+struct FastRegistry {
+    atoms: crate::fast::AtomPool,
+    object: crate::fast::FastTable<ObjectRef>,
+    sprite: crate::fast::FastTable<ObjectRef>,
+    collision: crate::fast::FastTable<ObjectRef>,
+    navi: crate::fast::FastTable<nettai_content_api::StatsOf>,
+    statuses: crate::fast::FastTable<ObjectRef>,
+    status_timers: crate::fast::FastTable<ObjectRef>,
+    requests: crate::fast::FastTable<ObjectRef>,
+    navi_flags: crate::fast::FastTable<ObjectRef>,
+    buttons: crate::fast::FastTable<(ObjectRef, Pad)>,
+    obstacle_flags: crate::fast::FastTable<ObjectRef>,
+    object_console: crate::fast::FastTable<(ObjectRef, u8)>,
+    sprite_console: crate::fast::FastTable<(ObjectRef, u8)>,
+    hud: crate::fast::FastTable<Option<u8>>,
+    hand_entry: crate::fast::FastTable<(u8, u8)>,
+    listening: crate::fast::FastTable<u8>,
+}
+
+fn fast_registry() -> &'static FastRegistry {
+    static REG: std::sync::OnceLock<FastRegistry> = std::sync::OnceLock::new();
+    REG.get_or_init(|| {
+        let mut atoms = crate::fast::AtomPool::default();
+        macro_rules! build {
+            ($ty:ident, $pat:pat => $out:expr) => {{
+                let mut t = crate::fast::FastTable::new(|h| match h {
+                    $pat => Some($out),
+                    _ => None,
+                });
+                $ty::define_fields(&mut crate::fast::FastSink::new(&mut atoms, &mut t));
+                t
+            }};
+        }
+        let object = build!(Object, Handle::Object(o) => o);
+        let sprite = build!(Sprite, Handle::Sprite(o) => o);
+        let collision = build!(Collision, Handle::Collision(o) => o);
+        let navi = build!(Navi, Handle::Navi(of) => of).with_fallback_state(StateOf::Stats);
+        let statuses = build!(Statuses, Handle::View(View::Statuses(o)) => o);
+        let status_timers = build!(StatusTimers, Handle::View(View::StatusTimers(o)) => o);
+        let requests = build!(Requests, Handle::View(View::Requests(o)) => o);
+        let navi_flags = build!(NaviFlags, Handle::View(View::NaviFlags(o)) => o);
+        let buttons = build!(Buttons, Handle::View(View::Buttons(o, pad)) => (o, pad));
+        let obstacle_flags = build!(ObstacleFlags, Handle::View(View::ObstacleFlags(o)) => o);
+        let object_console = build!(ObjectConsole, Handle::View(View::ObjectConsole(o, side)) => (o, side));
+        let sprite_console = build!(SpriteConsole, Handle::View(View::SpriteConsole(o, side)) => (o, side));
+        let hud = build!(Hud, Handle::View(View::Hud(side)) => side);
+        let hand_entry = build!(HandEntry, Handle::View(View::HandEntry(side, i)) => (side, i));
+        let listening = build!(Listening, Handle::View(View::Listening(side)) => side);
+        FastRegistry {
+            atoms,
+            object,
+            sprite,
+            collision,
+            navi,
+            statuses,
+            status_timers,
+            requests,
+            navi_flags,
+            buttons,
+            obstacle_flags,
+            object_console,
+            sprite_console,
+            hud,
+            hand_entry,
+            listening,
+        }
+    })
+}
+
+impl FastRegistry {
+    fn install(&'static self, lua: &Lua) -> mlua::Result<()> {
+        let o = ObjectRef { pool: nettai_content_api::Pool::Actor, slot: 0 };
+        crate::fast::wrap_fast_table(lua, Object(o), &self.object)?;
+        crate::fast::wrap_fast_table(lua, Sprite(o), &self.sprite)?;
+        crate::fast::wrap_fast_table(lua, Collision(o), &self.collision)?;
+        crate::fast::wrap_fast_table(lua, Navi(nettai_content_api::StatsOf { side: 0, member: None }), &self.navi)?;
+        crate::fast::wrap_fast_table(lua, Statuses(o), &self.statuses)?;
+        crate::fast::wrap_fast_table(lua, StatusTimers(o), &self.status_timers)?;
+        crate::fast::wrap_fast_table(lua, Requests(o), &self.requests)?;
+        crate::fast::wrap_fast_table(lua, NaviFlags(o), &self.navi_flags)?;
+        crate::fast::wrap_fast_table(lua, Buttons(o, Pad::Held), &self.buttons)?;
+        crate::fast::wrap_fast_table(lua, ObstacleFlags(o), &self.obstacle_flags)?;
+        crate::fast::wrap_fast_table(lua, ObjectConsole(o, 0), &self.object_console)?;
+        crate::fast::wrap_fast_table(lua, SpriteConsole(o, 0), &self.sprite_console)?;
+        crate::fast::wrap_fast_table(lua, Hud(Some(0)), &self.hud)?;
+        crate::fast::wrap_fast_table(lua, HandEntry(0, 0), &self.hand_entry)?;
+        crate::fast::wrap_fast_table(lua, Listening(0), &self.listening)?;
+        Ok(())
+    }
+}
+
+/// Shared atom pool populated from all registered userdata fields (for Luau's `useratom`).
+pub(crate) fn atom_pool() -> &'static crate::fast::AtomPool {
+    &fast_registry().atoms
 }
 
 /// A chip code as the rules write it: a letter, `*`, or nil for the code
@@ -3067,7 +3717,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         let (side, id) = (u8_arg(side, "side")? & 1, sound_arg(id)?);
         with(|api, _| Ok(api.play_sound_for(side, id)))
     });
-    lib_fn!(lua, t, "warn", |_, (id, at, side): (LuaValue, Option<mlua::UserDataRef<LVec3>>, Option<LuaValue>)| {
+    lib_fn!(lua, t, "warn", |_, (id, at, side): (LuaValue, Option<LVec3>, Option<LuaValue>)| {
         let id = sound_arg(id)?;
         let side = side.map(|s| u8_arg(s, "side")).transpose()?.map(|s| s & 1);
         with(|api, _| Ok(api.warn(id, at.map(|p| p.0), side)))
@@ -3299,7 +3949,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         let order = with(|api, _| api.console_shuffle_order(side, n, rounds).map_err(api_error))?;
         lua.create_sequence_from(order.into_iter().map(|i| i + 1))
     });
-    lib_fn!(lua, t, "jitter", |_, (mask, pos): (LuaValue, mlua::UserDataRef<LVec3>)| {
+    lib_fn!(lua, t, "jitter", |_, (mask, pos): (LuaValue, LVec3)| {
         let mask = int(&mask, "mask")? as u32;
         with(|api, _| Ok(LVec3(api.jitter(mask, pos.0))))
     });
@@ -3421,10 +4071,10 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         with(|api, _| Ok(api.set_damage_carry(side, rec)))
     });
     lib_fn!(lua, t, "loop_register", |_, ()| with(|api, _| Ok(api.loop_register())));
-    lib_fn!(lua, t, "spawn", |lua, (kind, pos): (LuaValue, Option<mlua::UserDataRef<LVec3>>)| {
+    lib_fn!(lua, t, "spawn", |lua, (kind, pos): (LuaValue, Option<LVec3>)| {
         spawn_kind_def(lua, kind, vec3_arg(pos), SpawnAt::AfterCurrent)
     });
-    lib_fn!(lua, t, "spawn_at_end", |lua, (kind, pos): (LuaValue, Option<mlua::UserDataRef<LVec3>>)| {
+    lib_fn!(lua, t, "spawn_at_end", |lua, (kind, pos): (LuaValue, Option<LVec3>)| {
         spawn_kind_def(lua, kind, vec3_arg(pos), SpawnAt::End)
     });
     lib_fn!(
@@ -3432,7 +4082,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         t,
         "effect",
         |lua, (pos, id, facing, palette_add, priority, upside_down): (
-            mlua::UserDataRef<LVec3>,
+            LVec3,
             LuaValue,
             Option<LuaValue>,
             Option<LuaValue>,
@@ -3563,7 +4213,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         let o = with(|api, _| Ok(api.spawn_hitbox(owner.0, &s)))?;
         object_value(lua, o)
     });
-    lib_fn!(lua, t, "spark", |lua, (owner, pos, id): (mlua::UserDataRef<Object>, mlua::UserDataRef<LVec3>, LuaValue)| {
+    lib_fn!(lua, t, "spark", |lua, (owner, pos, id): (mlua::UserDataRef<Object>, LVec3, LuaValue)| {
         let o = with(|api, b| {
             let look = SparkHandle(def_arg(b, &id, Registry::Spark, "battle.spark")?);
             Ok(api.spawn_spark(owner.0, pos.0, look))
@@ -3597,7 +4247,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         lua,
         t,
         "afterimage",
-        |lua, (owner, pos, spec): (mlua::UserDataRef<Object>, mlua::UserDataRef<LVec3>, mlua::Table)| {
+        |lua, (owner, pos, spec): (mlua::UserDataRef<Object>, LVec3, mlua::Table)| {
             // (luau-analyze lets a table's extra keys through: one the spec
             // hasn't is refused here.)
             const KEYS: [&str; 10] =
@@ -4245,42 +4895,89 @@ fn hit_modifier_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
 
 fn int_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
     let lib = lua.create_table()?;
-    macro_rules! wrapper {
-        ($($name:literal => $t:ty),*) => {$(
-            lib.set($name, lua.create_function(|_, v: LuaValue| Ok(int(&v, $name)? as $t))?)?;
-        )*};
+    let install_c = |name: &std::ffi::CStr, cfn: mlua::ffi::lua_CFunction, fb: mlua::Function| -> mlua::Result<()> {
+        lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+            unsafe {
+                let state = raw.state();
+                raw.push(&lib)?;
+                raw.push(&fb)?;
+                mlua::ffi::lua_pushcclosured(state, cfn, name.as_ptr(), 1);
+                mlua::ffi::lua_setfield(state, -2, name.as_ptr());
+                mlua::ffi::lua_pop(state, 1);
+            }
+            Ok(())
+        })
+    };
+    #[inline(always)]
+    unsafe fn exact_arg(state: *mut mlua::ffi::lua_State, idx: std::ffi::c_int) -> Option<i64> {
+        unsafe {
+            if mlua::ffi::lua_type(state, idx) != mlua::ffi::LUA_TNUMBER {
+                return None;
+            }
+            let n = mlua::ffi::lua_tonumber(state, idx);
+            if n.fract() == 0.0 && n.abs() <= EXACT { Some(n as i64) } else { None }
+        }
     }
-    wrapper!("u8" => u8, "u16" => u16, "u32" => u32, "i8" => i8, "i16" => i16, "i32" => i32);
-    lib_fn!(lua, lib, "asr", |_, (x, n): (LuaValue, LuaValue)| {
-        let (x, n) = (int(&x, "asr")?, int(&n, "asr")?);
-        Ok((x as i32) >> (n & 31))
-    });
-    lib_fn!(lua, lib, "shl", |_, (x, n): (LuaValue, LuaValue)| {
-        let (x, n) = (int(&x, "shl")?, int(&n, "shl")?);
-        Ok((x as i32).wrapping_shl(n as u32 & 31))
-    });
-    lib_fn!(lua, lib, "lsr", |_, (x, n): (LuaValue, LuaValue)| {
-        let (x, n) = (int(&x, "lsr")?, int(&n, "lsr")?);
-        Ok((x as u32) >> (n & 31))
-    });
-    lib_fn!(lua, lib, "tdiv", |_, (a, b): (LuaValue, LuaValue)| {
-        let (a, b) = (int(&a, "tdiv")?, int(&b, "tdiv")?);
-        if b == 0 {
-            return Err(mlua::Error::runtime("int.tdiv: division by zero"));
+    #[inline(never)]
+    unsafe fn call_fb(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+        unsafe {
+            let n = mlua::ffi::lua_gettop(state);
+            mlua::ffi::lua_pushvalue(state, mlua::ffi::lua_upvalueindex(1));
+            mlua::ffi::lua_insert(state, 1);
+            mlua::ffi::lua_call(state, n, 1);
+            1
         }
-        Ok(a / b)
-    });
-    lib_fn!(lua, lib, "tmod", |_, (a, b): (LuaValue, LuaValue)| {
-        let (a, b) = (int(&a, "tmod")?, int(&b, "tmod")?);
-        if b == 0 {
-            return Err(mlua::Error::runtime("int.tmod: division by zero"));
-        }
-        Ok(a % b)
-    });
-    lib_fn!(lua, lib, "mul32", |_, (a, b): (LuaValue, LuaValue)| {
-        let (a, b) = (int(&a, "mul32")?, int(&b, "mul32")?);
-        Ok((a as i32).wrapping_mul(b as i32))
-    });
+    }
+    macro_rules! unary_int {
+        ($name:literal, $cname:literal => $t:ty) => {{
+            unsafe extern "C-unwind" fn cfn(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+                unsafe {
+                    if mlua::ffi::lua_gettop(state) == 1
+                        && let Some(n) = exact_arg(state, 1)
+                    {
+                        mlua::ffi::lua_pushnumber(state, (n as $t) as f64);
+                        return 1;
+                    }
+                    call_fb(state)
+                }
+            }
+            let fb = lua.create_function(|_, v: LuaValue| Ok(int(&v, $name)? as $t))?;
+            install_c($cname, cfn, fb)?;
+        }};
+    }
+    unary_int!("u8", c"u8" => u8);
+    unary_int!("u16", c"u16" => u16);
+    unary_int!("u32", c"u32" => u32);
+    unary_int!("i8", c"i8" => i8);
+    unary_int!("i16", c"i16" => i16);
+    unary_int!("i32", c"i32" => i32);
+    macro_rules! binary_int {
+        ($name:literal, $cname:literal, $op:expr) => {{
+            unsafe extern "C-unwind" fn cfn(state: *mut mlua::ffi::lua_State) -> std::ffi::c_int {
+                unsafe {
+                    if mlua::ffi::lua_gettop(state) == 2
+                        && let (Some(a), Some(b)) = (exact_arg(state, 1), exact_arg(state, 2))
+                        && let Some(res) = ($op)(a, b)
+                    {
+                        mlua::ffi::lua_pushnumber(state, res);
+                        return 1;
+                    }
+                    call_fb(state)
+                }
+            }
+            let fb = lua.create_function(|_, (a, b): (LuaValue, LuaValue)| {
+                let (a, b) = (int(&a, $name)?, int(&b, $name)?);
+                ($op)(a, b).ok_or_else(|| mlua::Error::runtime(format!("int.{}: division by zero", $name)))
+            })?;
+            install_c($cname, cfn, fb)?;
+        }};
+    }
+    binary_int!("asr", c"asr", |x: i64, n: i64| Some(f64::from((x as i32) >> (n & 31))));
+    binary_int!("shl", c"shl", |x: i64, n: i64| Some(f64::from((x as i32).wrapping_shl(n as u32 & 31))));
+    binary_int!("lsr", c"lsr", |x: i64, n: i64| Some(f64::from((x as u32) >> (n & 31))));
+    binary_int!("tdiv", c"tdiv", |a: i64, b: i64| (b != 0).then(|| (a / b) as f64));
+    binary_int!("tmod", c"tmod", |a: i64, b: i64| (b != 0).then(|| (a % b) as f64));
+    binary_int!("mul32", c"mul32", |a: i64, b: i64| Some(f64::from((a as i32).wrapping_mul(b as i32))));
     Ok(lib)
 }
 
@@ -4290,9 +4987,9 @@ pub fn object(lua: &Lua, bound: &Bound, o: ObjectRef) -> mlua::Result<AnyUserDat
 }
 
 /// Wrap the attack state of `o`, as a state of layout `state` (the action
-/// it runs), as a script value.
-pub fn action_state(lua: &Lua, o: ObjectRef, state: StateId) -> mlua::Result<AnyUserData> {
-    lua.create_userdata(State(StateOf::ActionAs(o, state)))
+/// it runs), as a script value (cached per `(o, state)`).
+pub fn action_state(lua: &Lua, bound: &Bound, o: ObjectRef, state: StateId) -> mlua::Result<AnyUserData> {
+    Handles::get_action_state(lua, bound, o, state)
 }
 
 /// A hook call's arguments.

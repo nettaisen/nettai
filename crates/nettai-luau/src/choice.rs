@@ -145,24 +145,71 @@ pub(crate) fn seal(lua: &Lua, t: &mlua::Table, name: &'static str) -> mlua::Resu
     Ok(())
 }
 
+/// Registry key for the flat 1-based Lua array of all interned choice values.
+static CHOICE_CACHE_KEY: u8 = 0;
+
+/// Per-`ChoiceKind` base 1-based slot in the `CHOICE_CACHE` Lua array.
+fn kind_offsets() -> &'static [i32] {
+    static OFFSETS: std::sync::OnceLock<Vec<i32>> = std::sync::OnceLock::new();
+    OFFSETS.get_or_init(|| {
+        let mut out = Vec::with_capacity(ChoiceKind::ALL.len());
+        let mut next = 1i32;
+        for &kind in ChoiceKind::ALL {
+            out.push(next);
+            next += kind.members().len() as i32;
+        }
+        out
+    })
+}
+
+/// 1-based slot of `(kind, index)` in the VM's `CHOICE_CACHE` Lua array, or `None` if out of bounds.
+#[inline]
+pub(crate) fn cache_slot(kind: ChoiceKind, index: u8) -> Option<std::ffi::c_int> {
+    if (index as usize) < kind.members().len() {
+        Some((kind_offsets()[kind as usize] + i32::from(index)) as std::ffi::c_int)
+    } else {
+        None
+    }
+}
+
+/// Push the VM's `CHOICE_CACHE` Lua array onto `state`'s stack (or nil if not installed).
+#[inline]
+pub(crate) unsafe fn push_cache_table(state: *mut mlua::ffi::lua_State) {
+    unsafe {
+        mlua::ffi::lua_rawgetp(state, mlua::ffi::LUA_REGISTRYINDEX, &CHOICE_CACHE_KEY as *const u8 as *const _);
+    }
+}
+
 /// Make every kind's table, each a global (`DragStep`), and the values.
 pub(crate) fn install(lua: &Lua, g: &mlua::Table) -> mlua::Result<()> {
     let mut values = Vec::with_capacity(ChoiceKind::ALL.len());
     let mut tables = Vec::with_capacity(ChoiceKind::ALL.len());
+    let cache = lua.create_table()?;
+    let offsets = kind_offsets();
     for (i, &kind) in ChoiceKind::ALL.iter().enumerate() {
         debug_assert_eq!(kind as usize, i);
         let t = lua.create_table()?;
         let mut of_kind = Vec::with_capacity(kind.members().len());
+        let base = offsets[i];
         for index in 0..kind.members().len() {
             let c = Choice { kind, index: index as u8 };
             let ud = lua.create_userdata(Value(c))?;
             t.raw_set(c.member(), ud.clone())?;
+            cache.raw_set(base + index as i32, ud.clone())?;
             of_kind.push(ud);
         }
         seal(lua, &t, kind.name())?;
         values.push(of_kind);
         tables.push((kind.name(), t));
     }
+    // Store `CHOICE_CACHE` in the Lua registry for zero-ref C-API pushes.
+    lua.exec_raw_lua(|raw| -> mlua::Result<()> {
+        unsafe {
+            raw.push(&cache)?;
+            mlua::ffi::lua_rawsetp(raw.state(), mlua::ffi::LUA_REGISTRYINDEX, &CHOICE_CACHE_KEY as *const u8 as *const _);
+        }
+        Ok(())
+    })?;
     let ptrs = tables.iter().zip(ChoiceKind::ALL).map(|((_, t), &k)| (t.to_pointer(), k)).collect();
     lua.set_app_data(Values(values, ptrs));
     for (name, t) in tables {

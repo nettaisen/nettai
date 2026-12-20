@@ -275,7 +275,7 @@ struct Links {
 }
 
 /// All battle objects and their update order.
-#[derive(Clone, Debug, Hash)]
+#[derive(Debug, Hash)]
 pub struct Objects {
     slots: Vec<Object>,
     /// Per-slot sprite state. Kept apart from `Object` because the game
@@ -298,6 +298,36 @@ pub struct Objects {
     /// larger of the two players' games' (docs/design/rules-in-luau.md
     /// §2.3). EXE6's are 32 each; EXE5's actor pool has 16.
     capacity: [u8; 3],
+}
+
+impl Clone for Objects {
+    fn clone(&self) -> Self {
+        Self {
+            slots: self.slots.clone(),
+            sprites: self.sprites.clone(),
+            in_use: self.in_use,
+            states: self.states.clone(),
+            links: self.links,
+            current: self.current,
+            loop_passed: self.loop_passed,
+            loop_register: self.loop_register,
+            capacity: self.capacity,
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        self.slots.clone_from(&source.slots);
+        self.sprites.clone_from(&source.sprites);
+        self.in_use = source.in_use;
+        for i in 0..3 {
+            self.states[i].clone_from(&source.states[i]);
+        }
+        self.links = source.links;
+        self.current = source.current;
+        self.loop_passed = source.loop_passed;
+        self.loop_register = source.loop_register;
+        self.capacity = source.capacity;
+    }
 }
 
 impl Default for Objects {

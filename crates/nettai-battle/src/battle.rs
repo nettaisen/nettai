@@ -462,7 +462,7 @@ pub struct TickEvents {
     pub link_closed: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct Battle {
     /// The content the battle runs on (read-only and shared: snapshots
     /// share it, and it is not part of the digest; `setup.content` is its
@@ -606,6 +606,141 @@ pub struct Battle {
     /// The panels each side's attacks were presented on during the tick
     /// ([`Battle::attacked_panels`]): no part of the simulation.
     pub(crate) attacked: crate::collision::AttackLog,
+}
+
+impl Clone for Battle {
+    fn clone(&self) -> Self {
+        Self {
+            content: self.content.clone(),
+            setup: self.setup.clone(),
+            stats: self.stats.clone(),
+            party: self.party,
+            rng: self.rng,
+            consoles: self.consoles.clone(),
+            round: self.round.clone(),
+            fight: self.fight.clone(),
+            gauge: self.gauge.clone(),
+            banner: self.banner.clone(),
+            remote_telop: self.remote_telop.clone(),
+            used_chips: self.used_chips.clone(),
+            chip_hud: self.chip_hud.clone(),
+            hud_hidden: self.hud_hidden.clone(),
+            message: self.message.clone(),
+            warnings: self.warnings.clone(),
+            hp_numbers: self.hp_numbers.clone(),
+            window_navis: self.window_navis,
+            paused: self.paused,
+            inputs: self.inputs.clone(),
+            switch_inputs: self.switch_inputs,
+            mic_levels: self.mic_levels,
+            screen_choices: self.screen_choices,
+            screen_cues_at: self.screen_cues_at,
+            hands: self.hands.clone(),
+            transform_requests: self.transform_requests,
+            turn_transforms: self.turn_transforms,
+            transform_seq: self.transform_seq.clone(),
+            custom_reversion: self.custom_reversion.clone(),
+            given: self.given.clone(),
+            objects: self.objects.clone(),
+            actors: self.actors.clone(),
+            collision: self.collision.clone(),
+            field: self.field.clone(),
+            fade: self.fade.clone(),
+            fadein_queue: self.fadein_queue,
+            damage_carry: self.damage_carry.clone(),
+            custom: self.custom.clone(),
+            sides: self.sides.clone(),
+            looks: self.looks.clone(),
+            side_stats: self.side_stats,
+            navi_hit_counts: self.navi_hit_counts,
+            linked: self.linked.clone(),
+            dimming: self.dimming.clone(),
+            rules: self.rules.clone(),
+            sound: self.sound.clone(),
+            pause_asked: self.pause_asked,
+            outcome: self.outcome.clone(),
+            folder_check: self.folder_check.clone(),
+            limits: self.limits.clone(),
+            tool_answer: self.tool_answer.clone(),
+            dimmed_key_reads: self.dimmed_key_reads.clone(),
+            attacked: self.attacked.clone(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        if !Arc::ptr_eq(&self.content, &source.content) {
+            self.content = source.content.clone();
+        }
+        self.setup.content = source.setup.content;
+        self.setup.settings.clone_from(&source.setup.settings);
+        self.setup.navi_stats.clone_from(&source.setup.navi_stats);
+        self.setup.rng = source.setup.rng;
+        self.setup.local_side = source.setup.local_side;
+        self.setup.score.clone_from(&source.setup.score);
+        if !self.setup.later_stages.is_empty() || !source.setup.later_stages.is_empty() {
+            self.setup.later_stages.clone_from(&source.setup.later_stages);
+        }
+        self.setup.low_hp_music_latched = source.setup.low_hp_music_latched;
+        self.setup.host_keys = source.setup.host_keys;
+        self.setup.custom_screen_limit = source.setup.custom_screen_limit;
+        self.setup.players.clone_from(&source.setup.players);
+        self.stats.clone_from(&source.stats);
+        self.party = source.party;
+        self.rng = source.rng;
+        self.consoles.clone_from(&source.consoles);
+        self.round.clone_from(&source.round);
+        self.fight.clone_from(&source.fight);
+        self.gauge.clone_from(&source.gauge);
+        self.banner.clone_from(&source.banner);
+        self.remote_telop.clone_from(&source.remote_telop);
+        self.used_chips.clone_from(&source.used_chips);
+        self.chip_hud.clone_from(&source.chip_hud);
+        self.hud_hidden.clone_from(&source.hud_hidden);
+        self.message.clone_from(&source.message);
+        self.warnings[0].clone_from(&source.warnings[0]);
+        self.warnings[1].clone_from(&source.warnings[1]);
+        self.hp_numbers.clone_from(&source.hp_numbers);
+        self.window_navis = source.window_navis;
+        self.paused = source.paused;
+        self.inputs.clone_from(&source.inputs);
+        self.switch_inputs = source.switch_inputs;
+        self.mic_levels = source.mic_levels;
+        self.screen_choices = source.screen_choices;
+        self.screen_cues_at = source.screen_cues_at;
+        self.hands.clone_from(&source.hands);
+        self.transform_requests = source.transform_requests;
+        self.turn_transforms = source.turn_transforms;
+        self.transform_seq.clone_from(&source.transform_seq);
+        self.custom_reversion.clone_from(&source.custom_reversion);
+        self.given.clone_from(&source.given);
+        self.objects.clone_from(&source.objects);
+        self.actors.clone_from(&source.actors);
+        self.collision.clone_from(&source.collision);
+        self.field.clone_from(&source.field);
+        self.fade.clone_from(&source.fade);
+        self.fadein_queue = source.fadein_queue;
+        self.damage_carry.clone_from(&source.damage_carry);
+        self.custom.clone_from(&source.custom);
+        self.sides.clone_from(&source.sides);
+        self.looks.clone_from(&source.looks);
+        self.side_stats = source.side_stats;
+        self.navi_hit_counts = source.navi_hit_counts;
+        self.linked.clone_from(&source.linked);
+        self.dimming.clone_from(&source.dimming);
+        self.rules[0].clone_from(&source.rules[0]);
+        self.rules[1].clone_from(&source.rules[1]);
+        self.sound[0].clone_from(&source.sound[0]);
+        self.sound[1].clone_from(&source.sound[1]);
+        self.pause_asked = source.pause_asked;
+        self.outcome.clone_from(&source.outcome);
+        self.folder_check.clone_from(&source.folder_check);
+        if !self.limits.is_empty() || !source.limits.is_empty() {
+            self.limits.clone_from(&source.limits);
+        }
+        self.tool_answer.clone_from(&source.tool_answer);
+        self.dimmed_key_reads.clone_from(&source.dimmed_key_reads);
+        self.attacked.clone_from(&source.attacked);
+    }
 }
 
 /// How a round ended (`sub_8007CA0`).
