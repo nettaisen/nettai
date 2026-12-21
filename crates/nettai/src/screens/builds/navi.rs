@@ -38,6 +38,8 @@
 //! (`navi-pick`): a navi chosen in it, a tap on the shade or Back shuts it, the focus back on the card. The selector's
 //! rows are one to a row there too, their names whole, scrolling in the room the panel has.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use nettai_battle::Content;
@@ -97,8 +99,8 @@ fn about(problem: &Problem, fact: &str, chosen: &[FormHandle], form: FormHandle)
 }
 
 /// The phone's sheet of the navis: its controls' prefix, and its cards' name.
-const SHEET: &str = "sheet.";
-const SHEET_NAVI: &str = "sheet.navi";
+const SHEET: Part = Part::Sheet;
+const SHEET_NAVI: Control = Control::SheetNavi;
 
 impl Navi {
     /// The navi's fact, by its setup field's name.
@@ -150,7 +152,7 @@ impl Navi {
     /// against the navi, and the build where no tab shows what it is about. Empty: the note.
     fn show_fault(&self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
-        let focused = shell.nav.focused().filter(|k| k.id == "form").map(|k| k.index.max(0) as usize);
+        let focused = shell.nav.focused().filter(|k| k.id == Control::Form).map(|k| k.index.max(0) as usize);
         let of_form: Vec<&Problem> = match self.hovered.or(focused).and_then(|i| self.forms.get(i)) {
             Some((fact, form)) => {
                 let picked = draft.kit.builds.chosen_forms(content, draft.side(), fact);
@@ -197,8 +199,8 @@ impl Tab for Navi {
         navi.into_iter().chain(nettai_match::facts::form_facts(content).iter().map(|f| f.name.to_string())).collect()
     }
 
-    fn main(&self) -> &'static str {
-        "navi"
+    fn main(&self) -> Control {
+        Control::Navi
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
@@ -373,12 +375,12 @@ impl Tab for Navi {
         view.set_face(face);
         view.set_element(kit.pictures.element(family(&content, content.navi(chosen).element)));
         // (The focus starts on the build's navi's card: in the grid, or on a phone the one that opens its sheet.)
-        let known = ["navi", "navi-pick", "form", "forms-all", "forms-none", "choice", "tab", "ruleset", "ruleset-edit", "practice"];
-        if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id.as_str()) && !k.id.starts_with(SHEET)) || (!phone && k.id == "navi-pick")) {
+        let known = [Control::Navi, Control::NaviPick, Control::Form, Control::FormsAll, Control::FormsNone, Control::Choice, Control::Tab, Control::Ruleset, Control::RulesetEdit, Control::Practice];
+        if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id) && k.id.part() != Some(SHEET)) || (!phone && k.id == Control::NaviPick)) {
             if phone {
-                shell.nav.focus("navi-pick", 0);
+                shell.nav.focus(Control::NaviPick, 0);
             } else if let Some(at) = self.cards.iter().position(|&c| c == current) {
-                shell.nav.focus("navi", at as i32);
+                shell.nav.focus(Control::Navi, at as i32);
             }
         }
         self.show_fault(shell, draft);
@@ -391,8 +393,8 @@ impl Tab for Navi {
 
     /// The pointer came onto a form's row, or left it: the fault's line says the form's problems while the pointer is
     /// on it.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
-        if id != "form" {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
+        if id != Control::Form {
             return;
         }
         if editor::hover(&mut self.hovered, index.max(0) as usize, on) {
@@ -401,16 +403,16 @@ impl Tab for Navi {
     }
 
     /// (The fault's line follows the focus, the last thing moved, until the pointer goes onto another form.)
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, _id: &str, _index: i32) {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, _id: Control, _index: i32) {
         self.hovered = None;
         self.show_fault(shell, draft);
     }
 
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         match id {
             // (A navi the build's ruleset doesn't allow is refused: docs/design/app-ui.md §2.68. A phone's sheet stays
             // open for another; one chosen shuts it.)
-            "navi" | SHEET_NAVI => {
+            Control::Navi | SHEET_NAVI => {
                 let Some(&card) = self.cards.get(index.max(0) as usize) else { return };
                 if card != Navi::current(draft) && Navi::banned(draft, card) {
                     return shell.sound.play(crate::sound::Cue::Refused);
@@ -423,11 +425,11 @@ impl Tab for Navi {
                 }
             }
             // (A phone: the navi's card opens the grid's sheet; a tap on the shade shuts it.)
-            "navi-pick" => self.open_sheet(shell, draft),
-            "sheet.close" => self.close_sheet(shell),
+            Control::NaviPick => self.open_sheet(shell, draft),
+            Control::SheetClose => self.close_sheet(shell),
             // (A form of the selector: chosen, or in a list taken out. One the ruleset doesn't allow is refused where it
             // would go in; one the build has can be taken out.)
-            "form" => {
+            Control::Form => {
                 let Some((fact, form)) = self.forms.get(index.max(0) as usize).cloned() else { return };
                 let has = draft.kit.builds.chosen_forms(draft.content(), draft.side(), &fact).contains(&form);
                 if !has && !draft.allows(&fact, form.0) {
@@ -443,9 +445,9 @@ impl Tab for Navi {
             // (ALL or NONE of a version's group of forms, or of a whole list: as many put in as the list has room for,
             // in order, and the rest refused, those the ruleset doesn't allow among them; or all taken out. One
             // change.)
-            "forms-all" | "forms-none" => {
+            Control::FormsAll | Control::FormsNone => {
                 let Some((fact, mut forms)) = self.sets.get(index.max(0) as usize).cloned() else { return };
-                let all = id == "forms-all";
+                let all = id == Control::FormsAll;
                 let mut banned = 0;
                 if all {
                     let has = draft.kit.builds.chosen_forms(draft.content(), draft.side(), &fact);
@@ -461,7 +463,7 @@ impl Tab for Navi {
                 }
             }
             // (Enter on a choice takes its next preset, after the last its first: of two, the other.)
-            "choice" => {
+            Control::Choice => {
                 if let Some(at) = preset_at(draft, index) {
                     take(self, shell, draft, index, at + 1);
                 }
@@ -471,8 +473,8 @@ impl Tab for Navi {
     }
 
     /// Left or Right on a choice: its preset that way, none past its ends (a segmented control's).
-    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, by: i32) {
-        if id != "choice" {
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, by: i32) {
+        if id != Control::Choice {
             return;
         }
         let Some(at) = preset_at(draft, index) else { return };
@@ -484,8 +486,8 @@ impl Tab for Navi {
     }
 
     /// A click or a tap on a choice's segment: its preset.
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
-        if id == "choice" {
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
+        if id == Control::Choice {
             take(self, shell, draft, index, choice);
         }
     }

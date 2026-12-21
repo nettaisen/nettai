@@ -61,6 +61,8 @@
 //! one is in hand, two turns (`turn-back`, `turn`) and COMPRESS where it has two shapes (`compress`), upright before
 //! PUT AWAY, sideways in the column beside the board where the effects and the bugs were. They do what L, R and C do.
 
+use nettai_ui::Control;
+use crate::control::Part;
 use crate::builds::grid::{self, Edit, GridData, Held, tone};
 use crate::input::Buttons;
 use crate::builds::overview;
@@ -103,13 +105,13 @@ const SEARCH_LENGTH: usize = 24;
 
 /// A phone's sheet of the programs: what its controls' names begin with (the list's `programs`, its search's
 /// `programs.search`), and the tab's button that opens it.
-const SHEET: &str = "programs";
-const OPEN: &str = "open-programs";
+const SHEET: Part = Part::Programs;
+const OPEN: Control = Control::OpenPrograms;
 
 /// A phone's buttons for the piece in hand: a quarter turn back and one clockwise, and compressing it.
-const TURN_BACK: &str = "turn-back";
-const TURN: &str = "turn";
-const COMPRESS: &str = "compress";
+const TURN_BACK: Control = Control::TurnBack;
+const TURN: Control = Control::Turn;
+const COMPRESS: Control = Control::Compress;
 
 #[derive(Default)]
 pub struct Navicust {
@@ -613,7 +615,7 @@ impl Navicust {
         }
         // (A phone's sheet shuts: the piece in hand is over the board.)
         self.close_sheet(shell);
-        shell.nav.focus("cell", self.index_of(self.at));
+        shell.nav.focus(Control::Cell, self.index_of(self.at));
     }
 
     /// Enter on cell (x, y): the piece in hand put down there (by the cell it is held by), or the piece there
@@ -688,7 +690,7 @@ impl Navicust {
         if shell.scale.phone {
             shell.nav.focus(OPEN, 0);
         } else {
-            shell.nav.focus("programs", 0);
+            shell.nav.focus(Control::Programs, 0);
         }
     }
 
@@ -731,9 +733,9 @@ impl Navicust {
     /// The cursor to cell `at`, where it is one (EXE6's corners aren't).
     fn focus_cell(&self, shell: &mut Shell, at: (i32, i32)) {
         let index = self.index_of(at);
-        let real = shell.nav.registry().borrow().rect(&crate::nav::Key::new("cell", index)).is_some();
+        let real = shell.nav.registry().borrow().rect(&crate::nav::Key::new(Control::Cell, index)).is_some();
         if real {
-            shell.nav.focus("cell", index);
+            shell.nav.focus(Control::Cell, index);
         }
     }
 
@@ -744,7 +746,7 @@ impl Navicust {
         let n = self.columns;
         let registry = shell.nav.registry();
         let registry = registry.borrow();
-        let rect = |i: i32| registry.rect(&crate::nav::Key::new("cell", i));
+        let rect = |i: i32| registry.rect(&crate::nav::Key::new(Control::Cell, i));
         // (Two cells side by side give the grid's pitch: EXE6's corners are no cells.)
         let (i, a, b) = (0..n * n).filter(|i| i % n + 1 < n).find_map(|i| Some((i, rect(i)?, rect(i + 1)?)))?;
         let pitch = b.x - a.x;
@@ -759,7 +761,7 @@ impl Navicust {
     /// Whether window point `at` (`x * 65536 + y`) is over the list (its rows and the room under them): a click
     /// there with a piece in hand puts it away into it.
     fn on_list(shell: &Shell, at: i32) -> bool {
-        editor::over(shell, &["programs"], editor::pointer_at(at))
+        editor::over(shell, &[Control::Programs], editor::pointer_at(at))
     }
 
     /// The pointer at `at` with no button held (or just let go), a piece in hand: over the board, the piece follows
@@ -790,7 +792,7 @@ impl Navicust {
                 if self.held.is_some() {
                     self.put_away(shell, draft);
                 } else {
-                    self.activate(shell, draft, "programs", value);
+                    self.activate(shell, draft, Control::Programs, value);
                 }
             }
             // (A click on the board puts the piece in hand down on the cell clicked, or it shakes and stays in hand;
@@ -877,7 +879,7 @@ impl Navicust {
         shell.sound.play(Cue::Cursor);
         self.show_board(shell, draft);
         if after != before {
-            shell.nav.focus("cell", self.index_of(self.at));
+            shell.nav.focus(Control::Cell, self.index_of(self.at));
         }
     }
 
@@ -898,7 +900,7 @@ impl Navicust {
     fn open_sheet(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
-        let to = if view.get_programs().row_count() == 0 { crate::nav::Key::new("programs.search", 0) } else { crate::nav::Key::new("programs", 0) };
+        let to = if view.get_programs().row_count() == 0 { crate::nav::Key::new(Control::ProgramsSearch, 0) } else { crate::nav::Key::new(Control::Programs, 0) };
         view.set_sheet(true);
         shell.nav.open(SHEET, to);
     }
@@ -917,12 +919,12 @@ impl Navicust {
 
     /// The list's row the cursor is on, if it is on one.
     fn focused_row(&self, shell: &Shell) -> Option<usize> {
-        shell.nav.focused().filter(|k| k.id == "programs").map(|k| k.index.max(0) as usize)
+        shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index.max(0) as usize)
     }
 
     /// The cell the cursor is on, if it is on one.
     fn focused_cell(&self, shell: &Shell) -> Option<(i32, i32)> {
-        shell.nav.focused().filter(|k| k.id == "cell").map(|k| self.cell_at(k.index))
+        shell.nav.focused().filter(|k| k.id == Control::Cell).map(|k| self.cell_at(k.index))
     }
 
     /// The program under the cursor, in its color (its place among the program's): the piece in hand, the piece
@@ -936,11 +938,11 @@ impl Navicust {
         let color_of = |piece: u16, name: &Option<String>| name.as_ref().and_then(|n| d.colors.get(&piece)?.iter().position(|c| c == n)).unwrap_or(0) as u8;
         let parts = grid::placed(draft.content(), draft.side());
         match shell.nav.focused() {
-            Some(k) if k.id == "cell" => match d.occupied(&parts).get(&self.cell_at(k.index)).and_then(|&i| parts.get(i)) {
+            Some(k) if k.id == Control::Cell => match d.occupied(&parts).get(&self.cell_at(k.index)).and_then(|&i| parts.get(i)) {
                 Some(p) => (Some((p.piece, color_of(p.piece, &p.color))), true),
                 None => (None, false),
             },
-            Some(k) if k.id == "programs" => {
+            Some(k) if k.id == Control::Programs => {
                 let row = self.row(draft, k.index.max(0) as usize);
                 let placed = row.is_some_and(|(piece, color)| {
                     let name = d.colors.get(&piece).and_then(|c| c.get(color as usize)).cloned();
@@ -1006,8 +1008,8 @@ impl Tab for Navicust {
         true
     }
 
-    fn main(&self) -> &'static str {
-        "programs"
+    fn main(&self) -> Control {
+        Control::Programs
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
@@ -1034,14 +1036,14 @@ impl Tab for Navicust {
 
     /// Enter on a program's row takes a new copy of it in hand, however many are placed (Del takes the last one
     /// off); on a cell, see `press`.
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         match id {
-            "programs" => self.take(shell, draft, index.max(0) as usize),
-            "cell" => {
+            Control::Programs => self.take(shell, draft, index.max(0) as usize),
+            Control::Cell => {
                 let at = self.cell_at(index);
                 self.press(shell, draft, at);
             }
-            "clear" => {
+            Control::Clear => {
                 let question = shell.ui().global::<NavicustView>().get_clear_question();
                 editor::ask_clear(shell, question, self.empty(draft));
             }
@@ -1053,7 +1055,7 @@ impl Tab for Navicust {
             TURN_BACK if self.held.is_some() => self.turn(shell, draft, false),
             TURN if self.held.is_some() => self.turn(shell, draft, true),
             COMPRESS if self.held.is_some() => self.compress(shell, draft),
-            "programs.close" => {
+            Control::ProgramsClose => {
                 self.close_sheet(shell);
             }
             _ => {}
@@ -1061,14 +1063,14 @@ impl Tab for Navicust {
     }
 
     /// The mouse's clicks and moves (the view's pointer areas).
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
-            "drag" => self.pointed(shell, draft, index, choice),
+            Control::Drag => self.pointed(shell, draft, index, choice),
             // (A click or a tap on one of a row's colors chooses it alone, as Left and Right do; a click on the row
             // takes the part. The user first asked that it take the part too, "selecting the color in the ncp editor
             // should also pick up the ncp", then: "selecting a color on the palette shouldn't pick up the navicust
             // part actually".)
-            "color" => self.choose_color(shell, draft, index.max(0) as usize, choice.max(0) as usize),
+            Control::Color => self.choose_color(shell, draft, index.max(0) as usize, choice.max(0) as usize),
             _ => {}
         }
     }
@@ -1089,27 +1091,27 @@ impl Tab for Navicust {
     }
 
     /// The pointer on a row of the list: the strip describes its program.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
-        if id == "programs" && editor::hover(&mut self.hovered, index.max(0) as usize, on) {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
+        if id == Control::Programs && editor::hover(&mut self.hovered, index.max(0) as usize, on) {
             self.show_strip(shell, draft);
         }
     }
 
     /// The cursor on a cell: the piece in hand is there. In the list, its title is lit. The strip describes the
     /// program under the cursor (the focus is the last thing moved, until the pointer goes onto another row).
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         self.hovered = None;
         // (Why a program wasn't taken is said until the cursor moves.)
         if self.held.is_none() && self.notice.take().is_some() {
             self.show_board(shell, draft);
         }
-        let in_list = id == "programs" || id == "programs.search";
+        let in_list = id == Control::Programs || id == Control::ProgramsSearch;
         if in_list != self.in_list {
             self.in_list = in_list;
             shell.ui().global::<NavicustView>().set_in_list(in_list);
         }
         // (A cursor that comes where the piece is already, as after the mouse picks one up, doesn't move it.)
-        if id == "cell" && self.held.is_some() && self.cell_at(index) != self.at {
+        if id == Control::Cell && self.held.is_some() && self.cell_at(index) != self.at {
             self.at = self.cell_at(index);
             self.glide = true;
             self.notice = None;
@@ -1120,8 +1122,8 @@ impl Tab for Navicust {
 
     /// The piece in hand: A and S (the keys bound to L and R) turn it, C compresses it. With none, X is CLEAR.
     /// The programs' search typed in: the list is those it finds, from its top.
-    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
-        if id != "programs.search" {
+    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, text: &str, _done: bool) {
+        if id != Control::ProgramsSearch {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
@@ -1131,13 +1133,13 @@ impl Tab for Navicust {
         self.show_strip(shell, draft);
         let ui = shell.ui();
         ui.global::<NavicustView>().set_search(self.search.as_str().into());
-        shell.nav.list_to_top(&ui, "programs");
+        shell.nav.list_to_top(&ui, Control::Programs);
     }
 
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
         if self.held.is_none() {
             if editor::clear_key(shell, key) {
-                self.activate(shell, draft, "clear", 0);
+                self.activate(shell, draft, Control::Clear, 0);
                 return true;
             }
             return false;
@@ -1179,7 +1181,7 @@ impl Tab for Navicust {
         let parts = grid::placed(draft.content(), draft.side());
         let at = match (self.focused_cell(shell), shell.nav.focused()) {
             (Some(cell), _) => d.occupied(&parts).get(&cell).copied(),
-            (None, Some(k)) if k.id == "programs" => self.last_copy(draft, k.index.max(0) as usize),
+            (None, Some(k)) if k.id == Control::Programs => self.last_copy(draft, k.index.max(0) as usize),
             _ => None,
         };
         self.take_off(shell, draft, at);

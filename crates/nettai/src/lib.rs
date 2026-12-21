@@ -19,6 +19,7 @@ mod activity;
 mod backgrounds;
 mod battle;
 mod builds;
+mod control;
 mod contents;
 mod errors;
 mod games;
@@ -353,13 +354,13 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let nav = ui.global::<nettai_ui::Nav>();
     let registry = app.borrow().shell.nav.registry();
     let r = registry.clone();
-    nav.on_register(move |id, index, kind| Registry::register(&r, &id, index, kind));
+    nav.on_register(move |id, index, kind| Registry::register(&r, id, index, kind));
     let r = registry.clone();
-    nav.on_place(move |id, index, x, y, w, h, enabled| r.borrow_mut().place(&id, index, Rect { x, y, w, h }, enabled));
+    nav.on_place(move |id, index, x, y, w, h, enabled| r.borrow_mut().place(id, index, Rect { x, y, w, h }, enabled));
     let r = registry.clone();
-    nav.on_page(move |id, x, y, w, h, content, scroll| r.borrow_mut().page(&id, Rect { x, y, w, h }, content, scroll));
+    nav.on_page(move |id, x, y, w, h, content, scroll| r.borrow_mut().page(id, Rect { x, y, w, h }, content, scroll));
     let r = registry.clone();
-    nav.on_list(move |id, rows, pitch, row_height, scroll, row_width| r.borrow_mut().list(&id, rows, pitch, row_height, scroll, row_width));
+    nav.on_list(move |id, rows, pitch, row_height, scroll, row_width| r.borrow_mut().list(id, rows, pitch, row_height, scroll, row_width));
     nav.on_scrolled(|| {});
 
     // What happened, to the app now, or at the next frame if it is in the middle of something.
@@ -370,15 +371,15 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
     }
     let a = app.clone();
-    nav.on_activate(move |id, index| tell(&a, NavInput::Activate(id.into(), index)));
+    nav.on_activate(move |id, index| tell(&a, NavInput::Activate(id, index)));
     let a = app.clone();
-    nav.on_step(move |id, index, by| tell(&a, NavInput::Step(id.into(), index, by)));
+    nav.on_step(move |id, index, by| tell(&a, NavInput::Step(id, index, by)));
     let a = app.clone();
-    nav.on_choose(move |id, index, choice| tell(&a, NavInput::Choose(id.into(), index, choice)));
+    nav.on_choose(move |id, index, choice| tell(&a, NavInput::Choose(id, index, choice)));
     let a = app.clone();
-    nav.on_point(move |id, index| tell(&a, NavInput::Point(id.into(), index)));
+    nav.on_point(move |id, index| tell(&a, NavInput::Point(id, index)));
     let a = app.clone();
-    nav.on_hover(move |id, index, on| tell(&a, NavInput::Hover(id.into(), index, on)));
+    nav.on_hover(move |id, index, on| tell(&a, NavInput::Hover(id, index, on)));
     let a = app.clone();
     nav.on_edit_began(move |_, _, text| tell(&a, NavInput::EditBegan(text.into())));
     nav.on_edit_kept(|text| page::text_entry::keep(&text));

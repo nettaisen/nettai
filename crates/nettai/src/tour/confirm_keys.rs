@@ -7,6 +7,7 @@
 //! them, rebound too. Each step checks what was done ([`Tour::key_wrong`]). (A module of its own name: the
 //! pass's `keys` is the GBA's.)
 
+use nettai_ui::Control;
 use super::{Pair, SETTLE, Step, Tour};
 use crate::input::Buttons;
 use crate::errors::UserError;
@@ -87,12 +88,12 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, check(|app| app.shell.dialog.is_some().then(|| "Enter didn't answer the dialog".into())));
     // A screen: X (B's key) doesn't go back from Settings, the focus off its name's field; Esc does.
     add(SETTLE, step(|app| app.go_now(ScreenId::Settings)));
-    add(SETTLE, step(|app| app.shell.nav.focus("set.picture", 0)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetPicture, 0)));
     shot(add, "keys-hints", Pair::None);
     // (The Controls, whose A and B say they are the pad's confirm and back.)
-    add(SETTLE, step(|app| app.shell.nav.focus("set.key", 4)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetKey, 4)));
     shot(add, "keys-controls", Pair::None);
-    add(SETTLE, step(|app| app.shell.nav.focus("set.picture", 0)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetPicture, 0)));
     add(SETTLE, press(KeyCode::KeyX, "x"));
     add(SETTLE, check(|app| (app.shell.screen() != ScreenId::Settings).then(|| "X (B's key) went back from Settings".into())));
     add(SETTLE, press(KeyCode::Escape, ""));
@@ -108,7 +109,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
             app.go_now(ScreenId::Settings);
         }),
     );
-    add(SETTLE, step(|app| app.shell.nav.focus("set.name", 0)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetName, 0)));
     add(SETTLE, press(KeyCode::KeyQ, "q"));
     add(SETTLE, press(KeyCode::KeyX, "x"));
     shot(add, "keys-field", Pair::None);
@@ -128,7 +129,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, step(move |app| app.shell.set_name(&back.borrow())));
     // The pad: its A (east) answers a dialog and its B (south) goes back; A rebound to west (the left navi change
     // taking east), west answers and east doesn't.
-    add(SETTLE, step(|app| app.shell.nav.focus("set.picture", 0)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetPicture, 0)));
     add(SETTLE, step(|app| app.shell.fail(UserError::Other)));
     add(SETTLE, pad(Button::East));
     add(SETTLE, check(|app| app.shell.dialog.is_some().then(|| "the pad's A (east) didn't answer the dialog".into())));

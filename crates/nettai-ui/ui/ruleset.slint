@@ -18,7 +18,7 @@
 // under it the category's panel the body's width, its search on its header line.
 
 import { Theme, I18n } from "theme.slint";
-import { Nav, Focusable, NavKind } from "nav.slint";
+import { Nav, Focusable, NavKind, Control } from "nav.slint";
 import { Shell, Page, PadButton, Hint } from "shell.slint";
 import { Arrive } from "motion.slint";
 import { Button, ButtonKind, Field, Seg, Stepper, Select, Label, Value, Message, ListView, ScrollPage, PanelBack, RowTouch, RowBack, Pill, AllNone, TabBar, Tab, WordButton } from "widgets.slint";
@@ -239,7 +239,7 @@ component CategoryRow inherits Rectangle {
     }
 
     touch := RowTouch {
-        nav: "rules.categories";
+        nav: Control.rules-categories;
         nav-index: root.nav-index;
     }
 }
@@ -323,7 +323,7 @@ component ItemRow inherits Rectangle {
     }
 
     touch := Focusable {
-        nav: "rules.items";
+        nav: Control.rules-items;
         nav-index: root.nav-index;
     }
 }
@@ -381,7 +381,7 @@ component KeyRow inherits Rectangle {
     }
 
     touch := Focusable {
-        nav: "rules.pair.keys";
+        nav: Control.rules-pair-keys;
         nav-index: root.nav-index;
     }
 }
@@ -425,7 +425,7 @@ component ProgramRow inherits Rectangle {
     }
 
     touch := Focusable {
-        nav: "rules.pair.programs";
+        nav: Control.rules-pair-programs;
         nav-index: root.nav-index;
     }
 }
@@ -461,7 +461,7 @@ component LimitRow inherits Rectangle {
     number := Stepper {
         x: root.width - self.width;
         y: root.stacked ? 48px : (root.height - self.height) / 2;
-        nav: "rules.limits.number";
+        nav: Control.rules-limits-number;
         nav-index: root.nav-index;
         value: root.line.kind == 1 ? "\{root.line.number}" : root.line.kind == 2 ? "∞" : "–";
         value-width: 40px;
@@ -472,7 +472,7 @@ component LimitRow inherits Rectangle {
     kind := Seg {
         x: root.stacked ? 0px : number.x - 12px - self.width;
         y: number.y;
-        nav: "rules.limits.kind";
+        nav: Control.rules-limits-kind;
         nav-index: root.nav-index;
         first: I18n.upper(@tr("Game's"));
         second: I18n.upper(@tr("At most"));
@@ -518,7 +518,7 @@ component VersionPicks inherits Rectangle {
             hit := Focusable {
                 y: -root.reach;
                 height: 16px + 2 * root.reach;
-                nav: "rules.set";
+                nav: Control.rules-set;
                 nav-index: i;
                 enabled: RulesetView.editable;
             }
@@ -590,7 +590,7 @@ export component RulesetPage inherits Page {
     // (The ruleset's name, a field where it can be renamed: the user, "you should just be able to edit the build
     // name/ruleset name from the edit screen in the header". The game, locked, as the build editor shows it.)
     title: RulesetView.name;
-    title-nav: RulesetView.editable ? "rules.name" : "";
+    title-nav: RulesetView.editable ? Control.rules-name : Control.none;
     title-most: Theme.sideways ? 152px : 10000px;
     back: RulesetView.back;
     game: !Theme.phone;
@@ -610,7 +610,7 @@ export component RulesetPage inherits Page {
         y: root.header-top + (Theme.header - self.height) / 2;
         width: root.header-room-width;
         visible: Theme.sideways;
-        nav: Theme.sideways ? "rules.tab" : "";
+        nav: Theme.sideways ? Control.rules-tab : Control.none;
         tabs: root.tabs;
         chosen: RulesetView.category;
         headed: true;
@@ -637,7 +637,7 @@ export component RulesetPage inherits Page {
         Seg {
             x: Theme.phone || Theme.sideways ? 0px : versions-label.x + versions-label.width + 12px;
             y: Theme.phone ? 20px : Theme.sideways ? 0px : versions-label.y + 2px;
-            nav: "rules.versions";
+            nav: Control.rules-versions;
             first: I18n.upper(@tr("One version"));
             second: I18n.upper(@tr("Mix versions"));
             chosen: RulesetView.versions;
@@ -650,7 +650,7 @@ export component RulesetPage inherits Page {
             width: self.natural-width;
             compact: Theme.sideways;
             visible: RulesetView.deletable;
-            nav: "rules.delete";
+            nav: Control.rules-delete;
             text: I18n.upper(@tr("Delete"));
             kind: ButtonKind.ghost;
             danger: true;
@@ -662,7 +662,7 @@ export component RulesetPage inherits Page {
             y: delete.y;
             width: self.natural-width;
             compact: Theme.sideways;
-            nav: "rules.duplicate";
+            nav: Control.rules-duplicate;
             text: I18n.upper(@tr("Duplicate"));
         }
 
@@ -673,7 +673,7 @@ export component RulesetPage inherits Page {
             y: Theme.phone ? delete.y + 48px : delete.y;
             width: self.natural-width;
             compact: Theme.sideways;
-            nav: "rules.export";
+            nav: Control.rules-export;
             text: I18n.upper(@tr("verb" => "Export"));
         }
 
@@ -682,7 +682,7 @@ export component RulesetPage inherits Page {
             y: export.y;
             width: self.natural-width;
             compact: Theme.sideways;
-            nav: "rules.import";
+            nav: Control.rules-import;
             text: I18n.upper(@tr("verb" => "Import"));
         }
     }
@@ -710,7 +710,7 @@ export component RulesetPage inherits Page {
             y: root.search-y;
             width: root.list-width - 16px;
             height: root.panel-y + root.panel-height - 8px - self.y;
-            nav: "rules.categories";
+            nav: Control.rules-categories;
             count: RulesetView.categories.length;
             row-height: 40px;
             chosen: RulesetView.category;
@@ -733,7 +733,7 @@ export component RulesetPage inherits Page {
             width: root.body-width;
             visible: Theme.phone;
             focusable: Theme.phone;
-            nav: "rules.category";
+            nav: Control.rules-category;
             value: RulesetView.categories[RulesetView.category].name;
         }
     }
@@ -778,8 +778,8 @@ export component RulesetPage inherits Page {
         category-picks := AllNone {
             x: root.inner-x + root.inner-width - self.width + 6px;
             y: root.picks-y;
-            all-nav: "rules.all";
-            none-nav: "rules.none";
+            all-nav: Control.rules-all;
+            none-nav: Control.rules-none;
             set: RulesetView.editable && !RulesetView.limits-page ? 0 : -1;
             all: RulesetView.category-all;
             none: RulesetView.category-none;
@@ -795,7 +795,7 @@ export component RulesetPage inherits Page {
         if RulesetView.limits-page: WordButton {
             x: root.inner-x + root.inner-width + self.pad - self.width;
             y: root.picks-y;
-            nav: "rules.limits.reset";
+            nav: Control.rules-limits-reset;
             text: I18n.upper(@tr("Reset"));
             enabled: RulesetView.editable && RulesetView.limits-reset;
         }
@@ -806,7 +806,7 @@ export component RulesetPage inherits Page {
             x: root.search-x;
             y: root.search-y;
             width: Theme.sideways ? max(0px, root.words-x - 12px - self.x) : root.inner-width;
-            nav: "rules.search";
+            nav: Control.rules-search;
             text: RulesetView.search;
             placeholder: @tr("Search");
         }
@@ -821,7 +821,7 @@ export component RulesetPage inherits Page {
             width: root.inner-width;
             height: root.items-bottom - root.items-y;
             visible: !RulesetView.paired && !RulesetView.limits-page;
-            nav: "rules.items";
+            nav: Control.rules-items;
             content-height: !root.sectioned ? max(0px, ceil(RulesetView.items.length / root.columns) * root.pitch - Theme.list-gap)
                 : Theme.phone ? RulesetView.sections.length * root.section-head + RulesetView.items.length * root.pitch
                 : root.section-head + RulesetView.section-rows * root.pitch;
@@ -847,8 +847,8 @@ export component RulesetPage inherits Page {
                 picks := AllNone {
                     x: parent.width - self.width - 2px;
                     y: (parent.height - self.height) / 2;
-                    all-nav: "rules.items.all";
-                    none-nav: "rules.items.none";
+                    all-nav: Control.rules-items-all;
+                    none-nav: Control.rules-items-none;
                     set: RulesetView.editable ? k : -1;
                     all: section.all;
                     none: section.none;
@@ -876,7 +876,7 @@ export component RulesetPage inherits Page {
             width: root.inner-width;
             height: root.items-bottom - root.limits-y;
             visible: RulesetView.limits-page;
-            nav: "rules.limits";
+            nav: Control.rules-limits;
             content-height: RulesetView.limits.length * root.limit-row;
             for line[i] in RulesetView.limits: LimitRow {
                 y: i * root.limit-row;
@@ -894,7 +894,7 @@ export component RulesetPage inherits Page {
             width: root.inner-width;
             height: root.items-bottom - root.items-y;
             visible: RulesetView.paired;
-            nav: "rules.pair";
+            nav: Control.rules-pair;
             content-height: Theme.phone ? root.programs-y + 30px + RulesetView.programs.length * root.pitch : max(root.keys-height, 30px + ceil(RulesetView.programs.length / root.program-columns) * root.pitch);
             for line[i] in RulesetView.keys: Rectangle {
                 x: 0;

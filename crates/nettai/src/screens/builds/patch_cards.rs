@@ -36,6 +36,8 @@
 //! variant's (the group's), its lines that variant's. Putting one in chooses it for the card; the card is in the
 //! build once, so putting the other in while one is chooses the other in its place.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::cards::{self, Card, Line};
 use crate::builds::edit::{self, ListEdit};
 use crate::builds::grid;
@@ -360,7 +362,7 @@ impl PatchCards {
     /// The library's row under the cursor, if its card is in: its place among the build's (Confirm and Del take it
     /// out again).
     fn on_installed(&self, shell: &Shell, draft: &Draft) -> Option<(usize, usize)> {
-        let row = shell.nav.focused().filter(|k| k.id == "lib.rows").map(|k| k.index.max(0) as usize)?;
+        let row = shell.nav.focused().filter(|k| k.id == Control::LibRows).map(|k| k.index.max(0) as usize)?;
         let card = self.rows.get(row)?.clone();
         PatchCards::installed(draft).iter().position(|c| *c == Some(card.clone())).map(|i| (row, i))
     }
@@ -467,7 +469,7 @@ impl PatchCards {
         let installed = PatchCards::installed(draft);
         if let Some(i) = installed.iter().position(|c| *c == Some(card.clone())) {
             let name = draft.with_words(shell, |w| w.names.entry(h));
-            shell.fly(("card", i as i32), ("lib.rows", row as i32), slint::Image::default(), &name);
+            shell.fly((Control::Card, i as i32), (Control::LibRows, row as i32), slint::Image::default(), &name);
             return self.remove(shell, draft, i);
         }
         if let Some(i) = installed.iter().position(|c| c.as_ref().is_some_and(|c| c.0 == h)) {
@@ -536,7 +538,7 @@ impl PatchCards {
     /// is the one marked.
     fn land(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize, h: EntryHandle, landed: usize) {
         let name = draft.with_words(shell, |w| w.names.entry(h));
-        shell.fly(("lib.rows", row as i32), ("card", landed as i32), slint::Image::default(), &name);
+        shell.fly((Control::LibRows, row as i32), (Control::Card, landed as i32), slint::Image::default(), &name);
         self.landed += 1;
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
@@ -613,7 +615,7 @@ impl PatchCards {
         }
         self.slot = 0;
         self.changed(shell, draft);
-        shell.nav.focus("card", 0);
+        shell.nav.focus(Control::Card, 0);
     }
 
     /// Move the build's card in row `i` up or down the list.
@@ -637,7 +639,7 @@ impl PatchCards {
         self.notice = None;
         self.changed(shell, draft);
         if !shell.ui().global::<PatchCardsView>().get_sheet() {
-            shell.nav.focus("card", to as i32);
+            shell.nav.focus(Control::Card, to as i32);
         }
         true
     }
@@ -647,7 +649,7 @@ impl PatchCards {
     fn drop_at(shell: &Shell, draft: &Draft, from: usize, at: i32) -> Option<usize> {
         let slotted = PatchCards::slotted(draft);
         let rows = if slotted { PatchCards::installed(draft).len() } else { PatchCards::installed(draft).iter().flatten().count() };
-        editor::list_row(shell, "card", editor::pointer_at(at), rows).map(|to| if slotted { from } else { to })
+        editor::list_row(shell, Control::Card, editor::pointer_at(at), rows).map(|to| if slotted { from } else { to })
     }
 
     /// Where library row `row`'s card dragged to `at` would go in: the place under the pointer (the empty row after
@@ -655,7 +657,7 @@ impl PatchCards {
     /// anywhere, its own slot), else those from there on shift on; none off the list.
     fn landing(&self, shell: &Shell, draft: &Draft, row: usize, at: i32) -> Option<(usize, bool)> {
         let installed = PatchCards::installed(draft);
-        let to = editor::list_row(shell, "card", editor::pointer_at(at), installed.len())?;
+        let to = editor::list_row(shell, Control::Card, editor::pointer_at(at), installed.len())?;
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         match slots {
             Some(s) => s.own(draft.content(), self.rows.get(row)?.0).map(|own| (own, true)),
@@ -683,17 +685,17 @@ impl PatchCards {
         let view = ui.global::<PatchCardsView>();
         if view.get_sheet() {
             view.set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
         self.in_library = false;
         self.described = Some(Described::Installed(self.slot));
         view.set_in_library(false);
-        shell.nav.focus("card", self.slot as i32);
+        shell.nav.focus(Control::Card, self.slot as i32);
     }
 
     /// The build's row the cursor is on, if it is on one.
     fn focused_card(shell: &Shell) -> Option<usize> {
-        shell.nav.focused().filter(|k| k.id == "card").map(|k| k.index.max(0) as usize)
+        shell.nav.focused().filter(|k| k.id == Control::Card).map(|k| k.index.max(0) as usize)
     }
 }
 
@@ -710,8 +712,8 @@ impl Tab for PatchCards {
         true
     }
 
-    fn main(&self) -> &'static str {
-        "card"
+    fn main(&self) -> Control {
+        Control::Card
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
@@ -732,45 +734,45 @@ impl Tab for PatchCards {
         let ui = shell.ui();
         if ui.global::<PatchCardsView>().get_sheet() {
             ui.global::<PatchCardsView>().set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
     }
 
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         match id {
             // One of the build's cards: on to the library (on a phone, its sheet).
-            "card" if index >= 0 => {
+            Control::Card if index >= 0 => {
                 self.on_card(shell, draft, index as usize);
                 self.in_library = true;
                 view.set_in_library(true);
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
-                let to = if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) };
+                let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
                 if shell.scale.phone {
                     view.set_sheet(true);
-                    shell.nav.open("lib.", to);
+                    shell.nav.open(Part::Lib, to);
                 } else {
-                    shell.nav.focus(&to.id, to.index);
+                    shell.nav.focus(to.id, to.index);
                 }
             }
-            "lib.rows" => self.put(shell, draft, index.max(0) as usize),
-            "lib.sort" => {
+            Control::LibRows => self.put(shell, draft, index.max(0) as usize),
+            Control::LibSort => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
-            "lib.direction" => {
+            Control::LibDirection => {
                 self.descending = !self.descending;
                 self.changed(shell, draft);
             }
-            "lib.remove" => {
+            Control::LibRemove => {
                 self.remove(shell, draft, self.slot);
                 self.leave_library(shell);
             }
-            "lib.up" => self.shift(shell, draft, self.slot, true),
-            "lib.down" => self.shift(shell, draft, self.slot, false),
-            "lib.close" => self.leave_library(shell),
-            "clear" => {
+            Control::LibUp => self.shift(shell, draft, self.slot, true),
+            Control::LibDown => self.shift(shell, draft, self.slot, false),
+            Control::LibClose => self.leave_library(shell),
+            Control::Clear => {
                 let empty = PatchCards::installed(draft).iter().all(Option::is_none);
                 editor::ask_clear(shell, view.get_clear_question(), empty);
             }
@@ -778,24 +780,24 @@ impl Tab for PatchCards {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
-        if id == "lib.sort" {
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
+        if id == Control::LibSort {
             self.sort = (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize;
             self.changed(shell, draft);
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
-            "lib.sort" => {
+            Control::LibSort => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);
             }
             // A card dragged: where it would land; let go there, it moves (over the library, it is taken out;
             // elsewhere off the list, it goes back).
-            "drag-over" if editor::over_library(shell, choice) => editor::show_remove(shell),
-            "drag-over" => editor::show_drop(shell, PatchCards::drop_at(shell, draft, index.max(0) as usize, choice), false),
-            "drag-drop" => {
+            Control::DragOver if editor::over_library(shell, choice) => editor::show_remove(shell),
+            Control::DragOver => editor::show_drop(shell, PatchCards::drop_at(shell, draft, index.max(0) as usize, choice), false),
+            Control::DragDrop => {
                 editor::show_drop(shell, None, false);
                 if index >= 0 && editor::over_library(shell, choice) {
                     self.remove(shell, draft, index as usize);
@@ -812,11 +814,11 @@ impl Tab for PatchCards {
             }
             // A library's card dragged: where it would go in (a gap, those from there on shifting; a game with slots,
             // its own slot outlined); let go there, it goes in; anywhere else, nothing.
-            "drag-in-over" if index >= 0 => {
+            Control::DragInOver if index >= 0 => {
                 let landing = self.landing(shell, draft, index as usize, choice);
-                editor::show_landing(shell, "card", landing.map(|l| l.0), landing.is_some_and(|l| l.1));
+                editor::show_landing(shell, Control::Card, landing.map(|l| l.0), landing.is_some_and(|l| l.1));
             }
-            "drag-in-drop" => {
+            Control::DragInDrop => {
                 editor::show_drop(shell, None, false);
                 if let Some((at, _)) = self.landing(shell, draft, index.max(0) as usize, choice).filter(|_| index >= 0) {
                     self.insert(shell, draft, index as usize, at);
@@ -826,22 +828,22 @@ impl Tab for PatchCards {
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
-        if id != "lib.search" {
+    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, text: &str, _done: bool) {
+        if id != Control::LibSearch {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
         self.changed(shell, draft);
         // (What the search finds is shown from its top.)
         let ui = shell.ui();
-        shell.nav.list_to_top(&ui, "lib.rows");
+        shell.nav.list_to_top(&ui, Control::LibRows);
     }
 
     /// The pointer on one of the build's cards or the library's: the strip describes it.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let what = match id {
-            "card" => Described::Installed(index.max(0) as usize),
-            "lib.rows" => Described::Row(index.max(0) as usize),
+            Control::Card => Described::Installed(index.max(0) as usize),
+            Control::LibRows => Described::Row(index.max(0) as usize),
             _ => return,
         };
         if editor::hover(&mut self.hovered, what, on) {
@@ -851,16 +853,16 @@ impl Tab for PatchCards {
     }
 
     /// (The strip follows the focus, the last thing moved, until the pointer goes onto another row.)
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
-        if self.hovered.take().is_some() && !matches!(id, "card" | "lib.rows") {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
+        if self.hovered.take().is_some() && !matches!(id, Control::Card | Control::LibRows) {
             let budget = PatchCards::budget(draft);
             self.show_detail(shell, draft, budget.as_ref());
         }
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         match id {
-            "card" => self.on_card(shell, draft, index.max(0) as usize),
-            "lib.rows" => {
+            Control::Card => self.on_card(shell, draft, index.max(0) as usize),
+            Control::LibRows => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
                 self.described = Some(Described::Row(self.row));
@@ -870,7 +872,7 @@ impl Tab for PatchCards {
                 let budget = PatchCards::budget(draft);
                 self.show_detail(shell, draft, budget.as_ref());
             }
-            id if id.starts_with("lib.") => {
+            id if id.part() == Some(Part::Lib) => {
                 view.set_on_installed(false);
                 self.in_library = true;
                 view.set_in_library(true);
@@ -882,7 +884,7 @@ impl Tab for PatchCards {
     /// `[` and `]` on one of the build's cards move it; X, CLEAR.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
         if editor::clear_key(shell, key) {
-            self.activate(shell, draft, "clear", 0);
+            self.activate(shell, draft, Control::Clear, 0);
             return true;
         }
         if let Some(i) = PatchCards::focused_card(shell) {
@@ -915,7 +917,7 @@ impl Tab for PatchCards {
 
     /// Esc in the library goes back to the build's cards.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || shell.ui().global::<PatchCardsView>().get_sheet() {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || shell.ui().global::<PatchCardsView>().get_sheet() {
             self.leave_library(shell);
             return true;
         }

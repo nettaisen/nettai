@@ -29,7 +29,7 @@
 // (docs/design/app-ui.md §2.103). Its Rust half is src/screens/builds/party.rs.
 
 import { Theme, I18n } from "../../theme.slint";
-import { Nav, Focusable, Drag } from "../../nav.slint";
+import { Nav, Focusable, Drag, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { PanelBack, Label, Button, ListView, RowTouch, ProblemNote, Refusal, WordButton } from "../../widgets.slint";
 import { Tween, Shake } from "../../motion.slint";
@@ -252,9 +252,9 @@ component RowView inherits Rectangle {
     }
 
     touch := RowTouch {
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         nav-index: root.nav-index;
-        drag: root.draggable ? "lib.rows" : "";
+        drag: root.draggable ? Control.lib-rows : Control.none;
         describes: true;
     }
 }
@@ -271,7 +271,7 @@ component RowsList inherits Rectangle {
         y: 0;
         width: parent.width;
         height: parent.height;
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         count: PartyView.rows.length;
         row-height: Theme.list-row;
         gap: Theme.list-gap;
@@ -408,10 +408,10 @@ component SlotView inherits Rectangle {
     }
 
     touch := RowTouch {
-        nav: "slots";
+        nav: Control.slots;
         nav-index: root.nav-index;
         removable: root.slot.kind == PartySlotKind.head || root.slot.kind == PartySlotKind.program;
-        drag: root.slot.kind == PartySlotKind.head || root.slot.kind == PartySlotKind.program ? "slots" : "";
+        drag: root.slot.kind == PartySlotKind.head || root.slot.kind == PartySlotKind.program ? Control.slots : Control.none;
         describes: true;
     }
 }
@@ -435,9 +435,9 @@ export component PartyTab inherits Rectangle {
     // A drag in PARTY's slots (a slot of its own, `slots-on`; a library's row, `slots-filling`): where it would land
     // (`Drag.to`); a program among the programs, the slots from there on shifting to leave a gap; a navi or a head onto
     // a head (`Drag.swap`), that head outlined, none shifting.
-    property <bool> slots-on: Drag.on && Drag.list == "slots";
-    property <bool> slots-filling: Drag.on && Drag.list == "lib.rows";
-    property <int> slots-to: (root.slots-on || root.slots-filling) && Drag.into == "slots" ? Drag.to : -1;
+    property <bool> slots-on: Drag.on && Drag.list == Control.slots;
+    property <bool> slots-filling: Drag.on && Drag.list == Control.lib-rows;
+    property <int> slots-to: (root.slots-on || root.slots-filling) && Drag.into == Control.slots ? Drag.to : -1;
     pure function shown(i: int) -> int {
         return root.slots-to < 0 || Drag.swap ? i : root.slots-filling ? (i >= root.slots-to ? i + 1 : i) : i == Drag.from ? root.slots-to : (Drag.from < i && i <= root.slots-to) ? i - 1 : (root.slots-to <= i && i < Drag.from) ? i + 1 : i;
     }
@@ -642,7 +642,7 @@ export component PartyTab inherits Rectangle {
     clear := WordButton {
         x: root.pane-width - 12px + self.pad - self.width;
         y: partners-count.y - 2px;
-        nav: "clear";
+        nav: Control.clear;
         text: I18n.upper(@tr("Clear"));
         enabled: PartyView.partners > 0;
     }
@@ -661,7 +661,7 @@ export component PartyTab inherits Rectangle {
         y: root.pane-y + root.head;
         width: root.pane-width - 8px;
         height: root.pane-height - root.head - 4px;
-        nav: "slots";
+        nav: Control.slots;
         count: PartyView.slots.length;
         row-height: Theme.list-row;
         gap: Theme.list-gap;
@@ -738,7 +738,7 @@ export component PartyTab inherits Rectangle {
         y: root.pane-y + root.pane-height + 12px;
         width: root.width;
         visible: root.phone;
-        nav: root.phone ? "library" : "";
+        nav: root.phone ? Control.library : Control.none;
         text: I18n.upper(@tr("Library"));
     }
 
@@ -782,7 +782,7 @@ export component PartyOverlay inherits Rectangle {
         opacity: arrive.t;
         TouchArea {
             clicked => {
-                Nav.activate("lib.close", 0);
+                Nav.activate(Control.lib-close, 0);
             }
         }
     }

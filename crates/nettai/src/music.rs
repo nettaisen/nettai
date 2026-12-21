@@ -18,6 +18,7 @@
 use crate::games::{Games, Ready};
 use crate::shell::Shell;
 use nettai_audio::RoundMusic;
+use nettai_ui::Control;
 use nettai_battle::content::BackgroundId;
 use nettai_frontend::preload::SoundParts;
 use slint::ComponentHandle;
@@ -105,7 +106,7 @@ pub fn shown(shell: &Shell) -> String {
 }
 
 /// Open the select's list under its control `id`, `index` (the screen hears the choice as `choose`).
-pub fn open(shell: &mut Shell, id: &str, index: i32) {
+pub fn open(shell: &mut Shell, id: Control, index: i32) {
     let (offered, at) = list(shell);
     let own = own_words(shell);
     let names = offered.iter().map(|m| name(m, &own)).collect();

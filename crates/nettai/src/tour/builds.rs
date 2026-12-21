@@ -5,6 +5,8 @@
 //! pairs a focus move apart; and the motion probe's bursts of what Builds' editor moves. The builds are the pass's
 //! own (`paths::keep_builds_in`): made here through Play, as a player makes them.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::input::{Action, KeyPress};
 use crate::screens::ScreenId;
 use crate::shell::App;
@@ -41,10 +43,10 @@ const NAMES: [&str; 3] = ["Falzar heat", "ジャッジ対策 v3", "Tournament bu
 fn act(action: Action) -> Step {
     Box::new(move |_, app, _| app.borrow_mut().act(action))
 }
-fn focus(id: &'static str, index: i32) -> Step {
+fn focus(id: Control, index: i32) -> Step {
     Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index))
 }
-fn press(id: &'static str, index: i32) -> Step {
+fn press(id: Control, index: i32) -> Step {
     Box::new(move |_, app, _| {
         let mut app = app.borrow_mut();
         app.shell.nav.focus(id, index);
@@ -66,10 +68,10 @@ fn letter(code: KeyCode, text: &'static str) -> Step {
 }
 /// Make a build named `name` of the game's version `version` (its place in the game's order), through Play.
 pub(super) fn make(add: &mut dyn FnMut(u64, Step), name: &'static str, version: i32) {
-    add(SETTLE, press("new", 0));
-    add(SETTLE, play(move |s, shell| s.edit(shell, "name.name", 0, name, true)));
-    add(SETTLE, play(move |s, shell| s.choose(shell, "name.version", 0, version)));
-    add(SETTLE, press("name.confirm", 0));
+    add(SETTLE, press(Control::New, 0));
+    add(SETTLE, play(move |s, shell| s.edit(shell, Control::NameName, 0, name, true)));
+    add(SETTLE, play(move |s, shell| s.choose(shell, Control::NameVersion, 0, version)));
+    add(SETTLE, press(Control::NameConfirm, 0));
 }
 /// Play with no builds (the pass's own folder, emptied).
 pub(super) fn fresh() -> Step {
@@ -87,20 +89,20 @@ pub(super) fn fresh() -> Step {
 /// the cursor on it.
 pub(super) fn choose(app: &mut App, name: &str) {
     let at = app.shell.game().and_then(|game| crate::builds::store::list(game).iter().position(|l| l.name == name)).unwrap_or_default();
-    app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, "build", 0, at as i32));
+    app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, Control::Build, 0, at as i32));
     match app.shell.scale.phone {
-        true => app.shell.nav.focus("build", 0),
-        false => app.shell.nav.focus("builds", at as i32),
+        true => app.shell.nav.focus(Control::Build, 0),
+        false => app.shell.nav.focus(Control::Builds, at as i32),
     }
 }
 /// On Play, the first build chosen, the cursor on it.
 fn choose_first() -> Step {
     Box::new(|_, app, _| {
         let mut app = app.borrow_mut();
-        app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, "build", 0, 0));
+        app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, Control::Build, 0, 0));
         match app.shell.scale.phone {
-            true => app.shell.nav.focus("build", 0),
-            false => app.shell.nav.focus("builds", 0),
+            true => app.shell.nav.focus(Control::Build, 0),
+            false => app.shell.nav.focus(Control::Builds, 0),
         }
     })
 }
@@ -112,23 +114,23 @@ fn choose_first() -> Step {
 pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, &[u64], Step)) {
     add(SETTLE, fresh());
     make(add, NAMES[0], 1);
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
     add(SETTLE, tab(EditorTab::Navi));
     burst(add, "builds-tab", &[0, 30, 60, 100, 160, 260], tab(EditorTab::Folder));
     add(90, on_tab(EditorTab::Folder, "Folder"));
     // The library by MB, the most first: its third row is a Giga chip of this build's version (the folder has
     // none: the count goes from 0 to 1), its fourth the other version's.
-    add(SETTLE, focus("slot", 13));
+    add(SETTLE, focus(Control::Slot, 13));
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, screen(|s, shell| s.choose(shell, "lib.sort", 0, 3)));
-    add(SETTLE, press("lib.direction", 0));
-    add(SETTLE, focus("lib.rows", 3));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 3)));
+    add(SETTLE, press(Control::LibDirection, 0));
+    add(SETTLE, focus(Control::LibRows, 3));
     burst(add, "builds-refused", &[0, 30, 60, 90, 120, 160, 220, 320], act(Action::Confirm));
-    add(SETTLE, focus("lib.rows", 2));
+    add(SETTLE, focus(Control::LibRows, 2));
     burst(add, "builds-put", &[0, 30, 60, 90, 120, 160, 200, 260, 340, 480, 700], act(Action::Confirm));
     // (A count that goes up by more than one, to see it pass through what is between: the Regular chip marked,
     // its MB counted.)
-    add(SETTLE, focus("slot", 0));
+    add(SETTLE, focus(Control::Slot, 0));
     burst(add, "builds-regular", &[0, 30, 60, 90, 120, 160, 220, 320], letter(KeyCode::KeyR, "r"));
     add(
         SETTLE,
@@ -149,7 +151,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     // Play with no builds (the pass's own folder, emptied), and a new build's dialog.
     add(SETTLE, fresh());
     shot(add, "builds-empty", Pair::None);
-    add(SETTLE, press("new", 0));
+    add(SETTLE, press(Control::New, 0));
     // (The dialog opens editing its name, the name all selected; Back ends the edit and leaves the dialog open.)
     shot(add, "builds-new", Pair::None);
     add(SETTLE, act(Action::Back));
@@ -183,28 +185,28 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     shot(add, "builds-import-refused", Pair::None);
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, choose_first());
-    add(SETTLE, focus("edit", 0));
+    add(SETTLE, focus(Control::Edit, 0));
     shot(add, "builds-buttons", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "builds-buttons-focus", Pair::Second);
     // The build's menu (⋯): DUPLICATE and, apart, DELETE; DELETE chosen from it.
-    add(SETTLE, press("more", 0));
+    add(SETTLE, press(Control::More, 0));
     shot(add, "builds-menu", Pair::None);
     add(SETTLE, act(Action::Down));
     add(SETTLE, act(Action::Confirm));
     shot(add, "builds-delete", Pair::None);
     // (Cancel is focused: the build stays.)
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
 
     // The editor's Navi tab. A game may have one navi and no choice, or thirteen and one: each step names the
     // control it is for, and does nothing where the game has none (an arrow from a lone card goes to whatever is
     // nearest that way, a tab's word: a walk by arrows took its later pictures on another tab).
-    fn there(app: &App, id: &str, index: i32) -> bool {
+    fn there(app: &App, id: Control, index: i32) -> bool {
         app.shell.nav.registry().borrow().rect(&crate::nav::Key::new(id, index)).is_some()
     }
     /// A setting where it is: taken (Enter), stepped by the arrow, and let go (Enter).
-    fn step_if(id: &'static str, index: i32, action: Action) -> Step {
+    fn step_if(id: Control, index: i32, action: Action) -> Step {
         Box::new(move |_, app, _| {
             let mut app = app.borrow_mut();
             if there(&app, id, index) {
@@ -220,8 +222,8 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     fn navis() -> Step {
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
-            if app.shell.scale.phone && !app.shell.nav.is_open("sheet.") {
-                app.shell.nav.focus("navi-pick", 0);
+            if app.shell.scale.phone && !app.shell.nav.is_open(Part::Sheet) {
+                app.shell.nav.focus(Control::NaviPick, 0);
                 app.act(Action::Confirm);
             }
         })
@@ -229,7 +231,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     fn card(index: i32, choose: bool) -> Step {
         Box::new(move |_, app, _| {
             let mut app = app.borrow_mut();
-            let id = if app.shell.scale.phone { "sheet.navi" } else { "navi" };
+            let id = if app.shell.scale.phone { Control::SheetNavi } else { Control::Navi };
             if there(&app, id, index) {
                 app.shell.nav.focus(id, index);
                 if choose {
@@ -254,10 +256,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     add(SETTLE, card(0, true));
     // In a game whose builds have a choice (Light or Dark): its other preset, with the face the round then
     // starts the navi with; and the first again.
-    add(SETTLE, step_if("choice", 0, Action::Right));
+    add(SETTLE, step_if(Control::Choice, 0, Action::Right));
     shot(add, "builds-navi-choice", Pair::None);
     add(90, on_tab(EditorTab::Navi, "Navi"));
-    add(SETTLE, step_if("choice", 0, Action::Left));
+    add(SETTLE, step_if(Control::Choice, 0, Action::Left));
 
     // The Folder tab. The library is beside the folder on a desktop and a sheet over it on a phone, so each step
     // says where it is: `library` goes from the entry under the cursor into the library if the cursor isn't
@@ -275,60 +277,60 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     }
     // The folder, and the strip for the entry under the cursor; the library, its controls a focus move apart.
     add(SETTLE, tab(EditorTab::Folder));
-    add(SETTLE, focus("slot", 13));
+    add(SETTLE, focus(Control::Slot, 13));
     shot(add, "builds-folder", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
     add(SETTLE, library());
     shot(add, "builds-folder-library", Pair::None);
-    add(SETTLE, focus("lib.search", 0));
+    add(SETTLE, focus(Control::LibSearch, 0));
     shot(add, "builds-folder-search", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "builds-folder-search-focus", Pair::Second);
     // The library by MB, the most first: the Giga chips, of which another version's say whose they are. A chip
     // that can't go in, asked for: it stays out (its row shakes, where things move). One that can: it is in
     // the entry, and the cursor on the next entry.
-    add(SETTLE, screen(|s, shell| s.choose(shell, "lib.sort", 0, 3)));
-    add(SETTLE, press("lib.direction", 0));
-    add(SETTLE, focus("lib.rows", 3));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 3)));
+    add(SETTLE, press(Control::LibDirection, 0));
+    add(SETTLE, focus(Control::LibRows, 3));
     shot(add, "builds-folder-sorted", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(add, "builds-folder-refused", Pair::None);
     add(SETTLE, library());
-    add(SETTLE, press("lib.rows", 2));
+    add(SETTLE, press(Control::LibRows, 2));
     shot(add, "builds-folder-put", Pair::None);
     // A search, and one of what it finds put in.
     add(SETTLE, folder());
     add(SETTLE, library());
-    add(SETTLE, screen(move |s, shell| s.edit(shell, "lib.search", 0, search, true)));
+    add(SETTLE, screen(move |s, shell| s.edit(shell, Control::LibSearch, 0, search, true)));
     shot(add, "builds-folder-found", Pair::None);
-    add(SETTLE, press("lib.rows", 1));
+    add(SETTLE, press(Control::LibRows, 1));
     add(SETTLE, folder());
     // The Regular chip, an entry the rules take as one; two entries tagged, in a game whose folders have tag
     // chips. Then an entry whose chip is past the Regular memory: it isn't marked, and the strip says why.
-    add(SETTLE, focus("slot", 0));
+    add(SETTLE, focus(Control::Slot, 0));
     add(SETTLE, letter(KeyCode::KeyR, "r"));
-    add(SETTLE, focus("slot", 15));
+    add(SETTLE, focus(Control::Slot, 15));
     add(SETTLE, letter(KeyCode::KeyT, "t"));
-    add(SETTLE, focus("slot", 16));
+    add(SETTLE, focus(Control::Slot, 16));
     add(SETTLE, letter(KeyCode::KeyT, "t"));
     shot(add, "builds-folder-marks", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
-    add(SETTLE, focus("slot", 13));
+    add(SETTLE, focus(Control::Slot, 13));
     add(SETTLE, letter(KeyCode::KeyR, "r"));
     shot(add, "builds-folder-mark-refused", Pair::None);
     // A chip taken out: the strip of the empty entry says what is wrong, the chips' count is in the error red, and the
     // tab is marked. Then the entry of the other version's Giga chip put in before: its strip says the mix the ruleset
     // has against it (docs/design/app-ui.md §2.66).
-    add(SETTLE, focus("slot", 4));
+    add(SETTLE, focus(Control::Slot, 4));
     add(SETTLE, act(Action::Delete));
     shot(add, "builds-folder-short", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
-    add(SETTLE, focus("slot", 13));
+    add(SETTLE, focus(Control::Slot, 13));
     shot(add, "builds-folder-mixed", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
     // The sort's list.
     add(SETTLE, library());
-    add(SETTLE, press("lib.sort", 0));
+    add(SETTLE, press(Control::LibSort, 0));
     shot(add, "builds-folder-sort", Pair::None);
     add(SETTLE, act(Action::Back));
 
@@ -376,9 +378,9 @@ fn switched(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, St
             choose(&mut app, NAME);
         }),
     );
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
     add(SETTLE, tab(EditorTab::Navi));
-    add(SETTLE, focus("form", 0));
+    add(SETTLE, focus(Control::Form, 0));
     shot(add, "builds-forms-focus", Pair::None);
     add(90, on_tab(EditorTab::Navi, "Navi"));
     add(0, state("builds-forms-focus", true, true));
@@ -409,7 +411,7 @@ fn choose_other(other: bool) -> Step {
             _ => theirs,
         };
         if let Some(at) = at {
-            app.shell.nav.focus("form", at as i32);
+            app.shell.nav.focus(Control::Form, at as i32);
             app.act(Action::Confirm);
         }
     })
@@ -423,38 +425,38 @@ fn choose_other(other: bool) -> Step {
 /// editor marking what the copy holds back (`rulesets-folder-marked`: the Folder tab, the library's rows).
 fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair)) {
     add(SETTLE, tab(EditorTab::Navi));
-    add(SETTLE, press("ruleset-edit", 0));
+    add(SETTLE, press(Control::RulesetEdit, 0));
     shot(add, "rulesets-preset", Pair::None);
-    add(SETTLE, press("rules.duplicate", 0));
+    add(SETTLE, press(Control::RulesDuplicate, 0));
     shot(add, "rulesets-own", Pair::None);
     // (Its category by the choice the select's list makes: a phone has no list of them.)
-    add(SETTLE, screen(|s, shell| s.choose(shell, "rules.category", 0, 1)));
-    add(SETTLE, focus("rules.items", 0));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesCategory, 0, 1)));
+    add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-chips", Pair::None);
-    add(SETTLE, press("rules.items", 0));
-    add(SETTLE, press("rules.set", 0));
-    add(SETTLE, focus("rules.items", 0));
+    add(SETTLE, press(Control::RulesItems, 0));
+    add(SETTLE, press(Control::RulesSet, 0));
+    add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-chips-held", Pair::None);
     add(SETTLE, screen(|s, shell| {
         let last = shell.ui().global::<nettai_ui::RulesetView>().get_categories().row_count() as i32 - 1;
-        s.choose(shell, "rules.category", 0, last);
+        s.choose(shell, Control::RulesCategory, 0, last);
     }));
-    add(SETTLE, focus("rules.items", 0));
+    add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-forms", Pair::None);
     add(SETTLE, act(Action::Back));
     add(SETTLE, tab(EditorTab::Folder));
-    add(SETTLE, focus("slot", 0));
+    add(SETTLE, focus(Control::Slot, 0));
     shot(add, "rulesets-folder-marked", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
     // (The build is made for the game's first preset again: the walk in the next language is as this one was.)
-    add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 0)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
 }
 
 /// The walk's selector is as picture `name` says: the focus on a form or not, and the build ready or not (under the
 /// Standard ruleset: its one problem, two versions' forms). If not, the report says so, as `on_tab` does.
 fn state(name: &'static str, on_form: bool, ready: bool) -> Step {
     Box::new(move |ui, app, _| {
-        let tagged = app.borrow().shell.nav.focused().is_some_and(|k| k.id == "form");
+        let tagged = app.borrow().shell.nav.focused().is_some_and(|k| k.id == Control::Form);
         // (Ready: no tab is marked, every problem marking one.)
         let good = !ui.global::<BuildsView>().get_tabs().iter().any(|t| t.flagged);
         if tagged != on_form || good != ready {
@@ -479,7 +481,7 @@ pub(super) fn leave(app: &mut App) {
 
 /// Whether the cursor is in the Folder tab's library (on a phone, its sheet is open).
 fn in_library(app: &App) -> bool {
-    app.shell.nav.is_open("lib.") || app.shell.nav.focused().is_some_and(|k| k.id.starts_with("lib."))
+    app.shell.nav.is_open(Part::Lib) || app.shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib))
 }
 
 /// Out of the library (a phone's sheet), back to the folder.

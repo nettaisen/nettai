@@ -9,7 +9,7 @@
 // beside them. Its Rust half is src/screens/builds/auto_battle.rs.
 
 import { Theme, Audit, I18n } from "../../theme.slint";
-import { Nav, Focusable, Drag } from "../../nav.slint";
+import { Nav, Focusable, Drag, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ScrollPage, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
@@ -53,7 +53,7 @@ export global AutoBattleView {
     // phone's line over the places (docs/design/app-ui.md §2.66; a desktop's strip says them of the place it describes).
     // A place a problem is about has its name red.
     in property <string> problems;
-    out property <int> marked: (self.in-library || Nav.id == "places.place") ? self.place : -1;
+    out property <int> marked: (self.in-library || Nav.id == Control.places-place) ? self.place : -1;
     // Where the place a chip just went into is (its column and row), counted: it flashes.
     in property <int> landed-column;
     in property <int> landed-row;
@@ -86,8 +86,8 @@ export global AutoBattleView {
 // there (another list's place) or the places between shift (its own list's). A library's chip dragged in
 // (`filling`) takes the place of what the place it would land in holds, none shifting.
 global PlaceDrag {
-    out property <bool> on: Drag.on && Drag.list == "places.";
-    out property <bool> filling: Drag.on && Drag.list == "lib.rows";
+    out property <bool> on: Drag.on && Drag.list == Control.places-page;
+    out property <bool> filling: Drag.on && Drag.list == Control.lib-rows;
     out property <int> to: self.on || self.filling ? Drag.to : -1;
     out property <bool> shifting: self.on && self.to >= 0 && !Drag.swap;
     // Which way place `place` shifts while one is dragged in its list: to the place before it (-1), after (1), or
@@ -147,9 +147,9 @@ component PlaceView inherits Rectangle {
     }
 
     hit := Focusable {
-        nav: root.line.title ? "" : "places.place";
+        nav: root.line.title ? Control.none : Control.places-place;
         nav-index: root.line.place;
-        drag: root.line.title || !root.line.chip.there ? "" : "places.";
+        drag: root.line.title || !root.line.chip.there ? Control.none : Control.places-page;
         removable: !root.line.title;
         describes: !root.line.title;
     }
@@ -253,10 +253,10 @@ component AutoLibraryRowView inherits Rectangle {
 
     // (Dragged into a place beside it, on a desktop: a phone's library is a sheet over the places.)
     touch := RowTouch {
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         nav-index: root.nav-index;
         removable: true;
-        drag: Theme.phone ? "" : "lib.rows";
+        drag: Theme.phone ? Control.none : Control.lib-rows;
         describes: true;
     }
 }
@@ -283,7 +283,7 @@ component ChipsPane inherits Rectangle {
         y: 52px;
         width: parent.width - self.x;
         height: parent.height - 52px;
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         count: AutoBattleView.chips.length;
         row-height: Theme.list-row;
         chosen: self.focused-row;
@@ -426,7 +426,7 @@ export component AutoBattleTab inherits Rectangle {
     clear := WordButton {
         x: root.pane-width - (Theme.phone ? 0px : 12px) + self.pad - self.width;
         y: Theme.phone ? 0px : root.pane-y + 14px;
-        nav: "clear";
+        nav: Control.clear;
         text: I18n.upper(@tr("Clear"));
         enabled: AutoBattleView.filled > 0;
     }
@@ -446,7 +446,7 @@ export component AutoBattleTab inherits Rectangle {
         y: root.pane-y + (Theme.phone ? root.phone-lead : 44px);
         width: root.pane-width - (Theme.phone ? 0px : 12px);
         height: root.pane-height - (Theme.phone ? root.phone-lead : 44px + 12px);
-        nav: "places.";
+        nav: Control.places-page;
         content-height: AutoBattleView.rows * root.pitch;
         // (A mouse's drag on a place moves its chip: the wheel scrolls.)
         mouse-pan: false;
@@ -533,7 +533,7 @@ export component AutoBattleOverlay inherits Rectangle {
         opacity: arrive.t;
         TouchArea {
             clicked => {
-                Nav.activate("lib.close", 0);
+                Nav.activate(Control.lib-close, 0);
             }
         }
     }
@@ -556,7 +556,7 @@ export component AutoBattleOverlay inherits Rectangle {
             x: 16px;
             y: 12px;
             width: parent.width - 32px;
-            nav: "lib.remove";
+            nav: Control.lib-remove;
             text: I18n.upper(@tr("Remove"));
             kind: ButtonKind.ghost;
             danger: true;

@@ -10,6 +10,7 @@
 //! the build kept, and the header says where (‹ PLAY or ‹ PRACTICE). Opened from Play, the tab bar ends in PRACTICE,
 //! straight into a practice battle with the build, whose EXIT comes back here.
 
+use nettai_ui::Control;
 use crate::builds::store;
 use crate::builds::{self};
 use crate::input::{Action, KeyPress};
@@ -107,8 +108,8 @@ impl Builds {
 }
 
 impl Screen for Builds {
-    fn main(&self) -> &'static str {
-        "tab"
+    fn main(&self) -> Control {
+        Control::Tab
     }
 
     fn show(&mut self, shell: &mut Shell) {
@@ -129,8 +130,8 @@ impl Screen for Builds {
         shell.ui().global::<BuildsView>().set_to_practice(false);
     }
 
-    fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
-        if id == "practice" {
+    fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        if id == Control::Practice {
             return self.practice(shell);
         }
         if let Some(editor) = &mut self.editor {
@@ -138,31 +139,31 @@ impl Screen for Builds {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
+    fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
         if let Some(editor) = &mut self.editor {
             editor.step(shell, id, index, by);
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
         if let Some(editor) = &mut self.editor {
             editor.choose(shell, id, index, choice);
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) {
+    fn edit(&mut self, shell: &mut Shell, id: Control, index: i32, text: &str, done: bool) {
         if let Some(editor) = &mut self.editor {
             editor.edit(shell, id, index, text, done);
         }
     }
 
-    fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if let Some(editor) = &mut self.editor {
             editor.focused(shell, id, index);
         }
     }
 
-    fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
+    fn hovered(&mut self, shell: &mut Shell, id: Control, index: i32, on: bool) {
         if let Some(editor) = &mut self.editor {
             editor.hovered(shell, id, index, on);
         }

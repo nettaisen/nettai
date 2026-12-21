@@ -15,6 +15,8 @@
 //! which keeps it, shows it in a `Picture` of its own ([`Shell::show_surface`]) and plays its sound
 //! ([`Shell::play_samples`]).
 
+use nettai_ui::Control;
+use crate::control;
 use crate::errors::UserError;
 use crate::input::Buttons;
 use crate::nav::Key;
@@ -186,7 +188,7 @@ impl Shell {
     /// is one, ends unheard.
     pub fn start_battle(&mut self, start: BattleStart) {
         self.battle = None;
-        self.nav.close("menu.");
+        self.nav.close(control::Part::Menu);
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         if let Some([left, right]) = &start.cards {
@@ -384,13 +386,13 @@ impl Shell {
         }
         b.menu = true;
         self.keys.release();
-        self.nav.open("menu.", Key::new("menu.resume", 0));
+        self.nav.open(control::Part::Menu, Key::new(Control::MenuResume, 0));
         self.ui().global::<nettai_ui::Shell>().set_battle_menu(true);
     }
 
-    /// Put something of the battle's owner's over it, or take it away (a match's result, its controls' names
-    /// beginning `scope`, `focus` focused): while it is there the keys are its own, not the battle's.
-    pub fn cover_battle(&mut self, scope: &str, focus: Option<Key>) {
+    /// Put something of the battle's owner's over it, or take it away (a match's result: its controls,
+    /// `scope`, `focus` focused): while it is there the keys are its own, not the battle's.
+    pub fn cover_battle(&mut self, scope: control::Part, focus: Option<Key>) {
         let Some(b) = &mut self.battle else { return };
         b.covered = focus.is_some();
         self.keys.release();
@@ -409,7 +411,7 @@ impl Shell {
         b.menu = false;
         b.stage.hold();
         self.keys.release();
-        self.nav.close("menu.");
+        self.nav.close(control::Part::Menu);
         self.ui().global::<nettai_ui::Shell>().set_battle_menu(false);
     }
 
@@ -421,7 +423,7 @@ impl Shell {
         if late.runtimes > 0 || late.reads > 0 {
             crate::errors::log("a battle loaded late", &format_args!("{} runtimes, {} parts read from disk, while it played", late.runtimes, late.reads));
         }
-        self.nav.close("menu.");
+        self.nav.close(control::Part::Menu);
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         // Its picture is nobody's now: taken away at once (a screen that leaves next keeps what it showed).

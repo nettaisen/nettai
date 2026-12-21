@@ -3,7 +3,7 @@
 // open over a screen.
 
 import { Theme, Audit, Look, PatternKind, I18n } from "theme.slint";
-import { Nav, NavKind, Focusable } from "nav.slint";
+import { Nav, NavKind, Focusable, Control } from "nav.slint";
 import { Cut, Label, Note, Value, Mono, Bar, Button, ButtonKind, Stepper, Field, Chevron, ArrowLeft, ArrowRight, RowBack, RowTouch, ListView, ScrollPage, Pill, Reach } from "widgets.slint";
 import { Tween, Pulse, Shake } from "motion.slint";
 import { VersionTag } from "build.slint";
@@ -1083,11 +1083,11 @@ export component Header inherits Rectangle {
     in property <VersionTag> tag;
     // The title is a name changed in place (the build editor's build's, the player's own ruleset's): a text field of
     // this name in the title's place, always drawn as one (docs/design/app-ui.md §2.74).
-    in property <string> title-nav;
+    in property <Control> title-nav;
     // The most the title (or its field) takes: on a phone held sideways a screen's tabs follow it in the header's one
     // row (`Page.title-end`).
     in property <length> title-most: 10000px;
-    property <bool> field: root.title-nav != "" && !root.logo;
+    property <bool> field: root.title-nav != Control.none && !root.logo;
     property <length> pad: Theme.margin;
     property <length> back-width: Theme.handheld ? 32px : back-text.preferred-width + 37px;
     property <length> title-x: root.pad + root.back-width + (Theme.handheld ? 27px : 31px);
@@ -1196,11 +1196,11 @@ export component Header inherits Rectangle {
             box-width: parent.width;
             box-height: parent.height;
             enabled: !root.logo;
-            nav: root.logo ? "" : "back";
+            nav: root.logo ? Control.none : Control.back;
         }
 
         back-hit := Focusable {
-            nav: root.logo ? "" : "back";
+            nav: root.logo ? Control.none : Control.back;
         }
     }
 
@@ -1264,7 +1264,7 @@ export component Header inherits Rectangle {
         x: parent.width - root.pad - self.width;
         value-width: Theme.handheld ? 56px : 84px;
         visible: root.game;
-        nav: root.game ? "game" : "";
+        nav: root.game ? Control.game : Control.none;
         value: Shell.game;
         title: true;
         locked: Shell.game-locked;
@@ -1480,7 +1480,7 @@ export component Page inherits Rectangle {
     in property <bool> game: true;
     // The header's tag after the title, and its title a field of this name (a name changed in place).
     in property <VersionTag> tag;
-    in property <string> title-nav;
+    in property <Control> title-nav;
     in property <[Hint]> hints;
     // The footer's right end (docs/design/app-ui.md §2.80): how many of what the screen lists there are, "N things",
     // or "N of M things" where the build has a limit; nothing on a screen that lists nothing. (An update that failed
@@ -1716,7 +1716,7 @@ export component DialogLayer inherits DialogFrame {
         spacing: 12px;
         alignment: end;
         for button[i] in Shell.dialog-buttons: Button {
-            nav: "dialog.button";
+            nav: Control.dialog-button;
             nav-index: i;
             text: button.text;
             kind: button.kind;
@@ -1792,7 +1792,7 @@ component PickRow inherits Rectangle {
     }
 
     touch := RowTouch {
-        nav: "pick.option";
+        nav: Control.pick-option;
         nav-index: root.nav-index;
     }
 }
@@ -1862,7 +1862,7 @@ component PlaceCell inherits Rectangle {
     }
 
     touch := Focusable {
-        nav: "pick.grid.cell";
+        nav: Control.pick-grid-cell;
         nav-index: root.nav-index;
     }
 }
@@ -1887,7 +1887,7 @@ export component PickerLayer inherits Rectangle {
 
     TouchArea {
         clicked => {
-            Nav.activate("pick.close", 0);
+            Nav.activate(Control.pick-close, 0);
         }
     }
 
@@ -1913,7 +1913,7 @@ export component PickerLayer inherits Rectangle {
             width: parent.width - 2 * root.pad;
             height: parent.height - 2 * root.pad;
             visible: !Shell.picker-grid;
-            nav: "pick.option";
+            nav: Control.pick-option;
             // (None while it is a grid: the cells are the choices.)
             count: Shell.picker-grid ? 0 : Shell.picker-options.length;
             gap: 0px;
@@ -1940,7 +1940,7 @@ export component PickerLayer inherits Rectangle {
             width: parent.width - root.pad - 4px;
             height: parent.height - 2 * root.pad;
             visible: Shell.picker-grid;
-            nav: "pick.grid";
+            nav: Control.pick-grid;
             content-height: ceil(Shell.picker-pictures.length / max(1, Shell.picker-columns)) * root.pitch - root.gap;
             for picture[i] in Shell.picker-pictures: PlaceCell {
                 x: Math.mod(i, Shell.picker-columns) * (Shell.picker-cell + root.gap);

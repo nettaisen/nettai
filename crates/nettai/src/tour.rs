@@ -27,6 +27,7 @@
 //!   controls, and a direction held through a scrolling page moves the focus at every repeat, whatever is
 //!   still sliding.
 
+use nettai_ui::Control;
 use crate::errors::UserError;
 use crate::input::Buttons;
 use crate::input::Action;
@@ -343,7 +344,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
         })
     };
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
-    let focus = |id: &'static str, index: i32| -> Step {
+    let focus = |id: Control, index: i32| -> Step {
         Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index))
     };
 
@@ -355,7 +356,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
                 .set_name(if lang == "ja" { "熱斗" } else { "Lan" });
             app.shell.set_language(lang);
             app.go_now(ScreenId::Menu);
-            app.shell.nav.focus("play", 0);
+            app.shell.nav.focus(Control::Play, 0);
             app.shell.nav.show_cursor(true, false);
         }),
     );
@@ -502,11 +503,11 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // Settings: the focus a step down; a value changed under the focus; a field being edited; a select's list;
     // the groups down the page.
     add(SETTLE, go(ScreenId::Settings));
-    add(SETTLE, focus("set.name", 0));
+    add(SETTLE, focus(Control::SetName, 0));
     shot(&mut add, "settings", Pair::First);
     add(SETTLE, act(Action::Down));
     shot(&mut add, "settings-focus", Pair::Second);
-    add(SETTLE, focus("set.delay", 0));
+    add(SETTLE, focus(Control::SetDelay, 0));
     // (A setting is taken to change: Enter, then the arrows. Taken before the pair's first, so the footer's hints are
     // the same in both.)
     add(SETTLE, act(Action::Confirm));
@@ -520,24 +521,24 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
         SETTLE,
         Box::new(|_, app, _| (0..6).for_each(|_| app.borrow_mut().act(Action::Left))),
     );
-    add(SETTLE, focus("set.picture", 0));
+    add(SETTLE, focus(Control::SetPicture, 0));
     shot(&mut add, "settings-size", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(&mut add, "settings-size-1", Pair::Second);
     add(SETTLE, act(Action::Left));
-    add(SETTLE, focus("set.name", 0));
+    add(SETTLE, focus(Control::SetName, 0));
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "settings-editing", Pair::None);
     add(SETTLE, act(Action::Back));
-    add(SETTLE, focus("set.language", 0));
+    add(SETTLE, focus(Control::SetLanguage, 0));
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "settings-list", Pair::None);
     add(SETTLE, act(Action::Back));
-    add(SETTLE, focus("set.key", 4));
+    add(SETTLE, focus(Control::SetKey, 4));
     shot(&mut add, "settings-controls", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "settings-binding", Pair::None);
-    add(SETTLE, focus("set.about", 0));
+    add(SETTLE, focus(Control::SetAbout, 0));
     shot(&mut add, "settings-about", Pair::None);
 
     // About, from the About group's SHOW LICENSES: the list, the first font's license beside it; Slint's read
@@ -546,7 +547,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     shot(&mut add, "about", Pair::None);
     add(
         SETTLE,
-        focus("list", crate::screens::settings::place_of("slint")),
+        focus(Control::List, crate::screens::settings::place_of("slint")),
     );
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, act(Action::PageDown));
@@ -557,7 +558,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     shot(&mut add, "about-back", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "about-again", Pair::None);
-    add(SETTLE, focus("list", 0));
+    add(SETTLE, focus(Control::List, 0));
     add(SETTLE, act(Action::Back));
 
     // A failure that ends what the player was doing.
@@ -797,7 +798,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
     };
     let go = |to: ScreenId| -> Step { Box::new(move |_, app, _| app.borrow_mut().go_now(to)) };
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
-    let focus = |id: &'static str, index: i32| -> Step {
+    let focus = |id: Control, index: i32| -> Step {
         Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index))
     };
 
@@ -807,7 +808,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
             let mut app = app.borrow_mut();
             app.shell.set_name("Lan");
             app.go_now(ScreenId::Menu);
-            app.shell.nav.focus("play", 0);
+            app.shell.nav.focus(Control::Play, 0);
             app.shell.nav.show_cursor(true, false);
         }),
     );
@@ -894,14 +895,14 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
             tour.seen.borrow_mut().push(format!(
                 "Settings asked for and Down pressed twice at once: the focus is on {focus:?}"
             ));
-            if focus != "set.picture" {
+            if focus != Control::SetPicture {
                 tour.late.borrow_mut().push(format!("two presses made with a screen change ended on {focus:?}, not on the second control down the new screen (set.picture)"));
             }
         }),
     );
 
     // A direction held down a scrolling page: every repeat moves the focus, in the same call.
-    add(SETTLE, focus("set.name", 0));
+    add(SETTLE, focus(Control::SetName, 0));
     for repeat in 0..14 {
         add(
             45,
@@ -912,7 +913,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
                 let after = app.shell.nav.focused().cloned();
                 let name = |k: &Option<crate::nav::Key>| {
                     k.as_ref()
-                        .map(|k| format!("{}[{}]", k.id, k.index))
+                        .map(|k| format!("{:?}[{}]", k.id, k.index))
                         .unwrap_or_default()
                 };
                 tour.seen.borrow_mut().push(format!(
@@ -930,7 +931,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         );
     }
 
-    add(SETTLE, focus("set.delay", 0));
+    add(SETTLE, focus(Control::SetDelay, 0));
     add(SETTLE, act(Action::Confirm));
     burst(
         &mut add,
@@ -938,7 +939,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         &[0, 30, 60, 100, 180],
         act(Action::Right),
     );
-    add(SETTLE, focus("set.text", 0));
+    add(SETTLE, focus(Control::SetText, 0));
     add(SETTLE, act(Action::Confirm));
     burst(
         &mut add,
@@ -946,14 +947,14 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         &[0, 40, 80, 180],
         act(Action::Right),
     );
-    add(SETTLE, focus("set.reset", 0));
+    add(SETTLE, focus(Control::SetReset, 0));
     burst(
         &mut add,
         "button-press",
         &[0, 30, 70, 120, 220],
         act(Action::Confirm),
     );
-    add(SETTLE, focus("set.language", 0));
+    add(SETTLE, focus(Control::SetLanguage, 0));
     burst(
         &mut add,
         "list-opens",
@@ -961,12 +962,12 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         act(Action::Confirm),
     );
     add(SETTLE, act(Action::Back));
-    add(SETTLE, focus("set.name", 0));
+    add(SETTLE, focus(Control::SetName, 0));
     burst(
         &mut add,
         "page-scrolls",
         &[0, 30, 60, 100, 200],
-        focus("set.folder", 0),
+        focus(Control::SetFolder, 0),
     );
     burst(
         &mut add,
@@ -1035,7 +1036,7 @@ fn flush_burst(tour: &Tour) {
                 && ((size.0 - at_rest.0).abs() > 0.5 || (size.1 - at_rest.1).abs() > 0.5)
             {
                 tour.resized.borrow_mut().push(format!(
-                    "{} at {ms} ms: {}[{}] is {} by {}, and {} by {} at rest",
+                    "{} at {ms} ms: {:?}[{}] is {} by {}, and {} by {} at rest",
                     burst.name, key.id, key.index, size.0, size.1, at_rest.0, at_rest.1
                 ));
             }

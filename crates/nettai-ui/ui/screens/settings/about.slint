@@ -7,7 +7,7 @@
 
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, I18n } from "../../theme.slint";
-import { Nav, Focusable } from "../../nav.slint";
+import { Nav, Focusable, Control } from "../../nav.slint";
 import { Shell, Page, PadButton } from "../../shell.slint";
 import { Label, Note, Value, Mono, Heading, Button, ListView, RowBack, RowTouch, PanelBack, GroupTitle } from "../../widgets.slint";
 import { Arrive, Tween } from "../../motion.slint";
@@ -47,7 +47,7 @@ export global AboutView {
 // A row of the list: the name and the version, and the license under them.
 component SoftwareRowView inherits Rectangle {
     in property <SoftwareRow> software;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     RowBack {
         hover: touch.has-hover;
@@ -97,7 +97,7 @@ component SoftwareRowView inherits Rectangle {
 // The chosen one's license, scrolling: each file's name over its text, a paragraph a piece (so only those in
 // view are drawn). The wheel and a drag scroll it; so do the keys while it has the focus (`About::scroll`).
 component LicenseText inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     property <length> span: max(0px, text.preferred-height - flick.height);
     flick := Flickable {
         x: 0;
@@ -263,7 +263,7 @@ export component AboutPage inherits Page {
             y: root.list-top;
             width: root.list-width;
             height: root.body-height - root.list-top;
-            nav: "list";
+            nav: Control.list;
             count: AboutView.rows.length;
             chosen: Theme.phone ? -1 : AboutView.chosen;
             for slot in list.shown: SoftwareRowView {
@@ -301,7 +301,7 @@ export component AboutPage inherits Page {
                 y: 96px;
                 width: parent.width - 20px;
                 height: parent.height - 112px;
-                nav: "text";
+                nav: Control.text;
             }
         }
     }
@@ -315,7 +315,7 @@ component LicenseSheet inherits Rectangle {
 
     TouchArea {
         clicked => {
-            Nav.activate("sheet.close", 0);
+            Nav.activate(Control.sheet-close, 0);
         }
     }
 
@@ -345,14 +345,14 @@ component LicenseSheet inherits Rectangle {
             y: 96px;
             width: parent.width - 20px;
             height: parent.height - 96px - 72px;
-            nav: "sheet.text";
+            nav: Control.sheet-text;
         }
 
         Button {
             x: 16px;
             y: parent.height - 56px;
             width: parent.width - 32px;
-            nav: "sheet.close";
+            nav: Control.sheet-close;
             text: I18n.upper(@tr("Close"));
         }
     }

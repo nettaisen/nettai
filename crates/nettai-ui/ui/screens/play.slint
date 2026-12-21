@@ -14,7 +14,7 @@
 // set is over (`MatchResult`).
 
 import { Theme, Audit, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable } from "../nav.slint";
+import { Nav, NavKind, Focusable, Control } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture, DialogFrame, FaceButton } from "../shell.slint";
 import { Cut, Label, Note, Message, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, Seg, Select, Slider, MenuItem, RowBack, RowTouch, ListView, ScrollPage, PanelBack, Rule, Bars, ArrowDown, ProblemMark } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
@@ -245,7 +245,7 @@ export global PlayView {
 // The chosen build in one box, on a phone: Enter opens the builds as a sheet, a select's list (the arrows walk past it).
 component BuildBox inherits Rectangle {
     in property <BuildEntry> build;
-    in property <string> nav;
+    in property <Control> nav;
     in property <bool> enabled: true;
     height: 72px;
     PanelBack { }
@@ -405,7 +405,7 @@ component BuildCard inherits Rectangle {
 // beside it. (To the app's focus it is a list whose rows are all in one place, `count` of them: `Nav.index` is
 // the character it is on.)
 component CodeBox inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <string> value;
     in property <int> count;
     property <[int]> token;
@@ -491,14 +491,14 @@ component VersionChoice inherits Rectangle {
         TouchArea {
             mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
             clicked => {
-                Nav.point("name.version", 0);
-                Nav.choose("name.version", 0, i);
+                Nav.point(Control.name-version, 0);
+                Nav.choose(Control.name-version, 0, i);
             }
         }
     }
 
     Focusable {
-        nav: "name.version";
+        nav: Control.name-version;
         kind: NavKind.stepper;
         // (Its halves take the clicks.)
         z: -1;
@@ -640,7 +640,7 @@ component WaitCard inherits Rectangle {
     copy := Button {
         x: root.short ? parent.width - root.pad - self.width : root.pad;
         y: Theme.phone ? 80px : root.short ? 12px : root.pad + 98px;
-        nav: "wait.copy";
+        nav: Control.wait-copy;
         text: PlayView.invite-direct ? I18n.upper(@tr("Copy address")) : I18n.upper(@tr("Copy code"));
     }
 
@@ -736,7 +736,7 @@ component MatchFacts inherits Rectangle {
     first-to := Stepper {
         x: Theme.phone ? parent.width - self.width : root.x1;
         y: Theme.phone ? (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2;
-        nav: "lobby.first-to";
+        nav: Control.lobby-first-to;
         value: @tr("first to" => "{}", PlayView.first-to);
         value-width: root.value-width;
         numeric: true;
@@ -768,7 +768,7 @@ component MatchFacts inherits Rectangle {
         y: Theme.phone ? root.line + (root.line - self.height) / 2 : root.control-y;
         width: Theme.sideways ? 150px : 176px;
         height: 36px;
-        nav: "lobby.ruleset";
+        nav: Control.lobby-ruleset;
         value: PlayView.ruleset;
         enabled: PlayView.host;
     }
@@ -780,7 +780,7 @@ component MatchFacts inherits Rectangle {
         // (As tall as the select beside it.)
         height: ruleset.height;
         compact: true;
-        nav: "lobby.rules";
+        nav: Control.lobby-rules;
         text: PlayView.host ? I18n.upper(@tr("Edit")) : I18n.upper(@tr("ruleset" => "View"));
     }
 
@@ -806,7 +806,7 @@ component MatchFacts inherits Rectangle {
     open := Seg {
         x: Theme.phone ? parent.width - self.width : root.x3;
         y: Theme.phone ? 2 * root.line + (root.line - self.height) / 2 : root.control-y;
-        nav: "lobby.open";
+        nav: Control.lobby-open;
         first: I18n.upper(@tr("Off"));
         second: I18n.upper(@tr("On"));
         chosen: PlayView.open ? 1 : 0;
@@ -835,7 +835,7 @@ component MatchFacts inherits Rectangle {
     custom-time := Stepper {
         x: Theme.phone ? parent.width - self.width : root.x4;
         y: Theme.phone ? 3 * root.line + (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2;
-        nav: "lobby.custom-time";
+        nav: Control.lobby-custom-time;
         value: PlayView.custom-time == 0 ? "∞" : @tr("custom timer" => "{}s", PlayView.custom-time);
         value-width: root.value-width;
         enabled: PlayView.host;
@@ -874,7 +874,7 @@ component ConnectionFacts inherits Rectangle {
     delay := Stepper {
         x: Theme.phone ? parent.width - self.width : root.x1;
         y: Theme.phone ? (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2;
-        nav: "lobby.delay";
+        nav: Control.lobby-delay;
         value: PlayView.input-delay;
         value-width: 48px;
         numeric: true;
@@ -1005,7 +1005,7 @@ export component PlayScreen inherits Page {
                 x: Theme.sideways ? 12px : 0px;
                 y: Theme.sideways ? 12px : 0px;
                 width: Theme.phone ? root.body-width : self.natural-width;
-                nav: "new";
+                nav: Control.new;
                 text: I18n.upper(@tr("+ New build"));
                 kind: root.none ? ButtonKind.main : ButtonKind.normal;
             }
@@ -1016,7 +1016,7 @@ export component PlayScreen inherits Page {
                 width: root.list-width - (Theme.sideways ? 8px : 0px);
                 height: Theme.sideways ? root.body-height - self.y - 4px : root.sheet-height - self.y;
                 visible: !Theme.phone;
-                nav: "builds";
+                nav: Control.builds;
                 count: Theme.phone ? 0 : PlayView.builds.length;
                 row-height: 52px;
                 chosen: PlayView.chosen;
@@ -1039,7 +1039,7 @@ export component PlayScreen inherits Page {
                 width: root.body-width;
                 visible: Theme.phone && !root.none;
                 enabled: Theme.phone && !root.none;
-                nav: "build";
+                nav: Control.build;
                 build: PlayView.build;
 
                 Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -1101,7 +1101,7 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? 136px : Theme.sideways ? 12px : 24px;
                 width: Theme.phone ? root.body-width - 8px - root.more-width : self.natural-width;
                 visible: !root.none;
-                nav: "edit";
+                nav: Control.edit;
                 text: I18n.upper(@tr("Edit"));
                 enabled: root.usable;
             }
@@ -1112,7 +1112,7 @@ export component PlayScreen inherits Page {
                 width: root.more-width;
                 visible: !root.none;
                 enabled: !root.none && PlayView.chosen >= 0;
-                nav: "more";
+                nav: Control.more;
                 text: "";
             }
 
@@ -1158,7 +1158,7 @@ export component PlayScreen inherits Page {
                 x: Theme.phone ? 0px : root.side-x;
                 y: root.host-y;
                 width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : self.natural-width;
-                nav: "invite";
+                nav: Control.invite;
                 text: I18n.upper(@tr("Host"));
                 kind: root.none ? ButtonKind.normal : ButtonKind.main;
                 big: Theme.handheld;
@@ -1169,7 +1169,7 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? host.y + host.height + 12px : Theme.sideways ? root.code-y : root.row-y;
                 // (A code's six characters in threes, in the code's type; on a phone what JOIN leaves.)
                 width: Theme.phone ? root.body-width - 8px - join.width : Theme.sideways ? root.side-width - 8px - join.width : 208px;
-                nav: "code";
+                nav: Control.code;
                 text: PlayView.code;
                 placeholder: @tr("Invite code");
                 code: true;
@@ -1179,7 +1179,7 @@ export component PlayScreen inherits Page {
             join := Button {
                 x: code.x + code.width + 8px;
                 y: code.y;
-                nav: "join";
+                nav: Control.join;
                 text: I18n.upper(@tr("Join"));
             }
 
@@ -1188,7 +1188,7 @@ export component PlayScreen inherits Page {
                 x: root.body-width - self.width;
                 y: Theme.phone ? code.y + code.height + 12px : Theme.sideways ? root.foot-y : root.row-y;
                 width: Theme.phone ? root.body-width : self.natural-width;
-                nav: "direct";
+                nav: Control.direct;
                 // (Less than HOST and JOIN: the user, "direct connect should be deemphasized".)
                 kind: ButtonKind.text;
                 text: I18n.upper(@tr("Direct connect"));
@@ -1371,7 +1371,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? root.body-width : Theme.sideways ? root.body-width - (connection.width + 14px) - change.width - leave.width - 16px : 184px;
                 visible: !PlayView.waiting;
                 enabled: !PlayView.waiting;
-                nav: "lobby.ready";
+                nav: Control.lobby-ready;
                 text: PlayView.ready ? I18n.upper(@tr("Not ready")) : I18n.upper(@tr("Ready"));
                 kind: ButtonKind.main;
                 big: Theme.handheld;
@@ -1383,7 +1383,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? (root.body-width - 8px) / 2 : self.natural-width;
                 visible: !PlayView.waiting;
                 enabled: !PlayView.waiting;
-                nav: "lobby.change";
+                nav: Control.lobby-change;
                 text: I18n.upper(@tr("Change build"));
                 big: Theme.sideways;
             }
@@ -1394,7 +1394,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? (root.body-width - 8px) / 2 : self.natural-width;
                 visible: !PlayView.waiting;
                 enabled: !PlayView.waiting;
-                nav: "lobby.leave";
+                nav: Control.lobby-leave;
                 text: I18n.upper(@tr("Leave"));
                 kind: ButtonKind.ghost;
                 big: Theme.sideways;
@@ -1409,7 +1409,7 @@ export component PlayScreen inherits Page {
                 width: Theme.sideways ? root.body-width - (connection.width + 14px) - cancel.width - 8px : root.body-width;
                 visible: PlayView.waiting && Theme.handheld;
                 enabled: PlayView.waiting && Theme.handheld;
-                nav: "wait.train";
+                nav: Control.wait-train;
                 text: I18n.upper(@tr("Practice"));
                 kind: ButtonKind.main;
                 big: true;
@@ -1421,7 +1421,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? root.body-width : self.natural-width;
                 visible: PlayView.waiting;
                 enabled: PlayView.waiting;
-                nav: "wait.cancel";
+                nav: Control.wait-cancel;
                 text: PlayView.wait-exit(PlayView.invite-direct);
                 kind: ButtonKind.ghost;
                 big: Theme.sideways;
@@ -1465,7 +1465,7 @@ export component MatchMenu inherits MenuOverlay {
             x: 0;
             y: 0;
             width: root.inner-width;
-            nav: "menu.resume";
+            nav: Control.menu-resume;
             text: I18n.upper(@tr("Back to match"));
         }
 
@@ -1473,7 +1473,7 @@ export component MatchMenu inherits MenuOverlay {
             x: 0;
             y: 48px;
             width: root.inner-width;
-            nav: "menu.controls";
+            nav: Control.menu-controls;
             text: I18n.upper(@tr("Controls"));
         }
 
@@ -1481,7 +1481,7 @@ export component MatchMenu inherits MenuOverlay {
             x: 0;
             y: 96px;
             width: root.inner-width;
-            nav: "menu.settings";
+            nav: Control.menu-settings;
             text: I18n.upper(@tr("Settings"));
         }
 
@@ -1489,7 +1489,7 @@ export component MatchMenu inherits MenuOverlay {
             x: 0;
             y: 144px;
             width: root.inner-width;
-            nav: "menu.leave";
+            nav: Control.menu-leave;
             text: I18n.upper(@tr("Leave match"));
             danger: true;
         }
@@ -1526,7 +1526,7 @@ export component MatchMenu inherits MenuOverlay {
             y: 24px;
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 24px - 52px);
-            nav: "menu.keys.";
+            nav: Control.menu-keys-page;
             content-height: root.actions.length * 44px - 4px;
             for action[i] in root.actions: Rectangle {
                 x: 0;
@@ -1542,7 +1542,7 @@ export component MatchMenu inherits MenuOverlay {
                 BindBox {
                     x: parent.width - 232px;
                     width: 110px;
-                    nav: "menu.keys.key";
+                    nav: Control.menu-keys-key;
                     nav-index: i;
                     value: SettingsView.keys[i];
                     asking: SettingsView.asking-key == i;
@@ -1552,7 +1552,7 @@ export component MatchMenu inherits MenuOverlay {
                 BindBox {
                     x: parent.width - 110px;
                     width: 110px;
-                    nav: "menu.keys.button";
+                    nav: Control.menu-keys-button;
                     nav-index: i;
                     value: SettingsView.buttons[i].text;
                     face: SettingsView.buttons[i].face;
@@ -1565,14 +1565,14 @@ export component MatchMenu inherits MenuOverlay {
         Button {
             x: 0;
             y: root.inner-height - 40px;
-            nav: "menu.back";
+            nav: Control.menu-back;
             text: I18n.upper(@tr("Back"));
         }
 
         Button {
             x: root.inner-width - self.width;
             y: root.inner-height - 40px;
-            nav: "menu.reset";
+            nav: Control.menu-reset;
             text: I18n.upper(@tr("Reset controls"));
         }
     }
@@ -1598,7 +1598,7 @@ export component MatchMenu inherits MenuOverlay {
             y: 0;
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
-            nav: "menu.set.";
+            nav: Control.menu-set-page;
             content-height: 11 * settings-page.pitch;
             for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("Projection"), @tr("Music"), @tr("Sound effects"), @tr("Input delay")]: Value {
                 x: 0;
@@ -1612,7 +1612,7 @@ export component MatchMenu inherits MenuOverlay {
                 x: settings-page.control-x;
                 y: settings-page.below + 2px;
                 width: settings-page.control-width;
-                nav: "menu.set.language";
+                nav: Control.menu-set-language;
                 value: SettingsView.language;
             }
 
@@ -1620,14 +1620,14 @@ export component MatchMenu inherits MenuOverlay {
                 x: settings-page.control-x;
                 y: settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
-                nav: "menu.set.picture";
+                nav: Control.menu-set-picture;
                 value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
             }
 
             Seg {
                 x: settings-page.control-x;
                 y: 2 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.fullscreen";
+                nav: Control.menu-set-fullscreen;
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.full-screen ? 1 : 0;
@@ -1636,7 +1636,7 @@ export component MatchMenu inherits MenuOverlay {
             Seg {
                 x: settings-page.control-x;
                 y: 3 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.text";
+                nav: Control.menu-set-text;
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.sharp-text ? 1 : 0;
@@ -1645,7 +1645,7 @@ export component MatchMenu inherits MenuOverlay {
             Seg {
                 x: settings-page.control-x;
                 y: 4 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.hud";
+                nav: Control.menu-set-hud;
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.sharp-hud ? 1 : 0;
@@ -1654,7 +1654,7 @@ export component MatchMenu inherits MenuOverlay {
             Seg {
                 x: settings-page.control-x;
                 y: 5 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.smooth";
+                nav: Control.menu-set-smooth;
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.smooth-motion ? 1 : 0;
@@ -1663,7 +1663,7 @@ export component MatchMenu inherits MenuOverlay {
             Seg {
                 x: settings-page.control-x;
                 y: 6 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.fill";
+                nav: Control.menu-set-fill;
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.fill-window ? 1 : 0;
@@ -1673,7 +1673,7 @@ export component MatchMenu inherits MenuOverlay {
                 x: settings-page.control-x;
                 y: 7 * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
-                nav: "menu.set.arena";
+                nav: Control.menu-set-arena;
                 enabled: SettingsView.arena-supported;
                 value: SettingsView.projection;
             }
@@ -1682,7 +1682,7 @@ export component MatchMenu inherits MenuOverlay {
                 x: settings-page.control-x;
                 y: 8 * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
-                nav: "menu.set.music";
+                nav: Control.menu-set-music;
                 value: PlayView.music;
             }
 
@@ -1690,14 +1690,14 @@ export component MatchMenu inherits MenuOverlay {
                 x: settings-page.control-x;
                 y: 9 * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
-                nav: "menu.set.effects";
+                nav: Control.menu-set-effects;
                 value: PlayView.effects;
             }
 
             Stepper {
                 x: Theme.phone ? 0px : root.inner-width - self.width;
                 y: 10 * settings-page.pitch + settings-page.below + 4px;
-                nav: "menu.set.delay";
+                nav: Control.menu-set-delay;
                 value: PlayView.input-delay;
                 value-width: 48px;
                 numeric: true;
@@ -1707,7 +1707,7 @@ export component MatchMenu inherits MenuOverlay {
         Button {
             x: 0;
             y: root.inner-height - 40px;
-            nav: "menu.back";
+            nav: Control.menu-back;
             text: I18n.upper(@tr("Back"));
         }
     }
@@ -2009,7 +2009,7 @@ export component MatchResult inherits Rectangle {
         x: Theme.phone ? Theme.margin : root.mid-x - self.width / 2;
         y: root.height - (Theme.phone ? Theme.margin : 48px) - self.height;
         width: Theme.phone ? root.width - 2 * Theme.margin : max(200px, self.natural-width);
-        nav: "result.go";
+        nav: Control.result-go;
         text: I18n.upper(@tr("Continue"));
         kind: ButtonKind.main;
     }
@@ -2050,7 +2050,7 @@ component NameDialog inherits DialogFrame {
         x: 0;
         y: 22px;
         width: root.inner-width;
-        nav: "name.name";
+        nav: Control.name-name;
         text: PlayView.dialog-name;
     }
 
@@ -2083,7 +2083,7 @@ component NameDialog inherits DialogFrame {
     confirm := Button {
         x: root.inner-width - self.width;
         y: root.buttons-y;
-        nav: "name.confirm";
+        nav: Control.name-confirm;
         text: I18n.upper(@tr("Create build"));
         kind: ButtonKind.main;
         enabled: PlayView.dialog-name != "";
@@ -2092,7 +2092,7 @@ component NameDialog inherits DialogFrame {
     Button {
         x: confirm.x - 12px - self.width;
         y: root.buttons-y;
-        nav: "name.cancel";
+        nav: Control.name-cancel;
         text: I18n.upper(@tr("Cancel"));
         kind: ButtonKind.ghost;
     }
@@ -2109,7 +2109,7 @@ component NameDialog inherits DialogFrame {
     Button {
         x: 0;
         y: root.buttons-y + (Theme.sideways ? 0px : 80px);
-        nav: "name.save";
+        nav: Control.name-save;
         text: I18n.upper(@tr("From a save file…"));
         kind: ButtonKind.ghost;
     }
@@ -2171,7 +2171,7 @@ export component PlayOverlay inherits Rectangle {
             }
 
             copy := Focusable {
-                nav: "direct.copy";
+                nav: Control.direct-copy;
             }
         }
 
@@ -2179,7 +2179,7 @@ export component PlayOverlay inherits Rectangle {
             x: direct.inner-width - self.width;
             y: 22px + direct.under;
             width: Theme.phone ? direct.inner-width : self.natural-width;
-            nav: "direct.host";
+            nav: Control.direct-host;
             text: I18n.upper(@tr("Host"));
             kind: ButtonKind.main;
         }
@@ -2216,7 +2216,7 @@ export component PlayOverlay inherits Rectangle {
             x: 0;
             y: 136px + direct.under;
             width: Theme.phone ? direct.inner-width : direct.inner-width - connect.width - 8px;
-            nav: "direct.address";
+            nav: Control.direct-address;
             text: PlayView.address;
             placeholder: @tr("address:port");
             error: PlayView.join-message != "" && !PlayView.join-quiet;
@@ -2226,7 +2226,7 @@ export component PlayOverlay inherits Rectangle {
             x: direct.inner-width - self.width;
             y: 136px + 2 * direct.under + (Theme.phone ? 18px : 0px);
             width: Theme.phone ? direct.inner-width : self.natural-width;
-            nav: "direct.connect";
+            nav: Control.direct-connect;
             text: I18n.upper(@tr("Connect"));
         }
 
@@ -2241,7 +2241,7 @@ export component PlayOverlay inherits Rectangle {
         Button {
             x: direct.inner-width - self.width;
             y: 212px + 2 * direct.under;
-            nav: "direct.cancel";
+            nav: Control.direct-cancel;
             text: I18n.upper(@tr("Cancel"));
             kind: ButtonKind.ghost;
         }
@@ -2260,7 +2260,7 @@ export component PlayOverlay inherits Rectangle {
             x: boxes.left + i * (boxes.box + boxes.gap) + (i >= 3 ? 2 * boxes.gap : 0px);
             y: 0;
             width: boxes.box;
-            nav: "boxes.\{i}";
+            nav: [Control.boxes-0, Control.boxes-1, Control.boxes-2, Control.boxes-3, Control.boxes-4, Control.boxes-5][i];
             value: PlayView.box-characters[i];
             count: PlayView.code-set;
 
@@ -2270,7 +2270,7 @@ export component PlayOverlay inherits Rectangle {
         Button {
             x: cancel.x - self.width - 12px;
             y: 88px;
-            nav: "boxes.join";
+            nav: Control.boxes-join;
             text: I18n.upper(@tr("Join"));
             kind: ButtonKind.main;
         }
@@ -2278,7 +2278,7 @@ export component PlayOverlay inherits Rectangle {
         cancel := Button {
             x: boxes.inner-width - self.width;
             y: 88px;
-            nav: "boxes.cancel";
+            nav: Control.boxes-cancel;
             text: I18n.upper(@tr("Cancel"));
             kind: ButtonKind.ghost;
         }
@@ -2296,7 +2296,7 @@ export component PlayOverlay inherits Rectangle {
             y: 0;
             width: change.inner-width;
             height: change.list-height;
-            nav: "change.builds";
+            nav: Control.change-builds;
             count: PlayView.builds.length;
             row-height: 52px;
             chosen: PlayView.chosen;
@@ -2315,7 +2315,7 @@ export component PlayOverlay inherits Rectangle {
         Button {
             x: change.inner-width - self.width;
             y: change.list-height + 14px;
-            nav: "change.cancel";
+            nav: Control.change-cancel;
             text: I18n.upper(@tr("Cancel"));
             kind: ButtonKind.ghost;
         }

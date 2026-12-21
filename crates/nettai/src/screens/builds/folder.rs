@@ -25,6 +25,8 @@
 //! entry puts its chip in that entry, in place of what it held, as a click would put it in the marked one (refused as
 //! a click's is); the entry is then the one marked.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::edit::{self, FolderEdit};
 use crate::builds::overview::chip_cell;
 use crate::builds::words::{Words, kind};
@@ -433,7 +435,7 @@ impl Folder {
         }
         // The chip flies from its row to its entry, which flashes.
         let (icon, name) = draft.with_words(shell, |words| (words.kit.pictures.icon(chip.id), words.names.chip(chip.id)));
-        shell.fly(("lib.rows", row as i32), ("slot", slot as i32), icon, &name);
+        shell.fly((Control::LibRows, row as i32), (Control::Slot, slot as i32), icon, &name);
         self.landed += 1;
         view.set_landed(slot as i32);
         view.set_landed_seq(self.landed);
@@ -468,12 +470,12 @@ impl Folder {
         let view = ui.global::<FolderView>();
         if view.get_sheet() {
             view.set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
         self.in_library = false;
         self.described = Some(Described::Slot(to));
         view.set_in_library(false);
-        shell.nav.focus("slot", to as i32);
+        shell.nav.focus(Control::Slot, to as i32);
     }
 
     /// Make entry `i` the Regular chip, or no longer. The rules may refuse it (its MB against the Regular
@@ -551,7 +553,7 @@ impl Folder {
             shell.sound.play(Cue::Back);
         }
         self.changed(shell, draft);
-        shell.nav.focus("slot", self.slot as i32);
+        shell.nav.focus(Control::Slot, self.slot as i32);
     }
 
     /// Where entry `from` dragged to `at` (the window's point) would land: the entry under the pointer; none off the
@@ -559,7 +561,7 @@ impl Folder {
     fn drop_at(shell: &Shell, at: i32) -> Option<usize> {
         let point = editor::pointer_at(at);
         let size = nettai_battle::custom::folder::FOLDER_SIZE;
-        if shell.scale.handheld() { editor::list_row(shell, "slot", point, size) } else { editor::nearest(shell, "slot", 0..size, point, None) }
+        if shell.scale.handheld() { editor::list_row(shell, Control::Slot, point, size) } else { editor::nearest(shell, Control::Slot, 0..size, point, None) }
     }
 
     /// Move entry `from` to `to`, those between shifting toward where it was; its marks go with it (and the entry
@@ -582,12 +584,12 @@ impl Folder {
         self.described = Some(Described::Slot(to));
         self.notice = None;
         self.changed(shell, draft);
-        shell.nav.focus("slot", to as i32);
+        shell.nav.focus(Control::Slot, to as i32);
     }
 
     /// The entry the cursor is on, if it is on one.
     fn focused_slot(shell: &Shell) -> Option<usize> {
-        shell.nav.focused().filter(|k| k.id == "slot").map(|k| k.index.max(0) as usize)
+        shell.nav.focused().filter(|k| k.id == Control::Slot).map(|k| k.index.max(0) as usize)
     }
 
     fn sort_by(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
@@ -607,8 +609,8 @@ impl Tab for Folder {
         [PlayerFact::Folder, PlayerFact::RegularChip, PlayerFact::TagChips].into_iter().filter_map(|role| content.defs.fact_name(role).map(str::to_string)).collect()
     }
 
-    fn main(&self) -> &'static str {
-        "slot"
+    fn main(&self) -> Control {
+        Control::Slot
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
@@ -635,48 +637,48 @@ impl Tab for Folder {
         let ui = shell.ui();
         if ui.global::<FolderView>().get_sheet() {
             ui.global::<FolderView>().set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
     }
 
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         match id {
             // An entry: on to the library, for a chip to put in it (on a phone, its sheet).
-            "slot" => {
+            Control::Slot => {
                 self.on_slot(shell, draft, index.max(0) as usize);
                 self.in_library = true;
                 view.set_in_library(true);
                 // (Its row is the one the cursor was last on there; with no rows, the search that left none.)
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
-                let to = if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) };
+                let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
                 if shell.scale.phone {
                     view.set_sheet(true);
-                    shell.nav.open("lib.", to);
+                    shell.nav.open(Part::Lib, to);
                 } else {
-                    shell.nav.focus(&to.id, to.index);
+                    shell.nav.focus(to.id, to.index);
                 }
             }
-            "lib.rows" => self.put(shell, draft, index.max(0) as usize),
-            "lib.sort" => {
+            Control::LibRows => self.put(shell, draft, index.max(0) as usize),
+            Control::LibSort => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
-            "lib.direction" => {
+            Control::LibDirection => {
                 self.descending = !self.descending;
                 self.list(shell, draft);
                 self.show_library(shell, draft);
             }
             // A phone's sheet: what a slot's keys do, and shutting it.
-            "lib.regular" => self.regular(shell, draft, self.slot),
-            "lib.tag" => self.tag(shell, draft, self.slot),
-            "lib.remove" => {
+            Control::LibRegular => self.regular(shell, draft, self.slot),
+            Control::LibTag => self.tag(shell, draft, self.slot),
+            Control::LibRemove => {
                 self.remove(shell, draft, self.slot);
                 self.leave_library(shell, self.slot);
             }
-            "lib.close" => self.leave_library(shell, self.slot),
-            "clear" => {
+            Control::LibClose => self.leave_library(shell, self.slot),
+            Control::Clear => {
                 let empty = draft.side().folder(draft.content()).chips().next().is_none();
                 editor::ask_clear(shell, view.get_clear_question(), empty);
             }
@@ -684,20 +686,20 @@ impl Tab for Folder {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
-        if id == "lib.sort" {
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
+        if id == Control::LibSort {
             self.sort_by(shell, draft, (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize);
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
-            "lib.sort" => self.sort_by(shell, draft, choice.max(0) as usize),
+            Control::LibSort => self.sort_by(shell, draft, choice.max(0) as usize),
             // An entry dragged: where it would land; let go there, it moves (over the library, its chip is taken
             // out; elsewhere off the folder, it goes back).
-            "drag-over" if editor::over_library(shell, choice) => editor::show_remove(shell),
-            "drag-over" => editor::show_drop(shell, Folder::drop_at(shell, choice), false),
-            "drag-drop" => {
+            Control::DragOver if editor::over_library(shell, choice) => editor::show_remove(shell),
+            Control::DragOver => editor::show_drop(shell, Folder::drop_at(shell, choice), false),
+            Control::DragDrop => {
                 editor::show_drop(shell, None, false);
                 if index >= 0 && editor::over_library(shell, choice) {
                     self.remove(shell, draft, index as usize);
@@ -707,11 +709,11 @@ impl Tab for Folder {
             }
             // A library's row dragged: the entry it would go in, in place of its chip (none shift); let go there, it
             // goes in, as a click puts it in the marked one; anywhere else, nothing.
-            "drag-in-over" if index >= 0 => {
+            Control::DragInOver if index >= 0 => {
                 self.show_ghost(shell, draft, index as usize);
-                editor::show_landing(shell, "slot", Folder::drop_at(shell, choice), true);
+                editor::show_landing(shell, Control::Slot, Folder::drop_at(shell, choice), true);
             }
-            "drag-in-drop" => {
+            Control::DragInDrop => {
                 editor::show_drop(shell, None, false);
                 self.ghost = None;
                 if let Some(to) = Folder::drop_at(shell, choice).filter(|_| index >= 0) {
@@ -722,8 +724,8 @@ impl Tab for Folder {
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
-        if id != "lib.search" {
+    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, text: &str, _done: bool) {
+        if id != Control::LibSearch {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
@@ -731,14 +733,14 @@ impl Tab for Folder {
         self.show_library(shell, draft);
         // (What the search finds is shown from its top.)
         let ui = shell.ui();
-        shell.nav.list_to_top(&ui, "lib.rows");
+        shell.nav.list_to_top(&ui, Control::LibRows);
     }
 
     /// The pointer on an entry or a row of the library: the strip describes its chip.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let what = match id {
-            "slot" => Described::Slot(index.max(0) as usize),
-            "lib.rows" => Described::Row(index.max(0) as usize),
+            Control::Slot => Described::Slot(index.max(0) as usize),
+            Control::LibRows => Described::Row(index.max(0) as usize),
             _ => return,
         };
         if editor::hover(&mut self.hovered, what, on) {
@@ -747,15 +749,15 @@ impl Tab for Folder {
     }
 
     /// (The strip follows the focus, the last thing moved, until the pointer goes onto another row.)
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
-        if self.hovered.take().is_some() && !matches!(id, "slot" | "lib.rows") {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
+        if self.hovered.take().is_some() && !matches!(id, Control::Slot | Control::LibRows) {
             self.show_detail(shell, draft);
         }
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         match id {
-            "slot" => self.on_slot(shell, draft, index.max(0) as usize),
-            "lib.rows" => {
+            Control::Slot => self.on_slot(shell, draft, index.max(0) as usize),
+            Control::LibRows => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
                 self.described = Some(Described::Row(self.row));
@@ -763,7 +765,7 @@ impl Tab for Folder {
                 view.set_in_library(true);
                 self.show_detail(shell, draft);
             }
-            id if id.starts_with("lib.") => {
+            id if id.part() == Some(Part::Lib) => {
                 self.in_library = true;
                 view.set_in_library(true);
             }
@@ -774,7 +776,7 @@ impl Tab for Folder {
     /// R and T on an entry; X, CLEAR.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
         if editor::clear_key(shell, key) {
-            self.activate(shell, draft, "clear", 0);
+            self.activate(shell, draft, Control::Clear, 0);
             return true;
         }
         if let Some(slot) = Folder::focused_slot(shell) {
@@ -811,7 +813,7 @@ impl Tab for Folder {
 
     /// Esc in the library goes back to the entry being filled.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || shell.ui().global::<FolderView>().get_sheet() {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || shell.ui().global::<FolderView>().get_sheet() {
             self.leave_library(shell, self.slot);
             return true;
         }

@@ -30,6 +30,8 @@
 //! While the pointer is over the bar, a preview of the battle at the time under it shows above it
 //! ([`Thumbnails`]: a silent viewer of the same replay on a thread of its own, started at the first hover).
 
+use nettai_ui::Control;
+use crate::control::Part;
 use super::export::game_for_thread;
 use super::indexing::{Indexing, Taken};
 use super::thumbnails::{Bucket, Thumbnails};
@@ -51,8 +53,8 @@ use web_time::Instant;
 /// time one frame catches up (the player's own cap).
 const STILL_AFTER: Duration = Duration::from_millis(250);
 
-/// Both builds' scope: each sheet is a control of it (`builds.sheet`).
-const BUILDS: &str = "builds.";
+/// Both builds' scope: each sheet is a control of it (`BuildsSheet`).
+const BUILDS: Part = Part::Builds;
 
 /// The samples a tick's sound is, at the device's rate: 4389/8.
 const TICK_SAMPLES: f64 = 548.625;
@@ -604,7 +606,7 @@ impl Watching {
         self.builds = !self.builds;
         if self.builds {
             self.show_builds(shell);
-            shell.nav.open(BUILDS, Key::new("builds.sheet", 0));
+            shell.nav.open(BUILDS, Key::new(Control::BuildsSheet, 0));
         } else {
             shell.nav.close(BUILDS);
         }
@@ -684,7 +686,7 @@ impl Watching {
                 ProbeStep::Click(part) => (part, part),
                 ProbeStep::Drag(from, to) => (from, to),
             };
-            let Some(bar) = shell.nav.registry().borrow().rect(&crate::nav::Key::new("seek", 0)) else {
+            let Some(bar) = shell.nav.registry().borrow().rect(&crate::nav::Key::new(Control::Seek, 0)) else {
                 eprintln!("viewer probe: the bar isn't laid out");
                 continue;
             };

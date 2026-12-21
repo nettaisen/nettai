@@ -6,6 +6,7 @@
 //! 0)`, `step("rounds", 0, 1)`. The screen changes its state, sets its view's properties, and asks the
 //! [`Shell`] for what is not its own: another screen, the selected game, a dialog, a battle.
 
+use nettai_ui::Control;
 use crate::battle::BattleEvent;
 use crate::input::{Action, KeyPress, Scroll};
 use crate::shell::Shell;
@@ -92,8 +93,8 @@ pub fn all() -> Vec<Box<dyn Screen>> {
 /// `ListView`'s row is the list's name and the row's index.
 pub trait Screen {
     /// The control the focus starts on, the first time the screen is shown (after that it is where it was).
-    fn main(&self) -> &'static str {
-        "back"
+    fn main(&self) -> Control {
+        Control::Back
     }
 
     /// The screen is shown, or something it shows changed under it (the selected game, the language, the
@@ -104,30 +105,30 @@ pub trait Screen {
     fn hide(&mut self, _shell: &mut Shell) {}
 
     /// Enter, a click or a tap on a control.
-    fn activate(&mut self, _shell: &mut Shell, _id: &str, _index: i32) {}
+    fn activate(&mut self, _shell: &mut Shell, _id: Control, _index: i32) {}
 
     /// Left or Right on a stepper, a select or a two-way switch (`by` -1 or 1), or a click on its arrow.
-    fn step(&mut self, _shell: &mut Shell, _id: &str, _index: i32, _by: i32) {}
+    fn step(&mut self, _shell: &mut Shell, _id: Control, _index: i32, _by: i32) {}
 
     /// A choice made outright: a click on one side of a two-way switch (0 or 1), a slider set to a level, a
     /// row of a select's list.
-    fn choose(&mut self, _shell: &mut Shell, _id: &str, _index: i32, _choice: i32) {}
+    fn choose(&mut self, _shell: &mut Shell, _id: Control, _index: i32, _choice: i32) {}
 
     /// A field's text: each change as it is typed (`done` false), then the text it is left with (confirmed,
     /// or the old one restored by Esc). The screen keeps what it wants of it and sets its view's property,
     /// which the field then shows (a name cut to its length, a code in capitals).
-    fn edit(&mut self, _shell: &mut Shell, _id: &str, _index: i32, _text: &str, _done: bool) {}
+    fn edit(&mut self, _shell: &mut Shell, _id: Control, _index: i32, _text: &str, _done: bool) {}
 
     /// Enter in a field, after its text is confirmed (`edit`, done): what the field is for, done at once (Play's
     /// code joins, the direct connection's address connects).
-    fn submitted(&mut self, _shell: &mut Shell, _id: &str, _index: i32) {}
+    fn submitted(&mut self, _shell: &mut Shell, _id: Control, _index: i32) {}
 
     /// The focus moved to a control (a list's row: the overview beside a list follows it).
-    fn focused(&mut self, _shell: &mut Shell, _id: &str, _index: i32) {}
+    fn focused(&mut self, _shell: &mut Shell, _id: Control, _index: i32) {}
 
     /// The pointer came onto a row that describes what it holds (`on`), or left it: what the screen shows of the
     /// focused row it shows of that one while the pointer is on it (the build editor's strip).
-    fn hovered(&mut self, _shell: &mut Shell, _id: &str, _index: i32, _on: bool) {}
+    fn hovered(&mut self, _shell: &mut Shell, _id: Control, _index: i32, _on: bool) {}
 
     /// A key pressed that the screen may want for itself, before the menus' keys are read from it (a letter
     /// that acts on the focused row, a key being bound). True if it was the screen's.

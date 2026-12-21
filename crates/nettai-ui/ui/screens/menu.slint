@@ -7,6 +7,7 @@ import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
 import { MenuItem } from "../widgets.slint";
 import { Arrive, Tween } from "../motion.slint";
+import { Control } from "../nav.slint";
 
 // What the main menu shows: src/screens/menu.rs sets these.
 export global MenuView {
@@ -43,7 +44,7 @@ export component MenuScreen inherits Page {
             x: 0;
             y: root.items-top;
             width: root.column;
-            nav: "play";
+            nav: Control.play;
             text: I18n.upper(@tr("Play"));
             big: true;
         }
@@ -55,7 +56,7 @@ export component MenuScreen inherits Page {
             x: 0;
             y: root.items-top + root.step;
             width: root.column;
-            nav: "replays";
+            nav: Control.replays;
             text: I18n.upper(@tr("Replays"));
             big: true;
         }
@@ -67,7 +68,7 @@ export component MenuScreen inherits Page {
             x: 0;
             y: root.items-top + 2 * root.step;
             width: root.column;
-            nav: "settings";
+            nav: Control.settings;
             text: I18n.upper(@tr("Settings"));
             big: true;
         }
@@ -79,7 +80,7 @@ export component MenuScreen inherits Page {
             x: 0;
             y: root.items-top + 3 * root.step;
             width: root.column;
-            nav: "exit";
+            nav: Control.exit;
             text: I18n.upper(@tr("Exit"));
             big: true;
         }

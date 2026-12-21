@@ -16,7 +16,7 @@
 // them. Its Rust half is src/screens/builds/patch_cards.rs.
 
 import { Theme, Audit, I18n } from "../../theme.slint";
-import { Nav, Focusable, Drag } from "../../nav.slint";
+import { Nav, Focusable, Drag, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
@@ -104,7 +104,7 @@ export global PatchCardsView {
     // clicked: the mark is what shows it); -1, none marked.
     in property <[CardRow]> installed;
     in property <int> slot;
-    out property <int> marked: (self.in-library || Nav.id == "card") ? self.slot : -1;
+    out property <int> marked: (self.in-library || Nav.id == Control.card) ? self.slot : -1;
     in property <CardCounts> counts;
     // What the game's rules have against the cards (one of them, or all: "90 MB, the most is 80"), the first and "+n
     // more": said in a phone's header, after the counts (docs/design/app-ui.md §2.66; a desktop's strip says them of the
@@ -167,8 +167,8 @@ component SlotName inherits Rectangle {
 // library's card dragged in (`filling`) goes in at `to`, those from there on shifting down to leave it a gap; in a
 // game with slots (`Drag.swap`), into its own slot, in place of what it holds, none shifting.
 global CardDrag {
-    out property <bool> on: Drag.on && Drag.list == "card";
-    out property <bool> filling: Drag.on && Drag.list == "lib.rows";
+    out property <bool> on: Drag.on && Drag.list == Control.card;
+    out property <bool> filling: Drag.on && Drag.list == Control.lib-rows;
     out property <int> to: self.on || self.filling ? Drag.to : -1;
     public pure function shown(i: int) -> int {
         return self.to < 0 ? i : self.filling ? (!Drag.swap && i >= self.to ? i + 1 : i) : i == Drag.from ? self.to : (Drag.from < i && i <= self.to) ? i - 1 : (self.to <= i && i < Drag.from) ? i + 1 : i;
@@ -281,9 +281,9 @@ component InstalledRowView inherits Rectangle {
     }
 
     touch := RowTouch {
-        nav: "card";
+        nav: Control.card;
         nav-index: root.nav-index;
-        drag: !root.card.there || root.nav-index < 0 ? "" : "card";
+        drag: !root.card.there || root.nav-index < 0 ? Control.none : Control.card;
         removable: root.nav-index >= 0;
         describes: root.nav-index >= 0;
     }
@@ -307,11 +307,11 @@ component CardLibraryRowView inherits Rectangle {
         end-width: Theme.handheld ? 0px : (PatchCardsView.counts.slotted ? 40px : 52px);
         end-weight: PatchCardsView.counts.slotted ? 700 : 500;
         dx: root.dx;
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         nav-index: root.nav-index;
         removable: true;
         // (Dragged into the build's cards beside it, on a desktop: a phone's library is a sheet over them.)
-        drag: Theme.phone ? "" : "lib.rows";
+        drag: Theme.phone ? Control.none : Control.lib-rows;
         Text {
             x: 0;
             width: parent.width;
@@ -362,7 +362,7 @@ component CardsLibraryPane inherits Rectangle {
         y: root.head-y + 52px;
         width: parent.width - self.x;
         height: parent.height - self.y;
-        nav: "lib.rows";
+        nav: Control.lib-rows;
         count: PatchCardsView.rows.length;
         row-height: Theme.list-row;
         chosen: self.focused-row;
@@ -583,7 +583,7 @@ export component PatchCardsTab inherits Rectangle {
     clear := WordButton {
         x: (Theme.phone ? parent.width : root.pane-width) - 12px + self.pad - self.width;
         y: counts.y;
-        nav: "clear";
+        nav: Control.clear;
         text: I18n.upper(@tr("Clear"));
         enabled: PatchCardsView.counts.slotted ? PatchCardsView.counts.filled > 0 : PatchCardsView.counts.cards > 0;
     }
@@ -634,7 +634,7 @@ export component PatchCardsTab inherits Rectangle {
         y: Theme.phone ? root.counts-height + 12px : root.pane-y + 44px;
         width: (Theme.phone ? parent.width : root.pane-width - 4px) - (Theme.phone ? 0px : 4px);
         height: Theme.phone ? parent.height - self.y - root.lines-height : root.pane-height - 44px - root.lines-height;
-        nav: "card";
+        nav: Control.card;
         count: PatchCardsView.installed.length;
         row-height: Theme.list-row;
         // (A mouse's drag on a card moves it: the wheel scrolls.)
@@ -803,7 +803,7 @@ export component PatchCardsOverlay inherits Rectangle {
         opacity: arrive.t;
         TouchArea {
             clicked => {
-                Nav.activate("lib.close", 0);
+                Nav.activate(Control.lib-close, 0);
             }
         }
     }
@@ -840,7 +840,7 @@ export component PatchCardsOverlay inherits Rectangle {
             width: (parent.width - 44px) / 2;
             visible: !root.slotted;
             enabled: !root.slotted && root.there;
-            nav: root.slotted ? "" : "lib.up";
+            nav: root.slotted ? Control.none : Control.lib-up;
             text: I18n.upper(@tr("move" => "Up"));
         }
 
@@ -850,7 +850,7 @@ export component PatchCardsOverlay inherits Rectangle {
             width: (parent.width - 44px) / 2;
             visible: !root.slotted;
             enabled: !root.slotted && root.there;
-            nav: root.slotted ? "" : "lib.down";
+            nav: root.slotted ? Control.none : Control.lib-down;
             text: I18n.upper(@tr("move" => "Down"));
         }
 
@@ -859,7 +859,7 @@ export component PatchCardsOverlay inherits Rectangle {
             y: root.slotted ? 56px : 104px;
             width: parent.width - 32px;
             enabled: root.there;
-            nav: "lib.remove";
+            nav: Control.lib-remove;
             text: root.slotted ? I18n.upper(@tr("verb" => "Empty")) : I18n.upper(@tr("Remove"));
             kind: ButtonKind.ghost;
             danger: true;

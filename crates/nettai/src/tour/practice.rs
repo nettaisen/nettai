@@ -11,6 +11,7 @@
 //! keeps a new build of each version as files in its own builds folder, which Practice then lists as a player's
 //! (`Shared::tour_files`).
 
+use nettai_ui::Control;
 use super::{Burst, SETTLE, Step, Tour, compare, flush_burst, write};
 use crate::input::Buttons;
 use crate::input::Action;
@@ -148,19 +149,19 @@ fn act(action: Action) -> Step {
     Box::new(move |_, app, _| app.borrow_mut().act(action))
 }
 
-fn focus(id: &'static str, index: i32) -> Step {
+fn focus(id: Control, index: i32) -> Step {
     Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index))
 }
 
 /// The focus on the practice menu's row of `option`, where the menu shows it as the step runs (the dummy's
 /// Action has rows under it for some of its values).
 fn focus_row(option: PracticeOption) -> Step {
-    focus_in(option, "menu.rows.option")
+    focus_in(option, Control::MenuRowsOption)
 }
 
 /// The focus on control `id` of the practice menu's row `option`: of a row of two columns, the player's column
 /// (`menu.rows.option`) or the dummy's (`menu.rows.dummys`).
-fn focus_in(option: PracticeOption, id: &'static str) -> Step {
+fn focus_in(option: PracticeOption, id: Control) -> Step {
     Box::new(move |_, app, _| {
         let mut app = app.borrow_mut();
         let at = practice::row_of(&app.shell, option).expect("a row the menu shows");
@@ -216,7 +217,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(
         SETTLE,
         expect(
-            |app, _| app.shell.battle.as_ref().is_some_and(|b| b.menu_open()) && app.shell.nav.focused().is_some_and(|k| k.id == "menu.resume"),
+            |app, _| app.shell.battle.as_ref().is_some_and(|b| b.menu_open()) && app.shell.nav.focused().is_some_and(|k| k.id == Control::MenuResume),
             "the practice menu open as the battle starts, on RESUME",
         ),
     );
@@ -244,7 +245,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
             let at = practice::row_of(&app.shell, PracticeOption::DummysBuild).expect("the Dummy's build's row");
-            app.shell.pick("menu.rows.option", at, (1..=24).map(|n| format!("Build {n:02}")).collect(), 17);
+            app.shell.pick(Control::MenuRowsOption, at, (1..=24).map(|n| format!("Build {n:02}")).collect(), 17);
         }),
     );
     shot(add, "practice-menu-long-list", lang, size, Differs::Unheld, true);
@@ -255,7 +256,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, act(Action::Back));
 
     // RESUME: the battle.
-    add(SETTLE, focus("menu.resume", 0));
+    add(SETTLE, focus(Control::MenuResume, 0));
     add(SETTLE, act(Action::Confirm));
     add(2500, Box::new(|_, _, _| {}));
     shot(add, "practice-battle", lang, size, Differs::Unheld, false);
@@ -331,10 +332,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     // Each of the other Battle settings, and its value changed (at once, on the battle behind the menu: the HP
     // refilled, the gauge full, the folders put in their own order); the HP row's two columns each.
     for (name, changed, option, id) in [
-        ("practice-menu-your-hp", "practice-menu-your-hp-value", PracticeOption::Hp, "menu.rows.option"),
-        ("practice-menu-dummys-hp", "practice-menu-dummys-hp-value", PracticeOption::Hp, "menu.rows.dummys"),
-        ("practice-menu-gauge", "practice-menu-gauge-value", PracticeOption::CustomGauge, "menu.rows.option"),
-        ("practice-menu-draw", "practice-menu-draw-value", PracticeOption::ChipDraw, "menu.rows.option"),
+        ("practice-menu-your-hp", "practice-menu-your-hp-value", PracticeOption::Hp, Control::MenuRowsOption),
+        ("practice-menu-dummys-hp", "practice-menu-dummys-hp-value", PracticeOption::Hp, Control::MenuRowsDummys),
+        ("practice-menu-gauge", "practice-menu-gauge-value", PracticeOption::CustomGauge, Control::MenuRowsOption),
+        ("practice-menu-draw", "practice-menu-draw-value", PracticeOption::ChipDraw, Control::MenuRowsOption),
     ] {
         add(SETTLE, focus_in(option, id));
         add(SETTLE, act(Action::Confirm));
@@ -348,7 +349,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
             let at = practice::row_of(&app.shell, PracticeOption::InputDisplay).expect("the input display's row");
-            app.shell.nav.focus("menu.rows.option", at);
+            app.shell.nav.focus(Control::MenuRowsOption, at);
             app.act(Action::Confirm);
             app.act(Action::Right);
         }),
@@ -380,7 +381,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, focus_row(PracticeOption::Action));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, act(Action::Left));
-    add(SETTLE, focus("menu.restart", 0));
+    add(SETTLE, focus(Control::MenuRestart, 0));
     add(
         SETTLE,
         Box::new(|_, app, tour| {
@@ -436,7 +437,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     // (The menu's controls are there a step after it opens.)
-    add(SETTLE, focus("menu.exit", 0));
+    add(SETTLE, focus(Control::MenuExit, 0));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, expect(|app, _| app.shell.screen() == ScreenId::Play && !practice::running(&app.shell), "Play, back from Practice's EXIT"));
     shot(add, "practice-exit", lang, size, Differs::Unheld, false);
@@ -500,7 +501,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     shot(add, "practice-menu-edited", lang, size, Differs::Unheld, false);
     // EXIT: the editor on the player's build (the first) and the tab PRACTICE was pressed on (the Folder's), its
     // PRACTICE there and Back going to Play.
-    add(SETTLE, focus("menu.exit", 0));
+    add(SETTLE, focus(Control::MenuExit, 0));
     add(SETTLE, act(Action::Confirm));
     add(
         SETTLE,

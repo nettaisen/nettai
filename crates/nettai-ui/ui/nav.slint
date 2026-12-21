@@ -4,7 +4,238 @@
 // control is focusable by holding a `Focusable`, which tells the app where it is; the app finds the neighbor in
 // a direction from those rectangles, so no screen writes its own key handling. Keys and pad buttons reach the
 // app before Slint sees them; a click or a tap arrives here and is passed on with the control's name. What a
-// control does is the app's too: `Nav.activate("ready", 0)` goes to the Rust module of the screen shown.
+// control does is the app's too: `Nav.activate(Control.play, 0)` goes to the Rust module of the screen shown.
+
+// Every control the focus can be on, every scrolling page and list, and what the pointer areas say through
+// `Nav.choose` (`drag`, `remove`, ...); what each belongs to is said in `crates/nettai/src/control.rs`. They are
+// in the order of the names they had (a page's ends in `-page`), which is the order the focus breaks a tie by.
+@rust-attr(derive(Eq, Hash, PartialOrd, Ord))
+export enum Control {
+    // Nothing (first, so it is the default).
+    none,
+    back,
+    boxes-0,
+    boxes-1,
+    boxes-2,
+    boxes-3,
+    boxes-4,
+    boxes-5,
+    boxes-cancel,
+    boxes-join,
+    build,
+    builds,
+    builds-page,
+    builds-sheet,
+    card,
+    cell,
+    change-builds,
+    change-cancel,
+    choice,
+    clear,
+    code,
+    color,
+    compress,
+    delete,
+    dialog-button,
+    direct,
+    direct-address,
+    direct-cancel,
+    direct-connect,
+    direct-copy,
+    direct-host,
+    drag,
+    drag-drop,
+    drag-in-drop,
+    drag-in-over,
+    drag-over,
+    edit,
+    exit,
+    export,
+    export-cancel,
+    export-end-here,
+    export-go,
+    export-handle,
+    export-handle-done,
+    export-part,
+    export-path,
+    export-sides,
+    export-size,
+    export-start-here,
+    export-view,
+    file,
+    form,
+    forms-all,
+    forms-none,
+    game,
+    group,
+    invite,
+    join,
+    kind,
+    lib-close,
+    lib-direction,
+    lib-down,
+    lib-regular,
+    lib-remove,
+    lib-rows,
+    lib-search,
+    lib-sort,
+    lib-tag,
+    lib-up,
+    library,
+    list,
+    lobby-change,
+    lobby-custom-time,
+    lobby-delay,
+    lobby-first-to,
+    lobby-leave,
+    lobby-open,
+    lobby-ready,
+    lobby-rules,
+    lobby-ruleset,
+    menu-back,
+    menu-controls,
+    menu-exit,
+    menu-keys-page,
+    menu-keys-button,
+    menu-keys-key,
+    menu-leave,
+    menu-reset,
+    menu-restart,
+    menu-resume,
+    menu-rows,
+    menu-rows-added,
+    menu-rows-dummys,
+    menu-rows-option,
+    menu-set-page,
+    menu-set-arena,
+    menu-set-delay,
+    menu-set-effects,
+    menu-set-fill,
+    menu-set-fullscreen,
+    menu-set-hud,
+    menu-set-language,
+    menu-set-music,
+    menu-set-picture,
+    menu-set-smooth,
+    menu-set-text,
+    menu-settings,
+    more,
+    move-down,
+    move-up,
+    name,
+    name-cancel,
+    name-confirm,
+    name-name,
+    name-save,
+    name-version,
+    navi,
+    navi-pick,
+    new,
+    next-round,
+    open-programs,
+    pad-menu,
+    pick-close,
+    pick-grid,
+    pick-grid-cell,
+    pick-option,
+    places-page,
+    places-place,
+    play,
+    practice,
+    programs,
+    programs-close,
+    programs-search,
+    queue,
+    remove,
+    // (The pickers Replays opens from its menus: none is a control of its own.)
+    replay-menu,
+    replay-side,
+    replay-speed,
+    replays,
+    result-go,
+    round-start,
+    row-menu,
+    rules-all,
+    rules-categories,
+    rules-category,
+    rules-delete,
+    rules-duplicate,
+    rules-export,
+    rules-import,
+    rules-items,
+    rules-items-all,
+    rules-items-none,
+    rules-limits,
+    rules-limits-kind,
+    rules-limits-number,
+    rules-limits-reset,
+    rules-name,
+    rules-none,
+    rules-pair,
+    rules-pair-keys,
+    rules-pair-programs,
+    rules-search,
+    rules-set,
+    rules-tab,
+    rules-versions,
+    ruleset,
+    ruleset-edit,
+    search,
+    seek,
+    seek-hover,
+    set-page,
+    set-about,
+    set-arena,
+    set-button,
+    set-delay,
+    set-effects,
+    set-fill,
+    set-folder,
+    set-fullscreen,
+    set-hud,
+    set-key,
+    set-language,
+    set-motion,
+    set-music,
+    set-name,
+    set-picture,
+    set-reset,
+    set-smooth,
+    set-text,
+    set-updates,
+    settings,
+    sheet-close,
+    sheet-delete,
+    sheet-export,
+    sheet-file,
+    sheet-move-down,
+    sheet-move-up,
+    sheet-navi,
+    sheet-remove,
+    sheet-text,
+    sheet-watch,
+    sheet-watch-from,
+    sheet-watch-more,
+    slot,
+    slots,
+    source-choose,
+    tab,
+    text,
+    turn,
+    turn-back,
+    up-next,
+    upnext-autoplay,
+    upnext-close,
+    upnext-next,
+    upnext-row,
+    wait-cancel,
+    wait-copy,
+    wait-train,
+    watch,
+    watch-from,
+    watch-more,
+    watch-queue,
+}
 
 // What a control does with the keys.
 export enum NavKind {
@@ -23,7 +254,7 @@ export enum NavKind {
 
 export global Nav {
     // The focused control: its name and its index (a row's place in its list, else 0).
-    in property <string> id;
+    in property <Control> id;
     in property <int> index;
     // Where the cursor is in the window: the focused control's place, or on its way there.
     in property <length> x;
@@ -49,33 +280,33 @@ export global Nav {
     // A scrolling page or list is asked to move by `reveal-dy`: to bring the focused control into view, or as a
     // scroll that leaves the focus where it is (the right stick, Shift with Page Up and Down, Home and End). It
     // slides there, unless `reveal-slides` is false (the stick, each frame).
-    in property <string> reveal-id;
+    in property <Control> reveal-id;
     in property <length> reveal-dy;
     in property <bool> reveal-slides: true;
     in property <int> reveal-seq;
 
     // A control with a `Focusable` exists (the model it gets back tells the app when it is gone).
-    callback register(string, int, NavKind) -> [int];
+    callback register(Control, int, NavKind) -> [int];
     // Where it is, and whether it can be focused.
-    callback place(string, int, length, length, length, length, bool);
+    callback place(Control, int, length, length, length, length, bool);
     // A list's rows (`ListView`): how many, how far apart, how tall, how far scrolled, and how much of its width
     // the rows take.
-    callback list(string, int, length, length, length, length);
+    callback list(Control, int, length, length, length, length);
     // A scrolling page: where its view is, how tall what it holds is and how far it is scrolled.
-    callback page(string, length, length, length, length, length, length);
+    callback page(Control, length, length, length, length, length, length);
     // A click or a tap on a control, on the arrow of a stepper (-1 or 1), on a choice.
-    callback activate(string, int);
-    callback step(string, int, int);
-    callback choose(string, int, int);
+    callback activate(Control, int);
+    callback step(Control, int, int);
+    callback choose(Control, int, int);
     // The pointer went down on a control: the focus goes there.
-    callback point(string, int);
+    callback point(Control, int);
     // The pointer came onto a row that describes what it holds (`describes`), or left it (false): the build editor's
     // strip shows the row under the pointer, and the focused row's again once the pointer has left it.
-    callback hover(string, int, bool);
+    callback hover(Control, int, bool);
     // A field's edit: begun (with the text it had), a change, the end (Enter).
-    callback edit-began(string, int, string);
-    callback edited(string, int, string);
-    callback edit-done(string, int, string);
+    callback edit-began(Control, int, string);
+    callback edited(Control, int, string);
+    callback edit-done(Control, int, string);
     // In a browser, the field being edited holds this now (what the app kept of what was typed: a code in capitals,
     // a name at its length): the input laid over it is told (the app's page::text_entry). The field says it each
     // time `edit-heard` counts a change the app heard.
@@ -89,14 +320,14 @@ export global Nav {
 // the marked row removing what it holds). A row given its list's name (`drag`) can
 // be dragged to another place: a press is a click until the pointer has gone `threshold` from where it went down, then
 // a drag (`on`), and each move (and each step of a list scrolling under it) asks the app where the row would land
-// (`Nav.choose("drag-over", from, at)`, `at` the pointer's place in the window as x * 65536 + y). The app says so in
+// (`Nav.choose(Control.drag-over, from, at)`, `at` the pointer's place in the window as x * 65536 + y). The app says so in
 // `to` (-1: nowhere, the pointer is off the list: let go there, the row goes back) and `swap` (it trades places with
-// what is there, where otherwise the rows between shift). Let go, `Nav.choose("drag-drop", from, at)`. A library's
+// what is there, where otherwise the rows between shift). Let go, `Nav.choose(Control.drag-drop, from, at)`. A library's
 // row is dragged so too (its `drag` the library's list, `lib.rows`), into the build's list beside it, which the app
 // names in `into` (the list that scrolls near its edges: a row of the build's, its own).
 export global Drag {
     // The list a row is pressed in ("" while none is), the row, and whether it has gone far enough to be a drag.
-    out property <string> list;
+    out property <Control> list;
     out property <int> from: -1;
     out property <bool> on;
     // The pointer, in the window, and where in the row it went down.
@@ -109,7 +340,7 @@ export global Drag {
     in-out property <int> to: -1;
     in-out property <bool> swap;
     in-out property <bool> removing;
-    in-out property <string> into;
+    in-out property <Control> into;
     out property <length> threshold: 6px;
     property <length> start-x;
     property <length> start-y;
@@ -117,8 +348,8 @@ export global Drag {
         return max(0, round(root.x / 1px)) * 65536 + max(0, round(root.y / 1px));
     }
     // A click on row `index` of `nav`.
-    public function clicked(list: string, nav: string, index: int) {
-        if list != "" && root.on {
+    public function clicked(list: Control, nav: Control, index: int) {
+        if list != Control.none && root.on {
             // (A press that became a drag is no click.)
         } else {
             Nav.activate(nav, index);
@@ -126,12 +357,12 @@ export global Drag {
     }
     // A pointer event on row `row` of `list`, the touch at `origin` with the pointer at `mx`, `my` in it. A right click
     // on a row that holds something of the build (`removable`; the press brought the focus to it) removes that, as Del
-    // does (`Nav.choose("remove", ...)`).
-    public function pointer(list: string, row: int, e: PointerEvent, origin: Point, mx: length, my: length, removable: bool) {
+    // does (`Nav.choose(Control.remove, ...)`).
+    public function pointer(list: Control, row: int, e: PointerEvent, origin: Point, mx: length, my: length, removable: bool) {
         if removable && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-            Nav.choose("remove", row, 0);
+            Nav.choose(Control.remove, row, 0);
         }
-        if list == "" {
+        if list == Control.none {
             return;
         }
         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -150,7 +381,7 @@ export global Drag {
             root.start-y = root.y;
         } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.list == list {
             if root.on {
-                Nav.choose("drag-drop", root.from, root.at());
+                Nav.choose(Control.drag-drop, root.from, root.at());
             }
             root.end();
         } else if e.kind == PointerEventKind.cancel && root.list == list {
@@ -158,8 +389,8 @@ export global Drag {
         }
     }
     // The pointer moved with the button held.
-    public function move(list: string, origin: Point, mx: length, my: length) {
-        if list == "" || root.list != list {
+    public function move(list: Control, origin: Point, mx: length, my: length) {
+        if list == Control.none || root.list != list {
             return;
         }
         root.x = origin.x + mx;
@@ -172,12 +403,12 @@ export global Drag {
     // Where the row would land, asked again (the list scrolled under it).
     public function over() {
         if root.on {
-            Nav.choose("drag-over", root.from, root.at());
+            Nav.choose(Control.drag-over, root.from, root.at());
         }
     }
     public function end() {
-        root.list = "";
-        root.into = "";
+        root.list = Control.none;
+        root.into = Control.none;
         root.from = -1;
         root.on = false;
         root.to = -1;
@@ -190,29 +421,29 @@ export global Drag {
 // it the control's name: unique on its screen, and with a prefix where it belongs to a scrolling page or a
 // dialog (`set.name` on the page `set.`). A control with no name takes clicks alone.
 export component Focusable inherits TouchArea {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <NavKind> kind: NavKind.button;
     // (The pointer over it: a hand where a click takes it, the text cursor over a field, the arrow over a page or a
     // list, whose rows have their own, and over what is disabled.)
     mouse-cursor: !self.enabled || root.kind == NavKind.page || root.kind == NavKind.list ? MouseCursor.default : root.kind == NavKind.field ? MouseCursor.text : MouseCursor.pointer;
     // The list its row can be dragged in to another place (`Drag`), or none.
-    in property <string> drag;
+    in property <Control> drag;
     // It holds something of the build: a right click on it removes that, as Del does.
     in property <bool> removable;
     // The pointer over it describes what it holds, as the focus on it does (`Nav.hover`).
     in property <bool> describes;
-    out property <bool> focused: nav != "" && Nav.id == nav && Nav.index == nav-index;
+    out property <bool> focused: nav != Control.none && Nav.id == nav && Nav.index == nav-index;
     property <[int]> token;
     property <length> ax: self.absolute-position.x;
     property <length> ay: self.absolute-position.y;
     function place() {
-        if nav != "" {
+        if nav != Control.none {
             Nav.place(nav, nav-index, ax, ay, self.width, self.height, self.enabled);
         }
     }
     init => {
-        if nav != "" {
+        if nav != Control.none {
             token = Nav.register(nav, nav-index, kind);
             place();
         }
@@ -233,7 +464,7 @@ export component Focusable inherits TouchArea {
         place();
     }
     changed has-hover => {
-        if root.describes && nav != "" {
+        if root.describes && nav != Control.none {
             Nav.hover(nav, nav-index, self.has-hover);
         }
     }
@@ -241,7 +472,7 @@ export component Focusable inherits TouchArea {
         Drag.clicked(root.drag, nav, nav-index);
     }
     pointer-event(e) => {
-        if e.kind == PointerEventKind.down && nav != "" {
+        if e.kind == PointerEventKind.down && nav != Control.none {
             Nav.point(nav, nav-index);
         }
         Drag.pointer(root.drag, nav-index, e, self.absolute-position, self.mouse-x, self.mouse-y, root.removable);

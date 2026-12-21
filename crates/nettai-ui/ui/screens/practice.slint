@@ -9,7 +9,7 @@
 // (`PracticeGettingReady`), in the corner netplay's connection takes.
 
 import { Theme, Audit, I18n } from "../theme.slint";
-import { NavKind, Focusable } from "../nav.slint";
+import { NavKind, Focusable, Control } from "../nav.slint";
 import { Shell } from "../shell.slint";
 import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, ScrollPage, Mono, Bar, Cut } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
@@ -335,7 +335,7 @@ component MenuRow inherits Rectangle {
         x: 0;
         y: 0;
         visible: root.added;
-        nav: root.added ? "menu.rows.added" : "";
+        nav: root.added ? Control.menu-rows-added : Control.none;
         nav-index: root.index;
         text: root.entry.text;
     }
@@ -348,7 +348,7 @@ component MenuRow inherits Rectangle {
         height: root.control;
         visible: root.edit;
         enabled: root.edit;
-        nav: root.edit ? "menu.rows.option" : "";
+        nav: root.edit ? Control.menu-rows-option : Control.none;
         nav-index: root.index;
         text: I18n.upper(@tr("Edit"));
         kind: ButtonKind.ghost;
@@ -380,7 +380,7 @@ component MenuRow inherits Rectangle {
             y: 0;
             width: root.paired ? root.yours-x + root.pair + 4px : parent.width;
             height: parent.height;
-            nav: root.option ? "menu.rows.option" : "";
+            nav: root.option ? Control.menu-rows-option : Control.none;
             nav-index: root.index;
             // (A row that opens its list is a select's: Enter opens it. Another is a setting: Enter takes it.)
             kind: root.select ? NavKind.button : NavKind.stepper;
@@ -392,7 +392,7 @@ component MenuRow inherits Rectangle {
             y: 0;
             width: root.paired ? parent.width - self.x : 0px;
             height: parent.height;
-            nav: root.paired ? "menu.rows.dummys" : "";
+            nav: root.paired ? Control.menu-rows-dummys : Control.none;
             nav-index: root.index;
             kind: NavKind.stepper;
             enabled: root.paired;
@@ -417,7 +417,7 @@ component MenuRow inherits Rectangle {
             y: Theme.phone ? 26px : (parent.height - self.height) / 2;
             height: root.control;
             visible: !root.select;
-            nav: root.select ? "" : "menu.rows.option";
+            nav: root.select ? Control.none : Control.menu-rows-option;
             nav-index: root.index;
             value: root.value;
             value-width: root.paired ? root.pair-value-width : root.value-width;
@@ -429,7 +429,7 @@ component MenuRow inherits Rectangle {
             y: Theme.phone ? 26px : (parent.height - self.height) / 2;
             height: root.control;
             visible: root.paired;
-            nav: root.paired ? "menu.rows.dummys" : "";
+            nav: root.paired ? Control.menu-rows-dummys : Control.none;
             nav-index: root.index;
             value: root.dummys-value;
             value-width: root.pair-value-width;
@@ -442,7 +442,7 @@ component MenuRow inherits Rectangle {
             width: root.box;
             height: root.control;
             visible: root.select;
-            nav: root.select ? "menu.rows.option" : "";
+            nav: root.select ? Control.menu-rows-option : Control.none;
             nav-index: root.index;
             value: root.value;
             focusable: false;
@@ -478,7 +478,7 @@ export component PracticeMenu inherits MenuOverlay {
         y: 0;
         width: root.inner-width + 12px;
         height: root.buttons-y - 8px;
-        nav: "menu.rows";
+        nav: Control.menu-rows;
         content-height: list.preferred-height;
         list := VerticalLayout {
             width: rows.view-width;
@@ -497,7 +497,7 @@ export component PracticeMenu inherits MenuOverlay {
         x: 0;
         y: root.buttons-y;
         width: root.button-width;
-        nav: "menu.resume";
+        nav: Control.menu-resume;
         text: I18n.upper(@tr("Resume"));
         kind: ButtonKind.main;
     }
@@ -508,7 +508,7 @@ export component PracticeMenu inherits MenuOverlay {
         width: Theme.sideways ? self.natural-width : root.button-width;
         height: 40px;
         compact: Theme.sideways;
-        nav: "menu.restart";
+        nav: Control.menu-restart;
         text: I18n.upper(@tr("Restart"));
     }
 
@@ -521,7 +521,7 @@ export component PracticeMenu inherits MenuOverlay {
         compact: Theme.sideways;
         visible: PracticeView.leave;
         enabled: PracticeView.leave;
-        nav: "menu.exit";
+        nav: Control.menu-exit;
         text: PracticeView.exit-word != "" ? PracticeView.exit-word : I18n.upper(@tr("Exit"));
         kind: ButtonKind.ghost;
     }

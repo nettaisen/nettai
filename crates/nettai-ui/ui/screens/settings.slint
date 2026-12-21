@@ -4,7 +4,7 @@
 // (settings/about.slint), its Back coming back to the page.
 
 import { Theme, Audit, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable } from "../nav.slint";
+import { Nav, NavKind, Focusable, Control } from "../nav.slint";
 import { Shell, Page, PadButton, FaceButton } from "../shell.slint";
 import { Label, Note, Mono, Button, ButtonKind, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage, Reach } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
@@ -122,7 +122,7 @@ component SubTitle inherits Rectangle {
 
 // A key's or a pad button's box in the controls: Enter, then the key to bind.
 export component BindBox inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> value;
     // A pad's face button, drawn in place of the value.
@@ -208,7 +208,7 @@ component SettingsPage inherits Page {
             x: 0;
             y: i * (Theme.row + 2px);
             width: root.group-width;
-            nav: "group";
+            nav: Control.group;
             nav-index: i;
             text: group;
 
@@ -221,7 +221,7 @@ component SettingsPage inherits Page {
         page := ScrollPage {
             x: root.list-width;
             width: root.body-width - root.list-width;
-            nav: "set.";
+            nav: Control.set-page;
             content-height: column.preferred-height;
             column := VerticalLayout {
                 width: page.view-width;
@@ -245,7 +245,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.name";
+                        nav: Control.set-name;
                         text: SettingsView.name;
                     }
                 }
@@ -262,7 +262,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.language";
+                        nav: Control.set-language;
                         value: SettingsView.language;
                     }
                 }
@@ -278,7 +278,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.updates";
+                        nav: Control.set-updates;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.check-updates ? 1 : 0;
@@ -301,7 +301,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.picture";
+                        nav: Control.set-picture;
                         value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
                     }
                 }
@@ -317,7 +317,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.fullscreen";
+                        nav: Control.set-fullscreen;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.full-screen ? 1 : 0;
@@ -335,7 +335,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.motion";
+                        nav: Control.set-motion;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.reduce-motion ? 1 : 0;
@@ -359,7 +359,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.text";
+                        nav: Control.set-text;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.sharp-text ? 1 : 0;
@@ -378,7 +378,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.hud";
+                        nav: Control.set-hud;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.sharp-hud ? 1 : 0;
@@ -397,7 +397,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.smooth";
+                        nav: Control.set-smooth;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.smooth-motion ? 1 : 0;
@@ -416,7 +416,7 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.fill";
+                        nav: Control.set-fill;
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.fill-window ? 1 : 0;
@@ -436,7 +436,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.arena";
+                        nav: Control.set-arena;
                         enabled: SettingsView.arena-supported;
                         value: SettingsView.projection;
                     }
@@ -458,7 +458,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.music";
+                        nav: Control.set-music;
                         value: SettingsView.music;
                     }
                 }
@@ -475,7 +475,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.effects";
+                        nav: Control.set-effects;
                         value: SettingsView.effects;
                     }
                 }
@@ -496,7 +496,7 @@ component SettingsPage inherits Page {
                     Stepper {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.delay";
+                        nav: Control.set-delay;
                         value: SettingsView.input-delay;
                         value-width: 48px;
                         numeric: true;
@@ -540,7 +540,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: (root.control-width - 24px) / 2;
-                        nav: "set.key";
+                        nav: Control.set-key;
                         nav-index: i;
                         value: SettingsView.keys[i];
                         asking: SettingsView.asking-key == i;
@@ -551,7 +551,7 @@ component SettingsPage inherits Page {
                         x: root.control-x + (root.control-width + 24px) / 2;
                         y: 4px;
                         width: (root.control-width - 24px) / 2;
-                        nav: "set.button";
+                        nav: Control.set-button;
                         nav-index: i;
                         value: SettingsView.buttons[i].text;
                         face: SettingsView.buttons[i].face;
@@ -570,7 +570,7 @@ component SettingsPage inherits Page {
                     Button {
                         x: root.control-x;
                         y: 4px;
-                        nav: "set.reset";
+                        nav: Control.set-reset;
                         text: I18n.upper(@tr("Reset controls"));
                     }
                 }
@@ -609,7 +609,7 @@ component SettingsPage inherits Page {
                     Button {
                         x: root.control-x;
                         y: 4px;
-                        nav: "set.folder";
+                        nav: Control.set-folder;
                         text: I18n.upper(@tr("Show folder"));
                     }
                 }
@@ -625,7 +625,7 @@ component SettingsPage inherits Page {
                     Button {
                         x: root.control-x;
                         y: 4px;
-                        nav: "set.about";
+                        nav: Control.set-about;
                         text: I18n.upper(@tr("Show licenses"));
                     }
                 }

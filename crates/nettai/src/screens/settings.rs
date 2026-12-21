@@ -8,6 +8,7 @@
 
 mod about;
 
+use nettai_ui::Control;
 use crate::input::{Action, Bindings, KeyPress, Scroll, key_cap, key_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{MAX_INPUT_DELAY, clean_name};
@@ -26,38 +27,38 @@ pub(crate) use about::place_of;
 
 /// Each group's first control, and the room over it for what the group has above it (its title; in Controls the
 /// columns' heads, in About the version's row): where the list at the left jumps to.
-const GROUPS: [(&str, f32); 6] = [("set.name", 40.0), ("set.picture", 40.0), ("set.music", 40.0), ("set.delay", 40.0), ("set.key", 68.0), ("set.folder", 92.0)];
+const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetKey, 68.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
 
 /// The group a control of the page is in.
-fn group_of(id: &str) -> Option<i32> {
+fn group_of(id: Control) -> Option<i32> {
     Some(match id {
-        "set.name" | "set.language" | "set.updates" => 0,
-        "set.picture" | "set.fullscreen" | "set.motion" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.arena" => 1,
-        "set.music" | "set.effects" => 2,
-        "set.delay" => 3,
-        "set.key" | "set.button" | "set.reset" => 4,
-        "set.folder" | "set.about" => 5,
+        Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
+        Control::SetPicture | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetArena => 1,
+        Control::SetMusic | Control::SetEffects => 2,
+        Control::SetDelay => 3,
+        Control::SetKey | Control::SetButton | Control::SetReset => 4,
+        Control::SetFolder | Control::SetAbout => 5,
         _ => return None,
     })
 }
 
-/// The graphics enhancement a switch is of, by its control's last part (`set.text`, `menu.set.fill`).
-fn enhancement<'a>(e: &'a mut Enhancements, id: &str) -> Option<&'a mut bool> {
-    Some(match id.rsplit_once('.').map_or(id, |(_, last)| last) {
-        "text" => &mut e.text,
-        "hud" => &mut e.hud,
-        "smooth" => &mut e.motion,
-        "fill" => &mut e.fill,
+/// The graphics enhancement a switch is of: Settings' and the match menu's.
+fn enhancement(e: &mut Enhancements, id: Control) -> Option<&mut bool> {
+    Some(match id {
+        Control::SetText | Control::MenuSetText => &mut e.text,
+        Control::SetHud | Control::MenuSetHud => &mut e.hud,
+        Control::SetSmooth | Control::MenuSetSmooth => &mut e.motion,
+        Control::SetFill | Control::MenuSetFill => &mut e.fill,
         _ => return None,
     })
 }
 
 /// Turn the graphics enhancement switch `id` is on or off (none: the other way, as Enter does), as the Settings
 /// screen and the match's menu do.
-pub fn set_enhancement(shell: &mut Shell, id: &str, on: Option<bool>) {
+pub fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
     let mut e = shell.settings.enhancements();
     if let Some(switch) = enhancement(&mut e, id) {
         *switch = on.unwrap_or(!*switch);
@@ -95,7 +96,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
 }
 
 /// The language's choices for its select (control `id`), the one shown marked.
-pub fn pick_language(shell: &mut Shell, id: &str) {
+pub fn pick_language(shell: &mut Shell, id: Control) {
     let offered = crate::lang::offered(shell.i18n.code);
     let options: Vec<String> = offered.iter().map(|(_, name)| name.to_string()).collect();
     let chosen = offered.iter().position(|(code, _)| *code == shell.i18n.code).unwrap_or(0);
@@ -115,7 +116,7 @@ pub fn set_language(shell: &mut Shell, code: &'static str) {
     shell.set_language(code);
 }
 
-pub fn pick_projection(shell: &mut Shell, id: &str) {
+pub fn pick_projection(shell: &mut Shell, id: Control) {
     let ui = shell.ui();
     let view = ui.global::<SettingsView>();
     let names = vec![view.get_orthographic_label().to_string(), view.get_perspective_label().to_string()];
@@ -132,7 +133,7 @@ pub fn set_projection(shell: &mut Shell, perspective: bool) {
 }
 
 /// The picture sizes for their select (control `id`): the largest that fits, then 1 to [`SIZES`] times.
-pub fn pick_picture_size(shell: &mut Shell, id: &str) {
+pub fn pick_picture_size(shell: &mut Shell, id: Control) {
     let largest = shell.ui().global::<SettingsView>().get_largest().to_string();
     let options = std::iter::once(largest).chain((1..=SIZES).map(size_label)).collect();
     shell.pick(id, 0, options, shell.settings.picture_size as usize);
@@ -287,7 +288,7 @@ impl Settings {
         self.show(shell);
     }
 
-    fn set_enhancement(&mut self, shell: &mut Shell, id: &str, on: Option<bool>) {
+    fn set_enhancement(&mut self, shell: &mut Shell, id: Control, on: Option<bool>) {
         set_enhancement(shell, id, on);
         self.show(shell);
     }
@@ -301,8 +302,8 @@ impl Settings {
 }
 
 impl Screen for Settings {
-    fn main(&self) -> &'static str {
-        "set.name"
+    fn main(&self) -> Control {
+        Control::SetName
     }
 
     fn show(&mut self, shell: &mut Shell) {
@@ -320,54 +321,54 @@ impl Screen for Settings {
         }
     }
 
-    fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if self.about.is_open() {
             return self.about.activate(shell, id, index);
         }
         match id {
-            "group" => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
-            "set.language" => pick_language(shell, id),
-            "set.picture" => pick_picture_size(shell, id),
-            "set.arena" => pick_projection(shell, id),
-            "set.fullscreen" => {
+            Control::Group => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
+            Control::SetLanguage => pick_language(shell, id),
+            Control::SetPicture => pick_picture_size(shell, id),
+            Control::SetArena => pick_projection(shell, id),
+            Control::SetFullscreen => {
                 set_full_screen(shell, !shell.settings.full_screen);
                 self.show(shell);
             }
-            "set.motion" => self.set_reduce_motion(shell, !shell.reduces_motion()),
-            "set.updates" => self.set_check_updates(shell, !shell.settings.check_updates),
-            "set.text" | "set.hud" | "set.smooth" | "set.fill" => self.set_enhancement(shell, id, None),
-            "set.key" | "set.button" => self.binding.ask(shell, index, id == "set.button"),
-            "set.reset" => self.binding.reset(shell),
-            "set.folder" => show_folder(&crate::paths::data()),
-            "set.about" => self.about.open(shell),
+            Control::SetMotion => self.set_reduce_motion(shell, !shell.reduces_motion()),
+            Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, None),
+            Control::SetKey | Control::SetButton => self.binding.ask(shell, index, id == Control::SetButton),
+            Control::SetReset => self.binding.reset(shell),
+            Control::SetFolder => show_folder(&crate::paths::data()),
+            Control::SetAbout => self.about.open(shell),
             _ => {}
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
+    fn step(&mut self, shell: &mut Shell, id: Control, _index: i32, by: i32) {
         match id {
-            "set.language" => set_language(shell, crate::lang::step(shell.i18n.code, by)),
-            "set.picture" => {
+            Control::SetLanguage => set_language(shell, crate::lang::step(shell.i18n.code, by)),
+            Control::SetPicture => {
                 step_picture_size(shell, by);
                 self.show(shell);
             }
-            "set.fullscreen" => {
+            Control::SetFullscreen => {
                 set_full_screen(shell, by > 0);
                 self.show(shell);
             }
-            "set.motion" => self.set_reduce_motion(shell, by > 0),
-            "set.updates" => self.set_check_updates(shell, by > 0),
-            "set.arena" => {
+            Control::SetMotion => self.set_reduce_motion(shell, by > 0),
+            Control::SetUpdates => self.set_check_updates(shell, by > 0),
+            Control::SetArena => {
                 set_projection(shell, by > 0);
                 self.show(shell);
             }
-            "set.text" | "set.hud" | "set.smooth" | "set.fill" => self.set_enhancement(shell, id, Some(by > 0)),
-            "set.music" => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
-            "set.effects" => {
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(by > 0)),
+            Control::SetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
+            Control::SetEffects => {
                 self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32);
                 shell.sound.play(Cue::Cursor);
             }
-            "set.delay" => {
+            Control::SetDelay => {
                 shell.settings.input_delay = (shell.settings.input_delay as i32 + by).clamp(0, MAX_INPUT_DELAY as i32) as u32;
                 shell.save_settings();
                 self.show(shell);
@@ -376,32 +377,32 @@ impl Screen for Settings {
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: &str, _index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, id: Control, _index: i32, choice: i32) {
         match id {
-            "set.language" => choose_language(shell, choice),
-            "set.picture" => {
+            Control::SetLanguage => choose_language(shell, choice),
+            Control::SetPicture => {
                 set_picture_size(shell, choice.max(0) as u32);
                 self.show(shell);
             }
-            "set.fullscreen" => {
+            Control::SetFullscreen => {
                 set_full_screen(shell, choice == 1);
                 self.show(shell);
             }
-            "set.motion" => self.set_reduce_motion(shell, choice == 1),
-            "set.updates" => self.set_check_updates(shell, choice == 1),
-            "set.arena" => {
+            Control::SetMotion => self.set_reduce_motion(shell, choice == 1),
+            Control::SetUpdates => self.set_check_updates(shell, choice == 1),
+            Control::SetArena => {
                 set_projection(shell, choice == 1);
                 self.show(shell);
             }
-            "set.text" | "set.hud" | "set.smooth" | "set.fill" => self.set_enhancement(shell, id, Some(choice == 1)),
-            "set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
-            "set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(choice == 1)),
+            Control::SetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
+            Control::SetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
             _ => {}
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
-        if id != "set.name" {
+    fn edit(&mut self, shell: &mut Shell, id: Control, _index: i32, text: &str, done: bool) {
+        if id != Control::SetName {
             return;
         }
         let name = clean_name(text);
@@ -412,13 +413,13 @@ impl Screen for Settings {
         }
     }
 
-    fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if self.about.is_open() {
             return self.about.focused(shell, id, index);
         }
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
-        if id == "group" {
+        if id == Control::Group {
             // The list's row under the cursor: its group comes to the page's top.
             view.set_group(index);
             let (first, room) = GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize];

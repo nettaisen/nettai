@@ -10,6 +10,7 @@
 //!
 //! None of this is there outside the pass: [`net`] and [`builds`] say nothing, and [`frame`] does nothing.
 
+use nettai_ui::Control;
 use super::session::Net;
 use crate::input::Buttons;
 use crate::input::Action;
@@ -508,16 +509,16 @@ fn act(action: Action) -> Step {
     step(move |app| app.act(action))
 }
 
-fn focus(id: &'static str, index: i32) -> Step {
+fn focus(id: Control, index: i32) -> Step {
     step(move |app| app.shell.nav.focus(id, index))
 }
 
 /// The pointer moved onto the middle of the control `id` (none: the window's top left corner, on nothing).
-fn pointer_on(id: &'static str) -> Step {
+fn pointer_on(id: Control) -> Step {
     Box::new(move |ui, app, _| {
         let registry = app.borrow().shell.nav.registry();
         let at = registry.borrow().rect(&crate::nav::Key::new(id, 0));
-        let position = at.filter(|_| !id.is_empty()).map_or(slint::LogicalPosition::new(1.0, 1.0), |r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0));
+        let position = at.filter(|_| id != Control::None).map_or(slint::LogicalPosition::new(1.0, 1.0), |r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0));
         ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
     })
 }
@@ -528,12 +529,12 @@ fn typed(text: &'static str) -> Step {
 }
 
 /// A control of Play pressed, as a click presses it.
-fn press(id: &'static str) -> Step {
+fn press(id: Control) -> Step {
     press_at(id, 0)
 }
 
 /// One of several controls of a name, pressed.
-fn press_at(id: &'static str, index: i32) -> Step {
+fn press_at(id: Control, index: i32) -> Step {
     step(move |app| {
         app.shell.nav.focus(id, index);
         app.input(crate::shell::NavInput::Activate(id.into(), index));
@@ -635,29 +636,29 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
 
     // The builds, and the row: the focus a step along the row; the pointer on HOST (a desktop's: a touch has no
     // hover), with the focus elsewhere.
-    add(SETTLE, focus("invite", 0));
+    add(SETTLE, focus(Control::Invite, 0));
     shot(add, "play", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "play-focus", Pair::Second);
     if !phone {
-        add(SETTLE, focus("builds", 0));
-        add(SETTLE, pointer_on("invite"));
+        add(SETTLE, focus(Control::Builds, 0));
+        add(SETTLE, pointer_on(Control::Invite));
         shot(add, "play-host-hover", Pair::None);
-        add(SETTLE, pointer_on(""));
+        add(SETTLE, pointer_on(Control::None));
         add(SETTLE, step(|app| app.shell.nav.show_cursor(true, false)));
     }
-    add(SETTLE, focus("code", 0));
+    add(SETTLE, focus(Control::Code, 0));
     // A code typed, in small letters with a space, as the field keeps it; a code no match has.
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, typed("zz9 zz"));
     shot(add, "play-code", Pair::None);
     add(SETTLE, typed("zz9 zz9"));
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, press("join"));
+    add(SETTLE, press(Control::Join));
     reach(add, |_, ui| !ui.global::<PlayView>().get_message_quiet());
     shot(add, "play-no-match", Pair::None);
     // The code's six boxes, as a pad's confirm on the field opens them: the focus a box along.
-    add(SETTLE, focus("code", 0));
+    add(SETTLE, focus(Control::Code, 0));
     add(SETTLE, step(|app| app.with_screen(ScreenId::Play, |s, shell| {
         let confirm = shell.bindings.confirm_button();
         s.button(shell, confirm);
@@ -673,41 +674,41 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     fn choose_build(index: usize) -> Step {
         step(move |app| {
             if app.shell.scale.phone {
-                app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, "build", 0, index as i32));
+                app.with_screen(ScreenId::Play, |s, shell| s.choose(shell, Control::Build, 0, index as i32));
             } else {
-                app.shell.nav.focus("builds", index as i32);
+                app.shell.nav.focus(Control::Builds, index as i32);
             }
         })
     }
     add(SETTLE, choose_build(BUILDS.len() - 1));
-    add(SETTLE, press("invite"));
+    add(SETTLE, press(Control::Invite));
     shot(add, "play-build-unusable", Pair::None);
     add(SETTLE, choose_build(0));
 
     // A direct connection: the focus a step down; an address that isn't one.
-    add(SETTLE, press("direct"));
+    add(SETTLE, press(Control::Direct));
     // (The dialog opens editing the address; Back ends the edit and leaves the dialog open.)
     shot(add, "play-direct", Pair::None);
     add(SETTLE, act(Action::Back));
     shot(add, "play-direct-field", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "play-direct-focus", Pair::Second);
-    add(SETTLE, focus("direct.address", 0));
+    add(SETTLE, focus(Control::DirectAddress, 0));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, typed("192.168.1.20"));
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, press("direct.connect"));
+    add(SETTLE, press(Control::DirectConnect));
     shot(add, "play-direct-bad-address", Pair::None);
-    add(SETTLE, press("direct.cancel"));
+    add(SETTLE, press(Control::DirectCancel));
 
     // An invite: the lobby with its code in the other player's place, and a practice session in this player's (on
     // a phone, asked for under it, and filling the window); the practice menu over that, the usual one with
     // CANCEL INVITE in EXIT's place (on a phone with Stop practice at its top, the way back to the invite).
-    add(SETTLE, press("invite"));
+    add(SETTLE, press(Control::Invite));
     reach(add, |_, ui| waiting(ui));
     if phone {
         shot(add, "play-waiting", Pair::None);
-        add(SETTLE, press("wait.train"));
+        add(SETTLE, press(Control::WaitTrain));
     }
     reach(add, |app, _| practicing(app));
     add(2500, step(|_| {}));
@@ -715,7 +716,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, step(|app| app.shell.open_menu()));
     shot(add, "play-waiting-menu", Pair::None);
     if phone {
-        add(SETTLE, press_at("menu.rows.added", 0));
+        add(SETTLE, press_at(Control::MenuRowsAdded, 0));
         reach(add, |app, ui| app.shell.battle.is_none() && waiting(ui));
     } else {
         add(SETTLE, step(|app| app.shell.close_menu()));
@@ -723,7 +724,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     }
     // The host sets the match's settings before anyone has come: Open setups on (the match the walk plays has
     // them: both builds show in it). (The pointer's way: on a desktop the keys are the practice battle's.)
-    add(SETTLE, step(|app| app.with_screen(ScreenId::Play, |s, shell| s.step(shell, "lobby.open", 0, 1))));
+    add(SETTLE, step(|app| app.with_screen(ScreenId::Play, |s, shell| s.step(shell, Control::LobbyOpen, 0, 1))));
     reach(add, |_, ui| waiting(ui) && ui.global::<PlayView>().get_open());
     shot(add, "play-waiting-open-setups", Pair::None);
 
@@ -732,11 +733,11 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::Weak))));
     reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
     reach(add, |_, ui| ui.global::<PlayView>().get_open() && with_rig(|rig| rig.peer.as_ref().and_then(|p| p.lobby.as_ref()).is_some_and(|l| l.settings().open_setups)) == Some(true));
-    add(SETTLE, focus("lobby.ready", 0));
+    add(SETTLE, focus(Control::LobbyReady, 0));
     shot(add, "play-lobby", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "play-lobby-focus", Pair::Second);
-    add(SETTLE, focus("lobby.first-to", 0));
+    add(SETTLE, focus(Control::LobbyFirstTo, 0));
     // (A setting is taken to change: Enter, then the arrows. Taken before the pair's first, so the footer's hints are
     // the same in both.)
     add(SETTLE, act(Action::Confirm));
@@ -748,14 +749,14 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, act(Action::Left));
     add(SETTLE, act(Action::Left));
     reach(add, |_, ui| ui.global::<PlayView>().get_first_to() == 1);
-    add(SETTLE, focus("lobby.delay", 0));
+    add(SETTLE, focus(Control::LobbyDelay, 0));
     add(SETTLE, act(Action::Confirm));
     shot(add, "play-lobby-delay", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "play-lobby-delay-5", Pair::Second);
     add(SETTLE, act(Action::Left));
     // Another build.
-    add(SETTLE, press("lobby.change"));
+    add(SETTLE, press(Control::LobbyChange));
     shot(add, "play-lobby-change", Pair::None);
     add(SETTLE, act(Action::Back));
     // Esc in the lobby asks before the other player is left, Cancel focused; Cancel stays.
@@ -772,7 +773,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     // The other player ready; then this one, the other's loading held: the two cards, a bar each.
     add(SETTLE, peer(|p| p.wishes.ready = true));
     reach(add, |_, ui| ui.global::<PlayView>().get_their_ready());
-    add(SETTLE, focus("lobby.ready", 0));
+    add(SETTLE, focus(Control::LobbyReady, 0));
     shot(add, "play-lobby-their-ready", Pair::None);
     add(
         SETTLE,
@@ -781,7 +782,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
             with_peer(|p| p.wishes.hold_loading = Some(0.74));
         }),
     );
-    add(SETTLE, press("lobby.ready"));
+    add(SETTLE, press(Control::LobbyReady));
     reach(add, |app, _| app.shell.loading_battle());
     add(1200, step(|_| {}));
     shot(add, "play-loading", Pair::None);
@@ -815,10 +816,10 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
         }),
     );
     shot(add, "play-match-menu", Pair::None);
-    for (item, name) in [("menu.controls", "play-match-controls"), ("menu.settings", "play-match-settings")] {
+    for (item, name) in [(Control::MenuControls, "play-match-controls"), (Control::MenuSettings, "play-match-settings")] {
         add(SETTLE, press(item));
         shot(add, name, Pair::None);
-        add(SETTLE, press("menu.back"));
+        add(SETTLE, press(Control::MenuBack));
     }
     // Tab over the menu shows the builds over it, and they scroll by the keys and the pad: Down and Page Down,
     // then to their end and back.
@@ -872,29 +873,29 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     // focus on it: the other player's lobby takes it. Then a build the settings can't play, chosen in the lobby: READY
     // is refused, and the line says why; the first build again.
     let senior = || nettai_match::ruleset::Name::Preset("senior".into());
-    add(SETTLE, focus("lobby.ruleset", 0));
+    add(SETTLE, focus(Control::LobbyRuleset, 0));
     shot(add, "play-lobby-ruleset", Pair::First);
     add(SETTLE, act(Action::Right));
     reach(add, move |_, _| with_rig(|rig| rig.peer.as_ref().and_then(|p| p.lobby.as_ref()).is_some_and(|l| l.settings().ruleset.name == senior())) == Some(true));
     shot(add, "play-lobby-ruleset-senior", Pair::Second);
-    add(SETTLE, press("lobby.change"));
-    add(SETTLE, press_at("change.builds", BUILDS.len() as i32 - 1));
+    add(SETTLE, press(Control::LobbyChange));
+    add(SETTLE, press_at(Control::ChangeBuilds, BUILDS.len() as i32 - 1));
     reach(add, |_, ui| !ui.global::<PlayView>().get_changing());
-    add(SETTLE, press("lobby.ready"));
+    add(SETTLE, press(Control::LobbyReady));
     reach(add, |_, ui| ui.global::<PlayView>().get_note() == LobbyNote::Unusable && !ui.global::<PlayView>().get_ready());
     shot(add, "play-lobby-build-unusable", Pair::None);
-    add(SETTLE, press("lobby.change"));
-    add(SETTLE, press_at("change.builds", 0));
+    add(SETTLE, press(Control::LobbyChange));
+    add(SETTLE, press_at(Control::ChangeBuilds, 0));
     reach(add, |_, ui| !ui.global::<PlayView>().get_changing() && ui.global::<PlayView>().get_note() != LobbyNote::Unusable);
 
     // A second match on the same link, under Mixed and with the setups not open; the other player leaves it:
     // both are back in the lobby, which says why.
-    add(SETTLE, focus("lobby.open", 0));
+    add(SETTLE, focus(Control::LobbyOpen, 0));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, act(Action::Left));
     reach(add, |_, ui| !ui.global::<PlayView>().get_open());
     add(SETTLE, peer(|p| p.wishes.ready = true));
-    add(SETTLE, press("lobby.ready"));
+    add(SETTLE, press(Control::LobbyReady));
     reach(add, |app, _| app.shell.battle.as_ref().is_some_and(|b| b.kind == BattleKind::Online));
     add(3000, step(|app| app.shell.keys.tab = true));
     shot(add, "play-match-setups-hidden", Pair::None);
@@ -924,42 +925,42 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
 
     // The other ways in, run end to end with no shot of their own: the app's player hosts directly and the
     // other joins its address; then the lobby's own Leave.
-    add(SETTLE, press("direct"));
-    add(SETTLE, press("direct.host"));
+    add(SETTLE, press(Control::Direct));
+    add(SETTLE, press(Control::DirectHost));
     reach(add, |_, ui| waiting(ui));
     shot(add, "play-waiting-direct", Pair::None);
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::New))));
     reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
-    add(SETTLE, press("lobby.leave"));
+    add(SETTLE, press(Control::LobbyLeave));
     reach(add, |_, ui| part(ui) == PlayPart::Builds);
 
     // An invite canceled from the lobby while its practice runs (on a phone, its practice stopped from the menu
     // first, since it covers the lobby): the builds again.
-    add(SETTLE, press("invite"));
+    add(SETTLE, press(Control::Invite));
     reach(add, |_, ui| waiting(ui));
     if phone {
-        add(SETTLE, press("wait.train"));
+        add(SETTLE, press(Control::WaitTrain));
         reach(add, |app, _| practicing(app));
         add(SETTLE, step(|app| app.shell.open_menu()));
-        add(SETTLE, press_at("menu.rows.added", 0));
+        add(SETTLE, press_at(Control::MenuRowsAdded, 0));
         reach(add, |app, ui| app.shell.battle.is_none() && waiting(ui));
     } else {
         reach(add, |app, _| practicing(app));
     }
-    add(SETTLE, press("wait.cancel"));
+    add(SETTLE, press(Control::WaitCancel));
     reach(add, |app, ui| app.shell.battle.is_none() && part(ui) == PlayPart::Builds);
 
     // The other player comes with a build that breaks a rule: its own lobby won't make it ready, and this
     // player, ready, waits for it. Then the lobby's Leave.
-    add(SETTLE, press("invite"));
+    add(SETTLE, press(Control::Invite));
     reach(add, |_, ui| waiting(ui));
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::Broken))));
     reach(add, |_, ui| together(ui));
     add(SETTLE, peer(|p| p.wishes.ready = true));
-    add(SETTLE, press("lobby.ready"));
+    add(SETTLE, press(Control::LobbyReady));
     add(2000, step(|_| {}));
     reach(add, |_, ui| ui.global::<PlayView>().get_ready() && !ui.global::<PlayView>().get_their_ready() && ui.global::<PlayView>().get_note() == LobbyNote::Them);
-    add(SETTLE, press("lobby.leave"));
+    add(SETTLE, press(Control::LobbyLeave));
     reach(add, |_, ui| part(ui) == PlayPart::Builds);
 
     // The other player invites, and the app's player joins by the code, typed: the lobby as the joiner (the
@@ -967,27 +968,27 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     // in the lobby.
     add(SETTLE, step(|app| come(app, Comes::Inviting)));
     reach(add, |_, _| peer_code().is_some());
-    add(SETTLE, focus("code", 0));
+    add(SETTLE, focus(Control::Code, 0));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, step(|app| app.input(crate::shell::NavInput::Edited(peer_code().unwrap_or_default().to_lowercase()))));
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, press("join"));
+    add(SETTLE, press(Control::Join));
     reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
-    add(SETTLE, focus("lobby.ready", 0));
+    add(SETTLE, focus(Control::LobbyReady, 0));
     shot(add, "play-lobby-joined", Pair::None);
     add(SETTLE, peer(|p| p.wishes.ready = true));
-    add(SETTLE, press("lobby.ready"));
+    add(SETTLE, press(Control::LobbyReady));
     reach(add, |app, _| app.shell.battle.as_ref().is_some_and(|b| b.kind == BattleKind::Online));
     add(4000, step(|_| {}));
     shot(add, "play-match-joined", Pair::None);
     add(SETTLE, step(|app| app.shell.open_menu()));
-    add(SETTLE, press("menu.leave"));
+    add(SETTLE, press(Control::MenuLeave));
     reach(add, |app, ui| app.shell.battle.is_none() && part(ui) == PlayPart::Lobby);
     shot(add, "play-lobby-left-match", Pair::None);
     // Esc, and LEAVE in the question: the builds again.
     add(SETTLE, act(Action::Back));
     reach(add, |app, _| app.shell.dialog.is_some());
-    add(SETTLE, focus("dialog.button", 1));
+    add(SETTLE, focus(Control::DialogButton, 1));
     add(SETTLE, act(Action::Confirm));
     reach(add, |_, ui| part(ui) == PlayPart::Builds);
 
@@ -1032,17 +1033,17 @@ pub fn apart(add: &mut dyn FnMut(u64, Step), hosts: bool) {
             app.go_now(ScreenId::Play);
         }),
     );
-    add(SETTLE, press("direct"));
+    add(SETTLE, press(Control::Direct));
     if hosts {
-        add(SETTLE, press("direct.host"));
+        add(SETTLE, press(Control::DirectHost));
         add(SETTLE, until(|_, ui| waiting(ui)));
         add(SETTLE, step(|_| crate::errors::log("play apart", &"hosting")));
     } else {
-        add(SETTLE, focus("direct.address", 0));
+        add(SETTLE, focus(Control::DirectAddress, 0));
         add(SETTLE, act(Action::Confirm));
         add(SETTLE, step(|app| app.input(crate::shell::NavInput::Edited(format!("127.0.0.1:{APART_PORT}").into()))));
         add(SETTLE, act(Action::Confirm));
-        add(SETTLE, press("direct.connect"));
+        add(SETTLE, press(Control::DirectConnect));
     }
     // (The other app may still be loading its game: each wait is a minute at most.)
     for _ in 0..5 {
@@ -1060,7 +1061,7 @@ pub fn apart(add: &mut dyn FnMut(u64, Step), hosts: bool) {
         add(AWAY, away("minimize", false));
         add(4000, away("hide", true));
         add(AWAY, away("hide", false));
-        add(4000, press("lobby.ready"));
+        add(4000, press(Control::LobbyReady));
         add(SETTLE, until(|app, _| in_match(app)));
         // In the match (the two are through their first custom screens by then).
         add(12000, away("minimize", true));
@@ -1068,13 +1069,13 @@ pub fn apart(add: &mut dyn FnMut(u64, Step), hosts: bool) {
         add(4000, away("hide", true));
         add(AWAY, away("hide", false));
         add(4000, step(|app| app.shell.open_menu()));
-        add(SETTLE, press("menu.leave"));
+        add(SETTLE, press(Control::MenuLeave));
         add(SETTLE, until(|app, ui| app.shell.battle.is_none() && part(ui) == PlayPart::Lobby));
-        add(3000, press("lobby.leave"));
+        add(3000, press(Control::LobbyLeave));
         add(SETTLE, until(|_, ui| part(ui) == PlayPart::Builds));
     } else {
         // Ready at once; then for as long as the host keeps the two together.
-        add(1000, press("lobby.ready"));
+        add(1000, press(Control::LobbyReady));
         for _ in 0..3 {
             add(SETTLE, until(|app, _| in_match(app)));
         }
@@ -1104,15 +1105,15 @@ pub fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnMut(u64,
         }),
     );
     // (The screen arrives first: a press is for a control that is there.)
-    add(800, press("invite"));
+    add(800, press(Control::Invite));
     reach(add, |_, ui| waiting(ui));
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::New))));
     reach(add, |_, ui| together(ui));
     // (The other player has come by now: their card is taken away, and comes as it came.)
     add(800, Box::new(|ui, _, _| ui.global::<PlayView>().set_their_present(false)));
     burst(add, "lobby-opponent-joins", &[0, 40, 80, 130, 200, 320], Box::new(|ui, _, _| ui.global::<PlayView>().set_their_present(true)));
-    burst(add, "lobby-ready-stamps", &[0, 30, 60, 100, 160, 280], press("lobby.ready"));
-    add(SETTLE, press("lobby.leave"));
+    burst(add, "lobby-ready-stamps", &[0, 30, 60, 100, 160, 280], press(Control::LobbyReady));
+    add(SETTLE, press(Control::LobbyLeave));
     add(
         SETTLE,
         step(|app| {

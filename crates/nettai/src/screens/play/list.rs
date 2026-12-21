@@ -8,6 +8,8 @@
 //! build's menu (⋯, or a right click on its row: `Shell::pick_menu`) has DUPLICATE (whose copy opens in the editor)
 //! and, apart, DELETE (which asks once, Cancel focused). A build is renamed in the editor, its header's name a field (docs/design/app-ui.md §2.74).
 
+use nettai_ui::Control;
+use crate::control::Part;
 use super::{Play, remembered_build};
 use crate::builds::store::{self, Build};
 use crate::builds::{self, Kit, import};
@@ -95,7 +97,7 @@ impl Play {
             .map(|w| w.to_string())
             .collect();
         let apart = actions.iter().position(|a| *a == MenuAction::Delete);
-        shell.pick_menu("more", 0, at, words, apart);
+        shell.pick_menu(Control::More, 0, at, words, apart);
     }
 
     /// A choice of the build's menu, by its place in it.
@@ -138,7 +140,7 @@ impl Play {
 
     pub(super) fn close_dialog(&mut self, shell: &mut Shell) {
         if self.naming.take().is_some() {
-            shell.nav.close("name.");
+            shell.nav.close(Part::Name);
         }
         self.show_dialog(shell);
     }
@@ -147,7 +149,7 @@ impl Play {
     fn open_dialog(&mut self, shell: &mut Shell, naming: Naming) {
         self.naming = Some(naming);
         self.show_dialog(shell);
-        shell.nav.open_editing("name.", Key::new("name.name", 0));
+        shell.nav.open_editing(Part::Name, Key::new(Control::NameName, 0));
     }
 
     /// NEW BUILD: a name not taken, and the game's first version.
@@ -189,7 +191,7 @@ impl Play {
         let Some(kit) = builds::kit(shell) else { return };
         match self.naming.take() {
             Some(Naming { name, version }) if !name.trim().is_empty() => {
-                shell.nav.close("name.");
+                shell.nav.close(Part::Name);
                 self.show_dialog(shell);
                 self.create(shell, &kit, name.trim_end(), version);
             }
@@ -208,9 +210,9 @@ impl Play {
         self.chosen = usize::MAX;
         self.show(shell);
         match (self.builds.is_empty(), shell.scale.phone) {
-            (true, _) => shell.nav.focus("new", 0),
-            (false, true) => shell.nav.focus("build", 0),
-            (false, false) => shell.nav.focus("builds", self.chosen as i32),
+            (true, _) => shell.nav.focus(Control::New, 0),
+            (false, true) => shell.nav.focus(Control::Build, 0),
+            (false, false) => shell.nav.focus(Control::Builds, self.chosen as i32),
         }
     }
 

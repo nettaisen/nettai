@@ -58,6 +58,8 @@ mod tour {
     pub fn heard(_now: Instant, _datagrams: usize, _down: bool) {}
 }
 
+use nettai_ui::Control;
+use crate::control::{CODE_BOXES, ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play as Played};
 use crate::input::Buttons;
 use crate::builds::{self, overview, shelf, words};
@@ -352,9 +354,9 @@ impl Default for Play {
     }
 }
 
-/// A box of the code's six, by its place: its control's name.
-fn code_box(at: usize) -> String {
-    format!("boxes.{at}")
+/// A box of the code's six, by its place.
+fn code_box(at: usize) -> Control {
+    CODE_BOXES[at]
 }
 
 /// What the direct connection's address field keeps of what was typed: the text without spaces or control
@@ -401,11 +403,11 @@ impl Play {
     }
 
     /// The part's name for the focus's memory, and its main control.
-    fn view(&self) -> (&'static str, &'static str) {
+    fn view(&self) -> (&'static str, Control) {
         match (self.part(), &self.stage) {
-            (PlayPart::Builds, _) => ("play", "builds"),
-            (_, Stage::Waiting) => ("play.waiting", "wait.copy"),
-            _ => ("play.lobby", "lobby.ready"),
+            (PlayPart::Builds, _) => ("play", Control::Builds),
+            (_, Stage::Waiting) => ("play.waiting", Control::WaitCopy),
+            _ => ("play.lobby", Control::LobbyReady),
         }
     }
 
@@ -579,7 +581,7 @@ impl Play {
         self.wait_checked = None;
         self.live = Live::default();
         self.changing = false;
-        shell.nav.close("change.");
+        shell.nav.close(Part::Change);
         self.close_rules(shell);
         shell.stay_awake = false;
         self.set_peek(shell, false);
@@ -604,7 +606,7 @@ impl Play {
         self.session = None;
         self.drop_session(shell);
         self.direct = None;
-        shell.nav.close("direct.");
+        shell.nav.close(Part::Direct);
         self.show(shell);
         if let Some(error) = error {
             let button = shell.ui().global::<PlayView>().get_back_to_play();
@@ -634,7 +636,7 @@ impl Play {
     fn wait(&mut self, shell: &mut Shell) {
         self.stage = Stage::Waiting;
         self.direct = None;
-        shell.nav.close("direct.");
+        shell.nav.close(Part::Direct);
         // (Not in the screenshot pass: it leaves the player's clipboard alone.)
         let invite = self.invite();
         if !invite.is_empty() && !shell.still {
@@ -734,7 +736,7 @@ impl Play {
         }
         self.stage = Stage::Lobby;
         self.direct = None;
-        shell.nav.close("direct.");
+        shell.nav.close(Part::Direct);
         self.problem = None;
         self.live = Live::default();
         self.show_card(shell);
@@ -784,7 +786,7 @@ impl Play {
         });
         self.stage = Stage::Loading { seed: agreed.seed, gate };
         self.changing = false;
-        shell.nav.close("change.");
+        shell.nav.close(Part::Change);
         self.close_rules(shell);
         self.agreed = Some(agreed);
         self.show_match(shell);
@@ -834,7 +836,7 @@ impl Play {
         view.set_result_shown(true);
         self.heard = ResultHeard::default();
         self.set_peek(shell, false);
-        shell.cover_battle("result.", Some(Key::new("result.go", 0)));
+        shell.cover_battle(Part::Result, Some(Key::new(Control::ResultGo, 0)));
         true
     }
 
@@ -862,7 +864,7 @@ impl Play {
         let view = ui.global::<PlayView>();
         if view.get_result_shown() {
             view.set_result_shown(false);
-            shell.cover_battle("result.", None);
+            shell.cover_battle(Part::Result, None);
         }
     }
 
@@ -1042,7 +1044,7 @@ impl Play {
         self.show_match(shell);
     }
 
-    fn set_enhancement(&mut self, shell: &mut Shell, id: &str, on: Option<bool>) {
+    fn set_enhancement(&mut self, shell: &mut Shell, id: Control, on: Option<bool>) {
         settings::set_enhancement(shell, id, on);
         self.show_match(shell);
     }
@@ -1212,7 +1214,7 @@ impl Play {
         let view = ui.global::<PlayView>();
         view.set_page(page);
         // (The page's main control: the menu's first item, a page's Back.)
-        shell.nav.focus(if page == MatchPage::Menu { "menu.resume" } else { "menu.back" }, 0);
+        shell.nav.focus(if page == MatchPage::Menu { Control::MenuResume } else { Control::MenuBack }, 0);
     }
 
     /// The builds show over the match (Tab or Select held), to be scrolled.
@@ -1274,11 +1276,11 @@ impl Play {
         }
         // (The focus comes to each box on the character it shows, not the one it last left it on.)
         for (at, row) in rows.iter().enumerate() {
-            shell.nav.set_row(&code_box(at), *row as i32);
+            shell.nav.set_row(code_box(at), *row as i32);
         }
         self.boxes = Some(rows);
         self.problem = None;
-        shell.nav.open("boxes.", Key::new(&code_box(0), rows[0] as i32));
+        shell.nav.open(Part::Boxes, Key::new(code_box(0), rows[0] as i32));
         self.show(shell);
     }
 
@@ -1287,7 +1289,7 @@ impl Play {
         if let Some(rows) = self.boxes.take() {
             self.code = rows.iter().filter_map(|row| ALPHABET.chars().nth(*row)).collect();
         }
-        shell.nav.close("boxes.");
+        shell.nav.close(Part::Boxes);
         self.show(shell);
     }
 
@@ -1312,7 +1314,7 @@ impl Play {
 
     /// The box the focus is on.
     fn box_focused(shell: &Shell) -> Option<usize> {
-        shell.nav.focused().and_then(|k| k.id.strip_prefix("boxes.")).and_then(|at| at.parse().ok())
+        shell.nav.focused().and_then(|k| k.id.code_box())
     }
 
     // ---- The direct connection's dialog ------------------------------------------------------------------
@@ -1320,7 +1322,7 @@ impl Play {
     fn open_direct(&mut self, shell: &mut Shell) {
         self.direct = Some(Direct { host_address: session::host_address(session::DIRECT_PORT), ..Direct::default() });
         self.problem = None;
-        shell.nav.open_editing("direct.", Key::new("direct.address", 0));
+        shell.nav.open_editing(Part::Direct, Key::new(Control::DirectAddress, 0));
         self.show(shell);
     }
 
@@ -1331,7 +1333,7 @@ impl Play {
             self.drop_session(shell);
         }
         self.direct = None;
-        shell.nav.close("direct.");
+        shell.nav.close(Part::Direct);
         self.show(shell);
     }
 }
@@ -1566,7 +1568,7 @@ impl Play {
 }
 
 impl Screen for Play {
-    fn main(&self) -> &'static str {
+    fn main(&self) -> Control {
         self.view().1
     }
 
@@ -1600,16 +1602,16 @@ impl Screen for Play {
         // The list's cursor is on the chosen build (the chosen one is the one under it): as the screen is
         // shown, and when the list was read again under the cursor. With no build, NEW BUILD.
         if part == PlayPart::Builds && self.naming.is_none() {
-            let on_list = shell.nav.focused().is_some_and(|k| k.id == "builds" || k.id == "build");
+            let on_list = shell.nav.focused().is_some_and(|k| k.id == Control::Builds || k.id == Control::Build);
             if self.builds.is_empty() {
                 if self.fresh || on_list {
-                    shell.nav.focus("new", 0);
+                    shell.nav.focus(Control::New, 0);
                 }
             } else if self.fresh || on_list {
                 match shell.scale.phone {
                     // (On a phone the builds are one box.)
-                    true => shell.nav.focus("build", 0),
-                    false => shell.nav.focus("builds", self.chosen as i32),
+                    true => shell.nav.focus(Control::Build, 0),
+                    false => shell.nav.focus(Control::Builds, self.chosen as i32),
                 }
             }
         }
@@ -1669,16 +1671,16 @@ impl Screen for Play {
         }
         self.drop_session(shell);
         self.direct = None;
-        shell.nav.close("direct.");
+        shell.nav.close(Part::Direct);
         self.boxes = None;
-        shell.nav.close("boxes.");
+        shell.nav.close(Part::Boxes);
         self.close_dialog(shell);
         self.problem = None;
         self.notice.clear();
         self.fresh = true;
     }
 
-    fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         // (The ruleset's page's controls are its own.)
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
@@ -1687,14 +1689,14 @@ impl Screen for Play {
         // (A control of a part that isn't shown any more does nothing: a press may come as the part changes.)
         let part = self.part();
         let of_its_part = match id {
-            "builds" | "build" | "new" | "edit" | "more" | "invite" | "join" | "direct" => part == PlayPart::Builds,
-            "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
+            Control::Builds | Control::Build | Control::New | Control::Edit | Control::More | Control::Invite | Control::Join | Control::Direct => part == PlayPart::Builds,
+            Control::WaitCopy | Control::WaitCancel | Control::WaitTrain => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.rules" | "lobby.delay" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
-            _ if id.starts_with("name.") => self.naming.is_some(),
-            _ if id.starts_with("direct.") => self.direct.is_some(),
-            _ if id.starts_with("boxes.") => self.boxes.is_some(),
-            _ if id.starts_with("lobby.") || id.starts_with("change.") => matches!(self.stage, Stage::Lobby),
+            Control::LobbyFirstTo | Control::LobbyOpen | Control::LobbyCustomTime | Control::LobbyRuleset | Control::LobbyRules | Control::LobbyDelay => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            _ if id.part() == Some(Part::Name) => self.naming.is_some(),
+            _ if id.part() == Some(Part::Direct) => self.direct.is_some(),
+            _ if id.part() == Some(Part::Boxes) => self.boxes.is_some(),
+            _ if id.part() == Some(Part::Lobby) || id.part() == Some(Part::Change) => matches!(self.stage, Stage::Lobby),
             _ => true,
         };
         if !of_its_part {
@@ -1703,56 +1705,56 @@ impl Screen for Play {
         match id {
             // ---- The builds, what is done with them, and the row.
             // (On a phone the builds are one box, which opens them as a sheet.)
-            "build" => {
+            Control::Build => {
                 let names = self.builds.iter().map(|b| b.name().to_string()).collect();
-                shell.pick("build", 0, names, self.chosen);
+                shell.pick(Control::Build, 0, names, self.chosen);
             }
-            "builds" => {
+            Control::Builds => {
                 self.choose_build(shell, index.max(0) as usize);
-                shell.nav.focus("invite", 0);
+                shell.nav.focus(Control::Invite, 0);
             }
-            "new" => self.ask_new(shell),
-            "edit" => self.edit_chosen(shell),
-            "more" => self.open_menu(shell, &Key::new("more", 0)),
-            "name.confirm" => self.confirm(shell),
-            "name.cancel" => self.close_dialog(shell),
+            Control::New => self.ask_new(shell),
+            Control::Edit => self.edit_chosen(shell),
+            Control::More => self.open_menu(shell, &Key::new(Control::More, 0)),
+            Control::NameConfirm => self.confirm(shell),
+            Control::NameCancel => self.close_dialog(shell),
             // (New builds of saves: the system's file dialog, as the dialog closes.)
-            "name.save" => {
+            Control::NameSave => {
                 self.close_dialog(shell);
                 self.import_chosen_files(shell);
             }
             // (Enter on the versions takes the other one.)
-            "name.version" => self.step(shell, id, index, 1),
-            "invite" => {
+            Control::NameVersion => self.step(shell, id, index, 1),
+            Control::Invite => {
                 self.problem = self.connect(shell, Way::Invite).err();
                 self.refuse_or_show(shell);
             }
-            "join" => {
+            Control::Join => {
                 self.problem = self.connect(shell, Way::Code(self.code.clone())).err();
                 self.refuse_or_show(shell);
             }
             // (The browser has no direct links: its button isn't there.)
-            "direct" if !cfg!(target_arch = "wasm32") => self.open_direct(shell),
+            Control::Direct if !cfg!(target_arch = "wasm32") => self.open_direct(shell),
             // ---- The code's boxes: Enter on one goes to the next, and from the last to JOIN.
-            "boxes.join" => {
+            Control::BoxesJoin => {
                 self.close_boxes(shell);
                 self.problem = self.connect(shell, Way::Code(self.code.clone())).err();
                 self.refuse_or_show(shell);
             }
-            "boxes.cancel" => self.close_boxes(shell),
-            _ if id.starts_with("boxes.") => match Play::box_focused(shell) {
+            Control::BoxesCancel => self.close_boxes(shell),
+            _ if id.part() == Some(Part::Boxes) => match Play::box_focused(shell) {
                 Some(at) if at + 1 < CODE_LENGTH => {
                     let row = self.boxes.map_or(0, |rows| rows[at + 1]);
-                    shell.nav.focus(&code_box(at + 1), row as i32);
+                    shell.nav.focus(code_box(at + 1), row as i32);
                 }
-                _ => shell.nav.focus("boxes.join", 0),
+                _ => shell.nav.focus(Control::BoxesJoin, 0),
             },
             // ---- The direct connection's dialog.
-            "direct.copy" => {
+            Control::DirectCopy => {
                 let address = self.direct.as_ref().map(|d| d.host_address.clone()).unwrap_or_default();
                 self.copy(shell, &address);
             }
-            "direct.host" => {
+            Control::DirectHost => {
                 let problem = self.connect(shell, Way::Host).err();
                 if let Some(direct) = &mut self.direct {
                     (direct.host_problem, direct.join_problem) = (problem, None);
@@ -1760,7 +1762,7 @@ impl Screen for Play {
                     self.show(shell);
                 }
             }
-            "direct.connect" => {
+            Control::DirectConnect => {
                 let address = self.direct.as_ref().map(|d| d.address.clone()).unwrap_or_default();
                 let problem = direct_address(&address).and_then(|address| self.connect(shell, Way::Address(address))).err();
                 if let Some(direct) = &mut self.direct {
@@ -1771,16 +1773,16 @@ impl Screen for Play {
                 }
                 self.show(shell);
             }
-            "direct.cancel" => self.close_direct(shell),
+            Control::DirectCancel => self.close_direct(shell),
             // ---- Waiting.
-            "wait.copy" => {
+            Control::WaitCopy => {
                 let invite = self.invite();
                 self.copy(shell, &invite);
             }
-            "wait.cancel" => self.leave(shell),
-            "wait.train" => self.train(shell),
+            Control::WaitCancel => self.leave(shell),
+            Control::WaitTrain => self.train(shell),
             // ---- The lobby.
-            "lobby.ready" => {
+            Control::LobbyReady => {
                 // (The lobby's answer is the mark: a build the settings can't play isn't made ready, and the line
                 // says why.)
                 if let Some(lobby) = self.session.as_mut().and_then(Session::lobby)
@@ -1791,31 +1793,31 @@ impl Screen for Play {
                 self.ended = None;
                 shell.ui().global::<PlayView>().set_note_error(Default::default());
             }
-            "lobby.first-to" | "lobby.custom-time" => self.step(shell, id, index, 1),
-            "lobby.open" => {
+            Control::LobbyFirstTo | Control::LobbyCustomTime => self.step(shell, id, index, 1),
+            Control::LobbyOpen => {
                 let open = !self.live.open;
                 self.set_open(shell, open);
             }
             // The host's Ruleset opens its rulesets as a list; the joiner's VIEW is beside it.
-            "lobby.ruleset" => {
+            Control::LobbyRuleset => {
                 if let Some((picks, at)) = self.ruleset_choices(shell).filter(|_| self.is_host())
                     && let Some((_, ready)) = shell.ready()
                 {
                     let graphics = ready.graphics(shell.i18n.code);
                     let names = Names::of(ready.content(), &graphics);
                     let shown = picks.iter().map(|p| rulesets::shown_name(&names, &p.ruleset.name)).collect();
-                    shell.pick("lobby.ruleset", 0, shown, at);
+                    shell.pick(Control::LobbyRuleset, 0, shown, at);
                 }
             }
-            "lobby.rules" => self.open_rules(shell),
-            "lobby.change" => {
+            Control::LobbyRules => self.open_rules(shell),
+            Control::LobbyChange => {
                 self.changing = true;
-                shell.nav.open("change.", Key::new("change.builds", self.chosen as i32));
+                shell.nav.open(Part::Change, Key::new(Control::ChangeBuilds, self.chosen as i32));
                 shell.ui().global::<PlayView>().set_changing(true);
             }
             // Another build: any whose file reads. (One that can't be played as the match's settings stand is
             // the lobby's to say: it can't be made ready, and the line says why.)
-            "change.builds" => {
+            Control::ChangeBuilds => {
                 let index = index.max(0) as usize;
                 if let Some(side) = self.builds.get(index).and_then(|b| b.side().cloned()) {
                     self.choose_build(shell, index);
@@ -1831,103 +1833,103 @@ impl Screen for Play {
                     shell.sound.play(Cue::Refused);
                 }
             }
-            "change.cancel" => self.close_change(shell),
-            "lobby.leave" => self.leave(shell),
+            Control::ChangeCancel => self.close_change(shell),
+            Control::LobbyLeave => self.leave(shell),
             // ---- The match's menu. (The practice session's beside an invite is Practice's to hear.)
-            "menu.resume" => shell.close_menu(),
-            "menu.controls" => self.set_page(shell, MatchPage::Controls),
-            "menu.settings" => self.set_page(shell, MatchPage::Settings),
-            "menu.back" => self.set_page(shell, MatchPage::Menu),
-            "menu.set.delay" => {}
+            Control::MenuResume => shell.close_menu(),
+            Control::MenuControls => self.set_page(shell, MatchPage::Controls),
+            Control::MenuSettings => self.set_page(shell, MatchPage::Settings),
+            Control::MenuBack => self.set_page(shell, MatchPage::Menu),
+            Control::MenuSetDelay => {}
             // (The settings and the controls as the Settings screen changes them.)
-            "menu.set.language" => settings::pick_language(shell, id),
-            "menu.set.picture" => settings::pick_picture_size(shell, id),
-            "menu.set.arena" => settings::pick_projection(shell, id),
-            "menu.set.fullscreen" => self.set_full_screen(shell, !shell.settings.full_screen),
-            "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, None),
-            "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),
-            "menu.reset" => {
+            Control::MenuSetLanguage => settings::pick_language(shell, id),
+            Control::MenuSetPicture => settings::pick_picture_size(shell, id),
+            Control::MenuSetArena => settings::pick_projection(shell, id),
+            Control::MenuSetFullscreen => self.set_full_screen(shell, !shell.settings.full_screen),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, None),
+            Control::MenuKeysKey | Control::MenuKeysButton => self.binding.ask(shell, index, id == Control::MenuKeysButton),
+            Control::MenuReset => {
                 self.binding.reset(shell);
                 self.show_match(shell);
             }
-            "menu.leave" if matches!(self.stage, Stage::Match { .. }) => self.reopen(shell, None),
+            Control::MenuLeave if matches!(self.stage, Stage::Match { .. }) => self.reopen(shell, None),
             // ---- The match's result.
-            "result.go" => self.go_on(shell),
+            Control::ResultGo => self.go_on(shell),
             _ => {}
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
+    fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.step(shell, id, index, by));
             return self.ruleset_outcome(shell, outcome);
         }
         match id {
-            "build" => {
+            Control::Build => {
                 let count = self.builds.len() as i32;
                 if count > 0 {
                     self.choose_build(shell, (self.chosen as i32 + by).rem_euclid(count) as usize);
                 }
             }
             // (Around from the last to the first, as the stepper went from best of three to a single battle.)
-            "lobby.first-to" => {
+            Control::LobbyFirstTo => {
                 let (first, count) = (*FIRST_TO.start() as i32, FIRST_TO.len() as i32);
                 self.set_first_to(shell, (first + (self.live.first_to - first + by).rem_euclid(count)) as u8);
             }
-            "lobby.open" => self.set_open(shell, by > 0),
-            "lobby.custom-time" => self.step_custom_time(shell, by),
-            "lobby.ruleset" => self.pick_ruleset(shell, 0, by),
-            "lobby.delay" | "menu.set.delay" => self.set_delay(shell, by),
-            "menu.set.music" => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
-            "menu.set.effects" => self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32),
-            "menu.set.language" => settings::set_language(shell, crate::lang::step(shell.i18n.code, by)),
-            "menu.set.picture" => {
+            Control::LobbyOpen => self.set_open(shell, by > 0),
+            Control::LobbyCustomTime => self.step_custom_time(shell, by),
+            Control::LobbyRuleset => self.pick_ruleset(shell, 0, by),
+            Control::LobbyDelay | Control::MenuSetDelay => self.set_delay(shell, by),
+            Control::MenuSetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
+            Control::MenuSetEffects => self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32),
+            Control::MenuSetLanguage => settings::set_language(shell, crate::lang::step(shell.i18n.code, by)),
+            Control::MenuSetPicture => {
                 settings::step_picture_size(shell, by);
                 self.show_match(shell);
             }
-            "menu.set.fullscreen" => self.set_full_screen(shell, by > 0),
+            Control::MenuSetFullscreen => self.set_full_screen(shell, by > 0),
             // (Enhanced is the first of the two.)
-            "menu.set.arena" => {
+            Control::MenuSetArena => {
                 settings::set_projection(shell, by > 0);
                 self.show_match(shell);
             }
-            "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, Some(by > 0)),
-            "name.version" => self.step_version(shell, by),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(by > 0)),
+            Control::NameVersion => self.step_version(shell, by),
             _ => {}
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.choose(shell, id, index, choice));
             return self.ruleset_outcome(shell, outcome);
         }
         match id {
-            "build" => self.choose_build(shell, choice.max(0) as usize),
+            Control::Build => self.choose_build(shell, choice.max(0) as usize),
             // The build's menu: from ⋯, or a right click on a row of the list (the press chose that build).
-            "more" if self.part() == PlayPart::Builds => self.menu_chosen(shell, choice),
-            "row-menu" if self.part() == PlayPart::Builds && self.naming.is_none() => self.open_menu(shell, &Key::new("builds", index)),
-            "name.version" => self.choose_version(shell, choice.max(0) as usize),
-            "lobby.open" => self.set_open(shell, choice == 1),
-            "lobby.ruleset" => self.pick_ruleset(shell, choice, 0),
-            "menu.set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
-            "menu.set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
-            "menu.set.language" => settings::choose_language(shell, choice),
-            "menu.set.picture" => {
+            Control::More if self.part() == PlayPart::Builds => self.menu_chosen(shell, choice),
+            Control::RowMenu if self.part() == PlayPart::Builds && self.naming.is_none() => self.open_menu(shell, &Key::new(Control::Builds, index)),
+            Control::NameVersion => self.choose_version(shell, choice.max(0) as usize),
+            Control::LobbyOpen => self.set_open(shell, choice == 1),
+            Control::LobbyRuleset => self.pick_ruleset(shell, choice, 0),
+            Control::MenuSetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
+            Control::MenuSetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
+            Control::MenuSetLanguage => settings::choose_language(shell, choice),
+            Control::MenuSetPicture => {
                 settings::set_picture_size(shell, choice.max(0) as u32);
                 self.show_match(shell);
             }
-            "menu.set.fullscreen" => self.set_full_screen(shell, choice == 1),
-            "menu.set.arena" => {
+            Control::MenuSetFullscreen => self.set_full_screen(shell, choice == 1),
+            Control::MenuSetArena => {
                 settings::set_projection(shell, choice == 1);
                 self.show_match(shell);
             }
-            "menu.set.text" | "menu.set.hud" | "menu.set.smooth" | "menu.set.fill" => self.set_enhancement(shell, id, Some(choice == 1)),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(choice == 1)),
             _ => {}
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
+    fn edit(&mut self, shell: &mut Shell, id: Control, _index: i32, text: &str, done: bool) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, text, done));
             return self.ruleset_outcome(shell, outcome);
@@ -1935,7 +1937,7 @@ impl Screen for Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         match id {
-            "code" => {
+            Control::Code => {
                 self.code = code_typed(text);
                 view.set_code(code_shown(&self.code).into());
                 // (What was wrong with the code before is no more.)
@@ -1944,8 +1946,8 @@ impl Screen for Play {
                     view.set_message_quiet(true);
                 }
             }
-            "name.name" => self.edit_name(shell, text, done),
-            "direct.address" => {
+            Control::NameName => self.edit_name(shell, text, done),
+            Control::DirectAddress => {
                 if let Some(direct) = &mut self.direct {
                     direct.address = address_typed(text);
                     view.set_address(direct.address.as_str().into());
@@ -1960,26 +1962,26 @@ impl Screen for Play {
 
     /// Enter in the code's field joins with it, as JOIN does (the user: "pressing enter in the link code dialog
     /// box should confirm and connect"), and in the direct connection's address connects, as CONNECT does.
-    fn submitted(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn submitted(&mut self, shell: &mut Shell, id: Control, index: i32) {
         match id {
-            "code" => self.activate(shell, "join", index),
-            "direct.address" => self.activate(shell, "direct.connect", index),
+            Control::Code => self.activate(shell, Control::Join, index),
+            Control::DirectAddress => self.activate(shell, Control::DirectConnect, index),
             _ => {}
         }
     }
 
-    fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if let Some(page) = self.rules.as_mut().filter(|_| RulesPage::owns(id)) {
             return page.focused(shell, id, index);
         }
         // (A binding asked for is asked no more once the focus moves, as on the Settings screen.)
         self.binding.stop(shell);
         // The list's row under the cursor is the build chosen: the overview beside it follows.
-        if id == "builds" {
+        if id == Control::Builds {
             self.choose_build(shell, index.max(0) as usize);
         }
         // A box of the code's: the character the focus is on in it.
-        if let Some(at) = id.strip_prefix("boxes.").and_then(|at| at.parse::<usize>().ok()) {
+        if let Some(at) = id.code_box() {
             self.set_box(shell, at, index.max(0) as usize);
         }
     }
@@ -1991,7 +1993,7 @@ impl Screen for Play {
         if self.naming.is_some() {
             return true;
         }
-        let on_list = shell.nav.focused().is_some_and(|k| k.id == "builds" || k.id == "build");
+        let on_list = shell.nav.focused().is_some_and(|k| k.id == Control::Builds || k.id == Control::Build);
         if action == Action::Delete && on_list && self.part() == PlayPart::Builds {
             self.ask_delete(shell);
             return true;
@@ -2014,9 +2016,9 @@ impl Screen for Play {
         }
         let ui = shell.ui();
         match action {
-            Action::Right if shell.nav.focused().is_some_and(|k| k.id == "builds") => shell.nav.focus_first(&ui, &["edit", "more"]),
+            Action::Right if shell.nav.focused().is_some_and(|k| k.id == Control::Builds) => shell.nav.focus_first(&ui, &[Control::Edit, Control::More]),
             Action::NextFocus | Action::PreviousFocus => {
-                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "edit", "more", "invite", "code", "join", "direct"]);
+                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &[Control::New, Control::Builds, Control::Edit, Control::More, Control::Invite, Control::Code, Control::Join, Control::Direct]);
                 true
             }
             _ => false,
@@ -2037,10 +2039,10 @@ impl Screen for Play {
         let typed = key.text.as_deref().and_then(|t| t.chars().next()).map(|c| c.to_ascii_uppercase());
         let Some(row) = typed.and_then(|c| ALPHABET.find(c)) else { return false };
         self.set_box(shell, at, row);
-        shell.nav.set_row(&code_box(at), row as i32);
+        shell.nav.set_row(code_box(at), row as i32);
         match at + 1 < CODE_LENGTH {
-            true => shell.nav.focus(&code_box(at + 1), rows[at + 1] as i32),
-            false => shell.nav.focus("boxes.join", 0),
+            true => shell.nav.focus(code_box(at + 1), rows[at + 1] as i32),
+            false => shell.nav.focus(Control::BoxesJoin, 0),
         }
         true
     }
@@ -2052,7 +2054,7 @@ impl Screen for Play {
             self.show_match(shell);
             return true;
         }
-        let on_field = shell.nav.focused().is_some_and(|k| k.id == "code") && !shell.nav.editing();
+        let on_field = shell.nav.focused().is_some_and(|k| k.id == Control::Code) && !shell.nav.editing();
         if button != shell.bindings.confirm_button() || !on_field || !matches!(self.stage, Stage::Idle | Stage::Meeting) || self.boxes.is_some() {
             return false;
         }
@@ -2347,7 +2349,7 @@ impl Play {
 
     fn close_change(&mut self, shell: &mut Shell) {
         self.changing = false;
-        shell.nav.close("change.");
+        shell.nav.close(Part::Change);
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_changing(false);

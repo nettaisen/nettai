@@ -13,7 +13,7 @@
 // Its Rust half is src/screens/builds/navi.rs.
 
 import { Theme, I18n } from "../../theme.slint";
-import { Nav, NavKind, Focusable } from "../../nav.slint";
+import { Nav, NavKind, Focusable, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Label, Select, Button, ProblemNote, AllNone, ScrollPage, ArrowDown } from "../../widgets.slint";
 import { Tween } from "../../motion.slint";
@@ -126,7 +126,7 @@ export global NaviView {
 // name the grid's.)
 component NaviCardView inherits Rectangle {
     in property <NaviCard> navi;
-    in property <string> nav: "navi";
+    in property <Control> nav: Control.navi;
     in property <int> nav-index;
     property <length> pad: Theme.handheld ? 8px : 12px;
     property <length> face-width: Theme.handheld ? 64px : 96px;
@@ -252,7 +252,7 @@ component FormRow inherits Rectangle {
     }
 
     hit := Focusable {
-        nav: "form";
+        nav: Control.form;
         nav-index: root.nav-index;
         describes: true;
     }
@@ -273,7 +273,7 @@ component ChoiceSeg inherits Rectangle {
     }
 
     Focusable {
-        nav: "choice";
+        nav: Control.choice;
         nav-index: root.choice.index;
         kind: NavKind.stepper;
     }
@@ -313,8 +313,8 @@ component ChoiceSeg inherits Rectangle {
             touch := TouchArea {
                 mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
                 clicked => {
-                    Nav.point("choice", root.choice.index);
-                    Nav.choose("choice", root.choice.index, i);
+                    Nav.point(Control.choice, root.choice.index);
+                    Nav.choose(Control.choice, root.choice.index, i);
                 }
             }
         }
@@ -374,7 +374,7 @@ export component NaviTab inherits Rectangle {
         y: root.grid-y;
         width: root.grid-width + 12px;
         height: root.height - root.grid-y;
-        nav: "navi";
+        nav: Control.navi;
         content-height: root.grid-height;
         for navi[i] in NaviView.navis: NaviCardView {
             x: mod(i, root.columns) * (root.card-width + root.gap);
@@ -522,7 +522,7 @@ export component NaviTab inherits Rectangle {
         width: root.panel-width;
         height: root.fault-y;
         enabled: Theme.phone;
-        nav: Theme.phone ? "navi-pick" : "";
+        nav: Theme.phone ? Control.navi-pick : Control.none;
     }
 
     // Under the navi's facts, one after the other: the choices (the user: "the light/dark switcher should be above the
@@ -550,7 +550,7 @@ export component NaviTab inherits Rectangle {
         y: root.forms-y;
         width: root.panel-width - 2 * root.pad + 12px;
         height: Theme.handheld ? max(0px, root.panel-height - root.pad - self.y) : forms-list.preferred-height;
-        nav: "form";
+        nav: Control.form;
         content-height: forms-list.preferred-height;
         forms-list := VerticalLayout {
             x: 0;
@@ -580,8 +580,8 @@ export component NaviTab inherits Rectangle {
 
                 // (A list whose forms aren't grouped by version: its ALL and NONE at its heading's right end.)
                 whole := AllNone {
-                    all-nav: "forms-all";
-                    none-nav: "forms-none";
+                    all-nav: Control.forms-all;
+                    none-nav: Control.forms-none;
                     x: parent.width - self.width - 2px;
                     y: 0;
                     set: group.set;
@@ -611,8 +611,8 @@ export component NaviTab inherits Rectangle {
                     }
 
                     picks := AllNone {
-                        all-nav: "forms-all";
-                        none-nav: "forms-none";
+                        all-nav: Control.forms-all;
+                        none-nav: Control.forms-none;
                         x: parent.width - self.width - 2px;
                         set: form.set;
                         all: form.all;
@@ -642,7 +642,7 @@ export component NaviTab inherits Rectangle {
         height: Theme.sideways ? 36px : 40px;
         visible: Theme.handheld;
         focusable: Theme.handheld;
-        nav: "ruleset";
+        nav: Control.ruleset;
         value: NaviView.ruleset;
         note: NaviView.ruleset-missing ? @tr("(missing)") : "";
     }
@@ -654,7 +654,7 @@ export component NaviTab inherits Rectangle {
         height: Theme.sideways ? 36px : 40px;
         compact: Theme.sideways;
         visible: Theme.handheld;
-        nav: Theme.handheld ? "ruleset-edit" : "";
+        nav: Theme.handheld ? Control.ruleset-edit : Control.none;
         text: I18n.upper(@tr("Edit"));
     }
 
@@ -666,7 +666,7 @@ export component NaviTab inherits Rectangle {
         height: Theme.sideways ? 36px : 40px;
         compact: Theme.sideways;
         visible: Theme.handheld && NaviView.practice;
-        nav: Theme.handheld && NaviView.practice ? "practice" : "";
+        nav: Theme.handheld && NaviView.practice ? Control.practice : Control.none;
         text: I18n.upper(@tr("Practice"));
     }
 }
@@ -689,7 +689,7 @@ export component NaviOverlay inherits Rectangle {
         opacity: arrive.t;
         TouchArea {
             clicked => {
-                Nav.activate("sheet.close", 0);
+                Nav.activate(Control.sheet-close, 0);
             }
         }
     }
@@ -723,7 +723,7 @@ export component NaviOverlay inherits Rectangle {
             y: 48px;
             width: parent.width - 32px + 12px;
             height: parent.height - self.y - 8px;
-            nav: "sheet.navi";
+            nav: Control.sheet-navi;
             content-height: root.grid-height;
             for navi[i] in NaviView.navis: NaviCardView {
                 x: mod(i, root.columns) * (root.card-width + root.gap);
@@ -731,7 +731,7 @@ export component NaviOverlay inherits Rectangle {
                 width: root.card-width;
                 height: root.card-height;
                 navi: navi;
-                nav: "sheet.navi";
+                nav: Control.sheet-navi;
                 nav-index: i;
             }
         }

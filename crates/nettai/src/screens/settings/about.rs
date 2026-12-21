@@ -5,6 +5,8 @@
 //! shown in the settings' place, a view of its own to the focus; Back from its list goes back to them. A phone
 //! reads a license on a sheet over the list.
 
+use nettai_ui::Control;
+use crate::control::Part;
 use crate::input::{Action, Scroll};
 use crate::nav::Key;
 use crate::shell::Shell;
@@ -85,9 +87,9 @@ impl About {
     pub fn open(&mut self, shell: &mut Shell) {
         self.open = true;
         shell.ui().global::<SettingsView>().set_about(true);
-        shell.nav.enter(VIEW, "list");
+        shell.nav.enter(VIEW, Control::List);
         self.show(shell);
-        shell.nav.focus("list", self.chosen as i32);
+        shell.nav.focus(Control::List, self.chosen as i32);
     }
 
     /// The settings shown again. (Their focus, where it was, is the settings' to bring back.)
@@ -111,20 +113,20 @@ impl About {
         if !self.sheet {
             self.sheet = true;
             shell.ui().global::<AboutView>().set_sheet(true);
-            shell.nav.open("sheet.", Key::new("sheet.text", 0));
+            shell.nav.open(Part::Sheet, Key::new(Control::SheetText, 0));
         }
     }
 
     fn close_sheet(&mut self, shell: &mut Shell) {
         if std::mem::take(&mut self.sheet) {
-            shell.nav.close("sheet.");
+            shell.nav.close(Part::Sheet);
             shell.ui().global::<AboutView>().set_sheet(false);
         }
     }
 
     /// Whether the focus is on the license (beside the list, or on the sheet).
     fn reading(shell: &Shell) -> bool {
-        shell.nav.focused().is_some_and(|k| k.id == "text" || k.id == "sheet.text")
+        shell.nav.focused().is_some_and(|k| k.id == Control::Text || k.id == Control::SheetText)
     }
 
     // What Settings passes on to it while it is open, as a screen's own.
@@ -148,9 +150,9 @@ impl About {
 
     /// A row: Enter goes to its license, to scroll it with the keys (a phone opens its sheet). A click
     /// chooses it alone.
-    pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    pub fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         match id {
-            "list" => {
+            Control::List => {
                 if let Some(at) = usize::try_from(index).ok().filter(|&at| software(at).is_some())
                     && at != self.chosen
                 {
@@ -160,16 +162,16 @@ impl About {
                 if shell.scale.phone {
                     self.open_sheet(shell);
                 } else if !shell.nav.pointing() {
-                    shell.nav.focus("text", 0);
+                    shell.nav.focus(Control::Text, 0);
                 }
             }
-            "sheet.close" => self.close_sheet(shell),
+            Control::SheetClose => self.close_sheet(shell),
             _ => {}
         }
     }
 
-    pub fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
-        if id != "list" || shell.scale.phone {
+    pub fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        if id != Control::List || shell.scale.phone {
             return;
         }
         if let Some(at) = usize::try_from(index).ok().filter(|&at| software(at).is_some())
@@ -217,7 +219,7 @@ impl About {
             return true;
         }
         if Self::reading(shell) {
-            shell.nav.focus("list", self.chosen as i32);
+            shell.nav.focus(Control::List, self.chosen as i32);
             return true;
         }
         false

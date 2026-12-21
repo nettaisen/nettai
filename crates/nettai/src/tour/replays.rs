@@ -17,6 +17,7 @@
 //! MP4 in the pass's folder, through `ffmpeg`; and a second one stopped part way. `export.txt` there says how
 //! each went and what was left in the folder.
 
+use nettai_ui::Control;
 use super::{SETTLE, Step, Tour, compare, write};
 use crate::input::Buttons;
 use crate::errors::UserError;
@@ -180,7 +181,7 @@ fn playback(ui: &AppWindow, app: &App) -> Vec<Option<Rect>> {
     let shell = ui.global::<nettai_ui::Shell>();
     let picture = Rect { x: shell.get_picture_room_x(), y: shell.get_picture_room_y(), w: shell.get_picture_room_width(), h: shell.get_picture_room_height() };
     // (The times are in boxes at the bar's ends.)
-    let bar = app.shell.nav.registry().borrow().rect(&Key::new("seek", 0)).map(|r| Rect { x: r.x - 72.0, w: r.w + 144.0, ..r });
+    let bar = app.shell.nav.registry().borrow().rect(&Key::new(Control::Seek, 0)).map(|r| Rect { x: r.x - 72.0, w: r.w + 144.0, ..r });
     vec![Some(picture), bar]
 }
 
@@ -235,7 +236,7 @@ fn until(what: fn(&ReplaysView) -> bool) -> Step {
 }
 
 /// What a click or a key on one of the screen's own controls does.
-fn activate(id: &'static str, index: i32) -> Step {
+fn activate(id: Control, index: i32) -> Step {
     Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.activate(shell, id, index)))
 }
 
@@ -252,7 +253,7 @@ fn arrive(add: &mut dyn FnMut(u64, Step)) {
             let _ = nettai_files::remove_file(tour.dir.join(CHANGED));
             let _ = nettai_files::remove_file(tour.dir.join(QUEUED));
             app.go_now(ScreenId::Replays);
-            app.shell.nav.focus("list", 0);
+            app.shell.nav.focus(Control::List, 0);
             app.shell.nav.show_cursor(true, false);
         }),
     );
@@ -275,9 +276,9 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     let phone = size == "phone";
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| self::shot(add, lang, size, name, Pair::None, Also::Nothing);
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
-    let focus = |id: &'static str, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
+    let focus = |id: Control, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
     // (A choice of the replay's menu, by its place: 1 ADD TO QUEUE, 2 PLAY NEXT.)
-    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "more", 0, choice))) };
+    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::More, 0, choice))) };
     arrive(add);
     // The queue, empty from a pass before; and a copy of the newest replay, which sorts first.
     add(
@@ -289,7 +290,7 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
             }
             let mut app = app.borrow_mut();
             app.with_screen(ScreenId::Replays, |s, shell| {
-                s.activate(shell, "tab", 0);
+                s.activate(shell, Control::Tab, 0);
                 s.answered(shell, "clear", 1);
             });
             app.go_now(ScreenId::Menu);
@@ -298,23 +299,23 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         }),
     );
     add(SETTLE, until(|view| view.get_listed() && view.get_count() == 19));
-    add(SETTLE, focus("list", 0));
+    add(SETTLE, focus(Control::List, 0));
     add(SETTLE, until(|view| view.get_still()));
     if phone {
-        add(SETTLE, activate("list", 0));
+        add(SETTLE, activate(Control::List, 0));
         add(SETTLE, until(|view| view.get_still()));
         shot(add, "queue-replay-sheet");
         add(SETTLE, act(Action::Back));
     } else {
-        add(SETTLE, activate("more", 0));
+        add(SETTLE, activate(Control::More, 0));
         shot(add, "queue-replay-menu");
         add(SETTLE, act(Action::Back));
     }
     for row in 0..4 {
-        add(SETTLE, focus("list", row));
+        add(SETTLE, focus(Control::List, row));
         add(SETTLE, menu(1));
     }
-    add(SETTLE, focus("list", 5));
+    add(SETTLE, focus(Control::List, 5));
     add(SETTLE, menu(2));
     // (The copy goes: its entry is missing.)
     add(
@@ -328,29 +329,31 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         }),
     );
     add(SETTLE, until(|view| view.get_listed() && view.get_count() == 18));
-    add(SETTLE, activate("tab", 1));
-    add(SETTLE, focus("queue", 2));
+    add(SETTLE, activate(Control::Tab, 1));
+    add(SETTLE, focus(Control::Queue, 2));
     add(SETTLE, until(|view| view.get_still() && view.get_queue().iter().all(|row| !row.score.is_empty() || !row.reason.is_empty())));
     shot(add, "queue");
-    add(SETTLE, focus("queue", 1));
+    add(SETTLE, focus(Control::Queue, 1));
     shot(add, "queue-missing");
     if phone {
-        add(SETTLE, activate("queue", 2));
+        add(SETTLE, activate(Control::Queue, 2));
         add(SETTLE, until(|view| view.get_still()));
         shot(add, "queue-sheet");
         add(SETTLE, act(Action::Back));
     }
-    add(SETTLE, activate("clear", 0));
+    add(SETTLE, activate(Control::Clear, 0));
     shot(add, "queue-clear");
     add(SETTLE, act(Action::Back));
     // The viewer playing the queue from its start, then its next (past the missing entry).
-    add(SETTLE, activate("watch-queue", 0));
+    add(SETTLE, activate(Control::WatchQueue, 0));
     add(SETTLE, until(|view| view.get_watching()));
-    add(SETTLE * 2, focus("next-replay", 0));
+    // (These two pauses were a focus on and a press of the viewer's Next button, which went with its transport
+    // buttons: they did nothing since.)
+    add(SETTLE * 2, Box::new(|_, _, _| {}));
     shot(add, "viewer-queue");
-    add(SETTLE, activate("next-replay", 0));
+    add(SETTLE, Box::new(|_, _, _| {}));
     add(SETTLE, until(|view| view.get_watching() && view.get_up_next().row_count() == 2));
-    add(SETTLE * 2, focus("seek", 0));
+    add(SETTLE * 2, focus(Control::Seek, 0));
     shot(add, "viewer-queue-next");
     add(SETTLE, act(Action::Back));
     add(SETTLE, until(|view| !view.get_watching()));
@@ -361,7 +364,7 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
             let mut app = app.borrow_mut();
             app.with_screen(ScreenId::Replays, |s, shell| {
                 s.answered(shell, "clear", 1);
-                s.activate(shell, "tab", 0);
+                s.activate(shell, Control::Tab, 0);
             });
             app.go_now(ScreenId::Menu);
         }),
@@ -373,7 +376,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     let phone = size == "phone";
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str, pair: Pair, also: Also| self::shot(add, lang, size, name, pair, also);
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
-    let focus = |id: &'static str, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
+    let focus = |id: Control, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
     let key = |code: KeyCode, times: u32| -> Step {
         Box::new(move |_, app, _| {
             app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
@@ -388,7 +391,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     shot(add, "replays", Pair::None, Also::Nothing);
     if phone {
         // A phone: the selected replay's sheet.
-        add(SETTLE, activate("list", 0));
+        add(SETTLE, activate(Control::List, 0));
         add(SETTLE, until(|view| view.get_still()));
         shot(add, "replays-sheet", Pair::First, Also::Nothing);
         add(SETTLE, act(Action::Down));
@@ -396,28 +399,28 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
         add(SETTLE, act(Action::Back));
     } else {
         // What can be done with it: the focus a step along.
-        add(SETTLE, focus("watch", 0));
+        add(SETTLE, focus(Control::Watch, 0));
         shot(add, "replays-actions", Pair::First, Also::Nothing);
         add(SETTLE, act(Action::Right));
         shot(add, "replays-actions-focus", Pair::Second, Also::Nothing);
     }
     // A search; a file that doesn't read; the delete question.
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, "search", 0, "moo", true))));
-    add(SETTLE, focus("search", 0));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, Control::Search, 0, "moo", true))));
+    add(SETTLE, focus(Control::Search, 0));
     // (Another replay is selected: its own still is waited for, here and below.)
     add(SETTLE, until(|view| view.get_still()));
     shot(add, "replays-search", Pair::None, Also::Nothing);
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, "search", 0, "", true))));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "kind", 0, 1))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, Control::Search, 0, "", true))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 1))));
     shot(add, "replays-online", Pair::None, Also::Nothing);
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "kind", 0, 0))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 0))));
     // A file that doesn't read, selected as the screen arrives from the menu: its box is empty, with nothing of
     // the menu's reel in it (the window's picture is the reel's until something else is shown in it).
-    add(SETTLE, focus("list", 5));
+    add(SETTLE, focus(Control::List, 5));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Menu)));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Replays)));
     shot(add, "replays-unreadable", Pair::None, Also::Nothing);
-    add(SETTLE, focus("list", 1));
+    add(SETTLE, focus(Control::List, 1));
     add(SETTLE, until(|view| view.get_still()));
     add(SETTLE, act(Action::Delete));
     shot(add, "replays-delete", Pair::None, Also::Nothing);
@@ -427,11 +430,11 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     // The viewer's export mode, from the list (E): paused at the start, the range the whole match, the focus on SET
     // START HERE; the start set a second on (Shift+Right, then [); as an export under way and a failed one look (set
     // on the view: no export runs here); then the mode left, and the viewer.
-    add(SETTLE, focus("list", 0));
+    add(SETTLE, focus(Control::List, 0));
     add(SETTLE, until(|view| view.get_still()));
     add(SETTLE, key(KeyCode::KeyE, 1));
     add(SETTLE, until(|view| view.get_watching() && view.get_exporting()));
-    add(SETTLE * 2, focus("export.start-here", 0));
+    add(SETTLE * 2, focus(Control::ExportStartHere, 0));
     shot(add, "replays-export", Pair::First, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::ArrowRight, text: None, repeat: false, shift: true }); })));
     add(SETTLE, key(KeyCode::BracketLeft, 1));
@@ -444,7 +447,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
             view.set_export_progress(0.41);
             view.set_export_round(2);
             view.set_export_rounds(3);
-            app.borrow_mut().shell.nav.focus("export.cancel", 0);
+            app.borrow_mut().shell.nav.focus(Control::ExportCancel, 0);
         }),
     );
     shot(add, "replays-exporting", Pair::None, Also::Nothing);
@@ -454,7 +457,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
             let view = ui.global::<ReplaysView>();
             view.set_export_state(ExportState::Failed);
             view.set_export_error(UserError::NoFfmpeg.line(ui).into());
-            app.borrow_mut().shell.nav.focus("export.go", 0);
+            app.borrow_mut().shell.nav.focus(Control::ExportGo, 0);
         }),
     );
     shot(add, "replays-export-failed", Pair::None, Also::Nothing);
@@ -480,14 +483,14 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
             app.shell.hold_cards = true;
-            app.shell.nav.focus("list", 0);
-            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { "sheet.watch" } else { "watch" }, 0));
+            app.shell.nav.focus(Control::List, 0);
+            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { Control::SheetWatch } else { Control::Watch }, 0));
         }),
     );
     shot(add, "replays-cards", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.hold_cards = false));
     add(SETTLE, until(|view| view.get_watching()));
-    add(SETTLE * 2, focus("seek", 0));
+    add(SETTLE * 2, focus(Control::Seek, 0));
     shot(add, "viewer", Pair::First, Also::Nothing);
     // (The viewer's keys are its own: Up a speed faster, its badge; Down back.)
     add(SETTLE, act(Action::Up));
@@ -501,8 +504,8 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     shot(add, "viewer-5s-on", Pair::None, Also::Nothing);
     // (The ⋯ menu's rows, chosen as a click on them is heard: PLAYER is its first, opening P1 and P2; EXPORT VIDEO its
     // last.)
-    let menu = |row: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "more", 0, row))) };
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "side", 0, 1))));
+    let menu = |row: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::More, 0, row))) };
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 1))));
     shot(add, "viewer-other-side", Pair::None, Also::Nothing);
     // Both builds (the match's setups were open), the other console's player's at the left.
     add(SETTLE, key(KeyCode::KeyB, 1));
@@ -516,31 +519,31 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, key(KeyCode::KeyP, 1));
     // The playback speed: its row in the ⋯ menu (the fifth: PLAYER, BUILDS, INPUT DISPLAY, OTHER SIDE'S PICTURE, PLAYBACK SPEED), its own menu of the four, 2× chosen (the badge by the
     // buttons), then 1× again.
-    add(SETTLE, activate("more", 0));
+    add(SETTLE, activate(Control::More, 0));
     shot(add, "viewer-menu", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
     add(SETTLE, menu(4));
     shot(add, "viewer-speeds", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "speed", 0, 2))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 2))));
     shot(add, "viewer-speed-badge", Pair::None, Also::Nothing);
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "speed", 0, 1))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 1))));
     // The export mode, from the viewer (EXPORT VIDEO, the menu's last): the start set where the viewer is, so the
     // range is the rest of the match.
     add(SETTLE, menu(5));
-    add(SETTLE, activate("export.start-here", 0));
+    add(SETTLE, activate(Control::ExportStartHere, 0));
     shot(add, "viewer-export", Pair::None, Also::Nothing);
     // Both consoles side by side.
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, "export.sides", 0, 1))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ExportSides, 0, 1))));
     shot(add, "viewer-export-both", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
     add(SETTLE, act(Action::Back));
     // The viewer of a match whose setups weren't open: BUILDS unavailable.
-    add(SETTLE, focus("list", 3));
+    add(SETTLE, focus(Control::List, 3));
     add(SETTLE, until(|view| view.get_still()));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { "sheet.watch" } else { "watch" }, 0))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { Control::SheetWatch } else { Control::Watch }, 0))));
     add(SETTLE, until(|view| view.get_watching()));
-    add(SETTLE * 2, focus("seek", 0));
+    add(SETTLE * 2, focus(Control::Seek, 0));
     shot(add, "viewer-setups-hidden", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
     watch_failed(add, until, phone);
@@ -582,7 +585,7 @@ fn watch_failed(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) 
     );
     add(SETTLE, until(|view| view.get_listed() && view.get_count() == 19));
     // (It is the newest.)
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.focus("list", 0)));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.focus(Control::List, 0)));
     add(SETTLE, until(|view| view.get_still()));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Menu)));
     add(
@@ -593,7 +596,7 @@ fn watch_failed(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) 
             }
             let mut app = app.borrow_mut();
             app.go_now(ScreenId::Replays);
-            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if phone { "sheet.watch" } else { "watch" }, 0));
+            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if phone { Control::SheetWatch } else { Control::Watch }, 0));
         }),
     );
 }
@@ -619,7 +622,7 @@ fn export(add: &mut dyn FnMut(u64, Step)) {
         Box::new(|_, app, tour| {
             let mut app = app.borrow_mut();
             app.shell.settings.remembered.insert("replays.export-folder".into(), tour.dir.display().to_string());
-            app.shell.nav.focus("list", 0);
+            app.shell.nav.focus(Control::List, 0);
             app.with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::KeyE, text: None, repeat: false, shift: false }); });
         }),
     );
@@ -629,9 +632,9 @@ fn export(add: &mut dyn FnMut(u64, Step)) {
         SETTLE,
         Box::new(|_, app, _| {
             app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
-                s.step(shell, "export.size", 0, -1);
-                s.choose(shell, "export.part", 0, i32::MAX);
-                s.activate(shell, "export.go", 0);
+                s.step(shell, Control::ExportSize, 0, -1);
+                s.choose(shell, Control::ExportPart, 0, i32::MAX);
+                s.activate(shell, Control::ExportGo, 0);
             })
         }),
     );
@@ -677,7 +680,7 @@ fn stop_export(add: &mut dyn FnMut(u64, Step)) {
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
-            app.shell.nav.focus("list", 0);
+            app.shell.nav.focus(Control::List, 0);
             app.with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::KeyE, text: None, repeat: false, shift: false }); });
         }),
     );
@@ -686,8 +689,8 @@ fn stop_export(add: &mut dyn FnMut(u64, Step)) {
         SETTLE,
         Box::new(|_, app, _| {
             app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
-                s.step(shell, "export.size", 0, 1);
-                s.activate(shell, "export.go", 0);
+                s.step(shell, Control::ExportSize, 0, 1);
+                s.activate(shell, Control::ExportGo, 0);
             })
         }),
     );
@@ -746,7 +749,7 @@ fn delete(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> boo
         }),
     );
     add(SETTLE, until(|view| view.get_count() == 19));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.focus("list", 0)));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.focus(Control::List, 0)));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::End)));
     // The question, DELETE (Cancel is focused), Enter.
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::Delete)));
@@ -758,7 +761,7 @@ fn delete(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> boo
         Box::new(|ui, app, tour| {
             let view = ui.global::<ReplaysView>();
             let there = nettai_files::exists(tour.dir.join("replays/scrap.nettaireplay"));
-            let focus = app.borrow().shell.nav.focused().map(|k| format!("{}[{}]", k.id, k.index)).unwrap_or_default();
+            let focus = app.borrow().shell.nav.focused().map(|k| format!("{:?}[{}]", k.id, k.index)).unwrap_or_default();
             say(tour, "replays.txt", &format!("{}: a file deleted from the list: the file is {}, the list has {} (18 without it), the focus is on {focus}\n", tour.tag.borrow(), if there { "still there" } else { "gone" }, view.get_count()));
         }),
     );

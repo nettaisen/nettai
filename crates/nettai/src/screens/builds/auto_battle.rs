@@ -26,6 +26,8 @@
 //! places can point at one (the game's own writer puts none there but a learned pattern's), and a match is sent them
 //! empty, a valid block.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::auto::{self, AutoBattle as Data, Edit, Entry, Holds};
 use crate::builds::words::kind;
 use crate::input::{Action, KeyPress};
@@ -199,7 +201,7 @@ impl AutoBattle {
 
     /// The library's row under the cursor is the chip the place being filled holds (Confirm takes it out again).
     fn on_placed(&self, shell: &Shell, draft: &Draft) -> bool {
-        let Some(row) = shell.nav.focused().filter(|k| k.id == "lib.rows").map(|k| k.index.max(0) as usize) else { return false };
+        let Some(row) = shell.nav.focused().filter(|k| k.id == Control::LibRows).map(|k| k.index.max(0) as usize) else { return false };
         let place = Data::of_side(draft.content(), draft.side()).places.get(self.place).copied();
         self.rows.get(row).is_some_and(|&chip| place == Some(Entry::Chip(chip)))
     }
@@ -340,7 +342,7 @@ impl AutoBattle {
         // (The chip the place holds already: taken out again, from where the cursor is; it flies back to its row.)
         if Data::of_side(draft.content(), draft.side()).places.get(place) == Some(&Entry::Chip(chip)) {
             let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
-            shell.fly(("places.place", place as i32), ("lib.rows", row as i32), icon, &name);
+            shell.fly((Control::PlacesPlace, place as i32), (Control::LibRows, row as i32), icon, &name);
             self.remove(shell, draft, place);
             return self.leave_library(shell);
         }
@@ -403,7 +405,7 @@ impl AutoBattle {
             return false;
         }
         let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
-        shell.fly(("lib.rows", row as i32), ("places.place", place as i32), icon, &name);
+        shell.fly((Control::LibRows, row as i32), (Control::PlacesPlace, place as i32), icon, &name);
         self.landed += 1;
         let (column, r) = self.at.get(place).copied().unwrap_or_default();
         view.set_landed_column(column);
@@ -423,8 +425,8 @@ impl AutoBattle {
             let cell = draft.with_words(shell, |words| AutoBattle::cell(draft, words, Entry::Chip(chip), false));
             shell.ui().global::<AutoBattleView>().set_lifted(PlaceLine { chip: cell, place: -1, ..Default::default() });
         }
-        let to = editor::nearest(shell, "places.place", self.editable.iter().copied(), editor::pointer_at(at), Some("places."));
-        editor::show_landing(shell, "places.", to, true);
+        let to = editor::nearest(shell, Control::PlacesPlace, self.editable.iter().copied(), editor::pointer_at(at), Some(Control::PlacesPage));
+        editor::show_landing(shell, Control::PlacesPage, to, true);
     }
 
     /// On to the next place, back from the library (a phone's sheet shuts).
@@ -443,13 +445,13 @@ impl AutoBattle {
         let view = ui.global::<AutoBattleView>();
         if view.get_sheet() {
             view.set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
         self.in_library = false;
         self.described = Some(Described::Place(self.place));
         view.set_in_library(false);
         view.set_on_placed(false);
-        shell.nav.focus("places.place", self.place as i32);
+        shell.nav.focus(Control::PlacesPlace, self.place as i32);
     }
 
     /// Empty place `i`.
@@ -469,7 +471,7 @@ impl AutoBattle {
             shell.sound.play(Cue::Back);
         }
         self.changed(shell, draft);
-        shell.nav.focus("places.place", self.place as i32);
+        shell.nav.focus(Control::PlacesPlace, self.place as i32);
     }
 
     /// The list place `place` is in (where the game lays out none, all are one).
@@ -480,7 +482,7 @@ impl AutoBattle {
     /// Where place `from`'s chip dragged to `at` (the window's point) would land: the place under the pointer, and
     /// whether it is another list's (the two trade what they hold); none off the places.
     fn drop_at(&self, shell: &Shell, draft: &Draft, from: usize, at: i32) -> Option<(usize, bool)> {
-        let to = editor::nearest(shell, "places.place", self.editable.iter().copied(), editor::pointer_at(at), Some("places."))?;
+        let to = editor::nearest(shell, Control::PlacesPlace, self.editable.iter().copied(), editor::pointer_at(at), Some(Control::PlacesPage))?;
         Some((to, AutoBattle::list_of(draft, to) != AutoBattle::list_of(draft, from)))
     }
 
@@ -541,11 +543,11 @@ impl AutoBattle {
         view.set_landed_column(column);
         view.set_landed_row(r);
         view.set_landed_seq(self.landed);
-        shell.nav.focus("places.place", to as i32);
+        shell.nav.focus(Control::PlacesPlace, to as i32);
     }
 
     fn focused_place(shell: &Shell) -> Option<usize> {
-        shell.nav.focused().filter(|k| k.id == "places.place").map(|k| k.index.max(0) as usize)
+        shell.nav.focused().filter(|k| k.id == Control::PlacesPlace).map(|k| k.index.max(0) as usize)
     }
 }
 
@@ -563,8 +565,8 @@ impl Tab for AutoBattle {
         true
     }
 
-    fn main(&self) -> &'static str {
-        "places.place"
+    fn main(&self) -> Control {
+        Control::PlacesPlace
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
@@ -584,42 +586,42 @@ impl Tab for AutoBattle {
         let ui = shell.ui();
         if ui.global::<AutoBattleView>().get_sheet() {
             ui.global::<AutoBattleView>().set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
     }
 
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
         match id {
-            "places.place" => {
+            Control::PlacesPlace => {
                 self.on_place(shell, draft, index.max(0) as usize);
                 self.in_library = true;
                 view.set_in_library(true);
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
-                let to = if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) };
+                let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
                 if shell.scale.phone {
                     view.set_sheet(true);
-                    shell.nav.open("lib.", to);
+                    shell.nav.open(Part::Lib, to);
                 } else {
-                    shell.nav.focus(&to.id, to.index);
+                    shell.nav.focus(to.id, to.index);
                 }
             }
-            "lib.rows" => self.put(shell, draft, index.max(0) as usize),
-            "lib.sort" => {
+            Control::LibRows => self.put(shell, draft, index.max(0) as usize),
+            Control::LibSort => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
-            "lib.direction" => {
+            Control::LibDirection => {
                 self.descending = !self.descending;
                 self.changed(shell, draft);
             }
-            "lib.remove" => {
+            Control::LibRemove => {
                 self.remove(shell, draft, self.place);
                 self.leave_library(shell);
             }
-            "lib.close" => self.leave_library(shell),
-            "clear" => {
+            Control::LibClose => self.leave_library(shell),
+            Control::Clear => {
                 let empty = Data::of_side(draft.content(), draft.side()).entries() == 0;
                 editor::ask_clear(shell, view.get_clear_question(), empty);
             }
@@ -627,23 +629,23 @@ impl Tab for AutoBattle {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
-        if id == "lib.sort" {
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
+        if id == Control::LibSort {
             self.sort = (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize;
             self.changed(shell, draft);
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
-            "lib.sort" => {
+            Control::LibSort => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);
             }
             // A place's chip dragged: where it would land; let go there, it moves (over the library, the place is
             // emptied; elsewhere off the places, it goes back).
-            "drag-over" if index >= 0 => self.drag_over(shell, draft, index as usize, choice),
-            "drag-drop" if index >= 0 => {
+            Control::DragOver if index >= 0 => self.drag_over(shell, draft, index as usize, choice),
+            Control::DragDrop if index >= 0 => {
                 editor::show_drop(shell, None, false);
                 if editor::over_library(shell, choice) {
                     self.remove(shell, draft, index as usize);
@@ -653,11 +655,11 @@ impl Tab for AutoBattle {
             }
             // A library's chip dragged: the place it would go in, in place of what it holds; let go there, it goes in,
             // as a click puts it in the place being filled; anywhere else, nothing.
-            "drag-in-over" if index >= 0 => self.drag_in(shell, draft, index as usize, choice),
-            "drag-in-drop" if index >= 0 => {
+            Control::DragInOver if index >= 0 => self.drag_in(shell, draft, index as usize, choice),
+            Control::DragInDrop if index >= 0 => {
                 editor::show_drop(shell, None, false);
                 self.ghost = None;
-                let to = editor::nearest(shell, "places.place", self.editable.iter().copied(), editor::pointer_at(choice), Some("places."));
+                let to = editor::nearest(shell, Control::PlacesPlace, self.editable.iter().copied(), editor::pointer_at(choice), Some(Control::PlacesPage));
                 if let Some(to) = to {
                     self.fill(shell, draft, index as usize, to);
                 }
@@ -666,21 +668,21 @@ impl Tab for AutoBattle {
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
-        if id == "lib.search" {
+    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, text: &str, _done: bool) {
+        if id == Control::LibSearch {
             self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
             self.changed(shell, draft);
             // (What the search finds is shown from its top.)
             let ui = shell.ui();
-            shell.nav.list_to_top(&ui, "lib.rows");
+            shell.nav.list_to_top(&ui, Control::LibRows);
         }
     }
 
     /// The pointer on a place or a row of the library: the strip describes its chip.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let what = match id {
-            "places.place" => Described::Place(index.max(0) as usize),
-            "lib.rows" => Described::Row(index.max(0) as usize),
+            Control::PlacesPlace => Described::Place(index.max(0) as usize),
+            Control::LibRows => Described::Row(index.max(0) as usize),
             _ => return,
         };
         if editor::hover(&mut self.hovered, what, on) {
@@ -689,15 +691,15 @@ impl Tab for AutoBattle {
     }
 
     /// (The strip follows the focus, the last thing moved, until the pointer goes onto another row.)
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
-        if self.hovered.take().is_some() && !matches!(id, "places.place" | "lib.rows") {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
+        if self.hovered.take().is_some() && !matches!(id, Control::PlacesPlace | Control::LibRows) {
             self.show_detail(shell, draft);
         }
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
         match id {
-            "places.place" => self.on_place(shell, draft, index.max(0) as usize),
-            "lib.rows" => {
+            Control::PlacesPlace => self.on_place(shell, draft, index.max(0) as usize),
+            Control::LibRows => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
                 self.described = Some(Described::Row(self.row));
@@ -706,7 +708,7 @@ impl Tab for AutoBattle {
                 view.set_on_placed(self.on_placed(shell, draft));
                 self.show_detail(shell, draft);
             }
-            id if id.starts_with("lib.") => {
+            id if id.part() == Some(Part::Lib) => {
                 view.set_on_placed(false);
                 self.in_library = true;
                 view.set_in_library(true);
@@ -718,7 +720,7 @@ impl Tab for AutoBattle {
     /// X, CLEAR.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
         if editor::clear_key(shell, key) {
-            self.activate(shell, draft, "clear", 0);
+            self.activate(shell, draft, Control::Clear, 0);
             return true;
         }
         false
@@ -737,7 +739,7 @@ impl Tab for AutoBattle {
 
     /// Esc in the library goes back to the place being filled.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || shell.ui().global::<AutoBattleView>().get_sheet() {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || shell.ui().global::<AutoBattleView>().get_sheet() {
             self.leave_library(shell);
             return true;
         }

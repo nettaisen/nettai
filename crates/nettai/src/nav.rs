@@ -4,8 +4,8 @@
 //! [`Registry`], which the UI's `Focusable`, `ScrollPage` and `ListView` fill), so the neighbor in a direction is
 //! found from the rectangles: no screen writes key handling of its own, and a control added to a screen is
 //! reachable by being there. Tab goes through the same rectangles in reading order. A screen's last focus is
-//! remembered by the view's name ([`Nav::enter`]); a dialog or a menu over a screen is a scope, the prefix its
-//! controls' names share, and while one is open the keys reach nothing else ([`Nav::open`]).
+//! remembered by the view's name ([`Nav::enter`]); while a dialog or a menu is open over a screen, the keys reach
+//! nothing but the controls of its part ([`Nav::open`], [`Part`]).
 //!
 //! What a key does to the focused control is decided here too ([`Nav::confirm`], [`Nav::go`]): the control's
 //! kind says whether Left and Right change it or move on, and whether Enter activates it, takes it (a setting, which
@@ -13,7 +13,8 @@
 //! The app is told what happened ([`Did`]) and passes it to the screen's Rust module.
 
 use crate::input::Scroll;
-use nettai_ui::{AppWindow, NavKind};
+use crate::control::{ControlExt, Part};
+use nettai_ui::{AppWindow, Control, NavKind};
 use slint::{ComponentHandle, Model, ModelRc, ModelTracker};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -55,17 +56,22 @@ pub enum Direction {
     Right,
 }
 
-/// A control: its name, and its index (a row's place in its list, else 0).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// A control, and its index (a row's place in its list, else 0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
-    pub id: String,
+    pub id: Control,
     pub index: i32,
 }
 
 impl Key {
-    pub fn new(id: &str, index: i32) -> Key {
-        Key { id: id.to_string(), index }
+    pub fn new(id: Control, index: i32) -> Key {
+        Key { id, index }
     }
+}
+
+/// Whether the keys reach `id` while `scope` is open over the screen.
+fn within(id: Control, scope: Option<Part>) -> bool {
+    scope.is_none_or(|part| id.part() == Some(part))
 }
 
 /// What a control does with the keys (the UI's `NavKind`, less the kinds that aren't controls).
@@ -114,8 +120,8 @@ struct List {
 #[derive(Default)]
 pub struct Registry {
     items: HashMap<Key, Item>,
-    pages: HashMap<String, Page>,
-    lists: HashMap<String, List>,
+    pages: HashMap<Control, Page>,
+    lists: HashMap<Control, List>,
 }
 
 /// What a registered thing holds while it exists: a model of no rows, which the UI keeps in a property and
@@ -166,7 +172,7 @@ impl Drop for Token {
 
 impl Registry {
     /// A control (or a page, or a list) exists: the token to keep while it does.
-    pub fn register(registry: &Rc<RefCell<Registry>>, id: &str, index: i32, kind: NavKind) -> ModelRc<i32> {
+    pub fn register(registry: &Rc<RefCell<Registry>>, id: Control, index: i32, kind: NavKind) -> ModelRc<i32> {
         let key = Key::new(id, index);
         {
             let mut r = registry.borrow_mut();
@@ -182,7 +188,7 @@ impl Registry {
                         NavKind::Field => Kind::Field,
                         _ => Kind::Button,
                     };
-                    let item = r.items.entry(key.clone()).or_insert(Item { rect: Rect::default(), kind, enabled: true, alive: 0 });
+                    let item = r.items.entry(key).or_insert(Item { rect: Rect::default(), kind, enabled: true, alive: 0 });
                     item.alive += 1;
                     item.kind = kind;
                 }
@@ -192,7 +198,7 @@ impl Registry {
     }
 
     /// Where a control is, and whether the focus can go to it.
-    pub fn place(&mut self, id: &str, index: i32, rect: Rect, enabled: bool) {
+    pub fn place(&mut self, id: Control, index: i32, rect: Rect, enabled: bool) {
         if let Some(item) = self.items.get_mut(&Key::new(id, index)) {
             item.rect = rect;
             item.enabled = enabled;
@@ -200,21 +206,21 @@ impl Registry {
     }
 
     /// Where a page's (or a list's) view is, how tall what it holds is, and how far it is scrolled.
-    pub fn page(&mut self, id: &str, view: Rect, content: f32, scroll: f32) {
-        if let Some(p) = self.pages.get_mut(id) {
+    pub fn page(&mut self, id: Control, view: Rect, content: f32, scroll: f32) {
+        if let Some(p) = self.pages.get_mut(&id) {
             (p.view, p.content, p.scroll) = (view, content, scroll);
         }
-        if let Some(l) = self.lists.get_mut(id) {
+        if let Some(l) = self.lists.get_mut(&id) {
             (l.view, l.content, l.scroll) = (view, content, scroll);
         }
     }
 
     /// A page's or a list's view, how far it is scrolled, and how far it can be, where it is laid out and can
     /// scroll.
-    fn scrolling(&self, id: &str) -> Option<(Rect, f32, f32)> {
-        let (view, content, scroll) = match self.lists.get(id) {
+    fn scrolling(&self, id: Control) -> Option<(Rect, f32, f32)> {
+        let (view, content, scroll) = match self.lists.get(&id) {
             Some(l) => (l.view, l.content, l.scroll),
-            None => self.pages.get(id).map(|p| (p.view, p.content, p.scroll))?,
+            None => self.pages.get(&id).map(|p| (p.view, p.content, p.scroll))?,
         };
         let span = content - view.h;
         (view.w > 0.0 && view.h > 0.0 && span > 0.5).then_some((view, scroll, span))
@@ -223,25 +229,25 @@ impl Registry {
     /// What a scroll that leaves the focus where it is moves ([`Nav::scroll`]): the page or the list `focus` is
     /// in, where it can scroll, else the one under `scope` with the most to scroll. Its name, its view, how far it
     /// is scrolled and how far it can be.
-    fn scroll_target(&self, focus: Option<&Key>, scope: &str) -> Option<(&str, Rect, f32, f32)> {
-        let focused = focus.and_then(|key| match self.lists.get_key_value(&key.id) {
-            Some((id, _)) => Some(id.as_str()),
-            None => self.page_of(&key.id).map(|(name, _)| name),
+    fn scroll_target(&self, focus: Option<&Key>, scope: Option<Part>) -> Option<(Control, Rect, f32, f32)> {
+        let focused = focus.and_then(|key| match self.lists.contains_key(&key.id) {
+            true => Some(key.id),
+            false => self.page_of(key.id).map(|(page, _)| page),
         });
         let most = || {
-            let ids = self.lists.keys().chain(self.pages.keys()).filter(|id| id.starts_with(scope));
+            let ids = self.lists.keys().chain(self.pages.keys()).copied().filter(|id| within(*id, scope));
             // (Of two as far, the one first by name, so the choice doesn't change from one call to the next.)
-            let spans = ids.filter_map(|id| self.scrolling(id).map(|(_, _, span)| (id.as_str(), span)));
-            spans.max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(a.0))).map(|(id, _)| id)
+            let spans = ids.filter_map(|id| self.scrolling(id).map(|(_, _, span)| (id, span)));
+            spans.max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0))).map(|(id, _)| id)
         };
-        let id = focused.filter(|id| self.scrolling(id).is_some()).or_else(most)?;
+        let id = focused.filter(|id| self.scrolling(*id).is_some()).or_else(most)?;
         let (view, at, span) = self.scrolling(id)?;
         Some((id, view, at, span))
     }
 
     /// A list's rows.
-    pub fn list(&mut self, id: &str, rows: i32, pitch: f32, row_height: f32, scroll: f32, row_width: f32) {
-        if let Some(l) = self.lists.get_mut(id) {
+    pub fn list(&mut self, id: Control, rows: i32, pitch: f32, row_height: f32, scroll: f32, row_width: f32) {
+        if let Some(l) = self.lists.get_mut(&id) {
             (l.rows, l.pitch, l.row_height, l.scroll, l.row_width) = (rows, pitch, row_height, scroll, row_width);
         }
     }
@@ -249,7 +255,7 @@ impl Registry {
     /// Every control's name and size, as laid out now (the screenshot pass's check that motion changes none).
     #[cfg_attr(not(feature = "tour"), allow(dead_code))]
     pub fn sizes(&self) -> Vec<(Key, (f32, f32))> {
-        self.items.iter().map(|(key, item)| (key.clone(), (item.rect.w, item.rect.h))).collect()
+        self.items.iter().map(|(key, item)| (*key, (item.rect.w, item.rect.h))).collect()
     }
 
     fn kind(&self, key: &Key) -> Option<Kind> {
@@ -280,45 +286,46 @@ impl Registry {
     }
 
     /// Where a page's or a list's view is.
-    pub fn view(&self, id: &str) -> Option<Rect> {
-        self.lists.get(id).map(|l| l.view).or_else(|| self.pages.get(id).map(|p| p.view))
+    pub fn view(&self, id: Control) -> Option<Rect> {
+        self.lists.get(&id).map(|l| l.view).or_else(|| self.pages.get(&id).map(|p| p.view))
     }
 
     /// The row of list `id` at height `y` in the window, as it is scrolled (it may be past its rows: below 0, or
     /// `rows` or more).
-    pub fn row_at(&self, id: &str, y: f32) -> Option<i32> {
-        let l = self.lists.get(id).filter(|l| l.pitch > 0.0)?;
+    pub fn row_at(&self, id: Control, y: f32) -> Option<i32> {
+        let l = self.lists.get(&id).filter(|l| l.pitch > 0.0)?;
         Some(((y - l.view.y + l.scroll) / l.pitch).floor() as i32)
     }
 
     /// Where list `id`'s first row is in the window, as it is scrolled (above its view where it is scrolled down), and
     /// its rows' pitch.
-    pub fn first_row(&self, id: &str) -> Option<(f32, f32)> {
-        let l = self.lists.get(id).filter(|l| l.pitch > 0.0)?;
+    pub fn first_row(&self, id: Control) -> Option<(f32, f32)> {
+        let l = self.lists.get(&id).filter(|l| l.pitch > 0.0)?;
         Some((l.view.y - l.scroll, l.pitch))
     }
 
     /// The list's row or the control at `(x, y)` in the window, if there is one there.
     pub fn at(&self, (x, y): (f32, f32)) -> Option<Key> {
         let inside = |r: &Rect| x >= r.x && x < r.right() && y >= r.y && y < r.bottom();
-        let row = self.lists.iter().filter(|(_, l)| inside(&l.view)).find_map(|(id, l)| self.row_at(id, y).filter(|r| (0..l.rows).contains(r)).map(|r| Key::new(id, r)));
-        row.or_else(|| self.items.iter().find(|(_, i)| i.rect.w > 0.0 && inside(&i.rect)).map(|(k, _)| k.clone()))
+        let row = self.lists.iter().filter(|(_, l)| inside(&l.view)).find_map(|(&id, l)| self.row_at(id, y).filter(|r| (0..l.rows).contains(r)).map(|r| Key::new(id, r)));
+        row.or_else(|| self.items.iter().find(|(_, i)| i.rect.w > 0.0 && inside(&i.rect)).map(|(k, _)| *k))
     }
 
-    /// The page `id` is in: the one with the longest name that begins `id`.
-    fn page_of(&self, id: &str) -> Option<(&str, Rect)> {
-        self.pages.iter().filter(|(name, _)| id.starts_with(name.as_str())).max_by_key(|(name, _)| name.len()).map(|(name, p)| (name.as_str(), p.view))
+    /// The page `id` is on, and its view.
+    fn page_of(&self, id: Control) -> Option<(Control, Rect)> {
+        let page = id.page()?;
+        Some((page, self.pages.get(&page)?.view))
     }
 
     /// The control a direction moves the focus to from `key` (not a list's next row), under `scope`. Up and Down
     /// in a scrolling page go through its controls, those scrolled out of view too, before they leave it for what
     /// is beside it (the user: "it should scroll the entire length before moving to buttons underneath").
-    fn next(&self, key: &Key, dir: Direction, scope: &str, row_of: &dyn Fn(&str) -> i32) -> Option<Key> {
+    fn next(&self, key: &Key, dir: Direction, scope: Option<Part>, row_of: &dyn Fn(Control) -> i32) -> Option<Key> {
         let from = self.rect(key)?;
         let candidates = self.candidates(scope, Some(key), row_of);
-        let page = self.page_of(&key.id).map(|(name, _)| name.to_string());
+        let page = self.page_of(key.id).map(|(page, _)| page);
         let within = page.filter(|_| matches!(dir, Direction::Up | Direction::Down)).and_then(|page| {
-            let inside: Vec<(Key, Rect)> = candidates.iter().filter(|(k, _)| self.page_of(&k.id).is_some_and(|(name, _)| name == page)).cloned().collect();
+            let inside: Vec<(Key, Rect)> = candidates.iter().filter(|(k, _)| self.page_of(k.id).is_some_and(|(on, _)| on == page)).cloned().collect();
             neighbor(from, dir, &inside)
         });
         within.or_else(|| neighbor(from, dir, &candidates))
@@ -327,25 +334,25 @@ impl Registry {
     /// What the focus can go to under `scope` from `from`: every control that holds it, and each list with
     /// rows, as its view (it is entered at the row `row_of` says). A page's controls scrolled out of its view
     /// are passed by, unless the focus is in that page already.
-    fn candidates(&self, scope: &str, from: Option<&Key>, row_of: &dyn Fn(&str) -> i32) -> Vec<(Key, Rect)> {
-        let from_page = from.and_then(|k| self.page_of(&k.id)).map(|(name, _)| name.to_string());
+    fn candidates(&self, scope: Option<Part>, from: Option<&Key>, row_of: &dyn Fn(Control) -> i32) -> Vec<(Key, Rect)> {
+        let from_page = from.and_then(|k| self.page_of(k.id)).map(|(page, _)| page);
         let mut out = Vec::new();
         for (key, item) in &self.items {
-            if !key.id.starts_with(scope) || !self.holds(key) || from == Some(key) {
+            if !within(key.id, scope) || !self.holds(key) || from == Some(key) {
                 continue;
             }
-            if let Some((page, view)) = self.page_of(&key.id)
-                && from_page.as_deref() != Some(page)
+            if let Some((page, view)) = self.page_of(key.id)
+                && from_page != Some(page)
             {
                 let middle = item.rect.center().1;
                 if middle < view.y || middle > view.bottom() {
                     continue;
                 }
             }
-            out.push((key.clone(), item.rect));
+            out.push((*key, item.rect));
         }
-        for (id, list) in &self.lists {
-            if !id.starts_with(scope) || list.rows == 0 || from.is_some_and(|k| k.id == *id) {
+        for (&id, list) in &self.lists {
+            if !within(id, scope) || list.rows == 0 || from.is_some_and(|k| k.id == id) {
                 continue;
             }
             out.push((Key::new(id, row_of(id).clamp(0, list.rows - 1)), list.view));
@@ -398,7 +405,7 @@ pub fn neighbor(from: Rect, dir: Direction, candidates: &[(Key, Rect)]) -> Optio
             best = Some((beam, score, off, key));
         }
     }
-    best.map(|(_, _, _, key)| key.clone())
+    best.map(|(_, _, _, key)| *key)
 }
 
 /// `candidates` in reading order: by rows from the top, each row from its left. Two are in one row when the
@@ -420,7 +427,7 @@ pub fn reading_order(mut candidates: Vec<(Key, Rect)>) -> Vec<Key> {
 
 /// `order` (reading order) with the controls named in `zones` first, in that order, and the rest after them as
 /// they were.
-pub fn in_zones(mut order: Vec<Key>, zones: &[&str]) -> Vec<Key> {
+pub fn in_zones(mut order: Vec<Key>, zones: &[Control]) -> Vec<Key> {
     order.sort_by_key(|k| zones.iter().position(|z| *z == k.id).unwrap_or(zones.len()));
     order
 }
@@ -445,10 +452,10 @@ struct Edit {
     text: String,
 }
 
-/// A scope over the screen (a dialog, a menu, a list of choices): its controls' prefix, and where the focus was
-/// under it.
+/// What is open over the screen (a dialog, a menu, a list of choices): its part, and where the focus was under
+/// it.
 struct Scope {
-    prefix: String,
+    part: Part,
     main: Key,
     under: Option<Key>,
 }
@@ -463,7 +470,7 @@ pub struct Nav {
     main: Option<Key>,
     memory: HashMap<String, Key>,
     /// Each list's last focused row.
-    rows: HashMap<String, i32>,
+    rows: HashMap<Control, i32>,
     scopes: Vec<Scope>,
     edit: Option<Edit>,
     /// The setting taken (Enter on a stepper): Left and Right change it until it is let go or the focus leaves it.
@@ -538,14 +545,14 @@ impl Nav {
         self.focus.as_ref()
     }
 
-    /// The prefix the keys are held to: the scope open over the screen, else none.
-    fn scope(&self) -> &str {
-        self.scopes.last().map_or("", |s| s.prefix.as_str())
+    /// The part the keys are held to: what is open over the screen, if anything is.
+    fn scope(&self) -> Option<Part> {
+        self.scopes.last().map(|s| s.part)
     }
 
     /// A view is shown (a screen, or a part of one that replaces the rest: a lobby, an editor's tab): the
     /// focus goes where it last was on it, else to `main`, its main control. The view left keeps its own.
-    pub fn enter(&mut self, view: &str, main: &str) {
+    pub fn enter(&mut self, view: &str, main: Control) {
         if self.view == view {
             return;
         }
@@ -568,29 +575,28 @@ impl Nav {
         self.bare = true;
     }
 
-    /// A scope opens over the screen (`prefix`: what its controls' names begin with), the focus on `main`.
-    /// Until it closes the keys reach its controls alone.
-    pub fn open(&mut self, prefix: &str, main: Key) {
-        if self.scopes.iter().any(|s| s.prefix == prefix) {
+    /// `part` opens over the screen, the focus on `main`. Until it closes the keys reach its controls alone.
+    pub fn open(&mut self, part: Part, main: Key) {
+        if self.scopes.iter().any(|s| s.part == part) {
             return;
         }
         self.leave_edit();
         self.grab = None;
-        self.scopes.push(Scope { prefix: prefix.to_string(), main: main.clone(), under: self.focus.take() });
+        self.scopes.push(Scope { part, main, under: self.focus.take() });
         self.wanted = Some(main);
     }
 
     /// A dialog opens on its text field `main` (a build's name, an address): as [`Nav::open`], and the field is
     /// edited as soon as the focus is on it, its text all selected, so what is typed replaces it (the user:
     /// "you should auto focus the primary text field on dialogs that pop up").
-    pub fn open_editing(&mut self, prefix: &str, main: Key) {
-        self.open(prefix, main);
+    pub fn open_editing(&mut self, part: Part, main: Key) {
+        self.open(part, main);
         self.edit_due = true;
     }
 
-    /// The scope closes: the focus goes back where it was under it.
-    pub fn close(&mut self, prefix: &str) {
-        let Some(at) = self.scopes.iter().position(|s| s.prefix == prefix) else { return };
+    /// `part` closes: the focus goes back where it was under it.
+    pub fn close(&mut self, part: Part) {
+        let Some(at) = self.scopes.iter().position(|s| s.part == part) else { return };
         self.leave_edit();
         self.grab = None;
         let under = self.scopes[at].under.clone();
@@ -600,14 +606,14 @@ impl Nav {
         self.edit_due = false;
     }
 
-    /// Whether the scope `prefix` is open.
+    /// Whether `part` is open.
     #[cfg_attr(not(feature = "tour"), allow(dead_code))]
-    pub fn is_open(&self, prefix: &str) -> bool {
-        self.scopes.iter().any(|s| s.prefix == prefix)
+    pub fn is_open(&self, part: Part) -> bool {
+        self.scopes.iter().any(|s| s.part == part)
     }
 
     /// Put the focus on a control (once it exists, if it doesn't yet), scrolled into view.
-    pub fn focus(&mut self, id: &str, index: i32) {
+    pub fn focus(&mut self, id: Control, index: i32) {
         self.leave_edit();
         self.reveal_due = true;
         let key = Key::new(id, index);
@@ -620,13 +626,13 @@ impl Nav {
 
     /// The row the focus comes to list `id` at, the next time it comes from outside it: where the row is the
     /// screen's to say, not the one the focus last left (a box of a code's characters).
-    pub fn set_row(&mut self, id: &str, row: i32) {
-        self.rows.insert(id.to_string(), row);
+    pub fn set_row(&mut self, id: Control, row: i32) {
+        self.rows.insert(id, row);
     }
 
     fn take(&mut self, key: Key) {
         if self.registry.borrow().lists.contains_key(&key.id) {
-            self.rows.insert(key.id.clone(), key.index);
+            self.rows.insert(key.id, key.index);
         }
         if self.focus.as_ref() != Some(&key) {
             self.grab = None;
@@ -690,8 +696,8 @@ impl Nav {
         !self.shown
     }
 
-    fn row_of(&self) -> impl Fn(&str) -> i32 + '_ {
-        |id| self.rows.get(id).copied().unwrap_or(0)
+    fn row_of(&self) -> impl Fn(Control) -> i32 + '_ {
+        |id| self.rows.get(&id).copied().unwrap_or(0)
     }
 
     /// Keep the one focus: if it is on nothing that exists (a screen just shown, a control gone), it goes to
@@ -700,7 +706,7 @@ impl Nav {
     /// each frame (most of it in a tenth of a second), so a control that is itself moving is followed; without,
     /// it is there at once. The focus, when it moved to another control.
     pub fn settle(&mut self, ui: &AppWindow, now: web_time::Instant, glide: bool) -> Option<Key> {
-        let before = self.told.as_ref().map(|(k, _)| k.clone());
+        let before = self.told.as_ref().map(|(k, _)| *k);
         // What the focus should be on: what is wanted, if it exists now; else where it is, if that still
         // exists; else somewhere that does.
         enum Next {
@@ -711,7 +717,7 @@ impl Nav {
         let next = {
             let registry = self.registry.borrow();
             let scope = self.scope();
-            let fits = |key: &Key| key.id.starts_with(scope) && registry.holds(key);
+            let fits = |key: &Key| within(key.id, scope) && registry.holds(key);
             if self.held {
                 Next::Fallback(None)
             } else if let Some(wanted) = self.wanted.clone().filter(|k| fits(k)) {
@@ -720,7 +726,7 @@ impl Nav {
                 Next::Stay
             } else {
                 // (A list whose rows went: its last row, while it has one.)
-                let shrunk = self.focus.as_ref().and_then(|k| registry.lists.get(&k.id).filter(|l| l.rows > 0).map(|l| Key::new(&k.id, k.index.clamp(0, l.rows - 1))));
+                let shrunk = self.focus.as_ref().and_then(|k| registry.lists.get(&k.id).filter(|l| l.rows > 0).map(|l| Key::new(k.id, k.index.clamp(0, l.rows - 1))));
                 let main = self.scopes.last().map(|s| s.main.clone()).or_else(|| self.main.clone()).filter(|k| fits(k));
                 let first = || reading_order(registry.candidates(scope, None, &self.row_of())).into_iter().next();
                 Next::Fallback(shrunk.or(main).or_else(first))
@@ -758,7 +764,7 @@ impl Nav {
         if focused != self.told {
             match &focused {
                 Some((key, _)) => {
-                    nav.set_id(key.id.as_str().into());
+                    nav.set_id(key.id);
                     nav.set_index(key.index);
                 }
                 None => {
@@ -793,7 +799,7 @@ impl Nav {
         nav.set_pad(self.pad);
         nav.set_editing(self.edit.is_some());
         nav.set_grabbed(self.grabbed());
-        let after = self.told.as_ref().map(|(k, _)| k.clone());
+        let after = self.told.as_ref().map(|(k, _)| *k);
         if after != before { after } else { None }
     }
 
@@ -805,14 +811,14 @@ impl Nav {
         let (name, view, rect) = match registry.lists.get(&key.id) {
             Some(l) => {
                 let y = l.view.y + key.index as f32 * l.pitch - l.scroll;
-                (key.id.as_str(), l.view, Rect { x: l.view.x, y, w: l.row_width, h: l.row_height })
+                (key.id, l.view, Rect { x: l.view.x, y, w: l.row_width, h: l.row_height })
             }
             None => {
-                let (Some((name, view)), Some(rect)) = (registry.page_of(&key.id), registry.rect(key)) else { return };
+                let (Some((name, view)), Some(rect)) = (registry.page_of(key.id), registry.rect(key)) else { return };
                 // The page's first control shows the page's start, and its last the end (a note under it, the
                 // room under that): the page clamps what is asked.
                 // Otherwise there is room for the group's title over a control at the view's top.
-                let others = || registry.items.iter().filter(|(k, _)| *k != key && k.id.starts_with(name)).map(|(_, item)| item.rect.y);
+                let others = || registry.items.iter().filter(|(k, _)| *k != key && k.id.page() == Some(name)).map(|(_, item)| item.rect.y);
                 let above = if others().all(|y| y > rect.y) { 10_000.0 } else { 12.0 };
                 let below = if others().all(|y| y < rect.y) { 10_000.0 } else { 12.0 };
                 (name, view, Rect { y: rect.y - above, h: rect.h + above + below, ..rect })
@@ -825,16 +831,15 @@ impl Nav {
         } else {
             return;
         };
-        let name = name.to_string();
         drop(registry);
-        self.ask_scroll(ui, &name, dy, true);
+        self.ask_scroll(ui, name, dy, true);
     }
 
     /// Ask the page or the list `id` to scroll by `dy`, slid there or at once (the UI clamps it to its ends).
-    fn ask_scroll(&mut self, ui: &AppWindow, id: &str, dy: f32, slides: bool) {
+    fn ask_scroll(&mut self, ui: &AppWindow, id: Control, dy: f32, slides: bool) {
         let nav = ui.global::<nettai_ui::Nav>();
         self.reveal_seq += 1;
-        nav.set_reveal_id(id.into());
+        nav.set_reveal_id(id);
         nav.set_reveal_dy(dy);
         nav.set_reveal_slides(slides);
         nav.set_reveal_seq(self.reveal_seq);
@@ -851,17 +856,17 @@ impl Nav {
             if (to - at).abs() < 0.01 {
                 return false;
             }
-            (id.to_string(), to - at)
+            (id, to - at)
         };
-        self.ask_scroll(ui, &id, dy, !matches!(by, Scroll::By(_)));
+        self.ask_scroll(ui, id, dy, !matches!(by, Scroll::By(_)));
         true
     }
 
     /// The list `id` back at its top, as its rows changed under it (a search typed): scrolled to its first row,
     /// slid there as a reveal is, and entered at it next. The focus doesn't move.
-    pub fn list_to_top(&mut self, ui: &AppWindow, id: &str) {
-        self.rows.insert(id.to_string(), 0);
-        let scroll = self.registry.borrow().lists.get(id).map_or(0.0, |l| l.scroll);
+    pub fn list_to_top(&mut self, ui: &AppWindow, id: Control) {
+        self.rows.insert(id, 0);
+        let scroll = self.registry.borrow().lists.get(&id).map_or(0.0, |l| l.scroll);
         if scroll <= 0.0 {
             return;
         }
@@ -872,11 +877,11 @@ impl Nav {
     /// without moving the focus (the replay viewer's queue, at the replay watched). False if the list isn't laid
     /// out yet.
     #[allow(dead_code)]
-    pub fn reveal_row(&mut self, ui: &AppWindow, id: &str, index: i32) -> bool {
-        self.rows.insert(id.to_string(), index);
+    pub fn reveal_row(&mut self, ui: &AppWindow, id: Control, index: i32) -> bool {
+        self.rows.insert(id, index);
         let dy = {
             let registry = self.registry.borrow();
-            let Some(l) = registry.lists.get(id) else { return false };
+            let Some(l) = registry.lists.get(&id) else { return false };
             let y = l.view.y + index as f32 * l.pitch - l.scroll;
             if y < l.view.y {
                 y - l.view.y
@@ -892,13 +897,13 @@ impl Nav {
 
     /// Scroll the page `id`'s control into view at its top (a settings group jumped to), without moving the
     /// focus.
-    pub fn reveal_at_top(&mut self, ui: &AppWindow, id: &str, index: i32, room: f32) {
+    pub fn reveal_at_top(&mut self, ui: &AppWindow, id: Control, index: i32, room: f32) {
         let (name, dy) = {
             let registry = self.registry.borrow();
             let (Some((name, view)), Some(rect)) = (registry.page_of(id), registry.rect(&Key::new(id, index))) else { return };
-            (name.to_string(), rect.y - room - view.y)
+            (name, rect.y - room - view.y)
         };
-        self.ask_scroll(ui, &name, dy, true);
+        self.ask_scroll(ui, name, dy, true);
     }
 
     /// An arrow: the focus goes to the neighbor in that direction, a list's row to the next one. On a setting
@@ -926,7 +931,7 @@ impl Nav {
                     Direction::Down => key.index + 1,
                     _ => return None,
                 };
-                (0..l.rows).contains(&to).then(|| Key::new(&key.id, to))
+                (0..l.rows).contains(&to).then(|| Key::new(key.id, to))
             });
             row.or_else(|| registry.next(&key, dir, self.scope(), &self.row_of()))
         };
@@ -944,7 +949,7 @@ impl Nav {
 
     /// Tab as [`Nav::tab`], through the controls named in `zones` first, in that order (a list by its name),
     /// then the rest in reading order: a screen whose parts read in an order their places don't (Play's zones).
-    pub fn tab_in(&mut self, ui: &AppWindow, back: bool, zones: &[&str]) {
+    pub fn tab_in(&mut self, ui: &AppWindow, back: bool, zones: &[Control]) {
         let order = in_zones(reading_order(self.registry.borrow().candidates(self.scope(), None, &self.row_of())), zones);
         if order.is_empty() {
             return;
@@ -963,10 +968,10 @@ impl Nav {
 
     /// Put the focus on the first of `ids` that can take it now (a list on its row), scrolled into view. False if
     /// none can.
-    pub fn focus_first(&mut self, ui: &AppWindow, ids: &[&str]) -> bool {
+    pub fn focus_first(&mut self, ui: &AppWindow, ids: &[Control]) -> bool {
         let to = {
             let row_of = self.row_of();
-            ids.iter().map(|id| Key::new(id, row_of(id))).find(|key| self.registry.borrow().holds(key))
+            ids.iter().map(|&id| Key::new(id, row_of(id))).find(|key| self.registry.borrow().holds(key))
         };
         let Some(to) = to else { return false };
         self.leave_edit();
@@ -982,7 +987,7 @@ impl Nav {
             let registry = self.registry.borrow();
             let Some(l) = registry.lists.get(&key.id) else { return };
             let by = if page { by * ((l.view.h / l.pitch.max(1.0)).floor() as i32 - 1).max(1) } else { by };
-            Key::new(&key.id, key.index.saturating_add(by).clamp(0, (l.rows - 1).max(0)))
+            Key::new(key.id, key.index.saturating_add(by).clamp(0, (l.rows - 1).max(0)))
         };
         self.take(to);
         self.reveal(ui);
@@ -1005,7 +1010,7 @@ impl Nav {
     }
 
     /// A click or a tap on a control: as Enter on it.
-    pub fn clicked(&mut self, ui: &AppWindow, id: &str, index: i32) -> Did {
+    pub fn clicked(&mut self, ui: &AppWindow, id: Control, index: i32) -> Did {
         let key = Key::new(id, index);
         if self.registry.borrow().kind(&key) == Some(Kind::Field) {
             if self.focus.as_ref() != Some(&key) {
@@ -1021,9 +1026,9 @@ impl Nav {
 
     /// The pointer went down on a control: the focus goes there (an edit elsewhere is confirmed first:
     /// [`Did::Edit`]).
-    pub fn pointed(&mut self, id: &str, index: i32) -> Did {
+    pub fn pointed(&mut self, id: Control, index: i32) -> Did {
         let key = Key::new(id, index);
-        if !key.id.starts_with(self.scope()) || !self.registry.borrow().holds(&key) {
+        if !within(key.id, self.scope()) || !self.registry.borrow().holds(&key) {
             return Did::Nothing;
         }
         let did = if self.edit.as_ref().is_some_and(|e| e.key != key) { self.end_edit(true) } else { Did::Nothing };
@@ -1052,7 +1057,7 @@ impl Nav {
         let nav = ui.global::<nettai_ui::Nav>();
         // (The field is told it is the one focused now, not at the frame's settling: a click's focus and its edit
         // can come in one frame, and the field begins its edit only if it is focused as the edit begins.)
-        nav.set_id(self.edit.as_ref().expect("set above").key.id.as_str().into());
+        nav.set_id(self.edit.as_ref().expect("set above").key.id);
         nav.set_index(self.edit.as_ref().expect("set above").key.index);
         nav.set_edit_seed(seed.into());
         nav.set_editing(true);
@@ -1068,14 +1073,14 @@ impl Nav {
             e.text = before.to_string();
             return Did::Nothing;
         }
-        Did::Edit { key: e.key.clone(), text: e.text.clone(), done: false }
+        Did::Edit { key: e.key, text: e.text.clone(), done: false }
     }
 
     /// The field's text changed.
     pub fn edited(&mut self, text: &str) -> Did {
         let Some(e) = &mut self.edit else { return Did::Nothing };
         e.text = text.to_string();
-        Did::Edit { key: e.key.clone(), text: e.text.clone(), done: false }
+        Did::Edit { key: e.key, text: e.text.clone(), done: false }
     }
 
     /// The field being edited: where it is, its text as it stands, and whether that is the text the field had (all
@@ -1107,7 +1112,7 @@ mod tests {
         Rect { x, y, w, h }
     }
 
-    fn at(id: &str, x: f32, y: f32, w: f32, h: f32) -> (Key, Rect) {
+    fn at(id: Control, x: f32, y: f32, w: f32, h: f32) -> (Key, Rect) {
         (Key::new(id, 0), rect(x, y, w, h))
     }
 
@@ -1115,15 +1120,15 @@ mod tests {
     /// right.
     fn menu() -> Vec<(Key, Rect)> {
         vec![
-            at("game", 1092.0, 14.0, 156.0, 36.0),
-            at("play", 32.0, 205.5, 416.0, 96.0),
-            at("replays", 32.0, 309.5, 416.0, 96.0),
-            at("settings", 32.0, 413.5, 416.0, 96.0),
-            at("exit", 32.0, 517.5, 416.0, 96.0),
+            at(Control::Game, 1092.0, 14.0, 156.0, 36.0),
+            at(Control::Play, 32.0, 205.5, 416.0, 96.0),
+            at(Control::Replays, 32.0, 309.5, 416.0, 96.0),
+            at(Control::Settings, 32.0, 413.5, 416.0, 96.0),
+            at(Control::Exit, 32.0, 517.5, 416.0, 96.0),
         ]
     }
 
-    fn from(all: &[(Key, Rect)], id: &str, dir: Direction) -> Option<String> {
+    fn from(all: &[(Key, Rect)], id: Control, dir: Direction) -> Option<Control> {
         let me = all.iter().find(|(k, _)| k.id == id).unwrap().1;
         let others: Vec<_> = all.iter().filter(|(k, _)| k.id != id).cloned().collect();
         neighbor(me, dir, &others).map(|k| k.id)
@@ -1134,21 +1139,21 @@ mod tests {
     #[test]
     fn arrows_find_the_neighbor_in_their_direction() {
         let m = menu();
-        assert_eq!(from(&m, "play", Direction::Down).as_deref(), Some("replays"));
-        assert_eq!(from(&m, "settings", Direction::Down).as_deref(), Some("exit"));
-        assert_eq!(from(&m, "exit", Direction::Up).as_deref(), Some("settings"));
-        assert_eq!(from(&m, "play", Direction::Left), None);
-        assert_eq!(from(&m, "exit", Direction::Down), None);
+        assert_eq!(from(&m, Control::Play, Direction::Down), Some(Control::Replays));
+        assert_eq!(from(&m, Control::Settings, Direction::Down), Some(Control::Exit));
+        assert_eq!(from(&m, Control::Exit, Direction::Up), Some(Control::Settings));
+        assert_eq!(from(&m, Control::Play, Direction::Left), None);
+        assert_eq!(from(&m, Control::Exit, Direction::Down), None);
         // (Nothing is right above PLAY: the nearest thing upward is the game, across the header.)
-        assert_eq!(from(&m, "play", Direction::Up).as_deref(), Some("game"));
-        assert_eq!(from(&m, "game", Direction::Down).as_deref(), Some("play"));
+        assert_eq!(from(&m, Control::Play, Direction::Up), Some(Control::Game));
+        assert_eq!(from(&m, Control::Game, Direction::Down), Some(Control::Play));
     }
 
     /// One that is straight ahead is taken before a nearer one that is off to the side.
     #[test]
     fn the_beam_comes_first() {
-        let all = vec![at("me", 100.0, 100.0, 100.0, 40.0), at("ahead", 150.0, 400.0, 100.0, 40.0), at("aside", 260.0, 150.0, 100.0, 40.0)];
-        assert_eq!(from(&all, "me", Direction::Down).as_deref(), Some("ahead"));
+        let all = vec![at(Control::Back, 100.0, 100.0, 100.0, 40.0), at(Control::Card, 150.0, 400.0, 100.0, 40.0), at(Control::Cell, 260.0, 150.0, 100.0, 40.0)];
+        assert_eq!(from(&all, Control::Back, Direction::Down), Some(Control::Card));
     }
 
     /// Tab goes by rows from the top, each from its left, whatever order the controls were made in.
@@ -1156,8 +1161,8 @@ mod tests {
     fn tab_follows_reading_order() {
         let mut m = menu();
         m.reverse();
-        let order: Vec<String> = reading_order(m).into_iter().map(|k| k.id).collect();
-        assert_eq!(order, ["game", "play", "replays", "settings", "exit"]);
+        let order: Vec<Control> = reading_order(m).into_iter().map(|k| k.id).collect();
+        assert_eq!(order, [Control::Game, Control::Play, Control::Replays, Control::Settings, Control::Exit]);
     }
 
     /// Play's builds, as they are laid out at 1280 by 800: Tab goes zone by zone (the builds, the chosen build,
@@ -1166,28 +1171,28 @@ mod tests {
     #[test]
     fn play_tabs_by_its_zones() {
         let play = vec![
-            at("new", 32.0, 88.0, 140.0, 40.0),
-            at("edit", 1064.0, 112.0, 120.0, 40.0),
-            at("more", 1192.0, 112.0, 40.0, 40.0),
-            at("builds", 32.0, 140.0, 400.0, 496.0),
-            at("invite", 456.0, 652.0, 120.0, 40.0),
-            at("code", 600.0, 652.0, 208.0, 40.0),
-            at("join", 816.0, 652.0, 120.0, 40.0),
-            at("direct", 1090.0, 652.0, 158.0, 40.0),
+            at(Control::New, 32.0, 88.0, 140.0, 40.0),
+            at(Control::Edit, 1064.0, 112.0, 120.0, 40.0),
+            at(Control::More, 1192.0, 112.0, 40.0, 40.0),
+            at(Control::Builds, 32.0, 140.0, 400.0, 496.0),
+            at(Control::Invite, 456.0, 652.0, 120.0, 40.0),
+            at(Control::Code, 600.0, 652.0, 208.0, 40.0),
+            at(Control::Join, 816.0, 652.0, 120.0, 40.0),
+            at(Control::Direct, 1090.0, 652.0, 158.0, 40.0),
         ];
-        let reading: Vec<String> = reading_order(play.clone()).into_iter().map(|k| k.id).collect();
-        assert_eq!(reading[..4], ["new", "edit", "more", "builds"]);
-        let zones = ["new", "builds", "edit", "more", "invite", "code", "join", "direct"];
-        let order: Vec<String> = in_zones(reading_order(play.clone()), &zones).into_iter().map(|k| k.id).collect();
+        let reading: Vec<Control> = reading_order(play.clone()).into_iter().map(|k| k.id).collect();
+        assert_eq!(reading[..4], [Control::New, Control::Edit, Control::More, Control::Builds]);
+        let zones = [Control::New, Control::Builds, Control::Edit, Control::More, Control::Invite, Control::Code, Control::Join, Control::Direct];
+        let order: Vec<Control> = in_zones(reading_order(play.clone()), &zones).into_iter().map(|k| k.id).collect();
         assert_eq!(order, zones);
-        assert_eq!(from(&play, "new", Direction::Down).as_deref(), Some("builds"));
-        assert_eq!(from(&play, "edit", Direction::Right).as_deref(), Some("more"));
-        assert_eq!(from(&play, "builds", Direction::Down).as_deref(), Some("invite"));
-        assert_eq!(from(&play, "invite", Direction::Right).as_deref(), Some("code"));
-        assert_eq!(from(&play, "code", Direction::Right).as_deref(), Some("join"));
-        assert_eq!(from(&play, "join", Direction::Right).as_deref(), Some("direct"));
-        assert_eq!(from(&play, "direct", Direction::Left).as_deref(), Some("join"));
-        assert_eq!(from(&play, "invite", Direction::Up).as_deref(), Some("builds"));
+        assert_eq!(from(&play, Control::New, Direction::Down), Some(Control::Builds));
+        assert_eq!(from(&play, Control::Edit, Direction::Right), Some(Control::More));
+        assert_eq!(from(&play, Control::Builds, Direction::Down), Some(Control::Invite));
+        assert_eq!(from(&play, Control::Invite, Direction::Right), Some(Control::Code));
+        assert_eq!(from(&play, Control::Code, Direction::Right), Some(Control::Join));
+        assert_eq!(from(&play, Control::Join, Direction::Right), Some(Control::Direct));
+        assert_eq!(from(&play, Control::Direct, Direction::Left), Some(Control::Join));
+        assert_eq!(from(&play, Control::Invite, Direction::Up), Some(Control::Builds));
     }
 
     /// A control leaves the registry when the token it was given is dropped, and one made again before the old
@@ -1195,14 +1200,14 @@ mod tests {
     #[test]
     fn a_dropped_token_takes_its_control_out() {
         let registry = Rc::new(RefCell::new(Registry::default()));
-        let first = Registry::register(&registry, "ready", 0, NavKind::Button);
-        registry.borrow_mut().place("ready", 0, rect(0.0, 0.0, 120.0, 40.0), true);
-        assert!(registry.borrow().holds(&Key::new("ready", 0)));
-        let second = Registry::register(&registry, "ready", 0, NavKind::Button);
+        let first = Registry::register(&registry, Control::Edit, 0, NavKind::Button);
+        registry.borrow_mut().place(Control::Edit, 0, rect(0.0, 0.0, 120.0, 40.0), true);
+        assert!(registry.borrow().holds(&Key::new(Control::Edit, 0)));
+        let second = Registry::register(&registry, Control::Edit, 0, NavKind::Button);
         drop(first);
-        assert!(registry.borrow().holds(&Key::new("ready", 0)), "made again: it stays");
+        assert!(registry.borrow().holds(&Key::new(Control::Edit, 0)), "made again: it stays");
         drop(second);
-        assert!(!registry.borrow().holds(&Key::new("ready", 0)));
+        assert!(!registry.borrow().holds(&Key::new(Control::Edit, 0)));
     }
 
     /// A list is entered at its remembered row, Up and Down are its rows' until its ends, and a row's place is
@@ -1210,20 +1215,20 @@ mod tests {
     #[test]
     fn a_list_is_one_stop_with_rows() {
         let registry = Rc::new(RefCell::new(Registry::default()));
-        let _list = Registry::register(&registry, "builds", 0, NavKind::List);
-        let _button = Registry::register(&registry, "new", 0, NavKind::Button);
+        let _list = Registry::register(&registry, Control::Builds, 0, NavKind::List);
+        let _button = Registry::register(&registry, Control::New, 0, NavKind::Button);
         {
             let mut r = registry.borrow_mut();
-            r.place("new", 0, rect(32.0, 100.0, 120.0, 40.0), true);
-            r.page("builds", rect(32.0, 160.0, 400.0, 200.0), 538.0, 54.0);
-            r.list("builds", 10, 54.0, 52.0, 54.0, 388.0);
+            r.place(Control::New, 0, rect(32.0, 100.0, 120.0, 40.0), true);
+            r.page(Control::Builds, rect(32.0, 160.0, 400.0, 200.0), 538.0, 54.0);
+            r.list(Control::Builds, 10, 54.0, 52.0, 54.0, 388.0);
         }
         let r = registry.borrow();
-        let candidates = r.candidates("", Some(&Key::new("new", 0)), &|_| 3);
-        assert_eq!(candidates, vec![(Key::new("builds", 3), rect(32.0, 160.0, 400.0, 200.0))]);
+        let candidates = r.candidates(None, Some(&Key::new(Control::New, 0)), &|_| 3);
+        assert_eq!(candidates, vec![(Key::new(Control::Builds, 3), rect(32.0, 160.0, 400.0, 200.0))]);
         // Row 3 of a list scrolled by one row: two rows down from the view's top.
-        assert_eq!(r.rect(&Key::new("builds", 3)), Some(rect(32.0, 160.0 + 2.0 * 54.0, 388.0, 52.0)));
-        assert!(r.holds(&Key::new("builds", 9)) && !r.holds(&Key::new("builds", 10)));
+        assert_eq!(r.rect(&Key::new(Control::Builds, 3)), Some(rect(32.0, 160.0 + 2.0 * 54.0, 388.0, 52.0)));
+        assert!(r.holds(&Key::new(Control::Builds, 9)) && !r.holds(&Key::new(Control::Builds, 10)));
     }
 
     /// A page's controls scrolled out of its view are passed by from outside it, and reached from inside it.
@@ -1231,22 +1236,22 @@ mod tests {
     fn a_page_hides_what_is_scrolled_out_from_outside() {
         let registry = Rc::new(RefCell::new(Registry::default()));
         let _tokens = [
-            Registry::register(&registry, "set.", 0, NavKind::Page),
-            Registry::register(&registry, "set.name", 0, NavKind::Field),
-            Registry::register(&registry, "set.about", 0, NavKind::Button),
-            Registry::register(&registry, "group", 0, NavKind::Button),
+            Registry::register(&registry, Control::SetPage, 0, NavKind::Page),
+            Registry::register(&registry, Control::SetName, 0, NavKind::Field),
+            Registry::register(&registry, Control::SetAbout, 0, NavKind::Button),
+            Registry::register(&registry, Control::Group, 0, NavKind::Button),
         ];
         {
             let mut r = registry.borrow_mut();
-            r.page("set.", rect(292.0, 88.0, 900.0, 600.0), 900.0, 0.0);
-            r.place("set.name", 0, rect(516.0, 120.0, 320.0, 40.0), true);
-            r.place("set.about", 0, rect(516.0, 900.0, 160.0, 40.0), true);
-            r.place("group", 0, rect(32.0, 88.0, 220.0, 44.0), true);
+            r.page(Control::SetPage, rect(292.0, 88.0, 900.0, 600.0), 900.0, 0.0);
+            r.place(Control::SetName, 0, rect(516.0, 120.0, 320.0, 40.0), true);
+            r.place(Control::SetAbout, 0, rect(516.0, 900.0, 160.0, 40.0), true);
+            r.place(Control::Group, 0, rect(32.0, 88.0, 220.0, 44.0), true);
         }
         let r = registry.borrow();
-        let ids = |from: &str| -> Vec<String> { r.candidates("", Some(&Key::new(from, 0)), &|_| 0).into_iter().map(|(k, _)| k.id).collect() };
-        assert_eq!(ids("group"), ["set.name"]);
-        assert_eq!(ids("set.name"), ["group", "set.about"]);
+        let ids = |from: Control| -> Vec<Control> { r.candidates(None, Some(&Key::new(from, 0)), &|_| 0).into_iter().map(|(k, _)| k.id).collect() };
+        assert_eq!(ids(Control::Group), [Control::SetName]);
+        assert_eq!(ids(Control::SetName), [Control::Group, Control::SetAbout]);
     }
 
     /// Down in a page goes to its next control, scrolled out of view under the page, before the button under
@@ -1255,23 +1260,23 @@ mod tests {
     fn a_page_is_gone_through_before_what_is_under_it() {
         let registry = Rc::new(RefCell::new(Registry::default()));
         let _tokens = [
-            Registry::register(&registry, "menu.rows", 0, NavKind::Page),
-            Registry::register(&registry, "menu.rows.a", 0, NavKind::Button),
-            Registry::register(&registry, "menu.rows.b", 0, NavKind::Button),
-            Registry::register(&registry, "menu.resume", 0, NavKind::Button),
+            Registry::register(&registry, Control::MenuRows, 0, NavKind::Page),
+            Registry::register(&registry, Control::MenuRowsAdded, 0, NavKind::Button),
+            Registry::register(&registry, Control::MenuRowsDummys, 0, NavKind::Button),
+            Registry::register(&registry, Control::MenuResume, 0, NavKind::Button),
         ];
         {
             let mut r = registry.borrow_mut();
-            r.page("menu.rows", rect(40.0, 100.0, 400.0, 200.0), 290.0, 0.0);
-            r.place("menu.rows.a", 0, rect(40.0, 250.0, 400.0, 44.0), true);
-            r.place("menu.rows.b", 0, rect(40.0, 340.0, 400.0, 44.0), true);
-            r.place("menu.resume", 0, rect(40.0, 310.0, 200.0, 40.0), true);
+            r.page(Control::MenuRows, rect(40.0, 100.0, 400.0, 200.0), 290.0, 0.0);
+            r.place(Control::MenuRowsAdded, 0, rect(40.0, 250.0, 400.0, 44.0), true);
+            r.place(Control::MenuRowsDummys, 0, rect(40.0, 340.0, 400.0, 44.0), true);
+            r.place(Control::MenuResume, 0, rect(40.0, 310.0, 200.0, 40.0), true);
         }
         let r = registry.borrow();
-        let next = |from: &str| r.next(&Key::new(from, 0), Direction::Down, "", &|_| 0).map(|k| k.id);
-        assert_eq!(next("menu.rows.a").as_deref(), Some("menu.rows.b"));
-        assert_eq!(next("menu.rows.b").as_deref(), None, "nothing under the page's last control here");
-        assert_eq!(r.next(&Key::new("menu.rows.b", 0), Direction::Up, "", &|_| 0).map(|k| k.id).as_deref(), Some("menu.rows.a"));
+        let next = |from: Control| r.next(&Key::new(from, 0), Direction::Down, None, &|_| 0).map(|k| k.id);
+        assert_eq!(next(Control::MenuRowsAdded), Some(Control::MenuRowsDummys));
+        assert_eq!(next(Control::MenuRowsDummys), None, "nothing under the page's last control here");
+        assert_eq!(r.next(&Key::new(Control::MenuRowsDummys, 0), Direction::Up, None, &|_| 0).map(|k| k.id), Some(Control::MenuRowsAdded));
     }
 
     /// A scroll that leaves the focus where it is moves the page or the list the focus is in, where that can
@@ -1280,31 +1285,31 @@ mod tests {
     fn a_scroll_moves_what_the_focus_is_in_else_the_longest() {
         let registry = Rc::new(RefCell::new(Registry::default()));
         let _tokens = [
-            Registry::register(&registry, "folder", 0, NavKind::List),
-            Registry::register(&registry, "library", 0, NavKind::List),
-            Registry::register(&registry, "short", 0, NavKind::List),
-            Registry::register(&registry, "set.", 0, NavKind::Page),
-            Registry::register(&registry, "set.name", 0, NavKind::Field),
-            Registry::register(&registry, "dialog.list", 0, NavKind::List),
-            Registry::register(&registry, "tab", 0, NavKind::Button),
+            Registry::register(&registry, Control::Programs, 0, NavKind::List),
+            Registry::register(&registry, Control::Library, 0, NavKind::List),
+            Registry::register(&registry, Control::Queue, 0, NavKind::List),
+            Registry::register(&registry, Control::SetPage, 0, NavKind::Page),
+            Registry::register(&registry, Control::SetName, 0, NavKind::Field),
+            Registry::register(&registry, Control::DialogButton, 0, NavKind::List),
+            Registry::register(&registry, Control::Tab, 0, NavKind::Button),
         ];
         {
             let mut r = registry.borrow_mut();
-            r.page("folder", rect(0.0, 0.0, 300.0, 400.0), 600.0, 20.0);
-            r.page("library", rect(320.0, 0.0, 300.0, 400.0), 1000.0, 0.0);
-            r.page("short", rect(640.0, 0.0, 300.0, 400.0), 400.0, 0.0);
-            r.page("set.", rect(0.0, 420.0, 900.0, 200.0), 500.0, 0.0);
-            r.place("set.name", 0, rect(20.0, 440.0, 320.0, 40.0), true);
-            r.page("dialog.list", rect(100.0, 100.0, 300.0, 200.0), 260.0, 0.0);
-            r.place("tab", 0, rect(0.0, 640.0, 100.0, 40.0), true);
+            r.page(Control::Programs, rect(0.0, 0.0, 300.0, 400.0), 600.0, 20.0);
+            r.page(Control::Library, rect(320.0, 0.0, 300.0, 400.0), 1000.0, 0.0);
+            r.page(Control::Queue, rect(640.0, 0.0, 300.0, 400.0), 400.0, 0.0);
+            r.page(Control::SetPage, rect(0.0, 420.0, 900.0, 200.0), 500.0, 0.0);
+            r.place(Control::SetName, 0, rect(20.0, 440.0, 320.0, 40.0), true);
+            r.page(Control::DialogButton, rect(100.0, 100.0, 300.0, 200.0), 260.0, 0.0);
+            r.place(Control::Tab, 0, rect(0.0, 640.0, 100.0, 40.0), true);
         }
         let r = registry.borrow();
-        let target = |focus: &str, scope: &str| r.scroll_target(Some(&Key::new(focus, 0)), scope).map(|(id, _, at, span)| (id.to_string(), at, span));
-        assert_eq!(target("folder", ""), Some(("folder".into(), 20.0, 200.0)));
-        assert_eq!(target("set.name", ""), Some(("set.".into(), 0.0, 300.0)), "a page's control: its page");
-        assert_eq!(target("short", ""), Some(("library".into(), 0.0, 600.0)), "a list that fits: the longest");
-        assert_eq!(target("tab", ""), Some(("library".into(), 0.0, 600.0)));
-        assert_eq!(target("tab", "dialog."), Some(("dialog.list".into(), 0.0, 60.0)), "only under the scope open");
-        assert_eq!(target("tab", "menu."), None);
+        let target = |focus: Control, scope: Option<Part>| r.scroll_target(Some(&Key::new(focus, 0)), scope).map(|(id, _, at, span)| (id, at, span));
+        assert_eq!(target(Control::Programs, None), Some((Control::Programs, 20.0, 200.0)));
+        assert_eq!(target(Control::SetName, None), Some((Control::SetPage, 0.0, 300.0)), "a page's control: its page");
+        assert_eq!(target(Control::Queue, None), Some((Control::Library, 0.0, 600.0)), "a list that fits: the longest");
+        assert_eq!(target(Control::Tab, None), Some((Control::Library, 0.0, 600.0)));
+        assert_eq!(target(Control::Tab, Some(Part::Dialog)), Some((Control::DialogButton, 0.0, 60.0)), "only under the part open");
+        assert_eq!(target(Control::Tab, Some(Part::Menu)), None);
     }
 }

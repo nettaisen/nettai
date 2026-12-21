@@ -5,7 +5,7 @@
 // what a screen adds to its view, and the structs and enums it uses there, reach Rust with no edit here.
 
 import { Theme, Audit } from "theme.slint";
-import { Nav, NavKind } from "nav.slint";
+import { Nav, NavKind, Control } from "nav.slint";
 import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, Fx, JackIn } from "shell.slint";
 import { Pulse } from "motion.slint";
 import { LoadingScreen } from "screens/loading.slint";
@@ -178,7 +178,7 @@ export component AppWindow inherits Window {
         y: Nav.y - 5px;
         width: Nav.w + 10px;
         height: Nav.h + 10px;
-        visible: Nav.shown && Nav.id != "" && !(ReplaysView.watching && !ReplaysView.hud);
+        visible: Nav.shown && Nav.id != Control.none && !(ReplaysView.watching && !ReplaysView.hud);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }

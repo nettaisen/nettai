@@ -35,6 +35,8 @@
 //! their programs with them), onto the library (taken out). Nothing a drag reaches makes a list's rows anew while it is
 //! under way (a model set anew would let the pointer go: see `select`).
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::party::{FIELD, Partner, Shape, partners, tone, write};
 use crate::input::Action;
@@ -50,8 +52,8 @@ use nettai_ui::{BuildWords, EditorTab, PartyRow, PartySlot, PartySlotKind, Party
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// PARTY's list of slots, and the library's rows.
-const SLOTS: &str = "slots";
-const ROWS: &str = "lib.rows";
+const SLOTS: Control = Control::Slots;
+const ROWS: Control = Control::LibRows;
 
 /// A slot of PARTY's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +215,7 @@ enum Described {
 }
 
 /// What control `id` (at `index`) puts in the strip.
-fn described(id: &str, index: i32) -> Option<Described> {
+fn described(id: Control, index: i32) -> Option<Described> {
     let at = index.max(0) as usize;
     match id {
         SLOTS => Some(Described::Slot(at)),
@@ -714,7 +716,7 @@ impl Party {
         self.changed(shell, draft);
         if let Some(row) = self.row_of(to) {
             self.select(shell, draft, row);
-            if !shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) {
+            if !shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) {
                 shell.nav.focus(SLOTS, row as i32);
             }
         }
@@ -888,12 +890,12 @@ impl Party {
     fn open_library(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<PartyView>();
-        let to = if view.get_rows().row_count() == 0 { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new(ROWS, 0) };
+        let to = if view.get_rows().row_count() == 0 { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(ROWS, 0) };
         if shell.scale.phone {
             view.set_sheet(true);
-            shell.nav.open("lib.", to);
+            shell.nav.open(Part::Lib, to);
         } else {
-            shell.nav.focus(&to.id, to.index);
+            shell.nav.focus(to.id, to.index);
         }
     }
 
@@ -902,7 +904,7 @@ impl Party {
         let view = ui.global::<PartyView>();
         if view.get_sheet() {
             view.set_sheet(false);
-            shell.nav.close("lib.");
+            shell.nav.close(Part::Lib);
         }
     }
 
@@ -932,7 +934,7 @@ impl Party {
     /// edges for it).
     fn show_no_landing(&self, shell: &Shell) {
         shell.ui().global::<PartyView>().set_drag_why(Default::default());
-        editor::show_landing(shell, "", None, false);
+        editor::show_landing(shell, Control::None, None, false);
     }
 
     /// Where a program dragged to window point `at` would go among PARTY's: the partner and the place, and the slot row
@@ -959,7 +961,7 @@ impl Tab for Party {
         true
     }
 
-    fn main(&self) -> &'static str {
+    fn main(&self) -> Control {
         SLOTS
     }
 
@@ -977,7 +979,7 @@ impl Tab for Party {
         self.close_sheet(shell);
     }
 
-    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         let index = index.max(0) as usize;
         match id {
             // (Enter on a slot: the library of what it takes; a phone's sheet.)
@@ -991,22 +993,22 @@ impl Tab for Party {
                 let slot = self.marked();
                 if slot.is_head() { self.put_navi(shell, draft, index, slot) } else { self.put_program(shell, draft, index, slot) }
             }
-            "library" => self.open_library(shell),
-            "lib.close" => {
+            Control::Library => self.open_library(shell),
+            Control::LibClose => {
                 self.close_sheet(shell);
                 shell.nav.focus(SLOTS, self.slot as i32);
             }
-            "lib.sort" => {
+            Control::LibSort => {
                 let options = shell.ui().global::<PartyView>().get_sorts().iter().map(|s| s.to_string()).collect();
                 let sort = self.listing().sort;
                 shell.pick(id, 0, options, sort);
             }
-            "lib.direction" => {
+            Control::LibDirection => {
                 let listing = self.listing();
                 listing.descending = !listing.descending;
                 self.changed(shell, draft);
             }
-            "clear" => {
+            Control::Clear => {
                 let question = shell.ui().global::<PartyView>().get_clear_question();
                 editor::ask_clear(shell, question, self.partners(draft).is_empty());
             }
@@ -1014,11 +1016,11 @@ impl Tab for Party {
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
-        let list = shell.ui().global::<nettai_ui::Drag>().get_list().to_string();
+    fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
+        let list = shell.ui().global::<nettai_ui::Drag>().get_list();
         let from = usize::try_from(index).ok();
         match id {
-            "lib.sort" => {
+            Control::LibSort => {
                 let sorts = if self.navis_shown() { NAVI_SORTS.len() } else { PROGRAM_SORTS.len() };
                 self.listing().sort = (choice.max(0) as usize).min(sorts - 1);
                 self.changed(shell, draft);
@@ -1026,7 +1028,7 @@ impl Tab for Party {
             // A slot dragged: a program among the programs (a gap where it would go; into the other partner's, why it
             // can't, where it can't), a head onto another (outlined: they would trade places); onto the library, what
             // it holds is taken out let go there; elsewhere, nowhere (it goes back).
-            "drag-over" if list == SLOTS => match from.and_then(|r| self.slots.get(r).copied()) {
+            Control::DragOver if list == SLOTS => match from.and_then(|r| self.slots.get(r).copied()) {
                 Some(Slot::Head(_) | Slot::Program(..)) if editor::over_library(shell, choice) => {
                     shell.ui().global::<PartyView>().set_drag_why(Default::default());
                     editor::show_remove(shell);
@@ -1051,7 +1053,7 @@ impl Tab for Party {
                 },
                 _ => self.show_no_landing(shell),
             },
-            "drag-drop" if list == SLOTS => {
+            Control::DragDrop if list == SLOTS => {
                 self.show_no_landing(shell);
                 match from.and_then(|r| self.slots.get(r).copied()) {
                     Some(Slot::Program(i, k)) if editor::over_library(shell, choice) => self.uninstall(shell, draft, i, k),
@@ -1073,7 +1075,7 @@ impl Tab for Party {
             // A library's row dragged: a program among a partner's (a gap where it would go), a navi onto a head
             // (outlined), each saying why it can't go in where it can't; let go there, it goes in, refused as Enter's
             // is; anywhere else, nothing.
-            "drag-in-over" if index >= 0 => {
+            Control::DragInOver if index >= 0 => {
                 let r = index as usize;
                 if self.navis_shown() {
                     let target = self.slot_at(shell, editor::pointer_at(choice)).and_then(|(row, _)| head_at(&self.slots, row));
@@ -1095,7 +1097,7 @@ impl Tab for Party {
                     }
                 }
             }
-            "drag-in-drop" => {
+            Control::DragInDrop => {
                 self.show_no_landing(shell);
                 let Some(r) = from else { return };
                 if self.navis_shown() {
@@ -1111,8 +1113,8 @@ impl Tab for Party {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
-        if id == "lib.sort" {
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
+        if id == Control::LibSort {
             let sorts = if self.navis_shown() { NAVI_SORTS.len() } else { PROGRAM_SORTS.len() } as i32;
             let listing = self.listing();
             listing.sort = (listing.sort as i32 + by).rem_euclid(sorts) as usize;
@@ -1120,8 +1122,8 @@ impl Tab for Party {
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
-        if id != "lib.search" {
+    fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, text: &str, _done: bool) {
+        if id != Control::LibSearch {
             return;
         }
         self.listing().search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
@@ -1132,7 +1134,7 @@ impl Tab for Party {
     }
 
     /// The pointer on a slot or a row: the strip describes it.
-    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, on: bool) {
+    fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let Some(what) = described(id, index) else { return };
         if editor::hover(&mut self.hovered, what, on) {
             self.show_detail(shell, draft);
@@ -1141,11 +1143,11 @@ impl Tab for Party {
 
     /// The strip follows the cursor; the cursor on a slot marks it, the library beside it of what it takes; in the
     /// library, its title is lit.
-    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
+    fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         self.hovered = None;
         self.notice = None;
         let ui = shell.ui();
-        ui.global::<PartyView>().set_in_library(id.starts_with("lib."));
+        ui.global::<PartyView>().set_in_library(id.part() == Some(Part::Lib));
         if let Some(what) = described(id, index) {
             self.described = Some(what);
         }
@@ -1165,7 +1167,7 @@ impl Tab for Party {
     /// X, CLEAR.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &crate::input::KeyPress) -> bool {
         if editor::clear_key(shell, key) {
-            self.activate(shell, draft, "clear", 0);
+            self.activate(shell, draft, Control::Clear, 0);
             return true;
         }
         false
@@ -1177,7 +1179,7 @@ impl Tab for Party {
             return false;
         }
         let Some(key) = shell.nav.focused() else { return false };
-        match (key.id.as_str(), self.slots.get(key.index.max(0) as usize).copied()) {
+        match (key.id, self.slots.get(key.index.max(0) as usize).copied()) {
             (SLOTS, Some(Slot::Program(i, k))) => self.uninstall(shell, draft, i, k),
             (SLOTS, Some(Slot::Head(i))) => self.remove_partner(shell, draft, i),
             _ => shell.sound.play(Cue::Refused),
@@ -1193,7 +1195,7 @@ impl Tab for Party {
             shell.nav.focus(SLOTS, self.slot as i32);
             return true;
         }
-        if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) {
             shell.nav.focus(SLOTS, self.slot as i32);
             return true;
         }

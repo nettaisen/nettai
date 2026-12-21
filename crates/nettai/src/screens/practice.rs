@@ -27,6 +27,7 @@
 //! session, started again on the build as the edit left it, the menu open. Under the rows RESUME, RESTART and,
 //! in a session of Practice's own, EXIT.
 
+use nettai_ui::Control;
 use crate::battle::{BattleEvent, BattleStart, Play};
 use crate::builds::{self, words};
 use crate::errors::UserError;
@@ -388,10 +389,10 @@ enum MenuButton {
 }
 
 /// The menu's buttons by their controls' names.
-const MENU_BUTTONS: [(&str, MenuButton); 3] = [("menu.resume", MenuButton::Resume), ("menu.restart", MenuButton::Restart), ("menu.exit", MenuButton::Exit)];
+const MENU_BUTTONS: [(Control, MenuButton); 3] = [(Control::MenuResume, MenuButton::Resume), (Control::MenuRestart, MenuButton::Restart), (Control::MenuExit, MenuButton::Exit)];
 
 /// The menu's button whose control is `id`, if it is one.
-fn menu_button(id: &str) -> Option<MenuButton> {
+fn menu_button(id: Control) -> Option<MenuButton> {
     MENU_BUTTONS.iter().find(|(name, _)| *name == id).map(|(_, b)| *b)
 }
 
@@ -403,8 +404,8 @@ fn paired(option: PracticeOption) -> bool {
 
 /// The side a control of an option's row is of: 1 for the dummy's column of a row of two (`menu.rows.dummys`),
 /// else 0 (the player's column, or the row's one control: `menu.rows.option`).
-fn side_of(id: &str) -> usize {
-    (id == "menu.rows.dummys") as usize
+fn side_of(id: Control) -> usize {
+    (id == Control::MenuRowsDummys) as usize
 }
 
 /// How many values a row steps through, each side's of a row of two columns (none: a group's title, the columns'
@@ -890,7 +891,7 @@ enum Change {
 /// row): Random, then `labels`, the list's as the rows say them, each over its picture (the user:
 /// "arena selector should be like a dropdown that shows previews of all arenas. background dropdown should be
 /// similar"); place `at` chosen.
-fn open_places(shell: &mut Shell, id: &str, index: i32, game: &str, part: usize, labels: &[String], at: usize) {
+fn open_places(shell: &mut Shell, id: Control, index: i32, game: &str, part: usize, labels: &[String], at: usize) {
     let random = shell.ui().global::<PracticeView>().get_random().to_string();
     let names: Vec<String> = std::iter::once(random).chain(labels.iter().cloned()).collect();
     let pictures = shell.practice.thumbs.open(game, part, names.len());
@@ -1257,15 +1258,15 @@ impl Practice {
             Some(PracticeOption::DummysBuild) => {
                 let names = session.builds.iter().map(|p| p.build.name.clone()).collect();
                 let at = session.dummys;
-                shell.pick("menu.rows.option", index, names, at);
+                shell.pick(Control::MenuRowsOption, index, names, at);
             }
             Some(PracticeOption::EditDummy) => self.edit_dummys(shell),
             Some(option @ (PracticeOption::Arena | PracticeOption::Background)) => {
                 let part = if option == PracticeOption::Arena { ARENA } else { BACKGROUND };
                 let (game, labels, at) = (session.game.clone(), session.place_labels[part].clone(), session.place[part]);
-                open_places(shell, "menu.rows.option", index, &game, part, &labels, at);
+                open_places(shell, Control::MenuRowsOption, index, &game, part, &labels, at);
             }
-            Some(PracticeOption::Music) => crate::music::open(shell, "menu.rows.option", index),
+            Some(PracticeOption::Music) => crate::music::open(shell, Control::MenuRowsOption, index),
             _ => self.change_option(shell, index, side, Change::By(1)),
         }
     }
@@ -1501,9 +1502,9 @@ impl Screen for Practice {
         true
     }
 
-    fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         match id {
-            "menu.resume" | "menu.restart" | "menu.exit" => match menu_button(id) {
+            Control::MenuResume | Control::MenuRestart | Control::MenuExit => match menu_button(id) {
                 Some(MenuButton::Resume) => shell.close_menu(),
                 Some(MenuButton::Restart) => {
                     shell.close_menu();
@@ -1520,9 +1521,9 @@ impl Screen for Practice {
                 },
                 _ => {}
             },
-            "menu.rows.option" | "menu.rows.dummys" => self.open_option(shell, index, side_of(id)),
+            Control::MenuRowsOption | Control::MenuRowsDummys => self.open_option(shell, index, side_of(id)),
             // A row another screen added: it is told which.
-            "menu.rows.added" => {
+            Control::MenuRowsAdded => {
                 if let Some(Session { from: Some((to, tag)), .. }) = &shell.practice.session {
                     let (to, tag) = (*to, *tag);
                     shell.tell(to, tag, index.max(0) as usize);
@@ -1532,14 +1533,14 @@ impl Screen for Practice {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
-        if matches!(id, "menu.rows.option" | "menu.rows.dummys") {
+    fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
+        if matches!(id, Control::MenuRowsOption | Control::MenuRowsDummys) {
             self.change_option(shell, index, side_of(id), Change::By(by));
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
-        if id == "menu.rows.option" {
+    fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
+        if id == Control::MenuRowsOption {
             self.change_option(shell, index, 0, Change::To(choice.max(0) as usize));
         }
     }
@@ -1652,7 +1653,7 @@ impl Screen for Practice {
         {
             session.menu_open = open;
             if open {
-                shell.nav.focus("menu.resume", 0);
+                shell.nav.focus(Control::MenuResume, 0);
             }
         }
         // (The input delay as the setting has it now: Play's lobby changes it too, beside a waiting invite.)
@@ -1763,7 +1764,7 @@ mod tests {
     }
 
     /// HP and Emotion are the rows of two columns, the first of OPTIONS under their headings (Columns: YOU and
-    /// DUMMY), and no other row is one: practice.slint's are the same two, their dummy's column `menu.rows.dummys`,
+    /// DUMMY), and no other row is one: practice.slint's are the same two, their dummy's column `menu-rows-dummys`,
     /// which this hears as the dummy's side.
     #[test]
     fn each_sides_settings_are_a_row_of_two_columns() {
@@ -1771,10 +1772,10 @@ mod tests {
         assert_eq!(pairs, [PracticeOption::Hp, PracticeOption::Emotion]);
         let at = ROWS.iter().position(|o| *o == PracticeOption::Columns).unwrap();
         assert_eq!(ROWS[at - 1..at + 3], [PracticeOption::Options, PracticeOption::Columns, PracticeOption::Hp, PracticeOption::Emotion]);
-        assert_eq!((side_of("menu.rows.option"), side_of("menu.rows.dummys")), (0, 1));
+        assert_eq!((side_of(Control::MenuRowsOption), side_of(Control::MenuRowsDummys)), (0, 1));
         let slint = include_str!("../../../nettai-ui/ui/screens/practice.slint");
         assert!(slint.contains("property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;"));
-        assert_eq!(slint.matches("nav: root.paired ? \"menu.rows.dummys\" : \"\";").count(), 2, "the dummy's column, and its stepper's arrows");
+        assert_eq!(slint.matches("nav: root.paired ? Control.menu-rows-dummys : Control.none;").count(), 2, "the dummy's column, and its stepper's arrows");
     }
 
     /// Emotion offers each game's emotions a side can be held in, after Normal, in the user's order: Full
@@ -1995,19 +1996,19 @@ mod tests {
         let slint = include_str!("../../../nettai-ui/ui/screens/practice.slint");
         let menu = &slint[slint.find("export component PracticeMenu").unwrap()..];
         let menu = &menu[..menu.find("\n}\n").unwrap()];
-        let navs: Vec<&str> = menu.match_indices("nav: \"menu.").map(|(at, _)| &menu[at + 6..][..menu[at + 6..].find('"').unwrap()]).collect();
-        let buttons: Vec<&str> = navs.iter().copied().filter(|n| !n.starts_with("menu.rows")).collect();
-        assert_eq!(buttons, MENU_BUTTONS.map(|(name, _)| name), "RESUME, RESTART, EXIT");
-        assert_eq!(MENU_BUTTONS.map(|(name, _)| menu_button(name)), [Some(MenuButton::Resume), Some(MenuButton::Restart), Some(MenuButton::Exit)]);
-        for gone in ["menu.change", "menu.quit"] {
-            assert_eq!(menu_button(gone), None);
+        let navs: Vec<&str> = menu.match_indices("nav: Control.menu-").map(|(at, _)| &menu[at + 13..][..menu[at + 13..].find(';').unwrap()]).collect();
+        let buttons: Vec<&str> = navs.iter().copied().filter(|n| !n.starts_with("menu-rows")).collect();
+        assert_eq!(buttons, ["menu-resume", "menu-restart", "menu-exit"], "RESUME, RESTART, EXIT");
+        assert_eq!(MENU_BUTTONS.map(|(control, _)| menu_button(control)), [Some(MenuButton::Resume), Some(MenuButton::Restart), Some(MenuButton::Exit)]);
+        assert_eq!(menu_button(Control::MenuSettings), None);
+        for gone in ["menu-change", "menu-quit"] {
             assert!(!slint.contains(gone), "{gone}");
         }
-        let exit = &menu[..menu.find("nav: \"menu.exit\"").unwrap()];
+        let exit = &menu[..menu.find("nav: Control.menu-exit;").unwrap()];
         let exit = &exit[exit.rfind("Button {").unwrap()..];
         assert!(exit.contains("visible: PracticeView.leave;") && exit.contains("enabled: PracticeView.leave;"), "EXIT in Practice's own sessions alone");
         assert!(menu.contains("I18n.upper(@tr(\"Exit\"))"));
-        for gone in ["PracticeScreen", "START PRACTICE", "nav: \"start\"", "nav: \"dummys\""] {
+        for gone in ["PracticeScreen", "START PRACTICE", "nav: Control.start;", "nav: Control.dummys;"] {
             assert!(!slint.contains(gone), "{gone}");
         }
     }

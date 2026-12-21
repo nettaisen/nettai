@@ -7,6 +7,8 @@
 //!
 //! The window's rendering is the app's clock: [`App::frame`] runs before each frame is drawn (docs/app.md §1).
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::battle::{Battle, Loading};
 use crate::input::Buttons;
 use crate::errors::UserError;
@@ -61,7 +63,7 @@ pub fn button(text: &str, kind: ButtonKind) -> DialogButton {
 const FRAME: Duration = Duration::from_micros(16_667);
 
 const SOURCE: &str = "source";
-const CHOOSE_SOURCE: &str = "source.choose";
+const CHOOSE_SOURCE: Control = Control::SourceChoose;
 
 /// The most rows a select's list shows at once (`Shell::pick`): more scroll. And a row's height, the theme's.
 const PICKER_ROWS: usize = 10;
@@ -89,7 +91,7 @@ const GRID_PAD: f32 = 8.0;
 const GRID_RIGHT: f32 = 16.0;
 const GRID_ROWS: usize = 5;
 /// A grid's cell's control (each cell is focused, where a list's rows are its list's).
-const GRID_CELL_KEY: &str = "pick.grid.cell";
+const GRID_CELL_KEY: Control = Control::PickGridCell;
 
 /// What a list of choices is: a select's, a list of tags, a menu of actions whose rows from `apart` on (where
 /// some) are set apart in the error color, or a grid of the choices' pictures.
@@ -655,7 +657,7 @@ impl Shell {
     /// Have something fly over the layout from one control to another (a chip from its library row to its
     /// slot): `image` at 16 by 16 with `text` beside it, for the theme's `settle`. Each is a control's name and
     /// index; nothing flies if either isn't on screen.
-    pub fn fly(&mut self, from: (&str, i32), to: (&str, i32), image: slint::Image, text: &str) {
+    pub fn fly(&mut self, from: (Control, i32), to: (Control, i32), image: slint::Image, text: &str) {
         let registry = self.nav.registry();
         let registry = registry.borrow();
         let (Some(a), Some(b)) = (registry.rect(&Key::new(from.0, from.1)), registry.rect(&Key::new(to.0, to.1))) else { return };
@@ -730,8 +732,8 @@ impl Shell {
         shell.set_dialog(true);
         self.dialog = Some(Asked { tag: dialog.tag, owner, cancel: dialog.cancel });
         self.keys.release();
-        self.nav.close("dialog.");
-        self.nav.open("dialog.", Key::new("dialog.button", dialog.focus as i32));
+        self.nav.close(Part::Dialog);
+        self.nav.open(Part::Dialog, Key::new(Control::DialogButton, dialog.focus as i32));
     }
 
     /// Say that something failed, in the player's words: a dialog with one button. What the code said of it
@@ -765,8 +767,8 @@ impl Shell {
         shell.set_dialog_buttons(ModelRc::new(VecModel::from(dialog.buttons)));
         self.dialog = Some(Asked { tag: dialog.tag, owner: None, cancel: dialog.cancel });
         self.keys.release();
-        self.nav.close("dialog.");
-        self.nav.open("dialog.", Key::new("dialog.button", dialog.focus as i32));
+        self.nav.close(Part::Dialog);
+        self.nav.open(Part::Dialog, Key::new(Control::DialogButton, dialog.focus as i32));
     }
 
     /// The bar under the shell's own dialog `tag`'s message, if it is up: how far (0 to 1), or none.
@@ -788,7 +790,7 @@ impl Shell {
     pub(crate) fn close_dialog(&mut self) -> Option<Asked> {
         let asked = self.dialog.take()?;
         self.ui().global::<nettai_ui::Shell>().set_dialog(false);
-        self.nav.close("dialog.");
+        self.nav.close(Part::Dialog);
         Some(asked)
     }
 
@@ -796,7 +798,7 @@ impl Shell {
     /// select's own, and the screen hears the choice as `Screen::choose(id, index, choice)`. The list shows as
     /// many rows as it has, up to [`PICKER_ROWS`] and to what the window has room for by the select; more
     /// scroll, the chosen one in view as it opens.
-    pub fn pick(&mut self, id: &str, index: i32, options: Vec<String>, chosen: usize) {
+    pub fn pick(&mut self, id: Control, index: i32, options: Vec<String>, chosen: usize) {
         let by = self.rect_of(&Key::new(id, index));
         self.open_picker(Key::new(id, index), by, options, Look::Select, chosen as i32);
     }
@@ -805,7 +807,7 @@ impl Shell {
     /// row a right click opened it on), [`MENU_WIDTH`] wide with its right edge at `at`'s: the screen hears the
     /// choice as `Screen::choose(id, index, choice)`. The rows from `apart` on are set apart under a line, in the
     /// error color (DELETE). No row is marked; the cursor starts on the first.
-    pub fn pick_menu(&mut self, id: &str, index: i32, at: &Key, options: Vec<String>, apart: Option<usize>) {
+    pub fn pick_menu(&mut self, id: Control, index: i32, at: &Key, options: Vec<String>, apart: Option<usize>) {
         let by = self.rect_of(at);
         self.open_picker(Key::new(id, index), by, options, Look::Menu { apart, under: false, width: MENU_WIDTH }, -1);
     }
@@ -814,7 +816,7 @@ impl Shell {
     /// right edge at `at`'s (over it where there is more room), [`MARKED_WIDTH`] wide: a check by a switch that is on
     /// or the one chosen of a set, a line over the first of a group, and dim the rows that can't be chosen now, which
     /// are refused with the menu staying open. Else as [`Shell::pick_menu`].
-    pub fn pick_marked(&mut self, id: &str, index: i32, at: &Key, rows: Vec<(String, nettai_ui::PickMark)>) {
+    pub fn pick_marked(&mut self, id: Control, index: i32, at: &Key, rows: Vec<(String, nettai_ui::PickMark)>) {
         let by = self.rect_of(at);
         let (options, marks): (Vec<String>, Vec<nettai_ui::PickMark>) = rows.into_iter().unzip();
         self.open_picker(Key::new(id, index), by, options, Look::Menu { apart: None, under: false, width: MARKED_WIDTH }, -1);
@@ -831,7 +833,7 @@ impl Shell {
 
     /// Open a split button's menu (Replays' WATCH and its arrow, `at`): as [`Shell::pick_menu`], under the two
     /// from the first's left edge, as wide as both or [`MENU_WIDTH`], whichever is more.
-    pub fn pick_split(&mut self, id: &str, index: i32, at: [&Key; 2], options: Vec<String>) {
+    pub fn pick_split(&mut self, id: Control, index: i32, at: [&Key; 2], options: Vec<String>) {
         let (first, second) = (self.rect_of(at[0]), self.rect_of(at[1]));
         let right = first.right().max(second.right());
         let by = Rect { x: first.x, y: first.y.min(second.y), w: right - first.x, h: first.h.max(second.h) };
@@ -866,7 +868,7 @@ impl Shell {
     /// sheet from the bottom), as [`Shell::pick`] opens a list: each choice its picture (`pictures`, which may
     /// fill in as they are drawn) over its name, five to a row (a phone's three), as many rows shown as there
     /// are, up to [`GRID_ROWS`] and to what the window has room for; more scroll, the chosen one in view.
-    pub fn pick_grid(&mut self, id: &str, index: i32, options: Vec<String>, chosen: usize, pictures: ModelRc<slint::Image>) {
+    pub fn pick_grid(&mut self, id: Control, index: i32, options: Vec<String>, chosen: usize, pictures: ModelRc<slint::Image>) {
         let by = self.rect_of(&Key::new(id, index));
         self.open_picker(Key::new(id, index), by, options, Look::Grid(pictures), chosen as i32);
     }
@@ -927,13 +929,13 @@ impl Shell {
         shell.set_picker(true);
         // (The battle's menu's list is its owner's, as the menu is: `App::hearer_of`.)
         let owner = match &self.battle {
-            Some(b) if b.full || key.id.starts_with("menu.") => b.owner,
+            Some(b) if b.full || key.id.part() == Some(Part::Menu) => b.owner,
             _ => self.screen,
         };
         self.picking = Some(Picking { owner, key, dim: Vec::new() });
         let row = chosen.max(0);
-        let focus = if grid.is_some() { GRID_CELL_KEY } else { "pick.option" };
-        self.nav.open("pick.", Key::new(focus, row));
+        let focus = if grid.is_some() { GRID_CELL_KEY } else { Control::PickOption };
+        self.nav.open(Part::Pick, Key::new(focus, row));
         // (The chosen row, scrolled into view once the list is there.)
         self.nav.focus(focus, row);
     }
@@ -941,7 +943,7 @@ impl Shell {
     fn close_picker(&mut self) -> Option<Picking> {
         let picking = self.picking.take()?;
         self.ui().global::<nettai_ui::Shell>().set_picker(false);
-        self.nav.close("pick.");
+        self.nav.close(Part::Pick);
         Some(picking)
     }
 
@@ -1069,15 +1071,15 @@ impl Shell {
 /// What the UI's callbacks tell the app (`main::wire`).
 pub enum NavInput {
     /// A click or a tap on a control.
-    Activate(String, i32),
+    Activate(Control, i32),
     /// A click on a stepper's arrow.
-    Step(String, i32, i32),
+    Step(Control, i32, i32),
     /// A choice clicked.
-    Choose(String, i32, i32),
+    Choose(Control, i32, i32),
     /// The pointer went down on a control.
-    Point(String, i32),
+    Point(Control, i32),
     /// The pointer came onto a row that describes what it holds (true), or left it.
-    Hover(String, i32, bool),
+    Hover(Control, i32, bool),
     /// A field's edit began with this text, changed to this text, ended on this text.
     EditBegan(String),
     Edited(String),
@@ -1218,7 +1220,7 @@ impl App {
             None => shell.set_no_games(true),
         }
         shell.set_screen(ScreenId::Menu.view());
-        let main = self.screen(ScreenId::Menu).map_or("back", |s| s.main());
+        let main = self.screen(ScreenId::Menu).map_or(Control::Back, |s| s.main());
         self.shell.nav.enter(ScreenId::Menu.name(), main);
         self.call(ScreenId::Menu, |s, shell| s.show(shell));
         self.settle();
@@ -1249,9 +1251,9 @@ impl App {
     /// names begin `menu.`, and everything while it fills the window), else the screen shown. A screen that
     /// shows a battle another owns in a `Picture` of its own (Play, the practice battle beside a waiting
     /// invite) keeps its own controls.
-    fn hearer_of(&self, id: &str) -> ScreenId {
+    fn hearer_of(&self, id: Control) -> ScreenId {
         match &self.shell.battle {
-            Some(b) if b.full || id.starts_with("menu.") => b.owner,
+            Some(b) if b.full || id.part() == Some(Part::Menu) => b.owner,
             _ => self.shell.screen,
         }
     }
@@ -1293,7 +1295,7 @@ impl App {
         let ui = self.shell.ui();
         // Back's way: its screens leave and arrive the other way.
         ui.global::<Theme>().set_back(to == ScreenId::Menu);
-        let main = self.screen(to).map_or("back", |s| s.main());
+        let main = self.screen(to).map_or(Control::Back, |s| s.main());
         self.shell.nav.enter(to.name(), main);
         self.call(to, |s, shell| s.show(shell));
         // On screen, the one before leaves first: its body slides and fades for the theme's `leave`, and
@@ -1330,17 +1332,17 @@ impl App {
             Did::Nothing => {}
             Did::Activate(key) => {
                 // (A menu's row that can't be chosen now is refused, the menu staying open.)
-                let dim = key.id == "pick.option" && self.shell.picking.as_ref().is_some_and(|p| p.dim.get(key.index.max(0) as usize) == Some(&true));
+                let dim = key.id == Control::PickOption && self.shell.picking.as_ref().is_some_and(|p| p.dim.get(key.index.max(0) as usize) == Some(&true));
                 self.shell.sound.play(if dim { Cue::Refused } else { Cue::Pick });
-                match key.id.as_str() {
+                match key.id {
                     _ if dim => {}
-                    "dialog.button" => self.answer(key.index as usize),
-                    "pick.option" | GRID_CELL_KEY => self.picked(Some(key.index)),
-                    "pick.close" => self.picked(None),
-                    "back" => self.back(),
-                    "pad.menu" => self.shell.open_menu(),
+                    Control::DialogButton => self.answer(key.index as usize),
+                    Control::PickOption | GRID_CELL_KEY => self.picked(Some(key.index)),
+                    Control::PickClose => self.picked(None),
+                    Control::Back => self.back(),
+                    Control::PadMenu => self.shell.open_menu(),
                     CHOOSE_SOURCE => self.choose_source(),
-                    "game" | "" => {}
+                    Control::Game | Control::None => {}
                     id => {
                         let hearer = self.hearer_of(id);
                         self.call(hearer, |s, shell| s.activate(shell, id, key.index));
@@ -1351,16 +1353,16 @@ impl App {
                 self.shell.sound.play(Cue::Cursor);
                 // (The value slides the way the step went.)
                 self.shell.ui().global::<nettai_ui::Nav>().set_step_dir(by.signum());
-                if key.id == "game" {
+                if key.id == Control::Game {
                     self.shell.step_game(by);
                 } else {
-                    let hearer = self.hearer_of(&key.id);
-                    self.call(hearer, |s, shell| s.step(shell, &key.id, key.index, by));
+                    let hearer = self.hearer_of(key.id);
+                    self.call(hearer, |s, shell| s.step(shell, key.id, key.index, by));
                 }
             }
             Did::Edit { key, text, done } => {
-                let hearer = self.hearer_of(&key.id);
-                self.call(hearer, |s, shell| s.edit(shell, &key.id, key.index, &text, done));
+                let hearer = self.hearer_of(key.id);
+                self.call(hearer, |s, shell| s.edit(shell, key.id, key.index, &text, done));
             }
         }
         self.settle();
@@ -1424,7 +1426,7 @@ impl App {
     fn picked(&mut self, choice: Option<i32>) {
         let Some(picking) = self.shell.close_picker() else { return };
         if let Some(choice) = choice {
-            self.call(picking.owner, |s, shell| s.choose(shell, &picking.key.id, picking.key.index, choice));
+            self.call(picking.owner, |s, shell| s.choose(shell, picking.key.id, picking.key.index, choice));
         }
     }
 
@@ -1553,8 +1555,8 @@ impl App {
                 // The shoulders change the game where the header offers it.
                 if !taken && self.shell.battle.is_none() && self.shell.screen != ScreenId::Settings {
                     match action {
-                        Action::Previous => self.did(Did::Step(Key::new("game", 0), -1)),
-                        Action::Next => self.did(Did::Step(Key::new("game", 0), 1)),
+                        Action::Previous => self.did(Did::Step(Key::new(Control::Game, 0), -1)),
+                        Action::Next => self.did(Did::Step(Key::new(Control::Game, 0), 1)),
                         _ => {}
                     }
                 }
@@ -1573,25 +1575,25 @@ impl App {
         let ui = self.shell.ui();
         match input {
             NavInput::Activate(id, index) => {
-                let did = self.shell.nav.clicked(&ui, &id, index);
+                let did = self.shell.nav.clicked(&ui, id, index);
                 self.did(did);
             }
-            NavInput::Step(id, index, by) => self.did(Did::Step(Key::new(&id, index), by)),
+            NavInput::Step(id, index, by) => self.did(Did::Step(Key::new(id, index), by)),
             NavInput::Choose(id, index, choice) => {
-                let hearer = self.hearer_of(&id);
-                self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
+                let hearer = self.hearer_of(id);
+                self.call(hearer, |s, shell| s.choose(shell, id, index, choice));
             }
             NavInput::Point(id, index) => {
                 self.shell.nav.used_pointer();
-                let did = self.shell.nav.pointed(&id, index);
+                let did = self.shell.nav.pointed(id, index);
                 self.did(did);
             }
             // (A phone has no hover: a tap's touch isn't one. A row that comes under a pointer left still, as the
             // keys scroll its list, isn't one the pointer went to: the keys were used last.)
             NavInput::Hover(id, index, on) => {
                 if !self.shell.scale.handheld() && (!on || self.shell.nav.pointing()) {
-                    let hearer = self.hearer_of(&id);
-                    self.call(hearer, |s, shell| s.hovered(shell, &id, index, on));
+                    let hearer = self.hearer_of(id);
+                    self.call(hearer, |s, shell| s.hovered(shell, id, index, on));
                 }
             }
             NavInput::EditBegan(text) => {
@@ -1607,12 +1609,12 @@ impl App {
             NavInput::EditDone(text) => {
                 self.shell.nav.edited(&text);
                 let did = self.shell.nav.end_edit(true);
-                let entered = if let Did::Edit { key, .. } = &did { Some(key.clone()) } else { None };
+                let entered = if let Did::Edit { key, .. } = &did { Some(*key) } else { None };
                 self.did(did);
                 // (Enter, which is what ends an edit here: the field's purpose follows.)
                 if let Some(key) = entered {
-                    let hearer = self.hearer_of(&key.id);
-                    self.call(hearer, |s, shell| s.submitted(shell, &key.id, key.index));
+                    let hearer = self.hearer_of(key.id);
+                    self.call(hearer, |s, shell| s.submitted(shell, key.id, key.index));
                     self.settle();
                 }
             }
@@ -2053,12 +2055,12 @@ impl App {
             }
         }
         if let Some(key) = moved
-            && !matches!(key.id.as_str(), "back" | "game")
-            && !key.id.starts_with("dialog.")
-            && !key.id.starts_with("pick.")
+            && !matches!(key.id, Control::Back | Control::Game)
+            && key.id.part() != Some(Part::Dialog)
+            && key.id.part() != Some(Part::Pick)
         {
-            let hearer = self.hearer_of(&key.id);
-            self.call(hearer, |s, shell| s.focused(shell, &key.id, key.index));
+            let hearer = self.hearer_of(key.id);
+            self.call(hearer, |s, shell| s.focused(shell, key.id, key.index));
             self.settle();
         }
     }

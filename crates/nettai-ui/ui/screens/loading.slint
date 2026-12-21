@@ -8,6 +8,7 @@ import { Theme, I18n } from "../theme.slint";
 import { Shell, Errors, ErrorKind, NearbyState, NearbyWords } from "../shell.slint";
 import { Label, Mono, Bar, Note, Button, ButtonKind } from "../widgets.slint";
 import { Tween } from "../motion.slint";
+import { Control } from "../nav.slint";
 
 export component LoadingScreen inherits Rectangle {
     property <length> column: min(480px, self.width - 2 * Theme.margin);
@@ -114,7 +115,7 @@ export component LoadingScreen inherits Rectangle {
         y: root.top + 184px + root.steps;
         visible: root.wants-folder && !root.updating && !root.receiving;
         enabled: root.wants-folder && !root.updating && !root.receiving;
-        nav: "source.choose";
+        nav: Control.source-choose;
         kind: ButtonKind.main;
         text: Errors.choose-folder();
     }

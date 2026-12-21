@@ -7,6 +7,8 @@
 //!
 //! The walk makes a build of its own (the pass's builds folder, `paths::keep_builds_in`), as a player makes one.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use super::{Pair, SETTLE, Step};
 use crate::builds::auto::{self, Holds};
 use crate::builds::store;
@@ -45,14 +47,14 @@ fn act(action: Action) -> Step {
         }
     })
 }
-fn focus(id: &'static str, index: i32) -> Step {
+fn focus(id: Control, index: i32) -> Step {
     Box::new(move |_, app, tour| {
         if !tour.passing.get() {
             app.borrow_mut().shell.nav.focus(id, index);
         }
     })
 }
-fn press(id: &'static str, index: i32) -> Step {
+fn press(id: Control, index: i32) -> Step {
     Box::new(move |_, app, tour| {
         if tour.passing.get() {
             return;
@@ -85,7 +87,7 @@ fn leave(app: &mut App) {
 fn open_build(add: &mut dyn FnMut(u64, Step)) {
     add(SETTLE, super::builds::fresh());
     super::builds::make(add, "Tab tour", 0);
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
 }
 
 /// Go to the editor's tab of kind `tab` as a tap on its word in the bar does, the tab found by its word (a tab's place
@@ -98,7 +100,7 @@ pub(super) fn go_to_tab(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, tab: 
     let at = view.get_tabs().iter().position(|t| t.text == word && t.enabled);
     let mut app = app.borrow_mut();
     let Some(at) = at.filter(|_| app.shell.screen() == ScreenId::Builds) else { return false };
-    app.with_screen(ScreenId::Builds, |s, shell| s.activate(shell, "tab", at as i32));
+    app.with_screen(ScreenId::Builds, |s, shell| s.activate(shell, Control::Tab, at as i32));
     true
 }
 
@@ -129,9 +131,9 @@ pub(super) fn take(nth: usize, which: fn(&nettai_ui::ProgramRow) -> bool) -> Ste
 /// there the row is chosen as Enter on it would be, the sheet or not.
 fn take_row(app: &mut App, at: usize) {
     if app.shell.scale.phone {
-        app.with_screen(ScreenId::Builds, |s, shell| s.activate(shell, "programs", at as i32));
+        app.with_screen(ScreenId::Builds, |s, shell| s.activate(shell, Control::Programs, at as i32));
     } else {
-        app.shell.nav.focus("programs", at as i32);
+        app.shell.nav.focus(Control::Programs, at as i32);
         app.act(Action::Confirm);
     }
 }
@@ -145,7 +147,7 @@ fn programs() -> Step {
         if tour.passing.get() || !app.shell.scale.phone || view.get_sheet() || view.get_holding() {
             return;
         }
-        app.shell.nav.focus("open-programs", 0);
+        app.shell.nav.focus(Control::OpenPrograms, 0);
         app.act(Action::Confirm);
     })
 }
@@ -196,7 +198,7 @@ fn put_now(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, spot: Spot) {
     let found = places().find(|&(x, y)| fits(x, y, false)).or_else(|| places().find(|&(x, y)| fits(x, y, true)));
     let Some((gx, gy)) = found else { return };
     let mut app = app.borrow_mut();
-    app.shell.nav.focus("cell", gy * n + gx);
+    app.shell.nav.focus(Control::Cell, gy * n + gx);
     app.act(Action::Confirm);
 }
 
@@ -213,7 +215,7 @@ fn strip_may_differ() -> Step {
         let registry = app.shell.nav.registry();
         let registry = registry.borrow();
         // (The board's top, from any of its cells: they are 3 apart.)
-        let Some(top) = (0..n * n).find_map(|k| registry.rect(&crate::nav::Key::new("cell", k)).map(|r| r.y - (k / n) as f32 * (r.h + 3.0))) else { return };
+        let Some(top) = (0..n * n).find_map(|k| registry.rect(&crate::nav::Key::new(Control::Cell, k)).map(|r| r.y - (k / n) as f32 * (r.h + 3.0))) else { return };
         let bottom = top - 16.0 - 44.0 - 12.0;
         // (`compare` lets a pair differ 12 around what it is given: this stops 13 short of the strip's bottom.)
         tour.may_differ(crate::nav::Rect { x: 0.0, y: bottom - 104.0, w: 10_000.0, h: 104.0 - 13.0 });
@@ -228,7 +230,7 @@ fn on_placed() -> Step {
         }
         let cells = ui.global::<NavicustView>().get_cells();
         let Some(at) = cells.iter().position(|c| c.filled) else { return };
-        app.borrow_mut().shell.nav.focus("cell", at as i32);
+        app.borrow_mut().shell.nav.focus(Control::Cell, at as i32);
     })
 }
 
@@ -245,11 +247,11 @@ fn navicust(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     // The programs' search: a name typed, the list those it finds; cleared. (On a phone in their sheet, which a
     // program taken shuts.)
     add(SETTLE, programs());
-    add(SETTLE, focus("programs.search", 0));
-    add(SETTLE, screen(|s, shell| s.edit(shell, "programs.search", 0, "custom", false)));
+    add(SETTLE, focus(Control::ProgramsSearch, 0));
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::ProgramsSearch, 0, "custom", false)));
     shot(add, "tabs-navicust-search", Pair::None);
-    add(SETTLE, screen(|s, shell| s.edit(shell, "programs.search", 0, "", true)));
-    add(SETTLE, focus("programs", 0));
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::ProgramsSearch, 0, "", true)));
+    add(SETTLE, focus(Control::Programs, 0));
     shot(add, "tabs-navicust", Pair::First);
     add(90, on_tab(EditorTab::Navicust, "NaviCust"));
     add(SETTLE, act(Action::Down));
@@ -419,7 +421,7 @@ fn bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
         let rows: Vec<nettai_ui::CardRow> = view.get_rows().iter().collect();
         let mut app = app.borrow_mut();
         for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.refused && r.note.is_empty()) {
-            app.shell.nav.focus("lib.rows", i as i32);
+            app.shell.nav.focus(Control::LibRows, i as i32);
             app.act(Action::Confirm);
             if view.get_bug_items().row_count() != 0 {
                 *put.borrow_mut() = Some(row.number.clone());
@@ -440,7 +442,7 @@ fn on_bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
         }
         let cards = ui.global::<PatchCardsView>().get_installed();
         let Some(at) = cards.iter().position(|c| c.there && Some(&c.number) == put.borrow().as_ref()) else { return };
-        app.borrow_mut().shell.nav.focus("card", at as i32);
+        app.borrow_mut().shell.nav.focus(Control::Card, at as i32);
     })
 }
 
@@ -448,7 +450,7 @@ fn on_bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
 /// the NaviCust tab's, whose bugs are the NaviCust's own.
 fn card_bugs(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::PatchCards));
-    add(SETTLE, focus("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
     add(SETTLE, library());
     let put = Rc::new(RefCell::new(None));
     add(SETTLE, bug_card(put.clone()));
@@ -457,7 +459,7 @@ fn card_bugs(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     shot(add, "tabs-cards-bug", Pair::None);
     add(90, on_tab(EditorTab::PatchCards, "Patch cards"));
     add(SETTLE, to_tab(EditorTab::Navicust));
-    add(SETTLE, focus("programs", 0));
+    add(SETTLE, focus(Control::Programs, 0));
     shot(add, "tabs-navicust-card-bug", Pair::None);
     add(90, on_tab(EditorTab::Navicust, "NaviCust"));
 }
@@ -470,7 +472,7 @@ fn row(which: fn(&nettai_ui::ProgramRow) -> bool) -> Step {
         }
         let rows = ui.global::<NavicustView>().get_programs();
         let Some(at) = rows.iter().position(|r| which(&r)) else { return };
-        app.borrow_mut().shell.nav.focus("programs", at as i32);
+        app.borrow_mut().shell.nav.focus(Control::Programs, at as i32);
     })
 }
 
@@ -483,11 +485,11 @@ enum Point {
     Row(i32),
     Off,
     Fit,
-    Control(&'static str, i32),
+    Control(Control, i32),
     /// A control's middle, so far down from it (up, below 0).
-    Below(&'static str, i32, f32),
+    Below(Control, i32, f32),
     /// A list's (or a page's) view, so far down from its middle (up, below 0): wherever it is scrolled to.
-    Middle(&'static str, f32),
+    Middle(Control, f32),
     /// The first auto battle place shown that holds a chip.
     Filled,
     /// The box of color `color` (of `colors`) at program row `row`'s right edge.
@@ -598,21 +600,21 @@ fn locate(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, point: Point) -> Op
     }
     let registry = app.borrow().shell.nav.registry();
     let registry = registry.borrow();
-    let rect = |id: &str, i: i32| registry.rect(&crate::nav::Key::new(id, i));
+    let rect = |id: Control, i: i32| registry.rect(&crate::nav::Key::new(id, i));
     match point {
         Point::Cell(x, y) => {
             let n = Board::of(ui).n;
             // (Two cells side by side give the grid's pitch: EXE6's corners are no cells.)
-            let (i, a, b) = (0..n * n).filter(|i| i % n + 1 < n).find_map(|i| Some((i, rect("cell", i)?, rect("cell", i + 1)?)))?;
+            let (i, a, b) = (0..n * n).filter(|i| i % n + 1 < n).find_map(|i| Some((i, rect(Control::Cell, i)?, rect(Control::Cell, i + 1)?)))?;
             let pitch = b.x - a.x;
             let (x0, y0) = (a.x - (i % n) as f32 * pitch, a.y - (i / n) as f32 * pitch);
             Some(slint::LogicalPosition::new(x0 + x * pitch + a.w / 2.0, y0 + y * pitch + a.h / 2.0))
         }
-        Point::Row(r) => rect("programs", r).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
+        Point::Row(r) => rect(Control::Programs, r).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         // (Each box 14 wide and 18 apart, the last 8 in from the row's right edge: navicust.slint's ProgramRowView.)
-        Point::Color(row, color, colors) => rect("programs", row)
+        Point::Color(row, color, colors) => rect(Control::Programs, row)
             .map(|r| slint::LogicalPosition::new(r.x + r.w - 8.0 - (colors * 18 - 4) as f32 + (color * 18) as f32 + 7.0, r.y + r.h / 2.0)),
-        Point::Off => rect("programs", 0).map(|r| slint::LogicalPosition::new(r.x + r.w + 150.0, r.y + 200.0)),
+        Point::Off => rect(Control::Programs, 0).map(|r| slint::LogicalPosition::new(r.x + r.w + 150.0, r.y + 200.0)),
         Point::Control(id, i) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         Point::Below(id, i, dy) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
         Point::Middle(id, dy) => registry.view(id).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
@@ -621,7 +623,7 @@ fn locate(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, point: Point) -> Op
             .get_lines()
             .iter()
             .filter(|l| !l.title && l.chip.there)
-            .find_map(|l| rect("places.place", l.place).filter(|r| r.h > 0.0 && registry.view("places.").is_none_or(|v| r.y >= v.y && r.bottom() <= v.bottom())))
+            .find_map(|l| rect(Control::PlacesPlace, l.place).filter(|r| r.h > 0.0 && registry.view(Control::PlacesPage).is_none_or(|v| r.y >= v.y && r.bottom() <= v.bottom())))
             .map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         Point::Fit => None,
     }
@@ -673,7 +675,7 @@ fn pointer(script: impl Fn(&Board, &nettai_ui::AppWindow) -> Option<Vec<(u64, Ev
 }
 
 /// A left click on control `id`'s `index`, then key `code` 300 ms on, as the window has them.
-fn click_then(id: &'static str, index: i32, code: KeyCode) -> Step {
+fn click_then(id: Control, index: i32, code: KeyCode) -> Step {
     let at = Point::Control(id, index);
     pointer(move |_, _| Some(vec![(0, Ev::Press(at)), (40, Ev::Release(at)), (300, Ev::Key(code))]))
 }
@@ -830,49 +832,49 @@ pub(super) fn out_of_library() -> Step {
     })
 }
 fn in_library(app: &App) -> bool {
-    app.shell.nav.is_open("lib.") || app.shell.nav.focused().is_some_and(|k| k.id.starts_with("lib."))
+    app.shell.nav.is_open(Part::Lib) || app.shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib))
 }
 
 /// The Patch cards tab's steps.
 fn patch_cards(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::PatchCards));
-    add(SETTLE, focus("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
     shot(add, "tabs-cards", Pair::None);
     add(90, on_tab(EditorTab::PatchCards, "Patch cards"));
     // The library, its controls a focus move apart; three cards put in, the cursor staying in the library.
     add(SETTLE, library());
     shot(add, "tabs-cards-library", Pair::None);
-    add(SETTLE, focus("lib.search", 0));
+    add(SETTLE, focus(Control::LibSearch, 0));
     shot(add, "tabs-cards-search", Pair::First);
     add(SETTLE, act(Action::Right));
     shot(add, "tabs-cards-search-focus", Pair::Second);
     // The library scrolled down, then a search typed: what it finds is shown from its top; the search cleared.
-    add(SETTLE, focus("lib.rows", 40));
-    add(SETTLE, screen(|s, shell| s.edit(shell, "lib.search", 0, "e", false)));
+    add(SETTLE, focus(Control::LibRows, 40));
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::LibSearch, 0, "e", false)));
     shot(add, "tabs-cards-search-top", Pair::None);
-    add(SETTLE, screen(|s, shell| s.edit(shell, "lib.search", 0, "", true)));
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::LibSearch, 0, "", true)));
     for row in 0..3 {
-        add(SETTLE, focus("lib.rows", row));
+        add(SETTLE, focus(Control::LibRows, row));
         add(SETTLE, act(Action::Confirm));
     }
     shot(add, "tabs-cards-put", Pair::None);
     // The cursor on a card that is in (its hint: Remove), and Enter taking it out from there; put back in.
-    add(SETTLE, focus("lib.rows", 2));
+    add(SETTLE, focus(Control::LibRows, 2));
     shot(add, "tabs-cards-on-installed", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-cards-taken-out", Pair::None);
     add(SETTLE, act(Action::Confirm));
     // The library by MB (in a game with slots, by slot), the most first: a card the MB left can't take, refused
     // and why; in a game with slots, a card put in its slot in place of the one there.
-    add(SETTLE, screen(|s, shell| s.choose(shell, "lib.sort", 0, 2)));
-    add(SETTLE, press("lib.direction", 0));
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 2)));
+    add(SETTLE, press(Control::LibDirection, 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     shot(add, "tabs-cards-sorted", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-cards-refused", Pair::None);
     // A card of the build's under the cursor, moved up, taken out.
     add(SETTLE, out_of_library());
-    add(SETTLE, focus("card", 1));
+    add(SETTLE, focus(Control::Card, 1));
     shot(add, "tabs-cards-installed", Pair::None);
     add(90, on_tab(EditorTab::PatchCards, "Patch cards"));
     add(SETTLE, key(KeyCode::BracketLeft, "["));
@@ -881,7 +883,7 @@ fn patch_cards(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     shot(add, "tabs-cards-removed", Pair::None);
     // The sort's list.
     add(SETTLE, library());
-    add(SETTLE, press("lib.sort", 0));
+    add(SETTLE, press(Control::LibSort, 0));
     shot(add, "tabs-cards-sort", Pair::None);
     add(SETTLE, act(Action::Back));
     add(SETTLE, out_of_library());
@@ -891,28 +893,28 @@ fn patch_cards(add: &mut dyn FnMut(u64, Step), shot: Shot) {
 /// `on_tab` reports).
 fn auto_battle(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::AutoBattle));
-    add(SETTLE, focus("places.place", 0));
+    add(SETTLE, focus(Control::PlacesPlace, 0));
     shot(add, "tabs-auto", Pair::First);
     add(90, on_tab(EditorTab::AutoBattle, "Auto battle"));
     add(SETTLE, act(Action::Down));
     shot(add, "tabs-auto-focus", Pair::Second);
     // Three places filled from the library, the cursor going on to the next each time; a place emptied.
-    add(SETTLE, focus("places.place", 0));
+    add(SETTLE, focus(Control::PlacesPlace, 0));
     for row in 0..3 {
         add(SETTLE, library());
-        add(SETTLE, focus("lib.rows", row * 4));
+        add(SETTLE, focus(Control::LibRows, row * 4));
         add(SETTLE, act(Action::Confirm));
     }
     shot(add, "tabs-auto-filled", Pair::None);
     add(SETTLE, library());
-    add(SETTLE, focus("lib.rows", 1));
+    add(SETTLE, focus(Control::LibRows, 1));
     shot(add, "tabs-auto-library", Pair::None);
     add(SETTLE, out_of_library());
-    add(SETTLE, focus("places.place", 1));
+    add(SETTLE, focus(Control::PlacesPlace, 1));
     add(SETTLE, act(Action::Delete));
     shot(add, "tabs-auto-emptied", Pair::None);
     // The places further down: the page scrolled to the last list.
-    add(SETTLE, focus("places.place", 41));
+    add(SETTLE, focus(Control::PlacesPlace, 41));
     shot(add, "tabs-auto-last", Pair::None);
     // The library of a place in each list the rules hold to one class of chip: the Mega chips, the Giga chips, the
     // Program Advances (which no folder holds); a Program Advance put in its place.
@@ -948,7 +950,7 @@ fn to_held(class: ChipClass) -> Step {
             ui.global::<nettai_ui::Audit>().invoke_clipped(format!("(the game's auto battle data has no list of {class:?} chips: this picture is of something else)").into());
             return;
         };
-        app.shell.nav.focus("places.place", place as i32);
+        app.shell.nav.focus(Control::PlacesPlace, place as i32);
         app.act(Action::Confirm);
     })
 }
@@ -983,7 +985,7 @@ fn wrong_classes(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         }),
     );
     shot(add, "tabs-auto-wrong-list", Pair::None);
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
     add(SETTLE, to_tab(EditorTab::AutoBattle));
     add(
         SETTLE,
@@ -993,7 +995,7 @@ fn wrong_classes(add: &mut dyn FnMut(u64, Step), shot: Shot) {
             }
             let mut app = app.borrow_mut();
             if let Some(place) = held(&app, ChipClass::Mega) {
-                app.shell.nav.focus("places.place", place as i32);
+                app.shell.nav.focus(Control::PlacesPlace, place as i32);
             }
         }),
     );
@@ -1027,9 +1029,9 @@ fn overlap(add: &mut dyn FnMut(u64, Step), shot: Shot) {
             super::builds::choose(&mut app, NAME);
         }),
     );
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
     add(SETTLE, to_tab(EditorTab::Navicust));
-    add(SETTLE, focus("programs", 0));
+    add(SETTLE, focus(Control::Programs, 0));
     shot(add, "tabs-navicust-overlap", Pair::None);
     add(90, on_tab(EditorTab::Navicust, "NaviCust"));
 }
@@ -1055,7 +1057,7 @@ fn card_mix(add: &mut dyn FnMut(u64, Step), shot: Shot) {
             super::builds::choose(&mut app, NAME);
         }),
     );
-    add(SETTLE, press("edit", 0));
+    add(SETTLE, press(Control::Edit, 0));
     add(SETTLE, to_tab(EditorTab::PatchCards));
     // (A card of a version's variant put in from the library's row, as Enter there does; where it is the build's own
     // version's, the other's in its place. A tab with no cards has none to focus: Enter on the bar's word would go
@@ -1063,7 +1065,7 @@ fn card_mix(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, put_variant(0));
     add(SETTLE, put_variant(1));
     add(SETTLE, out_of_library());
-    add(SETTLE, focus("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
     shot(add, "tabs-cards-mixed", Pair::None);
     add(90, on_tab(EditorTab::PatchCards, "Patch cards"));
 }
@@ -1078,13 +1080,13 @@ fn put_variant(nth: usize) -> Step {
         let rows = ui.global::<nettai_ui::PatchCardsView>().get_rows();
         let Some(at) = rows.iter().enumerate().filter(|(_, r)| !r.version.text.is_empty()).nth(nth).map(|(i, _)| i) else { return };
         let mut app = app.borrow_mut();
-        app.shell.nav.focus("lib.rows", at as i32);
+        app.shell.nav.focus(Control::LibRows, at as i32);
         app.act(Action::Confirm);
     })
 }
 
 /// A left click on control `id`'s `index`, as the window has one (pressed and let go there).
-fn click(id: &'static str, index: i32) -> Step {
+fn click(id: Control, index: i32) -> Step {
     click_at(Point::Control(id, index))
 }
 fn click_at(point: Point) -> Step {
@@ -1105,13 +1107,13 @@ fn click_at(point: Point) -> Step {
 /// The pointer moved onto control `id`'s `index`, no button held, as the window has it (the control is lit under it;
 /// a row that describes what it holds is the strip's). The pointer is the last thing used, as a mouse's move makes it
 /// (the pass takes no real pointer: `App::pointer`).
-fn hover(id: &'static str, index: i32) -> Step {
+fn hover(id: Control, index: i32) -> Step {
     Box::new(move |ui, app, tour| {
         if tour.passing.get() {
             return;
         }
         let Some(position) = locate(ui, app, Point::Control(id, index)) else {
-            tour.key_wrong(format!("the pointer moved onto {id} {index}: it isn't on the screen"));
+            tour.key_wrong(format!("the pointer moved onto {id:?} {index}: it isn't on the screen"));
             return;
         };
         app.borrow_mut().shell.nav.used_pointer();
@@ -1135,13 +1137,13 @@ fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         let rows = ui.global::<NavicustView>().get_programs();
         let Some(at) = rows.iter().position(|r| r.colors.row_count() > 1) else { return tour.key_wrong("no program has two colors".into()) };
         *kept.borrow_mut() = (at as i32, rows.row_data(at).map_or(0, |r| r.colors.row_count() as i32));
-        app.borrow_mut().shell.nav.focus("programs", at as i32);
+        app.borrow_mut().shell.nav.focus(Control::Programs, at as i32);
     }));
     shot(add, "tabs-navicust-colors", Pair::None);
     add(SETTLE, act(Action::Right));
     shot(add, "tabs-navicust-color-chosen", Pair::None);
     add(SETTLE, expect(|ui, app| {
-        let at = app.shell.nav.focused().filter(|k| k.id == "programs").map(|k| k.index)?;
+        let at = app.shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index)?;
         let row = ui.global::<NavicustView>().get_programs().row_data(at as usize)?;
         let detail = ui.global::<NavicustView>().get_detail();
         (row.color != 1 || detail.color != 1).then(|| format!("Right on a program's row of colors: its color is {}, the strip's {}, not the second", row.color, detail.color))
@@ -1189,12 +1191,12 @@ fn pointer_gone() -> Step {
 fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     use nettai_ui::{FolderView, PatchCardsView};
     add(SETTLE, to_tab(EditorTab::Folder));
-    add(SETTLE, focus("slot", 0));
-    add(SETTLE, hover("lib.rows", 4));
+    add(SETTLE, focus(Control::Slot, 0));
+    add(SETTLE, hover(Control::LibRows, 4));
     shot(add, "tabs-hover-chip", Pair::None);
     add(SETTLE, expect(|ui, app| {
         let (detail, row) = (ui.global::<FolderView>().get_detail(), ui.global::<FolderView>().get_rows().row_data(4));
-        focus_on(app, "slot", 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the library's fifth chip: the strip shows {:?}", detail.name)))
+        focus_on(app, Control::Slot, 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the library's fifth chip: the strip shows {:?}", detail.name)))
     }));
     add(SETTLE, pointer_gone());
     add(SETTLE, expect(|ui, _| {
@@ -1202,26 +1204,26 @@ fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         (Some(&detail.name) != slot.as_ref().map(|s| &s.name)).then(|| format!("the pointer gone: the strip shows {:?}, not the first entry's", detail.name))
     }));
     add(SETTLE, to_tab(EditorTab::Navicust));
-    add(SETTLE, focus("programs", 0));
-    add(SETTLE, hover("programs", 3));
+    add(SETTLE, focus(Control::Programs, 0));
+    add(SETTLE, hover(Control::Programs, 3));
     shot(add, "tabs-hover-program", Pair::None);
     add(SETTLE, expect(|ui, app| {
         let (detail, row) = (ui.global::<NavicustView>().get_detail(), ui.global::<NavicustView>().get_programs().row_data(3));
-        focus_on(app, "programs", 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the fourth program: the strip shows {:?}", detail.name)))
+        focus_on(app, Control::Programs, 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the fourth program: the strip shows {:?}", detail.name)))
     }));
     add(SETTLE, pointer_gone());
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, out_of_library());
-    add(SETTLE, focus("card", 0));
-    add(SETTLE, hover("lib.rows", 6));
+    add(SETTLE, focus(Control::Card, 0));
+    add(SETTLE, hover(Control::LibRows, 6));
     shot(add, "tabs-hover-card", Pair::None);
     add(SETTLE, expect(|ui, app| {
         let (detail, row) = (ui.global::<PatchCardsView>().get_detail(), ui.global::<PatchCardsView>().get_rows().row_data(6));
-        focus_on(app, "card", 0).or_else(|| (Some(&detail.number) != row.as_ref().map(|r| &r.number)).then(|| format!("the pointer on the library's seventh card: the strip shows {:?}", detail.name)))
+        focus_on(app, Control::Card, 0).or_else(|| (Some(&detail.number) != row.as_ref().map(|r| &r.number)).then(|| format!("the pointer on the library's seventh card: the strip shows {:?}", detail.name)))
     }));
     // (The cursor on the empty row after the build's cards, the pointer on the first.)
-    add(SETTLE, focus("card", 1));
-    add(SETTLE, hover("card", 0));
+    add(SETTLE, focus(Control::Card, 1));
+    add(SETTLE, hover(Control::Card, 0));
     shot(add, "tabs-hover-installed", Pair::None);
     add(SETTLE, pointer_gone());
 }
@@ -1252,9 +1254,9 @@ fn expect(wrong: impl Fn(&nettai_ui::AppWindow, &App) -> Option<String> + 'stati
 }
 
 /// The focus is on control `id`'s `index`, else what it is on.
-fn focus_on(app: &App, id: &str, index: i32) -> Option<String> {
+fn focus_on(app: &App, id: Control, index: i32) -> Option<String> {
     let at = app.shell.nav.focused();
-    (at.as_ref().map(|k| (k.id.as_str(), k.index)) != Some((id, index))).then(|| format!("the focus is on {at:?}, not {id} {index}"))
+    (at.as_ref().map(|k| (k.id, k.index)) != Some((id, index))).then(|| format!("the focus is on {at:?}, not {id:?} {index}"))
 }
 
 /// A click on one of the build's rows takes the focus there, so the keys after it act on what was clicked: in the
@@ -1266,29 +1268,29 @@ fn focus_on(app: &App, id: &str, index: i32) -> Option<String> {
 fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     use nettai_ui::{AutoBattleView, ChipMark, FolderView, PatchCardsView};
     add(SETTLE, to_tab(EditorTab::Folder));
-    add(SETTLE, focus("slot", 0));
-    add(SETTLE, click("slot", 3));
-    add(SETTLE, hover("slot", 7));
+    add(SETTLE, focus(Control::Slot, 0));
+    add(SETTLE, click(Control::Slot, 3));
+    add(SETTLE, hover(Control::Slot, 7));
     shot(add, "tabs-folder-clicked", Pair::None);
     add(SETTLE, press_key(KeyCode::KeyR, "r"));
     add(SETTLE, expect(|ui, app| {
         let mark = ui.global::<FolderView>().get_slots().row_data(3).map(|s| s.mark);
-        focus_on(app, "slot", 3).or_else(|| (mark != Some(ChipMark::Regular)).then(|| format!("R after a click on entry 4: its mark is {mark:?}, not Regular")))
+        focus_on(app, Control::Slot, 3).or_else(|| (mark != Some(ChipMark::Regular)).then(|| format!("R after a click on entry 4: its mark is {mark:?}, not Regular")))
     }));
     // (T on two entries makes them the tag chips, where the game has them: each clicked first.)
-    add(SETTLE, click("slot", 4));
+    add(SETTLE, click(Control::Slot, 4));
     add(SETTLE, press_key(KeyCode::KeyT, "t"));
-    add(SETTLE, click("slot", 5));
+    add(SETTLE, click(Control::Slot, 5));
     add(SETTLE, press_key(KeyCode::KeyT, "t"));
     add(SETTLE, expect(|ui, app| {
         let view = ui.global::<FolderView>();
         let mark = |i: usize| view.get_slots().row_data(i).map(|s| s.mark);
         let tagged = |i: usize| matches!(mark(i), Some(ChipMark::Tag1 | ChipMark::Tag2));
         let wrong = view.get_counts().tags && !(tagged(4) && tagged(5));
-        focus_on(app, "slot", 5).or_else(|| wrong.then(|| format!("T after clicks on entries 5 and 6: their marks are {:?} and {:?}, not the tags", mark(4), mark(5))))
+        focus_on(app, Control::Slot, 5).or_else(|| wrong.then(|| format!("T after clicks on entries 5 and 6: their marks are {:?} and {:?}, not the tags", mark(4), mark(5))))
     }));
     add(SETTLE, press_key(KeyCode::ArrowDown, ""));
-    add(SETTLE, expect(|_, app| focus_on(app, "slot", 6).map(|s| format!("Down after a click on entry 6: {s}"))));
+    add(SETTLE, expect(|_, app| focus_on(app, Control::Slot, 6).map(|s| format!("Down after a click on entry 6: {s}"))));
     add(SETTLE, press_key(KeyCode::Delete, ""));
     add(SETTLE, expect(|ui, _| {
         let there = ui.global::<FolderView>().get_slots().row_data(6).map(|s| s.there);
@@ -1299,12 +1301,12 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     fn cards(ui: &nettai_ui::AppWindow) -> usize {
         ui.global::<PatchCardsView>().get_installed().iter().filter(|c| c.there).count()
     }
-    add(SETTLE, click("card", 1));
-    add(SETTLE, expect(|_, app| focus_on(app, "card", 1).map(|s| format!("a click on the build's second card: {s}"))));
-    add(SETTLE, hover("lib.rows", 1));
+    add(SETTLE, click(Control::Card, 1));
+    add(SETTLE, expect(|_, app| focus_on(app, Control::Card, 1).map(|s| format!("a click on the build's second card: {s}"))));
+    add(SETTLE, hover(Control::LibRows, 1));
     shot(add, "tabs-cards-clicked", Pair::None);
     add(SETTLE, press_key(KeyCode::ArrowUp, ""));
-    add(SETTLE, expect(|_, app| focus_on(app, "card", 0).map(|s| format!("Up after a click on the second card: {s}"))));
+    add(SETTLE, expect(|_, app| focus_on(app, Control::Card, 0).map(|s| format!("Up after a click on the second card: {s}"))));
     let before = Rc::new(std::cell::Cell::new(0usize));
     let kept = before.clone();
     add(SETTLE, Box::new(move |ui, _, _| kept.set(cards(ui))));
@@ -1318,28 +1320,28 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     let chosen = clicked.clone();
     add(SETTLE, Box::new(move |ui, app, tour| {
         chosen.set(second_card(ui));
-        click_at(Point::Control("card", chosen.get()))(ui, app, tour)
+        click_at(Point::Control(Control::Card, chosen.get()))(ui, app, tour)
     }));
     add(SETTLE, press_key(KeyCode::Delete, ""));
     add(SETTLE, expect(move |ui, app| {
         let was = before.get();
         let at = clicked.get();
-        focus_on(app, "card", at).or_else(|| (cards(ui) + 1 != was).then(|| format!("Del after a click on the second card (row {}): {} cards, not {}", at + 1, cards(ui), was.saturating_sub(1))))
+        focus_on(app, Control::Card, at).or_else(|| (cards(ui) + 1 != was).then(|| format!("Del after a click on the second card (row {}): {} cards, not {}", at + 1, cards(ui), was.saturating_sub(1))))
     }));
     add(SETTLE, to_tab(EditorTab::AutoBattle));
-    add(SETTLE, focus("places.place", 2));
-    add(SETTLE, click("places.place", 0));
-    add(SETTLE, hover("places.place", 3));
+    add(SETTLE, focus(Control::PlacesPlace, 2));
+    add(SETTLE, click(Control::PlacesPlace, 0));
+    add(SETTLE, hover(Control::PlacesPlace, 3));
     shot(add, "tabs-auto-clicked", Pair::None);
     add(SETTLE, press_key(KeyCode::Delete, ""));
     add(SETTLE, expect(|ui, app| {
         let there = ui.global::<AutoBattleView>().get_lines().iter().find(|l| !l.title && l.place == 0).map(|l| l.chip.there);
-        focus_on(app, "places.place", 0).or_else(|| (there != Some(false)).then(|| "Del after a click on place 1: it isn't emptied".to_string()))
+        focus_on(app, Control::PlacesPlace, 0).or_else(|| (there != Some(false)).then(|| "Del after a click on place 1: it isn't emptied".to_string()))
     }));
 }
 
 /// Row `index` of `id` pressed, dragged `by` rows down (up, below 0) a row at a time, and let go there.
-fn drag_rows(id: &'static str, index: i32, by: i32) -> Vec<(u64, Ev)> {
+fn drag_rows(id: Control, index: i32, by: i32) -> Vec<(u64, Ev)> {
     let way = by.signum();
     let mut events = vec![(0, Ev::Press(Point::Control(id, index))), (60, Ev::Move(Point::Below(id, index, 8.0 * way as f32)))];
     for k in 1..=by.abs() {
@@ -1371,7 +1373,7 @@ fn hand(point: Point, ev: fn(Point) -> Ev) -> Step {
 
 /// Row `index` of `id` pressed and dragged to row `to` (its middle `dy` down from that row's), a row at a time, held
 /// there: `let_go` lets it go.
-fn drag_to(add: &mut dyn FnMut(u64, Step), id: &'static str, index: i32, to: i32, dy: f32) {
+fn drag_to(add: &mut dyn FnMut(u64, Step), id: Control, index: i32, to: i32, dy: f32) {
     add(SETTLE, hand(Point::Control(id, index), Ev::Press));
     let way = (to - index).signum();
     add(60, hand(Point::Below(id, index, 8.0 * if way == 0 { 1.0 } else { way as f32 }), Ev::Move));
@@ -1382,7 +1384,7 @@ fn drag_to(add: &mut dyn FnMut(u64, Step), id: &'static str, index: i32, to: i32
     }
     add(60, hand(Point::Below(id, to, dy), Ev::Move));
 }
-fn let_go(id: &'static str, to: i32, dy: f32) -> Step {
+fn let_go(id: Control, to: i32, dy: f32) -> Step {
     hand(Point::Below(id, to, dy), Ev::Release)
 }
 
@@ -1390,11 +1392,11 @@ fn let_go(id: &'static str, to: i32, dy: f32) -> Step {
 /// it is scrolled to): `drop_on_library()` lets it go there.
 fn onto_library(add: &mut dyn FnMut(u64, Step), from: Point) {
     add(SETTLE, hand(from, Ev::Press));
-    add(60, hand(Point::Middle("lib.rows", 60.0), Ev::Move));
-    add(60, hand(Point::Middle("lib.rows", 0.0), Ev::Move));
+    add(60, hand(Point::Middle(Control::LibRows, 60.0), Ev::Move));
+    add(60, hand(Point::Middle(Control::LibRows, 0.0), Ev::Move));
 }
 fn drop_on_library() -> Step {
-    hand(Point::Middle("lib.rows", 0.0), Ev::Release)
+    hand(Point::Middle(Control::LibRows, 0.0), Ev::Release)
 }
 
 /// The library's row a drag into the build's list takes, kept for the steps after it: its place, and what it shows
@@ -1419,7 +1421,7 @@ fn pick(picked: &Rc<RefCell<Picked>>, which: impl Fn(&nettai_ui::AppWindow) -> O
             tour.key_wrong("no library row to drag in".to_string());
             return;
         };
-        app.borrow_mut().shell.nav.focus("lib.rows", found.row);
+        app.borrow_mut().shell.nav.focus(Control::LibRows, found.row);
         *picked.borrow_mut() = found;
     })
 }
@@ -1441,27 +1443,27 @@ fn hand_at(point: impl Fn(&nettai_ui::AppWindow, &App) -> Option<Point> + 'stati
 /// The library's row `picked` pressed and dragged to `to`, held there: `hand_at(to, Ev::Release)` lets it go.
 fn drag_in(add: &mut dyn FnMut(u64, Step), picked: &Rc<RefCell<Picked>>, to: fn(&nettai_ui::AppWindow, &App) -> Option<Point>) {
     let row = picked.clone();
-    add(SETTLE, hand_at(move |_, _| Some(Point::Control("lib.rows", row.borrow().row)), Ev::Press));
+    add(SETTLE, hand_at(move |_, _| Some(Point::Control(Control::LibRows, row.borrow().row)), Ev::Press));
     let row = picked.clone();
-    add(60, hand_at(move |_, _| Some(Point::Below("lib.rows", row.borrow().row, 8.0)), Ev::Move));
-    add(60, hand(Point::Middle("lib.rows", 0.0), Ev::Move));
+    add(60, hand_at(move |_, _| Some(Point::Below(Control::LibRows, row.borrow().row, 8.0)), Ev::Move));
+    add(60, hand(Point::Middle(Control::LibRows, 0.0), Ev::Move));
     add(60, hand_at(to, Ev::Move));
     add(60, hand_at(to, Ev::Move));
 }
 
 /// The first of the build's patch cards (or slots) that holds a card.
 fn first_card(ui: &nettai_ui::AppWindow, _: &App) -> Option<Point> {
-    ui.global::<nettai_ui::PatchCardsView>().get_installed().iter().position(|c| c.there).map(|i| Point::Control("card", i as i32))
+    ui.global::<nettai_ui::PatchCardsView>().get_installed().iter().position(|c| c.there).map(|i| Point::Control(Control::Card, i as i32))
 }
 
 /// A right click on control `id`'s `index`, as the window has it.
-fn right(id: &'static str, index: i32) -> Step {
+fn right(id: Control, index: i32) -> Step {
     Box::new(move |ui, app, tour| {
         if tour.passing.get() {
             return;
         }
         let Some(position) = locate(ui, app, Point::Control(id, index)) else {
-            tour.key_wrong(format!("a right click on {id} {index}: it isn't on the screen"));
+            tour.key_wrong(format!("a right click on {id:?} {index}: it isn't on the screen"));
             return;
         };
         use slint::platform::{PointerEventButton as Button, WindowEvent as W};
@@ -1498,22 +1500,22 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     if !phone {
         // Clicks remove nothing ("remove double clicking to remove", "remove that too"): a double click on an entry
         // marks it, and a click on it marked leaves its chip in.
-        add(SETTLE, focus("slot", 0));
-        add(SETTLE, click("slot", 2));
-        add(40, click("slot", 2));
-        add(600, click("slot", 2));
+        add(SETTLE, focus(Control::Slot, 0));
+        add(SETTLE, click(Control::Slot, 2));
+        add(40, click(Control::Slot, 2));
+        add(600, click(Control::Slot, 2));
         add(SETTLE, expect(|ui, app| {
             let there = ui.global::<FolderView>().get_slots().row_data(2).map(|s| s.there);
-            focus_on(app, "slot", 2).or_else(|| (there != Some(true)).then(|| "clicks on entry 3 took its chip out".to_string()))
+            focus_on(app, Control::Slot, 2).or_else(|| (there != Some(true)).then(|| "clicks on entry 3 took its chip out".to_string()))
         }));
-        add(SETTLE, hover("slot", 9));
+        add(SETTLE, hover(Control::Slot, 9));
         shot(add, "tabs-folder-clicked-twice", Pair::None);
     }
     // An entry dragged three rows down, held there: the rows between have shifted up, a gap where it would land.
     add(SETTLE, keep(&kept));
-    drag_to(add, "slot", 5, 8, 0.0);
+    drag_to(add, Control::Slot, 5, 8, 0.0);
     shot(add, "tabs-folder-drag", Pair::None);
-    add(SETTLE, let_go("slot", 8, 0.0));
+    add(SETTLE, let_go(Control::Slot, 8, 0.0));
     let was = kept.clone();
     add(SETTLE, expect(move |ui, _| {
         let now = names(ui).0;
@@ -1530,7 +1532,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     // look: the entry's line red and faded, the library washed under DROP TO REMOVE), and let go: its chip is taken
     // out, the entries after it where they were.
     add(SETTLE, keep(&kept));
-    onto_library(add, Point::Control("slot", 10));
+    onto_library(add, Point::Control(Control::Slot, 10));
     shot(add, "tabs-folder-drag-remove", Pair::None);
     add(SETTLE, drop_on_library());
     let was = kept.clone();
@@ -1544,11 +1546,11 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     shot(add, "tabs-folder-drag-removed", Pair::None);
     // A right click on an entry that isn't marked (the cursor on another): the focus comes to it, and its chip is
     // taken out ("right click should remove everywhere").
-    add(SETTLE, focus("slot", 0));
-    add(SETTLE, right("slot", 12));
+    add(SETTLE, focus(Control::Slot, 0));
+    add(SETTLE, right(Control::Slot, 12));
     add(SETTLE, expect(|ui, app| {
         let there = ui.global::<FolderView>().get_slots().row_data(12).map(|s| s.there);
-        focus_on(app, "slot", 12).or_else(|| (there != Some(false)).then(|| "a right click on entry 13: its chip isn't taken out".to_string()))
+        focus_on(app, Control::Slot, 12).or_else(|| (there != Some(false)).then(|| "a right click on entry 13: its chip isn't taken out".to_string()))
     }));
     // A library's chip dragged onto an entry ("you should allow drag and dropping from the library into a slot"): shot
     // held over entry 11 (its ghost under the pointer, the entry outlined) and let go: it is in entry 11, the other
@@ -1559,9 +1561,9 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let rows = ui.global::<FolderView>().get_rows();
         rows.iter().position(|r| !r.refused).map(|i| Picked { row: i as i32, name: rows.row_data(i).unwrap().name.to_string(), ..Default::default() })
     }));
-    drag_in(add, &picked, |_, _| Some(Point::Below("slot", 10, 10.0)));
+    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Slot, 10, 10.0)));
     shot(add, "tabs-folder-drag-in", Pair::None);
-    add(SETTLE, hand(Point::Below("slot", 10, 10.0), Ev::Release));
+    add(SETTLE, hand(Point::Below(Control::Slot, 10, 10.0), Ev::Release));
     let (was, chip) = (kept.clone(), picked.clone());
     add(SETTLE, expect(move |ui, app| {
         let now = names(ui).0;
@@ -1569,7 +1571,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         if let Some(entry) = want.get_mut(10) {
             *entry = chip.borrow().name.clone();
         }
-        focus_on(app, "slot", 10).or_else(|| (now != want).then(|| format!("{:?} dragged onto entry 11: the entries are {now:?}, not {want:?}", chip.borrow().name)))
+        focus_on(app, Control::Slot, 10).or_else(|| (now != want).then(|| format!("{:?} dragged onto entry 11: the entries are {now:?}, not {want:?}", chip.borrow().name)))
     }));
     shot(add, "tabs-folder-dragged-in", Pair::None);
     // One the rules keep out there dragged onto entry 11: refused, its row shakes, the folder is as it was, and the
@@ -1593,7 +1595,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         }
         *written.borrow_mut() = Some(path);
         if let Some(at) = crate::rulesets::pickable(&kit).iter().position(|p| p.ruleset.name == own.name) {
-            app.with_screen(ScreenId::Builds, |s, shell| s.choose(shell, "ruleset", 0, at as i32));
+            app.with_screen(ScreenId::Builds, |s, shell| s.choose(shell, Control::Ruleset, 0, at as i32));
         }
     }));
     add(SETTLE, keep(&kept));
@@ -1605,8 +1607,8 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let refused = |standard: bool| rows.iter().position(|r| r.refused && (r.kind == nettai_ui::ChipKind::Standard) == standard && r.name != other.as_str());
         refused(true).or_else(|| refused(false)).map(|i| Picked { row: i as i32, name: rows.row_data(i).unwrap().name.to_string(), ..Default::default() })
     }));
-    drag_in(add, &picked, |_, _| Some(Point::Below("slot", 10, 10.0)));
-    add(SETTLE, hand(Point::Below("slot", 10, 10.0), Ev::Release));
+    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Slot, 10, 10.0)));
+    add(SETTLE, hand(Point::Below(Control::Slot, 10, 10.0), Ev::Release));
     let (was, chip) = (kept.clone(), picked.clone());
     add(SETTLE, expect(move |ui, _| {
         let now = names(ui).0;
@@ -1615,7 +1617,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     }));
     shot(add, "tabs-folder-drag-in-refused", Pair::None);
     // (The build made for the game's first preset again, as the walk is, and the player's own ruleset gone.)
-    add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 0)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
     add(SETTLE, Box::new(move |_, _, _| {
         if let Some(path) = own_file.borrow_mut().take() {
             let _ = nettai_files::remove_file(path);
@@ -1624,7 +1626,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     // A patch card dragged above the one before it.
     // (Two more cards put in first, the library's first two that can go in: the walk has left one or none.)
     add(SETTLE, to_tab(EditorTab::PatchCards));
-    add(SETTLE, focus("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
     add(SETTLE, library());
     for _ in 0..2 {
         add(
@@ -1636,16 +1638,16 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
                 let rows = ui.global::<nettai_ui::PatchCardsView>().get_rows();
                 let Some(row) = rows.iter().position(|r| !r.refused && r.note.is_empty()) else { return };
                 let mut app = app.borrow_mut();
-                app.shell.nav.focus("lib.rows", row as i32);
+                app.shell.nav.focus(Control::LibRows, row as i32);
                 app.act(Action::Confirm);
             }),
         );
     }
     add(SETTLE, out_of_library());
     add(SETTLE, keep(&kept));
-    drag_to(add, "card", 1, 0, -10.0);
+    drag_to(add, Control::Card, 1, 0, -10.0);
     shot(add, "tabs-cards-drag", Pair::None);
-    add(SETTLE, let_go("card", 0, -10.0));
+    add(SETTLE, let_go(Control::Card, 0, -10.0));
     let was = kept.clone();
     add(SETTLE, expect(move |ui, _| {
         let now = names(ui).1;
@@ -1662,8 +1664,8 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     // holds a card emptied, the others as they were).
     add(SETTLE, keep(&kept));
     add(SETTLE, hand_at(first_card, Ev::Press));
-    add(60, hand(Point::Middle("lib.rows", 60.0), Ev::Move));
-    add(60, hand(Point::Middle("lib.rows", 0.0), Ev::Move));
+    add(60, hand(Point::Middle(Control::LibRows, 60.0), Ev::Move));
+    add(60, hand(Point::Middle(Control::LibRows, 0.0), Ev::Move));
     shot(add, "tabs-cards-drag-remove", Pair::None);
     add(SETTLE, drop_on_library());
     let was = kept.clone();
@@ -1684,9 +1686,9 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let row = rows.row_data(i)?;
         Some(Picked { row: i as i32, name: row.name.to_string(), slot: row.slot.to_string() })
     }));
-    drag_in(add, &picked, |_, _| Some(Point::Below("card", 0, -14.0)));
+    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Card, 0, -14.0)));
     shot(add, "tabs-cards-drag-in", Pair::None);
-    add(SETTLE, hand(Point::Below("card", 0, -14.0), Ev::Release));
+    add(SETTLE, hand(Point::Below(Control::Card, 0, -14.0), Ev::Release));
     let (was, card) = (kept.clone(), picked.clone());
     add(SETTLE, expect(move |ui, _| {
         let card = card.borrow();
@@ -1705,9 +1707,9 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     add(SETTLE, to_tab(EditorTab::AutoBattle));
     add(SETTLE, out_of_library());
     add(SETTLE, keep(&kept));
-    drag_to(add, "places.place", 2, 0, 0.0);
+    drag_to(add, Control::PlacesPlace, 2, 0, 0.0);
     shot(add, "tabs-auto-drag", Pair::None);
-    add(SETTLE, let_go("places.place", 0, 0.0));
+    add(SETTLE, let_go(Control::PlacesPlace, 0, 0.0));
     let at = |places: &[(i32, String)], p: i32| places.iter().find(|l| l.0 == p).map(|l| l.1.clone()).unwrap_or_default();
     let was = kept.clone();
     add(SETTLE, expect(move |ui, _| {
@@ -1720,9 +1722,9 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     shot(add, "tabs-auto-dragged", Pair::None);
     // Then into the standard list's second place: another list, the two places trade what they hold.
     add(SETTLE, keep(&kept));
-    drag_to(add, "places.place", 0, 4, 0.0);
+    drag_to(add, Control::PlacesPlace, 0, 4, 0.0);
     shot(add, "tabs-auto-drag-swap", Pair::None);
-    add(SETTLE, let_go("places.place", 4, 0.0));
+    add(SETTLE, let_go(Control::PlacesPlace, 4, 0.0));
     let was = kept.clone();
     add(SETTLE, expect(move |ui, _| {
         let now = names(ui).2;
@@ -1735,15 +1737,15 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     // One dragged down past the page's foot (it scrolls on while the pointer is near its edge) into the Mega list,
     // which holds Mega chips alone: refused, it shakes, nothing changes, and the strip says why.
     add(SETTLE, keep(&kept));
-    add(SETTLE, hand(Point::Control("places.place", 4), Ev::Press));
-    add(60, hand(Point::Below("places.place", 4, 10.0), Ev::Move));
-    add(60, hand(Point::Below("places.place", 4, 300.0), Ev::Move));
+    add(SETTLE, hand(Point::Control(Control::PlacesPlace, 4), Ev::Press));
+    add(60, hand(Point::Below(Control::PlacesPlace, 4, 10.0), Ev::Move));
+    add(60, hand(Point::Below(Control::PlacesPlace, 4, 300.0), Ev::Move));
     add(1500, Box::new(|_, _, _| {}));
     shot(add, "tabs-auto-drag-scroll", Pair::None);
     let onto = |ev: fn(Point) -> Ev| -> Step {
         Box::new(move |ui, app, tour| {
             let Some(mega) = held(&app.borrow(), ChipClass::Mega) else { return };
-            hand(Point::Control("places.place", mega as i32), ev)(ui, app, tour)
+            hand(Point::Control(Control::PlacesPlace, mega as i32), ev)(ui, app, tour)
         })
     };
     add(SETTLE, onto(Ev::Move));
@@ -1757,7 +1759,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     shot(add, "tabs-auto-drag-refused", Pair::None);
     // Back at the first list (the page scrolled to its top), the first place holding a chip dragged onto the library:
     // that place is emptied, the others as they were.
-    add(SETTLE, focus("places.place", 0));
+    add(SETTLE, focus(Control::PlacesPlace, 0));
     add(SETTLE, keep(&kept));
     onto_library(add, Point::Filled);
     shot(add, "tabs-auto-drag-remove", Pair::None);
@@ -1781,14 +1783,14 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let i = rows.iter().position(|r| r.name != held.as_str())?;
         Some(Picked { row: i as i32, name: rows.row_data(i)?.name.to_string(), ..Default::default() })
     }));
-    drag_in(add, &picked, |_, _| Some(Point::Below("places.place", 1, 10.0)));
+    drag_in(add, &picked, |_, _| Some(Point::Below(Control::PlacesPlace, 1, 10.0)));
     shot(add, "tabs-auto-drag-in", Pair::None);
-    add(SETTLE, hand(Point::Below("places.place", 1, 10.0), Ev::Release));
+    add(SETTLE, hand(Point::Below(Control::PlacesPlace, 1, 10.0), Ev::Release));
     let (was, chip) = (kept.clone(), picked.clone());
     add(SETTLE, expect(move |ui, app| {
         let now = names(ui).2;
         let want: Vec<(i32, String)> = was.borrow().2.iter().map(|l| if l.0 == 1 { (1, chip.borrow().name.clone()) } else { l.clone() }).collect();
-        focus_on(app, "places.place", 1).or_else(|| (now != want).then(|| format!("{:?} dragged onto place 2: the places are {now:?}, not {want:?}", chip.borrow().name)))
+        focus_on(app, Control::PlacesPlace, 1).or_else(|| (now != want).then(|| format!("{:?} dragged onto place 2: the places are {now:?}, not {want:?}", chip.borrow().name)))
     }));
     shot(add, "tabs-auto-dragged-in", Pair::None);
 }
@@ -1883,7 +1885,7 @@ fn to_slot(spot: PartySpot, enter: bool) -> Step {
             return;
         };
         let mut app = app.borrow_mut();
-        app.shell.nav.focus("slots", row);
+        app.shell.nav.focus(Control::Slots, row);
         if enter {
             app.act(Action::Confirm);
         }
@@ -1892,7 +1894,7 @@ fn to_slot(spot: PartySpot, enter: bool) -> Step {
 
 /// The pointer at slot `spot`'s middle, `dy` down from it.
 fn slot_point(spot: PartySpot, dy: f32) -> impl Fn(&nettai_ui::AppWindow, &App) -> Option<Point> + Clone + 'static {
-    move |ui, _| party_row(ui, spot).map(|row| Point::Below("slots", row, dy))
+    move |ui, _| party_row(ui, spot).map(|row| Point::Below(Control::Slots, row, dy))
 }
 
 /// Enter on the first of the library's rows `which` takes (none: the report says so).
@@ -1906,7 +1908,7 @@ fn pick_row(which: fn(&nettai_ui::PartyRow) -> bool) -> Step {
             return;
         };
         let mut app = app.borrow_mut();
-        app.shell.nav.focus("lib.rows", at as i32);
+        app.shell.nav.focus(Control::LibRows, at as i32);
         app.act(Action::Confirm);
     })
 }
@@ -1947,7 +1949,7 @@ fn rules_category(name: &'static str) -> Step {
             tour.key_wrong(format!("the ruleset's page has no category {name:?}"));
             return;
         };
-        app.borrow_mut().with_screen(ScreenId::Builds, |s, shell| s.choose(shell, "rules.category", 0, at as i32));
+        app.borrow_mut().with_screen(ScreenId::Builds, |s, shell| s.choose(shell, Control::RulesCategory, 0, at as i32));
     })
 }
 
@@ -1960,44 +1962,44 @@ fn rules_category(name: &'static str) -> Step {
 /// build's (filled as the steps run), for [`to_ruleset`] to make the build its again.
 fn party_rules(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) -> Rc<RefCell<String>> {
     add(SETTLE, to_tab(EditorTab::Navi));
-    add(SETTLE, press("ruleset-edit", 0));
-    add(SETTLE, press("rules.duplicate", 0));
+    add(SETTLE, press(Control::RulesetEdit, 0));
+    add(SETTLE, press(Control::RulesDuplicate, 0));
     add(SETTLE, rules_category("Party"));
     // (The keys: All navis, Team ProtoMan's six, Team Colonel's six; the programs in the library's order.)
     let (all, protoman, gyroman, meddy, colonel, knightman) = (0, 1, 2, 6, 7, 11);
     let (hp_300, btlpk_2, spport) = (3, 11, 12);
-    add(SETTLE, focus("rules.pair.keys", all));
-    add(SETTLE, press("rules.pair.programs", hp_300));
-    add(SETTLE, press("rules.pair.keys", knightman));
+    add(SETTLE, focus(Control::RulesPairKeys, all));
+    add(SETTLE, press(Control::RulesPairPrograms, hp_300));
+    add(SETTLE, press(Control::RulesPairKeys, knightman));
     for (navi, program) in [(protoman, btlpk_2), (colonel, btlpk_2), (meddy, spport)] {
-        add(SETTLE, focus("rules.pair.keys", navi));
-        add(SETTLE, press("rules.pair.programs", program));
+        add(SETTLE, focus(Control::RulesPairKeys, navi));
+        add(SETTLE, press(Control::RulesPairPrograms, program));
     }
     // (All navis first: the page back at its top, which a phone's KnightMan scrolled away from.)
-    add(SETTLE, focus("rules.pair.keys", all));
-    add(SETTLE, focus("rules.pair.keys", protoman));
+    add(SETTLE, focus(Control::RulesPairKeys, all));
+    add(SETTLE, focus(Control::RulesPairKeys, protoman));
     if phone {
         shot(add, "party-rules-party", Pair::None);
     } else {
         shot(add, "party-rules-party", Pair::None);
-        add(SETTLE, focus("rules.pair.keys", all));
+        add(SETTLE, focus(Control::RulesPairKeys, all));
         shot(add, "party-rules-party-all", Pair::None);
-        add(SETTLE, focus("rules.pair.keys", knightman));
+        add(SETTLE, focus(Control::RulesPairKeys, knightman));
         shot(add, "party-rules-party-not-allowed", Pair::None);
-        add(SETTLE, focus("rules.pair.keys", gyroman));
+        add(SETTLE, focus(Control::RulesPairKeys, gyroman));
         shot(add, "party-rules-party-inherited", Pair::None);
         add(SETTLE, rules_category("NaviCust"));
-        add(SETTLE, focus("rules.items", 0));
+        add(SETTLE, focus(Control::RulesItems, 0));
         shot(add, "party-rules-navicust", Pair::None);
         add(SETTLE, rules_category("Patch cards"));
-        add(SETTLE, focus("rules.items", 0));
+        add(SETTLE, focus(Control::RulesItems, 0));
         shot(add, "party-rules-cards", Pair::None);
     }
     add(SETTLE, act(Action::Back));
     let own: Rc<RefCell<String>> = Rc::default();
     let kept = own.clone();
     add(SETTLE, Box::new(move |ui, _, _| *kept.borrow_mut() = ui.global::<nettai_ui::BuildsView>().get_ruleset().to_string()));
-    add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 0)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
     own
 }
 
@@ -2013,7 +2015,7 @@ fn to_ruleset(name: &Rc<RefCell<String>>) -> Step {
             if ui.global::<nettai_ui::BuildsView>().get_ruleset().as_str() == name.borrow().as_str() {
                 return;
             }
-            app.borrow_mut().with_screen(ScreenId::Builds, |s, shell| s.step(shell, "ruleset", 0, 1));
+            app.borrow_mut().with_screen(ScreenId::Builds, |s, shell| s.step(shell, Control::Ruleset, 0, 1));
         }
         tour.key_wrong(format!("the build's ruleset never became {:?}", name.borrow()));
     })
@@ -2072,7 +2074,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
             return;
         }
         if let Some(at) = ui.global::<PartyView>().get_rows().iter().position(|r| !r.why.is_empty()) {
-            app.borrow_mut().shell.nav.focus("lib.rows", at as i32);
+            app.borrow_mut().shell.nav.focus(Control::LibRows, at as i32);
         }
     }));
     shot(add, "party-navi-refused", Pair::None);
@@ -2128,7 +2130,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
             let rows = ui.global::<PartyView>().get_rows();
             let Some(at) = rows.iter().enumerate().filter(|(_, r)| r.why.is_empty()).max_by_key(|(_, r)| r.blocks).map(|(i, _)| i) else { return };
             let mut app = app.borrow_mut();
-            app.shell.nav.focus("lib.rows", at as i32);
+            app.shell.nav.focus(Control::LibRows, at as i32);
             app.act(Action::Confirm);
         }));
     }
@@ -2165,7 +2167,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     }));
     // The second partner's first program onto the library: taken out.
     add(SETTLE, keep(&kept));
-    party_drag(add, slot_point(PartySpot::Program(1, 0), 0.0), |_, _| Some(Point::Middle("lib.rows", 0.0)));
+    party_drag(add, slot_point(PartySpot::Program(1, 0), 0.0), |_, _| Some(Point::Middle(Control::LibRows, 0.0)));
     shot(add, "party-drag-remove", Pair::None);
     add(SETTLE, drop_on_library());
     let was = kept.clone();
@@ -2198,7 +2200,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     }));
     // The second partner's head onto the library: taken out, an Empty head in its place.
     add(SETTLE, keep(&kept));
-    party_drag(add, slot_point(PartySpot::Head(1), 0.0), |_, _| Some(Point::Middle("lib.rows", 0.0)));
+    party_drag(add, slot_point(PartySpot::Head(1), 0.0), |_, _| Some(Point::Middle(Control::LibRows, 0.0)));
     add(SETTLE, drop_on_library());
     add(SETTLE, expect(|ui, _| (party_of(ui).len() != 1).then(|| format!("the second partner's head dragged onto the library: the party is {:?}", party_of(ui)))));
     // A library's navi onto the Empty head: held there (outlined), let go: it goes in.
@@ -2239,7 +2241,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         add(SETTLE, hand_at(|ui, app| slot_point(PartySpot::End(1), 0.0)(ui, app), Ev::Release));
         let was = kept.clone();
         add(SETTLE, expect(move |ui, _| (party_of(ui) != *was.borrow()).then(|| format!("P.Spport let go over Meddy's list: the party changed to {:?}", party_of(ui)))));
-        add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 0)));
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
         // Under Masters class (one version per build), Colonel in Meddy's place: not refused (the user: "it should be marked
         // red and still addable like it is everywhere else"); every partner of the mix red, Colonel's head under the cursor
         // and its strip saying "Mixed versions" (shot); its head marked, the navis' library beside it, the cursor on another
@@ -2260,7 +2262,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
                 return;
             }
             match ui.global::<PartyView>().get_rows().iter().position(|r| r.name == "ShadowMan") {
-                Some(at) => app.borrow_mut().shell.nav.focus("lib.rows", at as i32),
+                Some(at) => app.borrow_mut().shell.nav.focus(Control::LibRows, at as i32),
                 None => tour.key_wrong("the navis' library has no ShadowMan".to_string()),
             }
         }));
@@ -2272,14 +2274,14 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         shot(add, "party-mixed-navi-library", Pair::None);
         // (The same party under Unrestricted, the versions mixed: no head red, each with its version's mark.)
         add(SETTLE, act(Action::Back));
-        add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 2)));
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 2)));
         add(SETTLE, to_slot(PartySpot::Head(1), false));
         add(SETTLE, expect(|ui, _| {
             let heads: Vec<(String, bool, String)> = ui.global::<PartyView>().get_slots().iter().filter(|s| s.kind == nettai_ui::PartySlotKind::Head).map(|s| (s.name.to_string(), s.bad, s.version.text.to_string())).collect();
             (heads.iter().any(|h| h.1 || h.2.is_empty())).then(|| format!("MagnetMan and Colonel under Unrestricted: the heads {heads:?}"))
         }));
         shot(add, "party-unrestricted-navis", Pair::None);
-        add(SETTLE, screen(|s, shell| s.choose(shell, "ruleset", 0, 0)));
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
         add(SETTLE, to_slot(PartySpot::Head(1), true));
         add(SETTLE, pick_row(|r| r.name == "Meddy"));
         add(SETTLE, expect(|ui, _| (party_of(ui).get(1).map(|p| p.0.as_str()) != Some("Meddy")).then(|| format!("Meddy put back: the party is {:?}", party_of(ui)))));
@@ -2288,17 +2290,17 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, library());
     for row in 0..3 {
-        add(SETTLE, focus("lib.rows", row));
+        add(SETTLE, focus(Control::LibRows, row));
         add(SETTLE, act(Action::Confirm));
     }
-    add(SETTLE, screen(|s, shell| s.choose(shell, "lib.sort", 0, 2)));
-    add(SETTLE, press("lib.direction", 0));
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 2)));
+    add(SETTLE, press(Control::LibDirection, 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     add(SETTLE, act(Action::Confirm));
     shot(add, "party-cmp-cards", Pair::None);
     add(SETTLE, out_of_library());
     add(SETTLE, to_tab(EditorTab::Navicust));
-    add(SETTLE, focus("programs", 0));
+    add(SETTLE, focus(Control::Programs, 0));
     shot(add, "party-cmp-navicust", Pair::None);
     add(SETTLE, end());
 }
@@ -2312,19 +2314,19 @@ pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnM
     add(SETTLE, to_tab(EditorTab::Folder));
     // An entry dragged three rows down: it lifts under the pointer, those between slide up to leave a gap where it
     // would land, and let go it lands there with a flash.
-    burst(add, "folder-drag", &[0, 60, 120, 200, 280, 360, 440, 520, 640, 800], pointer(|_, _| Some(drag_rows("slot", 5, 3))));
+    burst(add, "folder-drag", &[0, 60, 120, 200, 280, 360, 440, 520, 640, 800], pointer(|_, _| Some(drag_rows(Control::Slot, 5, 3))));
     // An entry dragged onto the library: over it, the entry's line goes red and it fades back, and the library fades
     // under DROP TO REMOVE; let go, its chip is taken out. Then a right click on another entry, not marked: emptied.
     let onto = |_: &Board, _: &nettai_ui::AppWindow| {
-        let (from, to) = (Point::Control("slot", 12), Point::Middle("lib.rows", 0.0));
-        Some(vec![(0, Ev::Press(from)), (60, Ev::Move(Point::Below("slot", 12, 10.0))), (140, Ev::Move(Point::Middle("lib.rows", 60.0))), (220, Ev::Move(to)), (420, Ev::Release(to))])
+        let (from, to) = (Point::Control(Control::Slot, 12), Point::Middle(Control::LibRows, 0.0));
+        Some(vec![(0, Ev::Press(from)), (60, Ev::Move(Point::Below(Control::Slot, 12, 10.0))), (140, Ev::Move(Point::Middle(Control::LibRows, 60.0))), (220, Ev::Move(to)), (420, Ev::Release(to))])
     };
     burst(add, "folder-drag-remove", &[0, 60, 140, 180, 220, 260, 320, 420, 480, 600], pointer(onto));
-    burst(add, "folder-right-click", &[0, 60, 120, 200, 320], pointer(|_, _| Some(vec![(0, Ev::Right(Point::Control("slot", 14)))])));
+    burst(add, "folder-right-click", &[0, 60, 120, 200, 320], pointer(|_, _| Some(vec![(0, Ev::Right(Point::Control(Control::Slot, 14)))])));
     // A click on an entry and R (it is the Regular chip), a click on another and T (it is tagged): the keys act on
     // what was clicked.
-    burst(add, "folder-click-r", &[0, 100, 250, 380, 520], click_then("slot", 8, KeyCode::KeyR));
-    burst(add, "folder-click-t", &[0, 100, 250, 380, 520], click_then("slot", 10, KeyCode::KeyT));
+    burst(add, "folder-click-r", &[0, 100, 250, 380, 520], click_then(Control::Slot, 8, KeyCode::KeyR));
+    burst(add, "folder-click-t", &[0, 100, 250, 380, 520], click_then(Control::Slot, 10, KeyCode::KeyT));
     add(SETTLE, to_tab(EditorTab::Navicust));
     burst(add, "navicust-lift", &[0, 30, 60, 100, 160, 260], take(0, program));
     burst(add, "navicust-move", &[0, 30, 60, 100, 160], act(Action::Right));
@@ -2371,40 +2373,40 @@ pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnM
     // A card put in (it flies from its row to the build's, which flashes, and the MB tick), and one the MB left
     // can't take (its row shakes).
     add(SETTLE, to_tab(EditorTab::PatchCards));
-    add(SETTLE, focus("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
     add(SETTLE, library());
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     burst(add, "cards-put", &[0, 30, 60, 90, 120, 160, 200, 260, 340, 480], act(Action::Confirm));
     // A click on that card's row in the library (taken out, flying back; in a game with slots, its slot emptied), and
     // it put back; then one on the build's card, marked (taken out).
-    burst(add, "cards-click-library", &[0, 30, 60, 90, 120, 160, 220, 320, 480], click("lib.rows", 0));
+    burst(add, "cards-click-library", &[0, 30, 60, 90, 120, 160, 220, 320, 480], click(Control::LibRows, 0));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, out_of_library());
-    add(SETTLE, focus("card", 0));
-    burst(add, "cards-click-marked", &[0, 30, 60, 90, 120, 160, 220, 320, 480], click("card", 0));
+    add(SETTLE, focus(Control::Card, 0));
+    burst(add, "cards-click-marked", &[0, 30, 60, 90, 120, 160, 220, 320, 480], click(Control::Card, 0));
     add(SETTLE, library());
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     add(SETTLE, act(Action::Confirm));
     // A click on the build's card, the cursor in the library, and Del: it is taken out.
-    burst(add, "cards-click-del", &[0, 100, 250, 330, 420, 560], click_then("card", 0, KeyCode::Delete));
+    burst(add, "cards-click-del", &[0, 100, 250, 330, 420, 560], click_then(Control::Card, 0, KeyCode::Delete));
     add(SETTLE, library());
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     add(SETTLE, act(Action::Confirm));
-    add(SETTLE, screen(|s, shell| s.choose(shell, "lib.sort", 0, 2)));
-    add(SETTLE, press("lib.direction", 0));
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 2)));
+    add(SETTLE, press(Control::LibDirection, 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     burst(add, "cards-refused", &[0, 30, 60, 90, 120, 160, 220, 320], act(Action::Confirm));
     add(SETTLE, out_of_library());
     // A chip put in a place (it flies to the place, which flashes, and the cursor goes on to the next), where the
     // game has auto battle data.
     add(SETTLE, to_tab(EditorTab::AutoBattle));
-    add(SETTLE, focus("places.place", 0));
+    add(SETTLE, focus(Control::PlacesPlace, 0));
     add(SETTLE, library());
-    add(SETTLE, focus("lib.rows", 0));
+    add(SETTLE, focus(Control::LibRows, 0));
     burst(add, "auto-put", &[0, 30, 60, 90, 120, 160, 200, 260, 340, 480], act(Action::Confirm));
     // A click on the place just filled, marked: it is emptied.
-    add(SETTLE, focus("places.place", 0));
-    burst(add, "auto-click-marked", &[0, 60, 120, 200, 320, 480], click("places.place", 0));
+    add(SETTLE, focus(Control::PlacesPlace, 0));
+    burst(add, "auto-click-marked", &[0, 60, 120, 200, 320, 480], click(Control::PlacesPlace, 0));
     add(SETTLE, end());
 }
 

@@ -6,7 +6,7 @@
 // picture.
 
 import { Theme, I18n } from "../theme.slint";
-import { Nav, Focusable } from "../nav.slint";
+import { Nav, Focusable, Control } from "../nav.slint";
 import { Shell, BattleKind, Picture, LinkFigures, Footer, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
 import { Cut, Heading, Label, Note, Mono, Bars, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
@@ -640,7 +640,7 @@ component TouchPad inherits Rectangle {
     menu := Button {
         x: 0;
         y: 0;
-        nav: "pad.menu";
+        nav: Control.pad-menu;
         text: I18n.upper(@tr("Menu"));
     }
 
@@ -955,7 +955,7 @@ component TouchOverlay inherits Rectangle {
         menu-touch := TouchArea {
             mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
             clicked => {
-                Nav.activate("pad.menu", 0);
+                Nav.activate(Control.pad-menu, 0);
             }
         }
     }

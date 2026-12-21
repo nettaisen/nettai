@@ -16,7 +16,7 @@
 // row's bar slides to the next), with the theme's durations. A screen writes no animation to get that.
 
 import { Theme, Audit, I18n } from "theme.slint";
-import { Nav, NavKind, Focusable, Drag } from "nav.slint";
+import { Nav, NavKind, Focusable, Drag, Control } from "nav.slint";
 import { Tween, Pulse } from "motion.slint";
 
 // ---- Shapes ---------------------------------------------------------------------------------------------
@@ -287,8 +287,8 @@ export component Pill inherits Rectangle {
 // as far as takes it to 44 where it is short (none on a desktop); placed before the control's `Focusable`, which keeps
 // the box's own presses and the cursor's place. (A leaf, shared by its uses: docs/app.md §14.)
 export component Reach inherits TouchArea {
-    mouse-cursor: self.enabled && root.nav != "" ? MouseCursor.pointer : MouseCursor.default;
-    in property <string> nav;
+    mouse-cursor: self.enabled && root.nav != Control.none ? MouseCursor.pointer : MouseCursor.default;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <length> box-width;
     in property <length> box-height;
@@ -299,12 +299,12 @@ export component Reach inherits TouchArea {
     width: root.box-width + 2 * root.reach-x;
     height: root.box-height + 2 * root.reach-y;
     pointer-event(e) => {
-        if e.kind == PointerEventKind.down && root.nav != "" {
+        if e.kind == PointerEventKind.down && root.nav != Control.none {
             Nav.point(root.nav, root.nav-index);
         }
     }
     clicked => {
-        if root.nav != "" {
+        if root.nav != Control.none {
             Nav.activate(root.nav, root.nav-index);
         }
     }
@@ -325,7 +325,7 @@ export enum ButtonKind {
 // fill and dips it 1; the main action has a slow sheen.
 export component Button inherits Rectangle {
     in property <string> text;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <ButtonKind> kind;
     in property <bool> enabled: true;
@@ -448,8 +448,8 @@ export component Button inherits Rectangle {
 // where it would do nothing, the cursor's color under the pointer. Each takes a little more than its line, a phone's
 // more to be tapped, and nothing moves for it.
 export component AllNone inherits Rectangle {
-    in property <string> all-nav;
-    in property <string> none-nav;
+    in property <Control> all-nav;
+    in property <Control> none-nav;
     in property <int> set: -1;
     in property <bool> all;
     in property <bool> none;
@@ -495,7 +495,7 @@ export component AllNone inherits Rectangle {
         y: -root.reach;
         width: all-word.preferred-width + 2 * root.pad;
         height: 16px + 2 * root.reach;
-        nav: root.set >= 0 ? root.all-nav : "";
+        nav: root.set >= 0 ? root.all-nav : Control.none;
         nav-index: root.set;
     }
 
@@ -504,7 +504,7 @@ export component AllNone inherits Rectangle {
         y: -root.reach;
         width: none-word.preferred-width + 2 * root.pad;
         height: 16px + 2 * root.reach;
-        nav: root.set >= 0 ? root.none-nav : "";
+        nav: root.set >= 0 ? root.none-nav : Control.none;
         nav-index: root.set;
     }
 }
@@ -515,7 +515,7 @@ export component AllNone inherits Rectangle {
 // from each side of it; it takes a little more than its line (a phone's more, to be tapped), and nothing moves for it.
 export component WordButton inherits Rectangle {
     in property <string> text;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <bool> enabled: true;
     out property <length> pad: 6px;
@@ -551,7 +551,7 @@ export component WordButton inherits Rectangle {
 // arrow pressed points, as the old one slides out. Where the row it is in is what is focused (a `Focusable` of
 // the row's own, of this name: a menu's rows), `focusable` is off: its arrows still step it.
 export component Stepper inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> value;
     in property <length> value-width: 84px;
@@ -627,7 +627,7 @@ export component Stepper inherits Rectangle {
     }
 
     hit := Focusable {
-        nav: root.focusable ? root.nav : "";
+        nav: root.focusable ? root.nav : Control.none;
         nav-index: root.nav-index;
         kind: NavKind.stepper;
         enabled: root.enabled && !root.locked && root.focusable;
@@ -746,7 +746,7 @@ export component Stepper inherits Rectangle {
 // One of two: off and on, enhanced and original; or of three, where it has a third. Taken (Enter), Left and Right
 // choose. The chosen part's tint and underline slide across to another.
 export component Seg inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> first;
     in property <string> second;
@@ -897,7 +897,7 @@ export component Seg inherits Rectangle {
 // A level from 0 to `maximum`: taken (Enter), Left and Right step it; a click or a drag sets it. Its number has a box of its
 // own, so the bar keeps its length.
 export component Slider inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <int> value;
     in property <int> maximum: 100;
@@ -975,7 +975,7 @@ export component Slider inherits Rectangle {
 // picture small before its value, the box's height less 6 at each side and fifteen sevenths as wide (the field's
 // band of the battle's picture, 240 by 112); `random`, the first choice, which has none, a question mark in its place.
 export component Select inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> value;
     // A muted note after the value (a build's ruleset no longer there: "(missing)").
@@ -1057,12 +1057,12 @@ export component Select inherits Rectangle {
         box-width: root.width;
         box-height: root.height;
         enabled: root.enabled && root.focusable;
-        nav: root.focusable ? root.nav : "";
+        nav: root.focusable ? root.nav : Control.none;
         nav-index: root.nav-index;
     }
 
     hit := Focusable {
-        nav: root.focusable ? root.nav : "";
+        nav: root.focusable ? root.nav : Control.none;
         nav-index: root.nav-index;
         kind: NavKind.button;
         enabled: root.enabled && root.focusable;
@@ -1076,7 +1076,7 @@ export component Select inherits Rectangle {
 // `text` is the app's: the screen's Rust module gets each change (`edit`) and sets it, so what the field holds
 // is what the app kept (a name cut to its length, a code in capitals).
 export component Field inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> text;
     in property <string> placeholder;
@@ -1255,13 +1255,13 @@ export component RowBack inherits Rectangle {
 // A row's clicks, where the rows are a `ListView`'s (the list is what is focusable, not each row).
 export component RowTouch inherits TouchArea {
     mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     // The list its row can be dragged in to another place (`Drag`), or none.
-    in property <string> drag;
+    in property <Control> drag;
     // It holds something of the build: a right click on it removes that, as Del does.
     in property <bool> removable;
-    // A right click on it opens its menu (Play's builds: `Nav.choose("row-menu", row, 0)`, once the press has
+    // A right click on it opens its menu (Play's builds: `Nav.choose(Control.row-menu, row, 0)`, once the press has
     // brought the focus to it).
     in property <bool> menu;
     // The pointer over it describes what it holds, as the focus on it does (`Nav.hover`); a row of a list that
@@ -1285,7 +1285,7 @@ export component RowTouch inherits TouchArea {
             Nav.point(nav, nav-index);
         }
         if root.menu && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-            Nav.choose("row-menu", nav-index, 0);
+            Nav.choose(Control.row-menu, nav-index, 0);
         }
         Drag.pointer(root.drag, nav-index, e, self.absolute-position, self.mouse-x, self.mouse-y, root.removable);
     }
@@ -1298,7 +1298,7 @@ export component RowTouch inherits TouchArea {
 
 // A list row of one text, 44 tall: a row of a short list, each focusable by itself (`nav-index` its place).
 export component Row inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> text;
     in property <bool> chosen;
@@ -1327,7 +1327,7 @@ export component Row inherits Rectangle {
 // tall). The one the cursor or the pointer is on is lit: its bar grows and its tint sweeps in from the left.
 export component MenuItem inherits Rectangle {
     in property <string> text;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <bool> big;
     in property <bool> danger;
@@ -1386,7 +1386,7 @@ export component MenuItem inherits Rectangle {
 
 // A row of a menu overlay: a label and a value between arrows (the practice menu's).
 export component OptionRow inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <string> label;
     in property <string> value;
@@ -1419,7 +1419,7 @@ export struct Tab {
 
 // One tab.
 component TabItem inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <Tab> tab;
     in property <bool> chosen;
@@ -1467,7 +1467,7 @@ component TabItem inherits Rectangle {
 // them, which moves to keep the chosen tab whole and in its middle: no tab's word is ever cut, and the one
 // before and the one after show enough to be tapped.
 export component TabBar inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <[Tab]> tabs;
     in property <int> chosen;
     // It is in the header's row (a phone held sideways): no line of its own under it (the header's is), and its ends
@@ -1742,7 +1742,7 @@ component Thumb inherits Rectangle {
 // its own. (The mark is drawn behind the rows as it was inside the flickable: in a clip of the flickable's box,
 // where the flickable puts what it scrolls.)
 component Scroller inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     // A list (the app is told its rows), or else a page.
     in property <bool> list;
     // A list's rows: how many, their pitch and their height; and the row marked, or -1.
@@ -1876,7 +1876,7 @@ component Scroller inherits Rectangle {
 // from outside. Put what it holds inside it, `view-width` wide, and say how tall that is. A scroll the app asks
 // for is smooth: the page is put where it goes at once, and what it holds slides there.
 export component ScrollPage inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <length> content-height;
     // A mouse's drag scrolls it (a touch's always does).
     in property <bool> mouse-pan: true;
@@ -1911,20 +1911,20 @@ export component ScrollPage inherits Rectangle {
 // scrolled into view, smoothly. `chosen` is the row marked (the build shown beside the list): its bar and tint
 // slide to the next. Its rows are the screen's own, laid out by what the list says:
 //
-//     list := ListView { nav: "builds"; count: View.rows.length; row-height: 52px; chosen: View.chosen; }
+//     list := ListView { nav: Control.builds; count: View.rows.length; row-height: 52px; chosen: View.chosen; }
 //     // inside it:
 //     for slot in list.shown: BuildRow {
 //         property <int> at: list.first + slot;
 //         y: self.at * list.pitch;  width: list.row-width;
 //         build: View.rows[self.at];
-//         nav: "builds";  nav-index: self.at;
+//         nav: Control.builds;  nav-index: self.at;
 //     }
 //
 // A row holds its own `RowTouch` (as `BuildRow` and the folder's rows do). A row used in one list is copied into
 // it (its use is given a bare child); one in several lists (`BuildRow`) is shared (docs/app.md §14). What the
 // list does besides holding its rows is a `Scroller`, compiled once.
 export component ListView inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> count;
     in property <length> row-height: Theme.row;
     in property <length> gap: 2px;

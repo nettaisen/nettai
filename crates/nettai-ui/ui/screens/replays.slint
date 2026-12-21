@@ -6,7 +6,7 @@
 // src/screens/replays.rs.
 
 import { Theme, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable } from "../nav.slint";
+import { Nav, NavKind, Focusable, Control } from "../nav.slint";
 import { Shell, Page, PadButton, Picture, PartyHud } from "../shell.slint";
 import { Cut, Label, Note, Value, Mono, Button, ButtonKind, Field, Select, Seg, ListView, RowBack, RowTouch, PanelBack, Bar, ScrollPage, TabBar, Reach } from "../widgets.slint";
 import { Arrive, Tween, Pulse } from "../motion.slint";
@@ -256,7 +256,7 @@ export global ReplaysView {
 // `compact` (the viewer's popup up next): the day alone in a narrower column, as a phone's.
 component ReplayRowView inherits Rectangle {
     in property <ReplayRow> replay;
-    in property <string> nav;
+    in property <Control> nav;
     in property <int> nav-index;
     in property <bool> compact;
     property <bool> narrow: Theme.phone || root.compact;
@@ -331,7 +331,7 @@ component ReplayRowView inherits Rectangle {
 // no fill, its edge and its sign dim, the main action's amber too (the user: "the yellow arrow button isn't correctly
 // disabled on replays that cannot be played").
 component IconButton inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <string> icon;
     // The main action: amber.
     in property <bool> main;
@@ -583,7 +583,7 @@ component DetailPanel inherits Rectangle {
         width: root.beside ? root.inner - 2px - watch-more.width : self.natural-width;
         height: root.beside ? 44px : 40px;
         visible: ReplaysView.tab == 0;
-        nav: "watch";
+        nav: Control.watch;
         text: I18n.upper(@tr("Watch"));
         kind: ButtonKind.main;
         square: true;
@@ -594,7 +594,7 @@ component DetailPanel inherits Rectangle {
         x: watch.x + watch.width + 2px;
         y: watch.y;
         visible: ReplaysView.tab == 0;
-        nav: "watch-more";
+        nav: Control.watch-more;
         icon: Signs.arrow;
         main: true;
         enabled: ReplaysView.tab == 0 && ReplaysView.playable;
@@ -605,7 +605,7 @@ component DetailPanel inherits Rectangle {
         y: root.beside ? root.row-2 : root.buttons-y;
         width: root.beside ? root.inner : self.natural-width;
         visible: ReplaysView.tab == 0;
-        nav: "export";
+        nav: Control.export;
         text: I18n.upper(@tr("verb" => "Export video"));
         enabled: ReplaysView.tab == 0 && ReplaysView.playable;
     }
@@ -615,7 +615,7 @@ component DetailPanel inherits Rectangle {
         y: root.beside ? root.row-3 : root.buttons-y;
         width: root.beside ? root.half : self.natural-width;
         visible: ReplaysView.tab == 0;
-        nav: "file";
+        nav: Control.file;
         text: ReplaysView.file-word;
         enabled: ReplaysView.tab == 0 && ReplaysView.selected;
     }
@@ -625,7 +625,7 @@ component DetailPanel inherits Rectangle {
         y: root.beside ? root.row-3 : parent.height - 56px;
         width: root.beside ? root.half : self.natural-width;
         visible: ReplaysView.tab == 0;
-        nav: "delete";
+        nav: Control.delete;
         text: I18n.upper(@tr("Delete"));
         kind: ButtonKind.ghost;
         danger: true;
@@ -639,7 +639,7 @@ component DetailPanel inherits Rectangle {
         width: root.beside ? root.inner - 2 * (40px + 12px) : self.natural-width;
         height: root.beside ? 44px : 40px;
         visible: ReplaysView.tab == 1;
-        nav: "watch-from";
+        nav: Control.watch-from;
         text: I18n.upper(@tr("Watch from here"));
         kind: ButtonKind.main;
         enabled: ReplaysView.tab == 1 && ReplaysView.playable;
@@ -649,7 +649,7 @@ component DetailPanel inherits Rectangle {
         x: watch-from.x + watch-from.width + 12px;
         y: watch-from.y;
         visible: ReplaysView.tab == 1;
-        nav: "move-up";
+        nav: Control.move-up;
         icon: "M 8 3 L 13.5 11 L 2.5 11 Z";
         enabled: ReplaysView.tab == 1 && ReplaysView.queue-chosen > 0;
     }
@@ -658,7 +658,7 @@ component DetailPanel inherits Rectangle {
         x: move-up.x + move-up.width + 12px;
         y: watch-from.y;
         visible: ReplaysView.tab == 1;
-        nav: "move-down";
+        nav: Control.move-down;
         icon: "M 2.5 5 L 13.5 5 L 8 13 Z";
         enabled: ReplaysView.tab == 1 && ReplaysView.queue-chosen >= 0 && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
     }
@@ -668,7 +668,7 @@ component DetailPanel inherits Rectangle {
         y: root.beside ? root.row-2 : parent.height - 56px;
         width: root.beside ? root.inner : self.natural-width;
         visible: ReplaysView.tab == 1;
-        nav: "remove";
+        nav: Control.remove;
         text: I18n.upper(@tr("Remove"));
         kind: ButtonKind.ghost;
         enabled: ReplaysView.tab == 1 && ReplaysView.selected;
@@ -686,7 +686,7 @@ component DetailSheet inherits Rectangle {
 
     TouchArea {
         clicked => {
-            Nav.activate("sheet.close", 0);
+            Nav.activate(Control.sheet-close, 0);
         }
     }
 
@@ -736,7 +736,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 148px;
             width: root.inner - 42px;
             visible: !root.queue;
-            nav: "sheet.watch";
+            nav: Control.sheet-watch;
             text: I18n.upper(@tr("Watch"));
             kind: ButtonKind.main;
             square: true;
@@ -747,7 +747,7 @@ component DetailSheet inherits Rectangle {
             x: 16px + root.inner - self.width;
             y: root.still-height + 148px;
             visible: !root.queue;
-            nav: "sheet.watch-more";
+            nav: Control.sheet-watch-more;
             icon: Signs.arrow;
             main: true;
             enabled: !root.queue && ReplaysView.playable;
@@ -758,7 +758,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 196px;
             width: root.inner;
             visible: !root.queue;
-            nav: "sheet.export";
+            nav: Control.sheet-export;
             text: I18n.upper(@tr("verb" => "Export video"));
             enabled: !root.queue && ReplaysView.playable;
         }
@@ -768,7 +768,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 244px;
             width: root.inner;
             visible: !root.queue;
-            nav: "sheet.file";
+            nav: Control.sheet-file;
             text: ReplaysView.file-word;
             enabled: !root.queue;
         }
@@ -778,7 +778,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 292px;
             width: root.inner;
             visible: !root.queue;
-            nav: "sheet.delete";
+            nav: Control.sheet-delete;
             text: I18n.upper(@tr("Delete"));
             kind: ButtonKind.ghost;
             danger: true;
@@ -790,7 +790,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 148px;
             width: root.inner;
             visible: root.queue;
-            nav: "sheet.watch-from";
+            nav: Control.sheet-watch-from;
             text: I18n.upper(@tr("Watch from here"));
             kind: ButtonKind.main;
             enabled: root.queue && ReplaysView.playable;
@@ -801,7 +801,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 196px;
             width: root.inner;
             visible: root.queue;
-            nav: "sheet.move-up";
+            nav: Control.sheet-move-up;
             text: I18n.upper(@tr("Move up"));
             enabled: root.queue && ReplaysView.queue-chosen > 0;
         }
@@ -811,7 +811,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 244px;
             width: root.inner;
             visible: root.queue;
-            nav: "sheet.move-down";
+            nav: Control.sheet-move-down;
             text: I18n.upper(@tr("Move down"));
             enabled: root.queue && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
         }
@@ -821,7 +821,7 @@ component DetailSheet inherits Rectangle {
             y: root.still-height + 292px;
             width: root.inner;
             visible: root.queue;
-            nav: "sheet.remove";
+            nav: Control.sheet-remove;
             text: I18n.upper(@tr("Remove"));
             kind: ButtonKind.ghost;
             enabled: root.queue;
@@ -865,7 +865,7 @@ component ListPage inherits Page {
             y: Theme.sideways ? root.header-top + (Theme.header - self.height) / 2 : 0px;
             width: Theme.sideways ? root.header-room-width : root.list-width + (Theme.phone ? 16px : 0px);
             headed: Theme.sideways;
-            nav: "tab";
+            nav: Control.tab;
             // (The Queue tab only while the queue holds something.)
             tabs: ReplaysView.queue.length > 0 ? [{ text: I18n.upper(@tr("Replays")), enabled: true, flagged: false }, { text: I18n.upper(@tr("Queue")), enabled: true, flagged: false }] : [{ text: I18n.upper(@tr("Replays")), enabled: true, flagged: false }];
             chosen: ReplaysView.tab;
@@ -877,7 +877,7 @@ component ListPage inherits Page {
             width: root.list-width - root.filter-room;
             visible: !root.queue;
             enabled: !root.queue;
-            nav: "search";
+            nav: Control.search;
             text: ReplaysView.search;
             placeholder: @tr("Search by opponent");
         }
@@ -888,7 +888,7 @@ component ListPage inherits Page {
             y: root.top + (Theme.phone ? 50px : 2px);
             visible: ReplaysView.kinds && !root.queue;
             enabled: ReplaysView.kinds && !root.queue;
-            nav: "kind";
+            nav: Control.kind;
             first: I18n.upper(@tr("All"));
             second: I18n.upper(@tr("Online"));
             chosen: ReplaysView.kind;
@@ -904,14 +904,14 @@ component ListPage inherits Page {
             alignment: start;
             visible: root.queue;
             Button {
-                nav: "watch-queue";
+                nav: Control.watch-queue;
                 text: I18n.upper(@tr("Watch"));
                 kind: ButtonKind.main;
                 enabled: root.queue && ReplaysView.queue.length > 0;
             }
 
             Button {
-                nav: "clear";
+                nav: Control.clear;
                 text: I18n.upper(@tr("Clear"));
                 kind: ButtonKind.ghost;
                 danger: true;
@@ -925,7 +925,7 @@ component ListPage inherits Page {
             width: root.list-width;
             height: root.body-height - root.list-top;
             visible: root.queue;
-            nav: "queue";
+            nav: Control.queue;
             count: root.queue ? ReplaysView.queue.length : 0;
             chosen: ReplaysView.queue-chosen;
             for slot in queue-list.shown: ReplayRowView {
@@ -957,7 +957,7 @@ component ListPage inherits Page {
             width: root.list-width;
             height: root.body-height - root.list-top;
             visible: !root.queue;
-            nav: "list";
+            nav: Control.list;
             count: root.queue ? 0 : ReplaysView.rows.length;
             chosen: ReplaysView.chosen;
             for slot in list.shown: ReplayRowView {
@@ -1017,7 +1017,7 @@ component SeekBar inherits Rectangle {
     height: 24px;
     // (The bar's place, which the preview and the ⋯ menu go by. The viewer's keys are its own: no focus comes here.)
     Focusable {
-        nav: "seek";
+        nav: Control.seek;
         kind: NavKind.stepper;
     }
 
@@ -1119,34 +1119,34 @@ component SeekBar inherits Rectangle {
             if e.kind == PointerEventKind.down {
                 root.held = self.grip;
                 if root.held == 1 {
-                    Nav.point("seek", 0);
-                    Nav.choose("seek", 0, self.place());
+                    Nav.point(Control.seek, 0);
+                    Nav.choose(Control.seek, 0, self.place());
                 } else {
-                    Nav.point("export.handle", root.held - 2);
-                    Nav.choose("export.handle", root.held - 2, self.place());
+                    Nav.point(Control.export-handle, root.held - 2);
+                    Nav.choose(Control.export-handle, root.held - 2, self.place());
                 }
             } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.held > 0 {
                 if root.held == 1 {
-                    Nav.choose("seek", 1, self.place());
+                    Nav.choose(Control.seek, 1, self.place());
                 } else {
-                    Nav.choose("export.handle-done", root.held - 2, self.place());
+                    Nav.choose(Control.export-handle-done, root.held - 2, self.place());
                 }
                 root.held = 0;
             }
         }
         moved => {
             if self.pressed && root.held == 1 {
-                Nav.choose("seek", 0, self.place());
+                Nav.choose(Control.seek, 0, self.place());
             } else if self.pressed && root.held >= 2 {
-                Nav.choose("export.handle", root.held - 2, self.place());
+                Nav.choose(Control.export-handle, root.held - 2, self.place());
             }
         }
         changed has-hover => {
-            Nav.choose("seek-hover", self.has-hover ? 1 : 0, self.place());
+            Nav.choose(Control.seek-hover, self.has-hover ? 1 : 0, self.place());
         }
         changed mouse-x => {
             if self.has-hover {
-                Nav.choose("seek-hover", 1, self.place());
+                Nav.choose(Control.seek-hover, 1, self.place());
             }
         }
     }
@@ -1198,20 +1198,20 @@ component SeekBar inherits Rectangle {
 component TransportButtons inherits Rectangle {
     IconButton {
         x: 0;
-        nav: "round-start";
+        nav: Control.round-start;
         icon: "M 3 3 h 2 v 10 h -2 Z M 13 3 L 6.5 8 L 13 13 Z";
     }
 
     IconButton {
         x: 52px;
-        nav: "play";
+        nav: Control.play;
         icon: ReplaysView.playing ? "M 4 3 h 3 v 10 h -3 Z M 9 3 h 3 v 10 h -3 Z" : "M 5 2.5 L 13 8 L 5 13.5 Z";
         main: true;
     }
 
     IconButton {
         x: 104px;
-        nav: "next-round";
+        nav: Control.next-round;
         icon: "M 3 3 L 9.5 8 L 3 13 Z M 11 3 h 2 v 10 h -2 Z";
     }
 }
@@ -1315,7 +1315,7 @@ component Transport inherits Rectangle {
     more := IconButton {
         x: parent.width - root.edge - self.width;
         y: root.buttons-y;
-        nav: "more";
+        nav: Control.more;
         icon: "M 1 6.5 h 3 v 3 h -3 Z M 6.5 6.5 h 3 v 3 h -3 Z M 12 6.5 h 3 v 3 h -3 Z";
     }
 
@@ -1325,7 +1325,7 @@ component Transport inherits Rectangle {
         x: more.x - 12px - self.width;
         y: root.buttons-y;
         visible: ReplaysView.queued;
-        nav: "up-next";
+        nav: Control.up-next;
         icon: "M 1 3 h 14 v 2 h -14 Z M 1 7 h 14 v 2 h -14 Z M 1 11 h 8 v 2 h -8 Z M 10.5 10 L 15 12.5 L 10.5 15 Z";
         enabled: ReplaysView.queued;
         lit: ReplaysView.up-next-open;
@@ -1340,7 +1340,7 @@ component Transport inherits Rectangle {
         y: root.phone ? root.phone-row : root.buttons-y;
         width: root.phone ? root.half : self.natural-width;
         visible: root.exporting;
-        nav: "export.start-here";
+        nav: Control.export-start-here;
         text: I18n.upper(@tr("Set start here"));
         enabled: root.can-change;
     }
@@ -1350,7 +1350,7 @@ component Transport inherits Rectangle {
         y: start-here.y;
         width: root.phone ? root.half : self.natural-width;
         visible: root.exporting;
-        nav: "export.end-here";
+        nav: Control.export-end-here;
         text: I18n.upper(@tr("Set end here"));
         enabled: root.can-change;
     }
@@ -1361,7 +1361,7 @@ component Transport inherits Rectangle {
         y: root.phone ? root.phone-row + 52px : root.buttons-y;
         width: root.phone ? root.width - 2 * root.edge : max(120px, times.x - 12px - self.x);
         visible: root.exporting;
-        nav: "export.part";
+        nav: Control.export-part;
         value: ReplaysView.export-part;
         enabled: root.can-change;
     }
@@ -1384,7 +1384,7 @@ component Transport inherits Rectangle {
         y: root.phone ? root.phone-row + 104px : root.buttons-y;
         width: root.phone ? root.half : self.natural-width;
         visible: root.exporting;
-        nav: "export.cancel";
+        nav: Control.export-cancel;
         text: ReplaysView.export-state == ExportState.done ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Cancel"));
         enabled: root.exporting;
     }
@@ -1394,7 +1394,7 @@ component Transport inherits Rectangle {
         y: cancel.y;
         width: root.phone ? root.half : self.natural-width;
         visible: root.exporting;
-        nav: "export.go";
+        nav: Control.export-go;
         text: I18n.upper(@tr("verb" => "Export"));
         kind: ButtonKind.main;
         enabled: root.can-change;
@@ -1403,7 +1403,7 @@ component Transport inherits Rectangle {
 
 // Where the video is saved: Enter asks for another place in the system's dialog.
 component PathBox inherits Rectangle {
-    in property <string> nav;
+    in property <Control> nav;
     in property <string> value;
     in property <bool> enabled: true;
     height: 40px;
@@ -1462,7 +1462,7 @@ component ExportOptions inherits Rectangle {
         x: size-label.x + size-label.width + 12px;
         y: root.edge;
         width: root.phone ? root.width - root.edge - self.x : 220px;
-        nav: "export.size";
+        nav: Control.export-size;
         value: ReplaysView.export-size;
         enabled: !root.busy;
     }
@@ -1478,7 +1478,7 @@ component ExportOptions inherits Rectangle {
     view := Seg {
         x: view-label.x + view-label.width + 12px;
         y: view-label.y + 2px;
-        nav: "export.view";
+        nav: Control.export-view;
         first: ReplaysView.p1;
         second: ReplaysView.p2;
         chosen: ReplaysView.export-view;
@@ -1498,7 +1498,7 @@ component ExportOptions inherits Rectangle {
     sides := Seg {
         x: sides-label.x + sides-label.width + 12px;
         y: view.y;
-        nav: "export.sides";
+        nav: Control.export-sides;
         first: @tr("sides" => "One");
         second: @tr("sides" => "Both");
         third: @tr("sides" => "Side by side");
@@ -1521,7 +1521,7 @@ component ExportOptions inherits Rectangle {
         x: path-label.x + path-label.width + 12px;
         y: path-label.y;
         width: max(80px, root.width - root.edge - self.x);
-        nav: "export.path";
+        nav: Control.export-path;
         value: ReplaysView.export-path;
         enabled: !root.busy && !Theme.web && !Theme.phone-app;
 
@@ -1580,7 +1580,7 @@ component ViewerPage inherits Rectangle {
         height: Shell.picture-height;
         mouse-cursor: root.shown ? MouseCursor.default : MouseCursor.none;
         clicked => {
-            Nav.activate("play", 0);
+            Nav.activate(Control.play, 0);
         }
     }
 
@@ -1745,7 +1745,7 @@ component ViewerBuilds inherits Rectangle {
         y: root.top + (Theme.phone ? 16px : 0px);
         width: parent.width - 2 * Theme.margin + (Theme.phone ? 0px : 12px);
         height: max(0px, root.foot - self.y);
-        nav: "builds.";
+        nav: Control.builds-page;
         // (Each as tall as the parts of its build make it: the page the taller.)
         content-height: Theme.phone ? left.sheet-height + 16px + right.sheet-height : max(left.sheet-height, right.sheet-height);
         // (A click between them puts them away too.)
@@ -1753,7 +1753,7 @@ component ViewerBuilds inherits Rectangle {
             width: page.view-width;
             height: page.content-height;
             clicked => {
-                Nav.activate("builds.sheet", 0);
+                Nav.activate(Control.builds-sheet, 0);
             }
         }
 
@@ -1780,7 +1780,7 @@ component ViewerBuilds inherits Rectangle {
             y: left.y;
             width: left.width;
             height: left.height;
-            nav: "builds.sheet";
+            nav: Control.builds-sheet;
             nav-index: 0;
         }
 
@@ -1789,7 +1789,7 @@ component ViewerBuilds inherits Rectangle {
             y: right.y;
             width: right.width;
             height: right.height;
-            nav: "builds.sheet";
+            nav: Control.builds-sheet;
             nav-index: 1;
         }
     }
@@ -1803,7 +1803,7 @@ component ViewerBuilds inherits Rectangle {
 component UpNextPopup inherits Rectangle {
     TouchArea {
         clicked => {
-            Nav.activate("upnext.close", 0);
+            Nav.activate(Control.upnext-close, 0);
         }
     }
 
@@ -1822,7 +1822,7 @@ component UpNextPopup inherits Rectangle {
         next := Button {
             x: 16px;
             y: 12px;
-            nav: "upnext.next";
+            nav: Control.upnext-next;
             compact: true;
             text: I18n.upper(@tr("Next"));
             enabled: ReplaysView.has-next;
@@ -1841,7 +1841,7 @@ component UpNextPopup inherits Rectangle {
         autoplay := IconButton {
             x: parent.width - 16px - self.width;
             y: Theme.handheld ? 10px : 8px;
-            nav: "upnext.autoplay";
+            nav: Control.upnext-autoplay;
             icon: ReplaysView.autoplay ? "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 9 6.5 L 12.5 8 L 9 9.5 Z" : "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 3.5 6.5 h 3 v 3 h -3 Z";
             lit: ReplaysView.autoplay;
         }
@@ -1882,7 +1882,7 @@ component UpNextPopup inherits Rectangle {
             y: 96px;
             width: parent.width - 8px;
             height: ReplaysView.up-next-rows * Theme.row;
-            nav: "upnext.row";
+            nav: Control.upnext-row;
             count: ReplaysView.up-next.length;
             gap: 0px;
             for slot in list.shown: ReplayRowView {

@@ -41,6 +41,8 @@
 //! aside in the build's file while its navi is another (`crate::builds::store`), the tab staying in its place,
 //! greyed.
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::store::{self, Build};
 use crate::builds::words::Words;
 use crate::builds::Kit;
@@ -296,7 +298,7 @@ pub trait Tab {
     }
 
     /// The control the focus starts on, the first time the tab is shown.
-    fn main(&self) -> &'static str;
+    fn main(&self) -> Control;
 
     /// The tab is shown, or something it shows changed under it (the build, the language, the window turned
     /// upright): set the view from the draft.
@@ -305,19 +307,19 @@ pub trait Tab {
     /// Another tab is shown in its place, or the editor is left.
     fn hide(&mut self, _shell: &mut Shell, _draft: &mut Draft) {}
 
-    fn activate(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32) {}
+    fn activate(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32) {}
 
-    fn step(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32, _by: i32) {}
+    fn step(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32, _by: i32) {}
 
-    fn choose(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32, _choice: i32) {}
+    fn choose(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32, _choice: i32) {}
 
-    fn edit(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32, _text: &str, _done: bool) {}
+    fn edit(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32, _text: &str, _done: bool) {}
 
-    fn focused(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32) {}
+    fn focused(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32) {}
 
     /// The pointer came onto one of the tab's rows (`on`) or left it: the strip describes that row while the pointer
     /// is on it, and the focused one's again after (`hover`).
-    fn hovered(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: &str, _index: i32, _on: bool) {}
+    fn hovered(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32, _on: bool) {}
 
     /// An arrow, before the focus moves by it: true if the tab took it (the NaviCust's Left and Right on a row choose
     /// its color).
@@ -419,7 +421,7 @@ pub fn show_drop(shell: &Shell, to: Option<usize>, swap: bool) {
 }
 
 /// The library's rows, the list a library's row is dragged from (`Drag.list`) into the build's list beside it.
-pub const LIBRARY: &str = "lib.rows";
+pub const LIBRARY: Control = Control::LibRows;
 
 /// Whether the drag under way is a library's row's, into the build's list: the tab is told it as `drag-in-over` and
 /// `drag-in-drop` (the editor's `choose`).
@@ -427,12 +429,12 @@ fn from_library(shell: &Shell) -> bool {
     shell.ui().global::<nettai_ui::Drag>().get_list() == LIBRARY
 }
 
-/// Tell the UI where the library's row being dragged into list `into` (its name: the list that scrolls near its edges)
+/// Tell the UI where the library's row being dragged into list `into` (the list that scrolls near its edges)
 /// would land (`None`: nowhere, let go nothing happens), and whether it takes the place of what is there (else those
 /// from there on shift to leave it a gap).
-pub fn show_landing(shell: &Shell, into: &str, to: Option<usize>, swap: bool) {
+pub fn show_landing(shell: &Shell, into: Control, to: Option<usize>, swap: bool) {
     show_drop(shell, to, swap);
-    shell.ui().global::<nettai_ui::Drag>().set_into(into.into());
+    shell.ui().global::<nettai_ui::Drag>().set_into(into);
 }
 
 /// Tell the UI the row being dragged is over the library: let go, what it holds is taken out (the remove look).
@@ -443,10 +445,10 @@ pub fn show_remove(shell: &Shell) {
 
 /// Whether window point `(x, y)` is over the area the controls `ids` (each a control's first, or a list's view) take
 /// together, or within `NEAR` of it.
-pub fn over(shell: &Shell, ids: &[&str], (x, y): (f32, f32)) -> bool {
+pub fn over(shell: &Shell, ids: &[Control], (x, y): (f32, f32)) -> bool {
     let registry = shell.nav.registry();
     let registry = registry.borrow();
-    let rects: Vec<crate::nav::Rect> = ids.iter().filter_map(|id| registry.view(id).or_else(|| registry.rect(&crate::nav::Key::new(id, 0)))).filter(|r| r.w > 0.0 && r.h > 0.0).collect();
+    let rects: Vec<crate::nav::Rect> = ids.iter().filter_map(|&id| registry.view(id).or_else(|| registry.rect(&crate::nav::Key::new(id, 0)))).filter(|r| r.w > 0.0 && r.h > 0.0).collect();
     let (left, top) = rects.iter().fold((f32::MAX, f32::MAX), |(l, t), r| (l.min(r.x), t.min(r.y)));
     let (right, bottom) = rects.iter().fold((f32::MIN, f32::MIN), |(l, t), r| (l.max(r.right()), t.max(r.bottom())));
     !rects.is_empty() && x >= left - NEAR && x <= right + NEAR && y >= top - NEAR && y <= bottom + NEAR
@@ -456,12 +458,12 @@ pub fn over(shell: &Shell, ids: &[&str], (x, y): (f32, f32)) -> bool {
 /// search, its sort and its rows: let go there, what it holds is taken out, as Del does ("drag it back to where it
 /// came from"). Never on a phone, whose library is a sheet, shut while a row is dragged.
 pub fn over_library(shell: &Shell, at: i32) -> bool {
-    !shell.scale.phone && over(shell, &["lib.search", "lib.sort", "lib.direction", "lib.rows"], pointer_at(at))
+    !shell.scale.phone && over(shell, &[Control::LibSearch, Control::LibSort, Control::LibDirection, Control::LibRows], pointer_at(at))
 }
 
 /// The row of list `id` (a `ListView`) under `(x, y)`, of the first `rows` of its rows: past the last, the last;
 /// none where the pointer is off the list.
-pub fn list_row(shell: &Shell, id: &str, (x, y): (f32, f32), rows: usize) -> Option<usize> {
+pub fn list_row(shell: &Shell, id: Control, (x, y): (f32, f32), rows: usize) -> Option<usize> {
     let registry = shell.nav.registry();
     let registry = registry.borrow();
     let view = registry.view(id)?;
@@ -472,7 +474,7 @@ pub fn list_row(shell: &Shell, id: &str, (x, y): (f32, f32), rows: usize) -> Opt
 
 /// The control of `id` among `indices` nearest `(x, y)`, where the pointer is among them (within their bounds, and
 /// within page `page`'s view if they are on one); none where it is off them.
-pub fn nearest(shell: &Shell, id: &str, indices: impl Iterator<Item = usize>, (x, y): (f32, f32), page: Option<&str>) -> Option<usize> {
+pub fn nearest(shell: &Shell, id: Control, indices: impl Iterator<Item = usize>, (x, y): (f32, f32), page: Option<Control>) -> Option<usize> {
     let registry = shell.nav.registry();
     let registry = registry.borrow();
     let view = page.and_then(|p| registry.view(p));
@@ -640,8 +642,8 @@ impl Editor {
         let (tab, draft) = self.tab();
         shell.nav.enter(name(tab.id()), tab.main());
         // (A tab with nothing of its own to focus has the focus on its word in the bar.)
-        if tab.main() == "tab" {
-            shell.nav.focus("tab", at);
+        if tab.main() == Control::Tab {
+            shell.nav.focus(Control::Tab, at);
         }
         tab.show(shell, draft);
     }
@@ -785,17 +787,17 @@ impl Editor {
     }
 
     /// The ruleset's controls: the select (its list, or a step through the rulesets), and EDIT (its page).
-    fn ruleset_control(&mut self, shell: &mut Shell, id: &str, index: i32, by: Option<i32>) {
+    fn ruleset_control(&mut self, shell: &mut Shell, id: Control, index: i32, by: Option<i32>) {
         let (picks, at) = self.ruleset_choices();
         if picks.is_empty() {
             return;
         }
         match (id, by) {
-            ("ruleset", Some(by)) => {
+            (Control::Ruleset, Some(by)) => {
                 let next = picks[(at as i32 + by).rem_euclid(picks.len() as i32) as usize].clone();
                 self.make_for(shell, next);
             }
-            ("ruleset", None) => {
+            (Control::Ruleset, None) => {
                 let names = self.draft.with_words(shell, |words| picks.iter().map(|p| rulesets::shown_name(words.names, &p.ruleset.name)).collect());
                 shell.pick(id, index, names, at);
             }
@@ -808,15 +810,15 @@ impl Editor {
         }
     }
 
-    pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    pub fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
             return self.ruleset_outcome(shell, outcome);
         }
-        if id == "ruleset" || id == "ruleset-edit" {
+        if id == Control::Ruleset || id == Control::RulesetEdit {
             return self.ruleset_control(shell, id, index, None);
         }
-        if id == "tab" {
+        if id == Control::Tab {
             let way = if index as usize >= self.at { 1 } else { -1 };
             return self.go(shell, index.max(0) as usize, way);
         }
@@ -827,7 +829,7 @@ impl Editor {
         // beside it (not a phone's sheet), the focus stays on what was clicked, so the next key acts on it (R, T,
         // Del, the arrows) and a click on the library's row puts what it holds in there. The pointer down took the
         // focus there already: this keeps it from going on.)
-        let moved_on = shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.") && !id.starts_with("lib."));
+        let moved_on = shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib) && id.part() != Some(Part::Lib));
         if shell.nav.pointing() && !shell.scale.phone && moved_on {
             shell.nav.focus(id, index);
             tab.focused(shell, draft, id, index);
@@ -835,12 +837,12 @@ impl Editor {
         self.after(shell);
     }
 
-    pub fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
+    pub fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.step(shell, id, index, by));
             return self.ruleset_outcome(shell, outcome);
         }
-        if id == "ruleset" {
+        if id == Control::Ruleset {
             return self.ruleset_control(shell, id, index, Some(by));
         }
         let (tab, draft) = self.tab();
@@ -854,13 +856,13 @@ impl Editor {
     /// library, it is removed) is the tab's, as its other choices are; a library's row dragged into the build's list
     /// is told it as `drag-in-over` and `drag-in-drop` ("you should allow drag and dropping from the library into a
     /// slot"), `index` the library's row.
-    pub fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+    pub fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
         let id = match id {
-            "drag-over" if from_library(shell) => "drag-in-over",
-            "drag-drop" if from_library(shell) => "drag-in-drop",
+            Control::DragOver if from_library(shell) => Control::DragInOver,
+            Control::DragDrop if from_library(shell) => Control::DragInDrop,
             id => id,
         };
-        if matches!(id, "drag-drop" | "drag-in-drop") {
+        if matches!(id, Control::DragDrop | Control::DragInDrop) {
             self.rest = shell.nav.registry().borrow().at(pointer_at(choice));
         }
         if RulesPage::owns(id) {
@@ -868,14 +870,14 @@ impl Editor {
             return self.ruleset_outcome(shell, outcome);
         }
         // (A ruleset chosen from the select's list.)
-        if id == "ruleset" {
+        if id == Control::Ruleset {
             let (picks, _) = self.ruleset_choices();
             if let Some(picked) = picks.into_iter().nth(choice.max(0) as usize) {
                 self.make_for(shell, picked);
             }
             return;
         }
-        if id == "remove" {
+        if id == Control::Remove {
             let (tab, draft) = self.tab();
             tab.action(shell, draft, Action::Delete);
         } else {
@@ -885,12 +887,12 @@ impl Editor {
         self.after(shell);
     }
 
-    pub fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) {
+    pub fn edit(&mut self, shell: &mut Shell, id: Control, index: i32, text: &str, done: bool) {
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, text, done));
             return self.ruleset_outcome(shell, outcome);
         }
-        if id == "name" {
+        if id == Control::Name {
             return self.rename(shell, text, done);
         }
         let (tab, draft) = self.tab();
@@ -901,7 +903,7 @@ impl Editor {
     /// The pointer on one of the tab's rows, or gone off it (a ruleset's page has no strip).
     /// (The row a drag was let go over isn't one the pointer went to: the strip keeps the focused row, and why the
     /// drop was refused, until the pointer goes on to another.)
-    pub fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
+    pub fn hovered(&mut self, shell: &mut Shell, id: Control, index: i32, on: bool) {
         if self.rules.is_some() {
             return;
         }
@@ -918,7 +920,7 @@ impl Editor {
         tab.hovered(shell, draft, id, index, on);
     }
 
-    pub fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+    pub fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
         if let Some(page) = self.rules.as_mut().filter(|_| RulesPage::owns(id)) {
             return page.focused(shell, id, index);
         }

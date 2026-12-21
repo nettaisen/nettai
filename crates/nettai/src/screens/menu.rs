@@ -6,6 +6,7 @@
 //! (`nettai_match::build`: each with the folder a new save starts with), each side pressing by itself. It is
 //! silent (the title music plays over the menu) and takes no keys.
 
+use nettai_ui::Control;
 use crate::games::Ready;
 use crate::screens::{Screen, ScreenId};
 use crate::shell::Shell;
@@ -51,8 +52,8 @@ pub struct Menu {
 const HOLD_PAST_SWEEP: std::time::Duration = std::time::Duration::from_millis(60);
 
 impl Screen for Menu {
-    fn main(&self) -> &'static str {
-        "play"
+    fn main(&self) -> Control {
+        Control::Play
     }
 
     fn show(&mut self, shell: &mut Shell) {
@@ -86,12 +87,12 @@ impl Screen for Menu {
         self.source = None;
     }
 
-    fn activate(&mut self, shell: &mut Shell, id: &str, _index: i32) {
+    fn activate(&mut self, shell: &mut Shell, id: Control, _index: i32) {
         match id {
-            "play" => shell.go(ScreenId::Play),
-            "replays" => shell.go(ScreenId::Replays),
-            "settings" => shell.go(ScreenId::Settings),
-            "exit" => shell.quit(),
+            Control::Play => shell.go(ScreenId::Play),
+            Control::Replays => shell.go(ScreenId::Replays),
+            Control::Settings => shell.go(ScreenId::Settings),
+            Control::Exit => shell.quit(),
             _ => {}
         }
     }

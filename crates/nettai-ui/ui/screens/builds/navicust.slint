@@ -20,7 +20,7 @@
 // half is src/screens/builds/navicust.rs.
 
 import { Theme, Audit, I18n } from "../../theme.slint";
-import { Nav, Focusable } from "../../nav.slint";
+import { Nav, Focusable, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { PanelBack, Label, ListView, Field, ArrowLeft, ArrowRight, Message, Refusal, ProblemNote, WordButton, Button } from "../../widgets.slint";
 import { Tween, Pulse, Shake } from "../../motion.slint";
@@ -455,7 +455,7 @@ component CellView inherits Rectangle {
     }
 
     Focusable {
-        nav: root.cell.kind == CellKind.none ? "" : "cell";
+        nav: root.cell.kind == CellKind.none ? Control.none : Control.cell;
         nav-index: root.nav-index;
     }
 }
@@ -598,7 +598,7 @@ component ProgramRowView inherits Rectangle {
     property <length> state-right: root.width - 8px - (root.most-colors > 1 ? root.most-colors * root.pitch - 4px + 8px : 0px);
     changed nav-index => {
         if touch.has-hover {
-            Nav.hover("programs", root.nav-index, true);
+            Nav.hover(Control.programs, root.nav-index, true);
         }
     }
     Rectangle {
@@ -668,27 +668,27 @@ component ProgramRowView inherits Rectangle {
     // on it does: `Nav.hover`, a row that scrolls under the pointer another.)
     touch := TouchArea {
         changed has-hover => {
-            Nav.hover("programs", root.nav-index, self.has-hover);
+            Nav.hover(Control.programs, root.nav-index, self.has-hover);
         }
         pointer-event(e) => {
             if e.kind == PointerEventKind.move && !self.pressed && NavicustView.holding {
-                Nav.choose("drag", 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                Nav.choose(Control.drag, 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
             } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down && !NavicustView.holding && root.choice && self.mouse-x >= root.colors-x - 2px && self.mouse-x < root.colors-x + root.colors-width + 2px {
                 // (A click or a tap on one of its colors chooses it and takes that color's part in hand, as a click
                 // on the row does: the user, "selecting the color in the ncp editor should also pick up the ncp".)
-                Nav.point("programs", root.nav-index);
-                Nav.choose("color", root.nav-index, max(0, min(root.program.colors.length - 1, floor((self.mouse-x - root.colors-x + 2px) / root.pitch))));
+                Nav.point(Control.programs, root.nav-index);
+                Nav.choose(Control.color, root.nav-index, max(0, min(root.program.colors.length - 1, floor((self.mouse-x - root.colors-x + 2px) / root.pitch))));
             } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
-                Nav.point("programs", root.nav-index);
-                Nav.choose("drag", 0, root.nav-index);
+                Nav.point(Control.programs, root.nav-index);
+                Nav.choose(Control.drag, 0, root.nav-index);
             } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                Nav.choose("drag", 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                Nav.choose(Control.drag, 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
             } else if e.button == PointerEventButton.right && e.kind == PointerEventKind.down && NavicustView.holding {
-                Nav.choose("drag", 8, 0);
+                Nav.choose(Control.drag, 8, 0);
             } else if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                 // (With nothing in hand, a right click takes the program's last copy off, as Del does.)
-                Nav.point("programs", root.nav-index);
-                Nav.choose("remove", root.nav-index, 0);
+                Nav.point(Control.programs, root.nav-index);
+                Nav.choose(Control.remove, root.nav-index, 0);
             }
         }
     }
@@ -901,7 +901,7 @@ component ProgramsPane inherits Rectangle {
         x: 0;
         y: 28px;
         width: root.width;
-        nav: "programs.search";
+        nav: Control.programs-search;
         text: NavicustView.search;
         placeholder: @tr("Search programs");
     }
@@ -911,7 +911,7 @@ component ProgramsPane inherits Rectangle {
         y: 80px;
         width: root.width;
         height: max(0px, root.height - self.y);
-        nav: "programs";
+        nav: Control.programs;
         // (A mouse's drag of a row takes its program to the board; the wheel scrolls the list.)
         mouse-pan: false;
         count: NavicustView.programs.length;
@@ -1112,11 +1112,11 @@ export component NavicustTab inherits Rectangle {
     TouchArea {
         pointer-event(e) => {
             if e.kind == PointerEventKind.move && !self.pressed && NavicustView.holding {
-                Nav.choose("drag", 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                Nav.choose(Control.drag, 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
             } else if NavicustView.holding && e.kind == PointerEventKind.down {
-                Nav.choose("drag", e.button == PointerEventButton.right ? 8 : 9, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                Nav.choose(Control.drag, e.button == PointerEventButton.right ? 8 : 9, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
             } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                Nav.choose("drag", 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                Nav.choose(Control.drag, 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
             }
         }
     }
@@ -1450,19 +1450,19 @@ export component NavicustTab inherits Rectangle {
             pointer-event(e) => {
                 if e.kind == PointerEventKind.move && !self.pressed && NavicustView.holding {
                     // (With no button held, the piece in hand follows the pointer.)
-                    Nav.choose("drag", 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                    Nav.choose(Control.drag, 7, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
                 } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
-                    Nav.choose("drag", 1, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                    Nav.choose(Control.drag, 1, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
                 } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                    Nav.choose("drag", 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                    Nav.choose(Control.drag, 3, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
                 } else if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                     // (A right click puts the piece in hand away, else takes off the piece under it.)
-                    Nav.choose("drag", 8, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
+                    Nav.choose(Control.drag, 8, Pointer.at(self.absolute-position, self.mouse-x, self.mouse-y));
                 }
             }
             scroll-event(e) => {
                 if NavicustView.holding {
-                    Nav.choose("drag", 4, round(e.delta-y / 1px));
+                    Nav.choose(Control.drag, 4, round(e.delta-y / 1px));
                     return accept;
                 }
                 return reject;
@@ -1556,7 +1556,7 @@ export component NavicustTab inherits Rectangle {
         y: root.list-y;
         width: root.width - root.put-away-x;
         visible: Theme.phone;
-        nav: Theme.phone ? "open-programs" : "";
+        nav: Theme.phone ? Control.open-programs : Control.none;
         text: NavicustView.holding ? I18n.upper(@tr("Put away")) : I18n.upper(@tr("Programs"));
     }
 
@@ -1594,7 +1594,7 @@ export component NavicustTab inherits Rectangle {
         y: root.tools-y;
         width: root.turn-width;
         compact: true;
-        nav: "turn-back";
+        nav: Control.turn-back;
         TurnMark {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -1607,7 +1607,7 @@ export component NavicustTab inherits Rectangle {
         y: root.tools-y;
         width: root.turn-width;
         compact: true;
-        nav: "turn";
+        nav: Control.turn;
         TurnMark {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -1621,7 +1621,7 @@ export component NavicustTab inherits Rectangle {
         y: Theme.sideways ? root.tools-y + 32px + 12px : root.tools-y;
         width: root.compress-width;
         compact: true;
-        nav: "compress";
+        nav: Control.compress;
         text: compress-word.text;
     }
 
@@ -1634,7 +1634,7 @@ export component NavicustTab inherits Rectangle {
     clear := WordButton {
         x: NavicustView.board || Theme.phone ? root.frame-width - 12px + self.pad - self.width : root.list-x + root.list-width + self.pad - self.width;
         y: NavicustView.board || Theme.phone ? root.body-y + (root.head-height - self.height) / 2 : root.list-y + 2px;
-        nav: "clear";
+        nav: Control.clear;
         text: I18n.upper(@tr("Clear"));
         enabled: NavicustView.clearable;
     }
@@ -1725,7 +1725,7 @@ export component NavicustOverlay inherits Rectangle {
         opacity: arrive.t;
         TouchArea {
             clicked => {
-                Nav.activate("programs.close", 0);
+                Nav.activate(Control.programs-close, 0);
             }
         }
     }

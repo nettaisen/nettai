@@ -1,7 +1,7 @@
 //! A ruleset's page (docs/design/app-ui.md §2.59): what a ruleset allows, one category at a time, changed and
 //! saved at once where it is the player's own; a preset's, or the host's ruleset a joiner views, read alone (its
 //! DUPLICATE makes the player's own copy). The lobby and the build editor open it over themselves ([`Page::open`])
-//! and hand it the controls whose names begin [`PREFIX`] and the answer to its question ([`DELETE`]); what it did
+//! and hand it its controls ([`PREFIX`]) and the answer to its question ([`DELETE`]); what it did
 //! that the screen must hear of it says ([`Outcome`]): the ruleset it shows is another, or changed, or gone.
 //!
 //! A category another is kept within (`nettai_match::ruleset::Category::within`: EXE5's party, its partners' programs
@@ -16,6 +16,8 @@
 //!
 //! The UI is ui/ruleset.slint (`RulesetPage`, `RulesetView`).
 
+use nettai_ui::Control;
+use crate::control::{ControlExt, Part};
 use crate::builds::Kit;
 use crate::games::Names;
 use crate::nav::Key;
@@ -30,8 +32,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// What the page's controls' names begin with: the focus's scope while it is open.
-pub const PREFIX: &str = "rules.";
+/// The page's controls: the focus's scope while it is open.
+pub const PREFIX: Part = Part::Rules;
 
 /// A ruleset file's extensions, as the system's file dialogs ask for them.
 const EXTENSIONS: [&str; 1] = [store::EXTENSION];
@@ -119,11 +121,11 @@ impl Page {
         view.set_search(Default::default());
         page.show(shell);
         shell.swap_page(true);
-        shell.nav.open(PREFIX, Key::new("rules.categories", 0));
+        shell.nav.open(PREFIX, Key::new(Control::RulesCategories, 0));
         if shell.scale.phone {
-            shell.nav.focus("rules.category", 0);
+            shell.nav.focus(Control::RulesCategory, 0);
         } else if shell.scale.sideways {
-            shell.nav.focus("rules.tab", page.category as i32);
+            shell.nav.focus(Control::RulesTab, page.category as i32);
         }
         Some(page)
     }
@@ -135,8 +137,8 @@ impl Page {
     }
 
     /// Whether the controls `id` names are the page's.
-    pub fn owns(id: &str) -> bool {
-        id.starts_with(PREFIX)
+    pub fn owns(id: Control) -> bool {
+        id.part() == Some(PREFIX)
     }
 
     /// The lobby's ruleset as it stands now, where this page views it (a joiner's view of the host's): shown as
@@ -725,33 +727,33 @@ impl Page {
     }
 
     /// Enter, a click or a tap on one of the page's controls.
-    pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) -> Outcome {
+    pub fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) -> Outcome {
         match id {
-            "rules.categories" => {
+            Control::RulesCategories => {
                 self.choose_category(shell, index);
                 if self.on_limits() {
-                    shell.nav.focus("rules.limits.kind", 0);
+                    shell.nav.focus(Control::RulesLimitsKind, 0);
                 } else if !self.keys.is_empty() {
-                    shell.nav.focus("rules.pair.keys", 0);
+                    shell.nav.focus(Control::RulesPairKeys, 0);
                 } else if !self.rows.is_empty() {
-                    shell.nav.focus("rules.items", 0);
+                    shell.nav.focus(Control::RulesItems, 0);
                 }
                 Outcome::Nothing
             }
-            "rules.category" => {
+            Control::RulesCategory => {
                 let ui = shell.ui();
                 let names: Vec<String> = ui.global::<RulesetView>().get_categories().iter().map(|c| c.name.to_string()).collect();
-                shell.pick("rules.category", 0, names, self.category);
+                shell.pick(Control::RulesCategory, 0, names, self.category);
                 Outcome::Nothing
             }
             // (A phone held sideways: the categories are the header's tabs, which stay where they are.)
-            "rules.tab" => {
+            Control::RulesTab => {
                 self.choose_category(shell, index);
                 Outcome::Nothing
             }
             // Paired: a key's allow box (the row of every key has none: it is chosen), and an item of the key chosen,
             // held back for it alone or for every key (one every key's ban holds back can't be changed for one).
-            "rules.pair.keys" => {
+            Control::RulesPairKeys => {
                 self.choose_key(shell, index);
                 let Some(Some(key)) = self.keys.get(index.max(0) as usize).copied() else { return Outcome::Nothing };
                 let fact = self.category().fact.clone();
@@ -761,7 +763,7 @@ impl Page {
                     r.set_allowed(&fact, &item, !allowed);
                 })
             }
-            "rules.pair.programs" => {
+            Control::RulesPairPrograms => {
                 let Some(item) = self.programs.get(index.max(0) as usize).cloned() else { return Outcome::Nothing };
                 let Some(inner) = self.inner_of(self.category()).cloned() else { return Outcome::Nothing };
                 match self.key {
@@ -779,7 +781,7 @@ impl Page {
                     }),
                 }
             }
-            "rules.items" => {
+            Control::RulesItems => {
                 let Some(item) = self.rows.get(index.max(0) as usize).cloned() else { return Outcome::Nothing };
                 let fact = self.category().fact.clone();
                 self.change(shell, |r, _| {
@@ -788,9 +790,9 @@ impl Page {
                 })
             }
             // A section's ALL or NONE: its rows shown, all allowed or none.
-            "rules.items.all" | "rules.items.none" => {
+            Control::RulesItemsAll | Control::RulesItemsNone => {
                 let fact = self.category().fact.clone();
-                let allow = id == "rules.items.all";
+                let allow = id == Control::RulesItemsAll;
                 let of: Vec<Item> = self.rows.iter().zip(&self.row_sections).filter(|(_, s)| **s == index.max(0) as usize).map(|(item, _)| item.clone()).collect();
                 self.change(shell, |r, _| {
                     for item in &of {
@@ -798,12 +800,12 @@ impl Page {
                     }
                 })
             }
-            "rules.all" | "rules.none" => {
+            Control::RulesAll | Control::RulesNone => {
                 let category = self.category().clone();
-                let all = id == "rules.all";
+                let all = id == Control::RulesAll;
                 self.change(shell, |r, _| r.allow_only(&category, if all { &category.items } else { &[] }))
             }
-            "rules.set" => {
+            Control::RulesSet => {
                 let category = self.category().clone();
                 let groups: Vec<String> = self.rulesets.groups_in(&category).iter().map(|g| g.id.clone()).collect();
                 let chosen: Vec<String> = match groups.get(index.max(0) as usize) {
@@ -812,16 +814,16 @@ impl Page {
                 };
                 self.change(shell, |r, rulesets| r.allow_groups(rulesets, &category, &chosen.iter().map(String::as_str).collect::<Vec<_>>()))
             }
-            "rules.versions" => {
+            Control::RulesVersions => {
                 let one = !self.shown.ruleset.one_per_build;
                 self.change(shell, |r, _| r.one_per_build = one)
             }
             // A limit's GAME'S, AT MOST and NO LIMIT, one after another; RESET, every limit the rules' own again.
-            "rules.limits.kind" => {
+            Control::RulesLimitsKind => {
                 let kind = (self.limit_kind(index) + 1) % 3;
                 self.set_limit_kind(shell, index, kind)
             }
-            "rules.limits.reset" => {
+            Control::RulesLimitsReset => {
                 let names: Vec<String> = self.rulesets.limits.iter().map(|l| l.name.clone()).collect();
                 for name in &names {
                     if let Some(Limit::AtMost(n)) = self.shown.ruleset.limit(name) {
@@ -834,10 +836,10 @@ impl Page {
                     }
                 })
             }
-            "rules.duplicate" => self.duplicate(shell),
-            "rules.export" => self.export(shell),
-            "rules.import" => self.import(shell),
-            "rules.delete" if self.editable() => {
+            Control::RulesDuplicate => self.duplicate(shell),
+            Control::RulesExport => self.export(shell),
+            Control::RulesImport => self.import(shell),
+            Control::RulesDelete if self.editable() => {
                 let ui = shell.ui();
                 let view = ui.global::<RulesetView>();
                 let play = ui.global::<nettai_ui::PlayView>();
@@ -857,22 +859,22 @@ impl Page {
     }
 
     /// Left or Right on one of the page's steppers.
-    pub fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) -> Outcome {
+    pub fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) -> Outcome {
         match id {
-            "rules.versions" => self.change(shell, |r, _| r.one_per_build = by < 0),
-            "rules.limits.kind" => {
+            Control::RulesVersions => self.change(shell, |r, _| r.one_per_build = by < 0),
+            Control::RulesLimitsKind => {
                 let kind = (self.limit_kind(index) + by.signum()).clamp(0, 2);
                 self.set_limit_kind(shell, index, kind)
             }
             // AT MOST's number, 0 to the limit's most.
-            "rules.limits.number" => {
+            Control::RulesLimitsNumber => {
                 let Some(def) = self.rulesets.limits.get(index.max(0) as usize).cloned() else { return Outcome::Nothing };
                 let Some(Limit::AtMost(n)) = self.shown.ruleset.limit(&def.name) else { return Outcome::Nothing };
                 let to = (i64::from(n) + i64::from(by)).clamp(0, i64::from(def.most)) as u32;
                 self.numbers.insert(def.name.clone(), to);
                 self.change(shell, |r, _| r.set_limit(&def.name, Some(Limit::AtMost(to))))
             }
-            "rules.category" => {
+            Control::RulesCategory => {
                 let count = self.pages() as i32;
                 if count > 0 {
                     self.choose_category(shell, (self.category as i32 + by).rem_euclid(count));
@@ -884,11 +886,11 @@ impl Page {
     }
 
     /// A choice made outright: a side of Versions, a limit's kind, a category from its select's list.
-    pub fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) -> Outcome {
+    pub fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) -> Outcome {
         match id {
-            "rules.versions" => self.change(shell, |r, _| r.one_per_build = choice == 0),
-            "rules.limits.kind" => self.set_limit_kind(shell, index, choice),
-            "rules.category" => {
+            Control::RulesVersions => self.change(shell, |r, _| r.one_per_build = choice == 0),
+            Control::RulesLimitsKind => self.set_limit_kind(shell, index, choice),
+            Control::RulesCategory => {
                 self.choose_category(shell, choice);
                 Outcome::Nothing
             }
@@ -898,11 +900,11 @@ impl Page {
 
     /// A field's text: the name, the header's title (saved when it is confirmed, a name another of the player's own
     /// has taken numbered), the search (each change).
-    pub fn edit(&mut self, shell: &mut Shell, id: &str, text: &str, done: bool) -> Outcome {
+    pub fn edit(&mut self, shell: &mut Shell, id: Control, text: &str, done: bool) -> Outcome {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         match id {
-            "rules.search" => {
+            Control::RulesSearch => {
                 self.search = text.to_string();
                 view.set_search(text.into());
                 let graphics = self.kit.ready.graphics(shell.i18n.code);
@@ -911,7 +913,7 @@ impl Page {
                 self.show_items(shell, &names);
                 Outcome::Nothing
             }
-            "rules.name" if self.editable() => {
+            Control::RulesName if self.editable() => {
                 let name = clean_name(text);
                 view.set_name(name.as_str().into());
                 if !done {
@@ -941,12 +943,12 @@ impl Page {
     }
 
     /// The focus moved: along the categories, the category under it is shown.
-    pub fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
-        if id == "rules.categories" && index as usize != self.category {
+    pub fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        if id == Control::RulesCategories && index as usize != self.category {
             self.choose_category(shell, index);
         }
         // (Paired: along the keys, the key under the focus is chosen.)
-        if id == "rules.pair.keys" {
+        if id == Control::RulesPairKeys {
             self.choose_key(shell, index);
         }
     }

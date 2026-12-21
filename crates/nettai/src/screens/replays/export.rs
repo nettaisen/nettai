@@ -14,6 +14,7 @@
 //! both within the replay ([`moved`], [`set_here`]). One that is no round and not the whole match is the player's
 //! own (Custom), and the Range's list keeps the last such to go back to.
 
+use nettai_ui::Control;
 use super::{clock, name, played};
 use crate::errors::UserError;
 use crate::replays::Summary;
@@ -36,7 +37,7 @@ const SIZES: [u32; 3] = [2, 4, 6];
 const FIRST_SIZE: usize = 1;
 
 /// The export mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
-const SCOPE: &str = "export.";
+const SCOPE: crate::control::Part = crate::control::Part::Export;
 
 /// The sides offered, in the Sides switch's order: One, Both (on one screen), Side by side.
 const SIDES: [Sides; 3] = [Sides::One, Sides::Both, Sides::SideBySide];
@@ -213,7 +214,7 @@ impl Export {
         shell.ui().global::<ReplaysView>().set_exporting(true);
         // (Its controls are the keys' alone, as a dialog's are, the focus on SET START HERE: the viewer under it has no
         // focus, its keys its own.)
-        shell.nav.open(SCOPE, crate::nav::Key::new("export.start-here", 0));
+        shell.nav.open(SCOPE, crate::nav::Key::new(Control::ExportStartHere, 0));
         export
     }
 
@@ -396,22 +397,22 @@ impl Export {
         self.show(shell);
     }
 
-    /// Enter or a click on one of its controls (its name after `export.`). True: the export mode is to end.
-    pub fn activate(&mut self, shell: &mut Shell, what: &str) -> bool {
+    /// Enter or a click on one of its controls. True: the export mode is to end.
+    pub fn activate(&mut self, shell: &mut Shell, what: Control) -> bool {
         match what {
-            "cancel" => return self.back(shell),
-            "go" => self.start(shell),
-            "size" if self.open_to_change() => shell.pick("export.size", 0, SIZES.iter().map(|&s| Export::size_label(s, SIDES[self.sides])).collect(), self.size),
-            "part" if self.open_to_change() => {
+            Control::ExportCancel => return self.back(shell),
+            Control::ExportGo => self.start(shell),
+            Control::ExportSize if self.open_to_change() => shell.pick(Control::ExportSize, 0, SIZES.iter().map(|&s| Export::size_label(s, SIDES[self.sides])).collect(), self.size),
+            Control::ExportPart if self.open_to_change() => {
                 let ui = shell.ui();
                 let view = ui.global::<ReplaysView>();
                 let choices = self.choices();
                 let chosen = choices.iter().position(|r| *r == self.range).unwrap_or(0);
                 let options = choices.iter().map(|range| self.label(&view, range)).collect();
-                shell.pick("export.part", 0, options, chosen);
+                shell.pick(Control::ExportPart, 0, options, chosen);
             }
-            "sides" if self.open_to_change() => self.set_sides(shell, (self.sides + 1) % SIDES.len()),
-            "path" if self.open_to_change() => {
+            Control::ExportSides if self.open_to_change() => self.set_sides(shell, (self.sides + 1) % SIDES.len()),
+            Control::ExportPath if self.open_to_change() => {
                 let kind = shell.ui().global::<ReplaysView>().get_video_kind();
                 if let Some(mut to) = choose(&kind, &self.to) {
                     // (An MP4 and nothing else.)
@@ -427,27 +428,27 @@ impl Export {
     }
 
     /// Left or Right on one of its settings.
-    pub fn step(&mut self, shell: &mut Shell, what: &str, by: i32) {
+    pub fn step(&mut self, shell: &mut Shell, what: Control, by: i32) {
         if !self.open_to_change() {
             return;
         }
         match what {
-            "size" => self.size = (self.size as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize,
-            "sides" => return self.set_sides(shell, (self.sides as i32 + by.signum()).clamp(0, SIDES.len() as i32 - 1) as usize),
+            Control::ExportSize => self.size = (self.size as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize,
+            Control::ExportSides => return self.set_sides(shell, (self.sides as i32 + by.signum()).clamp(0, SIDES.len() as i32 - 1) as usize),
             _ => {}
         }
         self.show(shell);
     }
 
     /// A choice made outright: a row of a list, a side of the switch.
-    pub fn choose(&mut self, shell: &mut Shell, what: &str, choice: i32) {
+    pub fn choose(&mut self, shell: &mut Shell, what: Control, choice: i32) {
         if !self.open_to_change() {
             return;
         }
         match what {
-            "size" => self.size = choice.clamp(0, SIZES.len() as i32 - 1) as usize,
-            "sides" => return self.set_sides(shell, choice.max(0) as usize),
-            "part" => return self.set_choice(shell, choice.max(0) as usize),
+            Control::ExportSize => self.size = choice.clamp(0, SIZES.len() as i32 - 1) as usize,
+            Control::ExportSides => return self.set_sides(shell, choice.max(0) as usize),
+            Control::ExportPart => return self.set_choice(shell, choice.max(0) as usize),
             _ => {}
         }
         self.show(shell);
@@ -544,7 +545,7 @@ impl Export {
                 view.set_export_round(self.first_round() as i32);
                 view.set_export_rounds(self.summary.rounds.len() as i32);
                 self.show(shell);
-                shell.nav.focus("export.cancel", 0);
+                shell.nav.focus(Control::ExportCancel, 0);
             }
             Err(why) => {
                 crate::errors::log(&doing, &why);
@@ -597,7 +598,7 @@ impl Export {
                 }
             },
         }
-        shell.nav.focus(if self.state == ExportState::Done { "export.cancel" } else { "export.go" }, 0);
+        shell.nav.focus(if self.state == ExportState::Done { Control::ExportCancel } else { Control::ExportGo }, 0);
     }
 }
 
