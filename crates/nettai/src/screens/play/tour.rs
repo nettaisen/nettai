@@ -30,7 +30,7 @@ use nettai_frontend::netplay::{NetOptions, NetPlayer};
 use nettai_frontend::player::Player;
 use nettai_frontend::preload::Preload;
 use nettai_match::{Set, Side};
-use nettai_rtc::{Config, Link};
+use nettai_signaling::rtc::{Config, Link};
 use nettai_ui::{AppWindow, BattleKind, LobbyNote, PlayPart, PlayView};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -312,7 +312,7 @@ impl Peer {
         // What the link brought, to the lobby.
         let fed = match &mut self.lobby {
             None => self.link.poll(),
-            Some(lobby) => (|| -> Result<(), nettai_rtc::Error> {
+            Some(lobby) => (|| -> Result<(), nettai_signaling::rtc::Error> {
                 while let Some(datagram) = self.link.recv()? {
                     lobby.receive(now, datagram);
                 }
@@ -326,7 +326,7 @@ impl Peer {
         }
         if self.lobby.is_none() && self.link.is_open() {
             let role = match self.link.role() {
-                Some(nettai_rtc::Role::Host) => Role::Host,
+                Some(nettai_signaling::rtc::Role::Host) => Role::Host,
                 _ => Role::Join,
             };
             let Ok(rulesets) = nettai_match::ruleset::Rulesets::of(&self.content, &self.game) else { return false };

@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
-use nettai_rtc::{Config, Error, ErrorKind, IceServer, Link, Role};
+use nettai_signaling::rtc::{Config, Error, ErrorKind, IceServer, Link, Role};
 use nettai_signaling::testing::{Client, Server};
 use nettai_signaling::{self as signal, FromServer, Refusal};
 

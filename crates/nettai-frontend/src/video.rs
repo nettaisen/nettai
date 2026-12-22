@@ -19,7 +19,7 @@
 //! samples the ones [`Viewer::take_samples`] gives, made 48 kHz
 //! (the consoles' 32768 Hz is a rate neither AAC nor Opus
 //! has). The picture's time base is a tick's exact length (4389/262144 s:
-//! `nettai_frontend::player::TICK_SECONDS`) and the sound's a sample's
+//! `crate::player::TICK_SECONDS`) and the sound's a sample's
 //! (1/48000 s), each sample at an exact place in the consoles' (375 for
 //! every 256), so the two keep step over any length. A part starts in the
 //! state playing straight to it reaches, sound included (the viewer's
@@ -64,23 +64,21 @@
 //! // On a thread of its own: the progress goes to the UI, which may cancel. `to` is the file (a dialog's).
 //! let titles = Titles { rounds: vec!["Round 1".into(), "Round 2".into()], sides: Default::default() };
 //! let options = Options { scale: 3, view: None, sides: Sides::One, part: Part::Round(2), titles };
-//! let result = nettai_video::export(&game, &replay, &options, to, &mut |p| {
+//! let result = nettai_frontend::video::export(&game, &replay, &options, to, &mut |p| {
 //!     tx.send(p).ok();
 //!     if canceled.load(Ordering::Relaxed) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
 //! });
 //! // Err(Error::NoFfmpeg(_)) | Err(Error::FfmpegFailed { .. }) | Err(Error::Encoder(_)) | Err(Error::Canceled) ...
 //! ```
 
-#![forbid(unsafe_code)]
-
 mod presenters;
 
 pub use vidja::{Audio, Chapter, Info, Made, Video};
 
-use nettai_frontend::game::Loaded;
-use nettai_frontend::player::TICK_SECONDS;
-use nettai_frontend::replay::{Info as ReplayInfo, Refused, Replay};
-use nettai_frontend::viewer::{Speed, Viewer};
+use crate::game::Loaded;
+use crate::player::TICK_SECONDS;
+use crate::replay::{Info as ReplayInfo, Refused, Replay};
+use crate::viewer::{Speed, Viewer};
 use nettai_render::compose::{HEIGHT, WIDTH};
 use presenters::{Presented, Presenters};
 use std::fmt;
@@ -484,9 +482,9 @@ pub fn write_mp4<W: Write>(viewer: &mut Viewer, options: &Options, to: W, progre
 fn start<W: Write>(video: Video, audio: Option<Audio>, info: &Info, to: W) -> Result<Encoder<W>, Error> {
     let ffmpeg = std::env::var_os("NETTAI_FFMPEG").filter(|n| !n.is_empty()).map(Into::into);
     let settings = Settings { video, audio, info: info.clone(), ffmpeg };
-    #[cfg(not(web))]
+    #[cfg(not(target_arch = "wasm32"))]
     let encoder = Encoder::start(settings, to)?;
-    #[cfg(web)]
+    #[cfg(target_arch = "wasm32")]
     let encoder = Encoder::start(settings, to, |name, work| nettai_threads::spawn_async(name, work))?;
     Ok(encoder)
 }

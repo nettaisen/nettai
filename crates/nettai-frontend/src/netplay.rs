@@ -4,7 +4,7 @@
 //! Each player's frontend runs the whole battle on nettai-netplay's
 //! [`Peer`]: a getgud rollback session whose inputs go to the other peer
 //! over rennet, in datagrams on a [`Channel`] the host provides (the
-//! program's is a WebRTC data channel, nettai-rtc's link): the library has
+//! program's is a WebRTC data channel, nettai-signaling's link): the library has
 //! no socket and no transport of its own. A channel that drops and comes
 //! back ([`Channel::reconnecting`]) carries on the same match: both peers
 //! wait at the stall guard meanwhile, and rennet sends again what was lost.
@@ -105,7 +105,7 @@ pub fn netplay_setup(content: &Arc<Content>, seed: u32, settings: &crate::lobby:
 /// The channel a [`NetPlayer`] plays over, which the host provides: it
 /// carries the protocol's frames to the other player and theirs back (the
 /// program's is a WebRTC data channel opened unordered and without
-/// retransmits, nettai-rtc's link, after its handshake). Nothing is assumed
+/// retransmits, nettai-signaling's link, after its handshake). Nothing is assumed
 /// of delivery: frames may be lost, reordered or duplicated (rennet
 /// recovers). Neither call waits.
 pub trait Channel {
@@ -883,10 +883,10 @@ mod tests {
         assert!(compared > 5, "{compared} choices compared");
     }
 
-    /// A player's channel on a WebRTC link (nettai-rtc's, as the program's
+    /// A player's channel on a WebRTC link (nettai-signaling's, as the program's
     /// is, without the handshake's kind byte: the match is agreed in
     /// memory), shared with the test, which cuts its network.
-    struct Rtc(Rc<RefCell<nettai_rtc::Link>>, Vec<u8>);
+    struct Rtc(Rc<RefCell<nettai_signaling::rtc::Link>>, Vec<u8>);
 
     impl Channel for Rtc {
         fn send(&mut self, frame: &[u8]) -> Result<(), String> {
@@ -910,7 +910,7 @@ mod tests {
     /// to the other player, the lobby over it, and the match's player while
     /// one is up.
     struct Seat {
-        link: nettai_rtc::Link,
+        link: nettai_signaling::rtc::Link,
         lobby: crate::lobby::Lobby,
         player: Option<crate::Player>,
     }
@@ -997,8 +997,8 @@ mod tests {
     /// room's code.
     fn meet(content: &Arc<Content>, server: &nettai_signaling::testing::Server, settings: [Settings; 2], sides: [Side; 2]) -> ([Seat; 2], String) {
         use crate::lobby::{Lobby, Role};
-        let config = nettai_rtc::Config { loopback: true, ..nettai_rtc::Config::default() };
-        let mut host = nettai_rtc::Link::create_room(&server.url(), config.clone());
+        let config = nettai_signaling::rtc::Config { loopback: true, ..nettai_signaling::rtc::Config::default() };
+        let mut host = nettai_signaling::rtc::Link::create_room(&server.url(), config.clone());
         let start = Instant::now();
         while host.role().is_none() {
             assert!(start.elapsed() < Duration::from_secs(60), "not let in");
@@ -1007,14 +1007,14 @@ mod tests {
         }
         let code = host.code().expect("the room's code").to_string();
         let typed = format!("{} {}", &code[..3], &code[3..]).to_lowercase();
-        let mut join = nettai_rtc::Link::join_room(&server.url(), &typed, config).unwrap();
+        let mut join = nettai_signaling::rtc::Link::join_room(&server.url(), &typed, config).unwrap();
         while !(host.is_open() && join.is_open()) {
             assert!(start.elapsed() < Duration::from_secs(120), "the links don't open");
             host.poll().unwrap();
             join.poll().unwrap();
             std::thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!((host.role(), join.role()), (Some(nettai_rtc::Role::Host), Some(nettai_rtc::Role::Join)));
+        assert_eq!((host.role(), join.role()), (Some(nettai_signaling::rtc::Role::Host), Some(nettai_signaling::rtc::Role::Join)));
         let timeout = Duration::from_secs(60);
         let [host_settings, join_settings] = settings;
         let [host_side, join_side] = sides;
@@ -1401,10 +1401,10 @@ mod tests {
         let content = exe6_test_content();
         let m = short_set::of(&content, "exe6", 7);
         let server = nettai_signaling::testing::Server::start();
-        let config = nettai_rtc::Config { loopback: true, silence: Duration::from_secs(1), ..nettai_rtc::Config::default() };
+        let config = nettai_signaling::rtc::Config { loopback: true, silence: Duration::from_secs(1), ..nettai_signaling::rtc::Config::default() };
         // (The host asks the server for a room; the joiner comes by the
         // code the server gave it.)
-        let mut host = nettai_rtc::Link::create_room(&server.url(), config.clone());
+        let mut host = nettai_signaling::rtc::Link::create_room(&server.url(), config.clone());
         let start = Instant::now();
         while host.role().is_none() {
             assert!(start.elapsed() < Duration::from_secs(10), "not let in");
@@ -1412,7 +1412,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let code = host.code().expect("the room's code").to_string();
-        let links = [host, nettai_rtc::Link::join_room(&server.url(), &code, config).unwrap()].map(|l| Rc::new(RefCell::new(l)));
+        let links = [host, nettai_signaling::rtc::Link::join_room(&server.url(), &code, config).unwrap()].map(|l| Rc::new(RefCell::new(l)));
         let sinks = [Shared::default(), Shared::default()];
         let mut playing: Vec<Session> = Vec::new();
         for (side, crate::lobby::Agreement { set, m, .. }) in agreed(&content, &Settings::of_match(&m, nettai_match::testing::rulesets("exe6").preset("unrestricted").unwrap().clone()), m.sides.clone()).into_iter().enumerate() {

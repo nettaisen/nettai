@@ -139,10 +139,10 @@ impl UserError {
         (errors.invoke_title(kind, detail.into()).into(), errors.invoke_body(kind, detail.into()).into())
     }
 
-    /// A link's error (nettai-rtc's), while `doing` something: its detail to the log, its kind as the player
+    /// A link's error (nettai-signaling's), while `doing` something: its detail to the log, its kind as the player
     /// reads it.
-    pub fn of_link(doing: &str, error: &nettai_rtc::Error) -> UserError {
-        use nettai_rtc::ErrorKind as K;
+    pub fn of_link(doing: &str, error: &nettai_signaling::rtc::Error) -> UserError {
+        use nettai_signaling::rtc::ErrorKind as K;
         log(doing, &error.detail);
         match error.kind {
             K::ServerUnreachable => UserError::ServerUnreachable,
@@ -198,9 +198,9 @@ impl UserError {
         }
     }
 
-    /// Why a video wasn't made (nettai-video's). None where the player canceled it: nothing went wrong.
-    pub fn of_export(error: &nettai_video::Error) -> Option<UserError> {
-        use nettai_video::Error as E;
+    /// Why a video wasn't made (nettai-frontend's `video`). None where the player canceled it: nothing went wrong.
+    pub fn of_export(error: &nettai_frontend::video::Error) -> Option<UserError> {
+        use nettai_frontend::video::Error as E;
         let said = match error {
             E::Canceled => return None,
             E::Replay(refused) => return Some(UserError::of_refusal("exporting a video", refused)),
@@ -299,8 +299,8 @@ mod tests {
     /// library's own words, and only what nobody can mend is "something went wrong".
     #[test]
     fn every_library_kind_has_the_players_sentence() {
-        use nettai_rtc::ErrorKind as K;
-        let link = |kind| UserError::of_link("testing", &nettai_rtc::Error { kind, detail: String::new() });
+        use nettai_signaling::rtc::ErrorKind as K;
+        let link = |kind| UserError::of_link("testing", &nettai_signaling::rtc::Error { kind, detail: String::new() });
         assert_eq!(link(K::NoSuchRoom), UserError::NoSuchMatch);
         assert_eq!(link(K::ServerVersion), UserError::AppTooOld);
         assert_eq!(link(K::PortUnavailable), UserError::PortInUse);
@@ -318,8 +318,8 @@ mod tests {
         assert_eq!(UserError::of_replay_read("testing", &ReadError::OtherLayout { layout: "2.0.0".into() }), UserError::ReplayVersion);
         assert_eq!(UserError::of_replay_read("testing", &ReadError::NotAReplay), UserError::NotAReplay);
         assert_eq!(UserError::of_refusal("testing", &Refused::OtherGame { replay: "exe5".into(), here: "exe6".into() }), UserError::ReplayOtherGame { game: "EXE5".into() });
-        assert_eq!(UserError::of_export(&nettai_video::Error::Canceled), None, "canceling is no failure");
-        assert_eq!(UserError::of_export(&nettai_video::Error::NoFfmpeg(std::io::ErrorKind::NotFound.into())), Some(UserError::NoFfmpeg));
+        assert_eq!(UserError::of_export(&nettai_frontend::video::Error::Canceled), None, "canceling is no failure");
+        assert_eq!(UserError::of_export(&nettai_frontend::video::Error::NoFfmpeg(std::io::ErrorKind::NotFound.into())), Some(UserError::NoFfmpeg));
         assert_eq!(UserError::of_stop(StopReason::Finished), None);
         assert_eq!(UserError::of_stop(StopReason::OpponentLeft), Some(UserError::OpponentLeft));
     }

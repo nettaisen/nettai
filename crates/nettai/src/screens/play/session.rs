@@ -1,7 +1,7 @@
 //! A link to another player and the lobby over it: the netplay library's one loop (docs/design/rollback.md
 //! §4.7, "What a host does"; docs/frontend.md §2).
 //!
-//! The link is nettai-rtc's: made in a room of the signaling server (a new room, whose code the server picks:
+//! The link is nettai-signaling's (`rtc`): made in a room of the signaling server (a new room, whose code the server picks:
 //! an invite; or the room of a code typed) or directly (this machine hosting on a UDP port, or the host's
 //! address typed). Joining a direct host waits on the system's resolver (the host's name), so that link is
 //! made on a thread of its own, and the session waits for it without waiting ([`Session::feed`]): a window
@@ -19,7 +19,7 @@ use nettai_battle::Content;
 use nettai_frontend::connection::{Ping, Reconnecting};
 use nettai_frontend::lobby::{Agreement, Failure, Lobby, MatchChannel, Role, Settings, Status};
 use nettai_match::Side;
-use nettai_rtc::{Config, Error, ErrorKind, Link};
+use nettai_signaling::rtc::{Config, Error, ErrorKind, Link};
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -214,8 +214,8 @@ impl Session {
     /// while the link has no role.
     pub fn make_lobby(&mut self, content: &Arc<Content>, rulesets: Arc<nettai_match::ruleset::Rulesets>, settings: Settings, side: Side, name: &str, entropy: u64) -> bool {
         let role = match self.link.as_ref().and_then(Link::role) {
-            Some(nettai_rtc::Role::Host) => Role::Host,
-            Some(nettai_rtc::Role::Join) => Role::Join,
+            Some(nettai_signaling::rtc::Role::Host) => Role::Host,
+            Some(nettai_signaling::rtc::Role::Join) => Role::Join,
             None => return false,
         };
         let mut lobby = Lobby::new(role, content, rulesets, settings, side, entropy, LOBBY_TIMEOUT);

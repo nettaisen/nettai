@@ -25,7 +25,7 @@
 //!   100 ms until the joiner acknowledges them. The channel is DTLS's, so
 //!   the server first sees the code when it is used. The link's own
 //!   messages (`code HEX` and `ack HEX`) go on a channel of their own
-//!   beside the game's (`crate::peer`), so they cost the game's frames no
+//!   beside the game's (`crate::rtc::peer`), so they cost the game's frames no
 //!   byte.
 //! - The connection is through, for the joiner, when it has the code: it
 //!   has heard the host on an open channel. For the host it is when the
@@ -93,12 +93,12 @@
 
 use std::collections::VecDeque;
 
-use nettai_signaling::{self as signal, Refusal};
+use crate::{self as signal, Refusal};
 use serde::{Deserialize, Serialize};
 
-use crate::{Candidate, Config, Duration, Error, ErrorKind, IceServer, Instant, Message, PeerConnection, PeerEvent, Role};
+use crate::rtc::{Candidate, Config, Duration, Error, ErrorKind, IceServer, Instant, Message, PeerConnection, PeerEvent, Role};
 
-use crate::platform::system::direct::Direct;
+use crate::rtc::platform::system::direct::Direct;
 
 /// How often a host in a room asks the joiner to dial again while it is
 /// down.
@@ -367,7 +367,7 @@ impl Link {
     /// STUN and TURN servers come with the server's welcome: nothing here
     /// waits.
     pub fn create_room(server: &str, config: Config) -> Link {
-        let peer = format!("{:016x}", crate::random_u64());
+        let peer = format!("{:016x}", crate::rtc::random_u64());
         let room = Room::create(server, &peer, config.server_timeout);
         let way = Way::Server(Signaling::new(server, &peer, config.server_timeout, room));
         Link::new(config, way, None)
@@ -380,7 +380,7 @@ impl Link {
     /// for a code that can't be one, else when the server says so. Nothing
     /// here waits: the STUN and TURN servers come with the welcome.
     pub fn join_room(server: &str, code: &str, config: Config) -> Result<Link, Error> {
-        let peer = format!("{:016x}", crate::random_u64());
+        let peer = format!("{:016x}", crate::rtc::random_u64());
         let room = Room::join(server, code, &peer, config.server_timeout).map_err(|e| room_error(&Place::Invite, e))?;
         let way = Way::Server(Signaling::new(server, &peer, config.server_timeout, room));
         Ok(Link::new(config, way, None))
@@ -831,7 +831,7 @@ impl Link {
                 if self.role == Some(Role::Host)
                     && let Way::Server(s) = &mut self.way
                 {
-                    s.said = crate::secure_random::<{ signal::RECONNECT_CODE_BYTES }>().ok().map(|b| (hex(&b), None));
+                    s.said = crate::rtc::secure_random::<{ signal::RECONNECT_CODE_BYTES }>().ok().map(|b| (hex(&b), None));
                 }
             }
             PeerEvent::Down(why) => self.lost(now, why),

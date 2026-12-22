@@ -59,7 +59,7 @@ async fn get_with(client: &reqwest::Client, url: &str, limit: u64, mut progress:
 
 /// A client giving up on a server after `connect` to connect and `read` with nothing heard ([`CONNECT_WAIT`] and
 /// [`READ_WAIT`]), with rustls's ring provider, installed as the process's the first time (reqwest has none of its
-/// own here: the tree's rustls is ring's, nettai-rtc's too).
+/// own here: the tree's rustls is ring's, nettai-signaling's too).
 #[cfg(not(target_arch = "wasm32"))]
 fn client(connect: Duration, read: Duration) -> Result<reqwest::Client, String> {
     static PROVIDER: std::sync::Once = std::sync::Once::new();

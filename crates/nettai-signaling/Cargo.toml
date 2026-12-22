@@ -4,12 +4,16 @@ name = "nettai-signaling"
 version = "1.0.0"
 edition.workspace = true
 license.workspace = true
-description = "The signaling server's protocol and a client of it, on both targets: two players meet in a room and trade what their connections need"
+description = "Two players meeting and staying connected, on both targets: the signaling server's protocol and a client of it, and netplay's link on WebRTC data channels (deacy's), met in one of its rooms or directly"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 web-time = "1"
+# The link's connections (`rtc`): str0m's natively, the browser's own on the web, one API (Tango's too);
+# Cargo.lock pins the revision.
+deacy = { git = "https://github.com/tangobattle/deacy" }
+log = "0.4"
 
 # Native: the server's WebSocket, on a thread of its own.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -18,14 +22,30 @@ tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 # without one rustls panics at the first wss:// connection (the signaling
 # thread ended at once, every time).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# The test server's room codes.
-getrandom = { version = "0.3", optional = true }
+# The system's randomness (reconnect codes, and the test server's room codes).
+getrandom = "0.3"
 
-# The web: the browser's WebSocket.
+# The web: the browser's WebSocket and its randomness.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2.126"
-web-sys = { version = "0.3", features = ["CloseEvent", "MessageEvent", "WebSocket"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["CloseEvent", "Crypto", "MessageEvent", "WebSocket"] }
 
 [features]
-# `testing`: a signaling server in process, for tests (native).
-testing = ["dep:getrandom"]
+# `testing`: a signaling server in process (native), and a few of the link's insides, for tests.
+testing = []
+
+[dev-dependencies]
+nettai-signaling = { path = ".", features = ["testing"] }
+
+# The tests' TURN server signs its responses (STUN's long-term credentials).
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+hmac = "0.12"
+md-5 = "0.10"
+sha1 = "0.10"
+
+# The link's tests in a browser (wasm-bindgen-test-runner).
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window"] }

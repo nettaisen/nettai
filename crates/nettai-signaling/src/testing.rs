@@ -155,7 +155,7 @@ impl Server {
         Server { addr, rooms, relayed, reachable }
     }
 
-    /// Its URL, for [`crate::Room`] (and nettai-rtc's `Link::create_room`
+    /// Its URL, for [`crate::Room`] (and [`crate::rtc::Link::create_room`]
     /// and `Link::join_room`).
     pub fn url(&self) -> String {
         format!("ws://{}", self.addr)

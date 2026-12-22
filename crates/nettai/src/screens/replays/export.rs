@@ -1,10 +1,10 @@
 //! A replay's export as video (docs/design/app-ui.md §2.96; docs/app.md §16): the viewer's export mode, its range
-//! and its options, and the export itself, which is nettai-video's `export` on a thread of its own: it plays the
+//! and its options, and the export itself, which is nettai-frontend's (`video`) on a thread of its own: it plays the
 //! replay through a viewer of its own there and pipes the pictures and the sound to `ffmpeg`, which writes the MP4.
 //!
 //! The thread tells how far it is and is told to stop through what the two share ([`Shared`]); the export mode
 //! reads it each frame. The file takes its name only once it is whole, the MP4's head put before its samples
-//! (nettai-video's `Made`, the platform's `Stream::finish`): stopped or failed, nothing of it is left. What went
+//! (`video`'s `Made`, the platform's `Stream::finish`): stopped or failed, nothing of it is left. What went
 //! wrong is said in the options' line, in the player's words (`UserError::of_export`); the app saves an MP4 and
 //! nothing else.
 //!
@@ -23,7 +23,7 @@ use nettai_frontend::game::{Loaded, Sound};
 use nettai_frontend::player::time_of;
 use nettai_ui::{ExportState, ReplaysView};
 use nettai_dialogs::{Filter, Stream};
-use nettai_video::{Options, Part, Progress, Sides, Titles};
+use nettai_frontend::video::{Options, Part, Progress, Sides, Titles};
 use slint::ComponentHandle;
 use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
@@ -60,7 +60,7 @@ thread_local! {
 #[derive(Default)]
 struct Shared {
     progress: Option<Progress>,
-    done: Option<Result<(), nettai_video::Error>>,
+    done: Option<Result<(), nettai_frontend::video::Error>>,
 }
 
 /// An export under way. Dropped, it is stopped: the thread is told, and ends at its next frame, its file let go.
@@ -528,11 +528,11 @@ impl Export {
                 if stopped.load(Ordering::Relaxed) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
             };
             // (Whole: the file kept, its head first. Canceled or failed: let go, nothing of it left.)
-            // (`nettai_video::export`, its viewer with the backgrounds' music.)
+            // (`nettai_frontend::video::export`, its viewer with the backgrounds' music.)
             let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music)
-                .map_err(nettai_video::Error::Replay)
-                .and_then(|mut viewer| nettai_video::write_mp4(&mut viewer, &options, to, &mut progress))
-                .and_then(|made| made.body.finish(made.head).map_err(nettai_video::Error::Disk));
+                .map_err(nettai_frontend::video::Error::Replay)
+                .and_then(|mut viewer| nettai_frontend::video::write_mp4(&mut viewer, &options, to, &mut progress))
+                .and_then(|made| made.body.finish(made.head).map_err(nettai_frontend::video::Error::Disk));
             share(&told).done = Some(result);
         };
         match nettai_threads::spawn("export", work) {

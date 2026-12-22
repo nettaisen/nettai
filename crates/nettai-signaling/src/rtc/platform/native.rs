@@ -2,7 +2,7 @@
 //! (`direct`), on what a native connection can do and a browser's can't, and
 //! the system's randomness.
 
-use crate::Error;
+use crate::rtc::Error;
 
 pub(crate) mod direct;
 
@@ -25,5 +25,5 @@ pub(crate) fn clock_random_u64() -> u64 {
 // A connection goes to another thread with the link it is in.
 const _: () = {
     const fn send<T: Send>() {}
-    send::<crate::PeerConnection>();
+    send::<crate::rtc::PeerConnection>();
 };

@@ -1,9 +1,9 @@
 use super::*;
 use nettai_battle::content::Content;
-use nettai_frontend::Player;
-use nettai_frontend::game::Enhancements;
-use nettai_frontend::replay::ReplayPlayer;
-use nettai_frontend::testing::{audio, graphics, recorded};
+use crate::Player;
+use crate::game::Enhancements;
+use crate::replay::ReplayPlayer;
+use crate::testing::{audio, graphics, recorded};
 use std::sync::Arc;
 
 /// A viewer of `replay` from `view`'s side, on made-up graphics (a field alone) and

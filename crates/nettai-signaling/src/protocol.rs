@@ -60,7 +60,7 @@
 //! A client uses exactly the servers it was given last, for each connection
 //! made after (a welcome that gives none, as before the other has come or
 //! from `crate::testing`'s server by default, leaves it to its own,
-//! nettai-rtc's `Config::ice_servers`, none unless a caller names some; a
+//! the link's `Config::ice_servers`, none unless a caller names some; a
 //! `peer` that gives none leaves them as they were), so a reconnection has the
 //! credentials its reconnect room gave. They come before anything the other
 //! client sends, and a client makes no connection in a room before the other
@@ -70,7 +70,7 @@
 //! there; dropped if not) and `{"type":"leave"}` (it gives its place up; a
 //! room both have left is over at once, and its code names no room). A text
 //! message `ping` is answered `pong`, the keepalive. The server reads none
-//! of the data, which is the clients' own: any JSON (nettai-rtc's link says
+//! of the data, which is the clients' own: any JSON (the link, `crate::rtc`, says
 //! its offer, its answer, trickled candidates and the host's call to dial
 //! again in it).
 //!
@@ -107,7 +107,7 @@ pub const CODE_LENGTH: usize = 6;
 pub const RECONNECT_CODE_BYTES: usize = 16;
 
 /// How long a reconnect room with no socket is kept: a link's time to
-/// reconnect (nettai-rtc's `Config::reconnect_timeout`'s default), after
+/// reconnect (the link's `Config::reconnect_timeout`'s default), after
 /// which neither side comes back to it.
 pub const RECONNECT_ROOM_KEPT: Duration = Duration::from_secs(30);
 

@@ -27,6 +27,8 @@
 //!   with a transport, which seeks to any tick, steps a frame either way,
 //!   goes a round back or on, plays at four speeds and shows either
 //!   console;
+//! - **a replay as a video** (`video`, with the feature of that name): an
+//!   MP4 of it, or of a part of it, by the platform's codecs;
 //! - the drawing, which is nettai-render's ([`Renderer`], [`Frame`]).
 //!
 //! docs/frontend.md §7, and `examples/embed.rs`: a host with no window.
@@ -46,6 +48,8 @@ pub mod replay;
 pub mod session;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+#[cfg(feature = "video")]
+pub mod video;
 pub mod viewer;
 
 pub use nettai_render::{Frame, Renderer};

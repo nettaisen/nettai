@@ -6,7 +6,7 @@
 //! `NETTAI_TEST_SIGNAL=ws://127.0.0.1:8787` when built (the Worker under
 //! `wrangler dev`), two links meet in a room of it.
 
-use nettai_rtc::{Config, Link, PeerConnection, PeerEvent, Role};
+use nettai_signaling::rtc::{Config, Link, PeerConnection, PeerEvent, Role};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::*;
 

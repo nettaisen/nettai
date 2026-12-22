@@ -48,9 +48,9 @@ a match waits for before its first tick: §9.)
   It draws the battle's picture and nothing over it: it has no text of its
   own.
 
-A third crate is over them: **nettai-video** writes a replay as video, an
-MP4 encoded by ffmpeg on the desktop and by the browser's own encoder in a
-browser (§8, "Video").
+With its `video` feature, nettai-frontend also writes a replay as video, an
+MP4 by the platform's own codecs (§8, "Video"): the app and nettai-tools ask
+for it, and nothing else builds the encoder.
 
 ## 1. The content and the ROMs
 
@@ -569,15 +569,15 @@ buttons 4 ticks late (the link). Restarting starts the same setup over.
 
 **Netplay** plays another player over the network, with rollback
 (docs/design/rollback.md §4; the frontend's side is `netplay`), on a WebRTC
-data channel (nettai-rtc, rollback.md §4.8), which the host makes: it meets
+data channel (nettai-signaling's link, rollback.md §4.8), which the host makes: it meets
 the other player in a room of the signaling server, or directly. What a
 host calls, in order:
 
     // An invite: the server makes the room and picks its code.
-    let link = nettai_rtc::Link::create_room(server, Config::default());
+    let link = nettai_signaling::rtc::Link::create_room(server, Config::default());
     // ... poll it; once link.role() is known, link.code() is the code to show.
     // Or join by a code typed (spaces, hyphens and small letters are fine):
-    let link = nettai_rtc::Link::join_room(server, typed, Config::default())?;
+    let link = nettai_signaling::rtc::Link::join_room(server, typed, Config::default())?;
     // Or directly (native only): Link::host(port, config)?, Link::join("host:port", config)?.
 
     // Once link.is_open() (the other player has come): the lobby, in the link's role. Its
@@ -647,7 +647,7 @@ host calls, in order:
   (`StopReason::ConnectionLost`).
 - **What goes wrong is never a sentence to show.** Each layer gives a kind
   (an enum) for the host to say in its own words, from its catalog, and a
-  detail in English for its log: nettai-rtc's `Error { kind, detail }` (the
+  detail in English for its log: the link's `rtc::Error { kind, detail }` (the
   server can't be reached, no such room, a full room, a server of another
   version, a bad address, a port that is taken, no connection made, the
   connection lost), the lobby's `Failure { reason, detail }` (another
@@ -2630,7 +2630,7 @@ library has no socket).
 The lobby and the handshake that agree the match are the library's,
 without IO (`lobby::Lobby`: datagrams in, datagrams out), and so is the set
 played from the agreement (`netplay::netplay_setup`); the transport is the
-host's. nettai's is a WebRTC link (nettai-rtc's `Link`, which another host
+host's. nettai's is a WebRTC link (nettai-signaling's `rtc::Link`, which another host
 can use too: in a room of the signaling server, natively or in a browser, or
 directly, natively), and the lobby its frame polls, so it stays responsive
 while it waits (nettai's `netplay` and `lobby`: docs/app.md §4). A host may
@@ -3118,10 +3118,11 @@ saying where; the match's checks then judge what it read, as for a match file.
 
 ### Video
 
-nettai-video writes a replay as an MP4, the same way on the desktop, in a
-browser and on a phone. It is a crate of its own over the viewer. The
+nettai-frontend's `video` writes a replay as an MP4, the same way on the
+desktop, in a browser and on a phone. It is a module over the viewer, built
+with the feature of its name (it was a crate, nettai-video, till 2026-12-22). The
 encoding is **vidja**'s (https://github.com/tangobattle/vidja), a crate
-Tango shares, split out of this one (2026-12-21): what is said of the
+Tango shares, split out of it (2026-12-21): what is said of the
 codecs, the NV12 and the MP4 here is that crate's, and its modules' names
 are `vidja`'s. The platform's part is its codecs and nothing more:
 
@@ -3154,12 +3155,12 @@ from either console (`Options::view`), from both on one screen
 (`Options::sides`: `Sides::Both`, the frame's size, as a viewer shown so
 presents it: §3, "Both on one screen"; one sound track, both consoles'
 sound as that viewer plays it, the left console's with the right side's own
-effects over it, titled with both players: nettai-video's test
+effects over it, titled with both players: `video`'s test
 `both_on_one_screen_is_the_viewers_both`), or from both side by side
 (`Sides::SideBySide`, a picture twice as wide, 480·N by
 160·N, the view's console at the left and the other's at the right, each
 half byte for byte that console's own video, from one playing of the
-replay: `Viewer::present_view`; nettai-video's test
+replay: `Viewer::present_view`; `video`'s test
 `both_sides_are_each_sides_video_side_by_side`). Side by side, each console's
 sound is a track of its own, the left one's first and the right one's
 second, each what that console played
@@ -3171,7 +3172,7 @@ charge, its own navi's hit) is in its own track. A width twice an even one
 is even, so nothing changes for 4:2:0. A part starts in the state straight
 playback reaches there, sound included (the viewer's seek), so a part's
 frames and samples are the whole video's for those ticks. The same replay
-gives the encoder the same frames and samples (nettai-video's test
+gives the encoder the same frames and samples (`video`'s test
 `the_same_replay_gives_the_same_frames`, and the same from a viewer that had
 been sought about first).
 
@@ -3185,7 +3186,7 @@ first: the tick that ends a round shows the next one at its start, the
 position the viewer calls the round's first (what is heard of that tick is
 still the round it ended). A part's first frame is its round's, and a
 round whose picture begins on a part's last frame starts no chapter (a
-round's part ends on the next round's first picture). nettai-video's tests
+round's part ends on the next round's first picture). `video`'s tests
 `a_chapter_is_a_round_from_its_first_picture` and
 `the_video_says_its_tracks_and_chapters`. They are the MP4's to write
 (`mp4`): each sound track's title as its handler's name, the first track
@@ -3323,7 +3324,7 @@ So a host offers even sizes first. (4:4:4 was the desktop's alone, and went
 for one picture format everywhere.)
 
 **Which ffmpeg** (Linux), for the app, the tour and `nettai-tool --mp4`:
-`$NETTAI_FFMPEG` (nettai-video hands it to vidja), else `ffmpeg`
+`$NETTAI_FFMPEG` (`video` hands it to vidja), else `ffmpeg`
 beside the running program if placed there, else one in an absolute folder of
 the path or where a package manager puts it (`/opt/homebrew/bin`,
 `/usr/local/bin`, `/opt/local/bin`). A relative folder of the path (`.`, or an
@@ -3389,7 +3390,7 @@ fraction, and the round being written), and answers
 it is called on, so a host calls it on a thread of its own (a loaded game is
 `Sync`: the thread borrows what the window plays from). That thread loads the
 content's runtime first, if it hasn't one: about a second (§9), with nothing
-written yet. `nettai_video::Error`
+written yet. `nettai_frontend::video::Error`
 says what went wrong as a type, with the detail as its `Display`:
 
 | | |
@@ -3404,7 +3405,7 @@ says what went wrong as a type, with the detail as its `Display`:
 | `Threads(why)` | the threads the frames are presented on didn't start, or one stopped |
 | `Write(e)` | the writer's own error |
 
-**Checked.** nettai-video's tests check what the codecs are given (the NV12
+**Checked.** `video`'s tests check what the codecs are given (the NV12
 and samples the playing hands every platform's codecs, kept by the tests in
 the codecs' place): a picture a tick, each the NV12 of the one a player
 playing the replay straight presents, and the sound what it plays, made

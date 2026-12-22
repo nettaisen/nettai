@@ -1,5 +1,5 @@
 //! A TURN server for tests, on loopback over UDP: as much of RFC 5766 as a
-//! TURN client asks of one (turn-client-proto's, nettai-rtc's natively).
+//! TURN client asks of one (turn-client-proto's, deacy's natively).
 //! Long-term credentials (one username and password: a request without
 //! them, or with others, is told 401 and the realm and nonce), an allocation
 //! a client with a relayed address of its own, permissions (an address's,

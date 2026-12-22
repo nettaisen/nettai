@@ -38,8 +38,12 @@ m4a.workspace = true
 sha2 = "0.10"
 # What the background pool's extraction of another game couldn't do: the host's log.
 log = "0.4"
+# A replay's MP4, coded by the platform's codecs (Tango's too); Cargo.lock pins the revision.
+vidja = { git = "https://github.com/tangobattle/vidja", optional = true }
 
 [features]
+# A replay written as a video (`video`), for the hosts that make one.
+video = ["dep:vidja"]
 # What tests of a set played back are made from (`testing`), for the tests
 # of the crates over this one.
 testing = []
@@ -51,5 +55,7 @@ tempfile = "3"
 nettai-match = { path = "../nettai-match", features = ["testing"] }
 # A set played over WebRTC links that drop and come back (the library
 # itself has no transport), met through a signaling server in process.
-nettai-rtc = { path = "../nettai-rtc" }
 nettai-signaling = { path = "../nettai-signaling", features = ["testing"] }
+# The video's tests run with the rest; the MP4 made is read back.
+nettai-frontend = { path = ".", features = ["video"] }
+mp4-atom = "0.16"

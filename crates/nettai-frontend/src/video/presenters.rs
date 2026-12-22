@@ -18,7 +18,7 @@
 //!   but the frames (nettai-render's `a_renderer_draws_a_frame_the_same_whatever_it_drew_before`), so a frame's
 //!   picture is the same whichever thread presents it.
 
-use crate::Error;
+use super::Error;
 use nettai_render::render::Frame;
 use nettai_render::vfont::TextRenderer;
 use std::collections::BTreeMap;
@@ -66,7 +66,7 @@ struct Presenter {
 impl Presenter {
     /// Browser video has its own WebGPU device. Only the worker may
     /// wait for jobs, and the queue lock is released before awaiting a map.
-    #[cfg(web)]
+    #[cfg(target_arch = "wasm32")]
     async fn web(mut self, queue: Arc<Mutex<Receiver<Job>>>, said: Sender<Said>) {
         let Some(mut gpu) = nettai_render::arena::BrowserCapture::new().await else {
             self.work(queue, said);
@@ -109,7 +109,7 @@ impl Presenter {
     /// A thread's work: frames from `queue` presented and told on `said`, till the queue is let go (or what it was
     /// told to is).
     fn work(mut self, queue: Arc<Mutex<Receiver<Job>>>, said: Sender<Said>) {
-        if said.send(Said::Started(!cfg!(web))).is_err() {
+        if said.send(Said::Started(!cfg!(target_arch = "wasm32"))).is_err() {
             return;
         }
         loop {
@@ -160,7 +160,7 @@ impl Presenters {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, MOST);
         // One queue per browser export, so the workers do not each
         // allocate a full WebGPU device, its targets and its raster cache.
-        #[cfg(web)]
+        #[cfg(target_arch = "wasm32")]
         let threads = if nettai_render::arena::supported() { 1 } else { threads };
         let (jobs, taken) = mpsc::channel::<Job>();
         let queue = Arc::new(Mutex::new(taken));
@@ -168,7 +168,7 @@ impl Presenters {
         for n in 0..threads {
             let (queue, tell) = (queue.clone(), tell.clone());
             let presenter = Presenter { text: text.as_ref().map(TextRenderer::like), pictures: vec![vec![0u32; width * height]; sides], width, height };
-            #[cfg(web)]
+            #[cfg(target_arch = "wasm32")]
             if nettai_render::arena::supported() {
                 nettai_threads::spawn_async("video-frames", move || Box::pin(presenter.web(queue, tell)))
                     .map_err(|e| Error::Threads(format!("the GPU worker didn't start: {e}")))?;

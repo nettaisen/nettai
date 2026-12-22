@@ -1,6 +1,6 @@
 //! Netplay's transport: WebRTC data channels between two players
 //! (docs/design/rollback.md §4.7, §4.8), one API on both targets. The
-//! connections are [`deacy`]'s, which was split out of this crate and is
+//! connections are [`deacy`]'s, which was split out of this code and is
 //! shared with Tango: natively str0m (pure Rust, sans I/O: ICE, DTLS and
 //! SCTP), its sockets, timers, candidates and TURN relays deacy's, on a thread
 //! of its own; on wasm32 the browser's `RTCPeerConnection` and data channels.
@@ -21,7 +21,7 @@
 //!   the caller's frame loop polls.
 //! - [`Link`]: the channel a match is played on, which keeps a connection up:
 //!   it meets the other player (in an invite room of the signaling server,
-//!   nettai-signaling's: one it asks the server to make,
+//!   a [`crate::Room`]: one it asks the server to make,
 //!   [`Link::create_room`], whose code the server picks, or one it was given
 //!   the code of, [`Link::join_room`]; or directly, at a host's address and
 //!   port, natively). It needs the server only until the connection is
@@ -54,13 +54,8 @@
 //! the STUN server alone when it has none), and has none of its own; a
 //! direct link uses none, since it says no candidate to anyone.
 //!
-//! The signaling server is the Cloudflare Worker in `signaling/`
-//! (TypeScript, a Durable Object a room); its protocol, a client of it in a
-//! room, and a server of its own for tests are nettai-signaling's. This
-//! crate's `testing` feature has a few of the link's insides for its tests
-//! (`Link::hold_codes`, `Link::reconnect_code`, `Link::in_a_room`).
-
-#![forbid(unsafe_code)]
+//! The crate's `testing` feature has a few of the link's insides for its
+//! tests (`Link::hold_codes`, `Link::reconnect_code`, `Link::in_a_room`).
 
 mod link;
 mod peer;
@@ -80,7 +75,7 @@ pub struct Config {
     /// hand uses, and a link in a room whose server's welcome gives none. A
     /// link in a room uses exactly the servers the welcome gives (Cloudflare's
     /// STUN server, and its TURN service's with short-lived credentials:
-    /// [`signal`]). A direct link uses none: it says no candidate to anyone
+    /// [`crate::IceServer`]). A direct link uses none: it says no candidate to anyone
     /// (the joiner dials the host's address, and the host learns the
     /// joiner's from its checks), so its address as the Internet sees it
     /// would go nowhere.
@@ -122,7 +117,7 @@ impl Default for Config {
             ice_servers: Vec::new(),
             silence: Duration::from_secs(3),
             dial_timeout: Duration::from_secs(10),
-            reconnect_timeout: nettai_signaling::RECONNECT_ROOM_KEPT,
+            reconnect_timeout: crate::RECONNECT_ROOM_KEPT,
             server_timeout: Duration::from_secs(20),
             connect_timeout: Duration::from_secs(30),
             loopback: false,
@@ -134,12 +129,12 @@ impl Default for Config {
 /// The browser takes every URL; natively the connection relays over UDP
 /// only (`turn:` without `transport=tcp`, on up to two TURN servers), and
 /// the others are left out.
-pub use nettai_signaling::IceServer;
+pub use crate::IceServer;
 
 /// Which side a peer is: the host answers, the joiner dials (offers). In a
 /// room the server says which (its maker hosts); directly, the one that
 /// listens hosts.
-pub use nettai_signaling::Role;
+pub use crate::Role;
 
 /// What went wrong, as a player can be told it. A host says each kind in
 /// its own words (a catalog's string a kind, in the player's language); it

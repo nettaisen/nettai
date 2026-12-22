@@ -722,7 +722,7 @@ impl Play {
             return self.ended(shell, Some(UserError::Other));
         };
         // (The screenshot pass's matches are the same from run to run.)
-        let entropy = tour::entropy().unwrap_or_else(nettai_rtc::random_u64);
+        let entropy = tour::entropy().unwrap_or_else(nettai_signaling::rtc::random_u64);
         let made = self.session.as_mut().is_some_and(|s| s.make_lobby(ready.content(), rulesets, settings, side, &shell.settings.name, entropy));
         if !made {
             return;
@@ -2358,7 +2358,7 @@ impl Play {
 
     /// The link's own error: before the other player came, the control that asked says it; after, it ends
     /// what the two were doing.
-    fn link_failed(&mut self, shell: &mut Shell, error: &nettai_rtc::Error) {
+    fn link_failed(&mut self, shell: &mut Shell, error: &nettai_signaling::rtc::Error) {
         let doing = match self.stage {
             Stage::Idle | Stage::Meeting => "reaching the other player",
             Stage::Waiting => "waiting for the other player",

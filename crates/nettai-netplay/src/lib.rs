@@ -17,7 +17,7 @@
 //! it into an ordered stream, each player's inputs delivered once, in
 //! order, with a lost datagram's inputs recovered from the next one. The
 //! channel is the host's: this crate has no socket and no handshake (the
-//! app's are nettai-rtc and nettai's `netplay`).
+//! app's is nettai-signaling's link).
 //!
 //! This crate provides what getgud and rennet leave to the game:
 //!

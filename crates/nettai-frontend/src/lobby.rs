@@ -2,7 +2,7 @@
 //! lobby, the handshake and the loading, without any IO of their own; and
 //! the same two players' way back to it after the match, for another. The
 //! host brings the datagrams (the program's: a WebRTC data channel,
-//! nettai-rtc's link): [`Lobby::receive`] takes each one that arrives from
+//! nettai-signaling's link): [`Lobby::receive`] takes each one that arrives from
 //! the other peer (every one, the match's frames too), [`Lobby::poll`] says
 //! where things stand and [`Lobby::outgoing`] hands over what to send (the
 //! match's frames too). A host runs that one loop from the moment its link

@@ -2,8 +2,8 @@
 //! one without a description from the other side. So a browser's link never
 //! meets directly: [`Direct`] has no value, and nothing here runs.
 
-use crate::peer::PeerConnection;
-use crate::{Config, Error};
+use crate::rtc::peer::PeerConnection;
+use crate::rtc::{Config, Error};
 
 pub(crate) enum Direct {}
 

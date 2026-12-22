@@ -584,7 +584,7 @@ fn check_replay(content: &Arc<nettai_battle::Content>, replay: &nettai_frontend:
 /// `--mp4 OUT`: the replay `viewer` plays as video, the part asked for;
 /// then exit. Progress goes to standard error.
 fn write_video(args: &Args, mut viewer: nettai_frontend::viewer::Viewer) -> ! {
-    use nettai_video::{Options, Part, Progress, Sides, Titles};
+    use nettai_frontend::video::{Options, Part, Progress, Sides, Titles};
     use std::ops::ControlFlow;
     let part = match (args.round, &args.ticks) {
         (Some(round), _) => Part::Round(round as u32),
@@ -624,8 +624,8 @@ fn write_video(args: &Args, mut viewer: nettai_frontend::viewer::Viewer) -> ! {
     // (Its samples written as they are made, beside it; then the file, its head and they. Failed or canceled,
     // nothing is left.)
     let body = to.with_file_name(format!("{}.body.part", to.file_name().unwrap_or_default().to_string_lossy()));
-    let made = std::fs::File::create(&body).map_err(nettai_video::Error::Disk).and_then(|file| {
-        nettai_video::write_mp4(&mut viewer, &options, std::io::BufWriter::with_capacity(1 << 20, file), &mut progress)
+    let made = std::fs::File::create(&body).map_err(nettai_frontend::video::Error::Disk).and_then(|file| {
+        nettai_frontend::video::write_mp4(&mut viewer, &options, std::io::BufWriter::with_capacity(1 << 20, file), &mut progress)
     });
     let made = made.and_then(|made| {
         drop(made.body);
@@ -636,7 +636,7 @@ fn write_video(args: &Args, mut viewer: nettai_frontend::viewer::Viewer) -> ! {
             std::io::copy(&mut std::fs::File::open(&body)?, &mut out)?;
             out.flush()
         };
-        whole().map_err(nettai_video::Error::Disk)
+        whole().map_err(nettai_frontend::video::Error::Disk)
     });
     let _ = std::fs::remove_file(&body);
     if made.is_err() {

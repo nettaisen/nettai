@@ -45,9 +45,9 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
 use deacy::{Configuration, Options};
 
-use crate::link::Link;
-use crate::peer::PeerConnection;
-use crate::{Candidate, Config, Error, ErrorKind, Role};
+use crate::rtc::link::Link;
+use crate::rtc::peer::PeerConnection;
+use crate::rtc::{Candidate, Config, Error, ErrorKind, Role};
 
 const HOST_UFRAG: &str = "nettaihost";
 const HOST_PWD: &str = "nettaidirectconnecthostpwd";
@@ -201,7 +201,7 @@ impl Link {
             .map_err(|e| Error::new(ErrorKind::BadAddress, format!("can't resolve {addr}: {e}")))?
             .min_by_key(|a| !a.is_ipv4())
             .ok_or_else(|| Error::new(ErrorKind::BadAddress, format!("{addr} resolves to nothing")))?;
-        let nonce = crate::random_u64() as u32;
+        let nonce = crate::rtc::random_u64() as u32;
         Ok(Link::directly(config, Direct::Dial { host, nonce }, Role::Join))
     }
 }

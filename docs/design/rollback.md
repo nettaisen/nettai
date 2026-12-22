@@ -25,7 +25,7 @@ is the battle once `f + 1` ticks have run. getgud's tick `t` is the state after 
   (one byte for A, B and the directions; four with a choice), the round and match markers and the sender's input
   delay (a marker, for a replay's sake); and the frame's meta, the sender's tick advantage. A frame costs 6 bytes at no
   latency, 9 at 2 frames, 17 at 5 and 28 at 10 (the unacknowledged window grows with the round trip) (§4.6).
-- **Transport**: a WebRTC data channel, unordered and without retransmits (nettai-rtc on deacy: str0m natively, the
+- **Transport**: a WebRTC data channel, unordered and without retransmits (nettai-signaling's `rtc`, on deacy: str0m natively, the
   browser's on wasm32), met in a room of the signaling server (`signaling/`, a Cloudflare Worker: a player asks
   it for a room, it picks the room's code, and the other player joins by that code) or directly (a host's UDP port,
   joined by its address). The two leave the room once their connection is through, having agreed over it on the
@@ -571,7 +571,7 @@ that a player left (`Peer::leave`).
 ### 4.7 The transport, the lobby and the handshake
 
 The transport is the host's: nettai-netplay and nettai-frontend have no socket of their own. The host has a link to
-the other player (nettai's is a WebRTC data channel, nettai-rtc's `Link`, §4.8) and gives its datagrams to a
+the other player (nettai's is a WebRTC data channel, nettai-signaling's `rtc::Link`, §4.8) and gives its datagrams to a
 `lobby::Lobby`, which the two players are in from the moment they meet until one leaves: before a match, through
 it and after it, for the next (below). The frontend's `NetPlayer` plays on a `netplay::Channel` (send a frame to
 the other player, take the next one that came, neither ever waiting; nothing is assumed of delivery; and, if it can
@@ -779,16 +779,16 @@ reconnecting, so that a drop the link mends doesn't end the lobby. Then, each fr
 
 ### 4.8 WebRTC: rooms, direct connect, reconnection
 
-nettai-rtc carries the frames on a WebRTC data channel, as Tango does. The connection is
-[deacy](https://github.com/tangobattle/deacy)'s, a crate split out of nettai-rtc and shared with Tango. Natively it is
+nettai-signaling's link (`rtc`) carries the frames on a WebRTC data channel, as Tango does. The connection is
+[deacy](https://github.com/tangobattle/deacy)'s, a crate split out of nettai and shared with Tango. Natively it is
 str0m (pure Rust, sans I/O: ICE, DTLS with dimpl and RustCrypto, SCTP), its sockets, timers, candidates and TURN
 relays deacy's own; on wasm32 it is the browser's `RTCPeerConnection` and data channels. Both are behind one API:
 calls, and events the caller takes in turn (`deacy::Event`: this side's description, its candidates, the state, a
 channel open or closed, a message), with no callbacks, so the connection above them is one module for both targets
 (`peer`). str0m took the place of libdatachannel (C++ with Mbed TLS, through datachannel-facade), which had taken the
 `rtc` crate's (webrtc-rs's sans-I/O WebRTC, driven from the frame loop); dcbench in the verify workspace measured
-str0m against it (nettai-verify tools/dcbench). nettai-rtc keeps everything above the connection: the link and its
-reconnection.
+str0m against it (nettai-verify tools/dcbench). The link and its reconnection, everything above the
+connection, are nettai's own.
 Where the two meet is nettai-signaling's: the signaling protocol, a client in a room on its WebSocket, and the test
 server, which carry what the link says without reading it. Neither depends on an engine crate. Two layers:
 
@@ -914,7 +914,7 @@ by default, "you don't even need a google default right? direct connect doesn't 
   Internet sees it would go nowhere, and a relay would need a server to hand out credentials.
 - No connection is made on servers it hasn't had. The server sends the welcome before anything of the other
   client's, and a joiner dials only once it is in the room with the other (which the welcome, or a `peer` after
-  it, says). The backend resolves the servers' names itself without waiting (natively on nettai-rtc's thread,
+  it, says). The backend resolves the servers' names itself without waiting (natively on deacy's thread,
   the browser its own way), so the joiner dials and the host answers at once. A room's link waits on nothing
   as it is made.
 - **The owner's setup.** Make a TURN key (the Cloudflare dashboard's Realtime, TURN Server, Create; or the API's
@@ -1002,7 +1002,7 @@ welcome gives none; a direct link none), and connect relayed alone through a TUR
 through only from another relayed address, indications and channels on loopback, a few hundred lines with a STUN
 codec of their own), which refuses other credentials; its username and password have what a URL reserves (`:`,
 `+`, `/`, `=`, `@`, `%`), so credentials are tried end to end as they are. The Worker is run locally
-(`npx wrangler dev`), and nettai-rtc's link tests run against it too, with `NETTAI_TEST_SIGNAL=ws://127.0.0.1:8787`
+(`npx wrangler dev`), and the link's tests run against it too, with `NETTAI_TEST_SIGNAL=ws://127.0.0.1:8787`
 (those that look inside the server, or take it off the network, run on the in-process one only); deploying it is
 its owner's step (`npx wrangler deploy`).
 
@@ -1067,7 +1067,7 @@ technical errors". So nothing in the netplay path hands a host a sentence to sho
 enum) and a detail: the host says the kind in its own words, from its catalog, in the player's language, and writes
 the detail (English, as specific as the code can make it) to its log.
 
-**nettai-rtc**: `Error { kind: ErrorKind, detail: String }`, from `Link`'s constructors and from every call on a
+**The link** (nettai-signaling's `rtc`): `Error { kind: ErrorKind, detail: String }`, from `Link`'s constructors and from every call on a
 link that has ended (the first error a link meets is the one every later call returns).
 
 | `ErrorKind` | When |
@@ -1182,7 +1182,7 @@ the next one, so loss costs a frame per datagram lost in a row (§5.1), and show
 
 **While the connection is down** there is no quality to show. `NetStatus::reconnecting` is then
 `Reconnecting { elapsed, gives_up_in }`: how long it has been down, and how long the transport goes on trying
-(nettai-rtc's `Link::gives_up_in`, of its 30 seconds), which is what a "reconnecting" countdown shows. In the lobby
+(the link's `Link::gives_up_in`, of its 30 seconds), which is what a "reconnecting" countdown shows. In the lobby
 the link says the same itself (`Link::down_for`, `Link::gives_up_in`).
 
 ## 5. Results
@@ -1252,7 +1252,7 @@ player's own loadout, 900 ticks of mashing; and a set to its end, in both games)
 Over WebRTC links in a room of the in-process signaling server, a short set (the host's navi shoots, the joiner's
 has 1 HP) is cut mid-round-one by three seconds of the joiner's network going: both see the channel down, a new
 connection comes back once the network does, and the set goes on to its end, both replays the same but
-for who recorded, one playing back with no difference. nettai-rtc's tests open links on loopback (directly in about
+for who recorded, one playing back with no difference. nettai-signaling's tests open links on loopback (directly in about
 0.6 s, through a room in about 0.3 s), see both leave the room once through (the server keeping nothing, the
 invite's code then naming no room), bring them back after outages of either side (an outage is the link's
 `Link::outage`: since the connection's sockets are its own, what is sent and what comes is dropped above them, and

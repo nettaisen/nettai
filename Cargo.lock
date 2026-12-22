@@ -3798,12 +3798,10 @@ dependencies = [
  "nettai-nearby",
  "nettai-render",
  "nettai-replay",
- "nettai-rtc",
  "nettai-signaling",
  "nettai-threads",
  "nettai-ui",
  "nettai-updater",
- "nettai-video",
  "objc2 0.6.4",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
@@ -3977,21 +3975,23 @@ version = "0.32.0"
 dependencies = [
  "log",
  "m4a",
+ "mp4-atom",
  "nettai-assets",
  "nettai-audio",
  "nettai-battle",
  "nettai-content",
  "nettai-content-api",
  "nettai-extract",
+ "nettai-frontend",
  "nettai-match",
  "nettai-netplay",
  "nettai-render",
  "nettai-replay",
- "nettai-rtc",
  "nettai-signaling",
  "nettai-threads",
  "sha2 0.10.9",
  "tempfile",
+ "vidja",
  "web-time",
 ]
 
@@ -4078,8 +4078,8 @@ name = "nettai-replay"
 version = "3.0.0"
 
 [[package]]
-name = "nettai-rtc"
-version = "0.1.0"
+name = "nettai-signaling"
+version = "1.0.0"
 dependencies = [
  "deacy",
  "getrandom 0.3.4",
@@ -4087,28 +4087,15 @@ dependencies = [
  "js-sys",
  "log",
  "md-5",
- "nettai-rtc",
  "nettai-signaling",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-bindgen-test",
- "web-sys",
- "web-time",
-]
-
-[[package]]
-name = "nettai-signaling"
-version = "1.0.0"
-dependencies = [
- "getrandom 0.3.4",
  "rustls",
  "serde",
  "serde_json",
+ "sha1 0.10.7",
  "tungstenite",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
  "web-sys",
  "web-time",
 ]
@@ -4143,7 +4130,6 @@ dependencies = [
  "nettai-match",
  "nettai-recording",
  "nettai-render",
- "nettai-video",
  "png 0.17.16",
  "serde",
  "serde_json",
@@ -4189,22 +4175,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "velopack",
-]
-
-[[package]]
-name = "nettai-video"
-version = "0.1.0"
-dependencies = [
- "cfg_aliases",
- "mp4-atom",
- "nettai-audio",
- "nettai-battle",
- "nettai-frontend",
- "nettai-match",
- "nettai-render",
- "nettai-threads",
- "vidja",
- "web-time",
 ]
 
 [[package]]

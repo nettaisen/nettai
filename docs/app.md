@@ -1357,7 +1357,7 @@ with threads must be.
 - **The collection's folder isn't remembered** past the page (a folder handle kept in IndexedDB could be read
   again only after a click and the browser's permission prompt); its ROMs are, as the copies above, so no visit
   after the first asks for it.
-- **A replay's video** is nettai-video's on every platform: the playing's frames, made NV12, to the platform's
+- **A replay's video** is nettai-frontend's (`video`) on every platform: the playing's frames, made NV12, to the platform's
   codecs, and what they make to one MP4 (`mp4`: its samples written to any `std::io::Write` a chunk at a time as
   they come, and its head, the `moov` indexing them, made last and put first), its sound tracks titled and its
   rounds chapters (§16). No fragmented MP4 (the user: "is it possible to avoid fragmented mp4 in output for both
@@ -1476,7 +1476,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
 - **Updates:** Android's app updates itself from the release's APK (§19, "Updates"; nettai-updater's
   `platform/android.rs`). iOS's is its sideloading tool's (AltStore's source, §19): it has nettai-updater's
   `platform/none.rs`, the web's.
-- **Netplay:** nettai-rtc natively is deacy's str0m (pure Rust, its sockets on tokio), which builds for both; not tried.
+- **Netplay:** the link natively is deacy's str0m (pure Rust, its sockets on tokio), which builds for both; not tried.
   On Android, reqwest's certificate checks (rustls-platform-verifier) are that crate's JNI set-up (`android_main`)
   and its Android component in the APK; the emulator's app downloaded the games' content over HTTPS with them.
 - **Lifecycle:** a battle doesn't catch up more than 250 ms after a stall (`MOST_ELAPSED`), so one resumed goes on
@@ -2791,9 +2791,9 @@ What the code said goes to the log alone (`errors::log`: `nettai.log` in the dat
 its time and what was being done). anypad's warnings go there too.
 
 The libraries' errors are typed the same way, a kind for the player and a detail in English for the log
-(docs/design/rollback.md §4.9): `UserError::of_link` (nettai-rtc's `ErrorKind`), `of_lobby` (the lobby's
+(docs/design/rollback.md §4.9): `UserError::of_link` (the link's `rtc::ErrorKind`), `of_lobby` (the lobby's
 `Reason`), `of_stop` (a match's `StopReason`), `of_replay_read` and `of_refusal` (a replay that doesn't read, or
-isn't played here) and `of_export` (nettai-video's) each write the detail and give the kind's sentence; a test
+isn't played here) and `of_export` (`video`'s) each write the detail and give the kind's sentence; a test
 holds every kind to one. Replays shows the first two at the end of a replay's row and beside the list, and the
 last in its export mode's line (§16); a replay that fails as it is opened or as it plays is a dialog
 over the list (§16), with the replay's own still or nothing in its box (§1). What breaks a build's rules is
@@ -4049,10 +4049,10 @@ Playing, pausing, stepping and seeking work as they do outside it.
 
 A range of the player's own is `Part::Ticks` (as the viewer's clip was until §2.95), its file named
 "part 00.41–00.53"; a round's `Part::Round`, the whole match's `Part::Whole`. With Both, the video is both
-consoles on one screen, the View's at the left (nettai-video's `Sides::Both`: one sound track, both consoles'
+consoles on one screen, the View's at the left (`video`'s `Sides::Both`: one sound track, both consoles'
 as the viewer plays it, titled with both players' names), and the file's name ends "both". With Side by side,
 the video is both consoles side by side, the View's at the left and the other's at the right, twice as wide (the
-Size says the video's pixels: 1920 × 640 at four times), from one playing of the replay (nettai-video's
+Size says the video's pixels: 1920 × 640 at four times), from one playing of the replay (`video`'s
 `Sides::SideBySide`, docs/frontend.md §8), and the file's name ends "side by side". Its sound is two tracks, not a mix (the user:
 "for 2 sided replays, audio track 1 should be left player audio, audio track 2 should be right player
 audio"): the first is what the left console played, the default a player starts with, the second what the
@@ -4065,9 +4065,9 @@ Every export has **chapters**, a round each (the user: "video exports should hav
 rounds"): "Round 1", "Round 2"… in the app's language (`ReplaysView.chapter`, "ラウンド 1" in Japanese), each
 from the frame its round's picture begins on (the tick that ends a round shows the next one at its start) to
 the next one's; a round's part has its round's chapter alone. vidja's MP4 writer puts them in the
-MP4 as the tracks' titles are (nettai-video's `chapters`, vidja's `mp4`, docs/frontend.md §8): as Nero's `chpl` box,
+MP4 as the tracks' titles are (`video`'s `chapters`, vidja's `mp4`, docs/frontend.md §8): as Nero's `chpl` box,
 which ffmpeg, VLC and mpv read. EXPORT
-runs nettai-video's `export` on a thread of its own, with a copy of what the window plays from (the game's
+runs nettai-frontend's `video` export on a thread of its own, with a copy of what the window plays from (the game's
 graphics in the language shown, the text as the settings have it, its sound); the thread says how far it is
 and is told to stop through what the two share, which the export mode reads each frame. CANCEL (or Esc, or B) stops an
 export under way and leaves the mode on; with none under way it ends it. The line says the round and
@@ -4075,7 +4075,7 @@ the percentage, then "Saved.", or what went wrong in the player's words (`UserEr
 found, the file not written, anything else with the log named). The app keeps awake while one runs (§1).
 
 - *The file* is an MP4 and nothing else, made the same way on every platform: the platform's codecs are given
-  each frame's picture as NV12 and each sound track's 48 kHz samples, and nettai-video has the MP4 made of what they
+  each frame's picture as NV12 and each sound track's 48 kHz samples, and nettai-frontend's `video` has the MP4 made of what they
   make (by vidja, the encoder it shares with Tango, docs/frontend.md §8). It is named for the day, the opponent
   and the part, in the folder last exported to (at first the system's videos folder's `nettai`), with a number
   after it where that name is taken; Save as asks for another place in the system's dialog. It takes its name only
@@ -4120,7 +4120,7 @@ found, the file not written, anything else with the log named). The app keeps aw
     machine's load's noise.
 - *How fast* (the user: "is replay export slower than it should be?"): the export's thread plays the replay and
   draws each tick's frame at 240x160; the picture at the video's size, text and all, is made on a few threads
-  beside it and made NV12 there (nettai-video's `presenters`, with the window's own `present`: there is one way a
+  beside it and made NV12 there (`video::presenters`, with the window's own `present`: there is one way a
   frame is presented), and ffmpeg is written from a thread of its own through a queue of three frames, so the
   drawing and the encoding go on at once instead of in turns (docs/frontend.md §8, "Three things at once"). An
   export goes as fast as ffmpeg encodes: the first two minutes of a 19:42 EXE5 replay at four times the frame in

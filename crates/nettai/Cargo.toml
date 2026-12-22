@@ -22,7 +22,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # The UI: the Slint files compiled, a crate of its own so an edit here doesn't compile it again (docs/app.md §14).
 nettai-ui = { path = "../nettai-ui" }
-nettai-frontend = { path = "../nettai-frontend" }
+# (`video`: a replay's, whose errors are worded here, `errors.rs`; the Replays screen runs the export.)
+nettai-frontend = { path = "../nettai-frontend", features = ["video"] }
 # The practice dummy's AI (its Action "Fights" at Easy, Normal or Hard), downloaded from nettaisen/nettai-ai.
 nettai-ai = { path = "../nettai-ai", features = ["live"] }
 # SHA-256 verification of downloaded AI weights (`screens/practice/weights.rs`).
@@ -59,13 +60,10 @@ icu_list = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # The screenshot pass's pictures (the `tour` feature's).
 png = { version = "0.17", optional = true }
-# A replay's video: its errors are worded here (`errors.rs`); the Replays screen runs the export.
-nettai-video = { path = "../nettai-video" }
 # A replay's file: what its head names (the Replays screen's list) and its writer (the screenshot pass's replays).
 nettai-replay = { path = "../nettai-replay" }
-# Netplay's link: WebRTC through a room of the signaling server.
-nettai-rtc = { path = "../nettai-rtc" }
-# The signaling server's room codes, as Play shows and takes them.
+# Netplay's link (WebRTC, through a room of the signaling server), and the rooms' codes, as Play shows and takes
+# them.
 nettai-signaling = { path = "../nettai-signaling" }
 # The app's own updates, checked for at its loading screen: Velopack's on the desktop, the release's APK on Android.
 nettai-updater = { path = "../nettai-updater" }

@@ -1,5 +1,5 @@
 //! What tests of a set played back are made from, for this crate's tests
-//! and those of the crates over it (nettai-video's; the `testing`
+//! and those of the crates over it (nettai's; the `testing`
 //! feature): a short set recorded on content the caller brings (the
 //! repository's test content), graphics that draw a field of their own,
 //! and a sound bank that makes a sound of every cue. Nothing here comes

@@ -700,7 +700,7 @@ impl TextRenderer {
 
     /// A renderer of the same font with nothing made yet: one for another
     /// thread, drawing the same frames the same (a video's frames presented
-    /// on several, nettai-video).
+    /// on several, nettai-frontend's `video`).
     pub fn like(&self) -> TextRenderer {
         TextRenderer::new(self.font.clone())
     }
@@ -1991,7 +1991,7 @@ mod tests {
     /// painted) changes nothing it draws: frames presented one after
     /// another by one renderer are each what a renderer like it with nothing
     /// made draws, in any order, at any size. (A video's frames are
-    /// presented by several, a frame each: nettai-video's `presenters`.)
+    /// presented by several, a frame each: nettai-frontend's `video::presenters`.)
     #[test]
     fn a_renderer_draws_a_frame_the_same_whatever_it_drew_before() {
         use crate::compose::Fade;

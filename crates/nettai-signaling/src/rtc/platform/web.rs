@@ -2,7 +2,7 @@
 //! can't listen on a port, nor dial one without a description from the
 //! other side.
 
-use crate::Error;
+use crate::rtc::Error;
 
 pub(crate) mod direct;
 

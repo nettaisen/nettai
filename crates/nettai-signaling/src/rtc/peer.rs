@@ -23,7 +23,7 @@
 //!   before them), which tolerate loss, reordering and duplicates: a lost one
 //!   is the next one's to make up, never SCTP's to resend late;
 //! - the link's own, stream 1: reliable and ordered, for its few messages (the
-//!   reconnect code and its acknowledgment, [`crate::Link`]).
+//!   reconnect code and its acknowledgment, [`crate::rtc::Link`]).
 //!
 //! The channel a message came on says whose it is, so the game's datagrams
 //! carry no tag: they cost what they did when the link's messages were text on
@@ -35,7 +35,7 @@ use std::collections::VecDeque;
 
 use deacy::{ChannelId, ChannelOptions, Configuration, Event, SdpType, State};
 
-use crate::{Candidate, Config, Error, IceServer, Instant, Message, PeerEvent};
+use crate::rtc::{Candidate, Config, Error, IceServer, Instant, Message, PeerEvent};
 
 /// The game's channel's label (both sides make it, negotiated: the label is
 /// for show), and the link's.
