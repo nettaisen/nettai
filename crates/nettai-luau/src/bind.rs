@@ -182,7 +182,7 @@ impl PtrMap {
     #[inline(always)]
     fn hash(k: usize) -> usize {
         // Fibonacci hash of GCObject address (aligned to >= 8 bytes).
-        (k >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15usize)
+        (k >> 3).wrapping_mul(0x9E37_79B9_7F4A_7C15u64 as usize)
     }
 
     #[inline(always)]
