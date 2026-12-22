@@ -4426,12 +4426,11 @@ The user: "yes do that", of Velopack with GitHub releases, which replaced the In
 and appimagetool.
 
 - **Windows** (`packaging/windows/package.ps1`): an installer for the player alone (`%LOCALAPPDATA%\nettai`, no
-  administrator), with a Start menu and a desktop shortcut and an uninstaller that leaves the data folder; and the
-  app zipped. One per architecture, built natively on a machine of it (`-Arch x64` or `arm64`, else the machine's
-  own; another is refused), each with the release's ffmpeg for it: x64's `nettai-win-x64-Setup.exe` and
-  `nettai-win-x64-Portable.zip` (channel `win-x64`), and Windows on Arm's `nettai-win-arm64-Setup.exe` and
-  `nettai-win-arm64-Portable.zip` (`win-arm64`), each packed with the channel as its Velopack runtime (`--runtime`:
-  Velopack's installer, updater and launcher for that architecture). vpk signs every program in it (the app's, ffmpeg, Velopack's
+  administrator), with a Start menu and a desktop shortcut and an uninstaller that leaves the data folder. (No zip
+  of the app since 0.32.1: `--noPortable`.) One per architecture, built natively on a machine of it (`-Arch x64`
+  or `arm64`, else the machine's own; another is refused), each with the release's ffmpeg for it: x64's `nettai-win-x64-Setup.exe`
+  (channel `win-x64`), and Windows on Arm's `nettai-win-arm64-Setup.exe` (`win-arm64`), each packed with the
+  channel as its Velopack runtime (`--runtime`: Velopack's installer, updater and launcher for that architecture). vpk signs every program in it (the app's, ffmpeg, Velopack's
   installer and updater) with the certificate `$env:WINDOWS_CERTIFICATE_PATH` names, if one does. Building for
   Windows on Arm needs LLVM's `clang` and `clang-cl` on the PATH besides MSVC (ring compiles its C
   and assembly for arm64 with them).

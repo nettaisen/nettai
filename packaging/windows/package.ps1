@@ -1,6 +1,6 @@
 ﻿# Velopack's release of the app, on Windows, for one architecture: target\package\windows\<arch>\releases\
-# (nettai-<channel>-Setup.exe, the installer; nettai-<channel>-Portable.zip, the app alone; and the update package and
-# its feed the installed app's updater reads from the GitHub release: nettai-<version>-<channel>-full.nupkg,
+# (nettai-<channel>-Setup.exe, the installer; and the update package and its feed the installed
+# app's updater reads from the GitHub release: nettai-<version>-<channel>-full.nupkg,
 # releases.<channel>.json, assets.<channel>.json, RELEASES-<channel>).
 #
 #   pwsh packaging\windows\package.ps1 [-Arch x64|arm64] [-Version <version>] [-Icon <nettai.ico>]
@@ -9,8 +9,8 @@
 # every system's is (which is also Velopack's runtime, `vpk pack --runtime`), so that each one's files and feed sit
 # beside the other's in one release. Each is built natively, on a machine of its architecture:
 #
-#   x64      win-x64      nettai-win-x64-Setup.exe, nettai-win-x64-Portable.zip
-#   arm64    win-arm64    nettai-win-arm64-Setup.exe, nettai-win-arm64-Portable.zip
+#   x64      win-x64      nettai-win-x64-Setup.exe
+#   arm64    win-arm64    nettai-win-arm64-Setup.exe
 #
 # (Up to 0.19.1 x64's app was packed a second time on the channel `win`, the only one up to 0.19.0: the bridge,
 # docs/app.md §19, "Updates".)
@@ -86,11 +86,11 @@ Copy-Item "$root\LICENSE" "$app\LICENSE.txt"
 Copy-Item $notices "$app\THIRD-PARTY-NOTICES.txt"
 
 # The release (Velopack's: docs/app.md §19), on the architecture's channel, every program in it signed where there is
-# a certificate.
+# a certificate. The installer alone: no zip of the app (`--noPortable`).
 $vpk = if ($env:VPK) { $env:VPK } else { 'vpk' }
 $pack = @('pack', '--packId', 'nettai', '--packVersion', $Version, '--packTitle', 'nettai', '--packAuthors', 'nettai',
     '--packDir', $app, '--mainExe', 'nettai.exe', '--channel', $channel, '--runtime', $channel,
-    '--outputDir', "$out\releases")
+    '--noPortable', '--outputDir', "$out\releases")
 if ($Icon) { $pack += @('--icon', (Resolve-Path $Icon).Path) }
 if ($env:WINDOWS_CERTIFICATE_PATH) {
     $pack += @('--signParams', "/f `"$env:WINDOWS_CERTIFICATE_PATH`" /p `"$env:WINDOWS_CERTIFICATE_PASSWORD`" /fd SHA256 /tr http://timestamp.digicert.com /td SHA256")
