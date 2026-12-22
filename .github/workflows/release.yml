@@ -133,10 +133,16 @@ jobs:
   macos:
     name: macOS app (${{ matrix.arch }})
     needs: icons
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
+    # (Intel's app, and iOS's below, are built on GitHub's Intel Macs, so that a release asks for one Apple silicon
+    # Mac, which run short, and not three.)
     strategy:
       matrix:
-        arch: [aarch64, x86_64]
+        include:
+          - arch: aarch64
+            runner: macos-latest
+          - arch: x86_64
+            runner: macos-26-intel
     env:
       MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
     steps:
@@ -319,7 +325,7 @@ jobs:
   ios:
     name: iOS app
     needs: icons
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
