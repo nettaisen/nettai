@@ -77,11 +77,12 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 /// the window's density (the scale over the factor, rounded up), or the
 /// display's when `sharp`.
 ///
-/// With wgpu, `sharp` uses the display's physical pixels, but on Android,
-/// whose picture and the host fallback's are the window's density, up to
-/// MOST_DENSITY. A `sharp` picture's density is the same for both cameras,
-/// even with every optional enhancement off; another's is the frame's own
-/// then, but in Perspective, whose edges are finer than the frame's pixels.
+/// Either is at most MOST_DENSITY: what a picture takes grows with its
+/// pixels, on the GPU too. `sharp` is a desktop's with wgpu; a phone's, a
+/// browser's and the host fallback's are not. A `sharp` picture's density
+/// is the same for both cameras, even with every optional enhancement off;
+/// another's is the frame's own then, but in Perspective, whose edges are
+/// finer than the frame's pixels.
 /// The density needn't divide the scale: drawn with the nearest pixel at
 /// exactly `scale` display pixels a frame pixel, every frame pixel is a
 /// square of `scale` display pixels whatever the density, as each display
@@ -95,16 +96,15 @@ pub fn fit(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enha
         return Fit { scale, density: 1, columns, rows };
     }
     if sharp {
-        return Fit { scale, density: scale, columns, rows };
+        return Fit { scale, density: scale.min(MOST_DENSITY), columns, rows };
     }
     let density = ((scale as f32 / factor.max(1.0)).ceil() as u32).clamp(1, scale).min(MOST_DENSITY);
     Fit { scale, density, columns, rows }
 }
 
-/// The densest a picture with something finer than its pixels is presented (but `sharp`): six
-/// times the frame, 1440x960, about a 1080p display's picture (the user,
-/// on a 4K display's stutter: "do that", of holding it there and letting the
-/// window scale the rest).
+/// The densest a picture is presented: six times the frame, 1440x960, about
+/// a 1080p display's picture (the user, on a 4K display's stutter: "do
+/// that", of holding it there and letting the window scale the rest).
 pub const MOST_DENSITY: u32 = 6;
 
 /// What the picture costs and how late it is (`NETTAI_PLAY_STATS`).
@@ -537,7 +537,7 @@ mod tests {
         let at = |scale, density| Fit { scale, density, columns: WIDTH as u32, rows: HEIGHT as u32 };
         assert_eq!(enhanced(1920.0, 1280.0, 2.0, false), at(8, 4));
         assert_eq!(enhanced(2200.0, 1500.0, 2.0, false), Fit { columns: 244, rows: 166, ..at(9, 5) }, "an odd scale: half of it, rounded up");
-        assert_eq!(enhanced(1920.0, 1280.0, 2.0, true), at(8, 8));
+        assert_eq!(enhanced(1920.0, 1280.0, 2.0, true), at(8, MOST_DENSITY));
         assert_eq!(enhanced(960.0, 640.0, 1.0, false), at(4, 4));
         assert_eq!(enhanced(1440.0, 960.0, 1.5, false), at(6, 4));
         assert_eq!(enhanced(2880.0, 1920.0, 3.0, false), at(12, 4));
@@ -547,14 +547,14 @@ mod tests {
         // display at 13 times, 295 columns of 166 rows.
         assert_eq!(enhanced(3840.0, 2160.0, 1.5, false), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
         assert_eq!(enhanced(3840.0, 2160.0, 1.0, false), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
-        assert_eq!(enhanced(3840.0, 2160.0, 1.0, true), Fit { columns: 295, rows: 166, ..at(13, 13) });
+        assert_eq!(enhanced(3840.0, 2160.0, 1.0, true), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
         // The original's: the frame's own pixels, the window scaling them, its 240 by 160.
         let diorama = Enhancements { projection: nettai_render::Projection::Perspective, ..Enhancements::ALL };
-        assert_eq!(fit(2560.0, 1600.0, 2.0, true, diorama).presented(), (2560, 1600));
-        assert_eq!(fit(1920.0, 1280.0, 2.0, true, diorama), at(8, 8));
+        assert_eq!(fit(2560.0, 1600.0, 2.0, true, diorama).presented(), (1536, 960));
+        assert_eq!(fit(1920.0, 1280.0, 2.0, true, diorama), at(8, MOST_DENSITY));
         assert_eq!(fit(3840.0, 2160.0, 1.5, false, Enhancements::NONE), at(13, 1));
         for projection in [nettai_render::Projection::Orthographic, nettai_render::Projection::Perspective] {
-            assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements { projection, ..Enhancements::NONE }), at(8, 8));
+            assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements { projection, ..Enhancements::NONE }), at(8, MOST_DENSITY));
         }
         // A phone's, not sharp: a 1080p screen of 2.75 pixels a point, at half its pixels each way in either camera.
         for e in [Enhancements::ALL, diorama] {
@@ -576,8 +576,8 @@ mod tests {
     fn the_filled_frame_is_as_large_as_the_space() {
         let enhanced = |w, h| fit(w, h, 1.0, true, Enhancements::ALL);
         assert_eq!(enhanced(1920.0, 1080.0), Fit { scale: 6, density: 6, columns: 320, rows: 180 });
-        assert_eq!(enhanced(2532.0, 1170.0), Fit { scale: 7, density: 7, columns: 361, rows: 167 });
-        assert_eq!(enhanced(3440.0, 1440.0), Fit { scale: 9, density: 9, columns: 382, rows: 160 });
+        assert_eq!(enhanced(2532.0, 1170.0), Fit { scale: 7, density: MOST_DENSITY, columns: 361, rows: 167 });
+        assert_eq!(enhanced(3440.0, 1440.0), Fit { scale: 9, density: MOST_DENSITY, columns: 382, rows: 160 });
         assert_eq!(enhanced(1170.0, 2532.0), Fit { scale: 4, density: 4, columns: 292, rows: 633 });
         assert_eq!(enhanced(1170.0, 780.0), Fit { scale: 4, density: 4, columns: 292, rows: 195 });
         assert_eq!(enhanced(720.0, 480.0), Fit { scale: 3, density: 3, columns: 240, rows: 160 });
