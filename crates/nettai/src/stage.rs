@@ -77,9 +77,11 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 /// the window's density (the scale over the factor, rounded up), or the
 /// display's when `sharp`.
 ///
-/// With wgpu, `sharp` uses the display's physical pixels. The host
-/// fallback limits its work to MOST_DENSITY. Both GPU cameras use the same
-/// viewport and density, even with every optional enhancement off.
+/// With wgpu, `sharp` uses the display's physical pixels, but on Android,
+/// whose picture and the host fallback's are the window's density, up to
+/// MOST_DENSITY. A `sharp` picture's density is the same for both cameras,
+/// even with every optional enhancement off; another's is the frame's own
+/// then, but in Perspective, whose edges are finer than the frame's pixels.
 /// The density needn't divide the scale: drawn with the nearest pixel at
 /// exactly `scale` display pixels a frame pixel, every frame pixel is a
 /// square of `scale` display pixels whatever the density, as each display
@@ -89,7 +91,7 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 pub fn fit(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
     let scale = ((width / WIDTH as f32).min(height / HEIGHT as f32).floor() as u32).max(1);
     let (columns, rows) = (columns(width, scale, enhancements.fill), rows(height, scale, enhancements.fill));
-    if !sharp && !enhancements.fine() {
+    if !sharp && !enhancements.fine() && enhancements.projection == Projection::Orthographic {
         return Fit { scale, density: 1, columns, rows };
     }
     if sharp {
@@ -554,6 +556,12 @@ mod tests {
         for projection in [nettai_render::Projection::Orthographic, nettai_render::Projection::Perspective] {
             assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements { projection, ..Enhancements::NONE }), at(8, 8));
         }
+        // A phone's, not sharp: a 1080p screen of 2.75 pixels a point, at half its pixels each way in either camera.
+        for e in [Enhancements::ALL, diorama] {
+            assert_eq!(fit(2400.0, 1080.0, 2.75, false, e).presented(), (1200, 540));
+        }
+        let bare = Enhancements { projection: nettai_render::Projection::Perspective, ..Enhancements::NONE };
+        assert_eq!(fit(2400.0, 1080.0, 2.75, false, bare), at(6, 3));
         // The window filled alone: as large as the space, but nothing finer than its pixels to draw.
         assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { fill: true, ..Enhancements::NONE }), Fit { scale: 6, density: 1, columns: 320, rows: 180 });
         // Any of the others without it: the original's size, at the window's density.

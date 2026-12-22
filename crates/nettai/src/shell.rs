@@ -246,7 +246,8 @@ pub struct Shell {
     /// The language shown: its code and its rules (capitals, lists), made when it was chosen (`lang::select`).
     pub i18n: Rc<crate::lang::I18n>,
     pub scale: Scale,
-    /// Use physical pixels with wgpu or a manual override on the host fallback.
+    /// Use physical pixels with a desktop's wgpu or a manual override. (An Android phone's GPU can't resolve every
+    /// pixel of its screen in time: 2.6 to 4.5 million, four to nine times the window's density.)
     pub(crate) sharp: bool,
     /// Which surface's image the picture is, and whether one is shown (docs/app.md §1).
     pub(crate) showing: crate::stage::Showing,
@@ -1139,7 +1140,7 @@ impl App {
             pad_shown: Buttons::empty(),
             i18n,
             scale: Scale { os: 1.0, unit: 1.0, ..Scale::default() },
-            sharp: nettai_render::arena::supported() || std::env::var_os("NETTAI_PHYSICAL_PIXELS").is_some(),
+            sharp: (nettai_render::arena::supported() && !cfg!(target_os = "android")) || std::env::var_os("NETTAI_PHYSICAL_PIXELS").is_some(),
             showing: Default::default(),
             own_samples: Vec::new(),
             own_ticks: None,
