@@ -55,6 +55,9 @@ msgstr "畫面大小"
 msgid "Largest that fits"
 msgstr "符合視窗"
 
+msgid "UI scale"
+msgstr "介面縮放"
+
 msgid "Full screen"
 msgstr "全螢幕"
 

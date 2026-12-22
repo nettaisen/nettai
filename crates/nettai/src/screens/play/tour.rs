@@ -609,9 +609,9 @@ fn in_match(app: &App) -> bool {
     app.shell.battle.as_ref().is_some_and(|b| b.kind == BattleKind::Online)
 }
 
-/// Play's steps of the pass, in a language at a size (`phone`: an upright phone's): `add` takes a step and
-/// the time it is given before it; `shot` adds a shot's steps (its name; whether it is the first or the
-/// second of a pair).
+/// Play's steps of the pass, in a language at a size (`phone`: laid out as a phone's, upright or sideways): `add`
+/// takes a step and the time it is given before it; `shot` adds a shot's steps (its name; whether it is the first
+/// or the second of a pair).
 pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair), phone: bool) {
     // The rig: the pass's own server. With no build of the game, one button.
     add(

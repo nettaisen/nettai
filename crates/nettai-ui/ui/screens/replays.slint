@@ -259,7 +259,8 @@ component ReplayRowView inherits Rectangle {
     in property <Control> nav;
     in property <int> nav-index;
     in property <bool> compact;
-    property <bool> narrow: Theme.phone || root.compact;
+    // (And as a phone's where the list itself is narrow, held sideways at a large UI scale.)
+    property <bool> narrow: Theme.phone || root.compact || (Theme.sideways && self.width < 340px);
     property <length> date-width: root.narrow ? 76px : 124px;
     property <length> score-width: Theme.handheld ? 56px : 76px;
     property <length> length-width: 44px;
@@ -455,14 +456,18 @@ component Fact inherits Rectangle {
 }
 
 // What is said of the selected replay under its still: who played, when, how it went, how long it was; or why
-// it can't be played. (`stacked`: beside the still, each fact's word over its value.)
+// it can't be played. (`stacked`: beside the still, each fact's word over its value; `names-x`, `names-y`: where who
+// played is said, over the still where the facts have too little room beside it.)
 component Facts inherits Rectangle {
     in property <bool> stacked;
+    in property <length> names-x;
+    in property <length> names-y;
     property <length> pitch: root.stacked ? 34px : 28px;
-    property <length> first: root.stacked ? 28px : 36px;
+    property <length> first: !root.stacked ? 36px : root.names-y < 0px ? 0px : 28px;
     HorizontalLayout {
-        x: 0;
-        y: 0;
+        x: root.names-x;
+        y: root.names-y;
+        width: root.width - root.names-x;
         height: 24px;
         spacing: 6px;
         alignment: start;
@@ -516,9 +521,10 @@ component Facts inherits Rectangle {
 
     Note {
         x: 0;
-        y: root.stacked ? root.first : 64px;
+        // (Under when it was played.)
+        y: root.stacked ? root.first + root.pitch : 64px;
         width: root.width;
-        height: root.stacked ? root.height - root.first : 48px;
+        height: root.stacked ? root.height - self.y : 48px;
         text: ReplaysView.reason;
         color: Theme.bad;
         vertical-alignment: top;
@@ -533,15 +539,18 @@ global Signs {
 // The selected replay, beside the list: its still, what is said of it, and what can be done with it. On a phone held
 // sideways (docs/design/app-ui.md §2.103) the still is smaller with the facts beside it, and the buttons are rows under
 // them, each its row's width or half of it: WATCH and its arrow, EXPORT VIDEO, then SHOW FILE and DELETE (a queue
-// entry's WATCH FROM HERE with MOVE UP and MOVE DOWN, then REMOVE).
+// entry's WATCH FROM HERE with MOVE UP and MOVE DOWN, then REMOVE). `narrow`: less room than a phone's has, at a large
+// UI scale: who played over the still, a smaller one, and MOVE UP and MOVE DOWN on REMOVE's row.
 component DetailPanel inherits Rectangle {
     property <bool> beside: Theme.sideways;
+    property <bool> narrow: root.beside && root.width < 300px;
     property <length> pad: root.beside ? 14px : 16px;
     property <length> inner: root.width - 2 * root.pad;
-    property <length> still-width: root.beside ? floor(root.inner * 0.6 / 1px) * 1px : 480px;
+    property <length> still-width: root.beside ? floor(root.inner * (root.narrow ? 0.42 : 0.6) / 1px) * 1px : 480px;
     property <length> still-height: root.beside ? root.still-width * 2 / 3 : 320px;
-    // (Sideways: the buttons' rows, from the still's foot.)
-    property <length> row-1: root.pad + root.still-height + 12px;
+    property <length> still-y: root.pad + (root.narrow ? 28px : 0px);
+    // (Sideways: the buttons' rows, from the still's foot; narrow, from the facts'.)
+    property <length> row-1: root.still-y + (root.narrow ? 100px : root.still-height) + 12px;
     property <length> row-2: root.row-1 + 44px + 8px;
     property <length> row-3: root.row-2 + 40px + 8px;
     property <length> half: (root.inner - 8px) / 2;
@@ -551,7 +560,7 @@ component DetailPanel inherits Rectangle {
 
     Picture {
         x: root.pad;
-        y: root.pad;
+        y: root.still-y;
         width: root.still-width;
         height: root.still-height;
         ground: Theme.inset;
@@ -560,7 +569,7 @@ component DetailPanel inherits Rectangle {
     // (No still of it, yet or at all: the box alone.)
     Rectangle {
         x: root.pad;
-        y: root.pad;
+        y: root.still-y;
         width: root.still-width;
         height: root.still-height;
         visible: !ReplaysView.still;
@@ -569,11 +578,13 @@ component DetailPanel inherits Rectangle {
 
     Facts {
         x: root.beside ? root.pad + root.still-width + 12px : 16px;
-        y: root.beside ? root.pad - 4px : 352px;
+        y: root.narrow ? root.still-y : root.beside ? root.pad - 4px : 352px;
         width: root.beside ? root.inner - root.still-width - 12px : parent.width - 32px;
-        height: root.beside ? root.still-height + 4px : 112px;
+        height: root.narrow ? 100px : root.beside ? root.still-height + 4px : 112px;
         visible: ReplaysView.selected;
         stacked: root.beside;
+        names-x: root.narrow ? -root.still-width - 12px : 0px;
+        names-y: root.narrow ? -30px : 0px;
     }
 
     // (A replay's: WATCH and its arrow, the other ways to watch it (a split button: ADD TO QUEUE, PLAY NEXT), EXPORT VIDEO, SHOW FILE; apart, DELETE. Hidden in the Queue tab, and passed by.)
@@ -636,7 +647,7 @@ component DetailPanel inherits Rectangle {
     watch-from := Button {
         x: root.pad;
         y: root.beside ? root.row-1 : root.buttons-y;
-        width: root.beside ? root.inner - 2 * (40px + 12px) : self.natural-width;
+        width: root.narrow ? root.inner : root.beside ? root.inner - 2 * (40px + 12px) : self.natural-width;
         height: root.beside ? 44px : 40px;
         visible: ReplaysView.tab == 1;
         nav: Control.watch-from;
@@ -646,8 +657,8 @@ component DetailPanel inherits Rectangle {
     }
 
     move-up := IconButton {
-        x: watch-from.x + watch-from.width + 12px;
-        y: watch-from.y;
+        x: root.narrow ? root.pad + root.inner - 2 * 40px - 12px : watch-from.x + watch-from.width + 12px;
+        y: root.narrow ? root.row-2 : watch-from.y;
         visible: ReplaysView.tab == 1;
         nav: Control.move-up;
         icon: "M 8 3 L 13.5 11 L 2.5 11 Z";
@@ -656,7 +667,7 @@ component DetailPanel inherits Rectangle {
 
     IconButton {
         x: move-up.x + move-up.width + 12px;
-        y: watch-from.y;
+        y: move-up.y;
         visible: ReplaysView.tab == 1;
         nav: Control.move-down;
         icon: "M 2.5 5 L 13.5 5 L 8 13 Z";
@@ -666,7 +677,8 @@ component DetailPanel inherits Rectangle {
     Button {
         x: root.beside ? root.pad : parent.width - 16px - self.width;
         y: root.beside ? root.row-2 : parent.height - 56px;
-        width: root.beside ? root.inner : self.natural-width;
+        width: root.narrow ? root.inner - 2 * (40px + 12px) : root.beside ? root.inner : self.natural-width;
+        height: root.narrow ? 44px : 40px;
         visible: ReplaysView.tab == 1;
         nav: Control.remove;
         text: I18n.upper(@tr("Remove"));
@@ -1216,6 +1228,21 @@ component TransportButtons inherits Rectangle {
     }
 }
 
+// The export mode's options held sideways, which have no room for all of it in a row nor the transport for its part: the
+// options are two rows over the bar and its line, `options` tall, and the Range's list, CANCEL and EXPORT are in the
+// second, beside where the video is saved (which a phone has no box for), the range's times on the bar's line.
+global ExportRow {
+    out property <length> options: 156px;
+    // From the transport's top, 12 under the options: the second row, and the bar's line.
+    out property <length> row: -104px;
+    out property <length> line: -48px;
+    out property <length> button: 96px;
+    // How wide the Range's list is, in a transport so wide.
+    pure public function part(width: length) -> length {
+        return (width - 32px - 2 * (self.button + 12px)) * (Theme.web || Theme.phone-app ? 1 : 0.45);
+    }
+}
+
 // The transport at the foot of the picture (docs/design/app-ui.md §2.94, §2.95, §2.96): the time, the bar, the
 // length; then the buttons, the speed's badge while it isn't 1×, and the round shown, and at the right, while the
 // queue plays, its button with the count up next, and ⋯ (its menu: the side watched from, what is over the picture,
@@ -1236,6 +1263,8 @@ component Transport inherits Rectangle {
     property <length> after-buttons: root.edge + 156px + (ReplaysView.speed == "" ? 0px : speed.width + 10px);
     property <length> phone-row: root.buttons-y + 56px;
     property <length> half: (root.width - 2 * root.edge - 8px) / 2;
+    // (Sideways, the most each of the two HERE takes.)
+    property <length> here: max(0px, (root.right-end - root.after-buttons - 36px) / 2);
     property <length> right-end: ReplaysView.queued ? queue.x : more.x;
     PanelBack { }
 
@@ -1337,8 +1366,9 @@ component Transport inherits Rectangle {
     // The range's start and end where the replay is shown.
     start-here := Button {
         x: root.phone ? root.edge : root.after-buttons + 12px;
-        y: root.phone ? root.phone-row : root.buttons-y;
-        width: root.phone ? root.half : self.natural-width;
+        y: root.phone ? root.phone-row : root.buttons-y + (Theme.sideways ? 6px : 0px);
+        width: root.phone ? root.half : Theme.sideways ? min(root.here, self.natural-width) : self.natural-width;
+        compact: Theme.sideways;
         visible: root.exporting;
         nav: Control.export-start-here;
         text: I18n.upper(@tr("Set start here"));
@@ -1348,7 +1378,8 @@ component Transport inherits Rectangle {
     end-here := Button {
         x: root.phone ? root.edge + root.half + 8px : start-here.x + start-here.width + 12px;
         y: start-here.y;
-        width: root.phone ? root.half : self.natural-width;
+        width: root.phone ? root.half : Theme.sideways ? min(root.here, self.natural-width) : self.natural-width;
+        compact: Theme.sideways;
         visible: root.exporting;
         nav: Control.export-end-here;
         text: I18n.upper(@tr("Set end here"));
@@ -1357,9 +1388,9 @@ component Transport inherits Rectangle {
 
     // The Range's list: the whole match, each round, the last range of the player's own; and the range's times.
     Select {
-        x: root.phone ? root.edge : end-here.x + end-here.width + 12px;
-        y: root.phone ? root.phone-row + 52px : root.buttons-y;
-        width: root.phone ? root.width - 2 * root.edge : max(120px, times.x - 12px - self.x);
+        x: Theme.handheld ? root.edge : end-here.x + end-here.width + 12px;
+        y: root.phone ? root.phone-row + 52px : Theme.sideways ? ExportRow.row : root.buttons-y;
+        width: root.phone ? root.width - 2 * root.edge : Theme.sideways ? ExportRow.part(root.width) : max(120px, times.x - 12px - self.x);
         visible: root.exporting;
         nav: Control.export-part;
         value: ReplaysView.export-part;
@@ -1367,10 +1398,10 @@ component Transport inherits Rectangle {
     }
 
     times := Mono {
-        x: cancel.x - 16px - self.width;
-        y: root.buttons-y;
+        x: (Theme.sideways ? root.width - root.edge : cancel.x - 16px) - self.width;
+        y: Theme.sideways ? ExportRow.line : root.buttons-y;
         width: 100px;
-        height: 40px;
+        height: Theme.sideways ? 20px : 40px;
         visible: root.exporting && !root.phone;
         text: ReplaysView.export-range;
         color: Theme.code;
@@ -1381,8 +1412,8 @@ component Transport inherits Rectangle {
     // CANCEL leaves the export mode (stops an export under way; CLOSE once one is saved); EXPORT starts one.
     cancel := Button {
         x: root.phone ? root.edge : go.x - 12px - self.width;
-        y: root.phone ? root.phone-row + 104px : root.buttons-y;
-        width: root.phone ? root.half : self.natural-width;
+        y: root.phone ? root.phone-row + 104px : Theme.sideways ? ExportRow.row : root.buttons-y;
+        width: root.phone ? root.half : Theme.sideways ? ExportRow.button : self.natural-width;
         visible: root.exporting;
         nav: Control.export-cancel;
         text: ReplaysView.export-state == ExportState.done ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Cancel"));
@@ -1390,9 +1421,9 @@ component Transport inherits Rectangle {
     }
 
     go := Button {
-        x: root.phone ? root.edge + root.half + 8px : root.right-end - 12px - self.width;
+        x: root.phone ? root.edge + root.half + 8px : (Theme.sideways ? root.width - root.edge : root.right-end - 12px) - self.width;
         y: cancel.y;
-        width: root.phone ? root.half : self.natural-width;
+        width: root.phone ? root.half : Theme.sideways ? ExportRow.button : self.natural-width;
         visible: root.exporting;
         nav: Control.export-go;
         text: I18n.upper(@tr("verb" => "Export"));
@@ -1447,7 +1478,11 @@ component ExportOptions inherits Rectangle {
     property <bool> busy: ReplaysView.export-state == ExportState.running;
     property <length> edge: root.phone ? 12px : 16px;
     property <length> label: root.phone ? 84px : size-label.preferred-width;
-    property <length> line-y: root.phone ? 168px : 68px;
+    property <length> line-y: root.phone ? 168px : Theme.sideways ? 112px : 68px;
+    // (Sideways, closer, the size's list without its word and as wide as the others leave it.)
+    property <length> gap: Theme.sideways ? 16px : 24px;
+    property <length> after: Theme.sideways ? 8px : 12px;
+    property <length> others: view-label.preferred-width + view.width + sides-label.preferred-width + sides.width + 2 * root.gap + 2 * root.after;
     PanelBack { }
 
     size-label := Value {
@@ -1455,20 +1490,21 @@ component ExportOptions inherits Rectangle {
         y: root.edge;
         width: root.label;
         height: 40px;
+        visible: !Theme.sideways;
         text: @tr("Size");
     }
 
     size := Select {
-        x: size-label.x + size-label.width + 12px;
+        x: Theme.sideways ? root.edge : size-label.x + size-label.width + 12px;
         y: root.edge;
-        width: root.phone ? root.width - root.edge - self.x : 220px;
+        width: root.phone ? root.width - root.edge - self.x : Theme.sideways ? clamp(root.width - 2 * root.edge - root.others, 120px, 220px) : 220px;
         nav: Control.export-size;
         value: ReplaysView.export-size;
         enabled: !root.busy;
     }
 
     view-label := Value {
-        x: root.phone ? root.edge : size.x + size.width + 24px;
+        x: root.phone ? root.edge : size.x + size.width + root.gap;
         y: root.phone ? root.edge + 52px : root.edge;
         width: root.phone ? root.label : self.preferred-width;
         height: 40px;
@@ -1476,7 +1512,7 @@ component ExportOptions inherits Rectangle {
     }
 
     view := Seg {
-        x: view-label.x + view-label.width + 12px;
+        x: view-label.x + view-label.width + root.after;
         y: view-label.y + 2px;
         nav: Control.export-view;
         first: ReplaysView.p1;
@@ -1488,7 +1524,7 @@ component ExportOptions inherits Rectangle {
     // (Both: on one screen, the view's console's field, its player's pieces at the left; side by side: the view's
     // console at the left, heard first, and the other's at the right.)
     sides-label := Value {
-        x: view.x + view.width + 24px;
+        x: view.x + view.width + root.gap;
         y: view-label.y;
         width: self.preferred-width;
         height: 40px;
@@ -1496,7 +1532,7 @@ component ExportOptions inherits Rectangle {
     }
 
     sides := Seg {
-        x: sides-label.x + sides-label.width + 12px;
+        x: sides-label.x + sides-label.width + root.after;
         y: view.y;
         nav: Control.export-sides;
         first: @tr("sides" => "One");
@@ -1508,7 +1544,7 @@ component ExportOptions inherits Rectangle {
 
     // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
     path-label := Value {
-        visible: !Theme.web && !Theme.phone-app;
+        visible: !Theme.web && !Theme.phone-app && !Theme.sideways;
         x: root.phone ? root.edge : sides.x + sides.width + 24px;
         y: root.phone ? root.edge + 104px : root.edge;
         width: root.phone ? root.label : self.preferred-width;
@@ -1518,9 +1554,9 @@ component ExportOptions inherits Rectangle {
 
     PathBox {
         visible: !Theme.web && !Theme.phone-app;
-        x: path-label.x + path-label.width + 12px;
-        y: path-label.y;
-        width: max(80px, root.width - root.edge - self.x);
+        x: Theme.sideways ? root.edge + ExportRow.part(root.width) + 12px : path-label.x + path-label.width + 12px;
+        y: Theme.sideways ? root.edge + 48px : path-label.y;
+        width: max(80px, root.width - root.edge - self.x - (Theme.sideways ? 2 * (ExportRow.button + 12px) : 0px));
         nav: Control.export-path;
         value: ReplaysView.export-path;
         enabled: !root.busy && !Theme.web && !Theme.phone-app;
@@ -1539,7 +1575,7 @@ component ExportOptions inherits Rectangle {
     Note {
         x: root.edge;
         y: root.line-y + 8px;
-        width: root.width - 2 * root.edge;
+        width: root.width - 2 * root.edge - (Theme.sideways ? 112px : 0px);
         height: 20px;
         text: root.busy ? @tr("Exporting round {} of {} · {}%", ReplaysView.export-round, ReplaysView.export-rounds, round(ReplaysView.export-progress * 100)) : ReplaysView.export-state == ExportState.done ? @tr("Saved.") : ReplaysView.export-state == ExportState.canceled ? @tr("Export canceled.") : ReplaysView.export-state == ExportState.failed ? ReplaysView.export-error : @tr("Drag the handles on the bar to choose the part to export.");
         color: ReplaysView.export-state == ExportState.failed ? Theme.bad : ReplaysView.export-state == ExportState.done ? Theme.good : Theme.muted;
@@ -1689,7 +1725,7 @@ component ViewerPage inherits Rectangle {
                 x: 0;
                 y: root.phone ? controls.y + controls.height + 12px : controls.y - 12px - self.height;
                 width: page.body-width;
-                height: root.phone ? 208px : 108px;
+                height: root.phone ? 208px : Theme.sideways ? ExportRow.options : 108px;
             }
             // (A touch under the transport: the pointer resting on it holds the page.)
             controls := TouchArea {
@@ -1730,7 +1766,7 @@ export component ReplaysScreen inherits Rectangle {
 // press or a click on them or between them puts them away (as do the ⋯ menu's BUILDS, B, Select and Esc).
 component ViewerBuilds inherits Rectangle {
     property <length> top: Theme.header + (Theme.phone ? 0px : 12px);
-    property <length> foot: Theme.phone ? Theme.header + 44px + self.width * 2 / 3 : self.height - Theme.footer - (Theme.sideways ? 12px : 24px) - 108px - 12px - (ReplaysView.exporting ? 120px : 0px);
+    property <length> foot: Theme.phone ? Theme.header + 44px + self.width * 2 / 3 : self.height - Theme.footer - (Theme.sideways ? 12px : 24px) - 108px - 12px - (ReplaysView.exporting ? 12px + (Theme.sideways ? ExportRow.options : 108px) : 0px);
     // (Sideways each half the page, less the gap between them: the narrow sheet, one column of stats and chips.)
     property <length> sheet-width: Theme.phone ? page.view-width : Theme.sideways ? (page.view-width - 12px) / 2 : 430px;
     Rectangle {

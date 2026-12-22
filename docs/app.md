@@ -2397,7 +2397,7 @@ the patch cards' lines (`cards`), the auto battle data (`auto`), a list's edits 
 
 **The settings** are `settings.toml` in the data folder (`settings.rs`), written as each changes and read as the
 app starts: the player's name (their account's on this machine until they choose one), the language, the game
-last used, the picture's size (the largest that fits, or at most 1 to 8 times), full screen, Reduce motion (as
+last used, the picture's size (the largest that fits, or at most 1 to 8 times), the UI's scale, full screen, Reduce motion (as
 the system asks until the player says), the graphics enhancements (`sharp_text`, `sharp_hud`, `smooth_motion`,
 `fill_window`, each on at first: docs/frontend.md §3), the levels of the music and the
 sound effects, the input delay (4), the folder the player chose the Legacy Collection in (`legacy_collection`,
@@ -2426,6 +2426,13 @@ shapes, such as the Navi tab's grid and a phone's forms, and the Auto battle tab
 is longer than any window: Settings, About, the practice menu's rows, the ruleset's items, the shell's picture grid,
 the viewer's two builds.
 
+The player's UI scale (Settings' Video, `Settings::ui_scale`: 50 to 200%, `UI_SCALES`; a phone's app has none)
+multiplies the unit. Under 100% the screens have more room than the reference, which their panes and lists take. Past
+100% they have less than the desktop's layout is drawn for (640 by 400 units at 200% in a 16:10 window), so they are
+laid out as on a phone held sideways (below); an upright window is a phone's whatever the scale. The layout is fitted
+to a scale just chosen after the next frame (`Shell::refit_wanted`), and what has the focus is scrolled into view again
+(`Nav::laid_out_anew`).
+
 **The phone.** A window less than four fifths as wide as it is tall is an upright phone's: a unit is a 390th of
 its width, and `Theme.phone` is set, which the theme's metrics and the screens read (the margins 16, the header
 56 with a smaller title, no footer and no key hints; the main menu in one column under the reel; Settings without
@@ -2436,7 +2443,7 @@ Navi tab's forms), cramped on the smallest.
 
 **A phone held sideways** (design §2.103): a phone's app (`Theme.phone-app`) whose window is wider than tall and whose
 safe area is under 520 points tall (`SIDEWAYS_TALLEST`: a tablet's keeps the desktop's layout, and a desktop window
-never takes it, however short) has `Theme.sideways`: a unit is a 734th of the safe area's width or a 372nd of its
+takes it only at a UI scale past 100%, however short it is) has `Theme.sideways`: a unit is a 734th of the safe area's width or a 372nd of its
 height, whichever is less (`SIDEWAYS_WIDTH`, `SIDEWAYS_HEIGHT`), and its left and right keep 12 units at least where
 the safe area keeps less (`Shell::sides`, and app.slint's box the same). `Theme.handheld` is either phone layout: the
 upright phone's sizes (a name's text 14, the lists' rows 40, `Reach`'s 44 taps), no footer and no hover. The
@@ -2714,7 +2721,9 @@ text the field shows, so a name is cut to its length and a code put in capitals 
 rows' until its ends, Page Up and Down, Home and End move by a page and to the ends, and the focused row is
 scrolled into view. A `ScrollPage`'s controls are scrolled into view as the focus reaches them (its last one
 with the page's end, so a note under it shows), and those out of view are passed by when the focus comes from
-outside it. The scrollbar's room is reserved whether or not it shows. A select's choices (`PickerLayer`) are a
+outside it. The scrollbar's room is reserved whether or not it shows. A press on the scrollbar (`Scrollbar`) brings
+its thumb there, and the thumb follows the pointer until it is let go; the focus stays where it is. (A phone's app
+shows where the page is and takes no press there.) A select's choices (`PickerLayer`) are a
 `ListView` of a set height: it is as tall as its rows up to ten (and to the room the window has under the
 select, or over it), keeps that height, and scrolls for more, the chosen row in view as it opens. A menu of
 actions is the same list (`Shell::pick_menu`, `Shell.picker-menu`: Play's build menu, from its ⋯ or a right
@@ -2809,7 +2818,8 @@ a player's build has none of the pass, nor the link library's signaling server P
 first through, and says so if asked for it; the tests compile it all the same): the app walks its own screens, in each language bundled (English, Japanese,
 the pseudo-locale) and at a desktop's size (1280 by 800) and an upright phone's (390 by 800), and writes the
 window as each shows to a PNG. `NETTAI_TOUR_LANGS`, `NETTAI_TOUR_SIZES` and `NETTAI_TOUR_GAME` pick the
-languages, the sizes and the game. The app is held still for it: nothing moves, there is no sound device, the
+languages, the sizes and the game, and `NETTAI_TOUR_SCALE` the UI's scale in percent (200 walks the desktop's size in
+the sideways layout, at its tightest). The app is held still for it: nothing moves, there is no sound device, the
 reel is stopped on one picture, the settings are the defaults and are never written, and the pointer is ignored.
 
 The pictures are for comparing with the mockups by eye. Two things the pass checks itself, writes to

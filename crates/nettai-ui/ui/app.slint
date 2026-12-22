@@ -68,10 +68,11 @@ export component AppWindow inherits Window {
     // (`Shell::fit_window`); the backdrop, the cursor and what flies go across the whole window. Elsewhere the safe
     // area is the window. A phone held sideways keeps 12 at least at its left and right, where its safe area keeps
     // less: `Shell::sides`.)
+    property <length> least: Theme.sideways && Theme.phone-app ? 12px : 0px;
     Rectangle {
-        x: Theme.sideways ? max(root.safe-left, 12px) : root.safe-left;
+        x: max(root.safe-left, root.least);
         y: root.safe-top;
-        width: root.width - self.x - (Theme.sideways ? max(root.safe-right, 12px) : root.safe-right);
+        width: root.width - self.x - max(root.safe-right, root.least);
         height: root.height - root.safe-top - root.safe-bottom;
 
         // Each screen, and what it opens over itself (Practice has no page: its battle fills the window): one

@@ -11,7 +11,7 @@ mod about;
 use nettai_ui::Control;
 use crate::input::{Action, Bindings, KeyPress, Scroll, key_cap, key_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
-use crate::settings::{MAX_INPUT_DELAY, clean_name};
+use crate::settings::{MAX_INPUT_DELAY, UI_SCALES, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
@@ -36,7 +36,7 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetArena => 1,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetArena => 1,
         Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
         Control::SetKey | Control::SetButton | Control::SetReset => 4,
@@ -71,6 +71,11 @@ fn size_label(size: u32) -> String {
     format!("{size}× ({} × {})", 240 * size, 160 * size)
 }
 
+/// A UI scale as the list of scales says it.
+fn scale_label(scale: u32) -> String {
+    format!("{scale}%")
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -79,6 +84,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_name(s.name.as_str().into());
     view.set_language(crate::lang::name(shell.i18n.code).into());
     view.set_picture_size(if s.picture_size == 0 { Default::default() } else { size_label(s.picture_size).into() });
+    view.set_ui_scale(scale_label(UI_SCALES[s.ui_scale_at()]).into());
     view.set_full_screen(s.full_screen);
     view.set_reduce_motion(shell.reduces_motion());
     view.set_check_updates(s.check_updates);
@@ -151,6 +157,13 @@ pub fn set_picture_size(shell: &mut Shell, size: u32) {
     if let Some(b) = &mut shell.battle {
         b.stage.surface.stale = true;
     }
+}
+
+/// Set the UI's scale to the `at`th of those offered. (The layout is fitted to it after the next frame:
+/// `Shell::refit_wanted`.)
+fn set_ui_scale(shell: &mut Shell, at: i32) {
+    shell.settings.ui_scale = UI_SCALES[at.clamp(0, UI_SCALES.len() as i32 - 1) as usize];
+    shell.save_settings();
 }
 
 pub fn set_full_screen(shell: &mut Shell, on: bool) {
@@ -329,6 +342,7 @@ impl Screen for Settings {
             Control::Group => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
             Control::SetLanguage => pick_language(shell, id),
             Control::SetPicture => pick_picture_size(shell, id),
+            Control::SetUiScale => shell.pick(id, 0, UI_SCALES.into_iter().map(scale_label).collect(), shell.settings.ui_scale_at()),
             Control::SetArena => pick_projection(shell, id),
             Control::SetFullscreen => {
                 set_full_screen(shell, !shell.settings.full_screen);
@@ -350,6 +364,10 @@ impl Screen for Settings {
             Control::SetLanguage => set_language(shell, crate::lang::step(shell.i18n.code, by)),
             Control::SetPicture => {
                 step_picture_size(shell, by);
+                self.show(shell);
+            }
+            Control::SetUiScale => {
+                set_ui_scale(shell, shell.settings.ui_scale_at() as i32 + by);
                 self.show(shell);
             }
             Control::SetFullscreen => {
@@ -382,6 +400,10 @@ impl Screen for Settings {
             Control::SetLanguage => choose_language(shell, choice),
             Control::SetPicture => {
                 set_picture_size(shell, choice.max(0) as u32);
+                self.show(shell);
+            }
+            Control::SetUiScale => {
+                set_ui_scale(shell, choice);
                 self.show(shell);
             }
             Control::SetFullscreen => {

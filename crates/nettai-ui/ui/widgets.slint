@@ -1719,25 +1719,50 @@ export component Bars inherits Rectangle {
 
 // ---- Scrolling ------------------------------------------------------------------------------------------
 
-// The scrollbar's thumb, in the 12 reserved at a scrolling thing's right whether or not it shows.
-component Thumb inherits Rectangle {
+// The scrollbar, in the 12 reserved at a scrolling thing's right whether or not it shows. A press on it brings its
+// thumb there, and the thumb follows the pointer from then on, by where it was taken hold of. (A phone's app has
+// the thumb alone: a finger scrolls what the bar is of.)
+export component Scrollbar inherits TouchArea {
     in property <length> view;
     in property <length> content;
     in property <length> scroll;
-    width: 4px;
+    // What is scrolled is to be put here.
+    callback scroll-to(length);
+    // How tall the thumb is, how far it goes, and how far what is scrolled does as it does.
+    property <length> thumb: root.content > 0 ? min(root.height, max(28px, root.height * root.view / root.content)) : 0px;
+    property <length> way: max(1px, root.height - root.thumb);
+    property <length> far: max(1px, root.content - root.view);
+    property <length> at: root.way * clamp(root.scroll / root.far, 0, 1);
+    property <length> held;
+    width: 12px;
+    enabled: root.content > root.view + 0.5px && !Theme.phone-app;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.held = root.mouse-y >= root.at && root.mouse-y <= root.at + root.thumb ? root.mouse-y - root.at : root.thumb / 2;
+            root.scroll-to(root.far * ((root.mouse-y - root.held) / root.way));
+        }
+    }
+    moved => {
+        root.scroll-to(root.far * ((root.mouse-y - root.held) / root.way));
+    }
+    scroll-event(e) => {
+        root.scroll-to(root.scroll - e.delta-y);
+        return accept;
+    }
     Rectangle {
-        x: 0;
-        y: root.content > 0 ? parent.height * root.scroll / root.content : 0px;
-        height: root.content > 0 ? parent.height * root.view / root.content : 0px;
+        x: root.width - self.width;
+        y: root.at;
+        width: root.has-hover || root.pressed ? 8px : 4px;
+        height: root.thumb;
         visible: root.content > root.view + 0.5px;
-        background: Theme.line;
+        background: root.has-hover || root.pressed ? Theme.cursor : Theme.line;
     }
 }
 
 // What a scrolling page or a list does besides holding what it scrolls, in one leaf of its own (each container
 // is copied into every use, as everything with something put inside it is; this is compiled once): it is
 // registered for the focus and tells the app where it is, it scrolls what the app asks for into view smoothly,
-// it works out which of a list's rows are in view, and it draws a list's chosen mark and the scrollbar's thumb.
+// it works out which of a list's rows are in view, and it has a list's chosen mark and the scrollbar.
 // The container places it over its whole box, behind the flickable, and links the flickable's `content-y` to
 // its own. (The mark is drawn behind the rows as it was inside the flickable: in a clip of the flickable's box,
 // where the flickable puts what it scrolls.)
@@ -1824,13 +1849,16 @@ component Scroller inherits Rectangle {
         }
     }
 
-    Thumb {
-        x: parent.width - 4px;
+    Scrollbar {
+        x: parent.width - self.width;
+        height: parent.height;
         view: root.height;
         content: root.content-height;
         scroll: root.scroll - root.offset;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
+        scroll-to(y) => {
+            root.slid = 0px;
+            root.content-y = clamp(-y, min(0px, root.height - root.content-height), 0px);
+        }
     }
 
     init => {

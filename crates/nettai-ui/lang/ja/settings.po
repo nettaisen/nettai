@@ -54,6 +54,9 @@ msgstr "画面サイズ"
 msgid "Largest that fits"
 msgstr "ウィンドウに合わせる"
 
+msgid "UI scale"
+msgstr "UIの拡大率"
+
 msgid "Full screen"
 msgstr "フルスクリーン"
 

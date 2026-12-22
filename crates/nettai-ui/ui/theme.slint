@@ -162,14 +162,15 @@ export global Theme {
     // Metrics. `phone` is the upright-phone layout (the app sets it when the window is taller than wide): one
     // column, no footer, what is tapped 44 by 44 at least (a control drawn smaller takes a tap past its box:
     // `Reach`). `sideways` is a phone's held sideways (the app sets it for a phone's app whose window is wider than
-    // tall and short: docs/design/app-ui.md §2.103): the desktop's panes side by side at the upright phone's sizes,
-    // its header one row 44 tall, the tabs in it where a screen has them, and no footer. `handheld` is either: the
-    // phone's sizes (text 14 for a name, rows 40, what is tapped 44), no footer, no key hints.
+    // tall and short: docs/design/app-ui.md §2.103; and elsewhere for a UI scale past 100%: §2.107): the desktop's
+    // panes side by side at the upright phone's sizes, its header one row 44 tall, the tabs in it where a screen has
+    // them, and no footer. `handheld` is either: the phone's sizes (text 14 for a name, rows 40, what is tapped 44),
+    // no footer, no key hints.
     in property <bool> phone;
     in property <bool> sideways;
     out property <bool> handheld: phone || sideways;
-    // (Sideways the panes run to the safe area's edges, which a phone's insets keep off the screen's.)
-    out property <length> margin: phone ? 16px : sideways ? 0px : 32px;
+    // (Sideways a phone's panes run to the safe area's edges, which its insets keep off the screen's.)
+    out property <length> margin: phone ? 16px : !sideways ? 32px : phone-app ? 0px : 12px;
     out property <length> header: phone ? 56px : sideways ? 44px : 64px;
     out property <length> footer: handheld ? 0px : 44px;
     out property <length> control: 40px;

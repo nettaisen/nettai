@@ -23,6 +23,7 @@ export global SettingsView {
     in property <string> name;
     in property <string> language;
     in property <string> picture-size;
+    in property <string> ui-scale;
     in property <bool> full-screen;
     in property <bool> reduce-motion;
     in property <bool> check-updates;
@@ -303,6 +304,24 @@ component SettingsPage inherits Page {
                         width: root.control-width;
                         nav: Control.set-picture;
                         value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
+                    }
+                }
+
+                // (A phone's layout is fitted to its screen.)
+                if !Theme.phone-app: Rectangle {
+                    height: row20.height;
+                    row20 := SettingLabel {
+                        label: @tr("UI scale");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Select {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: Control.set-ui-scale;
+                        value: SettingsView.ui-scale;
                     }
                 }
 

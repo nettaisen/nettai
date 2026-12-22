@@ -1903,6 +1903,20 @@ Each is settled unless the user changes it.
     build to the other Beast's card. The panel's name is the card's. The Japanese Beast Link Gate itself let MegaMan
     Beast Out at will from the first turn (no Beast Over), and its Navi Change Box swapped in a LinkNavi MegaMan;
     nettai's cards are a battle's start the ROM already has, not the gate's mode (battle mode 1).
+107. **The UI's scale, and scrollbars that take a press** (2026-12-22, the user of Tango: "add ui scale up to 200%,
+     also scroll bars should be clickable to scroll to position", then "fix those issues in nettai as well"). Settings'
+     Video has UI scale, after Picture size: 50, 60, 70, 80, 90, 100 (at first), 125, 150, 175 and 200%, changing at
+     once. At 100% the layout is fitted to the window as it was (§4, "Units"). Past that a window has less room than
+     the desktop's layout is drawn for, so it is laid out as a phone held sideways is (§2.103), whose sizes and panes
+     are made for little room, with a mouse and keys (no footer, so no key hints, as there), 12 kept at its left and
+     right, a battle across all of it. At 200% it is narrower than any phone (640 by 400), so there the builds' list
+     takes 0.42 of Play's width; in the lobby the player's connection is one line under the match's settings with the
+     buttons across the foot; Navi's grid is three across; a program's state is under its name; and a replay's row has
+     the day alone, its panel who played over a smaller still. The viewer's export mode, whose controls lay on each
+     other in any sideways window, a phone's too, has Size, Player and Sides in a row there with the Range's list,
+     where the video is saved, CANCEL and EXPORT in one under it; the two HERE stay on the transport. An upright window
+     keeps its own layout, and a phone's app, fitted to its screen, has no such row. A press on a scrollbar goes there
+     and a drag of its thumb scrolls; under the pointer the thumb is 8 wide and the cursor's color.
 
 ## 3. Chosen where the user gave no answer
 
@@ -1938,7 +1952,8 @@ starfield with a comet's streak (Duo's comet).
 that reference; the battle picture alone is always a whole multiple of 240 by 160. A window shorter than 16:10 makes
 the whole layout smaller to fit its height, so the layout is never shorter than 800: no screen is laid out shorter
 and scrolled as a whole (§2.98; the user: "i don't like having the whole thing in a scroll pane like that"). A
-wider window, or a taller one that isn't upright, gives the screens more room, which their panes and lists take.
+wider window, or a taller one that isn't upright, gives the screens more room, which their panes and lists take. The
+player can have all of it larger or smaller than the window's fit: UI scale (§2.107).
 
 **Colors.** The ones that change with the game:
 
@@ -2559,7 +2574,7 @@ The mockups show no screen for this; it is decided here.
 
 ### Settings
 One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language),
-Video (Picture size, Full screen, Reduce motion, then under a smaller title, Graphics enhancements: Sharp text, Sharp
+Video (Picture size, UI scale, Full screen, Reduce motion, then under a smaller title, Graphics enhancements: Sharp text, Sharp
 HUD, Smooth motion, Fill the window, each Off / On, all on at first), Audio (Music, Sound effects), Online (Input
 delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with its key and its pad
 button, each rebindable), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).

@@ -16,7 +16,7 @@ use crate::games::{Games, Notice, Ready, State};
 use crate::input::{Action, Bindings, KeyPress, Keys, Pad, Scroll, menu_action, scroll_key};
 use crate::nav::{Did, Direction, Key, Nav, Rect};
 use crate::screens::{self, Screen, ScreenId};
-use crate::settings::Settings;
+use crate::settings::{Settings, UI_SCALES};
 use crate::sound::{Cue, Sound};
 use nettai_frontend::game::Enhancements;
 use nettai_dialogs::Filter;
@@ -199,7 +199,8 @@ pub struct Scale {
     /// The upright phone's layout: one column, what is chosen from opened as sheets.
     pub phone: bool,
     /// A phone's held sideways (docs/design/app-ui.md §2.103): the desktop's panes side by side at the upright
-    /// phone's sizes, what the upright phone opens as a sheet beside them as a pane.
+    /// phone's sizes, what the upright phone opens as a sheet beside them as a pane. A window's too, elsewhere, at a
+    /// UI scale past 100%, which leaves less room than the desktop's layout is drawn for (§2.107).
     pub sideways: bool,
     size: (u32, u32),
     /// The window in units, as the ground's patterns were last drawn for.
@@ -861,6 +862,7 @@ impl Shell {
     /// its safe area keeps less (an iPhone SE's, an Android phone's side without its camera) the panes don't run onto
     /// the screen's edge.
     fn sides(&self, sideways: bool) -> (f32, f32) {
+        let sideways = sideways && cfg!(any(target_os = "ios", target_os = "android"));
         let ui = self.ui();
         let (left, right) = (ui.get_safe_left(), ui.get_safe_right());
         if sideways { (left.max(SIDEWAYS_EDGE), right.max(SIDEWAYS_EDGE)) } else { (left, right) }
@@ -999,9 +1001,11 @@ impl Shell {
         let (across, down) = (inset(ui.get_safe_left(), ui.get_safe_right()), inset(ui.get_safe_top(), ui.get_safe_bottom()));
         let (width, height) = ((size.width as f32 / os - across).max(1.0), (size.height as f32 / os - down).max(1.0));
         let phone = width < 0.8 * height;
-        // (Sideways: a phone's app, its window wider than tall and short. A desktop's window never is, however
+        // (Sideways: a phone's app, its window wider than tall and short. A desktop's window never is for being
         // short: its layout scales down. Its sides keep a little room at least: `Shell::sides`.)
-        let sideways = cfg!(any(target_os = "ios", target_os = "android")) && !phone && height < SIDEWAYS_TALLEST;
+        let phone_app = cfg!(any(target_os = "ios", target_os = "android"));
+        let zoom = if phone_app || phone { 1.0 } else { UI_SCALES[self.settings.ui_scale_at()] as f32 / 100.0 };
+        let sideways = zoom > 1.0 || (phone_app && !phone && height < SIDEWAYS_TALLEST);
         let width = match sideways {
             true => {
                 let (left, right) = self.sides(true);
@@ -1011,10 +1015,10 @@ impl Shell {
         };
         let unit = if phone {
             width / 390.0
-        } else if sideways {
+        } else if phone_app && sideways {
             (width / SIDEWAYS_WIDTH).min(height / SIDEWAYS_HEIGHT)
         } else {
-            (width / 1280.0).min(height / 800.0)
+            zoom * (width / 1280.0).min(height / 800.0)
         }
         .max(0.2);
         Some(Scale { os, unit, phone, sideways, size: (size.width, size.height), ground: self.scale.ground })
@@ -1033,9 +1037,9 @@ impl Shell {
 
     /// Fit the layout to the window: one unit is a 1280th of its width or an 800th of its height, whichever is
     /// less (upright, a 390th of its width; a phone's held sideways, a 734th of its width or a 372nd of its height),
-    /// and the window's scale is set to that. A short window makes the whole layout smaller: no screen is laid out
-    /// shorter than the reference and scrolled. True if the layout turned between the desktop's, the upright
-    /// phone's and the sideways one.
+    /// times the UI scale set, and the window's scale is set to that. A short window makes the whole layout smaller:
+    /// no screen is laid out shorter than the reference and scrolled. True if the layout turned between the
+    /// desktop's, the upright phone's and the sideways one.
     fn fit_window(&mut self) -> bool {
         let Some(fit) = self.window_fit() else { return false };
         let ui = self.ui();
@@ -1047,6 +1051,10 @@ impl Shell {
             self.touch.forget();
         }
         let resized = self.unfitted(&fit);
+        // (Laid out anew in the same window: what has the focus stays in view.)
+        if resized && fit.size == self.scale.size {
+            self.nav.laid_out_anew();
+        }
         self.scale = Scale { size: (size.width, size.height), ground: self.scale.ground, ..fit };
         if resized {
             // (Slint's own scale is the system's times the unit: its `px` are the UI's units.)

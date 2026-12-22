@@ -456,7 +456,7 @@ export component PatchCardsTab inherits Rectangle {
     property <length> pane-y: Theme.sideways ? 0px : root.top + 104px + 12px;
     // Three columns, as the NaviCust's: the build's cards, the library, and what the cards add up to (EFFECTS over
     // BUGS). (Sideways two: the cards, with what they add up to at the frame's foot, and the library.)
-    property <length> pane-width: Theme.sideways ? (root.width - 12px) / 2 + 24px : 500px;
+    property <length> pane-width: Theme.sideways ? (root.width - 12px) / 2 + (root.width < 700px ? 0px : 24px) : 500px;
     // (Down to 18 over the tab's foot, as the folder's: 482 at the reference window. Sideways, to the foot.)
     property <length> pane-height: root.height - root.pane-y - (Theme.sideways ? 0px : 18px);
     property <length> library-x: root.pane-width + (Theme.sideways ? 12px : 24px);
@@ -572,7 +572,8 @@ export component PatchCardsTab inherits Rectangle {
         y: root.pane-y;
         width: max(0px, counts.x - 12px - self.x);
         height: 44px;
-        visible: !Theme.phone;
+        // (Its tab says it as well, where the counts leave it no room.)
+        visible: !Theme.phone && (!Theme.sideways || self.preferred-width <= self.width);
         text: I18n.upper(@tr("Patch cards"));
         color: PatchCardsView.in-library ? Theme.muted : Theme.cursor;
     }
@@ -591,7 +592,7 @@ export component PatchCardsTab inherits Rectangle {
     // (What is wrong with the cards: on a phone's header, after the counts, before CLEAR; sideways after the title,
     // before the counts, as there is no strip.)
     ProblemNote {
-        x: Theme.sideways ? cards-title.x + cards-title.preferred-width + 12px : counts.x + counts.width + 16px;
+        x: Theme.sideways ? cards-title.x + (cards-title.visible ? cards-title.preferred-width + 12px : 0px) : counts.x + counts.width + 16px;
         y: counts.y;
         width: max(0px, (Theme.sideways ? counts.x : clear.x + clear.pad) - 12px - self.x);
         visible: Theme.handheld;

@@ -13,6 +13,10 @@ use std::collections::BTreeMap;
 /// The most a name is, as the lobby carries it.
 pub const NAME_LENGTH: usize = nettai_frontend::lobby::NAME_LENGTH;
 
+/// The UI scales offered, in percent: at 100 the layout's reference window fills the window (docs/app.md §9,
+/// "Scaling").
+pub const UI_SCALES: [u32; 10] = [50, 60, 70, 80, 90, 100, 125, 150, 175, 200];
+
 /// What the file keeps.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -25,6 +29,8 @@ pub struct Settings {
     pub game: Option<String>,
     /// The most the battle's picture is, in multiples of 240 by 160; 0: the largest that fits.
     pub picture_size: u32,
+    /// How large the UI is, in percent ([`UI_SCALES`]); a phone's app has no use for it.
+    pub ui_scale: u32,
     pub full_screen: bool,
     /// Motion turned down: everything is a cut. None: as the system asks.
     pub reduce_motion: Option<bool>,
@@ -73,6 +79,7 @@ impl Default for Settings {
             language: None,
             game: None,
             picture_size: 0,
+            ui_scale: 100,
             full_screen: false,
             reduce_motion: None,
             check_updates: true,
@@ -93,6 +100,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Where the UI's scale is among those offered: the nearest one, whatever the file says.
+    pub fn ui_scale_at(&self) -> usize {
+        (0..UI_SCALES.len()).min_by_key(|&i| UI_SCALES[i].abs_diff(self.ui_scale)).unwrap_or(0)
+    }
+
     /// The graphics enhancements battles are drawn with.
     pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
         nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window, projection: self.projection }
@@ -195,6 +207,17 @@ impl Settings {
 mod tests {
     use super::*;
     use i_slint_backend_winit::winit::keyboard::KeyCode;
+
+    /// The UI's scale is one of those offered, whatever the file says, and at first the window's fit.
+    #[test]
+    fn a_ui_scale_is_one_offered() {
+        let at = |ui_scale| UI_SCALES[Settings { ui_scale, ..Settings::default() }.ui_scale_at()];
+        assert_eq!(UI_SCALES[Settings::default().ui_scale_at()], 100);
+        for scale in UI_SCALES {
+            assert_eq!(at(scale), scale);
+        }
+        assert_eq!((at(0), at(130), at(1000)), (50, 125, 200));
+    }
 
     /// Settings read back as written; a file of other keys, or none, is the defaults.
     #[test]

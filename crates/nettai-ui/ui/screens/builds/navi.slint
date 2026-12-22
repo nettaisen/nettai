@@ -324,7 +324,8 @@ component ChoiceSeg inherits Rectangle {
 export component NaviTab inherits Rectangle {
     // (The grid: a desktop's. A phone's is its sheet, `NaviOverlay`; held sideways it is at the right, four across,
     // under the ruleset's select, EDIT and PRACTICE, the panel at the left: docs/design/app-ui.md §2.103.)
-    property <int> columns: 4;
+    // (Three across where the tab is narrow, as at a large UI scale: the names keep their room.)
+    property <int> columns: Theme.sideways && self.width < 700px ? 3 : 4;
     property <length> gap: Theme.sideways ? 8px : 12px;
     // The build's navi's panel: beside the grid, the tab's height; on a phone the tab's width, as tall as what it shows
     // up to the room the ruleset's row and PRACTICE leave under it, where its forms scroll (as they do sideways, in

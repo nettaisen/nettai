@@ -63,7 +63,7 @@ impl ControlExt for Control {
             C::ProgramsClose | C::ProgramsSearch => Part::Programs,
             C::ResultGo => Part::Result,
             C::RulesAll | C::RulesCategories | C::RulesCategory | C::RulesDelete | C::RulesDuplicate | C::RulesExport | C::RulesImport | C::RulesItems | C::RulesItemsAll | C::RulesItemsNone | C::RulesLimits | C::RulesLimitsKind | C::RulesLimitsNumber | C::RulesLimitsReset | C::RulesName | C::RulesNone | C::RulesPair | C::RulesPairKeys | C::RulesPairPrograms | C::RulesSearch | C::RulesSet | C::RulesTab | C::RulesVersions => Part::Rules,
-            C::SetPage | C::SetAbout | C::SetArena | C::SetButton | C::SetDelay | C::SetEffects | C::SetFill | C::SetFolder | C::SetFullscreen | C::SetHud | C::SetKey | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetReset | C::SetSmooth | C::SetText | C::SetUpdates => Part::Set,
+            C::SetPage | C::SetAbout | C::SetArena | C::SetButton | C::SetDelay | C::SetEffects | C::SetFill | C::SetFolder | C::SetFullscreen | C::SetHud | C::SetKey | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetReset | C::SetSmooth | C::SetText | C::SetUiScale | C::SetUpdates => Part::Set,
             C::SheetClose | C::SheetDelete | C::SheetExport | C::SheetFile | C::SheetMoveDown | C::SheetMoveUp | C::SheetNavi | C::SheetRemove | C::SheetText | C::SheetWatch | C::SheetWatchFrom | C::SheetWatchMore => Part::Sheet,
             C::SourceChoose => Part::Source,
             C::UpnextAutoplay | C::UpnextClose | C::UpnextNext | C::UpnextRow => Part::Upnext,
@@ -86,7 +86,7 @@ impl ControlExt for Control {
             C::RulesItems | C::RulesItemsAll | C::RulesItemsNone => C::RulesItems,
             C::RulesLimits | C::RulesLimitsKind | C::RulesLimitsNumber | C::RulesLimitsReset => C::RulesLimits,
             C::RulesPair | C::RulesPairKeys | C::RulesPairPrograms => C::RulesPair,
-            C::SetPage | C::SetAbout | C::SetArena | C::SetButton | C::SetDelay | C::SetEffects | C::SetFill | C::SetFolder | C::SetFullscreen | C::SetHud | C::SetKey | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetReset | C::SetSmooth | C::SetText | C::SetUpdates => C::SetPage,
+            C::SetPage | C::SetAbout | C::SetArena | C::SetButton | C::SetDelay | C::SetEffects | C::SetFill | C::SetFolder | C::SetFullscreen | C::SetHud | C::SetKey | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetReset | C::SetSmooth | C::SetText | C::SetUiScale | C::SetUpdates => C::SetPage,
             C::SheetNavi => C::SheetNavi,
             _ => return None,
         })

@@ -591,6 +591,9 @@ component ProgramRowView inherits Rectangle {
     // The most colors a row of the list has (the colors' column is as wide as that many boxes).
     in property <int> most-colors;
     property <bool> choice: root.program.colors.length > 1;
+    // (A list too narrow for a name and its state side by side, held sideways at a large UI scale: the state under the
+    // name.)
+    property <bool> stacked: root.width < 200px;
     // (Each color a box 14 wide, 4 apart, at the row's right edge.)
     property <length> pitch: 18px;
     property <length> colors-width: root.choice ? root.program.colors.length * root.pitch - 4px : 0px;
@@ -622,8 +625,10 @@ component ProgramRowView inherits Rectangle {
 
     Text {
         x: 32px;
-        // (Up to its state's words, where it has any: a name is cut only where they meet.)
-        width: max(0px, root.state-right - (state.text == "" ? 0px : min(110px, state.preferred-width) + 8px) - 32px);
+        y: root.stacked && state.text != "" ? 3px : 0px;
+        height: root.stacked && state.text != "" ? 18px : parent.height;
+        // (Up to its state's words, where it has any, else its colors: a name is cut only where they meet.)
+        width: max(0px, (state.text != "" && !root.stacked ? root.state-right - min(110px, state.preferred-width) - 8px : root.choice ? root.colors-x - 8px : root.width - 8px) - 32px);
         text: root.program.name;
         color: root.program.flagged ? Theme.bad : root.program.state == ProgramState.not-allowed ? Theme.dim : Theme.text;
         font-family: Theme.body;
@@ -651,13 +656,15 @@ component ProgramRowView inherits Rectangle {
     }
 
     state := Text {
-        x: root.state-right - self.width;
-        width: 110px;
+        x: root.stacked ? 32px : root.state-right - self.width;
+        y: root.stacked ? 20px : 0px;
+        width: root.stacked ? max(0px, (root.choice ? root.colors-x - 8px : root.width - 8px) - 32px) : 110px;
+        height: root.stacked ? 16px : parent.height;
         text: root.program.state == ProgramState.placed ? (root.program.copies > 1 ? @tr("Placed ×{}", root.program.copies) : @tr("Placed")) : root.program.state == ProgramState.held ? @tr("In hand") : root.program.state == ProgramState.out ? @tr("Out of bounds") : root.program.state == ProgramState.not-allowed ? @tr("Not allowed") : "";
         color: root.program.state == ProgramState.held ? Theme.cursor : root.program.state == ProgramState.not-allowed ? Theme.bad : Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
-        horizontal-alignment: right;
+        horizontal-alignment: root.stacked ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1022,8 +1029,8 @@ export component NavicustTab inherits Rectangle {
     property <length> key-width: 4 * 20px + 3 * 16px + board-key-word.preferred-width + line-key-word.preferred-width + plus-key-word.preferred-width + (NavicustView.ring ? ring-key-word.preferred-width : -36px);
     property <int> key-lines: root.key-width > root.board-width ? 2 : 1;
     property <length> key-height: root.key-lines == 2 ? 36px : 14px;
-    // (The screenshot pass is told if the key doesn't fit even on two lines.)
-    property <bool> key-over: Theme.audit && root.key-lines == 2 && max(line-key.x + line-key.width, ring-key.x + ring-key.width) > root.board-width + 0.5px;
+    // (The screenshot pass is told if the key doesn't fit even on two lines. Sideways it is a column beside the board.)
+    property <bool> key-over: Theme.audit && !Theme.sideways && root.key-lines == 2 && max(line-key.x + line-key.width, ring-key.x + ring-key.width) > root.board-width + 0.5px;
     // The list, and the effects and bugs beside it (on a phone, a line each under the board). The board's column
     // is EXE6's board's width in every game, so the columns are where they are whatever the game.
     property <length> list-x: Theme.phone ? 0px : Theme.sideways ? (NavicustView.board ? root.frame-width + 12px : 0px) : 436px + 24px;

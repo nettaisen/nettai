@@ -327,7 +327,8 @@ component LibraryRowView inherits Rectangle {
     // (A phone's sheet has no room for the MB and the attack, nor a phone's pane sideways.)
     property <length> attack-x: Theme.handheld ? root.element-x : root.element-x - 8px - 40px;
     property <length> megabytes-x: Theme.handheld ? root.element-x : root.attack-x - 8px - 56px;
-    property <length> note-width: Theme.handheld ? 118px : 150px;
+    // (Its note's column on a desktop; a phone's row keeps for it what its words take, and the name has the rest.)
+    property <length> note-width: Theme.handheld ? min(118px, note.preferred-width) : 150px;
     property <length> note-x: root.megabytes-x - 8px - root.note-width;
     Rectangle {
         background: touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
@@ -366,7 +367,7 @@ component LibraryRowView inherits Rectangle {
         opacity: root.line.refused ? 0.5 : 1;
     }
 
-    Text {
+    note := Text {
         x: root.note-x + root.dx;
         width: root.note-width;
         text: root.line.note;
@@ -553,7 +554,8 @@ export component LibraryRowLook inherits Rectangle {
     in property <bool> removable;
     in property <bool> inert;
     property <length> end-x: self.width - 8px - root.end-width;
-    property <length> note-width: Theme.handheld ? 96px : 104px;
+    // (As the folder's library: a phone's row keeps what the note's words take.)
+    property <length> note-width: Theme.handheld ? min(96px, note-text.preferred-width) : 104px;
     property <length> note-x: root.end-x - (Theme.handheld ? 0px : 8px) - root.note-width;
     property <length> name-x: 8px + root.lead-width + 8px;
     // (The name's room, up to the note; the version's mark follows the name, a square of its color where the two don't
@@ -589,7 +591,7 @@ export component LibraryRowLook inherits Rectangle {
         opacity: root.refused ? 0.5 : 1;
     }
 
-    Text {
+    note-text := Text {
         x: root.note-x + root.dx;
         width: root.note-width;
         text: root.note;
@@ -674,9 +676,9 @@ export component FolderTab inherits Rectangle {
     // (The folder's tab starts 4 nearer the tab bar than the others: the strip, the two panes and their gaps
     // are the page's whole height.)
     property <length> top: -4px;
-    // (Sideways: no strip, and the two panes share the tab's width, the folder a little the wider.)
+    // (Sideways: no strip, and the two panes share the tab's width, the folder a little the wider where there is room.)
     property <length> pane-y: Theme.sideways ? 0px : root.top + 104px + 12px;
-    property <length> pane-width: Theme.sideways ? (root.width - 12px) / 2 + 24px : 528px;
+    property <length> pane-width: Theme.sideways ? (root.width - 12px) / 2 + (root.width < 700px ? 0px : 24px) : 528px;
     // The panes run down to 18 over the tab's foot (482 tall at the reference window: the folder's fifteen rows and
     // its header); the library's list fills its pane. (Sideways, to the tab's foot.)
     property <length> pane-height: root.height - root.pane-y - (Theme.sideways ? 0px : 18px);

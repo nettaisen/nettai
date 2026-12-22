@@ -13,7 +13,8 @@
 //!
 //! The app is held still for it: no animation, no sound device, the menu's reel stopped on one picture, the
 //! settings at their defaults and never written. `NETTAI_TOUR_LANGS=en,ja,pseudo` picks the languages,
-//! `NETTAI_TOUR_SIZES=desktop,phone` the sizes, `NETTAI_TOUR_GAME=<game>` the game selected.
+//! `NETTAI_TOUR_SIZES=desktop,phone` the sizes, `NETTAI_TOUR_SCALE=<percent>` the UI's scale,
+//! `NETTAI_TOUR_GAME=<game>` the game selected.
 //!
 //! **The motion probe** (`NETTAI_TOUR_MOTION=1`, with the same folder) is the pass with things moving: a
 //! still picture can't show an animation, so it takes a burst of shots through each (a screen leaving and the
@@ -271,10 +272,23 @@ fn begin(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) -> Rc<Tour> {
             .borrow_mut()
             .insert((t.tag.borrow().clone(), text.to_string()));
     });
+    if let Some(scale) = scale() {
+        app.borrow_mut().shell.settings.ui_scale = scale;
+    }
     if let Ok(game) = std::env::var("NETTAI_TOUR_GAME") {
         app.borrow_mut().shell.select_game(&game);
     }
     tour
+}
+
+/// The UI's scale asked for, in percent (`NETTAI_TOUR_SCALE`).
+fn scale() -> Option<u32> {
+    std::env::var("NETTAI_TOUR_SCALE").ok()?.parse().ok()
+}
+
+/// Whether the size is laid out as a phone's, upright or sideways (a desktop's is past 100%).
+fn handheld(size: &str) -> bool {
+    size == "phone" || scale().is_some_and(|scale| scale > 100)
 }
 
 /// The steps of one language at one size.
@@ -375,7 +389,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // (`NETTAI_TOUR_ONLY=play`, `replays`, `queue` or `keys`: those steps alone. `play-away-host` and `play-away-join`:
     // two apps on one machine, the host's window taken away from under their link.)
     match std::env::var("NETTAI_TOUR_ONLY").as_deref() {
-        Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, size == "phone"),
+        Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, handheld(size)),
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),
         Ok("keys") => return confirm_keys::steps(&mut add, &shot),
@@ -497,7 +511,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
 
     // Play, with a second player (its own steps: `screens/play/tour.rs`).
     taking.set(walks("play"));
-    crate::screens::play::tour::steps(&mut add, &shot, size == "phone");
+    crate::screens::play::tour::steps(&mut add, &shot, handheld(size));
     taking.set(walks("shell"));
 
     // Settings: the focus a step down; a value changed under the focus; a field being edited; a select's list;

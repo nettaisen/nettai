@@ -9,7 +9,7 @@ import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, I18n } from "../../theme.slint";
 import { Nav, Focusable, Control } from "../../nav.slint";
 import { Shell, Page, PadButton } from "../../shell.slint";
-import { Label, Note, Value, Mono, Heading, Button, ListView, RowBack, RowTouch, PanelBack, GroupTitle } from "../../widgets.slint";
+import { Label, Note, Value, Mono, Heading, Button, ListView, Scrollbar, RowBack, RowTouch, PanelBack, GroupTitle } from "../../widgets.slint";
 import { Arrive, Tween } from "../../motion.slint";
 
 // A package or a font in the list.
@@ -134,14 +134,15 @@ component LicenseText inherits Rectangle {
         }
     }
 
-    // Where the text is, as a thumb along its right edge.
-    Rectangle {
-        x: parent.width - 4px;
-        y: flick.height * (-flick.content-y) / max(1px, flick.content-height);
-        width: 4px;
-        height: flick.height * flick.height / max(1px, flick.content-height);
-        visible: root.span > 0.5px;
-        background: Theme.line;
+    Scrollbar {
+        x: parent.width - self.width;
+        height: parent.height;
+        view: flick.height;
+        content: flick.content-height;
+        scroll: -flick.content-y;
+        scroll-to(y) => {
+            flick.content-y = -clamp(y, 0px, root.span);
+        }
     }
 
     Note {

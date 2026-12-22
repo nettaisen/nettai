@@ -486,6 +486,9 @@ pub struct Nav {
     drawn: Option<(Rect, web_time::Instant)>,
     /// The focus was put somewhere by the app: it is scrolled into view once it is there.
     reveal_due: bool,
+    /// Where what has the focus was as the UI began to be laid out anew ([`Nav::laid_out_anew`]): it is scrolled into
+    /// view once it has moved.
+    moving: Option<Rect>,
     /// A dialog opened on its text field ([`Nav::open_editing`]): the field's edit begins once the focus is on it.
     edit_due: bool,
     /// The screen shown is leaving: the focus waits for the next one's controls, on nothing meanwhile.
@@ -522,6 +525,7 @@ impl Nav {
             told: None,
             drawn: None,
             reveal_due: false,
+            moving: None,
             edit_due: false,
             held: false,
             presses: 0,
@@ -761,6 +765,10 @@ impl Nav {
         let rect = self.focus.as_ref().and_then(|k| self.registry.borrow().rect(k));
         let focused = self.focus.clone().zip(rect);
         let nav = ui.global::<nettai_ui::Nav>();
+        if self.moving.is_some() && rect.is_some() && rect != self.moving {
+            self.moving = None;
+            self.reveal(ui);
+        }
         if focused != self.told {
             match &focused {
                 Some((key, _)) => {
@@ -801,6 +809,12 @@ impl Nav {
         nav.set_grabbed(self.grabbed());
         let after = self.told.as_ref().map(|(k, _)| *k);
         if after != before { after } else { None }
+    }
+
+    /// The UI is about to be laid out at another scale: what has the focus is scrolled into view again once it has
+    /// its new place.
+    pub fn laid_out_anew(&mut self) {
+        self.moving = self.focus.as_ref().and_then(|key| self.registry.borrow().rect(key));
     }
 
     /// Ask the page or the list the focus is in to scroll it into view (after a key moved it; a click is on

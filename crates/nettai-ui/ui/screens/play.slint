@@ -612,8 +612,10 @@ component LobbyCard inherits Rectangle {
 // them left out.)
 component WaitCard inherits Rectangle {
     property <length> pad: Theme.handheld ? 16px : 24px;
-    // (On a phone held sideways, in a card's 94: COPY at the top right, the words under the code.)
+    // (On a phone held sideways, in a card's 94: COPY at the top right, the words under the code. Narrower than a
+    // phone's, both are smaller: the code is never cut.)
     property <bool> short: Theme.sideways;
+    property <bool> narrow: root.short && root.width < 300px;
     PanelBack {
         side: 2;
         accent: false;
@@ -633,13 +635,15 @@ component WaitCard inherits Rectangle {
         width: parent.width - 2 * root.pad - (root.short ? copy.width + 12px : 0px);
         height: Theme.phone ? 48px : root.short ? 40px : 64px;
         text: PlayView.invite;
-        font-size: PlayView.invite-direct ? (Theme.handheld ? 20px : 28px) : (Theme.phone ? 40px : root.short ? 32px : 56px);
+        // (An address is as large as shows all of it.)
+        font-size: PlayView.invite-direct ? clamp(self.width / max(1, PlayView.invite.character-count) / 0.62, 11px, Theme.handheld ? 20px : 28px) : (Theme.phone ? 40px : root.narrow ? 28px : root.short ? 32px : 56px);
         letter-spacing: PlayView.invite-direct ? 0px : 2.2px;
     }
 
     copy := Button {
         x: root.short ? parent.width - root.pad - self.width : root.pad;
         y: Theme.phone ? 80px : root.short ? 12px : root.pad + 98px;
+        compact: root.narrow;
         nav: Control.wait-copy;
         text: PlayView.invite-direct ? I18n.upper(@tr("Copy address")) : I18n.upper(@tr("Copy code"));
     }
@@ -700,12 +704,14 @@ component WaitCard inherits Rectangle {
 // the joiner's VIEW), Open setups and the Custom timer. What is each player's own, the input delay and the
 // connection, is apart from them (`ConnectionFacts`).
 component MatchFacts inherits Rectangle {
+    // Held sideways in a window narrower than a phone's (a large UI scale): the cells closer still.
+    in property <bool> narrow;
     // The one row: each setting's name over its control, a cell as wide as the wider of the two, so the cells fit
     // whatever the language. Where each cell starts, and the row's width. (On a phone held sideways closer, its
     // steppers' values and the select narrower: the window's width holds it.)
-    property <length> gap: Theme.sideways ? 29px : 41px;
-    property <length> x1: Theme.sideways ? 14px : 24px;
-    property <length> value-width: Theme.sideways ? 52px : 84px;
+    property <length> gap: root.narrow ? 21px : Theme.sideways ? 29px : 41px;
+    property <length> x1: root.narrow ? 10px : Theme.sideways ? 14px : 24px;
+    property <length> value-width: root.narrow ? 42px : Theme.sideways ? 52px : 84px;
     property <length> x2: self.x1 + max(first-to-label.width, first-to.width) + self.gap;
     property <length> x3: self.x2 + max(ruleset-label.width, ruleset.width + 8px + rules.width) + self.gap;
     property <length> x4: self.x3 + max(open-label.width, open.width) + self.gap;
@@ -766,7 +772,7 @@ component MatchFacts inherits Rectangle {
     ruleset := Select {
         x: Theme.phone ? parent.width - rules.width - 8px - self.width : root.x2;
         y: Theme.phone ? root.line + (root.line - self.height) / 2 : root.control-y;
-        width: Theme.sideways ? 150px : 176px;
+        width: root.narrow ? 136px : Theme.sideways ? 150px : 176px;
         height: 36px;
         nav: Control.lobby-ruleset;
         value: PlayView.ruleset;
@@ -847,17 +853,21 @@ component MatchFacts inherits Rectangle {
 // things"): the input delay (the Settings' value, kept as it is changed; the other player never sees it) and the
 // connection's bars and round trip (nothing while nobody has come). As `MatchFacts`: a row, or a line each.
 component ConnectionFacts inherits Rectangle {
+    // One line, 44 tall, each name before its control (held sideways in a window narrower than a phone's).
+    in property <bool> narrow;
     property <length> gap: Theme.sideways ? 29px : 41px;
     property <length> x1: Theme.sideways ? 14px : 24px;
-    property <length> x2: self.x1 + max(delay-label.width, delay.width) + self.gap;
+    property <length> x2: root.narrow ? self.x1 + delay-label.width + 14px + delay.width + self.gap : self.x1 + max(delay-label.width, delay.width) + self.gap;
     out property <length> natural-width: self.x2 + max(ping-label.width, bars.width + 10px + ping.width) + root.x1;
+    // (The names as tall as the row, and the controls after them.)
+    property <bool> level: Theme.phone || root.narrow;
     property <length> line: 44px;
     property <length> name-y: 10px;
     property <length> name-height: 18px;
     property <length> control-y: 32px;
     property <length> control-height: 36px;
     property <brush> name-color: Theme.phone ? Theme.text : Theme.muted;
-    height: Theme.phone ? 2 * self.line : 78px;
+    height: Theme.phone ? 2 * self.line : root.narrow ? self.line : 78px;
     PanelBack {
         visible: !Theme.phone;
         accent: false;
@@ -865,15 +875,15 @@ component ConnectionFacts inherits Rectangle {
 
     delay-label := Value {
         x: Theme.phone ? 0px : root.x1;
-        y: Theme.phone ? 0px : root.name-y;
-        height: Theme.phone ? root.line : root.name-height;
+        y: root.level ? 0px : root.name-y;
+        height: root.level ? root.line : root.name-height;
         text: @tr("Input delay");
         color: root.name-color;
     }
 
     delay := Stepper {
-        x: Theme.phone ? parent.width - self.width : root.x1;
-        y: Theme.phone ? (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2;
+        x: Theme.phone ? parent.width - self.width : root.narrow ? root.x1 + delay-label.width + 14px : root.x1;
+        y: root.level ? (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2;
         nav: Control.lobby-delay;
         value: PlayView.input-delay;
         value-width: 48px;
@@ -882,9 +892,9 @@ component ConnectionFacts inherits Rectangle {
 
     Rectangle {
         x: root.x2 - (root.gap + 1px) / 2;
-        y: 14px;
+        y: root.narrow ? 10px : 14px;
         width: 1px;
-        height: 50px;
+        height: root.narrow ? 24px : 50px;
         visible: !Theme.phone;
         background: Theme.line;
     }
@@ -892,23 +902,23 @@ component ConnectionFacts inherits Rectangle {
     // The connection: its bars and the round trip, where a setting has its control.
     ping-label := Value {
         x: Theme.phone ? 0px : root.x2;
-        y: Theme.phone ? root.line : root.name-y;
-        height: Theme.phone ? root.line : root.name-height;
+        y: Theme.phone ? root.line : root.narrow ? 0px : root.name-y;
+        height: root.level ? root.line : root.name-height;
         text: @tr("Ping");
         color: root.name-color;
     }
 
     bars := Bars {
-        x: Theme.phone ? parent.width - ping.width - 10px - self.width : root.x2;
-        y: (Theme.phone ? root.line + (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2);
+        x: Theme.phone ? parent.width - ping.width - 10px - self.width : root.narrow ? root.x2 + ping-label.width + 14px : root.x2;
+        y: (root.narrow ? (root.line - self.height) / 2 : Theme.phone ? root.line + (root.line - self.height) / 2 : root.control-y + (root.control-height - self.height) / 2);
         level: PlayView.bars;
     }
 
     ping := Mono {
-        x: Theme.phone ? parent.width - self.width : root.x2 + bars.width + 10px;
-        y: Theme.phone ? root.line : root.control-y;
+        x: Theme.phone ? parent.width - self.width : bars.x + bars.width + 10px;
+        y: Theme.phone ? root.line : root.narrow ? 0px : root.control-y;
         width: 60px;
-        height: Theme.phone ? root.line : root.control-height;
+        height: root.level ? root.line : root.control-height;
         horizontal-alignment: Theme.phone ? right : left;
         text: PlayView.ping < 0 ? "" : @tr("{} ms", PlayView.ping);
     }
@@ -941,7 +951,8 @@ export component PlayScreen inherits Page {
     // in the same order. On a phone held sideways (docs/design/app-ui.md §2.103) the list in a panel at the left; at
     // the right the chosen build's card (`BuildCard`, the overview having no room), HOST 52 tall under it, the code
     // and JOIN under that, and DIRECT CONNECT at the foot's right with the reserved line beside it.
-    property <length> list-width: Theme.sideways ? 290px : 400px;
+    // (Sideways a window at a large UI scale can be narrower than any phone: the card keeps its room for a name.)
+    property <length> list-width: Theme.sideways ? min(290px, self.body-width * 0.42) : 400px;
     property <length> side-x: root.list-width + (Theme.sideways ? 12px : 24px);
     property <length> side-width: self.body-width - root.side-x;
     // (Sideways: the card's height, and where HOST's row, the code's and the foot's are.)
@@ -963,7 +974,10 @@ export component PlayScreen inherits Page {
     // desktop's places are as tall as the wait's practice battle at twice the battle's size (480 by 320), 80
     // apart (VS between them); a phone's are cards, one over the other. Held sideways (docs/design/app-ui.md §2.103)
     // the cards are side by side, 94 tall, 54 apart (VS between them); the match's settings under them in one row; and
-    // at the foot this player's connection with the buttons beside it, 52 tall, the reserved line over them.
+    // at the foot this player's connection with the buttons beside it, 52 tall, the reserved line over them. In a
+    // window narrower than a phone's (a large UI scale: §2.107) the connection is one line under the settings, and the
+    // buttons have the foot to themselves.
+    property <bool> narrow: Theme.sideways && self.body-width < 720px;
     property <length> vs-width: Theme.sideways ? 54px : 80px;
     property <length> place-width: Theme.phone ? self.body-width : Theme.sideways ? (self.body-width - self.vs-width) / 2 : 480px;
     property <length> place-height: Theme.phone ? 126px : Theme.sideways ? 94px : 320px;
@@ -1101,6 +1115,7 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? 136px : Theme.sideways ? 12px : 24px;
                 width: Theme.phone ? root.body-width - 8px - root.more-width : self.natural-width;
                 visible: !root.none;
+                compact: Theme.sideways && root.side-width < 400px;
                 nav: Control.edit;
                 text: I18n.upper(@tr("Edit"));
                 enabled: root.usable;
@@ -1202,14 +1217,14 @@ export component PlayScreen inherits Page {
 
             Note {
                 x: (Theme.phone ? 0px : root.side-x) + (PlayView.message-problem ? 9px : 0px);
-                y: root.line-y;
+                y: root.line-y - (Theme.sideways ? 9px : 0px);
                 width: (Theme.phone ? root.body-width : Theme.sideways ? root.side-width - 12px - 160px : root.side-width) - (PlayView.message-problem ? 9px : 0px);
-                height: Theme.phone ? 40px : 18px;
+                height: Theme.phone ? 40px : Theme.sideways ? 36px : 18px;
                 vertical-alignment: Theme.phone ? top : center;
                 text: PlayView.message;
                 color: PlayView.message-quiet ? Theme.muted : Theme.bad;
                 font-size: 12px;
-                wrap: Theme.phone ? word-wrap : no-wrap;
+                wrap: Theme.handheld ? word-wrap : no-wrap;
                 overflow: elide;
             }
         }
@@ -1223,7 +1238,9 @@ export component PlayScreen inherits Page {
     // invite's code (`WaitCard`), the player's own the practice battle (on a phone their card, the battle asked for
     // with PRACTICE, filling the window), and the buttons are the way out alone; the match's settings are the
     // host's to set already (the user: "the host should be able to change settings before the joiner joins").
-    if PlayView.part == PlayPart.lobby: Rectangle {
+    if PlayView.part == PlayPart.lobby: lobby := Rectangle {
+        // (Held sideways, where the foot's buttons start: beside the connection.)
+        property <length> beside: root.narrow ? 0px : connection.width + 14px;
         x: 0;
         y: 0;
         width: root.body-width;
@@ -1336,6 +1353,7 @@ export component PlayScreen inherits Page {
             }
 
             match-facts := MatchFacts {
+                narrow: root.narrow;
                 x: Theme.phone ? 0px : Theme.sideways ? 0px : (root.body-width - self.natural-width - 24px - connection.natural-width) / 2;
                 y: Theme.phone ? root.facts-top : root.facts-top + 22px;
                 width: Theme.phone ? root.body-width : Theme.sideways ? max(self.natural-width, root.body-width) : self.natural-width;
@@ -1348,13 +1366,15 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? match-facts.y + match-facts.height + 12px : Theme.sideways ? match-facts.y + match-facts.height + 8px : root.facts-top;
                 width: Theme.phone ? root.body-width : connection.width;
                 height: 14px;
+                visible: !root.narrow;
                 text: I18n.upper(@tr("Your connection"));
             }
 
             connection := ConnectionFacts {
+                narrow: root.narrow;
                 x: Theme.phone ? 0px : Theme.sideways ? 0px : match-facts.x + match-facts.width + 24px;
-                y: Theme.phone ? match-facts.y + match-facts.height + 32px : Theme.sideways ? root.body-height - self.height : match-facts.y;
-                width: Theme.phone ? root.body-width : self.natural-width;
+                y: Theme.phone ? match-facts.y + match-facts.height + 32px : root.narrow ? match-facts.y + match-facts.height + 8px : Theme.sideways ? root.body-height - self.height : match-facts.y;
+                width: Theme.phone || root.narrow ? root.body-width : self.natural-width;
 
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
@@ -1366,9 +1386,9 @@ export component PlayScreen inherits Page {
             // other two half of it each under it; held sideways the three beside the connection, READY taking what
             // the other two leave, each 52 tall.)
             ready := Button {
-                x: Theme.phone ? 0px : Theme.sideways ? (connection.width + 14px) : (root.body-width - self.width - change.width - leave.width - 24px) / 2;
+                x: Theme.phone ? 0px : Theme.sideways ? lobby.beside : (root.body-width - self.width - change.width - leave.width - 24px) / 2;
                 y: root.buttons-top;
-                width: Theme.phone ? root.body-width : Theme.sideways ? root.body-width - (connection.width + 14px) - change.width - leave.width - 16px : 184px;
+                width: Theme.phone ? root.body-width : Theme.sideways ? root.body-width - lobby.beside - change.width - leave.width - 16px : 184px;
                 visible: !PlayView.waiting;
                 enabled: !PlayView.waiting;
                 nav: Control.lobby-ready;
@@ -1404,9 +1424,9 @@ export component PlayScreen inherits Page {
             // EXIT's place; on a phone PRACTICE before it, which starts the practice battle filling the window (held
             // sideways the two in READY's row).
             train := Button {
-                x: Theme.sideways ? (connection.width + 14px) : 0px;
+                x: Theme.sideways ? lobby.beside : 0px;
                 y: root.buttons-top;
-                width: Theme.sideways ? root.body-width - (connection.width + 14px) - cancel.width - 8px : root.body-width;
+                width: Theme.sideways ? root.body-width - lobby.beside - cancel.width - 8px : root.body-width;
                 visible: PlayView.waiting && Theme.handheld;
                 enabled: PlayView.waiting && Theme.handheld;
                 nav: Control.wait-train;
@@ -1430,9 +1450,9 @@ export component PlayScreen inherits Page {
             // The reserved line: who is waited for, that the link is being made again, why the match before
             // ended, or what keeps this player's build from being played.
             Message {
-                x: Theme.sideways ? (connection.width + 14px) : 0px;
+                x: Theme.sideways ? lobby.beside : 0px;
                 y: Theme.sideways ? root.buttons-top - 26px : root.buttons-top + (Theme.phone ? 112px : 64px);
-                width: Theme.sideways ? root.body-width - (connection.width + 14px) : root.body-width;
+                width: Theme.sideways ? root.body-width - lobby.beside : root.body-width;
                 text: PlayView.note == LobbyNote.reconnecting ? @tr("Reconnecting {} s", PlayView.note-seconds) : PlayView.note == LobbyNote.unusable ? PlayView.note-problem : PlayView.note-error != "" ? PlayView.note-error : PlayView.note == LobbyNote.you ? @tr("Waiting for you to ready up.") : PlayView.note == LobbyNote.them ? @tr("Waiting for your opponent to ready up.") : "";
                 tone: PlayView.note-error != "" || PlayView.note == LobbyNote.reconnecting || PlayView.note == LobbyNote.unusable ? Theme.bad : Theme.muted;
                 mark: PlayView.note == LobbyNote.unusable;
@@ -1738,7 +1758,7 @@ component Scrub inherits TouchArea {
 // (`Play::scroll`). It takes no keys: the match goes on under it.
 export component MatchPeek inherits Rectangle {
     // (Sideways each half the window, less the gap between them.)
-    property <length> sheet-width: Theme.sideways ? (self.width - 12px) / 2 : min(430px, self.width - 2 * Theme.margin);
+    property <length> sheet-width: Theme.sideways ? (self.width - 2 * Theme.margin - 12px) / 2 : min(430px, self.width - 2 * Theme.margin);
     // (Over the menu they leave its footer in view.)
     property <length> room: self.height - 2 * Theme.margin - (Shell.battle-menu ? Theme.footer : 0px);
     property <length> half: (root.room - Theme.margin) / 2;
