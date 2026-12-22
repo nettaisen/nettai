@@ -25,7 +25,7 @@ is the battle once `f + 1` ticks have run. getgud's tick `t` is the state after 
   (one byte for A, B and the directions; four with a choice), the round and match markers and the sender's input
   delay (a marker, for a replay's sake); and the frame's meta, the sender's tick advantage. A frame costs 6 bytes at no
   latency, 9 at 2 frames, 17 at 5 and 28 at 10 (the unacknowledged window grows with the round trip) (§4.6).
-- **Transport**: a WebRTC data channel, unordered and without retransmits (nettai-rtc: str0m natively, the
+- **Transport**: a WebRTC data channel, unordered and without retransmits (nettai-rtc on deacy: str0m natively, the
   browser's on wasm32), met in a room of the signaling server (`signaling/`, a Cloudflare Worker: a player asks
   it for a room, it picks the room's code, and the other player joins by that code) or directly (a host's UDP port,
   joined by its address). The two leave the room once their connection is through, having agreed over it on the
@@ -779,15 +779,16 @@ reconnecting, so that a drop the link mends doesn't end the lobby. Then, each fr
 
 ### 4.8 WebRTC: rooms, direct connect, reconnection
 
-nettai-rtc carries the frames on a WebRTC data channel, as Tango does. Natively the connection is str0m (pure Rust,
-sans I/O: ICE, DTLS with dimpl and RustCrypto, SCTP), its sockets, timers, candidates and TURN relays nettai-rtc's
-own (`native::rtc`); on wasm32 it is the browser's `RTCPeerConnection` and data channels (`web::rtc`, which began as
-datachannel-facade's web backend and drives the browser's API directly). Both are behind one API (`rtc`): calls, and events the caller takes
-in turn (`rtc::Event`: this side's description, its candidates, the state, a channel open or closed, a message),
-with no callbacks, so the connection above them is one module for both targets (`peer`). It took the place of
-libdatachannel (C++ with Mbed TLS, through datachannel-facade), which had taken the `rtc` crate's (webrtc-rs's
-sans-I/O WebRTC, driven from the frame loop); dcbench in the verify workspace measured str0m against it
-(nettai-verify tools/dcbench). nettai-rtc keeps everything above the connection: the link and its reconnection.
+nettai-rtc carries the frames on a WebRTC data channel, as Tango does. The connection is
+[deacy](https://github.com/tangobattle/deacy)'s, a crate split out of nettai-rtc and shared with Tango. Natively it is
+str0m (pure Rust, sans I/O: ICE, DTLS with dimpl and RustCrypto, SCTP), its sockets, timers, candidates and TURN
+relays deacy's own; on wasm32 it is the browser's `RTCPeerConnection` and data channels. Both are behind one API:
+calls, and events the caller takes in turn (`deacy::Event`: this side's description, its candidates, the state, a
+channel open or closed, a message), with no callbacks, so the connection above them is one module for both targets
+(`peer`). str0m took the place of libdatachannel (C++ with Mbed TLS, through datachannel-facade), which had taken the
+`rtc` crate's (webrtc-rs's sans-I/O WebRTC, driven from the frame loop); dcbench in the verify workspace measured
+str0m against it (nettai-verify tools/dcbench). nettai-rtc keeps everything above the connection: the link and its
+reconnection.
 Where the two meet is nettai-signaling's: the signaling protocol, a client in a room on its WebSocket, and the test
 server, which carry what the link says without reading it. Neither depends on an engine crate. Two layers:
 
@@ -810,7 +811,7 @@ on says whose it is: the two are told apart at no cost, and a frame has no byte 
 one channel was the other way, and would have cost every frame a byte. `Link::send` and `Link::recv` carry only the
 game's channel.
 
-**The backend** never waits on the caller's thread. Natively each connection is a task on nettai-rtc's own runtime
+**The backend** (deacy's) never waits on the caller's thread. Natively each connection is a task on deacy's own runtime
 (tokio, one thread of its own, so the app's other work can't hold a datagram up): it waits on the connection's
 sockets, str0m's next timeout and the servers' names resolved, and hands str0m's output on, datagrams to the sockets
 (or through a TURN relay) and events to the connection's queue; a send goes out on the caller's thread, under the
@@ -1006,7 +1007,7 @@ codec of their own), which refuses other credentials; its username and password 
 its owner's step (`npx wrangler deploy`).
 
 **Direct connect** (native only) exchanges nothing before ICE: there are no descriptions, each side starting ICE,
-DTLS and SCTP knowing what one would have told it (str0m's direct API: `rtc::PeerConnection::start_direct`). It is
+DTLS and SCTP knowing what one would have told it (str0m's direct API: `deacy::PeerConnection::start_direct`). It is
 built on what the native connection can do and a browser can't: a fixed local port, local ICE credentials of the
 caller's choosing, a start without descriptions, and no DTLS fingerprint check. The ICE credentials are fixed (the
 joiner's username fragment is its nonce, drawn once a link, and the connection's generation); the joiner is told

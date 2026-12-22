@@ -78,7 +78,7 @@ jobs:
           path: ${{ runner.temp }}/icons
       - name: Rust
         run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-      # (Windows on Arm: ring and aws-lc-sys compile their C and assembly for arm64 with LLVM's clang and clang-cl,
+      # (Windows on Arm: ring compiles its C and assembly for arm64 with LLVM's clang and clang-cl,
       # which the image has; on the PATH for the build.)
       - name: LLVM
         if: matrix.arch == 'arm64'

@@ -1,14 +1,12 @@
-//! One WebRTC connection and its data channels, on `crate::rtc`'s one API on
-//! both targets: nettai-rtc's own natively (`platform::native::rtc`, on
-//! str0m: its sockets, timers, ICE, DTLS and SCTP driven on a thread of this
-//! crate's) and the browser's on wasm32 (`platform::web::rtc`: its
-//! `RTCPeerConnection` and data channels). So this module is the same on
-//! both targets: each backend puts what it learns in a queue (natively from
-//! the connections' thread; on the web from the browser's handlers and
-//! Promises, on the page's one thread), and the calls here take from it
-//! ([`crate::rtc`]'s `poll`), never waiting, from the caller's frame loop.
+//! One WebRTC connection and its data channels: deacy's, one API on both
+//! targets (natively str0m, its sockets, timers, ICE, DTLS and SCTP driven on
+//! a thread of deacy's; the browser's `RTCPeerConnection` and data channels on
+//! wasm32). So this module is the same on both targets: deacy puts what a
+//! connection learns in a queue, and the calls here take from it
+//! ([`deacy::PeerConnection::poll`]), never waiting, from the caller's frame
+//! loop.
 //!
-//! **Candidates and servers** are the backend's: natively a host candidate on
+//! **Candidates and servers** are deacy's: natively a host candidate on
 //! each of the machine's interfaces, one STUN server asked for the address the
 //! Internet sees, a relayed address on up to two TURN servers (over UDP), their
 //! names resolved off the caller's thread; the browser does the same its own
@@ -35,7 +33,8 @@
 
 use std::collections::VecDeque;
 
-use crate::rtc::{self, ChannelId, ChannelOptions, Configuration, Event, SdpType, State};
+use deacy::{ChannelId, ChannelOptions, Configuration, Event, SdpType, State};
+
 use crate::{Candidate, Config, Error, IceServer, Instant, Message, PeerEvent};
 
 /// The game's channel's label (both sides make it, negotiated: the label is
@@ -70,7 +69,7 @@ fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> Error + '_ {
 
 /// One WebRTC connection and its channels (the crate's docs).
 pub struct PeerConnection {
-    pub(crate) pc: rtc::PeerConnection,
+    pc: deacy::PeerConnection,
     game: ChannelId,
     link: ChannelId,
     events: VecDeque<PeerEvent>,
@@ -120,7 +119,7 @@ impl PeerConnection {
     /// A connection of `configuration` (its descriptions to come) with its
     /// two channels.
     pub(crate) fn new(configuration: Configuration, config: &Config) -> Result<PeerConnection, Error> {
-        let mut pc = rtc::PeerConnection::new(configuration).map_err(err("can't make a connection"))?;
+        let mut pc = deacy::PeerConnection::new(configuration).map_err(err("can't make a connection"))?;
         let game = pc.create_channel(GAME_LABEL, GAME_CHANNEL).map_err(err("can't make the game's data channel"))?;
         let link = pc.create_channel(LINK_LABEL, LINK_CHANNEL).map_err(err("can't make the link's data channel"))?;
         Ok(PeerConnection {
@@ -184,7 +183,7 @@ impl PeerConnection {
         if c.candidate.is_empty() {
             return Ok(());
         }
-        if !rtc::reaches(&c.candidate) {
+        if !deacy::reaches(&c.candidate) {
             return Ok(());
         }
         self.pc.add_remote_candidate(&c.candidate).map_err(err("can't take a candidate"))
@@ -337,7 +336,16 @@ impl Drop for PeerConnection {
 /// A connection's configuration in a room: its servers, relayed only if
 /// asked.
 fn configuration(config: &Config, servers: &[IceServer]) -> Configuration {
-    Configuration { ice_servers: servers.to_vec(), relay_only: config.relay_only, system: rtc::Options::in_room(config) }
+    let server = |s: &IceServer| deacy::IceServer { urls: s.urls.clone(), username: s.username.clone(), credential: s.credential.clone() };
+    Configuration {
+        ice_servers: servers.iter().map(server).collect(),
+        relay_only: config.relay_only,
+        // ICE checks for as long as a dial is given, so that a dial made while
+        // the path is out (or while a direct host's port is another
+        // connection's) connects as soon as it is back.
+        #[cfg(not(target_arch = "wasm32"))]
+        native: deacy::Options { checks_for: config.dial_timeout, ..deacy::Options::default() },
+    }
 }
 
 #[cfg(test)]

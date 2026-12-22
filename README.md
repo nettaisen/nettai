@@ -98,7 +98,8 @@ Esc opens the menu during a battle. Everything can be rebound in Settings.
   through a port of the GBA's M4A sound driver, so the music is the ROM's own song data.
 - **Netplay** runs on [getgud](https://github.com/tangobattle/getgud) (rollback) and
   [rennet](https://github.com/tangobattle/rennet) (inputs) over WebRTC data channels
-  ([str0m](https://github.com/algesten/str0m) on desktop, the browser's own on the web). Players meet through a
+  ([deacy](https://github.com/tangobattle/deacy): [str0m](https://github.com/algesten/str0m) on desktop, the
+  browser's own on the web). Players meet through a
   small signaling server, a Cloudflare Worker in `signaling/`, or connect directly.
 - **Verification** happens in a separate workspace: golden traces of real matches and thousands of recorded chip
   scenarios, compared frame by frame (and sound by sound) with the original games running in an emulator.

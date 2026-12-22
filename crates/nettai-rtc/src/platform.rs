@@ -1,8 +1,7 @@
 //! The system's side of the transport, one module chosen here as `system`:
-//! natively ([`native`]: the desktop's and a phone's) str0m's connections on
-//! sockets of this crate's, and direct connect; in a browser ([`web`]) its
-//! own connection. Each has `rtc` (the connection under [`crate::rtc`]),
-//! `direct` (direct connect, which a browser hasn't) and the randomness.
+//! [`native`] (the desktop's and a phone's) or [`web`] (a browser's). Each has
+//! `direct` (direct connect, which a browser hasn't) and the randomness. (The
+//! connections themselves are deacy's on both.)
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod native;

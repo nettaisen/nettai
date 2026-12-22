@@ -1476,7 +1476,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
 - **Updates:** Android's app updates itself from the release's APK (§19, "Updates"; nettai-updater's
   `platform/android.rs`). iOS's is its sideloading tool's (AltStore's source, §19): it has nettai-updater's
   `platform/none.rs`, the web's.
-- **Netplay:** nettai-rtc natively is str0m (pure Rust, its sockets on tokio), which builds for both; not tried.
+- **Netplay:** nettai-rtc natively is deacy's str0m (pure Rust, its sockets on tokio), which builds for both; not tried.
   On Android, reqwest's certificate checks (rustls-platform-verifier) are that crate's JNI set-up (`android_main`)
   and its Android component in the APK; the emulator's app downloaded the games' content over HTTPS with them.
 - **Lifecycle:** a battle doesn't catch up more than 250 ms after a stall (`MOST_ELAPSED`), so one resumed goes on
@@ -1507,7 +1507,7 @@ does. android-activity puts stdout and stderr on logcat (tagged RustStdoutStderr
 (RustPanic). The activity is `nettai.app.NettaiActivity` (Kotlin, crates/nettai/android), a GameActivity:
 androidx.games' games-activity 4.4.0, the version android-activity 0.6's `game-activity` feature is written for
 (winit's is `android-game-activity`). The app's build script links the NDK's compiler-rt builtins there, whose
-outline atomics aws-lc (str0m's DTLS) calls and rustc's `-nodefaultlibs` link leaves out.
+outline atomics compiled C may call and rustc's `-nodefaultlibs` link leaves out.
 
 **The window and the input: Slint's winit backend on the activity's loop.** Slint's selector offers Android its
 android-activity backend alone, which reads the activity's input itself and gives the app none of it. The app
@@ -4433,7 +4433,7 @@ and appimagetool.
   `nettai-win-arm64-Portable.zip` (`win-arm64`), each packed with the channel as its Velopack runtime (`--runtime`:
   Velopack's installer, updater and launcher for that architecture). vpk signs every program in it (the app's, ffmpeg, Velopack's
   installer and updater) with the certificate `$env:WINDOWS_CERTIFICATE_PATH` names, if one does. Building for
-  Windows on Arm needs LLVM's `clang` and `clang-cl` on the PATH besides MSVC (ring and aws-lc-sys compile their C
+  Windows on Arm needs LLVM's `clang` and `clang-cl` on the PATH besides MSVC (ring compiles its C
   and assembly for arm64 with them).
 - **macOS** (`packaging/macos/package.sh`, `Info.plist`): `nettai.app` (bundle id `net.n1gp.nettai`;
   the content in `Contents/Resources/`, where the content lookup finds it), zipped, one per architecture, so that a
@@ -4494,7 +4494,7 @@ A package's build sets `NETTAI_PACKAGED`: it then has no development content dir
 only the content it downloads into its store (§20). The app builds without the content submodules, and the
 workflow's build jobs check none out. The version is `$NETTAI_VERSION` (`-Version` on Windows), else the app crate's.
 
-A build needs no CMake: the gamepads are anypad's and nettai-rtc's WebRTC is str0m, both Rust, where SDL and
+A build needs no CMake: the gamepads are anypad's and the WebRTC is deacy's str0m, both Rust, where SDL and
 libdatachannel needed it. On Windows on Arm it needs LLVM's `clang` and `clang-cl` (above).
 
 The workflow (`.github/workflows/release.yml`) is run by hand on main (`gh workflow run release.yml --ref main`), after

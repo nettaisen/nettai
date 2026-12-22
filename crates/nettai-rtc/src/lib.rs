@@ -1,11 +1,9 @@
 //! Netplay's transport: WebRTC data channels between two players
-//! (docs/design/rollback.md §4.7, §4.8), one API on both targets: natively
-//! str0m (pure Rust, sans I/O: ICE, DTLS and SCTP), its sockets, timers,
-//! candidates and TURN relays this crate's, on a thread of its own
-//! (`platform::native::rtc`); on wasm32 the browser's `RTCPeerConnection` and
-//! data channels (`platform::web::rtc`, which began as datachannel-facade's web backend). It
-//! took libdatachannel's place natively (C++, through datachannel-facade),
-//! which had taken the `rtc` crate's.
+//! (docs/design/rollback.md §4.7, §4.8), one API on both targets. The
+//! connections are [`deacy`]'s, which was split out of this crate and is
+//! shared with Tango: natively str0m (pure Rust, sans I/O: ICE, DTLS and
+//! SCTP), its sockets, timers, candidates and TURN relays deacy's, on a thread
+//! of its own; on wasm32 the browser's `RTCPeerConnection` and data channels.
 //!
 //! What a game sends is a datagram: the netplay protocol's frames (and the
 //! lobby's messages before them), which tolerate loss, reordering and
@@ -19,9 +17,8 @@
 //!
 //! - [`PeerConnection`]: one WebRTC connection and its data channels, told
 //!   the other peer's description and candidates and handing over its own
-//!   ([`PeerEvent`]); event-driven, the backend's callbacks putting what
-//!   they learn in a queue its calls take from, so nothing waits: the
-//!   caller's frame loop polls.
+//!   ([`PeerEvent`]), from a queue its calls take from, so nothing waits:
+//!   the caller's frame loop polls.
 //! - [`Link`]: the channel a match is played on, which keeps a connection up:
 //!   it meets the other player (in an invite room of the signaling server,
 //!   nettai-signaling's: one it asks the server to make,
@@ -68,7 +65,6 @@
 mod link;
 mod peer;
 mod platform;
-mod rtc;
 
 pub use link::Link;
 pub use peer::PeerConnection;

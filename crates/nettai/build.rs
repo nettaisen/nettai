@@ -218,8 +218,8 @@ fn windows_icon() {
 }
 
 /// Android's library: the NDK's compiler-rt builtins linked in. rustc links with `-nodefaultlibs`, and C the library
-/// compiles calls their outline atomics (aws-lc's, under str0m's DTLS: `__aarch64_cas4_acq_rel`), which nothing else
-/// then defines. Where the archive is, the NDK's clang says (the one cc compiles the target's C with).
+/// compiles may call their outline atomics (`__aarch64_cas4_acq_rel`; aws-lc's did), which nothing else then
+/// defines. Where the archive is, the NDK's clang says (the one cc compiles the target's C with).
 fn android_builtins() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("android") {
         return;

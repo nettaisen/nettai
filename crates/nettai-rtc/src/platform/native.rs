@@ -1,13 +1,10 @@
-//! The native build's (the desktop's and a phone's): the WebRTC connections
-//! themselves, on str0m (`rtc`, behind `crate::rtc`'s API as the browser's
-//! is in the web build, so that `crate::peer` is one module on both), direct
-//! connect (`direct`), on what `rtc` can do and a browser can't, and the
-//! system's randomness.
+//! The native build's (the desktop's and a phone's): direct connect
+//! (`direct`), on what a native connection can do and a browser's can't, and
+//! the system's randomness.
 
 use crate::Error;
 
 pub(crate) mod direct;
-pub(crate) mod rtc;
 
 /// `bytes` filled from the system's cryptographic randomness.
 pub(crate) fn secure_random(bytes: &mut [u8]) -> Result<(), Error> {

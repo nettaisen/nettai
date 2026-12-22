@@ -1,8 +1,8 @@
 //! Direct connect (native only): a WebRTC connection to a host's address
 //! and port, with no signaling at all. Nothing is exchanged before ICE:
 //! there are no descriptions, each side starting ICE, DTLS and SCTP knowing
-//! what a description would have told it (str0m's direct API,
-//! `PeerConnection::start_direct`). It is built on what the native
+//! what a description would have told it
+//! ([`deacy::PeerConnection::start_direct`]). It is built on what the native
 //! connection can do and a browser can't: a fixed local port, local ICE
 //! credentials of the caller's choosing, a start without descriptions, and
 //! no DTLS fingerprint check.
@@ -43,7 +43,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 
-use crate::rtc::{Configuration, Options};
+use deacy::{Configuration, Options};
 
 use crate::link::Link;
 use crate::peer::PeerConnection;
@@ -79,7 +79,7 @@ fn candidate(addr: SocketAddr) -> Candidate {
 /// dial is given.
 fn configuration(config: &Config, bind: SocketAddr, ufrag: &str, pwd: &str) -> Configuration {
     Configuration {
-        system: Options {
+        native: Options {
             bind: Some(bind),
             ice_credentials: Some((ufrag.to_string(), pwd.to_string())),
             skip_fingerprint_check: true,
