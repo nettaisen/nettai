@@ -154,8 +154,29 @@ impl Target {
 }
 
 impl Gpu {
+    /// The first of the system's graphics APIs with a hardware GPU. On
+    /// Windows each has an instance of its own, DirectX 12 before Vulkan
+    /// (wgpu's order is the reverse), so that no Vulkan driver is loaded
+    /// where DirectX 12 works.
     pub(super) async fn new() -> Result<Self, String> {
-        let instance = Instance::default();
+        let apis: &[Backends] = if cfg!(windows) {
+            &[Backends::DX12, Backends::VULKAN]
+        } else {
+            &[Backends::all()]
+        };
+        let mut failed = Vec::new();
+        for &backends in apis {
+            let mut wanted = InstanceDescriptor::new_without_display_handle();
+            wanted.backends = backends;
+            match Self::on(Instance::new(wanted)).await {
+                Ok(gpu) => return Ok(gpu),
+                Err(e) => failed.push(e),
+            }
+        }
+        Err(failed.join("; "))
+    }
+
+    async fn on(instance: Instance) -> Result<Self, String> {
         let adapter = instance
             .request_adapter(&RequestAdapterOptions::default())
             .await
