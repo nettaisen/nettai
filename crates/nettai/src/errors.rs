@@ -279,6 +279,15 @@ impl ::log::Log for Sink {
     fn flush(&self) {}
 }
 
+/// Write each panic to the log file too, where a release build on Windows would lose it with stderr.
+pub fn log_panics() {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log("a panic", info);
+        before(info);
+    }));
+}
+
 /// Send the libraries' warnings to the log file.
 pub fn catch_library_logs() {
     let _ = OFFSET.set(*chrono::Local::now().offset());

@@ -81,6 +81,9 @@ pub(crate) fn with_app(f: impl FnOnce(&mut App)) {
 /// picture runs after that picture's compositor pass.
 fn graphics() -> Option<slint::wgpu_30::WGPUConfiguration> {
     let (instance, adapter, device, queue) = nettai_render::arena::context().ok()?;
+    if let Ok(name) = nettai_render::arena::adapter() {
+        errors::log("the window's graphics", &name);
+    }
     Some(slint::wgpu_30::WGPUConfiguration::Manual { instance, adapter, device, queue })
 }
 
@@ -106,11 +109,23 @@ fn select_backend(tour: bool) -> Result<(), slint::PlatformError> {
 /// The app: its window opened and its loop run (on the desktop till it ends; in the browser the page's loop runs
 /// it, and this returns once it is started).
 pub fn run() -> Result<(), slint::PlatformError> {
+    let ran = open();
+    // (A release build on Windows has no console: what stopped the app is told in the log.)
+    if let Err(e) = &ran {
+        errors::log("running the app", e);
+    }
+    ran
+}
+
+fn open() -> Result<(), slint::PlatformError> {
     // (Run by the installer or the updater, Velopack's hook does its part and the process ends here.)
     nettai_updater::startup();
-    // (An engine stop is the session's to report, as a value: kept off stderr.)
+    // (Before the engine's hook, which hands on every panic but the engine's.)
+    errors::log_panics();
+    // (An engine stop is the session's to report, as a value: kept out of the log and off stderr.)
     nettai_frontend::session::quiet_engine_panics();
     errors::catch_library_logs();
+    errors::log("starting", &format_args!("nettai {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
     let tour = std::env::var_os("NETTAI_TOUR").map(std::path::PathBuf::from);
     if cfg!(not(feature = "tour")) && tour.is_some() {
         eprintln!("nettai: this build has no screenshot pass (NETTAI_TOUR): build it with `--features tour`");
