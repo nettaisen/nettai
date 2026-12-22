@@ -4261,26 +4261,15 @@ name = "nettai-video"
 version = "0.1.0"
 dependencies = [
  "cfg_aliases",
- "js-sys",
  "mp4-atom",
- "ndk",
  "nettai-audio",
  "nettai-battle",
  "nettai-frontend",
  "nettai-match",
  "nettai-render",
  "nettai-threads",
- "objc2-audio-toolbox",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-video-toolbox",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
+ "vidja",
  "web-time",
- "windows",
 ]
 
 [[package]]
@@ -7520,6 +7509,27 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vidja"
+version = "0.1.0"
+source = "git+https://github.com/tangobattle/vidja#e261ecf3982d61441f256f03b2134b151a3626a7"
+dependencies = [
+ "cfg_aliases",
+ "js-sys",
+ "mp4-atom",
+ "ndk",
+ "objc2-audio-toolbox",
+ "objc2-core-audio-types",
+ "objc2-core-foundation",
+ "objc2-core-media",
+ "objc2-core-video",
+ "objc2-video-toolbox",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
+ "windows",
+]
 
 [[package]]
 name = "vtable"

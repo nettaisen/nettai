@@ -23,7 +23,7 @@ pub(crate) fn options(scale: u32, sides: Sides, part: &Part) -> Options {
     Options { scale, view: None, sides, part: part.clone(), titles: Titles::default() }
 }
 
-/// What the codecs are given of a video, every platform's (what [`Mp4`]
+/// What the codecs are given of a video, every platform's (what [`Encoder`]
 /// hands them as it comes): the picture, the sound and the info they are
 /// started with, then each frame's NV12 and each sound track's samples
 /// with it.
@@ -85,7 +85,7 @@ fn played(content: &Arc<Content>, replay: &Replay, view: u8, scale: usize) -> Ve
     while p.tick(nettai_battle::input::Keys::empty()) {
         p.present(&mut buffer, w, h);
         let mut nv12 = Vec::new();
-        crate::yuv::nv12(&[&buffer], w, h, &mut nv12);
+        vidja::nv12(&[&buffer], w, h, &mut nv12);
         let mut sound = Vec::new();
         p.take_samples(&mut sound);
         out.push((nv12, sound));
@@ -190,7 +190,7 @@ fn both_on_one_screen_is_the_viewers_both() {
         assert!(v.step_forward());
         v.present(&mut buffer, w, h);
         let mut nv12 = Vec::new();
-        crate::yuv::nv12(&[&buffer], w, h, &mut nv12);
+        vidja::nv12(&[&buffer], w, h, &mut nv12);
         assert!(nv12 == picture, "the picture of tick {}", v.position());
         v.take_samples(&mut heard);
     }
@@ -383,4 +383,28 @@ fn what_cant_be_made_is_refused() {
     let renderer = graphics(&five, 0x7C1F).renderer(Enhancements::NONE, None);
     let other = Viewer::with(&five, &replay, None, renderer, None, None).map_err(Error::Replay).err().unwrap();
     assert_eq!(other.to_string(), "the replay isn't played: the replay is of exe6, not exe5");
+}
+
+/// The platform's codecs make a replay's MP4: every tick a frame at the size asked for, and each console's sound,
+/// titled, its rounds the chapters. (What an MP4 holds, and that it plays as it was given, is vidja's tests.)
+/// Linux's are ffmpeg's, which has to be installed: not run by default there.
+#[test]
+#[cfg_attr(target_os = "linux", ignore)]
+fn the_platforms_codecs_make_a_replays_mp4() {
+    use mp4_atom::{Decode, Ftyp, Moov, StszSamples};
+    let content = nettai_match::testing::exe6_content();
+    let (replay, _) = recorded(&content, "exe6", 7);
+    let second = replay.round_starts()[1];
+    let titles = Titles { rounds: Vec::new(), sides: ["Lan".into(), "Chaud".into()] };
+    let options = Options { titles, ..options(1, Sides::SideBySide, &Part::Ticks(second - 60..second + 60)) };
+    let made = write_mp4(&mut viewer(&content, &replay, 1), &options, Vec::new(), &mut go_on).unwrap();
+    let mut head = &made.head[..];
+    Ftyp::decode(&mut head).unwrap();
+    let moov = Moov::decode(&mut head).unwrap();
+    let names: Vec<&str> = moov.trak.iter().map(|t| t.mdia.hdlr.name.as_str()).collect();
+    assert_eq!(names, ["nettai", "Chaud", "Lan"]);
+    let StszSamples::Different { sizes } = &moov.trak[0].mdia.minf.stbl.stsz.samples else { panic!("one size of frame") };
+    assert_eq!(sizes.len(), 120);
+    assert_eq!(moov.udta.unwrap().chpl.unwrap().entries.len(), 2);
+    assert!(!made.body.is_empty());
 }

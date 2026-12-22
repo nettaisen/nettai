@@ -3119,26 +3119,28 @@ saying where; the match's checks then judge what it read, as for a match file.
 ### Video
 
 nettai-video writes a replay as an MP4, the same way on the desktop, in a
-browser and on a phone. It is a crate of its own over the viewer, with no
-encoder and no ffmpeg library in it; the platform's part is its codecs and
-nothing more:
+browser and on a phone. It is a crate of its own over the viewer. The
+encoding is **vidja**'s (https://github.com/tangobattle/vidja), a crate
+Tango shares, split out of this one (2026-12-21): what is said of the
+codecs, the NV12 and the MP4 here is that crate's, and its modules' names
+are `vidja`'s. The platform's part is its codecs and nothing more:
 
 - **The playing** (`export(&game, &replay, &options, to, progress)`,
   `write_mp4(&mut viewer, ...)`): the replay through a viewer, a frame and
   its sound a tick, the picture made at the video's size and made NV12 on
-  threads of their own (`presenters`, `yuv`), the sound made 48 kHz
-  (`resample`).
-- **The codecs** (`codecs`), the platform's, a module each (`platform`):
+  threads of their own (`presenters`, with `vidja::nv12`), the sound made
+  48 kHz (`vidja::Resampler`).
+- **The codecs** (vidja's `codecs`), the platform's, a module each (`platform`):
   `apple` (macOS and iOS: VideoToolbox and AudioToolbox), `windows`
   (Media Foundation), `android` (MediaCodec), `web` (WebCodecs), and `ffmpeg`
   (Linux: system ffmpeg run as children). Each is given the
   same NV12 and the same samples, and says back what its codecs made: the
   picture's H.264 a frame at a time in the order shown, with its parameter
   sets, and each sound track's coded frames, with its config and priming.
-- **The MP4's tracks and samples** (`assemble`, with `h264` and `aac`): the
+- **The MP4's tracks and samples** (vidja's `assemble`, with `h264` and `aac`): the
   frames as an MP4 holds them, the tracks' descriptions, every sample's time
   and what of each sound track is shown, the same for every platform.
-- **The MP4** (`mp4::Muxer`): the samples written to any `std::io::Write` a
+- **The MP4** (vidja's `mp4::Muxer`): the samples written to any `std::io::Write` a
   chunk at a time as they come, and the head that indexes them made last
   (`Made`), for the host to put first.
 
@@ -3309,7 +3311,7 @@ takes over what ffmpeg says of the frames); AAC at 192 kb/s of the samples
 as they come, resampled by nothing. ADTS says no priming: ffmpeg's AAC
 encoder puts 1024 samples before the sound (`initial_padding`, which
 libavcodec's `aacenc.c` sets as it starts), which the track is shown from
-past (nettai-video's test `ffmpeg_makes_the_mp4` holds the decoded sound to
+past (vidja's test `the_mp4_plays_as_given` holds the decoded sound to
 the samples given, at no lag and as long). ffmpeg neither scales nor
 converts the picture: it comes as NV12 at its final size. What 4:2:0 costs
 depends on the size: at an even multiple of the frame every game pixel
@@ -3320,8 +3322,8 @@ decoded MP4 against the frames, RGB PSNR): 40 dB at twice the frame and
 So a host offers even sizes first. (4:4:4 was the desktop's alone, and went
 for one picture format everywhere.)
 
-**Which ffmpeg** (Linux) is `platform::ffmpeg::find_ffmpeg()`, the one the app,
-the tour and `nettai-tool --mp4` run on Linux: `$NETTAI_FFMPEG`, else `ffmpeg`
+**Which ffmpeg** (Linux), for the app, the tour and `nettai-tool --mp4`:
+`$NETTAI_FFMPEG` (nettai-video hands it to vidja), else `ffmpeg`
 beside the running program if placed there, else one in an absolute folder of
 the path or where a package manager puts it (`/opt/homebrew/bin`,
 `/usr/local/bin`, `/opt/local/bin`). A relative folder of the path (`.`, or an
@@ -3413,21 +3415,22 @@ both; the titles and chapters; the progress and canceling; what can't be
 made refused before the codecs start. The NV12 is within one of ffmpeg's
 scaler's (`the_nv12_is_ffmpegs`); the raw H.264 is cut into frames at its
 delimiters however its bytes come, ADTS into frames and its config, and the
-codecs' output made the MP4's tracks and samples (`assemble`'s,
+codecs' output made the MP4's tracks and samples (vidja's tests, as are the
+rest: `assemble`'s,
 `h264`'s and `aac`'s tests). With stand-ins for ffmpeg (shell scripts),
 each child is written its own track and nothing else (the frames' NV12, a
 track's samples as little-endian floats), and a child that fails, fills the
 disk, closes its input or never ends is said or stopped. With ffmpeg itself
-(9.0.2; `ffmpeg_makes_the_mp4`, not run by default: it needs `ffmpeg` and
-`ffprobe`), the MP4 is `ftyp`, `moov` and `mdat` and no fragments, holds
+(`the_mp4_plays_as_given`, not run by default: it needs `ffmpeg` and
+`ffprobe`; vidja's CI runs it on macOS, Windows and Linux, x64 and arm64), the MP4 is `ftyp`, `moov` and `mdat` and no fragments, holds
 every frame as H.264 High with no B-frames, tagged BT.709 in the video
 range, decoding to the NV12 given, and the sound as AAC-LC at 48 kHz,
 decoding to the samples given, as many (to within the millisecond the
 muxer's edit lists are in) and at no lag; and a two-sided MP4 has a track a
 side in order, named, the first the default, the two decoding differently,
 and the rounds as chapters from the frame the second's picture begins on.
-On macOS the same is checked of iOS's codecs (`videotoolbox_makes_the_mp4`,
-`videotoolbox_mp4_plays_as_given`).
+Here, a replay is written by the platform's codecs and its tracks, titles
+and chapters read back (`the_platforms_codecs_make_a_replays_mp4`).
 
 ## 9. Loading, and what a match waits for
 

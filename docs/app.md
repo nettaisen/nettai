@@ -1306,7 +1306,7 @@ with threads must be.
   nettai-http's, nettai-web's, nettai-android's and nettai-android-app's until they folded in, 2026-10-30). Each crate
   (and each of those modules) has its systems' code in modules of their own under `platform/`, `desktop`, `web`,
   `ios`, `android` or one several share (`native`: the desktop's and a phone's; `phone`; `none`: nothing to do),
-  chosen in one place (`platform.rs`), as nettai-video's are. Android's crates
+  chosen in one place (`platform.rs`), as vidja's are. Android's crates
   reach Java through ndk-context's VM and activity, which the app sets as `android_main` begins (android-activity
   0.6.1 sets the Application there, on which the Kotlin's Activity calls fail: up to 0.18.2 the pickers, the
   clipboard and nearby did nothing). A dialog answers
@@ -1362,7 +1362,7 @@ with threads must be.
   they come, and its head, the `moov` indexing them, made last and put first), its sound tracks titled and its
   rounds chapters (§16). No fragmented MP4 (the user: "is it possible to avoid fragmented mp4 in output for both
   web and local?"): the index first is the file every player and editor takes, tells its length and seeks at once,
-  and plays a download from its start. In a browser the codecs are WebCodecs (nettai-video's `platform::web`: its
+  and plays a download from its start. In a browser the codecs are WebCodecs (vidja's `platform::web`: its
   H.264, given an NV12 `VideoFrame` tagged BT.709 in the video range, as Annex B; its AAC, else Opus, an encoder a
   sound track); on the desktop ffmpeg's, whose raw H.264 and ADTS are read off its pipes.
   EXPORT writes it to `nettai_dialogs::save_stream_to`'s file: on the desktop the samples beside the
@@ -1464,7 +1464,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   `lifecycle::resumed` says when the app came back (iOS: made active again, or its audio session
   interrupted or given back), and the sound starts its device again (`Output::resume`, as the web does after a
   click).
-- **Video export:** each phone's own codecs (§16; nettai-video's `platform::ios` and `platform::android`):
+- **Video export:** each phone's own codecs (§16; vidja's `platform::apple` and `platform::android`):
   VideoToolbox's H.264 and AudioToolbox's AAC on iOS, MediaCodec's on Android, given the NV12 and the 48 kHz
   samples every platform's codecs are, made the MP4 the same way. The MP4 is made in the temporary folder's
   `outgoing` and handed over once whole (above).
@@ -4064,8 +4064,8 @@ loser's. With One the sound is the shown console's, one track titled the same wa
 Every export has **chapters**, a round each (the user: "video exports should have chapter info for
 rounds"): "Round 1", "Round 2"… in the app's language (`ReplaysView.chapter`, "ラウンド 1" in Japanese), each
 from the frame its round's picture begins on (the tick that ends a round shows the next one at its start) to
-the next one's; a round's part has its round's chapter alone. nettai-video's own MP4 writer puts them in the
-MP4 as the tracks' titles are (nettai-video's `chapters` and `mp4`, docs/frontend.md §8): as Nero's `chpl` box,
+the next one's; a round's part has its round's chapter alone. vidja's MP4 writer puts them in the
+MP4 as the tracks' titles are (nettai-video's `chapters`, vidja's `mp4`, docs/frontend.md §8): as Nero's `chpl` box,
 which ffmpeg, VLC and mpv read. EXPORT
 runs nettai-video's `export` on a thread of its own, with a copy of what the window plays from (the game's
 graphics in the language shown, the text as the settings have it, its sound); the thread says how far it is
@@ -4075,31 +4075,34 @@ the percentage, then "Saved.", or what went wrong in the player's words (`UserEr
 found, the file not written, anything else with the log named). The app keeps awake while one runs (§1).
 
 - *The file* is an MP4 and nothing else, made the same way on every platform: the platform's codecs are given
-  each frame's picture as NV12 and each sound track's 48 kHz samples, and nettai-video makes the MP4 of what they
-  make (nettai-video's `codecs`, `assemble` and `mp4`, docs/frontend.md §8). It is named for the day, the opponent
+  each frame's picture as NV12 and each sound track's 48 kHz samples, and nettai-video has the MP4 made of what they
+  make (by vidja, the encoder it shares with Tango, docs/frontend.md §8). It is named for the day, the opponent
   and the part, in the folder last exported to (at first the system's videos folder's `nettai`), with a number
   after it where that name is taken; Save as asks for another place in the system's dialog. It takes its name only
   once it is whole: stopped or failed, nothing is left (docs/frontend.md §8, "Video").
 - *What every platform's MP4 holds*: H.264 with no B-frames (each frame decoded when it is shown, so its time is
   its count on the tick's time base, exact), a key frame at least every 120 frames, 4:2:0 tagged BT.709 in the
-  video range, of the NV12 made once in Rust (nettai-video's `yuv`: BT.709, each chroma sample the mean of the two
+  video range, of the NV12 made once in Rust (vidja's `yuv`: BT.709, each chroma sample the mean of the two
   by two pixels it covers, within one of ffmpeg's scaler); and AAC-LC at 192 kb/s (a browser with none: Opus) a
   track, shown from past its encoder's priming and exactly as long as the samples it was given (its last frame's
   padding left out). No 4:4:4: one picture format everywhere.
 - *Native codecs on macOS, Windows and phones; system ffmpeg on Linux* (the user: "i don't like having to bundle
   ffmpeg... all in on no ffmpeg, with system ffmpeg linux only"):
-  - macOS and iOS (`platform::apple`): VideoToolbox's H.264 (High; its parameter sets from its format description)
+  - macOS and iOS (vidja's `platform::apple`, as the others are its modules): VideoToolbox's H.264 (High; its parameter sets from its format description)
     and AudioToolbox's AAC-LC, whose priming is the 2112 samples AudioToolbox says it puts first
-    (`kAudioConverterPrimeInfo`). Tested on macOS (`videotoolbox_makes_the_mp4` and `videotoolbox_mp4_plays_as_given`):
+    (`kAudioConverterPrimeInfo`). Tested on macOS (vidja's `the_mp4_plays_as_given`):
     a set's 120 frames at twice the frame, read back by ffprobe as H.264 High 480x320 yuv420p, tagged
     tv/bt709/bt709/bt709, 262144/4389, starting at 0, 120 frames, and AAC LC at 48 kHz; decoded by ffmpeg, the
     pictures 0.000 off a byte of the NV12 given on the tests' flat graphics, and the sound at no lag from what was
     given and as long.
   - Windows (`platform::windows`): Media Foundation's synchronous H.264 encoder MFT (High, else Main, else Baseline;
-    no B-frames via `CODECAPI_AVEncMPVDefaultBPictureCount`, key frame every 120 via `CODECAPI_AVEncMPVGOPSize`,
+    no B-frames via `CODECAPI_AVEncMPVDefaultBPictureCount`, key frame every 120 via `CODECAPI_AVEncMPVGOPSize`, both
+    set before the output type: set after, as they were until 2026-12-21, they do nothing, and its B-frames were shown
+    in the order they were coded,
     NV12 input tagged BT.709 video range, Annex B output) and AAC-LC encoder MFT (16-bit PCM input, 192 kb/s raw
     frames, `AudioSpecificConfig` from `MF_MT_USER_DATA`, priming measured via Windows' AAC decoder MFT).
-    Cross-checked against `x86_64-pc-windows-gnu`.
+    Run on Windows x64 and arm64 by vidja's CI. `mfplat.dll` is found as an export starts, so a Windows without it
+    (the N editions) runs the app and only can't export.
   - Android (`platform::android`): MediaCodec's `video/avc` and `audio/mp4a-latm` through the NDK; its parameter sets
     are its codec configuration; the sound goes in as 16-bit PCM, and the AAC encoder's priming, which Android
     doesn't say and which differs by device, is measured as an export starts, a click through it and the system's

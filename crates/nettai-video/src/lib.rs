@@ -1,27 +1,15 @@
-//! A replay as video: played through a [`Viewer`] frame by frame, coded by the platform's own codecs, and made an MP4
-//! the same way on every platform. The platform's part is the codecs and nothing more; everything before them and
-//! after them is this crate's, one way for all:
+//! A replay as video: played through a [`Viewer`] frame by frame and written as an MP4 by vidja, which codes it with
+//! the platform's own codecs, the same way on every platform:
 //!
 //! - The playing: a replay through a [`Viewer`], the whole of it or a part (a round, a range of ticks), from either
 //!   console, both on one screen, or both side by side ([`Sides`]), the picture at a whole multiple of the frame's
 //!   240x160, a frame and its sound at a time.
 //! - `presenters`: each frame's picture made at the video's size on threads of their own, beside the playing, and
-//!   made NV12 there (`yuv`: BT.709 in the video range), the one picture every platform's codecs are given.
-//! - `resample`: the sound made 48 kHz, the rate every codec takes, before any is given it.
-//! - `codecs`: what the codecs are to the rest. In: each frame's NV12 and each sound track's 48 kHz samples. Out: the
-//!   picture's H.264, a frame at a time in the order shown (no codec reorders its frames), with its parameter sets;
-//!   each sound track's coded frames (AAC, or a browser's Opus), with its config and its encoder's priming.
-//! - `platform`: the codecs, a module a platform, chosen in one place: `apple` (VideoToolbox and AudioToolbox on
-//!   macOS and iOS), `windows` (Media Foundation on Windows), `android` (MediaCodec on Android), `web` (WebCodecs),
-//!   `ffmpeg` (system ffmpeg on Linux, a child a track: x264 and ffmpeg's AAC).
-//! - `assemble`, with `h264` and `aac`: what the codecs made, made the MP4's tracks and samples: each frame's H.264
-//!   as the MP4 holds it, the tracks' descriptions (H.264's of its parameter sets, AAC's of its config), every
-//!   sample's time (a frame's count on the tick's time base; the samples before a sound frame), and what of each
-//!   sound track is shown (past its priming, as long as the samples it was given).
-//! - `mp4`: the MP4, its samples written to any `std::io::Write` a chunk at a time as they are made (a file; in a
-//!   browser, the file being made in the page's storage) and its head, the index of them, made last, for the host
-//!   to put before them: its tracks, its sound tracks' titles and its rounds as chapters. No fragmented MP4: one
-//!   every player and editor takes, that tells its length and seeks at once.
+//!   made NV12 there ([`vidja::nv12`]: BT.709 in the video range), the one picture every platform's codecs are given.
+//! - The sound made 48 kHz ([`vidja::Resampler`]), the rate every codec takes, before any is given it.
+//! - [`vidja::Encoder`]: the platform's codecs, and the MP4 written to any `std::io::Write` a chunk at a time as they
+//!   make it (a file; in a browser, the file being made in the page's storage) and its head, the index, made last,
+//!   for the host to put before the rest.
 //! - [`export`] and [`write_mp4`]: all of it together.
 //!
 //! **What a video holds.** One frame of the picture a tick, and the sound
@@ -29,7 +17,7 @@
 //! plays them: the frames are the ones [`Viewer::present`] gives, text
 //! included (made on threads of their own, the same: below), and the
 //! samples the ones [`Viewer::take_samples`] gives, made 48 kHz
-//! (`resample`: the consoles' 32768 Hz is a rate neither AAC nor Opus
+//! (the consoles' 32768 Hz is a rate neither AAC nor Opus
 //! has). The picture's time base is a tick's exact length (4389/262144 s:
 //! `nettai_frontend::player::TICK_SECONDS`) and the sound's a sample's
 //! (1/48000 s), each sample at an exact place in the consoles' (375 for
@@ -44,8 +32,7 @@
 //! one screen are one track, both consoles' sound as the viewer shown so
 //! plays it ([`Viewer::take_samples`]), titled with both names. Each round is a
 //! chapter, titled in the host's words, from the frame its picture begins
-//! on ([`chapters`]). They are said in the stream's info ([`Info`]), and the
-//! MP4's (`mp4`).
+//! on ([`chapters`]). They are said in the video's info ([`Info`]).
 //!
 //! **The picture is scaled here**, by whole multiples and the nearest
 //! pixel, and made 4:2:0 here: with the sharp HUD the battle's words are
@@ -84,21 +71,11 @@
 //! // Err(Error::NoFfmpeg(_)) | Err(Error::FfmpegFailed { .. }) | Err(Error::Encoder(_)) | Err(Error::Canceled) ...
 //! ```
 
-// (Unsafe only where Apple's and Windows' media frameworks are called: `platform::apple`, `platform::windows`.)
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
-mod aac;
-mod assemble;
-mod codecs;
-mod h264;
-mod mp4;
-mod platform;
 mod presenters;
-mod resample;
-mod yuv;
 
-pub use codecs::{Audio, Video};
-pub use mp4::Made;
+pub use vidja::{Audio, Chapter, Info, Made, Video};
 
 use nettai_frontend::game::Loaded;
 use nettai_frontend::player::TICK_SECONDS;
@@ -106,10 +83,10 @@ use nettai_frontend::replay::{Info as ReplayInfo, Refused, Replay};
 use nettai_frontend::viewer::{Speed, Viewer};
 use nettai_render::compose::{HEIGHT, WIDTH};
 use presenters::{Presented, Presenters};
-use resample::Resampler;
 use std::fmt;
 use std::io::{self, Write};
 use std::ops::{ControlFlow, Range};
+use vidja::{Encoder, Resampler, Settings};
 
 /// The largest multiple of the frame a video's picture is made at: 3840 by
 /// 2560.
@@ -175,7 +152,7 @@ pub enum Sides {
     /// together would be every shared sound twice as loud, and at the set's
     /// end the winner's music over the loser's; apart, what only one hears
     /// (its own charge, its own navi's hit) is in its own track. (A width
-    /// twice an even one is even: nothing changes for 4:2:0, `mp4`.)
+    /// twice an even one is even: nothing changes for 4:2:0.)
     SideBySide,
 }
 
@@ -238,25 +215,6 @@ impl Titles {
             .find(|t| !t.is_empty())
             .map_or_else(|| format!("Player {}", side + 1), str::to_string)
     }
-}
-
-/// What a video says of itself besides its frames: its sound tracks' titles and its chapters. The first sound
-/// track is the default one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Info {
-    /// The sound tracks' titles, by track (an empty one, or one past these: the track has none).
-    pub titles: Vec<String>,
-    /// The chapters, in the order they start.
-    pub chapters: Vec<Chapter>,
-}
-
-/// A chapter: from a frame of the picture, for some frames, under a title.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Chapter {
-    /// Its first frame (the frames counted from 0), and how many it has.
-    pub start: u64,
-    pub frames: u64,
-    pub title: String,
 }
 
 /// The chapters of a video of `ticks` of a replay whose rounds start at
@@ -365,6 +323,18 @@ impl fmt::Display for Error {
     }
 }
 
+impl From<vidja::Error> for Error {
+    fn from(e: vidja::Error) -> Error {
+        match e {
+            vidja::Error::Write(e) => Error::Write(e),
+            vidja::Error::Disk(e) => Error::Disk(e),
+            vidja::Error::NoFfmpeg(e) => Error::NoFfmpeg(e),
+            vidja::Error::FfmpegFailed { code, log } => Error::FfmpegFailed { code, log },
+            vidja::Error::Encoder(said) => Error::Encoder(said),
+        }
+    }
+}
+
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
@@ -379,7 +349,7 @@ impl std::error::Error for Error {
 /// stop (the video is canceled).
 pub type OnProgress<'a> = &'a mut dyn FnMut(Progress) -> ControlFlow<()>;
 
-/// Where a video's frames go (an MP4 being made; in the tests, what is kept of them), each its picture as NV12 (`yuv`)
+/// Where a video's frames go (an MP4 being made; in the tests, what is kept of them), each its picture as NV12
 /// and each console shown's sound, at 48 kHz: what every platform's codecs are given. Each gives back a buffer a next
 /// frame's picture may be made in: the frame's own once written, or one the codecs are done with (an empty one where
 /// they have none yet).
@@ -388,7 +358,7 @@ pub(crate) trait Frames {
 }
 
 /// [`write_mp4`]'s playing: the part played and each frame given to what `open` makes of the video's picture,
-/// sound and chapters, the sound made 48 kHz ([`resample`]: a track's carried on from frame to frame, and the last
+/// sound and chapters, the sound made 48 kHz ([`Resampler`]: a track's carried on from frame to frame, and the last
 /// frame's with the rest of it).
 pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: OnProgress, open: impl FnOnce(Video, Option<Audio>, &Info) -> Result<F, Error>) -> Result<F, Error> {
     let Options { scale, view, sides, ref part, ref titles } = *options;
@@ -423,13 +393,13 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
     let video = Video { width: (width * sides.count()) as u32, height: height as u32, frame_time: TICK_SECONDS };
     let shown = [viewer.view(), viewer.view() ^ 1];
     let shown = &shown[..sides.count()];
-    let audio = viewer.has_sound().then_some(Audio { sample_rate: resample::RATE, tracks: shown.len() });
+    let audio = viewer.has_sound().then_some(Audio { sample_rate: vidja::RATE, tracks: shown.len() });
     let mut resamplers: Vec<Resampler> = audio.map(|a| (0..a.tracks).map(|_| Resampler::new(nettai_audio::SAMPLE_RATE)).collect()).unwrap_or_default();
     let track_titles = match sides {
         Sides::Both => vec![titles.both(viewer.view(), viewer.info())],
         _ => shown.iter().map(|&side| titles.side(side, viewer.info())).collect(),
     };
-    let info = Info { titles: if audio.is_some() { track_titles } else { Vec::new() }, chapters: chapters(viewer.rounds(), &ticks, titles) };
+    let info = Info { name: "nettai".into(), titles: if audio.is_some() { track_titles } else { Vec::new() }, chapters: chapters(viewer.rounds(), &ticks, titles) };
     let mut stream = open(video, audio, &info)?;
     // (Each tick played and its frame drawn here, in order; the picture at the video's size made on the
     // presenters' threads, a few frames under way at once; written here in order: `presenters`.)
@@ -503,74 +473,27 @@ pub fn export<W: Write>(game: &Loaded, replay: &Replay, options: &Options, to: W
 }
 
 /// Write the replay `viewer` plays as an MP4 to `to`, as it is made: its frames and sound coded by the platform's
-/// codecs ([`platform`]) and what they make written a chunk at a time ([`mp4`]), its sound tracks titled and its
+/// codecs and written as they make it ([`Encoder`]), its sound tracks titled and its
 /// rounds chapters. `to` is given back with every sample in it, and the head the file starts with, which goes before
 /// them ([`Made`]); canceled or failed, what was written is the caller's to let go.
 pub fn write_mp4<W: Write>(viewer: &mut Viewer, options: &Options, to: W, progress: OnProgress) -> Result<Made<W>, Error> {
-    play(viewer, options, progress, |video, audio, info| Mp4::start(video, audio, info, to))?.finish()
+    Ok(play(viewer, options, progress, |video, audio, info| start(video, audio, info, to))?.finish()?)
 }
 
-/// An MP4 being made: the frames to the platform's codecs, what they make made the MP4's ([`assemble`]) and muxed
-/// into the file as it comes.
-struct Mp4<W: Write> {
-    codecs: Option<Box<dyn codecs::Codecs>>,
-    assembler: assemble::Assembler,
-    muxer: Option<mp4::Muxer<W>>,
-    /// The samples each sound track was given, which it is shown as long as.
-    given: Vec<u64>,
+/// The MP4's encoder. (On Linux the ffmpeg `$NETTAI_FFMPEG` names, if it does.)
+fn start<W: Write>(video: Video, audio: Option<Audio>, info: &Info, to: W) -> Result<Encoder<W>, Error> {
+    let ffmpeg = std::env::var_os("NETTAI_FFMPEG").filter(|n| !n.is_empty()).map(Into::into);
+    let settings = Settings { video, audio, info: info.clone(), ffmpeg };
+    #[cfg(not(web))]
+    let encoder = Encoder::start(settings, to)?;
+    #[cfg(web)]
+    let encoder = Encoder::start(settings, to, |name, work| nettai_threads::spawn_async(name, work))?;
+    Ok(encoder)
 }
 
-impl<W: Write> Mp4<W> {
-    fn start(video: Video, audio: Option<Audio>, info: &Info, to: W) -> Result<Mp4<W>, Error> {
-        Ok(Mp4::with(platform::start(video, audio)?, video, audio, info, to))
-    }
-
-    /// An MP4 made by `codecs` (the platform's; in the tests, another's this one has too).
-    fn with(codecs: Box<dyn codecs::Codecs>, video: Video, audio: Option<Audio>, info: &Info, to: W) -> Mp4<W> {
-        let frame = video.frame_time.0 as f64 / video.frame_time.1 as f64;
-        let chapters = info.chapters.iter().map(|c| mp4::Chapter { title: c.title.clone(), start: c.start as f64 * frame }).collect();
-        let given = vec![0; audio.map_or(0, |a| a.tracks)];
-        Mp4 { codecs: Some(codecs), assembler: assemble::Assembler::new(video, audio), muxer: Some(mp4::Muxer::new(to, info.titles.clone(), chapters)), given }
-    }
-
-    fn muxed(&mut self, coded: Vec<codecs::Coded>) -> Result<(), Error> {
-        let muxer = self.muxer.as_mut().expect("muxing till finished");
-        self.assembler.take(coded)?.into_iter().try_for_each(|e| muxer.event(e))
-    }
-
-    fn finish(mut self) -> Result<Made<W>, Error> {
-        let codecs = self.codecs.take().expect("finished once");
-        let rest = codecs.finish()?;
-        self.muxed(rest)?;
-        self.assembler.finish()?;
-        let mut muxer = self.muxer.take().expect("finished once");
-        // (Each sound track as long as it was given: its last frame's padding left out.)
-        for (t, &samples) in self.given.iter().enumerate() {
-            muxer.shown(1 + t, samples);
-        }
-        muxer.finish()
-    }
-}
-
-impl<W: Write> Frames for Mp4<W> {
+impl<W: Write> Frames for Encoder<W> {
     fn frame(&mut self, nv12: Vec<u8>, sound: &[&[[f32; 2]]]) -> Result<Vec<u8>, Error> {
-        for (given, sound) in self.given.iter_mut().zip(sound) {
-            *given += sound.len() as u64;
-        }
-        let codecs = self.codecs.as_mut().expect("coding till finished");
-        let spare = codecs.frame(nv12, sound)?;
-        let made = codecs.coded()?;
-        self.muxed(made)?;
-        Ok(spare)
-    }
-}
-
-impl<W: Write> Drop for Mp4<W> {
-    /// Canceled or failed: the codecs are stopped.
-    fn drop(&mut self) {
-        if let Some(codecs) = self.codecs.take() {
-            codecs.cancel();
-        }
+        Ok(Encoder::frame(self, nv12, sound)?)
     }
 }
 

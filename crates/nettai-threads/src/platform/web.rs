@@ -141,7 +141,7 @@ pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Resul
 }
 
 /// Run the future `work` makes on a thread of its own, on its event loop, till it is done: the browser's (a Web
-/// Worker), for work that waits on what the browser answers later (WebCodecs: nettai-video). (Only the browser has
+/// Worker), for work that waits on what the browser answers later (WebCodecs: vidja's). (Only the browser has
 /// it.) The future is made there.
 pub fn spawn_async(name: &str, work: impl FnOnce() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>> + Send + 'static) -> std::io::Result<()> {
     let work: AsyncWork = Box::new(work);

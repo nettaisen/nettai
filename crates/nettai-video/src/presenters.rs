@@ -2,7 +2,7 @@
 //! the battle plays in order on the thread that makes the video, which draws each tick's frame at 240x160
 //! (`Viewer::frame_view`) and takes its sound; the frame's picture at the video's size (the scaling, the enhanced
 //! mode's text over it: `nettai_render::present::present`, the window's own) and its NV12, what the codecs are
-//! given (`yuv`), are made on one of a few threads, each with a text renderer of its own, a whole frame each; and
+//! given ([`vidja::nv12`]), are made on one of a few threads, each with a text renderer of its own, a whole frame each; and
 //! they come back in the order they were played.
 //!
 //! - **The threads** are the platform's (nettai-threads': a Web Worker in a browser), as many as the
@@ -102,7 +102,7 @@ impl Presenter {
         let Job { index, frames, sound, mut nv12 } = job;
         let (w, h) = (self.width, self.height);
         let pictures: Vec<&[u32]> = self.pictures[..frames.len()].iter().map(Vec::as_slice).collect();
-        crate::yuv::nv12(&pictures, w, h, &mut nv12);
+        vidja::nv12(&pictures, w, h, &mut nv12);
         Presented { index, nv12, sound }
     }
 
