@@ -1,4 +1,4 @@
-//! Real-time output through the default audio device (cpal).
+//! Real-time output through the default audio device (audial).
 //!
 //! The host renders a frame of audio per battle tick on its own thread and
 //! queues it ([`Output::queue`]); the device callback plays the queue,
@@ -19,26 +19,9 @@
 
 use crate::{BattleAudio, SAMPLE_RATE, SoundCue};
 use m4a::SoundBank;
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-
-/// Opening the audio output failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OutputError {
-    NoDevice,
-    Device(String),
-}
-
-impl std::fmt::Display for OutputError {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            OutputError::NoDevice => write!(f, "no audio output device"),
-            OutputError::Device(e) => write!(f, "audio output: {e}"),
-        }
-    }
-}
-
-impl std::error::Error for OutputError {}
 
 /// Samples (at 32768 Hz) the callback keeps queued: about three ticks
 /// (50 ms), room for a frame's ticks coming together and a late frame.
@@ -153,8 +136,6 @@ struct Counters {
 
 struct Shared {
     ring: Ring,
-    /// The volume, as f32 bits.
-    volume: AtomicU32,
     counters: Counters,
 }
 
@@ -286,7 +267,7 @@ impl Reader {
         self.blend = FADE_FRAMES;
     }
 
-    /// The next device frame's sample (before the volume).
+    /// The next device frame's sample.
     fn next(&mut self, ring: &Ring, step: f64, c: &Counters) -> [f32; 2] {
         let len = ring.len();
         if !self.playing {
@@ -361,38 +342,48 @@ impl Reader {
 /// The default output device, playing the samples it is given: frames of
 /// stereo samples at [`SAMPLE_RATE`], as [`BattleAudio::tick`] renders them
 /// (a host that has the battle's sound as samples, nettai-frontend's
-/// player's, plays it through this).
+/// player's, plays it through this). audial keeps the device open: opened
+/// again when the system's default changes, or it fails or stalls, and
+/// waited for where there is none.
 pub struct Output {
     shared: Arc<Shared>,
-    device: Device,
+    device: audial::Output,
+    _playing: audial::Playing,
 }
 
-/// The device kept open (audial): opened again when the system's default
-/// changes, or it fails or stalls, and waited for where there is none.
-#[cfg(not(target_arch = "wasm32"))]
-type Device = audial::Output;
-/// The page's sound, which the browser takes to whichever device it plays on.
-#[cfg(target_arch = "wasm32")]
-type Device = cpal::Stream;
+/// The queue, as the device plays it.
+struct Queue {
+    shared: Arc<Shared>,
+    /// Queued samples a device frame.
+    base: f64,
+    reader: Reader,
+}
 
-/// What fills the buffers of a device at `device_rate` from the queue, which
-/// it empties first: what was queued for the device before is late by now.
-fn reader(shared: Arc<Shared>, device_rate: u32) -> impl FnMut(&mut [[f32; 2]]) + Send + 'static {
-    shared.ring.skip(shared.ring.len());
-    let base = SAMPLE_RATE as f64 / device_rate as f64;
-    let mut reader = Reader::new(base);
-    move |out| {
-        let (ring, c) = (&shared.ring, &shared.counters);
+impl Queue {
+    fn new(shared: Arc<Shared>) -> Queue {
+        Queue { shared, base: 1.0, reader: Reader::new(1.0) }
+    }
+}
+
+impl audial::Source for Queue {
+    /// What was queued for the device before is late by now, and skipped.
+    fn start(&mut self, rate: u32) {
+        self.shared.ring.skip(self.shared.ring.len());
+        self.base = SAMPLE_RATE as f64 / rate as f64;
+        self.reader = Reader::new(self.base);
+    }
+
+    fn fill(&mut self, out: &mut [[f32; 2]]) {
+        let (ring, c) = (&self.shared.ring, &self.shared.counters);
         let len = ring.len();
         c.callbacks.fetch_add(1, Ordering::Relaxed);
         c.frames.fetch_add(out.len() as u64, Ordering::Relaxed);
         c.most_frames.fetch_max(out.len() as u32, Ordering::Relaxed);
         c.least_fill.fetch_min(len, Ordering::Relaxed);
         c.most_fill.fetch_max(len, Ordering::Relaxed);
-        let step = reader.plan(ring, base, c);
-        let volume = f32::from_bits(shared.volume.load(Ordering::Relaxed));
+        let step = self.reader.plan(ring, self.base, c);
         for frame in out {
-            *frame = reader.next(ring, step, c).map(|v| v * volume);
+            *frame = self.reader.next(ring, step, c);
         }
     }
 }
@@ -401,7 +392,6 @@ impl Shared {
     fn new() -> Arc<Shared> {
         Arc::new(Shared {
             ring: Ring::new(ROOM),
-            volume: AtomicU32::new(0.8f32.to_bits()),
             counters: Counters { least_fill: AtomicUsize::new(usize::MAX), ..Counters::default() },
         })
     }
@@ -410,62 +400,24 @@ impl Shared {
 impl Output {
     /// Play on the default output device, or on one that comes: that there
     /// is none is no error.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn open() -> Result<Output, OutputError> {
+    pub fn open() -> io::Result<Output> {
         let shared = Shared::new();
-        let queue = shared.clone();
-        // (The stream before is gone by the time the next one's is made: the queue has one reader.)
-        let device = audial::Output::open(None, move |device_rate| reader(queue.clone(), device_rate));
-        Ok(Output { shared, device: device.map_err(|e| OutputError::Device(e.to_string()))? })
-    }
-
-    /// Play the page's sound: in an AudioWorklet where the module has Wasm's
-    /// atomics (its memory shared), else through WebAudio.
-    #[cfg(target_arch = "wasm32")]
-    pub fn open() -> Result<Output, OutputError> {
-                #[cfg(target_feature = "atomics")]
-        let host = cpal::host_from_id(cpal::HostId::AudioWorklet).unwrap_or_else(|_| cpal::default_host());
-        #[cfg(not(target_feature = "atomics"))]
-        let host = cpal::default_host();
-        let said = |e: cpal::Error| OutputError::Device(e.to_string());
-        let device = host.default_output_device().ok_or(OutputError::NoDevice)?;
-        let config = device.default_output_config().map_err(said)?;
-        let channels = config.channels().max(1) as usize;
-        let shared = Shared::new();
-        let mut fill = reader(shared.clone(), config.sample_rate());
-        let mut frames = Vec::new();
-        // (The browser's samples are f32s.)
-        let play = move |out: &mut [f32], _: &_| {
-            frames.resize(out.len() / channels, [0.0f32; 2]);
-            fill(&mut frames);
-            for (out, frame) in out.chunks_exact_mut(channels).zip(&frames) {
-                for (ch, x) in out.iter_mut().enumerate() {
-                    *x = frame[ch.min(1)];
-                }
-            }
-        };
-        let err = |e| log::warn!("audio stream error: {e}");
-        let device = device.build_output_stream(config.into(), play, err, None).map_err(said)?;
-        device.play().map_err(said)?;
-        Ok(Output { shared, device })
+        let device = audial::Output::open(audial::Options::default())?;
+        device.set_volume(0.8);
+        let _playing = device.play(Queue::new(shared.clone()));
+        Ok(Output { shared, device, _playing })
     }
 
     /// Start the device again if it was held: a browser starts a page's sound only after a click or a key, so its
     /// host calls this on each; a phone stops it while the app is away or a call has the sound, so its host calls
     /// this as the app comes back.
     pub fn resume(&self) {
-        #[cfg(target_arch = "wasm32")]
-        let _ = cpal::traits::StreamTrait::play(&self.device);
-        #[cfg(not(target_arch = "wasm32"))]
         self.device.resume();
     }
 
     /// Stop the device till [`Output::resume`]: an Android app's sound while it is in the background, where Android
     /// would play it on.
     pub fn pause(&self) {
-        #[cfg(target_arch = "wasm32")]
-        let _ = cpal::traits::StreamTrait::pause(&self.device);
-        #[cfg(not(target_arch = "wasm32"))]
         self.device.pause();
     }
 
@@ -481,7 +433,7 @@ impl Output {
 
     /// Output volume (1.0 = the GBA's full scale).
     pub fn set_volume(&self, v: f32) {
-        self.shared.volume.store(v.to_bits(), Ordering::Relaxed);
+        self.device.set_volume(v);
     }
 
     /// Audio queued but not yet played, in seconds.
@@ -519,13 +471,13 @@ pub struct AudioOut {
 }
 
 impl AudioOut {
-    pub fn new(bank: Arc<SoundBank>, songs: crate::Songs) -> Result<AudioOut, OutputError> {
+    pub fn new(bank: Arc<SoundBank>, songs: crate::Songs) -> io::Result<AudioOut> {
         AudioOut::with_banks(vec![bank], songs)
     }
 
     /// The sound of several banks (`banks` by `BankId`) on the default
     /// output device.
-    pub fn with_banks(banks: Vec<Arc<SoundBank>>, songs: crate::Songs) -> Result<AudioOut, OutputError> {
+    pub fn with_banks(banks: Vec<Arc<SoundBank>>, songs: crate::Songs) -> io::Result<AudioOut> {
         Ok(AudioOut { out: Output::open()?, audio: BattleAudio::with_banks(banks, songs), frame: Vec::new() })
     }
 
@@ -569,6 +521,7 @@ impl AudioOut {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use audial::Source as _;
 
     /// The ring: what goes in comes out in order, as much as there is room
     /// for, and the reader lets them go.
@@ -590,12 +543,13 @@ mod tests {
         let shared = Shared::new();
         // (A second goes unplayed, with no device.)
         assert_eq!(shared.ring.push(&vec![[0.5; 2]; ROOM]), ROOM);
-        let mut play = reader(shared.clone(), 48000);
+        let mut queue = Queue::new(shared.clone());
+        queue.start(48000);
         let mut out = vec![[1.0; 2]; 4800];
-        play(&mut out);
+        queue.fill(&mut out);
         assert!(out.iter().all(|v| *v == [0.0; 2]), "nothing of it is heard");
         shared.ring.push(&vec![[-0.5; 2]; TARGET_FILL]);
-        play(&mut out[..480]);
+        queue.fill(&mut out[..480]);
         assert!(out[..480].iter().all(|v| v[0] <= 0.0) && out[479][0] < -0.3);
     }
 

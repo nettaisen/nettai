@@ -35,7 +35,7 @@ nettai-render = { path = "../nettai-render" }
 nettai-content = { path = "../nettai-content" }
 nettai-match = { path = "../nettai-match" }
 nettai-content-api = { path = "../nettai-content-api" }
-# The audio device (`Output`: the `playback` feature, cpal).
+# The audio device (`Output`: the `playback` feature, audial).
 nettai-audio = { path = "../nettai-audio" }
 # The window's types (the features are nettai-ui's).
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011"] }

@@ -8,20 +8,14 @@ description = "Plays the battle engine's sound cues through the M4A sound driver
 [dependencies]
 m4a.workspace = true
 nettai-battle.workspace = true
-
-# The system's: the default device, kept open whatever becomes of it (Tango's too).
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The default output device, kept open whatever becomes of it (Tango's too); in a browser an AudioWorklet on the
+# module's shared memory.
 audial = { git = "https://github.com/tangobattle/audial", optional = true }
-
-# The browser's device: an AudioWorklet on the module's shared memory (cpal's, with Wasm's atomics), else WebAudio.
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-cpal = { workspace = true, optional = true, features = ["wasm-bindgen", "audioworklet"] }
-log = { version = "0.4", optional = true }
 
 [features]
 default = ["playback"]
 # Real-time output through the default audio device (AudioOut).
-playback = ["dep:audial", "dep:cpal", "dep:log"]
+playback = ["dep:audial"]
 
 [dev-dependencies]
 nettai-battle = { workspace = true, features = ["test-content"] }

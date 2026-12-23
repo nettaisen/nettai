@@ -1349,7 +1349,7 @@ with threads must be.
   thread), its assets extracted from them as on the desktop (§17). Measured before the copies, in headless Chrome
   with an install-shaped folder of the twelve ROMs (2026-10-20), extracting and writing packs: BN6 2.0 s, BN4 3.0 s,
   BN5 1.9 s, on a worker, the window live.
-- **Sound** is cpal 0.18's AudioWorklet on the shared memory, started again on each click or key (a page's sound
+- **Sound** is audial's, an AudioWorklet (cpal's) on the shared memory, started again on each click or key (a page's sound
   starts only then). **Time** is web-time's. The log is the console as well (console_log).
 - **No direct connect** (the user: "web should not support direct connect"): the browser has no sockets, and
   its button isn't there (`Theme.web`); netplay is WebRTC through the signaling server. Nor does it say anything

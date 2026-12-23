@@ -2538,7 +2538,7 @@ battle's RNG comes from both players' halves of the seed.
 
 nettai-frontend is a library a larger app depends on to play battles in its
 own window: it has no window toolkit, no audio device and no command line in
-it (`cargo tree -p nettai-frontend` names neither a window toolkit nor cpal),
+it (`cargo tree -p nettai-frontend` names neither a window toolkit nor audial),
 and nothing in it prints or exits. Every failure is a value. The host owns the
 window, the keys, the sound output and what it tells its user; nettai is one
 such host (a Slint window whose rendering is the loop below: docs/app.md §1),
