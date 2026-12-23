@@ -198,6 +198,10 @@ it; held upright, the picture's room is the 3:2 box at the top of the screen, ov
 whole multiple of 240). What the Slint lays by the picture's rows (the party strip over its last 10, the input
 display under its top 20) has them from `Shell.picture-rows`.
 
+A picture size set (Settings' Video) smaller than what fits is exactly that many times 240 by 160, in the box's
+middle, the window filled or not (`Fit::held`): filling the window at 1x would leave a tiny field in the middle of
+the background. A size the box fits no larger than fills it as above.
+
 Both camera projections use the display's physical pixel density. At 1280×800 points on a
 2× Retina display the filled frame is 256×160 and the output texture is 2560×1600.
 The host fallback limits enhanced pictures to the window density and

@@ -38,6 +38,16 @@ impl Fit {
         Fit { columns: WIDTH as u32, rows: HEIGHT as u32, ..self }
     }
 
+    /// The fit held to a picture size of `most` times the original's frame (0: the largest that fits). A size
+    /// smaller than what fits is exactly that many times 240 by 160, the window filled or not: the frame isn't
+    /// made larger to fill what the size leaves of the space.
+    pub fn held(self, most: u32) -> Fit {
+        if most == 0 || self.scale <= most {
+            return self;
+        }
+        Fit { scale: most, density: self.density.min(most), ..self }.original()
+    }
+
     /// The frame it is a picture of.
     pub fn size(self) -> Size {
         Size::new(self.columns as usize, self.rows as usize)
@@ -585,6 +595,19 @@ mod tests {
         assert_eq!(enhanced(1920.0, 1080.0).original().presented(), (1440, 960));
         // The original's: its 240 by 160 whatever the space.
         assert_eq!(fit(1920.0, 1080.0, 1.0, true, Enhancements::NONE), Fit { scale: 6, density: 6, columns: 240, rows: 160 });
+    }
+
+    /// A picture size smaller than what fits is that many times 240 by 160, the window filled or not; one that
+    /// fits no larger, or none set, leaves the window filled.
+    #[test]
+    fn a_smaller_picture_size_is_that_size() {
+        let filled = fit(1920.0, 1080.0, 1.0, true, Enhancements::ALL);
+        for most in 1..6 {
+            assert_eq!(filled.held(most), Fit { scale: most, density: most, columns: 240, rows: 160 });
+        }
+        for most in [0, 6, 8] {
+            assert_eq!(filled.held(most), filled);
+        }
     }
 
     /// A surface's pictures are written into two buffers in turn: once the window let go of a picture's image,

@@ -548,17 +548,9 @@ impl Shell {
     }
 
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'
-    /// picture size (with the window filled, the frame as wide and as tall as the room at the multiple held to).
+    /// picture size.
     pub fn fit(&self, width: f32, height: f32) -> stage::Fit {
-        let enhancements = self.settings.enhancements();
-        let mut fit = stage::fit(width, height, self.scale.os, self.sharp, enhancements);
-        if self.settings.picture_size > 0 && fit.scale > self.settings.picture_size {
-            fit.scale = self.settings.picture_size;
-            fit.density = fit.density.min(fit.scale);
-            fit.columns = stage::columns(width, fit.scale, enhancements.fill);
-            fit.rows = stage::rows(height, fit.scale, enhancements.fill);
-        }
-        fit
+        stage::fit(width, height, self.scale.os, self.sharp, self.settings.enhancements()).held(self.settings.picture_size)
     }
 
     /// Show `stage`'s picture in the room the screen's `Picture` has: presented if a tick ran or the room
