@@ -676,6 +676,12 @@ pub fn gauge_sub(b: &Battle, state: &HudState, custom_gauge: bool) -> u8 {
     (g % GAUGE_UNITS_A_PIXEL * 16 / GAUGE_UNITS_A_PIXEL) as u8
 }
 
+/// The filling gauge's cells as shapes, where the text draws those: each
+/// filling by eighths its filled cell cut short, at any part of a pixel.
+pub(crate) fn gauge_shapes<'a>(hud: &'a Hud, text: &TextSink) -> Option<&'a nettai_assets::shapes::GaugeCells> {
+    hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut)
+}
+
 /// The round's result has started: the fight's win, loss or draw past its
 /// first tick, which hides the HUD's parts (`sub_80081A4`, `sub_800825A`
 /// and `sub_80082DC`: `sub_801DACC(0xE4C53)`; EXE4's 0x080071A6, 0x0800725C
@@ -843,7 +849,7 @@ pub fn draw<'a>(
         // The cells drawn as shapes (the game's, where each cell filling by
         // eighths is its filled cell cut short): the fill's end where the
         // counter is, between the pixels in the smooth motion.
-        let cells_drawn = hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut && (g < FULL || l_or_r.is_some()));
+        let cells_drawn = gauge_shapes(hud, text).filter(|_| g < FULL || l_or_r.is_some());
         if let Some(c) = cells_drawn {
             let at = |i: usize| ((Hud::GAUGE_FILL_COLUMN + i) as f32 * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0);
             let mut parts = Vec::new();

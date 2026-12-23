@@ -653,16 +653,18 @@ fn sprite_plane(size: Size, parts: &[SpritePart]) -> SpriteBuffers {
 /// Original-resolution inputs to the GPU compositor. The sprite plane
 /// keeps the hardware's priority quirk from draw_part. Tile planes stay
 /// separate until the compute pass chooses the winner and blends it.
+/// (Shared, for the picture made of the frame to upload them as they are.)
 #[derive(Clone, Debug)]
-pub struct Planes(pub(crate) Vec<u32>);
+pub struct Planes(pub(crate) std::sync::Arc<Vec<u32>>);
 
 impl Planes {
     /// Localized pixel glyphs have their own priority and have already
     /// been faded. They compete with the winner of the tile/sprite blend.
     pub(crate) fn add_text(&mut self, pixels: &[u16], depths: &[u32]) {
-        self.0[3] = self.0.len() as u32;
+        let words = std::sync::Arc::make_mut(&mut self.0);
+        words[3] = words.len() as u32;
         for (&pixel, &depth) in pixels.iter().zip(depths) {
-            self.0.extend([pixel as u32, depth]);
+            words.extend([pixel as u32, depth]);
         }
     }
 }
@@ -694,7 +696,7 @@ pub(crate) fn planes(size: Size, backdrop: u16, layers: &[&Layer], parts: &[Spri
         words.extend([layer_depth(layer), fade_code(ordinary), fade_code(past)]);
         words.extend(layer.pixels[..pixels].iter().zip(&layer.past_ranged).map(|(&c, &past)| c as u32 | (past as u32) << 16));
     }
-    Planes(words)
+    Planes(words.into())
 }
 
 /// The sprite layer, per pixel: the frontmost sprite's color, priority,

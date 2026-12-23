@@ -121,40 +121,46 @@ pub fn render_frames(
     render_frames_with(player, rest, wanted, out, scale, false, &KeyScript::default(), log)
 }
 
-/// [`render_frames`], and with `objects` every written frame's objects
-/// (`objects::describe`) and text items (`textlayer::describe`) go to the
-/// log as the renderer sees them; `keys` are the local player's buttons,
-/// by tick (live play's). The frames are the player's own
-/// (`Player::frame`: what a host shows), the sharp text items drawn
-/// by its text renderer.
-#[allow(clippy::too_many_arguments)]
-/// Make and present each of `wanted` (the first round's) at `scale` times
-/// the frame's size, writing none, and log how long each took on average
-/// and at most, and the drawings' files read and rasterized (in all, and
-/// from the second frame on: none while it plays).
+/// Draw each of `wanted` (the first round's) at `scale` times the frame's
+/// size as a window does, writing none, and log how long each stage took on
+/// average (the frame made, its picture prepared, handed to the GPU and
+/// drawn there: waited for, which a window never does) and the longest
+/// frame, and the drawings' files read and rasterized (in all, and from the
+/// second frame on: none while it plays). The first frame's times are left
+/// out: it makes what the rest reuse.
 pub fn time_frames(player: &mut Player, wanted: &BTreeSet<u32>, scale: usize, keys: &KeyScript, log: &mut dyn FnMut(&str)) {
     let scale = scale.max(1);
     let size = player.renderer().frame_size();
     let (w, h) = (size.width * scale, size.height * scale);
-    let mut out = vec![0u32; w * h];
+    let mut surface = nettai_render::arena::Surface::default();
     let last = wanted.iter().next_back().copied().unwrap_or(0);
-    let (mut made, mut shown, mut most, mut n) = (0f64, 0f64, 0f64, 0u32);
+    let (mut stages, mut most, mut n) = ([0f64; 4], 0f64, 0u32);
     let mut after_first = None;
     let start = nettai_assets::shapes::work_done();
     while keys.tick(player) {
         let Some(f) = player.session().frame else { continue };
         if wanted.contains(&f) {
-            let t = std::time::Instant::now();
+            let mut at = std::time::Instant::now();
+            let mut lap = || std::mem::replace(&mut at, std::time::Instant::now()).elapsed().as_secs_f64();
             let frame = player.window_frame();
-            let t1 = t.elapsed().as_secs_f64();
-            nettai_render::present::present(&frame, player.text(), &mut out, w, h);
-            let t2 = t.elapsed().as_secs_f64() - t1;
-            made += t1;
-            shown += t2;
-            most = most.max(t1 + t2);
-            n += 1;
+            let made = lap();
+            let drawn = nettai_render::arena::Picture::prepare(&frame, player.text(), w, h).and_then(|picture| {
+                let prepared = lap();
+                surface.submit(picture)?;
+                let submitted = lap();
+                nettai_render::arena::wait()?;
+                Ok([made, prepared, submitted, lap()])
+            });
+            let times = match drawn {
+                Ok(times) => times,
+                Err(e) => return log(&format!("frame {f}: no GPU picture: {e}")),
+            };
             if after_first.is_none() {
                 after_first = Some(nettai_assets::shapes::work_done());
+            } else {
+                stages.iter_mut().zip(times).for_each(|(sum, t)| *sum += t);
+                most = most.max(times.iter().sum());
+                n += 1;
             }
         }
         if f >= last {
@@ -163,12 +169,11 @@ pub fn time_frames(player: &mut Player, wanted: &BTreeSet<u32>, scale: usize, ke
     }
     let end = nettai_assets::shapes::work_done();
     let first = after_first.unwrap_or(end);
-    let n = n.max(1) as f64;
+    let [made, prepared, submitted, gpu] = stages.map(|t| 1000.0 * t / n.max(1) as f64);
     log(&format!(
-        "{} frames at {scale}x: {:.2} ms a frame made, {:.2} ms presented, {:.2} ms at most; drawings read {} and rasterized {} in all, {} and {} after the first frame",
-        n as u32,
-        1000.0 * made / n,
-        1000.0 * shown / n,
+        "{n} frames of {}x{} at {scale}x: {made:.2} ms a frame made, {prepared:.2} ms prepared, {submitted:.2} ms submitted, {gpu:.2} ms until drawn, {:.2} ms at most; drawings read {} and rasterized {} in all, {} and {} after the first frame",
+        size.width,
+        size.height,
         1000.0 * most,
         end.0 - start.0,
         end.1 - start.1,
@@ -177,6 +182,13 @@ pub fn time_frames(player: &mut Player, wanted: &BTreeSet<u32>, scale: usize, ke
     ));
 }
 
+/// [`render_frames`], and with `objects` every written frame's objects
+/// (`objects::describe`) and text items (`textlayer::describe`) go to the
+/// log as the renderer sees them; `keys` are the local player's buttons,
+/// by tick (live play's). The frames are the player's own
+/// (`Player::frame`: what a host shows), the sharp text items drawn
+/// by its text renderer.
+#[allow(clippy::too_many_arguments)]
 pub fn render_frames_with(
     player: &mut Player,
     rest: Vec<Box<dyn Driver>>,

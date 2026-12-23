@@ -153,8 +153,9 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    field in the middle, the background on above and below,
                    each piece of the HUD against the top or the bottom edge
   --time           with --headless: draw each of FRAMES at --png-scale and
-                   write none, and say how long making and presenting a
-                   frame took, and the drawings read and rasterized
+                   write none, and say how long each stage of a frame took
+                   (made, prepared, submitted, drawn by the GPU), and
+                   the drawings read and rasterized
   --objects        with --headless: list every rendered frame's objects (kind,
                    place, sprite, animation, look) and what its sprite draw
                    took of the frame's budget and left out

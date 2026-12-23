@@ -5,7 +5,7 @@
 //! reuse the same coverage through flashes, fades and banner animations.
 use super::gpu::{buffer, texture};
 use crate::Frame;
-use crate::compose::{Fade, to_rgb};
+use crate::compose::{Fade, Planes, to_rgb};
 use crate::present::Placement;
 use crate::rasters::Image;
 use crate::smooth::Reading;
@@ -16,6 +16,9 @@ use std::sync::{Arc, Weak};
 use wgpu::*;
 
 pub(super) const OUTPUT: TextureFormat = TextureFormat::Rgba8Unorm;
+
+// The words of the frame's data before its planes.
+const HEADER: usize = 16;
 
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable, Default)]
 #[repr(C)]
@@ -30,8 +33,14 @@ struct Quad {
 }
 
 pub(super) struct Hud {
-    data: Vec<u32>,
-    stacks: u32,
+    // The frame's data as the shaders' one buffer has it: the header, room
+    // for what the compute pass writes (never uploaded), the plane stacks,
+    // and the rest, from `rest_at` on.
+    header: [u32; HEADER],
+    planes: Vec<Planes>,
+    planes_at: usize,
+    rest: Vec<u32>,
+    rest_at: usize,
     draws: Vec<(Quad, Option<Source>)>,
 }
 
@@ -51,11 +60,7 @@ impl Hud {
         // 7..12 lift and scroll parameters; 12..16 field depth and
         // offsets of the base, nudged and lifted plane stacks. Then
         // two words (color, depth) per original pixel of each stack.
-        let mut data = Vec::with_capacity(
-            16 + frame.size.pixels() * 2 * frame.planes.len().max(1)
-                + frame.planes.iter().map(|p| p.0.len()).sum::<usize>(),
-        );
-        data.extend([
+        let mut header = [
             frame.width() as u32,
             frame.height() as u32,
             frame.nudge.as_ref().map_or(0, |n| n.sub as u32),
@@ -72,45 +77,49 @@ impl Hud {
             0,
             0,
             0,
-        ]);
+        ];
+        let span = frame.size.pixels() * 2;
+        let planes_at = HEADER + span * frame.planes.len();
+        let mut rest_at = planes_at;
+        let mut rest = Vec::new();
         if !frame.planes.is_empty() {
-            let span = frame.size.pixels() * 2;
             if let Some(l) = &frame.lift {
-                data[7] = (16 + span * (1 + usize::from(frame.nudge.is_some()))) as u32;
-                data[8] = l.sub as u32;
+                header[7] = (HEADER + span * (1 + usize::from(frame.nudge.is_some()))) as u32;
+                header[8] = l.sub as u32;
             }
-            // Reserve the compute output before the read-only layer data.
-            data.resize(16 + span * frame.planes.len(), 0);
             for (index, stack) in frame.planes.iter().enumerate() {
-                data[13 + index] = data.len() as u32;
-                data.extend_from_slice(&stack.0);
+                header[13 + index] = rest_at as u32;
+                rest_at += stack.0.len();
             }
         } else {
             for (&key, &color) in frame.depth.iter().zip(&frame.pixels) {
-                data.extend([to_rgb(color), key]);
+                rest.extend([to_rgb(color), key]);
             }
             if let Some(n) = &frame.nudge {
                 for (&key, &color) in n.depth.iter().zip(&n.pixels) {
-                    data.extend([to_rgb(color), key]);
+                    rest.extend([to_rgb(color), key]);
                 }
             }
             if let Some(l) = &frame.lift {
-                data[7] = data.len() as u32;
-                data[8] = l.sub as u32;
+                header[7] = (rest_at + rest.len()) as u32;
+                header[8] = l.sub as u32;
                 for (&key, &color) in l.depth.iter().zip(&l.pixels) {
-                    data.extend([to_rgb(color), key]);
+                    rest.extend([to_rgb(color), key]);
                 }
             }
         }
         if let Some(g) = &frame.glide {
-            data[9] = data.len() as u32;
-            data[10] = g.depth;
-            data[11] = g.sub.0 as u32 | (g.sub.1 as u32) << 8;
-            data.extend(g.pixels.iter().map(|&c| to_rgb(c)));
+            header[9] = (rest_at + rest.len()) as u32;
+            header[10] = g.depth;
+            header[11] = g.sub.0 as u32 | (g.sub.1 as u32) << 8;
+            rest.extend(g.pixels.iter().map(|&c| to_rgb(c)));
         }
         let mut hud = Self {
-            data,
-            stacks: frame.planes.len() as u32,
+            header,
+            planes: frame.planes.clone(),
+            planes_at,
+            rest,
+            rest_at,
             draws: Vec::new(),
         };
         let base = Quad {
@@ -136,13 +145,13 @@ impl Hud {
                     ((x + w) * s).ceil(),
                     ((y + h) * s).ceil(),
                 ],
-                source: [kind, o.depth, hud.data.len() as u32, o.texture_width as u32],
+                source: [kind, o.depth, hud.next(), o.texture_width as u32],
                 origin: [x, y, w, h],
                 transform,
                 mask: [o.texture_width, o.texels.len() as i32 / o.texture_width],
                 ..Default::default()
             };
-            hud.data.extend(
+            hud.rest.extend(
                 o.texels
                     .iter()
                     .map(|c| c.map_or(0, |v| to_rgb(v) | 0xff000000)),
@@ -162,6 +171,11 @@ impl Hud {
         hud.draws
             .sort_by_key(|(q, _)| std::cmp::Reverse(q.source[1]));
         hud
+    }
+
+    /// Where the next word of the rest goes in the buffer.
+    fn next(&self) -> u32 {
+        (self.rest_at + self.rest.len()) as u32
     }
 
     fn image(&mut self, blit: Blit<'_>, place: &Placement) {
@@ -202,10 +216,10 @@ impl Hud {
             let right = (x1 - 1) * place.columns / place.width + 1;
             let bottom = (y1 - 1) * place.rows / place.height + 1;
             q.mask = [left, top];
-            q.source[2] = self.data.len() as u32;
+            q.source[2] = self.next();
             q.source[3] = (right - left) as u32;
             for y in top..bottom {
-                self.data.extend((left..right).map(|x| u32::from(on(x, y))));
+                self.rest.extend((left..right).map(|x| u32::from(on(x, y))));
             }
         }
         let source = match blit.image {
@@ -221,15 +235,15 @@ impl Hud {
                 // These colors already include the two fades. Reuse the
                 // fade fields for the start and length of the palette.
                 q.fades = [
-                    self.data.len() as i32,
+                    self.next() as i32,
                     colors.len().min(raster.shares.len()) as i32,
                 ];
-                self.data
+                self.rest
                     .extend(colors.into_iter().take(q.fades[1] as usize));
                 // Match the host's f32 division at half-coverage boundaries.
                 // Each stretched row shares a single source coordinate.
                 if scale[1] != 1. {
-                    self.data
+                    self.rest
                         .extend((0..height).map(|y| ((y as f32 + 0.5) / scale[1] - 0.5).to_bits()));
                 }
                 Source::Drawing(raster)
@@ -493,18 +507,28 @@ impl Compositor {
         output: &TextureView,
         hud: &Hud,
     ) -> Result<(), String> {
-        let upload = |buf: &mut Buffer, bytes: &[u8]| {
-            if buf.size() < bytes.len() as u64 {
-                *buf = buffer(device, bytes.len().next_power_of_two() as u64, buf.usage());
+        let grow = |buf: &mut Buffer, size: u64| {
+            if buf.size() < size {
+                *buf = buffer(device, size.next_power_of_two(), buf.usage());
             }
-            queue.write_buffer(buf, 0, bytes);
         };
         let limits = device.limits();
-        if hud.data.len() * 4 > limits.max_storage_buffer_binding_size as usize {
+        let size = (hud.rest_at + hud.rest.len()) as u64 * 4;
+        if size > limits.max_storage_buffer_binding_size as u64 {
             return Err("HUD exceeds device limits".into());
         }
-        upload(&mut self.data, bytemuck::cast_slice(&hud.data));
-        if hud.stacks > 0 {
+        grow(&mut self.data, size);
+        let write = |at: usize, words: &[u32]| {
+            queue.write_buffer(&self.data, at as u64 * 4, bytemuck::cast_slice(words));
+        };
+        write(0, &hud.header);
+        let mut at = hud.planes_at;
+        for stack in &hud.planes {
+            write(at, &stack.0);
+            at += stack.0.len();
+        }
+        write(hud.rest_at, &hud.rest);
+        if !hud.planes.is_empty() {
             let binding = device.create_bind_group(&BindGroupDescriptor {
                 label: Some("Original game planes"),
                 layout: &self.layers.get_bind_group_layout(0),
@@ -516,10 +540,12 @@ impl Compositor {
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor::default());
             pass.set_pipeline(&self.layers);
             pass.set_bind_group(0, &binding, &[]);
-            pass.dispatch_workgroups((hud.data[0] * hud.data[1]).div_ceil(64), hud.stacks, 1);
+            pass.dispatch_workgroups((hud.header[0] * hud.header[1]).div_ceil(64), hud.planes.len() as u32, 1);
         }
         let quads: Vec<_> = hud.draws.iter().map(|(q, _)| *q).collect();
-        upload(&mut self.quads, bytemuck::cast_slice(&quads));
+        let quads: &[u8] = bytemuck::cast_slice(&quads);
+        grow(&mut self.quads, quads.len() as u64);
+        queue.write_buffer(&self.quads, 0, quads);
         let frame = device.create_bind_group(&BindGroupDescriptor {
             label: Some("Arena foreground"),
             layout: &self.pipeline.get_bind_group_layout(0),

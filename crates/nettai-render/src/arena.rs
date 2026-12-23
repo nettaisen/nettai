@@ -39,6 +39,12 @@ pub fn context() -> Result<(wgpu::Instance, wgpu::Adapter, wgpu::Device, wgpu::Q
     })
 }
 
+/// Wait until the GPU has drawn everything submitted (for timing it).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn wait() -> Result<(), String> {
+    gpu::with(|gpu| gpu.device.poll(wgpu::PollType::wait_indefinitely()).map(drop).map_err(|e| e.to_string()))?
+}
+
 /// Availability for the settings UI without initializing a new device.
 pub fn supported() -> bool {
     gpu::supported()

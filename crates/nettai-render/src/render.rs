@@ -269,6 +269,8 @@ pub struct Renderer {
     /// changes: a host's picture of a fight no one plays (Practice's
     /// arena preview).
     pub custom_gauge: bool,
+    /// Whether the last drawing's gauge fills as shapes (`hud::gauge_shapes`).
+    gauge_shapes: bool,
     /// The drawings, gathered as they are set.
     drawings: Arc<Vec<nettai_assets::shapes::Drawing>>,
     /// How large the frames are with the window filled (the original's 240
@@ -316,6 +318,7 @@ impl Renderer {
             lookups_only: false,
             scenery: StageClock::default(),
             custom_gauge: true,
+            gauge_shapes: false,
             size: compose::Size::ORIGINAL,
         }
     }
@@ -537,8 +540,10 @@ impl Renderer {
         // (The gauge is off the HUD while the custom screen's window
         // slides, so a lift and a nudge never meet; were they to, the gauge
         // would show at its whole pixels on the lifted rows.)
+        // (A gauge drawn as shapes has its fill between the pixels already:
+        // the frame drawn again would be the same.)
         let sub = crate::hud::gauge_sub(b, &self.hud_state, self.custom_gauge);
-        if sub != 0 {
+        if sub != 0 && !self.gauge_shapes {
             let again = self.draw(b, layers, lens, Smooth { on, nudged: true, ..Smooth::default() });
             if let Some(stack) = again.planes.into_iter().next() {
                 frame.planes.insert(1, stack);
@@ -665,6 +670,7 @@ impl Renderer {
         // (The font goes with the sharp HUD too, whose lettering fonts are
         // its cut's; it takes strings only with the sharp text.)
         let mut text = TextSink::new(e, self.font.as_deref()).measuring(self.measure.as_ref()).with_pixels(pixels).with_language(self.strings.as_deref());
+        self.gauge_shapes = crate::hud::gauge_shapes(&own_game.hud, &text).is_some();
         // (The consoles whose pieces the frame draws, each with its HUD's
         // state: the local one's, and on a screen of both the other's.)
         let seats = Seat::of(self.consoles, b);
