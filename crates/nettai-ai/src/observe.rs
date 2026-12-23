@@ -748,7 +748,7 @@ fn encode_general(v: &View, own: Option<ObjectRef>, other: Option<ObjectRef>, ex
         row[general::other_hp] = 1.0;
         row[general::other_hp + 1..general::other_hp + 4].copy_from_slice(&hp(r));
         if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a))
-            && a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me))
+            && crate::sim::charge_glow_visible_to(b, r, v.me)
         {
             row[general::other_charge] = 1.0;
             one_hot(row, general::other_charge + 1, 3, a.charge_level as usize);
@@ -1107,7 +1107,7 @@ fn encode_object(v: &View, r: ObjectRef, i: usize, out: &mut Observation) {
     }
     if let Some(a) = o.actor.map(|a| b.actors.get(a)) {
         row[objects::actor] = 1.0;
-        let glow = a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me));
+        let glow = crate::sim::charge_glow_visible_to(b, r, v.me);
         if rel == Rel::Own || glow {
             row[objects::actor + 1] = a.charge_level as f32 / 2.0;
             row[objects::actor + 2] = flag(a.charge_source == 2);

@@ -252,6 +252,26 @@ fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
     lin + 0.25 * lin / (own_frac + other_frac + 0.15)
 }
 
+/// Whether `side` currently has an armed defensive trap chip or trap status (strictly own state).
+#[inline]
+fn own_trap_active(b: &Battle, side: u8) -> bool {
+    if b.linked[side as usize & 1]
+        .chip
+        .and_then(|h| b.content.chip(h).trap)
+        .is_some()
+    {
+        return true;
+    }
+    sim::navi_ref(b, side)
+        .and_then(|r| b.objects.get(r).actor)
+        .is_some_and(|aid| {
+            b.actors.get(aid).status.intersects(
+                nettai_battle::actor::ActorStatus::TRAP_ARMED
+                    | nettai_battle::actor::ActorStatus::HEAT_TRAP,
+            )
+        })
+}
+
 /// Evaluate a battle leaf state with `V(leaf)` (zero heuristics!).
 #[allow(clippy::too_many_arguments)]
 fn eval_leaf(
@@ -305,6 +325,22 @@ fn eval_leaf(
         // Linear HP sensitivity avoids late-game `tanh` saturation so lethal finishes and
         // low-HP survival dodges remain crisp at every HP margin.
         let mut v = hp_scale * (own_frac - other_frac);
+        // Symmetric pure-engine tactical state valuation (zero chip names, 100% fair public info):
+        // rewards visibly active invisibility, panel ownership advantage, and own armed defensive traps.
+        let own_inv = sim::navi_status(leaf, me).contains(nettai_battle::collision::StatusFlags::INVISIBLE);
+        let oth_inv = other.is_some()
+            && sim::navi_status(leaf, them).contains(nettai_battle::collision::StatusFlags::INVISIBLE);
+        if own_inv {
+            v += 0.10;
+        }
+        if oth_inv {
+            v -= 0.10;
+        }
+        let panel_diff = sim::owned_panel_count(leaf, me) - sim::owned_panel_count(leaf, them);
+        v += 0.012 * (panel_diff as f32).clamp(-12.0, 12.0);
+        if own_trap_active(leaf, me) {
+            v += 0.12;
+        }
         if net.has_state_eval() && knobs.leaf_v_weight > 0.0 {
             let extra = ObservationExtras {
                 delay: knobs.delay,
@@ -1328,12 +1364,12 @@ pub fn decide_fight_recording(
     // BEFORE sanitization & replay (100% public visual info, zero private input leakage!).
     let (opp_vis_b_charge_full, opp_vis_b_charging) = sim::navi_ref(&ctx.snap, other)
         .filter(|&r| sim::seen_to(&ctx.snap, r, side))
-        .and_then(|r| ctx.snap.objects.get(r).actor)
-        .map_or((false, false), |aid| {
+        .and_then(|r| ctx.snap.objects.get(r).actor.map(|aid| (r, aid)))
+        .map_or((false, false), |(r, aid)| {
             let a = ctx.snap.actors.get(aid);
             let glow = a.charge_source == 2
                 && a.charge_shot.is_some()
-                && a.charge_glow.is_some_and(|g| ctx.snap.objects.is_allocated(g) && ctx.snap.visible_to(g, side));
+                && sim::charge_glow_visible_to(&ctx.snap, r, side);
             (glow && a.charge_level >= 2, glow && a.charge_level >= 1)
         });
     let opp_vis_buster_held = sim::navi_ref(&ctx.snap, other)
@@ -1813,9 +1849,17 @@ pub fn decide_fight_recording(
     } else {
         knobs.threat_weight
     };
+    let opp_is_moving = sim::navi_ref(&sim, other)
+        .and_then(|r| sim.objects.get(r).actor)
+        .is_some_and(|aid| {
+            matches!(
+                sim.actors.get(aid).navi_action,
+                nettai_battle::kinds::player::NaviAction::Engine(nettai_battle::kinds::player::EngineAction::Move)
+            )
+        });
     if threat_w > 0.0
         && knobs.candidates >= 6
-        && (sim::navi_idle(&sim, other) || opp_vis_buster_held)
+        && (sim::navi_idle(&sim, other) || opp_vis_buster_held || (threat_b_active && opp_is_moving))
         && sim::navi_ref(&sim, other).is_some_and(|r| sim::seen_to(&sim, r, side))
         && (threat_b_active || opp_vis_buster_held)
     {
@@ -1859,7 +1903,7 @@ pub fn decide_fight_recording(
                         }
                     }
                 }
-                let vt = vt_opt.unwrap_or_else(|| {
+                let mut vt = vt_opt.unwrap_or_else(|| {
                     rollout_and_eval_attack_delayed_leaf(
                         &threat_sim,
                         side,
@@ -1890,6 +1934,76 @@ pub fn decide_fight_recording(
                         },
                     )
                 });
+                let is_atk_a = held.contains(Keys::A) || (keep_b.contains(Keys::B) && !held.contains(Keys::B) && b_full);
+                if opp_vis_b_charge_full
+                    && idle_now
+                    && vt < primary_v[a] - 0.02
+                    && is_atk_a
+                {
+                    let own_hp0 = sim::navi_hp(&threat_sim, side);
+                    let me = side as usize;
+                    let other_idx = other as usize;
+                    let mut mid = threat_sim.clone();
+                    let mut mid_log = log;
+                    let mut t_rec = 0u32;
+                    let mut left_idle = false;
+                    let mut recovered = false;
+                    for t in 0..24u32 {
+                        let mut press = [Keys::empty(); 2];
+                        press[me] = if t < fticks { held } else { after };
+                        press[other_idx] = if t < knobs.k { threat_opp_keys } else { threat_opp_keys & (Keys::B | Keys::A) };
+                        if !sim::step_battle(&mut mid, press) {
+                            break;
+                        }
+                        mid_log.push(&mid);
+                        t_rec = t + 1;
+                        if mid.round_end().is_some()
+                            || !sim::fight_runs(&mid)
+                            || mid.is_dimmed()
+                            || sim::navi_hp(&mid, side) < own_hp0
+                        {
+                            break;
+                        }
+                        if !sim::navi_idle(&mid, side) {
+                            left_idle = true;
+                        } else if left_idle {
+                            recovered = true;
+                            break;
+                        }
+                    }
+                    if recovered && t_rec < threat_h.saturating_sub(8) && let Some(mp) = sim::navi_panel(&mid, side) {
+                        let rem_h = threat_h.saturating_sub(t_rec).max(14);
+                        let m_air = sim::navi_status(&mid, side).contains(nettai_battle::collision::StatusFlags::AIRSHOE);
+                        let mut best_vt = vt;
+                        for ddir in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
+                            if let Some((nx, ny)) = sim::stepped_pos(side, mp, ddir)
+                                && sim::walkable_panel(&mid, side, nx, ny, m_air)
+                            {
+                                let vtd = rollout_and_eval_attack(
+                                    &mid,
+                                    side,
+                                    ddir | after,
+                                    knobs.k,
+                                    after,
+                                    threat_opp_keys & (Keys::B | Keys::A),
+                                    knobs,
+                                    rem_h,
+                                    mid_log,
+                                    ctx.enemy_stationary_ticks,
+                                    &ctx.memory,
+                                    names,
+                                    net,
+                                    obs,
+                                    scratch,
+                                );
+                                best_vt = best_vt.max(vtd);
+                            }
+                        }
+                        if best_vt > vt + 0.03 {
+                            vt = vt + 0.94 * (best_vt - vt);
+                        }
+                    }
+                }
                 if a == stand_action {
                     threat_stand_vt = vt;
                 }
@@ -1897,7 +2011,12 @@ pub fn decide_fight_recording(
                     if a == stand_action {
                         stand_threatened = true;
                     }
-                    let vd = (1.0 - threat_w) * primary_v[a] + threat_w * vt;
+                    let tw_eff = if opp_vis_b_charge_full && stand_threatened && is_atk_a {
+                        0.92f32.max(threat_w)
+                    } else {
+                        threat_w
+                    };
+                    let vd = (1.0 - tw_eff) * primary_v[a] + tw_eff * vt;
                     primary_v[a] = vd;
                     best_v_per_a[a] = vd;
                     q_scores[a] = vd + knobs.prior * log_pi[a];
@@ -2392,8 +2511,8 @@ pub fn decide_fight_recording(
         let fire_a = act::fight_action(Keys::A | keep_b) as usize;
         let base_v = primary_v[stand_action];
         let combo_eligible = primary_v[fire_a].is_finite()
-            && primary_v[fire_a] <= base_v + 0.02
-            && primary_v[fire_a] >= base_v - 0.015;
+            && primary_v[fire_a] >= base_v - 0.015
+            && (primary_v[fire_a] <= base_v + 0.02 || primary_v[fire_a] >= best_v_only - 0.15);
         if combo_eligible {
             let rem0 = sim.hands[side as usize].remaining();
             let own_hp0 = sim::navi_hp(&sim, side);
@@ -2471,8 +2590,9 @@ pub fn decide_fight_recording(
                         }
                     }
                 }
-                if best_c2 > base_v + 0.06 {
-                    let vd = base_v + 0.85 * (best_c2 - base_v);
+                let ref_v = if primary_v[fire_a] > base_v + 0.02 { primary_v[fire_a] } else { base_v };
+                if best_c2 > ref_v + 0.06 {
+                    let vd = ref_v + 0.85 * (best_c2 - ref_v);
                     let qd = vd + knobs.prior * log_pi[fire_a];
                     if qd > q_scores[fire_a] {
                         best_v_per_a[fire_a] = vd;
@@ -4151,7 +4271,10 @@ pub fn decide_custom_screen_with_telemetry(
             && matches!(choice, CustomScreenChoice::Pick(_))
         {
             let effs = probe_custom_screen_buttons(&after_first, side);
-            if let Some(btn_slot) = effs.iter().position(|e| matches!(e, protocol::ButtonEffect::Form(_))) {
+            for (btn_slot, eff) in effs.iter().enumerate() {
+                if !matches!(eff, protocol::ButtonEffect::Form(_)) {
+                    continue;
+                }
                 let after_btn = preview_custom_screen_choice(&after_first, side, CustomScreenChoice::Press(btn_slot as u8), rng.next_u64());
                 let end_soul = complete_hand_fast_maximal(after_btn.clone(), side, &logits, extra, &mut rng, max_dec);
                 let vs = score_fight_start(&end_soul, obs, scratch);

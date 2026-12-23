@@ -146,6 +146,27 @@ pub(crate) fn sanitize_snapshot(mut c: Battle, side: u8, luck: u64) -> Battle {
     c
 }
 
+/// Whether `owner` has a charge glow effect visibly rendered to `viewer` on screen
+/// (100% public visual info; handles both normal `actor.charge_glow` AND GBA `FirstBarrier`
+/// unlinked `ChargeGlow` objects where `actor.charge_glow` is `None` while the visible glow
+/// effect object still renders on screen).
+pub fn charge_glow_visible_to(b: &Battle, owner: ObjectRef, viewer: u8) -> bool {
+    if let Some(aid) = b.objects.get(owner).actor
+        && let Some(g) = b.actors.get(aid).charge_glow
+    {
+        return b.objects.is_allocated(g) && b.visible_to(g, viewer);
+    }
+    b.objects
+        .in_order()
+        .filter(|r| r.pool == nettai_battle::object::Pool::Effect)
+        .any(|g| {
+            let o = b.objects.get(g);
+            o.related[0] == Some(owner)
+                && matches!(o.vars, nettai_battle::kinds::Vars::ChargeGlow(_))
+                && b.visible_to(g, viewer)
+        })
+}
+
 /// Allocated player navi reference for `side`.
 pub fn navi_ref(b: &Battle, side: u8) -> Option<ObjectRef> {
     b.player(side).filter(|&r| b.objects.is_allocated(r))
