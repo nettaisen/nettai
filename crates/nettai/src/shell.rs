@@ -22,7 +22,7 @@ use nettai_frontend::game::Enhancements;
 use nettai_dialogs::Filter;
 use crate::page::text_entry::Entry;
 use nettai_ui::{AppWindow, ButtonKind, DialogButton, Theme};
-use nettai_updater::Status;
+use kickup::Status;
 use i_slint_backend_winit::WinitWindowAccessor;
 use i_slint_backend_winit::winit::event::{ElementState, KeyEvent, TouchPhase};
 use i_slint_backend_winit::winit::keyboard::{KeyCode, PhysicalKey};
@@ -288,8 +288,8 @@ pub struct Shell {
     /// battle runs (`crate::lifecycle::Awake`).
     pub stay_awake: bool,
     /// The app's update: checked for, downloaded and installed at the loading screen as the app starts
-    /// (nettai-updater).
-    pub updates: nettai_updater::Updater,
+    /// (kickup).
+    pub updates: kickup::Updater,
     awake: Option<crate::lifecycle::Awake>,
     /// This frame is being drawn (the window's rendering runs it). When the window isn't drawn (minimized,
     /// hidden, covered), a timer runs the frames instead, and no picture is presented in them: there is no
@@ -1165,7 +1165,7 @@ impl App {
             probe_motion: false,
             stay_awake: false,
             // (nettai's releases: GitHub's nettaisen/nettai, its desktop packages and its APK.)
-            updates: nettai_updater::Updater::new(nettai_updater::Releases::github("nettaisen", "nettai")),
+            updates: kickup::Updater::new(kickup::Config::github("nettai", "nettaisen", "nettai").silent(true)),
             awake: None,
             drawing: true,
             chord: false,
@@ -2169,10 +2169,15 @@ impl App {
     }
 
     /// The loading screen as the games load (`follow_game_loading`), and, as the app starts, while its update is
-    /// checked for, downloaded and installed (nettai-updater): the bar the download's, and the line the update's. An
+    /// checked for, downloaded and installed (kickup): the bar the download's, and the line the update's. An
     /// update that failed is said in the footer; the app goes on as it is.
     fn follow_games(&mut self) {
-        let status = self.shell.updates.poll();
+        let mut status = self.shell.updates.poll();
+        // (Nothing is asked of the player.)
+        if matches!(status, Status::Available { .. }) {
+            self.shell.updates.install();
+            status = self.shell.updates.poll();
+        }
         let held = matches!(status, Status::Checking | Status::Downloading { .. } | Status::Installing { .. });
         self.follow_game_loading(held);
         let ui = self.shell.ui();
@@ -2180,8 +2185,10 @@ impl App {
         let words = ui.global::<nettai_ui::UpdateWords>();
         shell.set_update_checking(status == Status::Checking);
         match status {
-            Status::Idle => shell.set_update_line("".into()),
-            Status::Failed => {
+            Status::Idle | Status::UpToDate | Status::Available { .. } => shell.set_update_line("".into()),
+            // (Said once.)
+            Status::Failed { .. } => {
+                self.shell.updates.dismiss();
                 shell.set_update_line("".into());
                 shell.set_updating(words.get_failed());
             }
@@ -2189,6 +2196,8 @@ impl App {
                 shell.set_loading(true);
                 shell.set_update_line(words.get_checking());
             }
+            // (The settings are written as each changes: nothing is lost.)
+            Status::Quit { .. } => std::process::exit(0),
             Status::Downloading { version, progress } => {
                 shell.set_loading(true);
                 shell.set_loading_progress(progress);

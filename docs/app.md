@@ -1299,7 +1299,7 @@ with threads must be.
 - **What the app asks of the system** is the same calls everywhere, a crate a concern (nettai-platform's modules until
   2026-10-30): nettai-files (files, the app's folders), nettai-threads (threads, their locks, work off the window's
   thread), nettai-dialogs (files to open, a folder, where to save, a file written as it is made, files dropped, the
-  clipboard) and nettai-updater (the app's own updates, §19); time is web-time's; the browser's page (the window is
+  clipboard); the app's own updates are kickup's (§19), a crate Tango uses too; time is web-time's; the browser's page (the window is
   the page's whole, following its size, and the input over a field: `page::text_entry`), the app's life (kept awake,
   come back: `lifecycle`), files over HTTP (`http.rs`), what the browser's page calls (`page`) and Android's entry
   point, activity and safe area (`activity.rs`) are the app's own modules (nettai-page's, nettai-lifecycle's,
@@ -1473,8 +1473,8 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   framework, and Android's gamepad key and motion events, which the activity hands over before the rest of the app
   hears them (below, "Android"). No real pad has run.
 - **Text:** the system's input method works through winit on iOS; on Android, below.
-- **Updates:** Android's app updates itself from the release's APK (§19, "Updates"; nettai-updater's
-  `platform/android.rs`). iOS's is its sideloading tool's (AltStore's source, §19): it has nettai-updater's
+- **Updates:** Android's app updates itself from the release's APK (§19, "Updates"; kickup's
+  `platform/android.rs`). iOS's is its sideloading tool's (AltStore's source, §19): it has kickup's
   `platform/none.rs`, the web's.
 - **Netplay:** the link natively is deacy's str0m (pure Rust, its sockets on tokio), which builds for both; not tried.
   On Android, reqwest's certificate checks (rustls-platform-verifier) are that crate's JNI set-up (`android_main`)
@@ -1569,8 +1569,7 @@ then runs Gradle in packaging/android on them (their paths as `-P` properties): 
 Gradle 9.8.1 and checks its zip's SHA-256; `build.gradle.kts` is AGP 9.5.0 with its own Kotlin (2.2.10), on a
 JDK 17 (`JAVA_HOME`). Gradle
 - compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`, `NettaiAwake` and `NettaiHaptics`,
-  nettai-dialogs' `NettaiFiles`, nettai-updater's `NettaiUpdater`) and anypad's `Gamepads`, from the source cargo has
-  of it;
+  nettai-dialogs' `NettaiFiles`), anypad's `Gamepads` and kickup's `Kickup`, from the source cargo has of them;
 - adds GameActivity (`androidx.games:games-activity:4.4.0`), AppCompat (`androidx.appcompat:appcompat:1.7.1`,
   GameActivity's base class) and the verifier's AAR;
 - shrinks the code and resources with R8 (`proguard-rules.pro` keeps what native code finds by name: the crates'
@@ -4525,15 +4524,15 @@ base64) and `WINDOWS_CERTIFICATE_PASSWORD`; `MACOS_CERTIFICATE` (a Developer ID 
 `MACOS_CERTIFICATE_PASSWORD`, and for notarizing `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (made a notarytool
 profile in the job's keychain).
 
-**Updates** (nettai-updater: the stages, the same everywhere, in its `lib.rs`, polled by the app's loading screen,
-`Updater::poll`; each system's in `src/platform/`, `desktop`, `android` and `none`, a browser's and iOS's; Android's
-below). The user asked for an updater, then for Velopack with GitHub releases, then for the updater as a crate of its
-own ("move updater code into nettai-updater with platform modules like the other vertically split modules").
-Velopack's hook runs first in `main` (`nettai_updater::startup`: run by the installer or the updater, it does its part
+**Updates** (kickup, a crate of its own that Tango uses too: the stages, the same everywhere, in its `lib.rs`, polled
+by the app's loading screen, `Updater::poll`; each system's in `src/platform/`, `desktop`, `android` and `none`, a
+browser's and iOS's; Android's below). kickup says an update is out and the app decides: nettai installs it at once.
+Velopack's hook runs first in `main` (`kickup::Startup`: run by the installer or the updater, it does its part
 and the process ends). An
-installed app asks `https://github.com/nettaisen/nettai`'s published releases (the app names them to nettai-updater:
-`Releases::github("nettaisen", "nettai")`, the shell's) at start, on a thread, whether a newer one
-is out on its channel (`velopack::sources::GithubSource`; unauthenticated, one request a start; its system's and
+installed app asks `https://github.com/nettaisen/nettai`'s published releases (the app names them to kickup:
+`Config::github("nettai", "nettaisen", "nettai")`, the shell's) at start, on a thread, whether a newer one
+is out on its channel (the newest of the ten newest published that has its channel's feed; unauthenticated; read and
+downloaded by kickup, not Velopack's `GithubSource`, so that it goes through the system's certificates and proxy; its system's and
 architecture's channel, whatever its package was made on: below); a build run from the repository isn't installed and
 asks nothing, and neither does
 the screenshot pass. Settings → General → Check for updates (`check_updates`, on by default) turns it off; turned on,
@@ -4548,7 +4547,7 @@ workflow packs with: the first release that asks for zip 9 (the ones before aske
 yanked, so it was taken from Velopack's repository until then).
 
 **Channels.** Velopack's app asks the channel its package was made on unless it is told another, so an install keeps
-asking the channel it came from for good. The app tells it (nettai-updater's `options`: Velopack's
+asking the channel it came from for good. The app tells it (kickup's `channel`: Velopack's
 `UpdateOptions::ExplicitChannel`) the channel of the system and architecture its program was built for, whatever
 package it came from: `macos-arm64` or `macos-x64` (the slice that runs, so a universal app opened with Rosetta asks
 Intel's), `win-x64` or `win-arm64`, `linux-x64` or `linux-arm64`; elsewhere none. An app from a package on another
@@ -4568,29 +4567,29 @@ two updates: to 0.19.1's bridge package, which is the new app and asks its archi
 the newest on that channel (the same version on another channel is no update: Velopack moves only to a newer one).
 The bridge stopped after 0.19.1 (the user, 2026-11-01: "you can remove the bridge channels as well now right?"), and
 the site's downloads moved to the new names first. An install of 0.19.0 or before finds 0.19.1 as long as it is among
-the ten newest published (Velopack's `GithubSource` reads ten, below); one not opened until ten more are out finds
-nothing, and its player downloads the app again. The tests (nettai-updater's `platform/desktop.rs`) run Velopack's own
+the ten newest published (kickup reads ten); one not opened until ten more are out finds
+nothing, and its player downloads the app again. The tests (kickup's `platform/desktop/tests.rs`) run Velopack's own
 check on such feeds: an app installed from a package on each channel before takes its architecture's package, waits
 when the version there is its own, and an app on each new channel stays on it.
 
 **The universal package stopped** after 0.18.1 (the user: "get rid of the universal binary"). An install of 0.12.0
 or before finds 0.18.1, the last universal release, updates to it and on to its architecture's, as long as 0.18.1 is
-among the ten newest published (Velopack's `GithubSource` reads ten); one not opened until ten more are out finds
+among the ten newest published (kickup reads ten); one not opened until ten more are out finds
 nothing, and its player downloads their architecture's app again. A universal app of 0.13.0 or later asks its
 architecture's channel already (`osx-arm64`, `osx-x64`, which 0.19.1's bridge served). The site's macOS downloads are
 the two architectures' zips.
 
-**Android's updates** (nettai-updater's `platform/android.rs`, `release.rs`, `NettaiUpdater.kt`). The user asked for
+**Android's updates** (kickup's `platform/android.rs`, `releases.rs`, `Kickup.kt`). The user asked for
 the APK to update itself, after Obtainium, an F-Droid repository and Google Play were weighed ("ok do that", of the
 app installing it with Android's own installer). The same loading screen as the desktop's, with the same setting and
-the same five seconds: the updater asks GitHub's API for the newest published release
-(`api.github.com/repos/nettaisen/nettai/releases/latest`, unauthenticated, one request a start, with a User-Agent,
-`nettai`, which the API answers nothing without), and if its tag's version (three numbers) is newer than the installed
+the same five seconds: the updater asks GitHub's API for the ten newest published releases
+(`api.github.com/repos/nettaisen/nettai/releases`, unauthenticated, one request a start, with a User-Agent,
+`nettai`, which the API answers nothing without), and if the newest with an APK has a tag whose version is newer than the installed
 app's (the APK's `versionName`, as Android's `PackageManager` says it), downloads its `nettai-android.apk` into the
 app's cache folder, the bar its progress, checking it by the SHA-256 GitHub gives each release asset (`digest`; a
-release without one, or without the APK, is logged and no update). Each is reqwest's, as the app's files are, on a
+release without one is logged and no update; one without the APK is passed over). Each is reqwest's, as the app's files are, on a
 thread of the updater's with a tokio runtime of its own; a connection not made in 10 seconds, or a download that hears
-nothing for 30, fails (logged, said in the footer) and the loading screen goes on. Then `NettaiUpdater.install` writes
+nothing for 30, fails (logged, said in the footer) and the loading screen goes on. Then `Kickup.install` writes
 it into a session of Android's `PackageInstaller` and commits it, the session asking for no confirmation
 (`USER_ACTION_NOT_REQUIRED`), with the manifest's `REQUEST_INSTALL_PACKAGES` and `UPDATE_PACKAGES_WITHOUT_USER_ACTION`
 (a normal permission, granted at install, which says nothing to the player). What the player sees, by Android's rules
@@ -4606,7 +4605,7 @@ Android checks the new APK is signed with the installed app's key (every release
 the app as it installs it, and doesn't open it again: the player does. The player turning the installer down
 (`STATUS_FAILURE_ABORTED`) is logged, and the app goes on; any other failure is said in the footer, as a download's
 is; either way the update is downloaded and offered again next start. Nothing is updated during a session. The
-release's JSON is read by `release.rs`, whose tests run on the host.
+releases' JSON is read by `releases.rs`, whose tests run on the host.
 
 What ran (2026-11-01, the emulator: Android 16): an APK of this code built as 0.19.9 and signed with the release key,
 installed by adb, found 0.20.0's release, downloaded its APK (97 MB) and checked it, and handed it to the installer;

@@ -54,9 +54,11 @@ while IFS= read -r dir; do
     [ -f "$dir/licenses.txt" ] && notices=$dir/licenses.txt
 done < <(sed -n 's/.*"reason":"build-script-executed".*"out_dir":"\([^"]*\)".*/\1/p' <<<"$messages")
 [ -n "$notices" ] || { echo "the build named no licenses.txt (crates/nettai/build.rs)" >&2; exit 1; }
-# anypad's Kotlin, which is in its source, wherever cargo has that (the build named its manifest).
+# anypad's and kickup's Kotlin, which is in their source, wherever cargo has that (the build named their manifests).
 anypad=$(sed -n 's/.*"manifest_path":"\([^"]*\)\/Cargo\.toml".*"name":"anypad".*/\1/p' <<<"$messages" | head -n 1)/android
 [ -f "$anypad/anypad/Gamepads.kt" ] || { echo "the build named no source of anypad's with its Gamepads.kt" >&2; exit 1; }
+kickup=$(sed -n 's/.*"manifest_path":"\([^"]*\)\/Cargo\.toml".*"name":"kickup".*/\1/p' <<<"$messages" | head -n 1)/android
+[ -f "$kickup/kickup/Kickup.kt" ] || { echo "the build named no source of kickup's with its Kickup.kt" >&2; exit 1; }
 "$llvm/llvm-strip" --strip-debug -o "$out/jniLibs/arm64-v8a/libnettai.so" "$library"
 # (The C++ the library compiles (Luau's) links the NDK's libc++ as a library of its own, which the APK carries beside
 # it: Android's are the system's alone.)
@@ -108,7 +110,7 @@ rm -f "$out/gradle/outputs/apk/release/nettai-release.apk"
 "$root/packaging/android/gradlew" --project-dir "$root/packaging/android" --project-cache-dir "$out/gradle-cache" \
     --quiet assembleRelease -Pkotlin.project.persistent.dir="$out/kotlin" \
     -Pnettai.out="$out" -Pnettai.version="$version" -Pnettai.versionCode="$code" -Pnettai.verifier="$out/$aar" \
-    -Pnettai.anypad="$anypad" \
+    -Pnettai.anypad="$anypad" -Pnettai.kickup="$kickup" \
     -Pnettai.keystore="$keystore" -Pnettai.keystorePassword="$password" -Pnettai.keyAlias="$alias" \
     -Pnettai.debuggable="${NETTAI_ANDROID_DEBUGGABLE:-}"
 apk=$out/nettai-android.apk

@@ -66,7 +66,7 @@ nettai-replay = { path = "../nettai-replay" }
 # them.
 nettai-signaling = { path = "../nettai-signaling" }
 # The app's own updates, checked for at its loading screen: Velopack's on the desktop, the release's APK on Android.
-nettai-updater = { path = "../nettai-updater" }
+kickup = { git = "https://github.com/tangobattle/kickup" }
 # A build from a save: each game's own reader of its saves.
 exe6-compat = { path = "../exe6-compat" }
 exe5-compat = { path = "../exe5-compat" }

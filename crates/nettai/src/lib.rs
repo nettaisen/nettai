@@ -106,7 +106,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
 fn open() -> Result<(), slint::PlatformError> {
     // (Run by the installer or the updater, Velopack's hook does its part and the process ends here.)
-    nettai_updater::startup();
+    kickup::Startup::default().run();
     // (Before the engine's hook, which hands on every panic but the engine's.)
     errors::log_panics();
     // (An engine stop is the session's to report, as a value: kept out of the log and off stderr.)
