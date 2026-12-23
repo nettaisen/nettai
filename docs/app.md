@@ -45,8 +45,6 @@ variables are for development:
 | Variable | What it does |
 |---|---|
 | `NETTAI_LANG=<code>` | The first language shown, instead of the settings' or the system's. |
-| `NETTAI_PROJECTION` | Start with `orthographic` or `perspective`. The video settings can still change the view. |
-| `NETTAI_PRACTICE_OPPONENT=random` | In direct practice, start with the offline Random attacks action. |
 | `NETTAI_PRACTICE=<game>` | Starts straight into a practice session of the game: new builds of its first two versions, the other a dummy that stands still, the Battle options (§15) as Practice last left them. |
 | `NETTAI_REPLAY=<file>` | Starts straight into watching the replay, its game selected (once: a game that can't be played here, the shell says why and the replay is let go); `NETTAI_REPLAY_SPEED=half\|1\|2\|4` at that speed. |
 | `NETTAI_FFMPEG=<program>` | The `ffmpeg` a video is made with, instead of the one found (§16). |
@@ -54,7 +52,7 @@ variables are for development:
 | `NETTAI_VIEWER_PROBE=<seconds>:<step>,...` | Drives a replay's viewer as a player would (§5): `click:<part>` (the bar pressed and let go `part` of the way along), `drag:<from>:<to>` (pressed, moved over a second, let go), `speed:<half\|1\|2\|4>`. The pointer's are the window's own events. |
 | `NETTAI_WINDOW_PROBE=<minimize\|hide>:<after>:<for>` | Minimizes or hides the window `after` seconds from the start, for `for` seconds (§1, "The clock when the window isn't drawn"). |
 | `NETTAI_NO_TIMER_CLOCK` | Leaves the timer's clock out, to see what the window's frames do alone. |
-| `NETTAI_PHYSICAL_PIXELS` | Forces physical pixels on the host fallback. Shared GPU pictures already use them. |
+| `NETTAI_PHYSICAL_PIXELS` | Presents the picture at the display's density. |
 | `NETTAI_CATALOG=<url>` | The catalog of games the content is downloaded by (§20), instead of `https://nettai.n1gp.net/catalog.json`: a site of indexes and bundles served from elsewhere, to test with. |
 | `NETTAI_AI_WEIGHTS=<file>` | In a build with the `ai` feature, the practice dummy that fights plays these weights (a `nettai_ai.export` file) instead of downloading the nettai-ai repository's ("The dummy that fights"). |
 | `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone. A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
@@ -113,46 +111,30 @@ ms against 10.6, measured back to back). A link's polling rides the same frames,
 apps since (§4, "The window away under a link"). Not tested: the app's own window moved to another desktop
 (nothing moves one without the user), and other systems.
 
-Slint on Apple's systems draws from a display link. The app runs before drawing in the rendering
-notifier, so it selects femtovg with `unstable-wgpu-30`. The game and the window use the same device
-and queue through Slint's manual wgpu configuration. The web page awaits device selection before it
-starts winit. A Web Worker never accesses the page's GPU handles.
+Slint on Apple's systems draws its frames from a display link with no window event before them, so the clock is
+the rendering notifier: it needs a renderer that calls `BeforeRendering` and `AfterRendering`. femtovg on OpenGL
+(WebGL on the web) does; femtovg on wgpu, and Skia (which draws through wgpu: Metal, Direct3D 12, Vulkan), do only
+with Slint's `unstable-wgpu-30`, which hands the notifier their wgpu: without it, in the iOS Simulator, the window
+drew and nothing of the app's frame ran. Slint's software renderer doesn't. And Skia can't have the UI changed in
+its notifier, where the app's frame runs: a component dropped there (a model's row taken out) panics in it, as
+it looks for its notifier, which it holds. So the build's features choose femtovg (on OpenGL; on iOS, where Slint
+has no OpenGL, on wgpu, with `unstable-wgpu-30`), and the app names it on iOS alone, where Slint's winit backend
+builds Skia too and would pick it (§14, §7). (Until 2026-10-29 the app asked for femtovg by name everywhere, and the
+picture was an OpenGL texture of the app's own.)
 
-**Live pictures** use `Renderer::window_frame` and `arena::Surface`. The Video, match and
-practice menus share the Projection setting. Both lenses use the same world geometry, textures,
-vertex shader, render passes and compositor. Only the camera matrix changes. The live window eases between
-the two matrices over 360 ms, normalizing their homogeneous scale at the field center first.
-The panels are one quad, not a mesh of their pixels, which a phone's GPU is slow at. Changing direction mid-move retraces the same path. Reduce motion makes the switch immediate.
-The original
-projection maps field coordinates to (120 + x, 80 + y − z) before camera movement and margins.
-A recess in the panels sinks along that viewing direction: the fragment shader moves where it
-reads the print by the recess's height and the line from the eye, which is nothing in
-Orthographic, whose texels stay the original's. Perspective fits the near edge to the window with a one-pixel
-margin in game coordinates. On ultrawide screens the rear fighter's chip marker and the
-front apron at the end of the custom-screen slide limit the zoom.
-
-`arena.wgsl` rasterizes the panels and sprite cards to two integer texture layers.
-Keeping the two winners separate lets translucent sprites blend with the tile behind them.
-`layers.wgsl` resolves background and interface planes on the game grid. At each display
-sample, `hud.wgsl` combines them with the projected geometry in the original priority order
-using five-bit color arithmetic. It also handles the fractional gauge edge, transformed sprites,
-palette changes and antialiased lettering. Each vector drawing keeps its coverage per palette
-entry on the GPU. The shader colors it and stretches the banner bar from that same coverage.
-Native battle loading prepares the larger GPU buffers, chip codes, gauge labels and opening banner
-lettering at the display scale. Text shaping and rasterizing new lettering still run on the CPU.
-
-Each live surface alternates two output textures. The UI samples a finished RGBA texture directly
-through `slint::Image`. The menu reel, live battle and replay viewer share this path. An inset has its
-own textures and each cached hover preview owns its image. On the web, a replay worker passes
-the prepared picture to the page to submit. Only consumers requesting host pixels such as the PNG
-writer and video encoder need a readback. Browser video export awaits mapping on a dedicated
-WebGPU worker. If the worker cannot get a device it requests host frames instead. Native `Player::present` and `Viewer::present`
-use the same readback path. A browser's synchronous packed-pixel API uses the host compositor.
-A caller inspecting original pixels and depth can still request `Renderer::render`.
-
-When a shared device is unavailable the app can use the GL or WebGL window with the 2D host
-compositor. That path alternates two `SharedPixelBuffer`s, with Slint copying any image still held
-before it is written again. See `stage::tests::a_surfaces_pictures_are_written_into_two_buffers_in_turn`.
+**The picture is a new image each time** (`Surface::picture`). Each new picture's buffer (0x00RRGGBB) is written
+as opaque RGBA into a `SharedPixelBuffer`, whose image is set as the UI's `Shell.picture`, which the renderer
+uploads as it draws it. RGBA is the format every renderer takes as it is: wgpu has no three-byte format, OpenGL ES
+takes RGBA from any driver, and an opaque image is the same premultiplied, which Skia keeps. A surface keeps two
+such buffers and writes them in turn: the one written last is the image shown while the other is written, and the
+window let go of that one when it drew the last picture, so nothing is allocated or cleared for a picture (an image
+still held, Slint copies first rather than write under it; `stage::tests::a_surfaces_pictures_are_written_into_two_buffers_in_turn`).
+It is one way on every renderer, the desktop's, the web's and a phone's. Until 2026-10-29 the desktop wrote each
+picture into one OpenGL texture of its own, in place (`gl.rs`: `glTexSubImage2D` into a
+`BorrowedOpenGLTextureBuilder` texture). Measured against it in a release build, a tick's picture reaches the
+frame drawn about 1 ms later, and the window still draws every frame (§5, "One way for every renderer"). The first
+prototype's lag (§5) had a new image each picture among its causes, measured in a dev build, with an RGB image
+allocated each time and its sound queued 200 ms deep.
 
 There is one picture: the battle's, the main menu's reel's, a replay's viewer's, or the still of the replay
 selected in the list. Each is a `Surface` (`stage.rs`: the buffer something presents itself into, how it fits,
@@ -203,10 +185,23 @@ A picture size set (Settings' Video) smaller than what fits is exactly that many
 middle, the window filled or not (`Fit::held`): filling the window at 1x would leave a tiny field in the middle of
 the background. A size the box fits no larger than fills it as above.
 
-Both camera projections use the display's physical pixel density. At 1280×800 points on a
-2× Retina display the filled frame is 256×160 and the output texture is 2560×1600.
-The host fallback limits enhanced pictures to the window density and
-at most six times the frame unless `NETTAI_PHYSICAL_PIXELS` is set.
+It is presented at the window's density (the scale over the display's factor, rounded up), or at the display's
+density with `NETTAI_PHYSICAL_PIXELS`, and drawn with `image-rendering: pixelated` at exactly `columns × scale`
+by `rows × scale` display pixels. The density need not divide the scale. Each display pixel samples the presented
+pixel its center falls in, and that pixel always belongs to the right frame pixel, so every frame pixel is the same square
+(`stage::tests::every_frame_pixel_is_a_square_at_any_density`). Only the text layer, drawn at the density, is
+scaled by a fraction.
+
+The density has two limits, since the CPU draws what is presented every picture (the user saw the enhanced
+mode stutter on a 4K Windows display, where the picture was presented at 9 to 13 times the frame): the enhanced
+mode's is at most six (`stage::MOST_DENSITY`, 1440 by 960, about a 1080p display's picture; but with
+`NETTAI_PHYSICAL_PIXELS`), the window scaling the rest; and the original mode's is 1, the frame's own 240 by 160,
+since it has nothing finer than the frame's pixels to draw: the window's nearest-pixel scaling makes the same
+picture as the CPU's did.
+
+At 1280x800 points on a Retina display, the battle's picture is 10x (2400 by 1600 of the display's pixels),
+presented at 5x: 1200x800 pixels, presented and written into the texture in about 3.5 ms in a dev build (§5).
+Presented at the display's density, a picture cost the first app 6.4 ms and held it to 60 frames a second.
 
 Nothing else is drawn under a battle that fills the window: the ground and its hexagons are left out (they cost
 1.4 ms a frame there: §5).
@@ -1415,7 +1410,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
     Slint 1.18's winit backend has the scene delegate (`SlintWindowSceneDelegate`), which Info.plist's
     `UIApplicationSceneManifest` names.
   - Android: winit too, which the app sets up itself (Slint's selector offers Android its android-activity backend
-    alone). It uses the shared wgpu device when available and falls back to OpenGL ES.
+    alone), drawn by femtovg on OpenGL ES (below, "Android").
 - **The layout:** a window taller than wide is the upright phone's (§9); one wider than tall whose safe area is
   under 520 points tall is the phone's held sideways (§9, "A phone held sideways": the desktop's panes at the upright
   phone's sizes, the tabs in the header); a taller one, a tablet's, the desktop's. Every screen is laid out in the
@@ -1519,7 +1514,7 @@ android-activity backend alone, which reads the activity's input itself and give
 needs winit's events before Slint, as everywhere (`on_winit_window_event`: the keys, the on-screen pad's fingers,
 focus), so it builds Slint's winit backend itself with winit's event loop on the activity
 (`crates/nettai/src/activity.rs`; `i-slint-backend-winit` directly, as Slint's `unstable-winit-030` breaks the
-selector's build for Android). It selects femtovg on wgpu with an OpenGL ES fallback. One code path for every system's input but gamepads, which a
+selector's build for Android), femtovg on OpenGL ES. One code path for every system's input but gamepads, which a
 GameActivity's Java side takes first (below); what winit 0.30's Android input lacks is the input method's text.
 - Android takes the activity's window away while the app is in the background, and winit says so (`suspended`,
   `resumed`); Slint's winit backend makes its windows once and keeps them. So the app's window waits for the
@@ -3130,7 +3125,8 @@ Slint compiler in the build script was 8 s, and linking 2. Three things made it 
    | a `Label`, a `Button` | 7.2, 9.4 KB |
    | an `if` around a rectangle | 15.7 KB |
    | a `ListView` beside its rows; a `ScrollPage` | 17.7, 15.5 KB |
-4. **One renderer and no more features than are used:** femtovg on wgpu with the GL fallback where available (§1), without the software renderer and the accessibility backend
+4. **One renderer and no more features than are used:** femtovg alone (on iOS on wgpu, where Slint's winit backend
+   builds Skia as well and the app names femtovg: §1), without the software renderer and the accessibility backend
    the first app also built. No standard widgets are imported.
    The fonts are embedded as files (7.4 MB in all: 3.9 of it M PLUS 1 Code and 1.8 M PLUS 1 at 800, each with
    its Japanese), which costs the linker nothing measurable.
@@ -3183,7 +3179,7 @@ draft had one for each thing that differs. An edit to the app's Rust costs what 
 
 **What trades against it.** Motion (§10) added 0.43 MB of generated Rust (2.76 to 3.19 MB: the clocks and the
 offsets they drive), which is in the figures above. The accessibility backend is off: a screen reader sees
-nothing of the app. The window needs either wgpu or a supported GL backend.
+nothing of the app. And with one renderer, a machine without OpenGL can't run it.
 
 **What a screen costs: Practice** (§15; measured 2026-10-12 with one script, back to back, the tree before it
 and the tree with it; sccache off; CPU is user and system time together, and the one to compare: the wall
@@ -3540,7 +3536,6 @@ rows are a model (`PracticeView.rows`: one row component under one `for`), made 
 | Dummy: EDIT (a button; Practice's own sessions) | | the dummy's build in Builds' editor, and back: above |
 | Dummy: Action | Stands still, Moves around, Fights (the `ai` feature's), A second pad | what the dummy does (the library's `Opponent`), from the next tick: below |
 | Dummy: Level (under Fights alone) | Easy, Normal, Hard | how well it fights (nettai-training's `Level`): below |
-| Stage · Projection | Orthographic or Perspective | Changes the camera for this battle and saves the choice in Video settings |
 | Stage: Arena (a pictured select) | Random, then "1 / 47" and on, each arena once | the set starts over on the new arena, as RESTART starts it, the menu staying open: below |
 | Stage: Background (a pictured select) | Random, then the pool's by game and name | the battle goes on where it is, drawn on the new background: below |
 | Stage: Music (a dropdown) | By background, then the battle themes (§1, "The battle's music") | the pick, the battle's music switched at once (not beside a waiting invite) |
@@ -4720,3 +4715,4 @@ while bundles were published for 0.11 (2026-10-26): each game's newest downloade
 (then), and playing its index's hash. Not run: the app itself on a store (a packaged build), the browser, a lobby between two
 apps of different revisions or pools (the window's part, `Play::follow_content`: the game loaded again behind the
 bar), and a replay played on another revision's content in the window.
+

@@ -6,7 +6,6 @@
 //! it by a key in [`Settings::remembered`], so it adds no field here.
 
 use crate::input::{BUTTONS, Bindings, key_name, key_named, pad_name, pad_named};
-use nettai_render::Projection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -46,9 +45,6 @@ pub struct Settings {
     pub smooth_motion: bool,
     /// Fill the window: the picture as wide and as tall as the window at its multiple, the HUD to its edges.
     pub fill_window: bool,
-    /// The battle camera, independent of the graphics enhancements.
-    #[serde(with = "ProjectionSetting")]
-    pub projection: Projection,
     /// 0 to 100.
     pub music: u32,
     pub effects: u32,
@@ -63,13 +59,6 @@ pub struct Settings {
     pub pad: BTreeMap<String, String>,
     /// What screens remember, by their own keys (`play.build.<game>`).
     pub remembered: BTreeMap<String, String>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(remote = "Projection", rename_all = "lowercase")]
-enum ProjectionSetting {
-    Orthographic,
-    Perspective,
 }
 
 impl Default for Settings {
@@ -87,7 +76,6 @@ impl Default for Settings {
             sharp_hud: true,
             smooth_motion: true,
             fill_window: true,
-            projection: Projection::Orthographic,
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
@@ -107,11 +95,10 @@ impl Settings {
 
     /// The graphics enhancements battles are drawn with.
     pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
-        nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window, projection: self.projection }
+        nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window }
     }
 
     pub fn set_enhancements(&mut self, e: nettai_frontend::game::Enhancements) {
-        self.projection = e.projection;
         (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window) = (e.text, e.hud, e.motion, e.fill);
     }
 }
@@ -147,11 +134,6 @@ impl Settings {
     /// The settings as the file has them (the defaults where it isn't there or doesn't read).
     pub fn load() -> Settings {
         let mut s: Settings = nettai_files::read_to_string(crate::paths::settings()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
-        match std::env::var("NETTAI_PROJECTION").as_deref() {
-            Ok("perspective") => s.projection = Projection::Perspective,
-            Ok("orthographic") => s.projection = Projection::Orthographic,
-            _ => {}
-        }
         s.name = clean_name(&s.name);
         s.music = s.music.min(100);
         s.effects = s.effects.min(100);
@@ -226,7 +208,6 @@ mod tests {
             name: "Lan".into(),
             language: Some("ja".into()),
             music: 30,
-            projection: Projection::Perspective,
             full_screen: true,
             input_delay: 2,
             legacy_collection: Some("Steam Library/Legacy Collection Vol. 2".into()),
@@ -234,8 +215,6 @@ mod tests {
         };
         s.remembered.insert("play.build.exe6".into(), "Falzar heat".into());
         s.keys.insert("a".into(), "KeyJ".into());
-        assert_eq!(s.enhancements().projection, Projection::Perspective);
-        assert_eq!(Settings::default().projection, Projection::Orthographic);
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();

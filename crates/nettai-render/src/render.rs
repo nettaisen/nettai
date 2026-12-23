@@ -2,7 +2,7 @@
 //! and the game's graphics.
 
 use crate::audit::Problems;
-use crate::compose::{self, Fade, Fades, Layer, Palettes};
+use crate::compose::{self, Fade, Fades, Layer, Palettes, SpritePart};
 use crate::custom::Layers;
 use crate::smooth::{Lift, Nudge, Overlay, Smooth};
 use crate::hud::HudState;
@@ -18,23 +18,6 @@ use nettai_battle::battle::{FadeMode, mode};
 use nettai_battle::content::PaletteFlashOrder;
 use nettai_battle::transform::{SequencerState, TransformPhase};
 use std::sync::Arc;
-
-/// Both cameras draw the same world. Orthographic preserves the original pixel grid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Projection {
-    #[default]
-    Orthographic,
-    Perspective,
-}
-
-impl Projection {
-    pub fn perspective(self) -> f32 {
-        match self {
-            Self::Orthographic => 0.,
-            Self::Perspective => 1.,
-        }
-    }
-}
 
 /// Which of the graphics enhancements a battle is drawn with (the app's
 /// "Graphics enhancements"). Each draws something the original draws more
@@ -62,17 +45,15 @@ pub struct Enhancements {
     /// Fill the window: the frame as large as `Renderer::size` asks, the
     /// HUD's pieces kept to its edges; off, the original's 240 by 160.
     pub fill: bool,
-    /// The camera lens, independent of text, HUD, motion and framing.
-    pub projection: Projection,
 }
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, projection: Projection::Orthographic };
-    /// Every enhancement with the original framing.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, projection: Projection::Orthographic };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false };
+    /// Every enhancement.
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true };
     /// The enhancements by name, as `FromStr` reads them.
-    pub const NAMES: [&str; 6] = ["text", "hud", "motion", "fill", "orthographic", "perspective"];
+    pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
     /// Whether the frame has anything finer than its own pixels to draw
     /// (text, shapes, motion between them), so is worth presenting at more
@@ -107,9 +88,6 @@ impl std::str::FromStr for Enhancements {
                 "hud" => e.hud = true,
                 "motion" => e.motion = true,
                 "fill" => e.fill = true,
-                "perspective" => e.projection = Projection::Perspective,
-                "orthographic" => e.projection = Projection::Orthographic,
-                "enhanced" => e = Enhancements { projection: e.projection, ..Enhancements::ALL },
                 _ => return Err(format!("no graphics enhancement {name:?} (original, enhanced, or some of {} joined by commas)", Enhancements::NAMES.join(", "))),
             }
         }
@@ -132,12 +110,6 @@ pub struct Frame {
     /// frame's whole pixels (the smooth motion): `present` shows
     /// it where the frame shows the background.
     pub glide: Option<Glide>,
-    /// The world geometry for either camera. A window frame always carries
-    /// this scene when wgpu is available. Packed frames are the reference.
-    pub arena: Option<Arc<crate::arena::Scene>>,
-    /// Window frames can defer the final game-layer blend to wgpu.
-    /// When populated, these replace pixels/depth (base, nudge, lift).
-    pub planes: Vec<compose::Planes>,
     /// The frame drawn again with the custom gauge's fill a pixel longer
     /// (the smooth motion), for `present` to show between the two.
     pub nudge: Option<crate::smooth::Nudge>,
@@ -197,7 +169,6 @@ pub struct Renderer {
     graphics: GameGraphics,
     background: Layer,
     field: Layer,
-    relief: Option<Vec<crate::arena::Relief>>,
     hud: Layer,
     /// BG0, in front of everything: the custom screen's enemy names.
     names: Layer,
@@ -269,8 +240,6 @@ pub struct Renderer {
     /// changes: a host's picture of a fight no one plays (Practice's
     /// arena preview).
     pub custom_gauge: bool,
-    /// Whether the last drawing's gauge fills as shapes (`hud::gauge_shapes`).
-    gauge_shapes: bool,
     /// The drawings, gathered as they are set.
     drawings: Arc<Vec<nettai_assets::shapes::Drawing>>,
     /// How large the frames are with the window filled (the original's 240
@@ -295,7 +264,6 @@ impl Renderer {
             // game's `hud_priority`, set each frame).
             background: Layer::new(3, 1),
             field: Layer::new(2, 2),
-            relief: None,
             hud: Layer { palettes: Palettes::Hud, ..Layer::new(1, 3) },
             names: Layer { palettes: Palettes::Hud, ..Layer::new(0, 0) },
             hud_right: Layer { palettes: Palettes::OtherHud, ..Layer::new(1, 3) },
@@ -318,7 +286,6 @@ impl Renderer {
             lookups_only: false,
             scenery: StageClock::default(),
             custom_gauge: true,
-            gauge_shapes: false,
             size: compose::Size::ORIGINAL,
         }
     }
@@ -361,10 +328,6 @@ impl Renderer {
         self.stand_in = None;
     }
 
-    pub fn set_projection(&mut self, projection: Projection) {
-        self.enhancements.projection = projection;
-    }
-
     pub fn enhancements(&self) -> Enhancements {
         self.enhancements
     }
@@ -379,20 +342,6 @@ impl Renderer {
     /// else the original's.
     pub fn frame_size(&self) -> compose::Size {
         if self.enhancements.fill { self.size } else { compose::Size::ORIGINAL }
-    }
-
-    /// Lettering to prepare on the loading thread before the first turn.
-    pub fn window_labels(&self, content: &nettai_battle::content::Content) -> Vec<TextItem> {
-        if !self.enhancements.hud || self.font.is_none() {
-            return Vec::new();
-        }
-        let text = TextSink::new(self.enhancements, self.font.as_deref()).with_language(self.strings.as_deref());
-        crate::hud::window_labels(content, &self.graphics.view(), &text)
-    }
-
-    /// Shared drawings for the window to rasterize while loading.
-    pub fn drawings(&self) -> Arc<Vec<nettai_assets::shapes::Drawing>> {
-        self.drawings.clone()
     }
 
     /// The strings the frames drawn so far had to lay out to place what
@@ -416,7 +365,6 @@ impl Renderer {
     pub fn set_graphics(&mut self, graphics: GameGraphics) {
         self.drawings = graphics.drawings();
         self.graphics = graphics;
-        self.relief = None;
         self.problems.recheck();
     }
 
@@ -471,7 +419,7 @@ impl Renderer {
         let x = if field == local { x } else { -x };
         let layer = layers[field as usize];
         let fade = crate::custom::object_fade(b, layer, field).unwrap_or_default();
-        View { camera: (x, y + crate::custom::camera_y(b, layer, field), 0), mirror: local == 1, fade, ..View::default() }
+        View { camera: (x, y + crate::custom::camera_y(b, layer, field), 0), mirror: local == 1, fade }
     }
 
     /// The part of a pixel (16.16) the camera's Y is past its whole
@@ -496,58 +444,34 @@ impl Renderer {
         Self::view_for(b, self.consoles, layers).camera.1 & 0xFFFF
     }
 
-    /// Inspect the original game pixels and depth independent of the lens.
-    /// For presentation and capture use [Self::window_frame].
     /// Draw a battle as a frame (`Renderer::frame_size`) with its text items.
     /// `layers`: each side's custom screen layer (`nettai_battle::custom::
     /// Layer`), by side, which draws its cursor, its chip window, its
     /// window's counters and sprites, its hover's shade and what it has up
     /// over the chips; a side without one is drawn without them.
     pub fn render(&mut self, b: &Battle, layers: Layers) -> Frame {
-        self.render_to(b, layers, None)
-    }
-
-    /// Prepare an immediate GPU presentation without first composing a
-    /// host picture. Callers inspecting individual pixels use render().
-    pub fn window_frame(&mut self, b: &Battle, layers: Layers) -> Frame {
-        self.window_frame_at(b, layers, self.enhancements.projection.perspective())
-    }
-
-    /// One display sample of a camera transition. The caller owns its clock,
-    /// so neither battle state nor a later capture inherits a partial move.
-    pub fn window_frame_at(&mut self, b: &Battle, layers: Layers, perspective: f32) -> Frame {
-        self.render_to(b, layers, crate::arena::available().then_some(perspective.clamp(0., 1.)))
-    }
-
-    fn render_to(&mut self, b: &Battle, layers: Layers, lens: Option<f32>) -> Frame {
         // (The smooth motion: the frame, and where the camera is
         // between whole pixels, the frame again with the field a pixel up;
         // where the gauge's fill ends between whole pixels, the frame again
         // with it a pixel longer. The later drawings' problems and sprite
         // count are the first's.)
         let on = self.motion() && !self.lookups_only;
-        let mut frame = self.draw(b, layers, lens, Smooth { on, ..Smooth::default() });
-        if !on || (frame.pixels.is_empty() && frame.planes.is_empty()) {
+        let mut frame = self.draw(b, layers, Smooth { on, ..Smooth::default() });
+        if !on || frame.pixels.is_empty() {
             return frame;
         }
         let (problems, drawn) = (self.problems.clone(), self.sprite_drawn.clone());
         let camera = self.camera_sub(b, layers);
-        if camera != 0 && frame.arena.is_none() {
-            let again = self.draw(b, layers, lens, Smooth { on, lifted: true, ..Smooth::default() });
-            frame.planes.extend(again.planes);
+        if camera != 0 {
+            let again = self.draw(b, layers, Smooth { on, lifted: true, ..Smooth::default() });
             frame.lift = Some(Lift { pixels: again.pixels, depth: again.depth, sub: camera });
         }
         // (The gauge is off the HUD while the custom screen's window
         // slides, so a lift and a nudge never meet; were they to, the gauge
         // would show at its whole pixels on the lifted rows.)
-        // (A gauge drawn as shapes has its fill between the pixels already:
-        // the frame drawn again would be the same.)
         let sub = crate::hud::gauge_sub(b, &self.hud_state, self.custom_gauge);
-        if sub != 0 && !self.gauge_shapes {
-            let again = self.draw(b, layers, lens, Smooth { on, nudged: true, ..Smooth::default() });
-            if let Some(stack) = again.planes.into_iter().next() {
-                frame.planes.insert(1, stack);
-            }
+        if sub != 0 {
+            let again = self.draw(b, layers, Smooth { on, nudged: true, ..Smooth::default() });
             frame.nudge = Some(Nudge { pixels: again.pixels, depth: again.depth, sub });
         }
         (self.problems, self.sprite_drawn) = (problems, drawn);
@@ -556,8 +480,7 @@ impl Renderer {
 
     /// Draw a battle as a frame with its text items, its motion as `smooth`
     /// says.
-    fn draw(&mut self, b: &Battle, screen_layers: Layers, lens: Option<f32>, smooth: Smooth) -> Frame {
-        let gpu = lens.is_some();
+    fn draw(&mut self, b: &Battle, screen_layers: Layers, smooth: Smooth) -> Frame {
         self.problems.known.clear();
         self.problems.marks.clear();
         self.targets.clear();
@@ -585,13 +508,10 @@ impl Renderer {
         // renderer's own fields, written while these are read.)
         let mut graphics = self.graphics.view();
         graphics.set_version(self.console_version);
-        let view = View {
-            perspective: lens.unwrap_or_default(),
-            size,
-            scene: gpu,
-            smooth: smooth.on,
-            ..Self::view_for(b, self.consoles, screen_layers)
-        };
+        let view = Self::view_for(b, self.consoles, screen_layers);
+        // (The background is its own game's, another game's too (the
+        // background pool's), or where that game's isn't here, the stage's own;
+        // the field, the game's: `FieldArt`.)
         let shown = graphics.round_background(&b.content, &b.setup.settings);
         let background = crate::lookups::background(&graphics, &b.content, shown, &mut self.problems);
         // (The background, behind everything, where the caller asks.)
@@ -624,10 +544,7 @@ impl Renderer {
                 stage.draw_background(&mut self.background);
                 self.field.clear();
                 // (The lifted drawing's field a pixel up: `Lift`.)
-                // The diorama uses the complete field as a texture.
-                // Its camera moves the board, leaving the print fixed.
                 let field_view = match smooth.lifted {
-                    _ if gpu => View { camera: (0, 0, 0), ..view },
                     true => View { camera: (view.camera.0, view.camera.1 + 0x10000, view.camera.2), ..view },
                     false => view,
                 };
@@ -670,7 +587,6 @@ impl Renderer {
         // (The font goes with the sharp HUD too, whose lettering fonts are
         // its cut's; it takes strings only with the sharp text.)
         let mut text = TextSink::new(e, self.font.as_deref()).measuring(self.measure.as_ref()).with_pixels(pixels).with_language(self.strings.as_deref());
-        self.gauge_shapes = crate::hud::gauge_shapes(&own_game.hud, &text).is_some();
         // (The consoles whose pieces the frame draws, each with its HUD's
         // state: the local one's, and on a screen of both the other's.)
         let seats = Seat::of(self.consoles, b);
@@ -771,7 +687,7 @@ impl Renderer {
         // numbers' priority 1 where the custom screen is.)
         self.hud.priority = own_game.hud.layout.hud_priority;
         self.hud_right.priority = own_game.hud.layout.hud_priority;
-        let (parts, tags, fines, cutouts) = list.into_scene_parts();
+        let (parts, tags, fines) = list.into_placed_parts();
         let backdrop = stage.palettes[0][0];
         let scene = &stage;
         // The transformation's fade takes every background palette, a
@@ -827,20 +743,10 @@ impl Renderer {
         // transformation's, and the custom screen's white.)
         let dialogue = if transform != Fade::None { transform } else { crate::custom::sprite_fade(b, field_layer, field).unwrap_or_default() };
         let fades = Fades { stage, hud, hud_past_ranged, other_hud, other_hud_past_ranged, dialogue, sprites, screen: screen_fade(b) };
-        let arena = gpu.then(|| {
-            let field = &graphics.bundle().field;
-            let maps = self.relief.get_or_insert_with(|| crate::arena::Relief::all(field));
-            let relief = crate::arena::Relief::layout(maps, field, b);
-            Arc::new(crate::arena::Scene::battle(&view, &self.field, cutouts, relief, fades, smooth.on))
-        });
-        let mut layers: Vec<&Layer> = match both {
+        let layers: Vec<&Layer> = match both {
             true => vec![&self.dialogue, &self.names, &self.names_right, &self.hud, &self.hud_right, &self.field, &self.background],
             false => vec![&self.dialogue, &self.names, &self.hud, &self.field, &self.background],
         };
-        if gpu {
-            // The projected mesh supplies the field at the display resolution.
-            layers.retain(|l| !std::ptr::eq(*l, &self.field));
-        }
         // (The squashed and turned sprites, and those whose true places
         // are between the frame's pixels, at the output's resolution, in
         // the smooth motion: left out of the frame, their places
@@ -853,21 +759,14 @@ impl Renderer {
                 .collect(),
             false => Vec::new(),
         };
-        let mut kept;
-        let visible = if overlays.is_empty() {
-            &parts
+        let (pixels, depth) = if overlays.is_empty() {
+            compose::compose_sized(size, backdrop, &layers, &parts, fades)
         } else {
-            kept = parts.clone();
+            let mut kept = parts.clone();
             for &(i, _) in &overlays {
-                kept[i].height = 0;
+                kept[i] = SpritePart { height: 0, ..kept[i].clone() };
             }
-            &kept
-        };
-        let (pixels, depth, planes) = if gpu {
-            (Vec::new(), Vec::new(), vec![compose::planes(size, backdrop, &layers, visible, fades)])
-        } else {
-            let (pixels, depth) = compose::compose_sized(size, backdrop, &layers, visible, fades);
-            (pixels, depth, Vec::new())
+            compose::compose_sized(size, backdrop, &layers, &kept, fades)
         };
         let overlays = overlays.into_iter().map(|(_, o)| o).collect();
         // Each item's depth and fades: its layer's (the HUD layer's moved
@@ -914,18 +813,9 @@ impl Renderer {
             Glide { pixels, width, sub: scene.background_sub(), depth: compose::layer_depth(&self.background) }
         });
         let drawings = (!Vec::is_empty(&text)).then(|| self.drawings.clone());
-        let mut frame = Frame { size, pixels, depth, text, glide, arena, planes, nudge: None, lift: None, overlays, drawings };
+        let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, drawings };
         if let Some(p) = self.stand_in.as_ref().filter(|_| stand_in) {
-            if gpu {
-                frame.pixels.resize(size.pixels(), compose::CLEAR);
-                frame.depth.resize(size.pixels(), u32::MAX);
-            }
             p.borrow_mut().draw(&mut frame);
-            if gpu {
-                frame.planes[0].add_text(&frame.pixels, &frame.depth);
-                frame.pixels = Vec::new();
-                frame.depth = Vec::new();
-            }
         }
         frame
     }

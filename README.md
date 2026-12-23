@@ -38,38 +38,6 @@ DS version's party battles) and 6 (Cybeast Gregar and Cybeast Falzar).
 3. Start it. If it can't find the Legacy Collection (on macOS, for example), it asks you to choose the
    collection's folder. You can also drop the folder onto the window.
 
-### Play in 3D
-
-From a native checkout with the content submodules and your game files available, double-click
-**Play Nettai 3D.command** on macOS or run the launcher from a terminal.
-
-```sh
-./"Play Nettai 3D.command"
-```
-
-This starts EXE6 practice against an offline opponent that moves and attacks at random. Pass
-`exe4`, `exe5` or `exe6` to choose a game, or `menu` for the main menu. The launcher uses
-`data/3d/` for its own settings, builds and replays. It runs the local debug binary, building
-it with Cargo if missing. After source changes, run `cargo build --locked -p nettai` to rebuild.
-It uses `NETTAI_ROMS` if set, then `~/Documents/Tango/roms` if present, otherwise the app's
-usual Legacy Collection lookup.
-
-Choose chips with **Z**, press **Enter** to move to OK, then **Z** to confirm. Use the arrows to
-move, **Z** to use a chip and **X** to fire. **Esc** opens practice options, including the
-opponent's **Action**.
-
-Choose **Settings → Video → Projection**, or press **Esc** during Practice and change
-**Stage → Projection**. Switch at any time without restarting the battle. The launcher starts
-with Perspective on a new profile. The regular app defaults to Orthographic.
-
-- **Orthographic** keeps the original pixel grid, 40 × 24 panels and sprite sizes.
-- **Perspective** shows the same board and animated cutouts as a tabletop diorama.
-
-Both use the same wgpu renderer at the display's physical resolution. The camera matrix
-sets the view. Sharp text, sharp HUD, smooth motion and window fill remain independent.
-The browser build requests WebGPU at startup. Without a compatible GPU the game can
-still display the original view through the host compositor.
-
 ### Controls
 
 | Button | Keyboard | Controller |

@@ -20,20 +20,12 @@ use nettai_battle::object::{Object, ObjectFlags, ObjectRef, Pool};
 
 /// Where the camera looks and whether the field is shown mirrored (the
 /// right-hand player sees their side on the left).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct View {
     /// 16.16 camera offset (shakes move it).
     pub camera: (i32, i32, i32),
     /// The right-hand player's console's view (side 1's).
     pub mirror: bool,
-    /// Window frames emit world geometry. The diagnostic host render
-    /// retains the game's original projection and raw pixel depths.
-    pub scene: bool,
-    /// Camera blend from orthographic (0) to perspective (1).
-    pub perspective: f32,
-    /// The lens fits the whole frame, including the optional window margins.
-    pub size: crate::compose::Size,
-    pub smooth: bool,
     /// A fade of the objects' palettes (the custom screen's Beast Out
     /// darkens sprite palettes 0-10, the battle's objects).
     pub fade: crate::compose::Fade,
@@ -58,7 +50,6 @@ const BUCKETS: [usize; 4] = [8, 4, 0xE0, 4];
 /// can be found in the hardware order afterwards.
 pub struct SpriteList<'a> {
     layers: [Vec<Bucket<'a>>; 4],
-    pub(crate) cutouts: Vec<crate::arena::Cutout<'a>>,
     count: usize,
     /// The columns the parts queued are kept to, while set
     /// (`SpritePart::clip`: a console's part of a screen of both).
@@ -70,7 +61,7 @@ pub struct SpriteList<'a> {
 }
 
 /// A depth bucket's parts, each with its tag and its fine offset.
-type Bucket<'a> = Vec<(SpritePart<'a>, Option<u32>, Fine, Option<usize>)>;
+type Bucket<'a> = Vec<(SpritePart<'a>, Option<u32>, Fine)>;
 
 /// How far a part's true place is from where the frame draws it, in
 /// 16.16 pixels right and down: the part of a pixel the battle projection
@@ -80,7 +71,7 @@ pub type Fine = (i32, i32);
 
 impl Default for SpriteList<'_> {
     fn default() -> Self {
-        SpriteList { cutouts: Vec::new(), layers: BUCKETS.map(|n| vec![Vec::new(); n]), count: 0, clip: None, anchor: crate::compose::Anchor::CENTER }
+        SpriteList { layers: BUCKETS.map(|n| vec![Vec::new(); n]), count: 0, clip: None, anchor: crate::compose::Anchor::CENTER }
     }
 }
 
@@ -96,19 +87,15 @@ impl<'a> SpriteList<'a> {
     /// [`insert_group`](Self::insert_group), each part with its [`Fine`]
     /// offset.
     pub fn insert_placed_group(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>) {
-        self.insert_group_with_cards(group, None);
-    }
-
-    fn insert_group_with_cards(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>, cards: Option<usize>) {
         if self.count + group.len() >= MAX_PARTS {
             return;
         }
-        for (i, (layer, bucket, part, fine)) in group.into_iter().enumerate() {
+        for (layer, bucket, part, fine) in group {
             if bucket < 0 || bucket as usize >= self.layers[layer].len() {
                 return;
             }
             let part = self.clipped(part);
-            self.layers[layer][bucket as usize].push((part, None, fine, cards.map(|first| first + i)));
+            self.layers[layer][bucket as usize].push((part, None, fine));
             self.count += 1;
         }
     }
@@ -134,7 +121,7 @@ impl<'a> SpriteList<'a> {
             }
             let part = self.clipped(part);
             let Some(b) = self.layers[layer].get_mut(bucket) else { return };
-            b.push((part, tag, fine, None));
+            b.push((part, tag, fine));
             self.count += 1;
         }
     }
@@ -165,27 +152,19 @@ impl<'a> SpriteList<'a> {
     /// Parts in hardware order (front first), each part's tag, and each
     /// part's [`Fine`] offset.
     pub fn into_placed_parts(self) -> (Vec<SpritePart<'a>>, Vec<Option<u32>>, Vec<Fine>) {
-        let (parts, tags, fines, _) = self.into_scene_parts();
-        (parts, tags, fines)
-    }
-
-    pub(crate) fn into_scene_parts(mut self) -> (Vec<SpritePart<'a>>, Vec<Option<u32>>, Vec<Fine>, Vec<crate::arena::Cutout<'a>>) {
         let mut out = Vec::with_capacity(self.count);
         let mut tags = Vec::with_capacity(self.count);
         let mut fines = Vec::with_capacity(self.count);
         for layer in self.layers {
             for bucket in layer.into_iter().rev() {
-                for (part, tag, fine, card) in bucket.into_iter().rev() {
-                    if let Some(i) = card {
-                        self.cutouts[i].order = out.len();
-                    }
+                for (part, tag, fine) in bucket.into_iter().rev() {
                     out.push(part);
                     tags.push(tag);
                     fines.push(fine);
                 }
             }
         }
-        (out, tags, fines, self.cutouts)
+        (out, tags, fines)
     }
 }
 
@@ -344,7 +323,7 @@ pub fn project_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
 /// What [`project_hud`] rounds off `pos`: on the right-hand player's
 /// console the camera's X goes the other way.
 pub fn project_hud_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
-    let f = if view.scene { crate::arena::project(pos, view).1 } else { project_fine(pos, view) };
+    let f = project_fine(pos, view);
     FineProjected { x: if view.mirror { f.x + 2 * sub(view.camera.0) } else { f.x }, ..f }
 }
 
@@ -353,7 +332,7 @@ pub fn project_hud_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
 /// right-hand player's console mirrors after the camera, so a shake moves
 /// these the other way there.
 pub fn project_hud(pos: (i32, i32, i32), view: &View) -> Projected {
-    let p = if view.scene { crate::arena::project(pos, view).0 } else { project(pos, view) };
+    let p = project(pos, view);
     let cx = view.camera.0 >> 16;
     Projected { x: if view.mirror { p.x + 2 * cx } else { p.x }, ..p }
 }
@@ -672,27 +651,6 @@ pub fn queue_objects<'a>(
                         problems.mark(object_box(&p, &group), what);
                     }
                 }
-            }
-            // Reserve the same sprite slots even when the GPU owns
-            // the artwork. In particular, stage objects cannot be a
-            // screen overlay: a player can walk in front of them.
-            if view.scene && list.count + group.len() < MAX_PARTS
-                && group.iter().all(|(_,_,p,_)| p.width <= 64 && p.height <= 64)
-            {
-                let attached = b.player(o.alliance & 1).filter(|&owner|
-                    look.attach.is_some_and(|(parent, _)| parent == owner)
-                    || (o.related[0] == Some(owner) && look.shadow == Shadow::WithSprite
-                        && (r.pool == Pool::Actor || is(b, o, EngineKind::ChargeGlow))));
-                let base = attached.map_or(pos, |owner| b.objects.get(owner).pos);
-                let accepted = group.iter().take_while(|(layer, bucket, ..)| (0..BUCKETS[*layer] as i32).contains(bucket)).count();
-                let first = list.cutouts.len();
-                crate::arena::Cutout::add(&mut list.cutouts, (base.x, base.y, base.z), view, &group[..accepted]);
-                for (_, _, part, fine) in &mut group {
-                    part.height = 0;
-                    *fine = (0, 0);
-                }
-                list.insert_group_with_cards(group, Some(first));
-                continue;
             }
             list.insert_placed_group(group);
         }

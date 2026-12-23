@@ -19,7 +19,7 @@ use nettai_battle::Battle;
 use nettai_battle::actor::ActorStatus;
 use nettai_battle::transform::{SequencerState, TransformPhase};
 use nettai_battle::battle::{fight, mode, top};
-use nettai_battle::content::{BannerId, BannerRole, ChipFlags, ChipIcons, Content};
+use nettai_battle::content::{BannerId, ChipFlags, ChipIcons};
 use nettai_battle::kinds::player::{Emotion, EmotionRole, emotion, emotion_role};
 use nettai_content_api::{FormHandle, NaviHandle};
 use nettai_content_api::ChipHandle;
@@ -676,12 +676,6 @@ pub fn gauge_sub(b: &Battle, state: &HudState, custom_gauge: bool) -> u8 {
     (g % GAUGE_UNITS_A_PIXEL * 16 / GAUGE_UNITS_A_PIXEL) as u8
 }
 
-/// The filling gauge's cells as shapes, where the text draws those: each
-/// filling by eighths its filled cell cut short, at any part of a pixel.
-pub(crate) fn gauge_shapes<'a>(hud: &'a Hud, text: &TextSink) -> Option<&'a nettai_assets::shapes::GaugeCells> {
-    hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut)
-}
-
 /// The round's result has started: the fight's win, loss or draw past its
 /// first tick, which hides the HUD's parts (`sub_80081A4`, `sub_800825A`
 /// and `sub_80082DC`: `sub_801DACC(0xE4C53)`; EXE4's 0x080071A6, 0x0800725C
@@ -808,7 +802,7 @@ pub fn draw<'a>(
         // its look, its cells with their letters taken off (their plate);
         // and the frame and its cells drawn as shapes where the game's graphics have
         // their drawings (`shapes`), the word over them.
-        let word = gauge_word(&b.content, hud, text, problems);
+        let word = gauge_word(b, hud, text, problems);
         let frame_drawn = hud.shapes.gauge_frame.as_ref().filter(|_| text.draws_shapes());
         if let Some(m) = frame_drawn {
             for part in &m.parts {
@@ -843,13 +837,13 @@ pub fn draw<'a>(
         let l_or_r = (g >= FULL)
             .then(|| {
                 let found = hud.letters.words.l_or_r[full_frame].as_ref();
-                lettered_word(&b.content, text, "gauge.l_or_r", found.map(|f| &f.letters), pal, Lettering::wide, problems).zip(found)
+                lettered_word(b, text, "gauge.l_or_r", found.map(|f| &f.letters), pal, Lettering::wide, problems).zip(found)
             })
             .flatten();
         // The cells drawn as shapes (the game's, where each cell filling by
         // eighths is its filled cell cut short): the fill's end where the
         // counter is, between the pixels in the smooth motion.
-        let cells_drawn = gauge_shapes(hud, text).filter(|_| g < FULL || l_or_r.is_some());
+        let cells_drawn = hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut && (g < FULL || l_or_r.is_some()));
         if let Some(c) = cells_drawn {
             let at = |i: usize| ((Hud::GAUGE_FILL_COLUMN + i) as f32 * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0);
             let mut parts = Vec::new();
@@ -940,7 +934,7 @@ pub fn draw<'a>(
         let columns = (hud.waiting.len() / 2).max(1);
         let x = seat.x(22 * 8, 8 * columns as i32);
         // With the sharp HUD its words in the lettering font, in its look.
-        let words = lettered_word(&b.content, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, problems);
+        let words = lettered_word(b, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, problems);
         let lettered = words.is_some();
         if let Some((words, look)) = words {
             text.push(Plane::Hud, look.in_place(words, (x, 4 * 8), 16));
@@ -1308,7 +1302,7 @@ pub fn draw<'a>(
                     words.push(TextItem { rect: item.rect.offset(x, y), vscale, clip, ..item });
                 }
             } else {
-                words = clean.then(|| lettered_banner(&b.content, banner_number(b, number), block, h, layout, number, id, text, problems)).flatten().unwrap_or_default();
+                words = clean.then(|| lettered_banner(b, block, h, layout, number, id, text, problems)).flatten().unwrap_or_default();
             }
             banner_parts(b, block, h, layout, number, !words.is_empty(), &mut group);
             if words.is_empty() {
@@ -1393,7 +1387,7 @@ pub fn draw<'a>(
         let (x, y) = (hud.layout.pause.0 as i32, hud.layout.pause.1 as i32);
         // With the sharp HUD its word in the lettering font, in its look,
         // with blank parts in its glyphs' places.
-        let word = lettered_word(&b.content, text, "pause", hud.letters.pause.as_ref(), &hud.enemy_palette, Lettering::display, problems)
+        let word = lettered_word(b, text, "pause", hud.letters.pause.as_ref(), &hud.enemy_palette, Lettering::display, problems)
             .map(|(words, look)| look.in_place(words, (x, y), 16));
         let tiles = if word.is_some() { &*BLANK_GLYPH } else { &hud.pause };
         let group = (0..5).map(|k| glyph(tiles, if word.is_some() { 0 } else { k }, hud.enemy_palette, x + 8 * k as i32, y, 0, None)).collect();
@@ -2262,8 +2256,8 @@ fn hp_box_number(hud: &Hud, palette: &Palette, shown: u16, (x, y): (i32, i32), t
 /// lettering font where it lacks a character), its capitals as high as the
 /// picture's letters' ink, at the font's own spacing, narrowed as a whole
 /// where wider than their columns, standing as they stand in the cells.
-fn gauge_word(content: &Content, hud: &Hud, text: &TextSink, problems: &mut Problems) -> Option<(Vec<usize>, Tiles, TextItem)> {
-    let words = text.strings.lettering(content, "gauge.custom")?;
+fn gauge_word(b: &Battle, hud: &Hud, text: &TextSink, problems: &mut Problems) -> Option<(Vec<usize>, Tiles, TextItem)> {
+    let words = text.strings.lettering(&b.content, "gauge.custom")?;
     let Some(font) = [GAUGE_WORD_FONT, LetteringFont::Display].into_iter().find(|&f| text.takes_lettering_in(words, f)) else {
         text.lettering_in(words, LetteringFont::Display, || "the picture of \"gauge.custom\"".into(), problems);
         return None;
@@ -2302,7 +2296,7 @@ fn ringed(look: crate::lettering::Look, words: &str) -> crate::lettering::Look {
 /// the lettering font draws them, and the look of the picture's letters
 /// (the game's `letters`; none is a problem) in `palette`.
 pub(crate) fn lettered_word<'b>(
-    content: &'b Content,
+    b: &'b Battle,
     text: &TextSink<'b>,
     key: &str,
     letters: Option<&nettai_assets::letters::Letters>,
@@ -2310,43 +2304,12 @@ pub(crate) fn lettered_word<'b>(
     lettering: fn(u8, u8) -> Lettering,
     problems: &mut Problems,
 ) -> Option<(&'b str, crate::lettering::Look)> {
-    let words = text.strings.lettering(content, key)?;
+    let words = text.strings.lettering(&b.content, key)?;
     if !text.lettering_in(words, LetteringFont::Display, || format!("the picture of {key:?}"), problems) {
         return None;
     }
     let letters = crate::lookups::letters(letters, || format!("the picture of {key:?}"), problems)?;
     Some((words, crate::lettering::Look::of(letters, palette, lettering)))
-}
-
-/// Common transitions, using the same language, palette, lettering and
-/// animation timings as the live HUD. No battle is advanced during loading.
-pub(crate) fn window_labels(content: &Content, graphics: &crate::graphics::Graphics, text: &TextSink) -> Vec<TextItem> {
-    let hud = &graphics.bundle().hud;
-    let mut out = Vec::new();
-    let p = &mut Problems::default();
-    if let Some((_, _, item)) = gauge_word(content, hud, text, p) {
-        out.push(item);
-    }
-    if let Some((words, look)) = lettered_word(content, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, p) {
-        out.push(look.in_place(words, (0, 0), 16));
-    }
-    for role in [BannerRole::RoundStart, BannerRole::TurnStart] {
-        let Some(id) = content.defs.roles().try_banner(role) else { continue };
-        let Some((h, layout, number)) = crate::lookups::banner(graphics, content, id, p) else { continue };
-        let mut block = Banner::default();
-        block.start(id, false, content.rules().effects.banner);
-        let Some(items) = lettered_banner(content, 1, &block, h, layout, number, id, text, p) else { continue };
-        let mut scales = Vec::new();
-        while block.active {
-            block.tick();
-            let k = banner_scale(&block);
-            if !scales.contains(&k) {
-                scales.push(k);
-                out.extend(items.iter().filter(|i| i.drawn.is_none()).cloned().map(|i| TextItem { vscale: Some(k), ..i }));
-            }
-        }
-    }
-    out
 }
 
 /// The number a numbered banner shows (`sub_801CE28`): the turn's on the
@@ -2364,8 +2327,7 @@ fn banner_number(b: &Battle, id: u8) -> usize {
 /// picture with no bar), with the banners' squash. `number` is its number
 /// in `hud`'s game's graphics.
 fn lettered_banner(
-    content: &Content,
-    value: usize,
+    b: &Battle,
     block: &Banner,
     hud: &Hud,
     layout: &nettai_assets::BannerLayout,
@@ -2374,8 +2336,8 @@ fn lettered_banner(
     text: &TextSink,
     problems: &mut Problems,
 ) -> Option<Vec<TextItem>> {
-    let name = crate::graphics::name(content, nettai_content_api::AssetKind::Banner, id.0)?;
-    let words = text.strings.lettering(content, &format!("banner.{}", nettai_content_api::keys::local(name)))?;
+    let name = crate::graphics::name(&b.content, nettai_content_api::AssetKind::Banner, id.0)?;
+    let words = text.strings.lettering(&b.content, &format!("banner.{}", nettai_content_api::keys::local(name)))?;
     let what = || format!("banner {name:?}");
     // (By its place in the game's graphics' banners: its number there over 4.)
     let found = crate::lookups::letters(hud.letters.words.banners.get(number as usize / 4).and_then(Option::as_ref), what, problems)?;
@@ -2398,7 +2360,7 @@ fn lettered_banner(
         // is drawn in the numbers' font in the banner digits' look where the
         // picture's number is (`banner_parts`).
         (Some((nx, ny)), Some((before, after))) => {
-            let n = value;
+            let n = banner_number(b, number);
             let (tens, nx) = if n / 10 % 10 == 0 { (None, nx as i32 - 4) } else { (Some(n / 10 % 10), nx as i32) };
             let digits = tens.map_or(format!("{}", n % 10), |t| format!("{t}{}", n % 10));
             let (before, after) = (before.trim_end(), after.trim_start());
@@ -2425,7 +2387,7 @@ fn lettered_banner(
             }
         }
         _ => {
-            let words = words.replace("{n}", &value.to_string());
+            let words = words.replace("{n}", &banner_number(b, number).to_string());
             if !text.lettering_in(&words, LetteringFont::Display, what, problems) {
                 return None;
             }

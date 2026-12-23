@@ -344,7 +344,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 20] = [
+pub(crate) const ROWS: [PracticeOption; 19] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -359,7 +359,6 @@ pub(crate) const ROWS: [PracticeOption; 20] = [
     PracticeOption::Stage,
     PracticeOption::Arena,
     PracticeOption::Background,
-    PracticeOption::Projection,
     PracticeOption::Music,
     PracticeOption::Options,
     // (Each side's on one row, the player's and the dummy's side by side: the user, "settings that are
@@ -421,7 +420,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize) -> usize {
         PracticeOption::Music | PracticeOption::DummysBuild => 1,
         PracticeOption::Action => ACTIONS.len(),
         PracticeOption::YourLevel | PracticeOption::Level => LEVEL_COUNT,
-        PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::InputDisplay | PracticeOption::Projection => 2,
+        PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::InputDisplay => 2,
         PracticeOption::InputDelay => MAX_INPUT_DELAY as usize + 1,
         PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => 0,
     }
@@ -457,7 +456,7 @@ fn value(
         PracticeOption::ChipDraw => (options.chip_draw == ChipDraw::FolderOrder) as usize,
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
-        PracticeOption::InputDelay | PracticeOption::Projection => 0,
+        PracticeOption::InputDelay => 0,
         PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => 0,
     };
     [one, 0]
@@ -466,13 +465,10 @@ fn value(
 /// A row as the menu shows it: its value's place (a row of two columns' each side's); for Arena and Background,
 /// the name of the one chosen (none: Random) and its picture (`thumbs`'); for Music, the battle's music's name;
 /// for the Dummy's build, its name; for Emotion, each side's emotion's words (none: Normal); for the Input delay,
-/// the saved delay in ticks. Projection also comes from the saved settings.
-fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, settings: &crate::settings::Settings) -> PracticeRow {
-    if option == PracticeOption::Projection {
-        return PracticeRow { option, value: i32::from(settings.projection == nettai_render::Projection::Perspective), ..Default::default() };
-    }
+/// the setting's ticks (`delay`).
+fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay: u32) -> PracticeRow {
     if option == PracticeOption::InputDelay {
-        return PracticeRow { option, value: settings.input_delay as i32, ..Default::default() };
+        return PracticeRow { option, value: delay as i32, ..Default::default() };
     }
     if option == PracticeOption::DummysBuild {
         let name = session.builds.get(session.dummys).map(|p| p.build.name.as_str()).unwrap_or_default();
@@ -532,7 +528,7 @@ fn tell_rows(shell: &Shell, session: &Session, options: &[PracticeOption]) {
     let rows = shell.ui().global::<PracticeView>().get_rows();
     for option in options {
         if let Some(at) = session.rows.iter().position(|o| o == option) {
-            rows.set_row_data(session.added + at, row(*option, session, &shell.practice.thumbs, &shell.settings));
+            rows.set_row_data(session.added + at, row(*option, session, &shell.practice.thumbs, shell.settings.input_delay));
         }
     }
 }
@@ -557,7 +553,7 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
     for (at, option) in wanted.iter().enumerate() {
         if session.rows.get(at) != Some(option) {
             session.rows.insert(at, *option);
-            rows.insert(session.added + at, row(*option, session, &shell.practice.thumbs, &shell.settings));
+            rows.insert(session.added + at, row(*option, session, &shell.practice.thumbs, shell.settings.input_delay));
         }
     }
 }
@@ -584,12 +580,11 @@ pub(crate) fn dummys_build(shell: &Shell) -> Option<usize> {
 }
 
 /// The Action row's values (`(dummy in_fight, ai_vs_ai)`), in order (`practice.slint` words them by place).
-const ACTIONS: [(InFight, bool); 6] = [
+const ACTIONS: [(InFight, bool); 5] = [
     (InFight::StandsStill, false),
     (InFight::MovesAround, false),
     (InFight::Ai, false),
     (InFight::Ai, true),
-    (InFight::AttacksAtRandom, false),
     (InFight::SecondPad, false),
 ];
 
@@ -719,7 +714,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         .rows
         .iter()
         .map(|text| PracticeRow { option: PracticeOption::Added, text: text.into(), ..Default::default() })
-        .chain(session.rows.iter().map(|o| row(*o, &session, &shell.practice.thumbs, &shell.settings)))
+        .chain(session.rows.iter().map(|o| row(*o, &session, &shell.practice.thumbs, shell.settings.input_delay)))
         .collect();
     view.set_rows(ModelRc::new(VecModel::from(rows)));
     view.set_fights(true);
@@ -922,7 +917,7 @@ fn card(shell: &Shell, ready: &Rc<Ready>, role: slint::SharedString, name: &str,
 }
 
 /// Start a practice session of the selected game between new builds of its first two versions, the dummy
-/// standing still unless NETTAI_PRACTICE_OPPONENT=random, the battle's options `options`: for development (`NETTAI_PRACTICE=<game>`, with the options
+/// standing still, the battle's options `options`: for development (`NETTAI_PRACTICE=<game>`, with the options
 /// as Practice last left them) and the screenshot pass (with none), which have no builds of the player's to go
 /// by.
 pub fn start_development_battle(shell: &mut Shell, seed: u32, options: Options) {
@@ -931,13 +926,8 @@ pub fn start_development_battle(shell: &mut Shell, seed: u32, options: Options) 
         Ok(builds) => builds,
         Err(why) => return crate::errors::log("making a practice match", &why),
     };
-    let other = builds.get(1).unwrap_or(&builds[0]).clone();
-    let action = if !shell.still && std::env::var("NETTAI_PRACTICE_OPPONENT").as_deref() == Ok("random") {
-        InFight::AttacksAtRandom
-    } else {
-        InFight::StandsStill
-    };
-    let start = Start { seed, options, opponent: dummy(action), level: kept_level(shell), ..Start::new(&game, builds[0].clone(), other) };
+    let dummy = builds.get(1).unwrap_or(&builds[0]).clone();
+    let start = Start { seed, options, level: kept_level(shell), ..Start::new(&game, builds[0].clone(), dummy) };
     // (Why it can't start is in the log.)
     let _ = self::start(shell, start);
 }
@@ -1291,18 +1281,6 @@ impl Practice {
             shell.practice.session = Some(session);
             return;
         }
-        // Keep the current set and every battle tick when changing lenses.
-        if option == Some(PracticeOption::Projection) {
-            let current = shell.settings.projection == nettai_render::Projection::Perspective;
-            let next = match change {
-                Change::By(by) => (i32::from(current) + by).rem_euclid(2) == 1,
-                Change::To(at) => at == 1,
-            };
-            crate::screens::settings::set_projection(shell, next);
-            tell_rows(shell, &session, &[PracticeOption::Projection]);
-            shell.practice.session = Some(session);
-            return;
-        }
         // The Input delay: netplay's, saved, and the battle's player taking it at once (Play's lobby shows it too),
         // stepped within its range, not round it.
         if option == Some(PracticeOption::InputDelay) {
@@ -1446,7 +1424,7 @@ impl Practice {
                     view.set_held_dummys(0);
                 }
                 // (Above.)
-                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay | PracticeOption::Projection => {}
+                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
                 PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
@@ -1730,7 +1708,7 @@ mod tests {
                 assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 17, "Dummy's build, Action, Your level, Level, AI opens custom, Arena, Background, Projection, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input display, Input delay");
+        assert_eq!(seen, 16, "Dummy's build, Action, Your level, Level, AI opens custom, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input display, Input delay");
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
@@ -1743,13 +1721,11 @@ mod tests {
                 (InFight::MovesAround, false),
                 (InFight::Ai, false),
                 (InFight::Ai, true),
-                (InFight::AttacksAtRandom, false),
                 (InFight::SecondPad, false),
             ]
         );
         assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, false, NORMAL, false, options, false, [0; 2]), [2, 0]);
         assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, true, NORMAL, false, options, false, [0; 2]), [3, 0]);
-        assert_eq!(value(PracticeOption::Action, dummy(InFight::AttacksAtRandom), NORMAL, false, NORMAL, false, options, false, [0; 2]), [4, 0]);
         assert_eq!(value(PracticeOption::Action, dummy(InFight::SecondPad), NORMAL, false, NORMAL, false, options, false, [0; 2]), [ACTIONS.len() - 1, 0]);
         assert_eq!(value(PracticeOption::YourLevel, opponent, NORMAL, true, 2, false, options, false, [0; 2]), [2, 0]);
         assert_eq!(value(PracticeOption::Level, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [1, 0], "Normal at first");
@@ -1824,7 +1800,7 @@ mod tests {
         assert_eq!(ai_rows[at + 1..at + 4], [PracticeOption::YourLevel, PracticeOption::Level, PracticeOption::AiCustom]);
         assert_eq!(under(InFight::SecondPad, false), (none, Some(PracticeOption::Stage)));
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
-        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad] {
+        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad] {
             assert_eq!(dummy(in_fight).on_custom_screen, OnCustomScreen::PicksFirst, "{in_fight:?}");
         }
         assert_eq!(dummy(InFight::StandsStill), Opponent::default());

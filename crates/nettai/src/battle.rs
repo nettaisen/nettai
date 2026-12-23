@@ -224,16 +224,15 @@ impl Shell {
                 let enhancements = self.settings.enhancements();
                 let graphics = ready.graphics(self.i18n.code);
                 let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
-                let mut renderer = graphics.renderer(enhancements, font.clone());
-                renderer.size = fit.size();
+                let renderer = graphics.renderer(enhancements, font.clone());
                 // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else
                 // the backgrounds': `crate::music`.)
                 let music = if loading.start.music == BattleMusic::Picked { self.battle_music() } else { crate::music::Music::Background };
                 let sound = crate::music::sound(&self.games, &ready, &music);
                 let rounds = crate::music::round_music(&self.games, &ready, &music);
-                let preload = Preload::with(renderer, font.map(TextRenderer::new), sound, &loading.start.set, loading.start.viewer, size).round_music(rounds);
-                let preload = if nettai_render::arena::supported() { preload.for_window(fit.density as f32) } else { preload };
-                loading.preload = Some(preload);
+                loading.preload = Some(
+                    Preload::with(renderer, font.map(TextRenderer::new), sound, &loading.start.set, loading.start.viewer, size).round_music(rounds),
+                );
             }
             Some(preload) => {
                 let began = Instant::now();
@@ -565,9 +564,11 @@ impl Shell {
         self.place_picture(fit, shown);
     }
 
-    /// Show a replay surface. A large view fills the same room as a battle,
-    /// while stills and insets keep the original frame dimensions.
-    pub fn show_surface(&mut self, surface: &mut Surface, large: bool, present: impl FnOnce(&mut Surface, stage::Fit) -> slint::Image) {
+    /// Show a picture of a screen's own in the room its `Picture` has (a replay's viewer): `present` draws it
+    /// into the buffer it is given, a frame as large as it is given (the original's 240 by 160 but where
+    /// `large`, a battle's picture: with the window filled as large as the room), when `surface` is out of date (the
+    /// screen sets `surface.stale` as its picture changes) or the room changed.
+    pub fn show_surface(&mut self, surface: &mut Surface, large: bool, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) {
         if !self.drawing {
             return;
         }
@@ -581,7 +582,7 @@ impl Shell {
     /// frame in the display's pixels, presented at the window's density as the picture is (`stage::fit`), as an
     /// image of its own, when `surface` is out of date or its size changed. Its image when there is a new one to
     /// show, and its size in the window's logical pixels; none in a frame the window doesn't draw.
-    pub fn show_inset(&mut self, surface: &mut Surface, multiple: u32, present: impl FnOnce(&mut Surface, stage::Fit) -> slint::Image) -> Option<(Option<slint::Image>, f32, f32)> {
+    pub fn show_inset(&mut self, surface: &mut Surface, multiple: u32, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) -> Option<(Option<slint::Image>, f32, f32)> {
         if !self.drawing {
             return None;
         }

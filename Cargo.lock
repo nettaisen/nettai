@@ -3776,7 +3776,6 @@ dependencies = [
  "exe6-compat",
  "futures-util",
  "i-slint-backend-winit",
- "i-slint-core",
  "icu_casemap",
  "icu_list",
  "icu_locale_core",
@@ -3819,7 +3818,6 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "wasm-bindgen",
- "wasm-bindgen-futures",
  "web-sys",
  "web-time",
  "winit",
@@ -4055,9 +4053,6 @@ dependencies = [
 name = "nettai-render"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
- "futures-channel",
- "log",
  "nettai-assets",
  "nettai-battle",
  "nettai-content",
@@ -4066,10 +4061,8 @@ dependencies = [
  "nettai-files",
  "nettai-threads",
  "png 0.17.16",
- "pollster",
  "swash",
  "web-time",
- "wgpu",
  "wuff",
 ]
 

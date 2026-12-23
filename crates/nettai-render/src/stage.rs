@@ -606,7 +606,7 @@ mod tests {
 
         let stage = Stage::new(&graphics, c, None, StageClock::default(), false);
         let mut layer = Layer::new(2, 2);
-        let view = crate::objects::View { camera: (0, 0, 0), ..Default::default() };
+        let view = crate::objects::View { camera: (0, 0, 0), mirror: false, fade: Default::default() };
         let mut problems = Problems::default();
         stage.draw_field(&b, &mut layer, 0, &view, &mut problems);
         // Row 1's panels are 24 pixels from y 72, columns 40 wide from
@@ -648,7 +648,7 @@ mod tests {
             let graphics = Graphics::of(&a);
             let stage = Stage::new(&graphics, c, None, StageClock::default(), false);
             let mut layer = Layer::new(2, 2);
-            let view = crate::objects::View { camera: (0, 0, 0), ..Default::default() };
+            let view = crate::objects::View { camera: (0, 0, 0), mirror: false, fade: Default::default() };
             stage.draw_field(&b, &mut layer, 0, &view, &mut Problems::default());
             let at = |x: usize, y: usize| layer.pixels[y * WIDTH + x];
             (at(20, 84), at(60, 84))

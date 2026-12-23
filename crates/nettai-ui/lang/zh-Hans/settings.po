@@ -91,18 +91,6 @@ msgstr "填满窗口"
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "场景延伸到窗口边缘，HUD 也随之靠边。"
 
-msgid "Projection"
-msgstr "投影方式"
-
-msgid "Orthographic"
-msgstr "正交投影"
-
-msgid "Perspective"
-msgstr "透视投影"
-
-msgid "Orthographic keeps the original view. Perspective shows the battlefield in depth."
-msgstr "正交投影保留原作视角，透视投影呈现战场的纵深感。"
-
 msgid "Music"
 msgstr "音乐"
 

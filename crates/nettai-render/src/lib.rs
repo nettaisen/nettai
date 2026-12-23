@@ -16,10 +16,7 @@
 //! run a battle are nettai-frontend's and its host's (nettai, nettai-tools).
 
 #![forbid(unsafe_code)]
-// The native GPU device shared between presenters has deeply nested Send bounds.
-#![cfg_attr(not(target_arch = "wasm32"), recursion_limit = "256")]
 
-pub mod arena;
 pub mod audit;
 pub mod bundled;
 pub mod chatbox;
@@ -47,5 +44,5 @@ pub mod textlayer;
 pub mod numbers;
 pub mod vfont;
 
-pub use render::{Enhancements, Frame, Glide, Projection, Renderer};
+pub use render::{Enhancements, Frame, Glide, Renderer};
 pub use seat::Consoles;

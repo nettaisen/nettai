@@ -422,12 +422,10 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
             Sides::Both => {
                 let mut heard = Vec::new();
                 viewer.take_samples(&mut heard);
-                (vec![if presenters.gpu { viewer.window_frame(None) } else { viewer.frame() }], vec![heard])
+                (vec![viewer.frame()], vec![heard])
             }
             _ => {
-                let frames = shown.iter().map(|&side| {
-                    if presenters.gpu { viewer.window_frame(Some(side)) } else { viewer.frame_view(side) }
-                }).collect();
+                let frames = shown.iter().map(|&side| viewer.frame_view(side)).collect();
                 let sound = shown
                     .iter()
                     .map(|&side| {

@@ -15,7 +15,6 @@ use crate::settings::{MAX_INPUT_DELAY, UI_SCALES, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
-use nettai_render::Projection;
 use anypad::Button;
 use nettai_ui::{PadBinding, PadButton, SettingsView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
@@ -36,8 +35,7 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetArena => 1,
-        Control::SetMusic | Control::SetEffects => 2,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill |        Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
         Control::SetKey | Control::SetButton | Control::SetReset => 4,
         Control::SetFolder | Control::SetAbout => 5,
@@ -92,8 +90,6 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_sharp_hud(s.sharp_hud);
     view.set_smooth_motion(s.smooth_motion);
     view.set_fill_window(s.fill_window);
-    view.set_perspective(s.projection == Projection::Perspective);
-    view.set_arena_supported(nettai_render::arena::supported());
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
     view.set_input_delay(s.input_delay as i32);
@@ -120,22 +116,6 @@ pub fn set_language(shell: &mut Shell, code: &'static str) {
     shell.settings.language = Some(code.to_string());
     shell.save_settings();
     shell.set_language(code);
-}
-
-pub fn pick_projection(shell: &mut Shell, id: Control) {
-    let ui = shell.ui();
-    let view = ui.global::<SettingsView>();
-    let names = vec![view.get_orthographic_label().to_string(), view.get_perspective_label().to_string()];
-    shell.pick(id, 0, names, usize::from(shell.settings.projection == Projection::Perspective));
-}
-
-pub fn set_projection(shell: &mut Shell, perspective: bool) {
-    if perspective && nettai_render::arena::adapter().is_err() {
-        shell.fail(crate::errors::UserError::Other);
-        return;
-    }
-    let projection = if perspective { Projection::Perspective } else { Projection::Orthographic };
-    shell.set_enhancements(Enhancements { projection, ..shell.settings.enhancements() });
 }
 
 /// The picture sizes for their select (control `id`): the largest that fits, then 1 to [`SIZES`] times.
@@ -343,7 +323,6 @@ impl Screen for Settings {
             Control::SetLanguage => pick_language(shell, id),
             Control::SetPicture => pick_picture_size(shell, id),
             Control::SetUiScale => shell.pick(id, 0, UI_SCALES.into_iter().map(scale_label).collect(), shell.settings.ui_scale_at()),
-            Control::SetArena => pick_projection(shell, id),
             Control::SetFullscreen => {
                 set_full_screen(shell, !shell.settings.full_screen);
                 self.show(shell);
@@ -376,10 +355,6 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, by > 0),
             Control::SetUpdates => self.set_check_updates(shell, by > 0),
-            Control::SetArena => {
-                set_projection(shell, by > 0);
-                self.show(shell);
-            }
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(by > 0)),
             Control::SetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => {
@@ -412,10 +387,6 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, choice == 1),
             Control::SetUpdates => self.set_check_updates(shell, choice == 1),
-            Control::SetArena => {
-                set_projection(shell, choice == 1);
-                self.show(shell);
-            }
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(choice == 1)),
             Control::SetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),

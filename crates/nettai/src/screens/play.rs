@@ -1844,7 +1844,6 @@ impl Screen for Play {
             // (The settings and the controls as the Settings screen changes them.)
             Control::MenuSetLanguage => settings::pick_language(shell, id),
             Control::MenuSetPicture => settings::pick_picture_size(shell, id),
-            Control::MenuSetArena => settings::pick_projection(shell, id),
             Control::MenuSetFullscreen => self.set_full_screen(shell, !shell.settings.full_screen),
             Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, None),
             Control::MenuKeysKey | Control::MenuKeysButton => self.binding.ask(shell, index, id == Control::MenuKeysButton),
@@ -1889,10 +1888,6 @@ impl Screen for Play {
             }
             Control::MenuSetFullscreen => self.set_full_screen(shell, by > 0),
             // (Enhanced is the first of the two.)
-            Control::MenuSetArena => {
-                settings::set_projection(shell, by > 0);
-                self.show_match(shell);
-            }
             Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(by > 0)),
             Control::NameVersion => self.step_version(shell, by),
             _ => {}
@@ -1920,10 +1915,6 @@ impl Screen for Play {
                 self.show_match(shell);
             }
             Control::MenuSetFullscreen => self.set_full_screen(shell, choice == 1),
-            Control::MenuSetArena => {
-                settings::set_projection(shell, choice == 1);
-                self.show_match(shell);
-            }
             Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(choice == 1)),
             _ => {}
         }

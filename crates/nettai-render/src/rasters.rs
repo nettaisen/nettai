@@ -40,10 +40,6 @@ pub enum ImageKey {
 pub struct Images(Lru<ImageKey, Arc<Image>>);
 
 impl Images {
-    pub(crate) fn prepared(&self) -> impl Iterator<Item = &Arc<Image>> {
-        self.0.map.values().map(|(image, _, _)| image)
-    }
-
     pub fn get(&mut self, k: &ImageKey) -> Option<Arc<Image>> {
         self.0.get(k)
     }
@@ -86,10 +82,6 @@ pub struct Rasters {
 }
 
 impl Rasters {
-    pub(crate) fn prepared(&self) -> impl Iterator<Item = &Arc<Raster>> {
-        self.rasters.values()
-    }
-
     /// Know `drawings` (each file read once, now) and rasterize them at
     /// `scale` (none: when the first frame says the scale).
     pub fn prepare(&mut self, drawings: &[&Drawing], scale: Option<f32>) {
@@ -173,9 +165,9 @@ impl Rasters {
         self.pending = Some((scale, rx));
     }
 
-    /// The palette coverage and scale actually available. While a resize
-    /// is being rasterized, both presenters sample the last finished size.
-    pub(crate) fn coverage(&mut self, d: &Drawing, scale: f32) -> Option<(Arc<Raster>, f32)> {
+    /// `d` colored (`colors`: its entries' colors, 0RGB) and flipped, at
+    /// `scale` output pixels a frame pixel, `vscale` times that down.
+    pub fn tinted(&mut self, images: &mut Images, d: &Drawing, colors: &[u32], flip: (bool, bool), scale: f32, vscale: f32) -> Option<Arc<Image>> {
         self.at_scale(scale);
         if !self.rasters.contains_key(&d.hash) {
             // (A drawing no one said was coming: rasterized now.)
@@ -184,13 +176,6 @@ impl Rasters {
             self.rasters.insert(d.hash, Arc::new(p.raster(self.scale, 1.0)));
         }
         let raster = self.rasters.get(&d.hash)?.clone();
-        Some((raster, self.scale))
-    }
-
-    /// `d` colored (`colors`: its entries' colors, 0RGB) and flipped, at
-    /// `scale` output pixels a frame pixel, `vscale` times that down.
-    pub fn tinted(&mut self, images: &mut Images, d: &Drawing, colors: &[u32], flip: (bool, bool), scale: f32, vscale: f32) -> Option<Arc<Image>> {
-        let (raster, _) = self.coverage(d, scale)?;
         let key = ImageKey::Drawing(TintKey { hash: d.hash, raster: self.scale.to_bits(), scale: scale.to_bits(), vscale: vscale.to_bits(), flip, colors: colors.to_vec() });
         if let Some(t) = images.get(&key) {
             return Some(t);

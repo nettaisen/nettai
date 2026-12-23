@@ -606,24 +606,13 @@ impl Player {
         self.renderer.render(&self.session.battle, self.session.driver.layers())
     }
 
-    /// The same frame with the final layer composition deferred to the GPU.
-    pub fn window_frame(&mut self) -> Frame {
-        self.renderer.window_frame(&self.session.battle, self.session.driver.layers())
-    }
-
-    /// Sample the same battle with the window's current camera blend.
-    pub fn window_frame_at(&mut self, perspective: f32) -> Frame {
-        self.renderer.window_frame_at(&self.session.battle, self.session.driver.layers(), perspective)
-    }
-
     /// The picture into the host's pixels: `buffer` holds `width` x
     /// `height` of them, 0x00RRGGBB each, row by row. The frame is scaled
     /// up by the largest whole factor that fits and centered, and the sharp
     /// text and HUD (the game's own) are drawn at the buffer's resolution.
     /// Nothing else is drawn.
     pub fn present(&mut self, buffer: &mut [u32], width: usize, height: usize) {
-        // Synchronous capture on the web cannot await a mapped texture.
-        let frame = if cfg!(target_arch = "wasm32") { self.frame() } else { self.window_frame() };
+        let frame = self.frame();
         nettai_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
     }
 

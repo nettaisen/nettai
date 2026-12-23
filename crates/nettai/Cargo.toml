@@ -38,7 +38,7 @@ nettai-content-api = { path = "../nettai-content-api" }
 # The audio device (`Output`: the `playback` feature, cpal).
 nettai-audio = { path = "../nettai-audio" }
 # The window's types (the features are nettai-ui's).
-slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011", "renderer-femtovg-wgpu", "unstable-wgpu-30"] }
+slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011"] }
 # Slint's winit backend, whose window events the app hears before Slint does (`on_winit_window_event`, the
 # window's own: `WinitWindowAccessor`), on every system: what `slint::winit_030` re-exports, used directly, as that
 # module (Slint's `unstable-winit-030`) doesn't build for Android. The version slint is, exactly.
@@ -81,7 +81,7 @@ nettai-extract = { path = "../nettai-extract" }
 nettai-nearby = { path = "../nettai-nearby" }
 
 # Android: Slint's winit backend set by the app (`select_backend`), as Slint's selector offers none there, with femtovg
-# on the shared GPU or the activity's OpenGL ES (the version slint is, exactly); winit on the activity android-activity runs
+# on the activity's OpenGL ES (the version slint is, exactly); winit on the activity android-activity runs
 # (GameActivity: android/nettai/app/NettaiActivity.kt), whose entry point is the app's (`activity.rs`).
 # (The screenshot pass's window that doesn't take the keyboard: the selector's winit hook, which Android's selector
 # hasn't.)
@@ -89,9 +89,7 @@ nettai-nearby = { path = "../nettai-nearby" }
 slint = { version = "1.18", default-features = false, features = ["unstable-winit-030"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-# The Android backend builder takes the same graphics request as Slint's selector.
-i-slint-core = { version = "=1.18.1", default-features = false, features = ["unstable-wgpu-30"] }
-i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["renderer-femtovg", "renderer-femtovg-wgpu"] }
+i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["renderer-femtovg"] }
 winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-game-activity"] }
 # The app's calls into Java and Java's into it (`activity.rs`: the safe area; `lifecycle.rs`: the window's screen
 # kept on, by android/nettai/lifecycle/NettaiAwake.kt; `haptics.rs`: the pad's taps, by
@@ -133,7 +131,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 console_log = "1"
 console_error_panic_hook = "0.1"
 wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
     "CssStyleDeclaration",

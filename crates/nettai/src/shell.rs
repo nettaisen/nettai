@@ -247,9 +247,7 @@ pub struct Shell {
     /// The language shown: its code and its rules (capitals, lists), made when it was chosen (`lang::select`).
     pub i18n: Rc<crate::lang::I18n>,
     pub scale: Scale,
-    /// Present the picture at the display's pixels, up to `stage::MOST_DENSITY`: with a desktop's wgpu or a manual
-    /// override, else at the window's density. (A phone's screen has 2.6 to 4.5 million pixels, four to nine times
-    /// the window's density, and what the GPU takes grows with them; a browser may be a phone's.)
+    /// Present the picture at the display's density (`NETTAI_PHYSICAL_PIXELS`).
     pub(crate) sharp: bool,
     /// Which surface's image the picture is, and whether one is shown (docs/app.md §1).
     pub(crate) showing: crate::stage::Showing,
@@ -566,14 +564,8 @@ impl Shell {
         if let Some(b) = &mut self.battle
             && let Some(ready) = self.games.ready(&b.game)
         {
-            let renderer = b.stage.player.renderer();
-            if (Enhancements { projection: enhancements.projection, ..renderer.enhancements() }) == enhancements {
-                // A lens change leaves the loaded text, HUD and font caches intact.
-                b.stage.set_projection(enhancements.projection, !self.reduce_motion && !self.still);
-            } else {
-                let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
-                b.stage.player.set_enhancements(enhancements, font);
-            }
+            let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
+            b.stage.player.set_enhancements(enhancements, font);
             b.stage.surface.stale = true;
         }
     }
@@ -1149,7 +1141,7 @@ impl App {
             pad_shown: Buttons::empty(),
             i18n,
             scale: Scale { os: 1.0, unit: 1.0, ..Scale::default() },
-            sharp: (nettai_render::arena::supported() && !cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))) || std::env::var_os("NETTAI_PHYSICAL_PIXELS").is_some(),
+            sharp: std::env::var_os("NETTAI_PHYSICAL_PIXELS").is_some(),
             showing: Default::default(),
             own_samples: Vec::new(),
             own_ticks: None,

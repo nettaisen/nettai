@@ -153,9 +153,8 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    field in the middle, the background on above and below,
                    each piece of the HUD against the top or the bottom edge
   --time           with --headless: draw each of FRAMES at --png-scale and
-                   write none, and say how long each stage of a frame took
-                   (made, prepared, submitted, drawn by the GPU), and
-                   the drawings read and rasterized
+                   write none, and say how long making and presenting a
+                   frame took, and the drawings read and rasterized
   --objects        with --headless: list every rendered frame's objects (kind,
                    place, sprite, animation, look) and what its sprite draw
                    took of the frame's budget and left out
@@ -199,7 +198,7 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    with --audit-content, its own (as the trace \"content\")
   --text E         the graphics enhancements the battle is drawn with
                    (docs/frontend.md §3): enhanced (default; `font` says the
-                   same) for all 2D enhancements, original for none (the original's
+                   same) for all of them, original for none (the original's
                    picture exactly, what the frame comparison uses), or some
                    of these joined by commas: text (the names, the telop,
                    the chatbox and the HUD's lines in a vector font over the
@@ -207,8 +206,7 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    the frames redrawn at the output's resolution), motion
                    (the background's glide, the gauge's smooth fill, the
                    banners' squash and the custom screen's slide between
-                   whole pixels), fill (--width and --height), orthographic (default),
-                   perspective (tabletop, e.g. --text enhanced,perspective)
+                   whole pixels), fill (--width and --height)
   --font PATH      the sharp text's font (a TrueType or OpenType file) instead
                    of the bundled one (Noto Sans CJK, its cut of the language)
   --lang LANG      the language of the battle's text: en (default, the
@@ -714,10 +712,6 @@ fn main() {
             }
             return;
         }
-    }
-    if args.enhancements.projection == nettai_render::Projection::Perspective && (!args.audit || args.draw) {
-        let gpu = nettai_render::arena::adapter().unwrap_or_else(|e| fail(format!("3D arena unavailable: {e}")));
-        eprintln!("3D arena on {gpu}");
     }
     // The game's graphics, in the language.
     let t = Instant::now();
