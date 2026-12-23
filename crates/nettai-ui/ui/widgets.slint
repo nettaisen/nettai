@@ -1736,6 +1736,7 @@ export component Scrollbar inherits TouchArea {
     property <length> held;
     width: 12px;
     enabled: root.content > root.view + 0.5px && !Theme.phone-app;
+    mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
     pointer-event(e) => {
         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
             root.held = root.mouse-y >= root.at && root.mouse-y <= root.at + root.thumb ? root.mouse-y - root.at : root.thumb / 2;
