@@ -5514,7 +5514,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 [[package]]
 name = "rennet"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/rennet#0b45832f457b6e08e3f1853e824789aa94f09779"
+source = "git+https://github.com/tangobattle/rennet#5778a9f8f43c46aa29a8a6e764ab66ab0db078a8"
 
 [[package]]
 name = "reqwest"
