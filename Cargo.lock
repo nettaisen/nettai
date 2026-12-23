@@ -3859,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-battle"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "bitflags 2.13.2",
  "nettai-content-api",
@@ -3872,7 +3872,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-content"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "flate2",
  "hound",
@@ -4033,7 +4033,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-netplay"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "getgud",
@@ -4068,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-replay"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "nettai-signaling"

@@ -49,7 +49,7 @@ use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 
 /// The protocol's version: peers whose versions differ can't play together
 /// (the handshake refuses). It stands for everything two peers must agree
-/// on that the content's hash doesn't say:
+/// on that the content's version doesn't say:
 ///
 /// - the stream's elements and their wire form (this module): a tick is its
 ///   buttons, its switch request, its microphone heard or not, its custom screen's choice and its flags

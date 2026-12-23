@@ -38,6 +38,7 @@ pub mod packs;
 pub mod registry;
 pub mod state;
 pub mod types;
+pub mod version;
 
 pub use api::{
     ACTOR_TYPES, ActorField, ApiError, ApiResult, BattleInfo, BlinkOut, CollisionField, CollisionMember, ColumnInfo, CoreApi, HandField,
@@ -72,4 +73,5 @@ pub use state::{
     ABSORBED_LOOK, Block, FieldDef, FieldPath, FieldType, FieldValue, Fields, MAX_ARRAY, MAX_LIST, Place, SMALL_BLOCK, Schema, SmallBlock, StateArena, StateId, TypeData,
     StateMut, StateRef, Value, is_code, is_collection_name,
 };
+pub use version::{ContentSeries, ContentVersion};
 pub use types::{CANONICAL_SIDE, ObjectRef, PanelPos, Pool, SpriteId, SpriteNumber, Vec3, passed, passed_x, side_sign};

@@ -1,7 +1,7 @@
 use super::*;
 
 fn head() -> Head {
-    Head { engine: "0.1.0".into(), game: "exe6".into(), content: 0x0123_4567_89AB_CDEF, start: 42 }
+    Head { engine: "0.1.0".into(), game: "exe6".into(), content: "1.2.3".into(), start: 42 }
 }
 
 fn info() -> Info {
@@ -117,7 +117,7 @@ fn a_replay_holds_no_more_of_a_side_than_its_name_and_setup() {
     let bytes = written(&[]);
     let string = |s: &str| 1 + s.len();
     let (h, i) = (head(), info());
-    let head_len = string(&h.engine) + string(&h.game) + 8 + 8;
+    let head_len = string(&h.engine) + string(&h.game) + string(&h.content) + 8;
     let info_len = 8 + 1 + 1 + 1 + string(&i.names[0]) + string(&i.names[1]);
     let section = |tag: &[u8], at: usize| -> usize {
         assert_eq!(&bytes[at..at + 4], tag);
@@ -161,7 +161,7 @@ fn a_file_that_doesnt_read_is_refused_as_what_it_is() {
     assert_eq!(Replay::read(b"PK\x03\x04").unwrap_err(), ReadError::NotAReplay);
     assert_eq!(refused(b"PK\x03\x04"), "not a replay (no \"NTRP\" at its start)");
     assert_eq!(Replay::read(b"").unwrap_err(), ReadError::NotAReplay);
-    for other in ["1.0.0", "2.0.0", "3.1.0"] {
+    for other in ["1.0.0", "2.0.0", "3.0.0"] {
         let mut layout = MAGIC.to_vec();
         layout.push(other.len() as u8);
         layout.extend_from_slice(other.as_bytes());
@@ -205,18 +205,18 @@ fn a_writer_refuses_what_isnt_a_set() {
 #[test]
 fn the_head_says_what_it_plays_on() {
     let h = head();
-    assert_eq!(h.require("0.1.0", "exe6", h.content), Ok(()));
-    let game = h.require("0.1.0", "exe5", h.content).unwrap_err();
+    assert_eq!(h.require("0.1.0", "exe6", "1.2.3"), Ok(()));
+    let game = h.require("0.1.0", "exe5", "1.2.3").unwrap_err();
     assert_eq!(game, Mismatch::Game { replay: "exe6".into(), here: "exe5".into() });
     assert_eq!(game.to_string(), "the replay is of exe6, not exe5");
-    let content = h.require("0.1.0", "exe6", 1).unwrap_err();
-    assert_eq!(content, Mismatch::Content { replay: h.content, here: 1 });
-    assert_eq!(content.to_string(), "the replay was made on other content (its hash 0123456789abcdef, this one's 0000000000000001)");
-    let engine = h.require("0.2.0", "exe6", h.content).unwrap_err();
+    let content = h.require("0.1.0", "exe6", "1.3.0").unwrap_err();
+    assert_eq!(content, Mismatch::Content { replay: "1.2.3".into(), here: "1.3.0".into() });
+    assert_eq!(content.to_string(), "the replay was made on content 1.2.3, this is 1.3.0");
+    let engine = h.require("0.2.0", "exe6", "1.2.3").unwrap_err();
     assert_eq!(engine, Mismatch::Engine { replay: "0.1.0".into(), here: "0.2.0".into() });
     assert_eq!(engine.to_string(), "the replay was made on nettai 0.1.0, this is 0.2.0");
-    // (A patch release plays it.)
-    assert_eq!(h.require("0.1.7", "exe6", h.content), Ok(()));
+    // (A patch release of either plays it.)
+    assert_eq!(h.require("0.1.7", "exe6", "1.2.0"), Ok(()));
     assert_eq!((line("0.7.3"), line("1.2.0-rc.1"), line("1.2")), ("0.7", "1.2", "1.2"));
 }
 

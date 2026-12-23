@@ -40,21 +40,25 @@ A **bundle** is what a game plays: the game pack and the support packs it depend
 
 - **Its files:** `bundle.toml`, then each pack's folder under its id (`exe6/`, `exelib/`), with every file the pack's
   repo tracks but its workflows (`.github/`, which build the site, §4).
-- **`bundle.toml`:** the game; the engine line it is for (`line = "0.11"`); its revision (one past the game's newest
-  within the line: `r1`, `r2`, ..., what a player sees); and each pack's commit.
+- **`bundle.toml`:** the game; the engine line it is for (`line = "0.11"`); the content's version
+  (the game's `manifest.toml`'s, `version = "1.0.0"`); and each pack's commit.
 - **Its form:** a deterministic tar (paths sorted, mode 0644, no owner, time 0), gzipped.
 
-**Two identities.**
+**The bundle id** is the SHA-256 of the tar, in hex. It names the files: the store keeps a bundle by it, a site
+serves it under it, and a download is checked against it.
 
-- **The bundle id** is the SHA-256 of the tar, in hex. It names the files: the store keeps a bundle by it, a site
-  serves it under it, and a download is checked against it.
-- **The content hash** (`Content::hash`, what replays and the lobby already compare) says what a bundle plays. It is a
-  hash of the content as the engine defines it, so only the engine computes it, and two bundles that differ only where
-  play doesn't look (another language's text) share it. It is the bundle's alone: the assets' handles and the
-  sprites' timing are content (content-model-v2.md §6.3), so no asset pack, nothing from a ROM, goes into it.
+**The version** (`ContentVersion`, `Content::version`) says what plays with what, and the game's developer sets it.
+Contents of one series (the same major and minor numbers, `Content::series`) play together and play each other's
+replays; docs/content.md, "Versions", says what each number is for. It replaced comparing a hash of the content
+(2026-12-23, the user: "maybe it should be versioned just like everything else so the developer can choose when to
+break it?"), by which any edit to a module's code split the players and orphaned the replays, and which told a player
+nothing. The version goes with the engine's own: a bundle is for one content line, and netplay and replays still
+compare the simulation's.
 
-Within a minor line every engine computes the same content hash for the same bundle: anything netplay compares is a
-minor-version change (docs/design/rollback.md).
+**Two hashes stay, for the publisher alone:** the content's (`Content::hash`, its code) and what it is numbered by
+(`Content::numbering`: a battle's state and a match's bytes hold definitions, assets and state fields by number). A
+release's entry keeps both, so the next publish can say what changed (§4). No app compares either; a process keeps
+its runtimes and its replays' results by the first.
 
 **Support packs.** A support pack isn't published on its own: a bundle holds it at the commit its game locks.
 
@@ -83,13 +87,15 @@ A game's bundles are **releases of its repo**, and its site is built from them. 
 engine checkout's submodule clone fetches all of a repo's branches, so a branch of bundles would reach every
 developer's disk.
 
-- **A release** is tagged `<line>-r<revision>` (`0.11-r1`) on the game pack's commit the bundle holds, titled
-  `exe6 r1 for 0.11`, with two files: `<id>.tar.gz`, the bundle, and `bundle.json`, its index entry
-  (`bundle::Published`: the id, the content hash, the revision, the packs' commits, the date and the size).
+- **A release** is tagged `<line>-<version>` (`0.31-1.0.0`) on the game pack's commit the bundle holds, titled
+  `exe6 1.0.0 for 0.31`, with two files: `<id>.tar.gz`, the bundle, and `bundle.json`, its index entry
+  (`bundle::Published`: the id, the version, the two hashes, the packs' commits, the date and the size).
 - **The site** (`https://nettai.n1gp.net/exe6/`, §1) is built from all the repo's releases by its Pages workflow,
   `.github/workflows/pages.yml` (the same in each game's repo), each time a release is published:
-  - `index.json` (`bundle::Index`): the game, and its bundles by engine line, each line's in revision order, from
-    the releases' `bundle.json`;
+  - `index.json` (`bundle::Index`): the game, and its bundles by engine line, each line's in version order, from
+    the releases' `bundle.json`. (Releases of line 0.30 and before are tagged `<line>-r<revision>`, and listed by it.
+    The apps of those lines read the whole index and need a `revision` in every entry, so the workflow gives the later
+    ones one, which nothing uses);
   - `bundles/<id>.tar.gz`: each bundle, checked against its id (the SHA-256 of its tar) and its entry's size. A
     release that fails a check fails the build, and the site stays as it was.
 
@@ -109,18 +115,17 @@ signed in, does six things in order:
 2. It type-checks the game and its support packs and checks the lock: `nettai-content-check --pack exe6 --pack
    exelib`, run with cargo (its Luau can't be linked beside the engine's).
 3. It builds the bundle from the submodules, the support packs at the locked commits. The line is the engine's major
-   and minor version (the workspace's; the program and the checkout must share it). The revision is one past the
-   line's newest release's; a line may have gaps where releases were deleted (the user, 2026-11-05).
-4. It computes the content hash: it unpacks the bundle as the app's store does and loads its game (the content
-   alone).
-5. It refuses a bundle that is the line's newest again: the same id, or the same content hash from the same commits
-   (the newest release's `bundle.json`). The same content from other commits is a new revision.
+   and minor version (the workspace's; the program and the checkout must share it). It refuses a version that isn't past the
+   line's newest release's.
+4. It unpacks the bundle as the app's store does and loads its game (the content alone), for its two hashes.
+5. It says what changed since the line's newest release (its `bundle.json`) where the version calls the two compatible:
+   a warning where the numbering changed, which is a new minor version's; a note where the code did. It refuses
+   nothing for that.
 6. It creates the release (`gh release create`), showing the command first. `--dry-run` does all but run it, and
    leaves the release's files in `target/publish/<game>/<tag>/` for the command it shows.
 
-A release stays: replays made with its content find it by its content hash. A mistake is mended by the next
-revision. A new engine line gets each game's content
-published for it, from the same commits or newer ones.
+A release stays: replays made with its series play on it. A mistake is mended by the next version. A new
+engine line gets each game's content published for it, at the same version or a newer one.
 
 ## 5. The app
 
@@ -131,18 +136,17 @@ each index entry the full address of its bundle (`Published::url`). The app's ga
 the app's line holds its game's extraction recipe (extraction-recipes.md), and the app names no game.
 
 **The store.** Bundles are kept unpacked in the data folder's `content/<id>/` (`nettai_content::store`), each with its
-record beside it, `content/<id>.toml`: its game, line and revision, the content hash its index gives it
-(`published`), and the one computed here (`hash`), recorded the first time the game is loaded from it. A folder
+record beside it, `content/<id>.toml`: its game, line and version. A folder
 without its record, a record without its folder, or a folder being unpacked (`<id>.part`) is what a storing cut short
 left, and goes as the app starts. Beside the bundles the store keeps the catalog and the indexes as last read
 (`catalog.json`, `<game>.index.json`), so a start without a connection plays what the store has. A game plays the
-newest revision of the app's line in the store.
+newest version of the app's line in the store.
 
 **Downloads.** The app ships no content. At start, on the window's loop: the catalog is read, then each game's index,
 and the newest bundle of the line is downloaded where the store hasn't it, the game shown first; a download is checked
 against its id as it is unpacked. A game the store has no content of yet is downloaded whatever Settings say, the
 first start included: without it there is nothing to play. Settings' "Check for updates" off stops only the look for
-newer revisions of the games that have some. While a game's content downloads, the loading screen's bar is the
+newer versions of the games that have some. While a game's content downloads, the loading screen's bar is the
 download's ("DOWNLOADING BN6", where "EXTRACTING BN6" shows); a game whose download fails is a dialog ("BN6's content
 couldn't be downloaded. Check your connection, then start nettai again."), or the loading screen's note when no game
 has content. A game whose index has nothing for the line isn't listed, and where no game has content for that reason
@@ -150,32 +154,27 @@ the note says none is out yet ("There's no game content for this version of nett
 that is loaded when its newer content arrives plays it from the next time the main menu shows with nothing over
 it.
 
-**What a bundle plays.** The first time a game is loaded from a bundle, the content hash computed is checked against
-the index's. A bundle that plays another is taken out of the store, the reason logged, and the game
-loads its next newest bundle (or, with none, can't be played, said as a load failure).
-
-**Replays.** A replay names its content hash, as before. The Replays screen plays one on the game's own content where
-the hashes match; else on the store's bundle that plays its hash, or on the bundle the game's index lists for it,
-downloaded while the replay is selected (the index is read again, once a visit, where it lists no such hash). The
+**Replays.** A replay names its content's version. The Replays screen plays one on the game's own content where that is
+of the same series; else on the store's newest bundle of the series, or on the newest the game's index lists,
+downloaded while the replay is selected (the index is read again, once a visit, where it lists none of the series). The
 game is loaded on that content beside its own (its pack extracted where its fingerprint has none, its parts read on a
 thread, its runtime), and the replay's still, its play-out, the viewer, its thumbnails and its export use it. A replay
 whose content the store hasn't and no index lists shows "The content this replay was made with isn't available, so
 it can't be played." in its row.
 
-**Netplay.** The lobby compares content hashes, as before; but a lobby that waits on content (`Lobby::wait_on_content`:
-the app's, but development's) doesn't refuse other content at once. While the hashes differ it takes nothing of the
-other's lobby, and tells its host the other's hash (`Lobby::their_content`). Both play the newer revision: each side
-finds the other's revision in its store or the game's index (read again where it isn't listed). The side with the
-older one downloads the newer, loads the game again on it behind the bar, and gives the lobby the new content and the
-build made again of it (`Lobby::replace_content`); the side with the newer one waits. Content no index lists, the same
-revision of other content, or development's content (it has no revision) is refused for its content
-(`Lobby::refuse_content`: `Reason::DifferentContent` on both sides).
+**Netplay.** The lobby compares the contents' series; but a lobby that waits on content (`Lobby::wait_on_content`: the
+app's, but development's) doesn't refuse another series at once. While they differ it takes nothing of the other's
+lobby, and tells its host the other's version (`Lobby::their_content`). Both play the newer: the side with the older
+downloads the newest bundle of the newer's series (from its store, or the game's index, read again where it isn't
+listed), loads the game again on it behind the bar, and gives the lobby the new content and the build made again of it
+(`Lobby::replace_content`); the side with the newer one waits. A side that can't have the newer, or plays
+development's content, refuses (`Lobby::refuse_content`: `Reason::DifferentContent` on both sides).
 
 The background pool (every game's backgrounds, which a round may be drawn on: `Compat::backgrounds`, its identity)
-isn't in the hash, and comes from every game's content, not only the one played; peers must agree on it all the same.
-A waiting lobby doesn't refuse another pool at once either. While the pools differ (the hashes the same) it takes
+isn't the version's to say, and comes from every game's content, not only the one played; peers must agree on it all the same.
+A waiting lobby doesn't refuse another pool at once either. While the pools differ (the series the same) it takes
 nothing of the other's lobby, and tells its host the other's pool (`Lobby::their_backgrounds`). Both sides then take
-every game's newest revision of the line, whatever Settings say (`contents::fetch_every_newest`: the catalog and each
+every game's newest version of the line, whatever Settings say (`contents::fetch_every_newest`: the catalog and each
 game's index read again, a bundle downloaded where the store hasn't it), as a game with no content, a replay's
 content and the played game's are; this covers a side whose "Check for updates" is off, or which started offline.
 Where that changed the played game's content or the pool, the game is loaded again on it behind the bar (the pool is
@@ -216,7 +215,7 @@ None of this changes the replay format or the lobby's messages: an app with the 
 1. The four repos with their history, pushed.
 2. The engine repo on submodules; CI, worktrees and the verification workspace's scripts initialize them.
 3. The bundle format and id (`nettai_content::bundle`), `nettai-content publish`, and Pages on each game's repo.
-4. The app: the catalog, the store and its downloads, replays and the lobby finding bundles by content hash, packs by
+4. The app: the catalog, the store and its downloads, replays and the lobby finding bundles by version, packs by
    fingerprint, the extractor's names from the content, the browser's store.
 5. The packages (`release.yml`, packaging/) and the browser's page (packaging/web/build.sh) ship no content: the
    app downloads each game's, the first start included, and the release's build jobs check out no submodules. Each

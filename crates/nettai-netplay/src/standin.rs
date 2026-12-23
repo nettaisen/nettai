@@ -131,7 +131,7 @@ pub fn netbattle(content: &Content, stage: &str, hp: u16, seed: u32, folders: [B
     };
     let [a, b] = folders;
     RoundSetup {
-        content: content.hash(),
+        content: content.series(),
         settings: BattleSettings::on(content, content.stage_by_key(stage)),
         navi_stats: [megaman(content, hp), megaman(content, hp)],
         rng: seed,

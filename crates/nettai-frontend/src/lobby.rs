@@ -20,7 +20,7 @@
 //! frame of a match's protocol (once it has started; item 5), or one of:
 //!
 //! 1. **Lobby** — the compatibility fields (the protocol's version, the
-//!    engine's, the game, the content's hash, the background pool's
+//!    engine's, the game, the content's version, the background pool's
 //!    identity, the role), so a peer that can't play the other's match says
 //!    so at once; the match's settings ([`Settings`]: the game, the round
 //!    wins its set is first to, each of its rounds' stage and background by
@@ -132,7 +132,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use web_time::Instant;
 
-use nettai_battle::content::{Content, ContentHash};
+use nettai_battle::content::Content;
+use nettai_content_api::ContentVersion;
 use nettai_match::build::Checked;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::{Limit, Name as RulesetName, Ruleset, Rulesets};
@@ -232,7 +233,8 @@ pub enum Reason {
     DifferentVersion,
     /// The other player's match is of another game: `theirs`, by its id.
     DifferentGame { theirs: String },
-    /// The same game, but other content: the two players' packs differ.
+    /// The same game, but content of another minor version, or other
+    /// backgrounds.
     DifferentContent,
     /// This player's build breaks a rule of the game as the match would
     /// play it, by the other side's checks, which refused it. `problems`
@@ -317,7 +319,8 @@ impl Refusal {
 
 /// What two peers must share to play together: the protocol's version, the
 /// engine's (the state's digest covers its layout, and the simulation must
-/// be the same code), the game (a match is of one), the content (its hash)
+/// be the same code), the game (a match is of one), the content (its
+/// version's series, `ContentVersion::series`)
 /// and the background pool (its identity: every game's backgrounds, which a
 /// round may be drawn on and the seed picks from, and which the content's
 /// hash leaves out, `Content::background_pool`); and opposite roles.
@@ -326,7 +329,7 @@ pub struct Compat {
     pub protocol: String,
     pub engine: String,
     pub game: String,
-    pub content: ContentHash,
+    pub content: ContentVersion,
     pub backgrounds: u64,
     pub role: Role,
 }
@@ -338,7 +341,7 @@ impl Compat {
             protocol: protocol::VERSION.to_string(),
             engine: ENGINE.to_string(),
             game: content.game().to_string(),
-            content: content.hash(),
+            content: content.version(),
             backgrounds: content.background_pool.identity(),
             role,
         }
@@ -360,7 +363,7 @@ impl Compat {
     fn read(&self, r: &mut Reader) -> std::io::Result<Compat> {
         let protocol: String = r.get()?;
         if protocol::line(&protocol) != protocol::line(&self.protocol) {
-            return Ok(Compat { protocol, engine: String::new(), game: String::new(), content: ContentHash(0), backgrounds: 0, role: self.role });
+            return Ok(Compat { protocol, engine: String::new(), game: String::new(), content: ContentVersion::default(), backgrounds: 0, role: self.role });
         }
         Ok(Compat {
             protocol,
@@ -387,10 +390,10 @@ impl Compat {
         if other.game != self.game {
             return failure(Reason::DifferentGame { theirs: other.game.clone() }, format!("the other side plays {}, this one {}: a match is of one game", other.game, self.game));
         }
-        if other.content != self.content {
+        if other.content.series() != self.content.series() {
             return failure(
                 Reason::DifferentContent,
-                format!("the other side plays other content (its hash {}, this one's {}): both must play the same content", other.content, self.content),
+                format!("the other side plays {} {}, this one {}: both must play {}.x", other.game, other.content, self.content, self.content.series()),
             );
         }
         if other.backgrounds != self.backgrounds {
@@ -911,12 +914,12 @@ pub struct Lobby {
     start: Option<Instant>,
     heard: Option<Instant>,
     timeout: Duration,
-    /// A peer whose content's hash isn't this one's (all else the same) is waited on rather than refused, its
-    /// hash told the host ([`Lobby::their_content`]); and so is one whose background pool isn't this one's, its
-    /// pool told ([`Lobby::their_backgrounds`]): set by a host that can find content by its hash and take every
+    /// A peer whose content is of another series (all else the same) is waited on rather than refused, its
+    /// version told the host ([`Lobby::their_content`]); and so is one whose background pool isn't this one's, its
+    /// pool told ([`Lobby::their_backgrounds`]): set by a host that can find content by its version and take every
     /// game's newest ([`Lobby::wait_on_content`]).
     waits_on_content: bool,
-    their_content: Option<ContentHash>,
+    their_content: Option<ContentVersion>,
     their_backgrounds: Option<u64>,
     /// The other's pool this host last took every game's newest content against, and what it couldn't have then
     /// ([`Lobby::updated_backgrounds`]).
@@ -980,13 +983,13 @@ impl Lobby {
         }
     }
 
-    /// Wait on a peer whose content's hash isn't this one's, all else the same, instead of refusing it at once
-    /// (docs/design/content-deployment.md §5, "Netplay"): nothing of its lobby is taken while the hashes differ,
-    /// and its hash is told ([`Lobby::their_content`]), for the host to find which revision each plays. The host
+    /// Wait on a peer whose content is of another series, all else the same, instead of refusing it at once
+    /// (docs/design/content-deployment.md §5, "Netplay"): nothing of its lobby is taken while the series differ,
+    /// and its version is told ([`Lobby::their_content`]), for the host to tell which is newer. The host
     /// then plays the other's ([`Lobby::replace_content`]), waits for the other to take this one's, or refuses
     /// ([`Lobby::refuse_content`]).
     ///
-    /// A peer whose background pool isn't this one's, its content's hash the same, is waited on too: its pool is
+    /// A peer whose background pool isn't this one's, its content's series the same, is waited on too: its pool is
     /// told ([`Lobby::their_backgrounds`]), for the host to take every game's newest content, rebuild the pool and
     /// play the game loaded again on it where that changed anything ([`Lobby::replace_content`]), and say it has
     /// ([`Lobby::updated_backgrounds`]). Both peers do, so both come to the same pool without saying which game
@@ -999,12 +1002,12 @@ impl Lobby {
         self.waits_on_content = wait;
     }
 
-    /// The other peer's content's hash, while it isn't this one's and this lobby waits on it.
-    pub fn their_content(&self) -> Option<ContentHash> {
+    /// The other peer's content's version, while it isn't of this one's series and this lobby waits on it.
+    pub fn their_content(&self) -> Option<ContentVersion> {
         self.their_content.filter(|_| matches!(self.phase, Phase::Lobby))
     }
 
-    /// The other peer's background pool's identity, while it isn't this one's (their content's hash the same),
+    /// The other peer's background pool's identity, while it isn't this one's (their content's series the same),
     /// this lobby waits on it, and this host hasn't taken every game's newest content against it
     /// ([`Lobby::updated_backgrounds`]): the host is to.
     pub fn their_backgrounds(&self) -> Option<u64> {
@@ -1422,12 +1425,12 @@ impl Lobby {
     /// Their compatibility fields: refused (and this lobby failed) where
     /// this peer can't play with them.
     fn compatible(&mut self, theirs: &Compat) -> bool {
-        // (Content of another hash, or another background pool, all else the same, waited on where the host would.)
+        // (Content of another series, or another background pool, all else the same, waited on where the host would.)
         let alike = protocol::line(&theirs.protocol) == protocol::line(&self.compat.protocol)
             && netplay_line(&theirs.engine) == netplay_line(&self.compat.engine)
             && theirs.game == self.compat.game
             && theirs.role != self.compat.role;
-        let other_content = alike && theirs.content != self.compat.content;
+        let other_content = alike && theirs.content.series() != self.compat.content.series();
         let other_backgrounds = alike && !other_content && theirs.backgrounds != self.compat.backgrounds;
         (self.their_content, self.their_backgrounds) = (None, None);
         if other_content && self.waits_on_content {
@@ -1981,8 +1984,8 @@ mod tests {
         }
     }
 
-    /// Peers whose content's hashes differ, each waiting on it, neither fail: each takes nothing of the other's
-    /// lobby and tells its host the other's hash, nothing on the wire but what each says always. The one that
+    /// Peers whose content's minor versions differ, each waiting on it, neither fail: each takes nothing of the other's
+    /// lobby and tells its host the other's version, nothing on the wire but what each says always. The one that
     /// takes the other's content agrees with it; a refusal ends both, as other content always did.
     #[test]
     fn peers_wait_on_each_others_content() {
@@ -1994,8 +1997,8 @@ mod tests {
             for l in lobbies.iter_mut() {
                 l.wait_on_content(true);
             }
-            // (The joiner's content says another hash: another revision of the game's.)
-            lobbies[1].compat.content = ContentHash(lobbies[1].compat.content.0 ^ 1);
+            // (The joiner's content is another minor version.)
+            lobbies[1].compat.content.minor += 1;
             lobbies
         };
         let mut lobbies = fresh();
@@ -2022,7 +2025,7 @@ mod tests {
         assert!(h.reason == Reason::DifferentContent && h.detail.contains("can't be had"), "{h:?}");
     }
 
-    /// Peers whose background pools differ (their content's hash the same), each waiting on content, neither
+    /// Peers whose background pools differ (their content's series the same), each waiting on content, neither
     /// fail: each takes nothing of the other's lobby and tells its host the other's pool. A host that took every
     /// game's newest content and changed nothing waits for the other, and isn't told that pool again; the other,
     /// its game loaded again on the newest content, plays the same pool, and the two agree. A host that couldn't
@@ -2037,7 +2040,7 @@ mod tests {
             for l in lobbies.iter_mut() {
                 l.wait_on_content(true);
             }
-            // (The joiner's pool is another: another game's revision of its content.)
+            // (The joiner's pool is another: another game's version of its content.)
             lobbies[1].compat.backgrounds ^= 1;
             lobbies
         };
@@ -2828,6 +2831,7 @@ mod tests {
             run(&mut lobbies, now, 4, &mut |_, _| {});
             [0, 1].map(|i| failed(&mut lobbies[i], now))
         };
+        let mine = content.version();
         let v = protocol::VERSION;
         let other_proto = "99.0.0";
         let [h, j] = cant(&|l| l[1].compat.protocol = other_proto.into());
@@ -2840,9 +2844,15 @@ mod tests {
         let [h, j] = cant(&|l| l[1].compat.game = "exe5".into());
         assert_eq!((j.reason, j.detail.as_str()), (Reason::DifferentGame { theirs: "exe6".into() }, "can't play: the other side plays exe6, this one exe5: a match is of one game"));
         assert_eq!(h.reason, Reason::DifferentGame { theirs: "exe5".into() });
-        let [h, j] = cant(&|l| l[1].compat.content = ContentHash(l[1].compat.content.0 ^ 1));
-        assert!(j.reason == Reason::DifferentContent && j.detail.starts_with("can't play: the other side plays other content"), "{j:?}");
-        assert!(h.reason == Reason::DifferentContent && h.detail.starts_with("the other side refused: can't play: the other side plays other content"), "{h:?}");
+        let [h, j] = cant(&|l| l[1].compat.content.minor += 1);
+        let theirs = ContentVersion { minor: mine.minor + 1, ..mine };
+        assert_eq!((j.reason, j.detail), (Reason::DifferentContent, format!("can't play: the other side plays exe6 {mine}, this one {theirs}: both must play {}.x", theirs.series())));
+        assert_eq!((h.reason, h.detail), (Reason::DifferentContent, format!("the other side refused: can't play: the other side plays exe6 {mine}, this one {theirs}: both must play {}.x", theirs.series())));
+        // A patch version apart, they play.
+        let mut lobbies = pair(&content, [s.clone(), s.clone()], [side(&content, 3), side(&content, 4)]);
+        lobbies[1].compat.content.patch += 1;
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        assert!(lobbies.iter_mut().all(|l| matches!(l.poll(now), Status::Loading(_))), "agreed");
         // Another background pool (other content beside the game's: a round may be drawn on any game's).
         let [h, j] = cant(&|l| l[1].compat.backgrounds ^= 1);
         assert!(j.reason == Reason::DifferentContent && j.detail.starts_with("can't play: the other side has other backgrounds"), "{j:?}");

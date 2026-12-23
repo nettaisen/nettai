@@ -1,8 +1,8 @@
 //! What a round starts from: the battle settings, both navis' stats, the
 //! shared RNG seed, and the set score carried between rounds.
 
-use crate::content::{Content, ContentHash};
-use nettai_content_api::{FormHandle, NaviHandle, RecordHandle, StageHandle, WeaponHandle};
+use crate::content::Content;
+use nettai_content_api::{ContentSeries, FormHandle, NaviHandle, RecordHandle, StageHandle, WeaponHandle};
 
 /// A round's battle settings: its stage, and what the round sets over the
 /// stage's record (the background a set's later rounds draw, the effects
@@ -405,10 +405,11 @@ impl HostKeys {
 /// Everything a round starts from.
 #[derive(Clone, Debug, Hash)]
 pub struct RoundSetup {
-    /// The content the round runs on ([`Content::hash`]). `Battle::new`
-    /// checks it against the content it is given; netplay peers whose
-    /// setups agree run the same content.
-    pub content: ContentHash,
+    /// The series of the content the round runs on ([`Content::series`]).
+    /// `Battle::new` checks it against the content it is given; netplay
+    /// peers whose setups agree run contents their developer calls
+    /// compatible.
+    pub content: ContentSeries,
     pub settings: BattleSettings,
     /// Both navis' stats, by side.
     pub navi_stats: [NaviStats; 2],

@@ -2,7 +2,7 @@
 //! a netplay peer reveals of its side (the handshake names the rounds the
 //! players agree by name: nettai-frontend's `lobby`). It is read against the content it was written
 //! on, which whoever carries the bytes names beside them (a replay's head,
-//! the netplay handshake: the game and the content's hash), and nothing in
+//! the netplay handshake: the game and the content's version), and nothing in
 //! it is a name but a round's background: a definition is its handle in the
 //! content (its index there, the same on every load of the content the
 //! hash names), and a background, which may be any game's (the background

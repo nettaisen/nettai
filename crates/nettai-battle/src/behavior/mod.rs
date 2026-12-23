@@ -117,15 +117,13 @@ impl Behaviors {
     }
 
     /// Whether this thread keeps a runtime of the content of this hash
-    /// already (a round's setup carries it, `RoundSetup::content`;
-    /// `Content::hash` walks the whole content for it): a battle of it made
-    /// or stepped here loads none.
+    /// already (`Content::hash`): a battle of it made or stepped here loads
+    /// none.
     pub fn is_loaded(content: ContentHash) -> bool {
         CACHE.with(|c| c.borrow().iter().any(|(h, _)| *h == content))
     }
 
-    /// The same, for content whose hash the caller has (a battle's setup
-    /// carries it).
+    /// The same, by the content's hash.
     fn cached(hash: ContentHash, content: &Content) -> Result<Behaviors, ContentError> {
         let hit = CACHE.with(|c| {
             let mut c = c.borrow_mut();
@@ -204,7 +202,7 @@ fn loaded(b: &Battle) -> Rc<Loaded> {
     {
         return chosen.loaded.expect("content kinds, actions and hooks come from loaded scripts");
     }
-    Behaviors::cached(b.setup.content, &b.content)
+    Behaviors::cached(b.content.hash(), &b.content)
         .unwrap_or_else(|e| panic!("{e}"))
         .loaded
         .expect("content kinds, actions and hooks come from loaded scripts")

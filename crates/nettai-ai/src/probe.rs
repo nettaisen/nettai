@@ -85,7 +85,7 @@ fn build_base_battle(content: &Arc<Content>) -> Option<Battle> {
     let stage = StageHandle(0);
     let ps = default_player_setup(content);
     let setup = RoundSetup {
-        content: content.hash(),
+        content: content.series(),
         settings: BattleSettings::on(content, stage),
         navi_stats: [s0, s1],
         rng: 0x1357_9BDF,

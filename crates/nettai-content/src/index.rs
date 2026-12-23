@@ -187,13 +187,13 @@ mod tests {
         };
         write("lib/manifest.toml", "id = \"lib\"\nkind = \"support\"\n");
         write("lib/x.luau", "return {}\n");
-        write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\ndepends = [\"lib\"]\n");
+        write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"lib\"]\n");
         write("g/init.luau", "require(\"@self/rules\")\n");
         write("g/rules.luau", "local y = require(\"@lib/x\")\nlocal x = require(\"@g/nowhere\")\nreturn {}\n");
-        write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\n");
+        write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\nversion = \"1.0.0\"\n");
         write("h/init.luau", "require(\"@self/rules\")\n");
         write("h/rules.luau", "local x = require(\"@g/rules\")\nreturn {}\n");
-        write("i/manifest.toml", "id = \"i\"\nkind = \"game\"\n");
+        write("i/manifest.toml", "id = \"i\"\nkind = \"game\"\nversion = \"1.0.0\"\n");
         write("i/rules.luau", "return {}\n");
         let load = |game: &str| -> String {
             let mut r = Report::default();

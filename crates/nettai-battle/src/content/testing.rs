@@ -162,15 +162,14 @@ pub fn panel(name: &str) -> crate::field::PanelType {
 /// The content set, shared (defined once per process: the define phase
 /// runs every module).
 pub fn content() -> Arc<Content> {
-    shared().0.clone()
+    shared().clone()
 }
 
 /// The content set with its rules (testdata/content/rules/init.luau) patched:
 /// each `(from, to)` replaces the first `from` in the definition's text.
 /// Defined once per patch list: a game has one definition of its rules, so a
 /// test that plays by other rules plays another content. Its definitions are
-/// the content set's but the rules, so every handle is the same; a round's
-/// setup names it by its hash (`RoundSetup::content`).
+/// the content set's but the rules, so every handle is the same.
 pub fn with_rules(patches: &[(&str, &str)]) -> Arc<Content> {
     static MADE: std::sync::Mutex<Vec<(Vec<(String, String)>, Arc<Content>)>> = std::sync::Mutex::new(Vec::new());
     let key: Vec<(String, String)> = patches.iter().map(|&(a, b)| (a.to_string(), b.to_string())).collect();
@@ -189,14 +188,10 @@ pub fn with_rules(patches: &[(&str, &str)]) -> Arc<Content> {
     c
 }
 
-/// The content set and its hash, made once.
-fn shared() -> &'static (Arc<Content>, crate::content::ContentHash) {
-    static SHARED: std::sync::OnceLock<(Arc<Content>, crate::content::ContentHash)> = std::sync::OnceLock::new();
-    SHARED.get_or_init(|| {
-        let c = make().defined();
-        let hash = c.hash();
-        (Arc::new(c), hash)
-    })
+/// The content set, made once.
+fn shared() -> &'static Arc<Content> {
+    static SHARED: std::sync::OnceLock<Arc<Content>> = std::sync::OnceLock::new();
+    SHARED.get_or_init(|| Arc::new(make().defined()))
 }
 
 /// The version the test rounds' players are of: this content plays by
@@ -216,9 +211,9 @@ pub fn player(content: &Content) -> crate::custom::PlayerSetup {
 /// `stats`: RNG seed 1, side 0's perspective, no set score, no folders,
 /// the players of [`VERSION`].
 pub fn round_setup(stage: &str, stats: crate::setup::NaviStats) -> crate::setup::RoundSetup {
-    let (content, hash) = shared();
+    let content = shared();
     crate::setup::RoundSetup {
-        content: *hash,
+        content: content.series(),
         settings: crate::setup::BattleSettings::on(content, content.stage_by_key(stage)),
         navi_stats: [stats; 2],
         rng: 1,
@@ -237,7 +232,7 @@ pub fn round_setup(stage: &str, stats: crate::setup::NaviStats) -> crate::setup:
 /// remade for its rules (a setup's block is its content's): of
 /// [`VERSION`], and nothing else.
 pub fn on(setup: &mut crate::setup::RoundSetup, content: &Content) {
-    setup.content = content.hash();
+    setup.content = content.series();
     for p in &mut setup.players {
         p.rules = player(content).rules;
     }
@@ -366,7 +361,7 @@ pub fn add_index(scripts: &mut Scripts, game: &str) {
     scripts.modules.insert(packs::top_module(game), Scripts::init_for(&own));
     scripts.hold(game, own.keys());
     let depends = scripts.packs.iter().filter(|p| p.kind == PackKind::Support).map(|p| p.id.clone()).collect();
-    scripts.set_manifest(PackManifest { id: game.to_string(), kind: PackKind::Game, depends });
+    scripts.set_manifest(PackManifest { id: game.to_string(), kind: PackKind::Game, version: None, depends });
 }
 
 /// Every `.luau` module under `dir`, by path without `.luau`.

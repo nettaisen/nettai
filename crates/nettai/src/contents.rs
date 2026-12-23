@@ -1,10 +1,10 @@
 //! Each game's content (docs/design/content-deployment.md §5): the content directory its matches are played from,
 //! which every reader of a game's content asks here (its loading, its names, its music's and backgrounds' names,
-//! its look), and where other content of it is found by its content hash (a replay's, the other player's).
+//! its look), and where other content of it is found by its version (a replay's, the other player's).
 //!
 //! **The store.** The bundles the app has are kept unpacked in the data folder's `content/<id>/`, each with its
-//! record (`nettai_content::store`: its game, line and revision, and its content hashes). A game's content is its
-//! newest bundle of the app's engine line ([`line`]) in the store: the highest revision.
+//! record (`nettai_content::store`: its game, line and version). A game's content is its
+//! newest bundle of the app's engine line ([`line`]) in the store: the highest version.
 //!
 //! **Downloads.** The app ships no content, and knows one address: the catalog of games (`bundle::catalog_url`),
 //! which gives each game's index, whose entries give each bundle's address. The games are the catalog's: a bundle
@@ -14,18 +14,17 @@
 //! background pools differ takes every game's newest whatever Settings say ([`fetch_every_newest`], `screens::play`).
 //! The catalog and the indexes last read are kept beside the bundles (`catalog.json`, `<game>.index.json`), so a start
 //! without a connection plays what the store has.
-//! A bundle is checked against its id as it is stored, and the content hash it plays against its index's the first
-//! time it is loaded ([`verify`]): one that differs is taken out of the store.
+//! A bundle is checked against its id as it is stored.
 //!
 //! **Development.** A build run from the repository, or with `$NETTAI_CONTENT`, plays every game from that one
 //! content directory (`nettai_content::index::development`), and nothing is downloaded for it; other content (a
 //! replay's) is found in the store and the sites all the same.
 
-use nettai_battle::ContentHash;
+use nettai_content_api::ContentSeries;
 use nettai_content::bundle::{self, Catalog, Index, Published};
 use nettai_content::store::{Store, Stored};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 /// The most a game's index may be, and a bundle.
@@ -105,53 +104,9 @@ pub fn pool() -> Vec<(String, PathBuf)> {
     }
 }
 
-/// The stored bundle content directory `dir` is, if it is one.
-pub fn stored_at(dir: &Path) -> Option<Stored> {
-    stored_in(&contents().store, dir)
-}
-
-fn stored_in(store: &Store, dir: &Path) -> Option<Stored> {
-    (dir.parent()? == store.dir).then_some(())?;
-    store.get(dir.file_name()?.to_str()?.parse().ok()?)
-}
-
-/// Game `game`'s bundle of the line that plays `hash`, if the store has one.
-pub fn find(game: &str, hash: ContentHash) -> Option<Stored> {
-    contents().store.playing(game, line(), hash)
-}
-
-/// The revision of game `game`'s content that plays `hash`, as far as is known: a stored bundle's, else its
-/// index's (as last read).
-pub fn revision_of(game: &str, hash: ContentHash) -> Option<u32> {
-    find(game, hash).map(|s| s.record.revision).or_else(|| published(game, hash).map(|p| p.revision))
-}
-
-/// That the content loaded from content directory `dir`, whose hash is `hash`, is what it is published as: a
-/// stored bundle's hash is its index's (where one gave it), and is recorded the first time it is loaded. One that
-/// isn't is taken out of the store, and why is the error. (Development's content is what it is.)
-pub fn verify(dir: &Path, hash: ContentHash) -> Result<(), String> {
-    verify_in(&contents().store, dir, hash)
-}
-
-/// [`verify`], of store `store`.
-fn verify_in(store: &Store, dir: &Path, hash: ContentHash) -> Result<(), String> {
-    let Some(stored) = stored_in(store, dir) else { return Ok(()) };
-    if let Some(published) = stored.record.published
-        && published != hash
-    {
-        let taken = match store.remove(stored.id) {
-            Ok(()) => "it is taken out of the store".to_string(),
-            Err(why) => format!("taking it out of the store failed: {why}"),
-        };
-        return Err(format!(
-            "{} r{} (bundle {}) plays {hash} with this pack, and its index says {published}: {taken}",
-            stored.record.game, stored.record.revision, stored.id
-        ));
-    }
-    if stored.record.hash != Some(hash) {
-        store.record_hash(stored.id, hash)?;
-    }
-    Ok(())
+/// Game `game`'s newest bundle of the line of content series `series`, if the store has one.
+pub fn find(game: &str, series: ContentSeries) -> Option<Stored> {
+    contents().store.of_series(game, line(), series)
 }
 
 // ---- The catalog and the games' indexes ---------------------------------------------------------------------
@@ -184,9 +139,9 @@ pub async fn fetch_catalog() -> Result<Vec<String>, String> {
     contents().fetch_catalog().await
 }
 
-/// Game `game`'s published bundle of the line that plays `hash`, in its index as last read.
-pub fn published(game: &str, hash: ContentHash) -> Option<Published> {
-    contents().published(game, hash)
+/// Game `game`'s newest published bundle of the line of content series `series`, in its index as last read.
+pub fn published(game: &str, series: ContentSeries) -> Option<Published> {
+    contents().published(game, series)
 }
 
 /// Read game `game`'s index from its site (where the catalog as last read says it is), and keep it.
@@ -209,10 +164,10 @@ pub async fn fetch_newest(game: &str, progress: impl FnMut(f32)) -> Result<Newes
     contents().fetch_newest(game, progress).await
 }
 
-/// Game `game`'s content that plays `hash`: the store's bundle, else its index's (read again where the one kept
-/// hasn't it), downloaded and stored. None: no bundle of the line plays it.
-pub async fn fetch_playing(game: &str, hash: ContentHash) -> Result<Option<Stored>, String> {
-    contents().fetch_playing(game, hash).await
+/// Game `game`'s content of series `series`: the store's newest bundle of it, else its index's (read again where the
+/// one kept hasn't it), downloaded and stored. None: no bundle of the line is of it.
+pub async fn fetch_series(game: &str, series: ContentSeries) -> Result<Option<Stored>, String> {
+    contents().fetch_series(game, series).await
 }
 
 /// What taking every game's newest content came to ([`fetch_every_newest`]).
@@ -275,8 +230,8 @@ impl Contents {
         Ok(self.catalog_games())
     }
 
-    fn published(&self, game: &str, hash: ContentHash) -> Option<Published> {
-        nettai_threads::lock(&self.read).ok()?.indexes.get(game)?.playing(line(), hash).cloned()
+    fn published(&self, game: &str, series: ContentSeries) -> Option<Published> {
+        nettai_threads::lock(&self.read).ok()?.indexes.get(game)?.of_series(line(), series).cloned()
     }
 
     async fn fetch_index(&self, game: &str) -> Result<Index, String> {
@@ -297,8 +252,14 @@ impl Contents {
         Ok(index)
     }
 
+    /// Game `game`'s index, read again from where the catalog, read again first, says it is.
+    async fn reread_index(&self, game: &str) -> Result<Index, String> {
+        self.fetch_catalog().await?;
+        self.fetch_index(game).await
+    }
+
     /// Published bundle `published`, from the store, else downloaded from where its index entry says (`progress`
-    /// told how far, 0 to 1, by its index's size), checked against its id and stored with its index's content hash,
+    /// told how far, 0 to 1, by its index's size), checked against its id and stored,
     /// off the window's thread.
     async fn fetch(&self, published: &Published, mut progress: impl FnMut(f32)) -> Result<Stored, String> {
         let store = self.store.clone();
@@ -308,8 +269,8 @@ impl Contents {
         let url = published.url()?.to_string();
         let size = published.size.max(1) as f32;
         let gz = crate::http::get_reporting(&url, MAX_BUNDLE, |got| progress((got as f32 / size).min(1.0))).await?;
-        let (id, hash) = (published.id, published.content_hash);
-        nettai_threads::off_thread("storing content", move || storing(|| store.add(&gz, id, Some(hash))))
+        let id = published.id;
+        nettai_threads::off_thread("storing content", move || storing(|| store.add(&gz, id)))
             .await?
             .map_err(|why| format!("{url}: {why}"))
     }
@@ -321,17 +282,17 @@ impl Contents {
             return Ok(Newest::Had);
         }
         let stored = self.fetch(newest, progress).await?;
-        crate::errors::log(&format!("downloading {game}'s content"), &format_args!("r{} (bundle {})", stored.record.revision, stored.id));
+        crate::errors::log(&format!("downloading {game}'s content"), &format_args!("{} (bundle {})", stored.record.version, stored.id));
         Ok(Newest::Downloaded)
     }
 
-    async fn fetch_playing(&self, game: &str, hash: ContentHash) -> Result<Option<Stored>, String> {
-        if let Some(stored) = self.store.playing(game, line(), hash) {
+    async fn fetch_series(&self, game: &str, series: ContentSeries) -> Result<Option<Stored>, String> {
+        if let Some(stored) = self.store.of_series(game, line(), series) {
             return Ok(Some(stored));
         }
-        let published = match self.published(game, hash) {
+        let published = match self.published(game, series) {
             Some(p) => p,
-            None => match self.fetch_index(game).await?.playing(line(), hash) {
+            None => match self.reread_index(game).await?.of_series(line(), series) {
                 Some(p) => p.clone(),
                 None => return Ok(None),
             },
@@ -371,21 +332,28 @@ fn index_file(store: &Store, game: &str) -> PathBuf {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::*;
+    use nettai_content::bundle::BundleId;
+    use nettai_content_api::ContentVersion;
 
-    /// A bundle of game `game` (one pack, holding `text`), stored as one that plays `hash`.
-    pub(crate) fn store(game: &str, text: &str, hash: ContentHash) -> Stored {
-        let src = contents().store.dir.with_file_name(format!("src-{game}-{}", hash.0));
-        nettai_files::create_dir_all(&src).unwrap();
-        nettai_files::write(src.join("manifest.toml"), format!("id = \"{game}\"\nkind = \"game\"\n")).unwrap();
-        nettai_files::write(src.join("init.luau"), text).unwrap();
-        let manifest = nettai_content::bundle::Manifest { game: game.into(), line: line().into(), revision: 1, packs: [(game.to_string(), "c0ffee".to_string())].into() };
-        let bundle = nettai_content::bundle::build(manifest, &[(game, &src)]).unwrap();
-        storing(|| contents().store.add(&nettai_content::bundle::gzip(&bundle.tar), bundle.id, Some(hash))).unwrap()
+    /// An index's entry for bundle `id`, version `version`.
+    pub(crate) fn entry(id: BundleId, version: ContentVersion, size: usize, url: Option<String>) -> Published {
+        Published { id, version, content_hash: nettai_battle::ContentHash(0), numbering: None, packs: Default::default(), date: "2026-10-26".into(), size: size as u64, url }
     }
 
-    /// Game `game`'s index as last read: one bundle of the line, playing `hash`.
-    pub(crate) fn list(game: &str, hash: ContentHash) {
-        let published = Published { id: nettai_content::bundle::BundleId([hash.0 as u8; 32]), content_hash: hash, revision: 2, packs: Default::default(), date: "2026-10-26".into(), size: 1, url: None };
+    /// A bundle of game `game` (one pack, holding `text`), stored as version `version`.
+    pub(crate) fn store(game: &str, text: &str, version: ContentVersion) -> Stored {
+        let src = contents().store.dir.with_file_name(format!("src-{game}-{version}"));
+        nettai_files::create_dir_all(&src).unwrap();
+        nettai_files::write(src.join("manifest.toml"), format!("id = \"{game}\"\nkind = \"game\"\nversion = \"1.0.0\"\n")).unwrap();
+        nettai_files::write(src.join("init.luau"), text).unwrap();
+        let manifest = nettai_content::bundle::Manifest { game: game.into(), line: line().into(), version, packs: [(game.to_string(), "c0ffee".to_string())].into() };
+        let bundle = nettai_content::bundle::build(manifest, &[(game, &src)]).unwrap();
+        storing(|| contents().store.add(&nettai_content::bundle::gzip(&bundle.tar), bundle.id)).unwrap()
+    }
+
+    /// Game `game`'s index as last read: one bundle of the line, version `version`.
+    pub(crate) fn list(game: &str, version: ContentVersion) {
+        let published = entry(BundleId([version.minor as u8; 32]), version, 1, None);
         let index = Index { game: game.into(), lines: [(line().to_string(), vec![published])].into() };
         nettai_threads::lock(&contents().read).unwrap().indexes.insert(game.to_string(), index);
     }
@@ -394,41 +362,11 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::testing::entry;
     use nettai_content::bundle::{Catalog, Manifest, build, gzip};
+    use nettai_content_api::ContentVersion;
+    use std::path::Path;
     use std::sync::Arc;
-
-    /// A store in a folder of its own, with a bundle of `game` holding `text`.
-    fn store_with(name: &str, published: Option<ContentHash>) -> (tempfile::TempDir, Store, Stored) {
-        let dir = tempfile::tempdir().unwrap();
-        let pack = dir.path().join("src").join(name);
-        nettai_files::create_dir_all(&pack).unwrap();
-        nettai_files::write(pack.join("manifest.toml"), "id = \"exe6\"\nkind = \"game\"\n").unwrap();
-        nettai_files::write(pack.join("init.luau"), name).unwrap();
-        let manifest = Manifest { game: "exe6".into(), line: line().into(), revision: 1, packs: [("exe6".to_string(), "c0ffee".to_string())].into() };
-        let bundle = build(manifest, &[("exe6", &pack)]).unwrap();
-        let store = Store::at(dir.path().join("content"));
-        let stored = store.add(&gzip(&bundle.tar), bundle.id, published).unwrap();
-        (dir, store, stored)
-    }
-
-    /// A stored bundle that plays its index's hash has that hash recorded the first time it is loaded; one that
-    /// plays another is taken out of the store, and why is said; content that is no stored bundle is what it is.
-    #[test]
-    fn a_bundle_plays_what_its_index_says() {
-        let (_dir, store, stored) = store_with("good", Some(ContentHash(0xAB)));
-        assert_eq!(verify_in(&store, &stored.dir, ContentHash(0xAB)), Ok(()));
-        assert_eq!(store.get(stored.id).unwrap().record.hash, Some(ContentHash(0xAB)));
-        let (_dir, store, stored) = store_with("bad", Some(ContentHash(0xAB)));
-        let why = verify_in(&store, &stored.dir, ContentHash(0xCD)).unwrap_err();
-        assert!(why.contains("00000000000000cd") || why.contains("cd"), "{why}");
-        assert!(why.contains("taken out of the store"), "{why}");
-        assert!(store.get(stored.id).is_none() && !stored.dir.exists());
-        // (One stored without an index's hash: the hash computed is recorded.)
-        let (_dir, store, stored) = store_with("unlisted", None);
-        assert_eq!(verify_in(&store, &stored.dir, ContentHash(0xEF)), Ok(()));
-        assert_eq!(store.get(stored.id).unwrap().content_hash(), Some(ContentHash(0xEF)));
-        assert_eq!(verify_in(&store, Path::new("/somewhere/content"), ContentHash(1)), Ok(()), "development's");
-    }
 
     /// Folder `root` served over HTTP on this machine, on threads of its own, as long as the tests run: its address.
     fn serve(root: PathBuf) -> String {
@@ -459,8 +397,8 @@ mod tests {
 
     /// A game's content comes from where the catalog and its index say (a site of the tests' own, served here:
     /// `$NETTAI_CATALOG` names such a catalog to the app): the catalog's games this app plays; a game none of whose
-    /// content is published for the line yet; the newest bundle downloaded (how far told), checked and stored with
-    /// its index's hash, then had; found by its hash; and a bundle that isn't its id, or isn't there, is an error,
+    /// content is published for the line yet; the newest bundle downloaded (how far told), checked and stored,
+    /// then had; found by its series; and a bundle that isn't its id, or isn't there, is an error,
     /// and nothing of it is stored.
     #[test]
     fn a_games_content_comes_from_its_index() {
@@ -474,22 +412,14 @@ mod tests {
             nettai_files::create_dir_all(file.parent().unwrap()).unwrap();
             nettai_files::write(file, bytes).unwrap();
         };
-        let bundle = |text: &str, revision: u32| {
+        let version = |patch: u16| ContentVersion::new(1, 0, patch);
+        let bundle = |text: &str, patch: u16| {
             let src = site.path().join("src").join(text);
             nettai_files::create_dir_all(&src).unwrap();
-            nettai_files::write(src.join("manifest.toml"), "id = \"exe6\"\nkind = \"game\"\n").unwrap();
+            nettai_files::write(src.join("manifest.toml"), "id = \"exe6\"\nkind = \"game\"\nversion = \"1.0.0\"\n").unwrap();
             nettai_files::write(src.join("init.luau"), text).unwrap();
-            let manifest = Manifest { game: "exe6".into(), line: line().into(), revision, packs: [("exe6".to_string(), "c0ffee".to_string())].into() };
+            let manifest = Manifest { game: "exe6".into(), line: line().into(), version: version(patch), packs: [("exe6".to_string(), "c0ffee".to_string())].into() };
             build(manifest, &[("exe6", &src)]).unwrap()
-        };
-        let entry = |id: nettai_content::bundle::BundleId, hash: u64, revision: u32, size: usize, url: String| Published {
-            id,
-            content_hash: ContentHash(hash),
-            revision,
-            packs: Default::default(),
-            date: "2026-10-26".into(),
-            size: size as u64,
-            url: Some(url),
         };
         let index = |game: &str, entries: Vec<Published>| {
             let lines = if entries.is_empty() { Default::default() } else { [(line().to_string(), entries)].into() };
@@ -499,7 +429,7 @@ mod tests {
         let one = bundle("return 1", 1);
         let gz = gzip(&one.tar);
         put(&format!("exe6/bundles/{}.tar.gz", one.id), &gz);
-        index("exe6", vec![entry(one.id, 0x6A, 1, gz.len(), format!("{url}/exe6/bundles/{}.tar.gz", one.id))]);
+        index("exe6", vec![entry(one.id, version(1), gz.len(), Some(format!("{url}/exe6/bundles/{}.tar.gz", one.id)))]);
         index("exe5", Vec::new());
         let games = [("exe5", "exe5"), ("exe6", "exe6")].map(|(g, at)| (g.to_string(), format!("{url}/{at}/index.json")));
         put("catalog.json", serde_json::to_string(&Catalog { games: games.into(), ai: None }).unwrap().as_bytes());
@@ -511,21 +441,21 @@ mod tests {
             assert_eq!(contents.fetch_newest("exe6", |p| said.push(p)).await.unwrap(), Newest::Downloaded);
             assert!(said.windows(2).all(|w| w[0] <= w[1]) && said.last() == Some(&1.0), "{said:?}");
             let stored = contents.store.get(one.id).expect("stored");
-            assert_eq!((stored.record.revision, stored.record.published, stored.record.hash), (1, Some(ContentHash(0x6A)), None));
+            assert_eq!(stored.record.version, version(1));
             assert_eq!(nettai_files::read_to_string(stored.dir.join("exe6/init.luau")).unwrap(), "return 1");
             assert_eq!(contents.fetch_newest("exe6", |_| {}).await.unwrap(), Newest::Had);
-            assert_eq!(contents.fetch_playing("exe6", ContentHash(0x6A)).await.unwrap().map(|s| s.id), Some(one.id));
-            assert_eq!(contents.fetch_playing("exe6", ContentHash(0x77)).await.unwrap(), None, "no bundle plays it");
-            // r2, whose file is another bundle's: refused by its id, nothing stored.
+            assert_eq!(contents.fetch_series("exe6", version(9).series()).await.unwrap().map(|s| s.id), Some(one.id));
+            assert_eq!(contents.fetch_series("exe6", ContentVersion::new(1, 1, 0).series()).await.unwrap(), None, "no bundle is of it");
+            // 1.0.2, whose file is another bundle's: refused by its id, nothing stored.
             let (two, other) = (bundle("return 2", 2), bundle("return 3", 3));
             let other_gz = gzip(&other.tar);
             put(&format!("exe6/bundles/{}.tar.gz", two.id), &other_gz);
-            index("exe6", vec![entry(one.id, 0x6A, 1, gz.len(), format!("{url}/exe6/bundles/{}.tar.gz", one.id)), entry(two.id, 0x6B, 2, other_gz.len(), format!("{url}/exe6/bundles/{}.tar.gz", two.id))]);
+            index("exe6", vec![entry(one.id, version(1), gz.len(), Some(format!("{url}/exe6/bundles/{}.tar.gz", one.id))), entry(two.id, version(2), other_gz.len(), Some(format!("{url}/exe6/bundles/{}.tar.gz", two.id)))]);
             let why = contents.fetch_newest("exe6", |_| {}).await.unwrap_err();
             assert!(why.contains("SHA-256"), "{why}");
             assert!(contents.store.get(two.id).is_none());
-            // r3, not on the site.
-            index("exe6", vec![entry(other.id, 0x6C, 3, other_gz.len(), format!("{url}/exe6/bundles/gone.tar.gz"))]);
+            // 1.0.3, not on the site.
+            index("exe6", vec![entry(other.id, version(3), other_gz.len(), Some(format!("{url}/exe6/bundles/gone.tar.gz")))]);
             let why = contents.fetch_newest("exe6", |_| {}).await.unwrap_err();
             assert!(why.contains("404"), "{why}");
             assert!(contents.store.get(other.id).is_none());
@@ -533,15 +463,17 @@ mod tests {
     }
 
     /// The repository's exe6 as a bundle (`cargo test -p nettai --lib -- --ignored a_real_bundle`), published on a
-    /// site of the tests' own with its content hash: downloaded, stored, and loaded from the store, it plays that
-    /// hash, which is recorded.
+    /// site of the tests' own: downloaded, stored, and loaded from the store, it is the content the repository's is,
+    /// of the version its manifest states.
     #[test]
     #[ignore = "loads the repository's EXE6 twice"]
-    fn a_real_bundle_plays_its_published_hash() {
+    fn a_real_bundle_plays_what_the_repository_does() {
+        let load = |dir: &Path| nettai_content::load::load_battle(dir, "exe6").unwrap_or_else(|r| panic!("{r}")).0;
         let repository = nettai_content::index::content();
-        let manifest = Manifest { game: "exe6".into(), line: line().into(), revision: 1, packs: [("exe6".to_string(), "a".to_string()), ("exelib".to_string(), "b".to_string())].into() };
+        let content = load(&repository);
+        let version = content.version();
+        let manifest = Manifest { game: "exe6".into(), line: line().into(), version, packs: [("exe6".to_string(), "a".to_string()), ("exelib".to_string(), "b".to_string())].into() };
         let bundle = build(manifest, &[("exe6", &repository.join("exe6")), ("exelib", &repository.join("exelib"))]).unwrap();
-        let hash = nettai_content::store::content_hash(&repository, "exe6").unwrap_or_else(|r| panic!("{r}"));
         let site = tempfile::tempdir().unwrap();
         let url = serve(site.path().to_path_buf());
         // (A store and sites of the test's own.)
@@ -554,23 +486,22 @@ mod tests {
             nettai_files::write(file, bytes).unwrap();
         };
         put(&format!("exe6/{}.tar.gz", bundle.id), &gz);
-        let entry = Published { id: bundle.id, content_hash: hash, revision: 1, packs: bundle.manifest.packs.clone(), date: "2026-10-26".into(), size: gz.len() as u64, url: Some(format!("{url}/exe6/{}.tar.gz", bundle.id)) };
+        let entry = Published { packs: bundle.manifest.packs.clone(), ..testing::entry(bundle.id, version, gz.len(), Some(format!("{url}/exe6/{}.tar.gz", bundle.id))) };
         put("exe6/index.json", serde_json::to_string(&Index { game: "exe6".into(), lines: [(line().to_string(), vec![entry])].into() }).unwrap().as_bytes());
         put("catalog.json", serde_json::to_string(&Catalog { games: [("exe6".to_string(), format!("{url}/exe6/index.json"))].into(), ai: None }).unwrap().as_bytes());
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         runtime.block_on(async {
             contents.fetch_catalog().await.unwrap();
-            assert_ne!(contents.fetch_newest("exe6", |_| {}).await.unwrap(), Newest::Unpublished);
+            assert_eq!(contents.fetch_newest("exe6", |_| {}).await.unwrap(), Newest::Downloaded);
         });
         let stored = contents.store.get(bundle.id).expect("stored");
-        let computed = nettai_content::store::content_hash(&stored.dir, "exe6").unwrap_or_else(|r| panic!("{r}"));
-        assert_eq!(verify_in(&contents.store, &stored.dir, computed), Ok(()));
-        assert_eq!(contents.store.get(bundle.id).unwrap().record.hash, Some(hash));
+        let played = load(&stored.dir);
+        assert_eq!((stored.record.version, played.version(), played.hash()), (version, version, content.hash()));
     }
 
     /// The sites, live (`cargo test -p nettai --lib -- --ignored the_sites_give_each_games_content`): the catalog
     /// read, and each game's newest bundle of the line downloaded, checked against its id and stored (into the
-    /// tests' store, a folder of their own); asked again, the store has it, and it plays its index's hash.
+    /// tests' store, a folder of their own); asked again, the store has it, found by its series, and it loads as the version its index says.
     #[test]
     #[ignore = "reads the live sites"]
     fn the_sites_give_each_games_content() {
@@ -584,17 +515,13 @@ mod tests {
                     continue;
                 }
                 let stored = contents().store.newest(game, line()).unwrap_or_else(|| panic!("{game}: nothing stored"));
-                assert!(stored.record.published.is_some(), "{game}: stored with its index's hash");
                 assert!(said.windows(2).all(|w| w[0] <= w[1]) && said.last().is_some_and(|p| *p > 0.99), "{game}: {said:?}");
                 assert_eq!(fetch_newest(game, |_| {}).await.unwrap(), Newest::Had, "{game}: the store has it");
-                let hash = stored.content_hash().unwrap();
-                assert_eq!(fetch_playing(game, hash).await.unwrap().map(|s| s.id), Some(stored.id), "{game}: found by its hash");
-                // (The bundle plays its index's hash, as a game's first load from it checks.)
+                let version = stored.record.version;
+                assert_eq!(fetch_series(game, version.series()).await.unwrap().map(|s| s.id), Some(stored.id), "{game}: found by its series");
                 let (dir, id) = (stored.dir.clone(), game.clone());
-                let computed = nettai_threads::off_thread("hashing", move || nettai_content::store::content_hash(&dir, &id).map_err(|r| r.to_string())).await.unwrap();
-                let computed = computed.unwrap_or_else(|why| panic!("{why}"));
-                assert_eq!(verify(&stored.dir, computed), Ok(()), "{game}");
-                assert_eq!(contents().store.get(stored.id).unwrap().record.hash, Some(computed));
+                let loaded = nettai_threads::off_thread("loading", move || nettai_content::load::load_battle(&dir, &id).map(|(c, _)| c.version()).map_err(|r| r.to_string())).await.unwrap();
+                assert_eq!(loaded, Ok(version), "{game}");
             }
         });
     }
@@ -628,23 +555,23 @@ mod tests {
             nettai_files::write(file, bytes).unwrap();
         }
 
-        /// Game `game`'s bundle at `revision`, its content naming `backgrounds` (its own language's
+        /// Game `game`'s bundle, version 1.0.`patch`, its content naming `backgrounds` (its own language's
         /// `[backgrounds]`, what the pool is read from), put on the site: its index entry, and the file served.
-        fn bundle(&self, game: &str, revision: u32, backgrounds: &[&str]) -> (Published, String) {
-            let pack = self.dir.path().join("src").join(format!("{game}-r{revision}")).join(game);
+        fn bundle(&self, game: &str, patch: u16, backgrounds: &[&str]) -> (Published, String) {
+            let pack = self.dir.path().join("src").join(format!("{game}-{patch}")).join(game);
             nettai_files::create_dir_all(pack.join("locales")).unwrap();
-            nettai_files::write(pack.join("manifest.toml"), format!("id = \"{game}\"\nkind = \"game\"\n")).unwrap();
-            nettai_files::write(pack.join("init.luau"), format!("return {revision}")).unwrap();
+            nettai_files::write(pack.join("manifest.toml"), format!("id = \"{game}\"\nkind = \"game\"\nversion = \"1.0.0\"\n")).unwrap();
+            nettai_files::write(pack.join("init.luau"), format!("return {patch}")).unwrap();
             let table: String = backgrounds.iter().map(|b| format!("\"{b}\" = {{ name = \"{b}\" }}\n")).collect();
             nettai_files::write(pack.join("locales").join("en.toml"), format!("language = \"en\"\n\n[backgrounds]\n{table}")).unwrap();
-            let manifest = Manifest { game: game.into(), line: line().into(), revision, packs: [(game.to_string(), "c0ffee".to_string())].into() };
+            let version = ContentVersion::new(1, 0, patch);
+            let manifest = Manifest { game: game.into(), line: line().into(), version, packs: [(game.to_string(), "c0ffee".to_string())].into() };
             let bundle = build(manifest, &[(game, &pack)]).unwrap();
             let gz = gzip(&bundle.tar);
             let path = format!("{game}/bundles/{}.tar.gz", bundle.id);
             self.put(&path, &gz);
             let url = format!("{}/{path}", self.url);
-            let entry = Published { id: bundle.id, content_hash: ContentHash(revision.into()), revision, packs: Default::default(), date: "2026-10-26".into(), size: gz.len() as u64, url: Some(url) };
-            (entry, path)
+            (entry(bundle.id, version, gz.len(), Some(url)), path)
         }
 
         /// Game `game`'s index: `entries`, of the line.
@@ -738,9 +665,9 @@ mod tests {
         took
     }
 
-    /// Two players whose background pools differ through another game's revision (the joiner took BN5's r11, the
-    /// host has r10, and both play BN6's r10, of the same hash): neither is refused. Each takes every game's newest
-    /// content from the sites: the host downloads BN5's r11, its game loaded again on the pool that gives, and
+    /// Two players whose background pools differ through another game's version (the joiner took BN5's 1.0.11,
+    /// the host has 1.0.10, and both play BN6's 1.0.10): neither is refused. Each takes every game's newest
+    /// content from the sites: the host downloads BN5's 1.0.11, its game loaded again on the pool that gives, and
     /// plays the joiner's pool; the joiner, which had it, changes nothing and waits for the host. Both agree the
     /// match, ready again.
     #[test]
@@ -763,13 +690,13 @@ mod tests {
         let [host_took, joiner_took] = meet(&mut peers, &runtime, 40);
         assert_eq!(host_took.iter().map(|u| (u.arrived.clone(), u.failed.clone(), u.pool)).collect::<Vec<_>>(), [(vec!["exe5".to_string()], None, pools[1])]);
         assert_eq!(joiner_took.iter().map(|u| (u.arrived.clone(), u.failed.clone(), u.pool)).collect::<Vec<_>>(), [(vec![], None, pools[1])], "the joiner waits");
-        assert!(peers[0].content.background_pool.keys().any(|k| k == "exe5:airport"), "the host's game plays r11's backgrounds");
+        assert!(peers[0].content.background_pool.keys().any(|k| k == "exe5:airport"), "the host's game plays 1.0.11's backgrounds");
         for p in &mut peers {
             assert!(matches!(p.lobby.poll(web_time::Instant::now()), Status::Loading(_)), "agreed");
         }
     }
 
-    /// A player who can't download what the other has (BN5's r12, which the joiner took and the sites can no
+    /// A player who can't download what the other has (BN5's 1.0.12, which the joiner took and the sites can no
     /// longer give) is refused: it takes what it can, its pool still differs, and its lobby refuses with what it
     /// couldn't have, the other side told the same. The joiner, which has it, waits until then, refusing nobody.
     #[test]
@@ -789,7 +716,7 @@ mod tests {
         let mut peers = [host, joiner];
         let [host_took, joiner_took] = meet(&mut peers, &runtime, 40);
         assert_eq!(host_took.len(), 1, "{host_took:?}");
-        let failed = host_took[0].failed.clone().expect("the host couldn't have BN5's r12");
+        let failed = host_took[0].failed.clone().expect("the host couldn't have BN5's 1.0.12");
         assert!(failed.starts_with("exe5's newest content couldn't be downloaded") && failed.contains("404"), "{failed}");
         assert!(host_took[0].arrived.is_empty() && joiner_took.iter().all(|u| u.failed.is_none()), "{joiner_took:?}");
         let now = web_time::Instant::now();

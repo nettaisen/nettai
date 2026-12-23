@@ -153,7 +153,7 @@ pub(super) fn make(shell: &Shell, dir: &Path) -> Result<(), String> {
     // Three that aren't played: of another layout, of other content, and no replay at all.
     save("old.nettaireplay", b"NTRP\x01another nettai's", october(9, 23, 40))?;
     let mut other = sets[0].clone();
-    other.head.content ^= 1;
+    other.head.content = "999.0.0".into();
     let when = october(9, 12, 0);
     save("other.nettaireplay", &written(&other, &Info { when, names: [me, "weenie".into()], ..Info::of(MatchKind::Online, 0) }, None), when)?;
     save("notes.nettaireplay", b"not a replay", october(1, 8, 0))?;
@@ -813,7 +813,7 @@ mod tests {
         let replay = record(&content, "exe6", 7, 900).unwrap();
         let info = |when: u64, side: u8| Info { when, names: ["Lan".into(), "Chaud".into()], ..Info::of(MatchKind::Online, side) };
         let mut other = replay.clone();
-        other.head.content ^= 1;
+        other.head.content = "999.0.0".into();
         nettai_files::write(dir.join("first.nettaireplay"), written(&replay, &info(100, 0), None)).unwrap();
         nettai_files::write(dir.join("second.nettaireplay"), written(&replay, &info(300, 1), Some(600))).unwrap();
         nettai_files::write(dir.join("other.nettaireplay"), written(&other, &info(200, 0), None)).unwrap();

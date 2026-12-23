@@ -96,7 +96,7 @@ impl Scripts {
             modules.insert(packs::INIT.to_string(), init);
         }
         self.add_dir(game, modules);
-        self.set_manifest(PackManifest { id: game.to_string(), kind: PackKind::Game, depends });
+        self.set_manifest(PackManifest { id: game.to_string(), kind: PackKind::Game, version: None, depends });
     }
 
     /// Support pack `id` in folder `dir` (content/exelib): its manifest,
@@ -424,6 +424,34 @@ mod tests {
         ("cards", "return new.record(schema.record_type('card'), { power = 1 })"),
         ("chips/cannon", "return new.record(schema.record_type('chip-ish'), { power = 3 })"),
     ];
+
+    /// A content's version is its manifest's, and no part of its hash. An
+    /// edit to its code changes the hash and not what it is numbered by; a
+    /// definition or a state field more changes both.
+    #[test]
+    fn the_hash_leaves_the_version_out_and_the_numbering_the_code() {
+        use nettai_content_api::ContentVersion;
+        let made = |version: Option<ContentVersion>, change: &dyn Fn(&mut Game)| {
+            let mut game = folder("game", GAME);
+            change(&mut game);
+            let mut c = stated();
+            c.scripts.add_game(&game.0, game.1);
+            let manifest = PackManifest { version, ..c.scripts.manifest("game").unwrap().clone() };
+            c.scripts.set_manifest(manifest);
+            c.defined()
+        };
+        let base = made(Some(ContentVersion::new(1, 2, 3)), &|_| {});
+        assert_eq!((base.version().to_string(), base.series().to_string()), ("1.2.3".into(), "1.2".into()));
+        let later = made(Some(ContentVersion::new(2, 0, 0)), &|_| {});
+        assert_eq!((later.hash(), later.numbering()), (base.hash(), base.numbering()));
+        assert_eq!(made(None, &|_| {}).version(), ContentVersion::default());
+        let edit = |path: &'static str, text: &'static str| made(None, &|g| drop(g.1.insert(path.into(), text.into())));
+        let edited = edit("cards", "return new.record(schema.record_type('card'), { power = 2 })");
+        assert_ne!(edited.hash(), base.hash());
+        assert_eq!(edited.numbering(), base.numbering());
+        assert_ne!(edit("chips/a", "return new.record(schema.record_type('another'), { power = 1 })").numbering(), base.numbering(), "a definition more");
+        assert_ne!(edit("rules/turns", "return { state = { n = schema.u8, m = schema.u8 } }").numbering(), base.numbering(), "a state field more");
+    }
 
     /// docs/design/content-model-v2.md §4.0: content holds one game pack
     /// (a match plays one game), every id written in full, its game first;
@@ -978,7 +1006,7 @@ local step = { grounded = {}, floor_free = {} }
             }
             c.scripts.add_dir("lib", [("x".to_string(), "return require('@game/rules')".to_string())].into());
             c.scripts.set_manifest(PackManifest::parse("id = \"lib\"\nkind = \"support\"\n", "lib/manifest.toml")?);
-            c.scripts.set_manifest(PackManifest::parse("id = \"game\"\nkind = \"game\"\ndepends = [\"lib\"]\n", "game/manifest.toml")?);
+            c.scripts.set_manifest(PackManifest::parse("id = \"game\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"lib\"]\n", "game/manifest.toml")?);
             c.define().map_err(|e| e.message)?;
             Ok(c)
         };
@@ -1065,7 +1093,7 @@ local step = { grounded = {}, floor_free = {} }
         let on_disk = || {
             let mut c = stated();
             c.scripts.add_support_dir("lib", dir.join("lib"));
-            c.scripts.set_manifest(PackManifest { id: "game".into(), kind: PackKind::Game, depends: vec!["lib".into()] });
+            c.scripts.set_manifest(PackManifest { id: "game".into(), kind: PackKind::Game, version: None, depends: vec!["lib".into()] });
             c.scripts.read_from("game", dir.join("game"));
             c
         };

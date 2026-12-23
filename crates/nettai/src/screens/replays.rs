@@ -47,7 +47,7 @@ use crate::sound::Cue;
 use crate::stage::Surface;
 use export::Export;
 use queue::Queue;
-use nettai_battle::{BattleResult, Content};
+use nettai_battle::BattleResult;
 use nettai_frontend::player::time_of;
 use nettai_frontend::replay::{ENGINE, Info, MatchKind, Outcome};
 use nettai_render::Frame;
@@ -56,12 +56,11 @@ use nettai_ui::{BattleKind, ButtonKind, DialogButton, ReplayRow, ReplaysView, Ve
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::games::{Games, Ready};
-use nettai_battle::ContentHash;
+use nettai_content_api::{ContentSeries, ContentVersion};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 use viewer::{MENU, MenuItem, Overlays, Watching};
@@ -193,8 +192,8 @@ struct Still {
     asked: Option<PathBuf>,
 }
 
-/// Where a replay of the selected game plays, by its content's hash (docs/design/content-deployment.md §5,
-/// "Replays"): on the content the game plays; on a bundle of the store (a revision the game played before, or one
+/// Where a replay of the selected game plays, by its content's series (docs/design/content-deployment.md §5,
+/// "Replays"): on the content the game plays; on a bundle of the store (a version the game played before, or one
 /// downloaded for a replay); on a bundle the game's index lists, to be downloaded; or on none the app has or knows
 /// of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,23 +204,30 @@ enum Plays {
     Nowhere,
 }
 
+/// The series of the content a replay of game `game` was made on, by its head; none for one of another game or engine
+/// line, or whose content's version doesn't read.
+fn made_on(game: &str, head: &nettai_replay::Head) -> Option<ContentSeries> {
+    head.require(ENGINE, game, &head.content).ok()?;
+    Some(head.content.parse::<ContentVersion>().ok()?.series())
+}
+
 /// What came of the downloads and the indexes read again for the replays (on the window's loop), since the screen
-/// last looked: that what the store or the indexes hold changed, and the hashes that couldn't be had.
+/// last looked: that what the store or the indexes hold changed, and the series that couldn't be had.
 #[derive(Default)]
 struct Arrivals {
     changed: bool,
-    failed: HashSet<u64>,
+    failed: HashSet<ContentSeries>,
 }
 
-/// The other content the selected game's replays play on: where each hash's is, as found (kept until the store or
-/// the indexes change: [`Arrivals`]); the hashes being downloaded and the games whose index was read again, once a
+/// The other content the selected game's replays play on: where each series is, as found (kept until the store or
+/// the indexes change: [`Arrivals`]); the series being downloaded and the games whose index was read again, once a
 /// visit; the content asked for last (the selected replay's, made ready while it is selected); and the replay to
 /// watch once that is ready.
 #[derive(Default)]
 struct Elsewhere {
-    found: HashMap<(String, u64), Plays>,
+    found: HashMap<(String, ContentSeries), Plays>,
     arrivals: Rc<RefCell<Arrivals>>,
-    downloading: HashSet<u64>,
+    downloading: HashSet<ContentSeries>,
     reread: HashSet<String>,
     wanted: Option<(String, PathBuf)>,
     was_ready: bool,
@@ -244,9 +250,6 @@ pub struct Replays {
     selected: Option<PathBuf>,
     /// Why each file that isn't played isn't: found (and written to the log) once.
     reasons: HashMap<(PathBuf, Stamp), UserError>,
-    /// The selected game's content's hash (computing it walks all of the content: it is kept), by the content it
-    /// is of.
-    hash: Option<(usize, u64)>,
     still: Still,
     watching: Option<Watching>,
     /// What was on over the last replay's picture (the input display, the other console's picture): the next
@@ -318,22 +321,9 @@ impl Replays {
         self.queues.get(shell.game()?)
     }
 
-    /// `content`'s hash.
-    fn hash(&mut self, content: &Arc<Content>) -> u64 {
-        let of = Arc::as_ptr(content) as usize;
-        match &self.hash {
-            Some((was, hash)) if *was == of => *hash,
-            _ => {
-                let hash = content.hash().0;
-                self.hash = Some((of, hash));
-                hash
-            }
-        }
-    }
-
-    /// Where a replay of game `game` made on content `made` plays, the game's own content being `here` (its hash).
+    /// Where a replay of game `game` made on content of series `made` plays, the game's own content being of series `here`.
     /// One the app has nowhere and its index as last read doesn't list has the index read again, once a visit.
-    fn plays_on(&mut self, games: &Games, game: &str, here: u64, made: u64) -> Plays {
+    fn plays_on(&mut self, games: &Games, game: &str, here: ContentSeries, made: ContentSeries) -> Plays {
         if made == here {
             return Plays::Here;
         }
@@ -343,12 +333,11 @@ impl Replays {
                 found => found.clone(),
             };
         }
-        let hash = ContentHash(made);
         let found = if self.elsewhere.arrivals.borrow().failed.contains(&made) {
             Plays::Nowhere
-        } else if let Some(stored) = crate::contents::find(game, hash) {
+        } else if let Some(stored) = crate::contents::find(game, made) {
             Plays::Stored(stored.dir)
-        } else if crate::contents::published(game, hash).is_some() {
+        } else if crate::contents::published(game, made).is_some() {
             Plays::Listed
         } else {
             self.reread(game);
@@ -379,18 +368,18 @@ impl Replays {
         }
     }
 
-    /// Download game `game`'s content that plays `made` (listed by its index), once, on the window's loop.
-    fn download(&mut self, game: &str, made: u64) {
+    /// Download game `game`'s content of series `made` (listed by its index), once, on the window's loop.
+    fn download(&mut self, game: &str, made: ContentSeries) {
         if !self.elsewhere.downloading.insert(made) {
             return;
         }
         let (arrivals, game) = (self.elsewhere.arrivals.clone(), game.to_string());
         let started = slint::spawn_local(async move {
             let doing = format!("downloading {game}'s content for a replay");
-            match crate::contents::fetch_playing(&game, ContentHash(made)).await {
+            match crate::contents::fetch_series(&game, made).await {
                 Ok(Some(_)) => arrivals.borrow_mut().changed = true,
                 Ok(None) => {
-                    crate::errors::log(&doing, &format_args!("no bundle of the line plays {made:016x}"));
+                    crate::errors::log(&doing, &format_args!("no bundle of the line is {made}.x"));
                     arrivals.borrow_mut().failed.insert(made);
                 }
                 Err(why) => {
@@ -406,23 +395,21 @@ impl Replays {
         }
     }
 
-    /// The game as replay `entry` plays it, and its content's hash: the game's own (`ready`, whose hash is
-    /// `here`), or the content it was made on, once that is ready. None: it isn't, or doesn't play here.
-    fn ready_for(&mut self, games: &Games, game: &str, ready: &Rc<Ready>, here: u64, entry: &Entry) -> Option<(Rc<Ready>, u64)> {
-        let s = entry.read.as_ref().ok()?;
-        s.head.require(ENGINE, game, s.head.content).ok()?;
-        let made = s.head.content;
+    /// The game as replay `entry` plays it: the game's own (`ready`, whose content is of series `here`), or content
+    /// of the series it was made on, once that is ready. None: it isn't, or doesn't play here.
+    fn ready_for(&mut self, games: &Games, game: &str, ready: &Rc<Ready>, here: ContentSeries, entry: &Entry) -> Option<Rc<Ready>> {
+        let made = made_on(game, &entry.read.as_ref().ok()?.head)?;
         match self.plays_on(games, game, here, made) {
-            Plays::Here => Some((ready.clone(), here)),
-            Plays::Stored(dir) => games.other_ready(&dir).map(|other| (other, made)),
+            Plays::Here => Some(ready.clone()),
+            Plays::Stored(dir) => games.other_ready(&dir),
             Plays::Listed | Plays::Nowhere => None,
         }
     }
 
     /// The content replay `entry` was made on is asked for while it is selected, where it isn't the game's own:
     /// downloaded (where its index lists it), then made ready ([`Replays::follow_elsewhere`]).
-    fn ask_for_content(&mut self, games: &Games, game: &str, here: u64, entry: &Entry) {
-        let Some(made) = entry.read.as_ref().ok().filter(|s| s.head.require(ENGINE, game, s.head.content).is_ok()).map(|s| s.head.content) else {
+    fn ask_for_content(&mut self, games: &Games, game: &str, here: ContentSeries, entry: &Entry) {
+        let Some(made) = entry.read.as_ref().ok().and_then(|s| made_on(game, &s.head)) else {
             return;
         };
         match self.plays_on(games, game, here, made) {
@@ -463,8 +450,8 @@ impl Replays {
         self.elsewhere.was_ready = ready;
     }
 
-    /// Why `entry` isn't played on game `game`, whose content's hash is `here`, if it isn't, as far as is known.
-    fn reason(&mut self, games: &Games, game: &str, entry: &Entry, here: u64) -> Option<UserError> {
+    /// Why `entry` isn't played on game `game`, whose content is of series `here`, if it isn't, as far as is known.
+    fn reason(&mut self, games: &Games, game: &str, entry: &Entry, here: ContentSeries) -> Option<UserError> {
         let key = (entry.path.clone(), entry.stamp);
         if let Some(known) = self.reasons.get(&key) {
             return Some(known.clone());
@@ -474,14 +461,14 @@ impl Replays {
             Err(e) => UserError::of_replay_read(&doing, e),
             // (The game and the engine's line are the replay's to match; the content is the one it was made on,
             // wherever that is.)
-            Ok(s) => match s.head.require(ENGINE, game, s.head.content) {
+            Ok(s) => match s.head.require(ENGINE, game, &s.head.content) {
                 Err(differs) => {
                     crate::errors::log(&doing, &differs);
                     UserError::ReplayVersion
                 }
                 Ok(()) => {
                     // (Content not to be had now may be later: not kept.)
-                    if self.plays_on(games, game, here, s.head.content) == Plays::Nowhere {
+                    if made_on(game, &s.head).is_none_or(|made| self.plays_on(games, game, here, made) == Plays::Nowhere) {
                         return Some(UserError::ReplayContentMissing);
                     }
                     match self.library.played(entry) {
@@ -501,7 +488,7 @@ impl Replays {
     }
 
     /// A row of the list.
-    fn row(&mut self, shell: &Shell, game: &str, entry: &Entry, here: u64) -> ReplayRow {
+    fn row(&mut self, shell: &Shell, game: &str, entry: &Entry, here: ContentSeries) -> ReplayRow {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         let when = played(&view, entry.when);
@@ -532,7 +519,7 @@ impl Replays {
         self.rows.clear();
         let mut rows = Vec::new();
         if let Some((game, ready)) = &ready {
-            let hash = self.hash(ready.content());
+            let here = ready.content().series();
             // The game's replays: those whose head names it. (A file whose head doesn't read names no game: it is
             // listed with every one.)
             let of_game: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].game.as_ref().is_none_or(|g| g == game)).collect();
@@ -552,10 +539,10 @@ impl Replays {
                 if !shown {
                     continue;
                 }
-                if let Some((on, made)) = self.ready_for(&shell.games, game, ready, hash, entry) {
-                    self.library.play(entry, on.content(), made);
+                if let Some(on) = self.ready_for(&shell.games, game, ready, here, entry) {
+                    self.library.play(entry, on.content(), on.content().hash().0);
                 }
-                rows.push(self.row(shell, game, entry, hash));
+                rows.push(self.row(shell, game, entry, here));
                 self.rows.push(i);
             }
         } else {
@@ -590,14 +577,14 @@ impl Replays {
         let paths = self.queue(shell).map(|q| q.paths.clone()).unwrap_or_default();
         let mut rows = Vec::new();
         if let Some((game, ready)) = &ready {
-            let hash = self.hash(ready.content());
+            let here = ready.content().series();
             for path in &paths {
                 match self.library.entries.iter().find(|e| e.path == *path).cloned() {
                     Some(entry) => {
-                        if let Some((on, made)) = self.ready_for(&shell.games, game, ready, hash, &entry) {
-                            self.library.play(&entry, on.content(), made);
+                        if let Some(on) = self.ready_for(&shell.games, game, ready, here, &entry) {
+                            self.library.play(&entry, on.content(), on.content().hash().0);
                         }
-                        rows.push(self.row(shell, game, &entry, hash));
+                        rows.push(self.row(shell, game, &entry, here));
                     }
                     None => rows.push(ReplayRow { reason: view.invoke_missing(file_name(path).into()), ..ReplayRow::default() }),
                 }
@@ -647,14 +634,14 @@ impl Replays {
             }
             return;
         };
-        let hash = self.hash(ready.content());
-        let reason = self.reason(&shell.games, &game, &entry, hash);
+        let here = ready.content().series();
+        let reason = self.reason(&shell.games, &game, &entry, here);
         // (The content it was made on, where it isn't the game's own, is made ready while it is selected: it plays
         // once that is.)
         if reason.is_none() {
-            self.ask_for_content(&shell.games, &game, hash, &entry);
+            self.ask_for_content(&shell.games, &game, here, &entry);
         }
-        let on = self.ready_for(&shell.games, &game, &ready, hash, &entry);
+        let on = self.ready_for(&shell.games, &game, &ready, here, &entry);
         let when = played(&view, entry.when);
         view.set_selected(true);
         view.set_playable(reason.is_none() && entry.read.is_ok() && on.is_some());
@@ -685,7 +672,7 @@ impl Replays {
         // replay selected before is another replay's picture, however short the wait.
         let made = self.still.frame.as_ref().is_some_and(|(path, _)| *path == entry.path);
         match (&entry.read, &on) {
-            (Ok(s), Some((on, _))) if reason.is_none() => {
+            (Ok(s), Some(on)) if reason.is_none() => {
                 if !made && self.still.asked.as_ref() != Some(&entry.path) {
                     self.still.asked = Some(entry.path.clone());
                     let enhancements = shell.settings.enhancements();
@@ -747,8 +734,8 @@ impl Replays {
         let Some((game, ready)) = shell.ready() else { return };
         let Some(at) = self.rows.iter().position(|&i| self.library.entries[i].path == *path) else { return };
         let entry = self.library.entries[self.rows[at]].clone();
-        let hash = self.hash(ready.content());
-        let row = self.row(shell, &game, &entry, hash);
+        let here = ready.content().series();
+        let row = self.row(shell, &game, &entry, here);
         self.model.set_row_data(at, row);
         if !self.queue_tab && self.selected.as_deref() == Some(path) {
             self.show_selected(shell);
@@ -767,8 +754,9 @@ impl Replays {
         };
         // What it plays on: the game's own content, else the content it was made on, once that is ready (it is
         // asked for, and watched as soon as it is).
-        let here = self.hash(ready.content());
-        let (ready, other) = match self.plays_on(&shell.games, &game, here, replay.head.content) {
+        let here = ready.content().series();
+        let Some(made) = made_on(&game, &replay.head) else { return shell.fail(UserError::ReplayContentMissing) };
+        let (ready, other) = match self.plays_on(&shell.games, &game, here, made) {
             Plays::Here => (ready, None),
             Plays::Stored(dir) => match shell.games.other_ready(&dir) {
                 Some(other) => (other.clone(), Some(other)),
@@ -780,7 +768,7 @@ impl Replays {
                 }
             },
             Plays::Listed => {
-                self.download(&game, replay.head.content);
+                self.download(&game, made);
                 self.elsewhere.pending = Some((path.to_path_buf(), side, export));
                 return;
             }
@@ -1860,22 +1848,24 @@ mod tests {
     use super::*;
     use nettai_frontend::replay::End;
 
-    /// A replay plays where the content it was made on is: the game's own, a bundle of the store that plays its
-    /// hash, one the game's index lists (to download); else nowhere, and its reason says so.
+    /// A replay plays where content of the series it was made on is: the game's own, a bundle of the store,
+    /// one the game's index lists (to download); else nowhere, and its reason says so.
     #[test]
     fn a_replay_plays_where_its_content_is() {
         let games = Games::read_of(Vec::new());
         let mut replays = Replays::default();
         // (The indexes as they are, not read again: a test has no window's loop to read them on.)
         replays.elsewhere.reread.extend(["test".to_string(), "other".to_string()]);
-        assert_eq!(replays.plays_on(&games, "test", 7, 7), Plays::Here);
-        let stored = crate::contents::testing::store("test", "return 1", ContentHash(0xBEEF));
-        assert_eq!(replays.plays_on(&games, "test", 7, 0xBEEF), Plays::Stored(stored.dir));
-        crate::contents::testing::list("test", ContentHash(0xCAFE));
-        assert_eq!(replays.plays_on(&games, "test", 7, 0xCAFE), Plays::Listed);
-        assert_eq!(replays.plays_on(&games, "test", 7, 0xDEAD), Plays::Nowhere);
+        let v = |minor| ContentVersion::new(1, minor, 4);
+        let here = v(0).series();
+        assert_eq!(replays.plays_on(&games, "test", here, here), Plays::Here);
+        let stored = crate::contents::testing::store("test", "return 1", v(1));
+        assert_eq!(replays.plays_on(&games, "test", here, v(1).series()), Plays::Stored(stored.dir));
+        crate::contents::testing::list("test", v(2));
+        assert_eq!(replays.plays_on(&games, "test", here, v(2).series()), Plays::Listed);
+        assert_eq!(replays.plays_on(&games, "test", here, v(3).series()), Plays::Nowhere);
         // (Another game's: nowhere.)
-        assert_eq!(replays.plays_on(&games, "other", 7, 0xBEEF), Plays::Nowhere);
+        assert_eq!(replays.plays_on(&games, "other", here, v(1).series()), Plays::Nowhere);
     }
 
     /// A length is minutes and seconds, the seconds always two digits; the viewer's has two for the minutes

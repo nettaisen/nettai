@@ -9,7 +9,7 @@
 //! ```
 //!
 //! A change that must not alter a round gives the same text. (The setup's
-//! content hash is left out: it changes with the content.)
+//! content's version is left out: it changes with the content.)
 
 use nettai_battle::Content;
 use nettai_match::Match;

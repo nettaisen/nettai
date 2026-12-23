@@ -51,7 +51,7 @@ is the battle once `f + 1` ticks have run. getgud's tick `t` is the state after 
   (`Battle::content`, an `Arc<Content>`) never changes and is shared by every snapshot.
 - **Digest**: `Battle::digest()` hashes the simulation state (presentation left out) with a platform-independent
   hasher. Peers compare their settled states' digests. It covers the round's setup, which carries the content's
-  hash (`RoundSetup::content`), rather than the content itself.
+  major and minor version (`RoundSetup::content`), rather than the content itself.
 - **Input**: `Battle::step(&TickInput)`. A `TickInput` is both players' ticks (their buttons and a custom screen
   choice) plus the link-closed event at the end of a round, which netplay carries in a player's input so both
   peers step every frame with the same record. Both players' custom screens are simulated from their choices; the
@@ -159,7 +159,7 @@ exactly as the saved one would have: in-repo tests roll a battle back mid-fight,
 restore, and compare digests frame by frame.
 
 The content's runtime (the Luau VM that runs its scripts) is not part of a battle: each thread keeps runtimes in
-a cache keyed by the content hash the round's setup carries, and every runtime made from the same content behaves
+a cache keyed by the content's hash, and every runtime made from the same content behaves
 the same (docs/design/scripting.md, docs/design/content-model-v2.md §7.3). So a battle and its snapshots are `Send`
 and `Sync` by construction, as getgud requires of the states it keeps, and a restored snapshot steps on any
 thread. Compile-time checks keep it so: nettai-battle's for `Battle`, `Snapshot` and the input records, and
@@ -187,7 +187,7 @@ an EXE6 link battle measured there is 32 KB.)
 - peers must run the same engine's minor version (`lobby::netplay_line`: patch releases play together, a minor
   release doesn't): the digest covers the state's layout, which changes with the engine. So a patch release must
   not change the simulation, the state's layout, the digest or the protocol; any change of those takes a minor
-  release. (The content's hash, the protocol's version and the first round's digest at loading are still compared.)
+  release. (The content's version, the protocol's and the first round's digest at loading are still compared.)
 
 **Left out, as presentation** (the simulation never reads them): the tick's sound cues, each sprite's `Look`, the
 banner's id (`Banner::id`; its lifetime is in), the objects' `VISIBLE` header flag and who else sees them
@@ -196,8 +196,8 @@ content runtime's message can quote addresses). With one shared perspective (§2
 peers anyway; leaving them out keeps presentation free to be per-viewer without touching desync detection.
 
 **Left out, as immutable input**: the content (`Battle::content`). The digest covers
-the round's setup, and the setup carries the content's hash (`RoundSetup::content`, which `Battle::new` checks
-against the content it is given), so peers on different content have different digests from the first frame.
+the round's setup, and the setup carries the content's major and minor version (`RoundSetup::content`, which `Battle::new` checks
+against the content it is given), so peers on contents that aren't compatible have different digests from the first frame.
 
 **Coverage is enforced.** The `Hash` impls for `Battle`, `Object`, `Sprite` and `Banner` destructure their
 structs without `..`: a new field doesn't compile until it is hashed or explicitly left out. Everything else
@@ -264,8 +264,9 @@ digest covers all of it. Peer-specific presentation is derived per viewer instea
 
 Related shared setup: the battle settings. Netbattle settings come in pairs that differ only in which navi the
 actor list spawns first (for example entries 0 and 1), which decides object slots and update order; both peers
-must use the same entry. The content is shared setup too: `RoundSetup::content` is the hash (`Content::hash`) of
-the content the round runs on, so peers whose setups agree run the same data. The hash takes each Luau module as
+must use the same entry. The content is shared setup too: `RoundSetup::content` is the major and minor
+version (`Content::series`) of the content the round runs on, which its developer raises for a change that breaks play
+(docs/content.md, "Versions"). Publishing tells whether the code changed by the content's hash (`Content::hash`). The hash takes each Luau module as
 its code, not its text: its bytecode compiled without debug information and without each function's starting line
 (`nettai_luau::sandbox::identity_compiler`, `nettai_luau::verify::identity`), so an edit to a module's comments,
 layout or local names leaves the content the same, and any edit to its code or constants makes another. The
@@ -387,7 +388,7 @@ The inputs go between the peers on rennet (Tango's netplay transport, §4.6), ov
   folders, and a seeded masher (buttons, and choices on the custom screen).
 - `protocol`: nettai's rennet protocol: the elements, the meta, their codecs, the horizon, and `WireInput`, a
   game input's wire form (buttons and flags), for the buttons alone and for `PlayerInput` (§4.6).
-- `wire`: byte codecs for what the handshake carries: its versions, the game, the content's hash, the nonce. (What
+- `wire`: byte codecs for what the handshake carries: its versions, the game, the content's version, the nonce. (What
   a player brings to the match is the frontend's to encode: a match file's side, as text.)
 - `link`: `InputLink`, one peer's end of the exchange on rennet's `OutStream`/`InStream`: inputs pushed with the
   tick advantage, the datagram to send, the datagrams received turned into inputs in order, and what went by (sizes,
@@ -596,7 +597,7 @@ first field of its lobby messages and refusals, and nothing after that field is 
 1. **Lobby.** Each peer says its lobby state when it changes and every 100 ms:
    - **The compatibility fields**: the protocol's version, the engine's (the crate version: peers must run the same
      engine, since the digest covers the state's layout and the simulation must be the same code), the game (a
-     match is of one), the content's hash (`Content::hash`) and the role. A peer that can't play with the other
+     match is of one), the content's version (its major and minor numbers compared) and the role. A peer that can't play with the other
      refuses at once (below).
    - **The match's settings** (`lobby::Settings`): the game, the round wins the set is first to (a byte, 1 to 10:
      1 a single battle, 2 the original's triple battle) and its `2n − 1` rounds (each round's stage and background
@@ -1458,8 +1459,8 @@ The rules of the core/content boundary (docs/design/core-content-boundary.md, §
   digest; a script VM's heap, globals, closures or coroutines hold no battle state between calls;
 - integers only; one simulation RNG stream through the core; list or slot order, never hash-map iteration;
 - outputs (cues, looks) are write-only;
-- content is immutable during a battle and identified by a hash both peers compare before the match (the
-  battle data's hash is in the shared setup, `RoundSetup::content`);
+- content is immutable during a battle and of a major and minor version both peers compare before the match (it
+  is in the shared setup, `RoundSetup::content`);
 - bounded work that fails the same way on every peer;
 - no perspective in simulated state: a script that wants "the local player" asks for the viewer at presentation
   time;

@@ -74,7 +74,7 @@ pub fn setup_on(content: &Content) -> RoundSetup {
     };
     player.set_fact(content, "version", &[crate::rules::Fact::Name(testing::VERSION)]).expect("the test content's version");
     RoundSetup {
-        content: content.hash(),
+        content: content.series(),
         settings: BattleSettings::on(content, content.stage_by_key(testing::LINK_BATTLE)),
         navi_stats: [megaman(content); 2],
         rng: 0x1234_5678,

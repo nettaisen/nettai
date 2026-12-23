@@ -18,7 +18,7 @@ fn image(code: &str, at: &[(u32, &[u8])]) -> Vec<u8> {
 }
 
 fn manifest(id: &str, kind: PackKind, depends: &[&str]) -> PackManifest {
-    PackManifest { id: id.into(), kind, depends: depends.iter().map(|d| d.to_string()).collect() }
+    PackManifest { id: id.into(), kind, version: None, depends: depends.iter().map(|d| d.to_string()).collect() }
 }
 
 /// A recipe's table whose function's body is `body` (its set is `set`), stating the four ROMs.

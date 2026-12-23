@@ -28,13 +28,13 @@ fn what_the_packs_refuse() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
     };
-    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\ndepends = [\"lib\"]\n");
+    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"lib\"]\n");
     write("g/init.luau", "require(\"@self/there\")\nrequire(\"@self/gone\")\nrequire(\"./there\")\nrequire(\"@self/chips\")\n");
     // (A folder's name is its init; a commented require is none.)
     write("g/chips/init.luau", "require(\"@self/sword\")\n-- require(\"@self/later\")  -- no use yet\n");
     write("g/chips/sword/init.luau", "return { sword = {} }\n");
     write("g/there.luau", "local y = require(\"./nowhere\")\nlocal z = require(\"@h/x\")\nlocal w = require(\"@lib/x\")\nreturn {}\n");
-    write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\n");
+    write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\nversion = \"1.0.0\"\n");
     write("h/x.luau", "return {}\n");
     write("lib/manifest.toml", "id = \"lib\"\nkind = \"support\"\ndepends = [\"base\"]\n");
     write(
@@ -371,12 +371,12 @@ fn a_check_of_some_packs_answers_for_them_alone() {
         std::fs::write(p, text).unwrap();
     };
     write("nettai/core.d.luau", "declare level: number\n");
-    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\ndepends = [\"lib\"]\n");
+    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"lib\"]\n");
     write("g/init.luau", "local lib = require(\"@lib/x\")\nlocal n: number = level\nlocal s: string = level\nreturn {}\n");
     write("g/there.luau", "require(\"@self/gone\")\nreturn {}\n");
     write("lib/manifest.toml", "id = \"lib\"\nkind = \"support\"\n");
     write("lib/x.luau", "return {}\n");
-    write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\n");
+    write("h/manifest.toml", "id = \"h\"\nkind = \"game\"\nversion = \"1.0.0\"\n");
     write("h/x.luau", "local s: string = 1\nreturn {}\n");
     write("stray/x.luau", "return {}\n");
     let (checked, problems) = nettai_content_check::check_packs(&dir, &["g", "lib"]).unwrap();
@@ -416,7 +416,7 @@ fn a_lock_on_another_commit_is_refused() {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
     };
-    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\ndepends = [\"lib\"]\n");
+    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"lib\"]\n");
     write("lib/manifest.toml", "id = \"lib\"\nkind = \"support\"\n");
     write("g/depends.lock", &format!("lib = \"{}\"\n", "a".repeat(40)));
     let (problems, notes) = nettai_content_check::locks(&dir, None).unwrap();

@@ -66,7 +66,7 @@ pub use sprites::*;
 pub use stages::*;
 pub use views::*;
 
-use nettai_content_api::{ChipHandle, FormHandle, NaviHandle, StageHandle, WeaponHandle};
+use nettai_content_api::{ChipHandle, ContentSeries, ContentVersion, FormHandle, NaviHandle, StageHandle, WeaponHandle};
 use serde::{Deserialize, Serialize};
 
 /// A definition's value that only what shows reads (the custom screen's
@@ -218,8 +218,11 @@ pub struct BackgroundId(pub u16);
 #[serde(transparent)]
 pub struct MugshotId(pub u16);
 
-/// The identity of a content set: a stable hash of all of it. A round's
-/// setup carries it; two peers whose setups agree run the same content.
+/// The identity of a content set: a stable hash of all of it. What this
+/// process keeps of a content it keeps by this (its runtimes, what a replay
+/// played out to), and publishing tells by it whether the code changed. No
+/// peer or replay names it: they go by the content's version
+/// ([`Content::version`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ContentHash(pub u64);
 
@@ -502,6 +505,32 @@ impl Content {
     /// and every round set up asks for it.
     pub fn hash(&self) -> ContentHash {
         *self.hash_cache.0.get_or_init(|| ContentHash(crate::digest::stable_hash(self)))
+    }
+
+    /// A hash of what the content's definitions, assets and state layouts
+    /// are numbered by. A battle's state and a match's bytes hold those
+    /// numbers, so contents that differ here don't play together or play each
+    /// other's replays, however alike their behavior: publishing says so where
+    /// a version calls them compatible.
+    pub fn numbering(&self) -> ContentHash {
+        let d = &self.defs;
+        let definitions: Vec<_> = d.definitions.defs.iter().map(|x| (x.registry, &x.key)).zip(&d.handles).collect();
+        let kinds: Vec<_> = d.kinds.iter().map(|k| &k.key).collect();
+        let actions: Vec<_> = d.actions.iter().map(|a| &a.key).collect();
+        let weapons: Vec<_> = d.weapons.iter().map(|w| &w.key).collect();
+        ContentHash(crate::digest::stable_hash(&((&self.assets, &self.names, definitions), (kinds, actions, weapons, &d.schemas))))
+    }
+
+    /// The content's version: its game's manifest's (0.0.0 for a game held in
+    /// memory, a test's).
+    pub fn version(&self) -> ContentVersion {
+        self.scripts.packs.iter().find_map(|p| p.version).unwrap_or_default()
+    }
+
+    /// What of its version a peer's content or a replay's must share with it
+    /// to play on it.
+    pub fn series(&self) -> ContentSeries {
+        self.version().series()
     }
 
     /// The game's tables. (Content that states no rules has none: nothing

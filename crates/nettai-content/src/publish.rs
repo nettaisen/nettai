@@ -9,11 +9,13 @@
 //!    support packs' commits.
 //! 2. It type-checks those packs (`nettai-content-check --pack ...`, run with cargo: that crate's Luau can't be
 //!    linked beside this one's).
-//! 3. It builds the bundle from the submodules' folders (the support packs at the locked commits), numbered after
-//!    the line's releases.
-//! 4. It unpacks the bundle and loads its game, for its content hash (the content alone: no asset is read).
-//! 5. It refuses a bundle that is the line's newest again: the same id, or the same content hash and pack commits.
-//! 6. It creates the release: tag `<line>-r<revision>` on the game pack's commit, with the bundle (`<id>.tar.gz`)
+//! 3. It refuses a version (the game's manifest's) that isn't past the line's newest release's, and builds the bundle
+//!    from the submodules' folders (the support packs at the locked commits).
+//! 4. It unpacks the bundle and loads its game, for the hash of its code and of what it is numbered by (the content
+//!    alone: no asset is read).
+//! 5. It says what changed since the line's newest release where the version calls the two compatible (the same major
+//!    and minor numbers). It refuses nothing for that: whether a change breaks play is the developer's to say.
+//! 6. It creates the release: tag `<line>-<version>` on the game pack's commit, with the bundle (`<id>.tar.gz`)
 //!    and its index entry (`bundle.json`, a [`Published`]).
 //!
 //! It shows the `gh release create` it runs; `--dry-run` does all but run it, and leaves the release's files in
@@ -24,9 +26,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use nettai_battle::ContentHash;
 use nettai_content::bundle::{self, BundleId, Manifest, Published};
 use nettai_content::report::Level;
-use nettai_content_api::{PackKind, packs};
+use nettai_content_api::{ContentVersion, PackKind, packs};
 
 /// The content crate's manifest relative to the workspace root, whose version sets the content bundle line.
 const CONTENT_MANIFEST: &str = "crates/nettai-content/Cargo.toml";
@@ -79,11 +82,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
     }
     let content = root.join("content");
     let all: BTreeMap<String, packs::PackManifest> = packs::packs(&content)?.into_iter().map(|p| (p.id.clone(), p)).collect();
-    match all.get(&o.game) {
+    let version = match all.get(&o.game) {
         None => return Err(format!("{} has no pack {}", content.display(), o.game)),
         Some(p) if p.kind == PackKind::Support => return Err(format!("{} is a support pack: it's published with the games that depend on it", o.game)),
-        Some(_) => {}
-    }
+        Some(p) => p.version.ok_or_else(|| format!("{}'s manifest states no version", o.game))?,
+    };
     let members: Vec<String> = packs::with_depends(&all, &o.game)?.iter().map(|p| p.id.clone()).collect();
     let repo = format!("{OWNER}/{}", o.game);
 
@@ -110,38 +113,43 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), String> {
 
     say(&format!("3. the bundle (the releases of {repo})"));
     let tags = release_tags(&repo)?;
-    let (revision, newest) = next_revision(&line, &tags)?;
-    let newest = newest.map(|t| published_of(&repo, &t)).transpose()?;
-    let manifest = Manifest { game: o.game.clone(), line: line.clone(), revision, packs: commits.clone() };
+    let newest = newest_version(&line, &tags);
+    if let Some(why) = refusal(&o.game, newest, version) {
+        return Err(why);
+    }
+    let newest = newest.map(|v| published_of(&repo, &tag(&line, v))).transpose()?;
+    let manifest = Manifest { game: o.game.clone(), line: line.clone(), version, packs: commits.clone() };
     let folders: Vec<(&str, PathBuf)> = members.iter().map(|id| (id.as_str(), content.join(id))).collect();
     let folders: Vec<(&str, &Path)> = folders.iter().map(|(id, dir)| (*id, dir.as_path())).collect();
     let built = bundle::build(manifest, &folders)?;
     let gz = bundle::gzip(&built.tar);
-    eprintln!("   r{revision}: {} ({} bytes)", built.id, gz.len());
+    eprintln!("   {version}: {} ({} bytes)", built.id, gz.len());
 
-    say("4. the content hash");
+    say("4. the content's hashes");
     let work = root.join("target").join("publish").join(&o.game);
     if work.exists() {
         std::fs::remove_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     }
     let unpacked = work.join(built.id.to_string());
-    let hash = content_hash(&gz, built.id, &unpacked, &o.game);
+    let hashes = hashes(&gz, built.id, &unpacked, &o.game);
     let _ = std::fs::remove_dir_all(&unpacked);
-    let hash = hash?;
-    let published = Published { id: built.id, content_hash: hash, revision, packs: commits, date: today(), size: gz.len() as u64, url: None };
-    eprintln!("   {:016x}", hash.0);
+    let (hash, numbering) = hashes?;
+    let published = Published { id: built.id, version, content_hash: hash, numbering: Some(numbering.to_string()), packs: commits, date: today(), size: gz.len() as u64, url: None };
+    eprintln!("   code {hash}, numbering {numbering}");
 
     say("5. the line's newest");
-    if let Some(why) = refusal(newest.as_ref(), &published) {
-        return Err(why);
-    }
     match &newest {
-        Some(n) => eprintln!("   r{}: {}, content hash {:016x}, from {}", n.revision, n.id, n.content_hash.0, commits_of(&n.packs)),
+        Some(n) => {
+            eprintln!("   {}: {}, from {}", n.version, n.id, commits_of(&n.packs));
+            if let Some(notice) = notice(n, &published) {
+                eprintln!("   {notice}");
+            }
+        }
         None => eprintln!("   none: the line's first"),
     }
 
-    let tag = tag(&line, revision);
-    let title = title(&o.game, &line, revision);
+    let tag = tag(&line, version);
+    let title = title(&o.game, &line, version);
     let release = work.join(&tag);
     std::fs::create_dir_all(&release).map_err(|e| format!("{}: {e}", release.display()))?;
     let file = |name: &str, data: &[u8]| -> Result<PathBuf, String> {
@@ -361,23 +369,14 @@ fn release_tags(repo: &str) -> Result<Vec<String>, String> {
     Ok(tags.lines().filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
-/// Revision `revision`'s release's tag in line `line` (`0.11-r2`).
-fn tag(line: &str, revision: u32) -> String {
-    format!("{line}-r{revision}")
+/// Version `version`'s release's tag in line `line` (`0.31-1.0.0`).
+fn tag(line: &str, version: ContentVersion) -> String {
+    format!("{line}-{version}")
 }
 
-/// The revision a release's tag names in line `line`, if it is one of the line's.
-fn revision_of(line: &str, tag_name: &str) -> Option<u32> {
-    let r: u32 = tag_name.strip_prefix(line)?.strip_prefix("-r")?.parse().ok()?;
-    (tag(line, r) == tag_name).then_some(r)
-}
-
-/// The next revision in line `line`, given the releases' tags (every line's): one past the line's newest, with that
-/// newest's tag, if any. A line may have gaps (releases deleted since: the user, 2026-11-05, "accept a gap in the
-/// numbers"), so the next never names a release that was.
-fn next_revision(line: &str, tags: &[String]) -> Result<(u32, Option<String>), String> {
-    let newest = tags.iter().filter_map(|t| revision_of(line, t)).max();
-    Ok((newest.map_or(1, |n| n + 1), newest.map(|n| tag(line, n))))
+/// The newest version line `line` has released, given the releases' tags (every line's).
+fn newest_version(line: &str, tags: &[String]) -> Option<ContentVersion> {
+    tags.iter().filter_map(|t| t.strip_prefix(line)?.strip_prefix('-')?.parse().ok()).max()
 }
 
 /// The index entry of release `tag_name` of `repo` (its `bundle.json`).
@@ -386,25 +385,39 @@ fn published_of(repo: &str, tag_name: &str) -> Result<Published, String> {
     serde_json::from_str(&text).map_err(|e| format!("{repo}'s release {tag_name}'s {ENTRY}: {e}"))
 }
 
-/// Why bundle `new` mustn't follow `newest`, the line's newest: it is it again, by id, or plays the same from the
-/// same commits.
-fn refusal(newest: Option<&Published>, new: &Published) -> Option<String> {
-    let n = newest?;
-    if n.id == new.id {
-        return Some(format!("r{} is this bundle already ({})", n.revision, n.id));
-    }
-    if n.content_hash == new.content_hash && n.packs == new.packs {
-        return Some(format!(
-            "r{} plays the same content ({:016x}) from the same commits: nothing to publish",
-            n.revision, n.content_hash.0
-        ));
-    }
-    None
+/// Why version `version` of `game` can't be released where the line's newest is `newest`: it is out already, or older.
+fn refusal(game: &str, newest: Option<ContentVersion>, version: ContentVersion) -> Option<String> {
+    let newest = newest.filter(|n| version <= *n)?;
+    Some(format!(
+        "{game} {newest} is the line's newest, and content/{game}/{} says {version}: raise it (the patch number for a change that \
+         keeps netplay and replays, the minor or major number for one that breaks them)",
+        packs::MANIFEST
+    ))
 }
 
-/// The content hash of gzipped bundle `gz` (id `id`): unpacked into `dest` as an app's store unpacks it, and game
-/// `game` loaded from it (the content alone: no asset is read).
-fn content_hash(gz: &[u8], id: BundleId, dest: &Path, game: &str) -> Result<nettai_battle::ContentHash, String> {
+/// What the developer should know of publishing `new` after `newest`, where its version calls the two compatible: that
+/// what the content is numbered by changed, which breaks netplay and replays between them, or that its code did, which
+/// may.
+fn notice(newest: &Published, new: &Published) -> Option<String> {
+    if new.version.series() != newest.version.series() {
+        return None;
+    }
+    let (from, to) = (newest.version, new.version);
+    if newest.numbering != new.numbering {
+        return Some(format!(
+            "WARNING: definitions, assets or state fields were added, removed or renamed since {from}, and {to} calls itself \
+             compatible with it. They are numbered otherwise now, so matches between the two can desync and replays of one may \
+             not play on the other: this should be a new minor version."
+        ));
+    }
+    (newest.content_hash != new.content_hash)
+        .then(|| format!("NOTE: the code changed since {from}, and {to} calls itself compatible with it. If any match could play differently, make it a new minor version."))
+}
+
+/// The hashes of gzipped bundle `gz` (id `id`), unpacked into `dest` as an app's store unpacks it, with game `game`
+/// loaded from it (the content alone: no asset is read): its content's (`Content::hash`) and what it is numbered by
+/// (`Content::numbering`).
+fn hashes(gz: &[u8], id: BundleId, dest: &Path, game: &str) -> Result<(ContentHash, ContentHash), String> {
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
@@ -414,7 +427,7 @@ fn content_hash(gz: &[u8], id: BundleId, dest: &Path, game: &str) -> Result<nett
             for i in loaded.issues.iter().filter(|i| i.level != Level::Note) {
                 eprintln!("   {i}");
             }
-            Ok(c.hash())
+            Ok((c.hash(), c.numbering()))
         }
         Err(r) => Err(format!("the bundle doesn't load:\n{r}")),
     }
@@ -430,23 +443,22 @@ fn entry_json(p: &Published) -> String {
     serde_json::to_string_pretty(p).expect("an entry is JSON") + "\n"
 }
 
-/// A release's title (`exe6 r1 for 0.11`).
-fn title(game: &str, line: &str, revision: u32) -> String {
-    format!("{game} r{revision} for {line}")
+/// A release's title (`exe6 1.0.0 for 0.31`).
+fn title(game: &str, line: &str, version: ContentVersion) -> String {
+    format!("{game} {version} for {line}")
 }
 
 /// A release's notes: what it is, and what names it.
 fn notes(game: &str, line: &str, p: &Published) -> String {
     let packs: Vec<String> = p.packs.iter().map(|(id, commit)| format!("{id} at `{commit}`")).collect();
     format!(
-        "The content {game} plays on nettai {line}.x, its revision {} for the line.\n\n\
+        "{game}'s content {}, for content line {line}. It plays online with, and plays the replays of, {game} {}.x.\n\n\
          - Bundle: `{}` ({} bytes)\n\
-         - Content hash: `{:016x}`\n\
          - Packs: {}\n",
-        p.revision,
+        p.version,
+        p.version.series(),
         p.id,
         p.size,
-        p.content_hash.0,
         packs.join(", ")
     )
 }
@@ -474,14 +486,14 @@ fn civil(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nettai_battle::ContentHash;
 
-    fn entry(revision: u32, id: u8, hash: u64, exe6: &str) -> Published {
+    fn entry(version: &str, id: u8, hash: u64, numbering: &str) -> Published {
         Published {
             id: BundleId([id; 32]),
+            version: version.parse().unwrap(),
             content_hash: ContentHash(hash),
-            revision,
-            packs: [("exe6".to_string(), exe6.to_string()), ("exelib".to_string(), "bbbb".to_string())].into(),
+            numbering: Some(numbering.into()),
+            packs: [("exe6".to_string(), "aaaa".to_string()), ("exelib".to_string(), "bbbb".to_string())].into(),
             date: "2026-10-26".into(),
             size: 1234,
             url: None,
@@ -503,40 +515,34 @@ mod tests {
     }
 
     #[test]
-    fn revisions_follow_the_lines_newest() {
-        assert_eq!(next_revision("0.11", &[]).unwrap(), (1, None));
-        // Other lines' releases, and tags that are no release of a line, don't count.
-        let t = tags(&["0.10-r1", "0.10-r2", "0.10-r3", "0.11-r1", "v0.11", "0.11-r1x", "0.110-r1", "0.11-r01"]);
-        assert_eq!(next_revision("0.11", &t).unwrap(), (2, Some("0.11-r1".into())));
-        assert_eq!(next_revision("0.10", &t).unwrap(), (4, Some("0.10-r3".into())));
-        assert_eq!(next_revision("0.12", &t).unwrap(), (1, None));
-        // (Listed newest first, as GitHub lists them.)
-        let t = tags(&["0.11-r10", "0.11-r9", "0.11-r8", "0.11-r7", "0.11-r6", "0.11-r5", "0.11-r4", "0.11-r3", "0.11-r2", "0.11-r1"]);
-        assert_eq!(next_revision("0.11", &t).unwrap(), (11, Some("0.11-r10".into())));
-        // A gap (releases deleted since) is passed over: one past the newest.
-        assert_eq!(next_revision("0.11", &tags(&["0.11-r1", "0.11-r3"])).unwrap(), (4, Some("0.11-r3".into())));
-        assert_eq!(next_revision("0.11", &tags(&["0.11-r2"])).unwrap(), (3, Some("0.11-r2".into())));
+    fn a_version_must_be_past_the_lines_newest() {
+        let v = |s: &str| s.parse::<ContentVersion>().unwrap();
+        assert_eq!(newest_version("0.31", &[]), None);
+        // Other lines' releases, the revisions before versions, and tags that are no release don't count.
+        let t = tags(&["0.30-r2", "0.31-r4", "0.31-1.0.9", "0.31-1.0.10", "0.32-3.0.0", "0.310-4.0.0", "v0.31", "0.31-1.1"]);
+        assert_eq!(newest_version("0.31", &t), Some(v("1.0.10")));
+        assert_eq!(refusal("exe6", None, v("1.0.0")), None, "a line's first");
+        assert_eq!(refusal("exe6", Some(v("1.0.10")), v("1.0.11")), None);
+        for old in ["1.0.10", "1.0.9"] {
+            let why = refusal("exe6", Some(v("1.0.10")), v(old)).unwrap();
+            assert!(why.contains("exe6 1.0.10 is the line's newest") && why.contains("content/exe6/manifest.toml") && why.contains(old), "{why}");
+        }
     }
 
     #[test]
-    fn the_lines_newest_again_is_refused() {
-        let newest = entry(2, 1, 0xA, "aaaa");
-        assert_eq!(refusal(None, &entry(1, 1, 0xA, "aaaa")), None, "a line's first");
-        let err = refusal(Some(&newest), &entry(3, 1, 0xB, "cccc")).unwrap();
-        assert!(err.contains("r2 is this bundle"), "{err}");
-        let err = refusal(Some(&newest), &entry(3, 2, 0xA, "aaaa")).unwrap();
-        assert!(err.contains("same content") && err.contains("000000000000000a"), "{err}");
-        // The same content from other commits (a change play doesn't see, as another language's text), and other
-        // content from the same commits (the engine's line computes it anew), are new bundles.
-        assert_eq!(refusal(Some(&newest), &entry(3, 2, 0xA, "cccc")), None);
-        assert_eq!(refusal(Some(&newest), &entry(3, 2, 0xB, "aaaa")), None);
+    fn a_change_called_compatible_is_said_and_not_refused() {
+        let newest = entry("1.0.0", 1, 0xA, "n");
+        assert_eq!(notice(&newest, &entry("1.0.1", 2, 0xA, "n")), None, "only presentation changed");
+        assert!(notice(&newest, &entry("1.0.1", 2, 0xB, "n")).unwrap().starts_with("NOTE: the code changed since 1.0.0"));
+        assert!(notice(&newest, &entry("1.0.1", 2, 0xB, "m")).unwrap().starts_with("WARNING: definitions"));
+        assert_eq!(notice(&newest, &entry("1.1.0", 2, 0xB, "m")), None, "the version says it breaks");
     }
 
     #[test]
     fn an_entry_is_written_in_its_field_order_and_reads_back() {
-        let e = entry(1, 0xab, 0x0123_4567_89ab_cdef, "aaaa");
+        let e = entry("1.0.0", 0xab, 0x0123_4567_89ab_cdef, "n");
         let json = entry_json(&e);
-        let keys: Vec<usize> = ["\"id\"", "\"content_hash\"", "\"revision\"", "\"packs\"", "\"exe6\"", "\"exelib\"", "\"date\"", "\"size\""]
+        let keys: Vec<usize> = ["\"id\"", "\"version\"", "\"content_hash\"", "\"numbering\"", "\"packs\"", "\"exe6\"", "\"exelib\"", "\"date\"", "\"size\""]
             .iter()
             .map(|k| json.find(k).unwrap_or_else(|| panic!("{k} in {json}")))
             .collect();
@@ -544,33 +550,23 @@ mod tests {
         assert!(json.contains("\"content_hash\": \"0123456789abcdef\"") && json.ends_with("}\n"), "{json}");
         assert_eq!(entry_json(&e), json, "the same entry, the same text");
         assert_eq!(serde_json::from_str::<Published>(&json).unwrap(), e);
-        // The site's index lists the releases' entries by line, in revision order: an entry appended reads back
-        // after the others.
-        let mut index = bundle::Index { game: "exe6".into(), lines: BTreeMap::new() };
-        for r in 1..=3 {
-            let text = entry_json(&entry(r, r as u8, u64::from(r), "aaaa"));
-            index.lines.entry("0.11".into()).or_default().push(serde_json::from_str(&text).unwrap());
-        }
-        let back: bundle::Index = serde_json::from_str(&serde_json::to_string_pretty(&index).unwrap()).unwrap();
-        assert_eq!(back.newest("0.11").unwrap().revision, 3);
-        assert_eq!(back.lines["0.11"].iter().map(|p| p.revision).collect::<Vec<_>>(), [1, 2, 3]);
     }
 
     #[test]
     fn a_release_is_named_and_noted() {
-        let e = entry(1, 0xab, 0xA, "aaaa");
-        assert_eq!(tag("0.11", 1), "0.11-r1");
-        assert_eq!(title("exe6", "0.11", 1), "exe6 r1 for 0.11");
-        let n = notes("exe6", "0.11", &e);
-        assert!(n.starts_with("The content exe6 plays on nettai 0.11.x, its revision 1 for the line.\n\n"), "{n}");
+        let e = entry("1.2.3", 0xab, 0xA, "n");
+        assert_eq!(tag("0.31", e.version), "0.31-1.2.3");
+        assert_eq!(title("exe6", "0.31", e.version), "exe6 1.2.3 for 0.31");
+        let n = notes("exe6", "0.31", &e);
+        assert!(n.starts_with("exe6's content 1.2.3, for content line 0.31. It plays online with, and plays the replays of, exe6 1.2.x.\n\n"), "{n}");
         assert!(n.contains(&format!("`{}`", e.id)) && n.contains("exe6 at `aaaa`, exelib at `bbbb`"), "{n}");
     }
 
     #[test]
     fn a_command_is_shown_as_a_shell_reads_it() {
-        assert_eq!(quoted(OsStr::new("0.11-r1")), "0.11-r1");
-        assert_eq!(quoted(OsStr::new("/x/target/publish/exe6/0.11-r1/bundle.json")), "/x/target/publish/exe6/0.11-r1/bundle.json");
-        assert_eq!(quoted(OsStr::new("exe6 r1 for 0.11")), "'exe6 r1 for 0.11'");
+        assert_eq!(quoted(OsStr::new("0.31-1.0.0")), "0.31-1.0.0");
+        assert_eq!(quoted(OsStr::new("/x/target/publish/exe6/0.31-1.0.0/bundle.json")), "/x/target/publish/exe6/0.31-1.0.0/bundle.json");
+        assert_eq!(quoted(OsStr::new("exe6 1.0.0 for 0.31")), "'exe6 1.0.0 for 0.31'");
         assert_eq!(quoted(OsStr::new("it's")), r"'it'\''s'");
         assert_eq!(quoted(OsStr::new("")), "''");
     }
@@ -612,8 +608,8 @@ mod tests {
             let members: Vec<String> = packs::with_depends(&all, game).unwrap().iter().map(|p| p.id.clone()).collect();
             let manifest = Manifest {
                 game: game.into(),
-                line: "0.11".into(),
-                revision: 1,
+                line: "0.31".into(),
+                version: all[game].version.unwrap(),
                 packs: members.iter().map(|id| (id.clone(), "0".repeat(40))).collect(),
             };
             let folders: Vec<(&str, PathBuf)> = members.iter().map(|id| (id.as_str(), content.join(id))).collect();
@@ -621,10 +617,10 @@ mod tests {
             let built = bundle::build(manifest, &folders).unwrap();
             let dest = std::env::temp_dir().join(format!("nettai-plays-{game}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dest);
-            let hash = content_hash(&bundle::gzip(&built.tar), built.id, &dest, game);
+            let hash = hashes(&bundle::gzip(&built.tar), built.id, &dest, game);
             let _ = std::fs::remove_dir_all(&dest);
             let (checkout, _) = nettai_content::load::load_battle(&content, game).unwrap_or_else(|r| panic!("{game}: {r}"));
-            assert_eq!(hash.unwrap(), checkout.hash(), "{game}");
+            assert_eq!(hash.unwrap(), (checkout.hash(), checkout.numbering()), "{game}");
         }
     }
 
@@ -650,16 +646,16 @@ mod tests {
                 eprintln!("{game}: nothing for {line} yet");
                 continue;
             };
-            assert_eq!(published.iter().map(|p| p.revision).collect::<Vec<_>>(), (1..=published.len() as u32).collect::<Vec<_>>());
+            assert!(published.windows(2).all(|w| w[0].version < w[1].version), "{game}: in version order, none twice");
             for p in published {
                 let gz = fetch(p.url().unwrap());
-                assert_eq!(gz.len() as u64, p.size, "{game} r{}", p.revision);
+                assert_eq!(gz.len() as u64, p.size, "{game} {}", p.version);
                 let dest = std::env::temp_dir().join(format!("nettai-site-{game}-{}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&dest);
-                let hash = content_hash(&gz, p.id, &dest, game);
+                let hash = hashes(&gz, p.id, &dest, game);
                 let _ = std::fs::remove_dir_all(&dest);
-                assert_eq!(hash.unwrap(), p.content_hash, "{game} r{}", p.revision);
-                eprintln!("{game} r{}: {}, content hash {:016x}", p.revision, p.id, p.content_hash.0);
+                assert_eq!(hash.unwrap().0, p.content_hash, "{game} {}", p.version);
+                eprintln!("{game} {}: {}, content hash {}", p.version, p.id, p.content_hash);
                 checked += 1;
             }
         }

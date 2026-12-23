@@ -94,8 +94,8 @@ or Steam's), nothing else; `nettai_content::index::games` lists the games
 the content has. A game's chips without a use yet (a port's unwritten
 chips) aren't required by its init.luau, so they don't load. Every loader
 does the same (the editor, the tools' `load_battle`, the EXE5 replays, the
-static audit), and the content then is what loaded: its hash, which
-netplay's handshake compares, covers exactly that. The battle is the
+static audit), and the content then is what loaded, and its hash
+covers exactly that. The battle is the
 content's alone: the assets it names, their handles and its sprites' timing
 are its own (docs/design/content-model-v2.md §6.3), so a headless host
 (`nettai_content::load::load_battle`: the tools' battles, the training pool)
@@ -658,11 +658,10 @@ host calls, in order:
 - **The lobby and the handshake** (`nettai_frontend::lobby`, rollback.md
   §4.7) check that both players run the same netplay protocol, the same
   engine's minor version (`lobby::netplay_line`: "0.7" of 0.7.3; patch
-  releases play together, a minor release doesn't), the same game (a match is of one), the same content
-  (`Content::hash`: the definitions, scripts and rule tables, the asset
-  names and the sprites' animations' timing, all the content's) and
-  the same background pool (`Compat::backgrounds`, its identity: the hash
-  leaves it out, and a round's background may be any of it), and
+  releases play together, a minor release doesn't), the same game (a match is of one), content
+  of the same minor version (`Content::series`, its manifest's: 1.0 of 1.0.2) and
+  the same background pool (`Compat::backgrounds`, its identity: the version
+  doesn't cover it, and a round's background may be any of it), and
   refuse a mismatch on both sides, each with a reason its host can say
   (`Reason::DifferentVersion`, `DifferentGame`, `DifferentContent`). A lobby
   that waits on content (the app's: `Lobby::wait_on_content`) first has its
@@ -3060,9 +3059,9 @@ memory in proportion.
 nettai-replay holds the format alone and runs no engine:
 
 ```text
-file   := "NTRP", layout (a byte: 1), head, info, match, input
+file   := "NTRP", format version (string), head, info, match, input
 head   := "HEAD", length (u32), engine version (string), game (string),
-          content hash (u64), the first battle's digest before any tick (u64)
+          content version (string), the first battle's digest before any tick (u64)
 info   := "INFO", length (u32), when (u64: unix seconds), the side that
           recorded (a byte), the kind of match (a byte: 0 offline, 1 online),
           open setups (a byte: 0 no, 1 yes), the players' names by side
@@ -3083,7 +3082,7 @@ Numbers are little-endian; a side's buttons are written when they change
 is kept every 60 ticks of the set and at each round's end (the reader takes
 any). A tick that changes nothing is one byte: a three-minute round is about
 15 KB. The layout byte is the container's (this is layout 1); what a match
-holds is pinned by the content hash, nothing else. A file of another layout
+holds is pinned by the content's major and minor version, nothing else. A file of another layout
 is refused as another version's (`ReadError::OtherLayout`). A replay whose
 match makes another first battle than it recorded is refused
 (`Refused::OtherVersion`), as any is once the engine or the content has moved
@@ -3091,7 +3090,7 @@ on.
 
 **The match** (nettai-match's `binary`, which the netplay offer uses too) is
 read against the content the head names: definitions by their handles (the
-same on every load of content of that hash), and nothing by
+same in every content of that major and minor version), and nothing by
 name but a round's background, which may be any game's (the background pool),
 by its game and its name in that game's content:
 

@@ -204,10 +204,10 @@ not on file order, require order or hash-map order; the spike loaded the same mo
 same handles. Content with more than 65,535 definitions in one registry is refused.
 
 Handles are what battle state holds (an object's kind, a hand's chips, a navi's form, a state field of type
-`chip`). They are valid only with the content that made them: the round's setup carries the content hash, and
+`chip`). They are valid only with the content that made them: the round's setup carries the content's major and minor version, and
 `Battle::new` refuses other content, as it does today. A key with no `id` is as fixed as one with an id: it depends only
 on the modules' text (what the root and the modules' results hold, and where), so the same content gives the same keys and the same handles on every machine and every run, and
-both peers of a netbattle, whose offers carry the content hash, intern alike. The digest covers handles; messages
+both peers of a netbattle, whose offers carry the content's version, intern alike. The digest covers handles; messages
 name a definition by its key, with its module.
 
 `Content::names` keeps each registry's keys by handle and the reverse map (a `BTreeMap`), for messages, for
@@ -850,6 +850,7 @@ A manifest (`nettai_content_api::packs::PackManifest`) says what the pack is, an
 ```toml
 id = "exe6"
 kind = "game"          # or "support"
+version = "1.0.0"      # a game's alone: what plays with what (docs/content.md, "Versions")
 depends = ["exelib"]   # the support packs it requires from
 ```
 
@@ -2441,7 +2442,7 @@ pub struct Content {
 | `SoundCue::Effect(SoundId)` | `SoundCue::Effect(SoundHandle)` |
 
 Setups can be written by name (a `SetupFile` with chip keys and codes, navi and form keys, a stage key) and are
-resolved against `Content::names`; netplay peers exchange handles once their content hashes agree.
+resolved against `Content::names`; netplay peers exchange handles once their content's versions agree.
 
 ### 7.3 The define phase and the loader
 
@@ -2478,7 +2479,7 @@ function ids in its registries (a kind's `update`, an action's `update`, a weapo
 
 **The runtime is not part of a battle.** `Battle` holds no runtime handle: a battle is plain data and `Send` by
 construction, and a snapshot is a clone (the `unsafe impl Send` on snapshots and its guard are gone). Each thread
-keeps runtimes in a small cache keyed by the content hash, which the battle's setup already carries
+keeps runtimes in a small cache keyed by the content hash, which the content keeps
 (`RoundSetup::content`), and a content call on a battle uses its thread's runtime for that hash; a battle moved to
 another thread steps there with that thread's runtime, identically. Code that wants a particular runtime (one
 loaded with native code, a fresh VM halfway through a battle, edited scripts in tests) runs under
@@ -2907,9 +2908,9 @@ games keep every sprite timed as the test content's navi is.)
 
 - **State** holds handles (`u16`) where it held numbers; `Battle: Clone`, `save_state`/`load_state` and the
   digest are unchanged in mechanism. The digest's hash of a handle is as stable as its content.
-- **Intern order** is byte-wise key order per registry (§2.3); two peers with the same content hash have the same
+- **Intern order** is byte-wise key order per registry (§2.3); two peers with the same major and minor version have the same
   handles.
-- **Setup and inputs**: `RoundSetup` carries handles (navi, form, folders, stage) and the content hash; inputs
+- **Setup and inputs**: `RoundSetup` carries handles (navi, form, folders, stage) and the content's major and minor version; inputs
   are buttons, as today. Setups written by name resolve to the same handles on both peers.
 - **The content hash** covers the canonical definition tree (every definition, reference and function slot),
   the module sources (the functions' code), the roles, and the assets the simulation reads (asset names and

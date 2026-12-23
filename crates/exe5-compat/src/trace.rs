@@ -1132,7 +1132,7 @@ impl Round {
             }
         };
         Ok(RoundSetup {
-            content: content.hash(),
+            content: content.series(),
             settings,
             navi_stats: [stats(0)?, stats(1)?],
             // (The RNG2 the send starts from: the rules' send draws from it

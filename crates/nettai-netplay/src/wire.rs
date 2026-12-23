@@ -1,13 +1,13 @@
 //! Byte codecs for what the handshake carries between peers (the
 //! lobby's `Hello`, nettai-frontend's `lobby`): its versions, the game, the
-//! content's hash, the nonce. (What a player brings to the match is the
+//! content's version, the nonce. (What a player brings to the match is the
 //! frontend's to encode: a side in nettai-match's binary.)
 //!
 //! Integers above a byte are LEB128 (rennet's varints).
 
 use std::io;
 
-use nettai_battle::ContentHash;
+use nettai_content_api::ContentVersion;
 
 use crate::protocol::invalid;
 
@@ -144,16 +144,14 @@ impl Wire for String {
     }
 }
 
-impl Wire for ContentHash {
+impl Wire for ContentVersion {
     fn write(&self, w: &mut Writer) {
-        w.0.extend_from_slice(&self.0.to_le_bytes());
+        w.put(&self.major);
+        w.put(&self.minor);
+        w.put(&self.patch);
     }
-    fn read(r: &mut Reader) -> io::Result<ContentHash> {
-        let mut b = [0u8; 8];
-        for x in &mut b {
-            *x = r.byte()?;
-        }
-        Ok(ContentHash(u64::from_le_bytes(b)))
+    fn read(r: &mut Reader) -> io::Result<ContentVersion> {
+        Ok(ContentVersion { major: r.get()?, minor: r.get()?, patch: r.get()? })
     }
 }
 
@@ -177,7 +175,7 @@ mod tests {
         assert_eq!(roundtrip(&300u16), 2);
         roundtrip(&0xDEAD_BEEFu32);
         roundtrip(&true);
-        assert_eq!(roundtrip(&ContentHash(0x0123_4567_89AB_CDEF)), 8);
+        assert_eq!(roundtrip(&ContentVersion::new(1, 2, 300)), 4);
         roundtrip(&"nettai".to_string());
         assert!(from_bytes::<bool>(&[2]).is_err());
         assert!(from_bytes::<u16>(&[0x80, 0x80, 0x04]).is_err(), "out of range");

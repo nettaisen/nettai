@@ -64,7 +64,7 @@ impl Recorder {
         let head = Head {
             engine: ENGINE.to_string(),
             game: content.game().to_string(),
-            content: content.hash().0,
+            content: content.version().to_string(),
             start: Set::of(content, m, seed).start().digest(),
         };
         let bytes = nettai_match::binary::match_bytes(content, m)?;
@@ -193,7 +193,7 @@ pub struct ReplayPlayer {
 /// than the recording's. (What a host makes ready before it opens the
 /// replay: `crate::preload::Preload::new` takes the set.)
 pub fn set_of(content: &Arc<Content>, replay: &Replay) -> Result<Set, Refused> {
-    replay.head.require(ENGINE, content.game(), content.hash().0)?;
+    replay.head.require(ENGINE, content.game(), &content.version().to_string())?;
     let m = nettai_match::binary::read_match(content, &replay.match_bytes).map_err(|e| Refused::BadMatch(format!("the replay's match doesn't read: {e}")))?;
     let problems = nettai_match::check_match(content, &m);
     if !problems.is_empty() {
@@ -791,17 +791,18 @@ pub(crate) mod tests {
         let other_game = ReplayPlayer::new(&five, &replay, None).err().unwrap();
         assert_eq!(other_game, Refused::OtherGame { replay: "exe6".into(), here: "exe5".into() });
         assert_eq!(other_game.to_string(), "the replay is of exe6, not exe5");
-        // Another version's: the content's hash, the engine's minor
-        // version, or a first battle that isn't the recording's.
-        let changes: [fn(&mut Replay); 3] = [|r| r.head.content ^= 1, |r| r.head.engine = "999.0.0".into(), |r| r.head.start ^= 1];
+        // Another version's: the content's minor version, the
+        // engine's, or a first battle that isn't the recording's.
+        let changes: [fn(&mut Replay); 3] = [|r| r.head.content = "999.0.0".into(), |r| r.head.engine = "999.0.0".into(), |r| r.head.start ^= 1];
         for change in changes {
             let mut other = replay.clone();
             change(&mut other);
             let refused = ReplayPlayer::new(&content, &other, None).err().unwrap();
             assert!(matches!(refused, Refused::OtherVersion(_)), "{refused:?}");
         }
-        // (A patch release of its engine plays it.)
+        // (A patch release of its engine, or of its content, plays it.)
         let mut patched = replay.clone();
+        patched.head.content = format!("{}.99", content.series());
         patched.head.engine = format!("{}.99", nettai_replay::line(ENGINE));
         assert!(ReplayPlayer::new(&content, &patched, None).is_ok());
         let mut moved = replay.clone();

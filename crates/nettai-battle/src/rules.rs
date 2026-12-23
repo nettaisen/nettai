@@ -1092,7 +1092,7 @@ mod tests {
     /// The same on `content`: the test content with its rules patched
     /// (`testing::with_rules`).
     fn started_on(mut setup: RoundSetup, content: std::sync::Arc<Content>) -> Battle {
-        setup.content = content.hash();
+        setup.content = content.series();
         let mut b = Battle::new(setup, content);
         for _ in 0..3 {
             b.tick(&[PlayerTick::default(); 2], Default::default());

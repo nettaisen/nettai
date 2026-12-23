@@ -32,8 +32,8 @@ game's `depends.lock` names its support packs' commits. It needs no ROMs. `netta
 A game can have backgrounds, sprites and songs of its own, beside the ones extracted from its ROMs: pictures as
 indexed PNGs in the GBA's colors, songs as MIDI files (with WAV recordings for instruments). One given the name of
 a ROM asset replaces it wherever that name is used (a reskin). A game's backgrounds, music and sprites' looks are
-presentation, so they are stated in three files of its folder, not in its modules, and changing them leaves the
-content's hash (what two players compare to play together) as it was: `backgrounds.toml` (the background its link
+presentation, so they are stated in three files of its folder, not in its modules, and changing them alone is a patch
+version ("Versions", below): `backgrounds.toml` (the background its link
 battle stages are drawn on, those its link battles pick one of at random, and each background's music),
 `music.toml` (the battle themes a player may pick, and songs of its own) and `sprites.toml` (sprites of its own,
 and the ROMs' sprites timed otherwise). A background is 16 colors, each side a multiple of 8 pixels:
@@ -139,16 +139,35 @@ The app downloads each game's content from the game's site (`https://nettai.n1gp
 this repository. To publish a game's content for this engine's version line, once the game's and exelib's
 repositories have the commits on main and this checkout's submodules point at them:
 
+Raise the game's version first (below): each release is a version past the last.
+
 ```sh
-cargo run --release -p nettai-content -- publish exe6 --dry-run   # check, bundle and hash it; show the release
+cargo run --release -p nettai-content -- publish exe6 --dry-run   # check and bundle it; show the release
 cargo run --release -p nettai-content -- publish exe6             # make the release
 ```
 
-This needs `gh` signed in with write access to the game's repository. No ROM is read: the content hash covers the
-content alone. The release (`0.16-r1`, `0.16-r2`, ...) holds the bundle, and the repository's Pages workflow then
-puts it on the site. Publishing refuses a dirty or unpushed submodule, content that doesn't type-check, and a bundle
-identical to the line's newest. The full procedure is in
+This needs `gh` signed in with write access to the game's repository. No ROM is read.
+The release (`0.31-1.0.0`: the content line, then the game's version) holds the bundle, and the repository's Pages
+workflow then puts it on the site. Publishing refuses a dirty or unpushed submodule, content that doesn't type-check,
+and a version that isn't past the line's newest. The full procedure is in
 [design/content-deployment.md](design/content-deployment.md) §4.
+
+### Versions
+
+A game's `manifest.toml` states its content's version (`version = "1.0.0"`). It is yours to choose, and it alone says
+what plays with what: two players play together, and a replay plays, on content of the same major and minor version.
+
+- **Patch** (1.0.0 to 1.0.1): matches play as they did. Text, looks, backgrounds and music; a fix to code no match could
+  have run through without stopping.
+- **Minor or major** (1.0.0 to 1.1.0): anything else. Any change to how a match plays, however small, and any
+  definition, asset name or state field added, removed or renamed: a battle and a replay hold those by number, and one
+  more moves the numbers of the rest.
+
+exelib has no version. Each game bundles it, so a change to it is a change to every game that takes it.
+
+Nothing stops a wrong patch version: two players would desync partway through a match (the digests they compare end
+it), and old replays would play out otherwise. `publish` says so where a version calls itself compatible with the
+line's newest and the code, or the numbering, changed; what to do about it is up to you.
 
 ### Changing exelib
 

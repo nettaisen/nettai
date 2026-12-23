@@ -826,7 +826,7 @@ impl Round {
         });
         let [p0, p1] = players;
         Ok(RoundSetup {
-            content: content.hash(),
+            content: content.series(),
             settings,
             navi_stats: [side_stats(0)?, side_stats(1)?],
             // (The RNG2 the send starts from: the rules' send draws from it

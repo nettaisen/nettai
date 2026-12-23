@@ -5,6 +5,7 @@
 //! ```toml
 //! id = "exe6"
 //! kind = "game"          # or "support"
+//! version = "1.0.0"      # a game's alone
 //! depends = ["exelib"]   # the support packs it requires from
 //! ```
 //!
@@ -55,6 +56,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::keys;
+use crate::version::ContentVersion;
 
 /// A pack's manifest, in its folder.
 pub const MANIFEST: &str = "manifest.toml";
@@ -95,15 +97,29 @@ pub enum PackKind {
 /// game's init.luau requires that; its recipe, which the root gives as its
 /// `extract`, says what it extracts from, docs/design/extraction-recipes.md
 /// §4.2).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     /// Its name, its folder's (`exe6`).
     pub id: String,
     pub kind: PackKind,
+    /// A game's content's version, its support packs' behavior included: the
+    /// developer's word on what plays with what ([`ContentVersion`]). A
+    /// support pack has none. (None for a game held in memory: a test's.)
+    #[serde(default)]
+    pub version: Option<ContentVersion>,
     /// The support packs it requires modules of, by name.
     #[serde(default)]
     pub depends: Vec<String>,
+}
+
+impl std::hash::Hash for PackManifest {
+    /// All but the version: a content's hash says what its code is, whatever
+    /// version it is called.
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        let PackManifest { id, kind, version: _, depends } = self;
+        (id, kind, depends).hash(h);
+    }
 }
 
 impl PackManifest {
@@ -113,6 +129,11 @@ impl PackManifest {
         let m: PackManifest = toml::from_str(text).map_err(|e| format!("{at}: {e}"))?;
         if !keys::valid_root_name(&m.id) {
             return Err(format!("{at}: id {:?} is no pack's name (lowercase words in _)", m.id));
+        }
+        match (m.kind, m.version) {
+            (PackKind::Game, None) => return Err(format!("{at}: a game pack states its content's version (version = \"1.0.0\")")),
+            (PackKind::Support, Some(_)) => return Err(format!("{at}: a support pack has no version: it goes with the games that depend on it, under theirs")),
+            _ => {}
         }
         for (i, u) in m.depends.iter().enumerate() {
             if u == &m.id {
@@ -653,21 +674,25 @@ mod tests {
     }
 
     fn pack(id: &str, kind: PackKind, depends: &[&str]) -> (String, PackManifest) {
-        (id.into(), PackManifest { id: id.into(), kind, depends: depends.iter().map(|u| u.to_string()).collect() })
+        (id.into(), PackManifest { id: id.into(), kind, version: None, depends: depends.iter().map(|u| u.to_string()).collect() })
     }
 
     #[test]
     fn a_manifest_reads() {
-        let m = PackManifest::parse("id = \"exe6\"\nkind = \"game\"\ndepends = [\"exelib\"]\n", "exe6/manifest.toml").unwrap();
+        let m = PackManifest::parse("id = \"exe6\"\nkind = \"game\"\nversion = \"1.2.3\"\ndepends = [\"exelib\"]\n", "exe6/manifest.toml").unwrap();
         assert_eq!((m.kind, m.depends.as_slice()), (PackKind::Game, ["exelib".to_string()].as_slice()));
-        assert_eq!(m.entry(), Some("exe6:init".to_string()));
+        assert_eq!((m.entry(), m.version), (Some("exe6:init".to_string()), Some(ContentVersion::new(1, 2, 3))));
         let m = PackManifest::parse("id = \"exelib\"\nkind = \"support\"\n", "exelib/manifest.toml").unwrap();
         assert_eq!((m.kind, m.entry()), (PackKind::Support, None));
+        // A game states its version, and a support pack has none.
+        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\n", "x").unwrap_err().contains("states its content's version"));
+        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\nversion = \"1.2\"\n", "x").unwrap_err().contains("major.minor.patch"));
+        assert!(PackManifest::parse("id = \"x\"\nkind = \"support\"\nversion = \"1.0.0\"\n", "x").unwrap_err().contains("has no version"));
         // What it holds isn't the manifest's.
-        let e = PackManifest::parse("id = \"x\"\nkind = \"game\"\n[definitions]\nchips = [\"a\"]\n", "x/manifest.toml").unwrap_err();
+        let e = PackManifest::parse("id = \"x\"\nkind = \"game\"\nversion = \"1.0.0\"\n[definitions]\nchips = [\"a\"]\n", "x/manifest.toml").unwrap_err();
         assert!(e.starts_with("x/manifest.toml: ") && e.contains("unknown field `definitions`"), "{e}");
-        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\nweapons = []\n", "x").is_err(), "no other field");
-        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\ndepends = [\"x\"]\n", "x").unwrap_err().contains("depends on itself"));
+        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\nversion = \"1.0.0\"\nweapons = []\n", "x").is_err(), "no other field");
+        assert!(PackManifest::parse("id = \"x\"\nkind = \"game\"\nversion = \"1.0.0\"\ndepends = [\"x\"]\n", "x").unwrap_err().contains("depends on itself"));
     }
 
     /// A manifest says what the pack is and nothing more: what a game
@@ -675,7 +700,7 @@ mod tests {
     /// locales' text tables are theirs.
     #[test]
     fn a_manifest_declares_no_recipe_and_no_text() {
-        let head = "id = \"exe6\"\nkind = \"game\"\n";
+        let head = "id = \"exe6\"\nkind = \"game\"\nversion = \"1.0.0\"\n";
         let e = PackManifest::parse(&format!("{head}[extract]\nroms = [\"BR6E\"]\n"), "exe6/manifest.toml").unwrap_err();
         assert!(e.contains("unknown field `extract`"), "{e}");
         let e = PackManifest::parse(&format!("{head}text = [\"game\"]\n"), "exe6/manifest.toml").unwrap_err();

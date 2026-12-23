@@ -76,7 +76,8 @@ use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::{Dialog, Shell};
 use crate::sound::Cue;
 use anypad::Button;
-use nettai_battle::{BattleResult, ContentHash};
+use nettai_battle::BattleResult;
+use nettai_content_api::ContentVersion;
 use nettai_frontend::driver::{Driver, StopReason};
 use nettai_frontend::lobby::{Agreement, Settings};
 use nettai_frontend::netplay::{NetOptions, NetPlayer};
@@ -212,17 +213,15 @@ enum Stage {
 }
 
 /// What is done about the other player's content, where it isn't this side's (docs/design/content-deployment.md
-/// §5, "Netplay"). Where its hash isn't this side's, both play the newer revision, the side without it downloading
-/// it: those states are of the other's content's hash. Where its background pool isn't this side's, both take
+/// §5, "Netplay"). Where its minor version isn't this side's, both play the newer, the side without it downloading
+/// it: those states are of the other's content's version. Where its background pool isn't this side's, both take
 /// every game's newest content: those are of the other's pool's identity.
 enum Switch {
-    /// Their revision is looked for: their game's index read again; done once it has been.
-    Finding(ContentHash, Rc<Cell<bool>>),
     /// Theirs is newer: it is being downloaded (what came of it, once it has), then the game loaded again on it.
-    Fetching(ContentHash, Rc<RefCell<Option<Result<(), String>>>>),
-    Reloading(ContentHash),
+    Fetching(ContentVersion, Rc<RefCell<Option<Result<(), String>>>>),
+    Reloading(ContentVersion),
     /// Theirs is older: this side waits for them to take its own.
-    Waiting(ContentHash),
+    Waiting(ContentVersion),
     /// Every game's newest content is being taken (what came of it, once it has), the catalog and the indexes read
     /// again.
     Updating(u64, Rc<RefCell<Option<crate::contents::Updated>>>),
@@ -1357,12 +1356,11 @@ fn recorder(content: &std::sync::Arc<nettai_battle::Content>, agreed: &Agreement
 impl Play {
     /// The other player's content, where it isn't this side's.
     ///
-    /// Its hash isn't this side's (`Lobby::their_content`): both play the newer revision. This side's revision is
-    /// the bundle its game is loaded from; theirs is found in the store or the game's index (read again where it
-    /// isn't listed). Theirs newer: it is downloaded and the game loaded again on it, and the lobby plays it
-    /// ([`Lobby::replace_content`], the build made again of it); theirs older: this side waits for them to take its
-    /// own. Neither found, or the same revision of other content, or development's content: the lobby refuses, the
-    /// reason said to both.
+    /// Its minor version isn't this side's (`Lobby::their_content`): both play the newer. Theirs newer: the newest
+    /// bundle of its series is taken from the store or the game's index (read again where it isn't listed), the game
+    /// loaded again on it, and the lobby plays it ([`Lobby::replace_content`], the build made again of it); theirs
+    /// older: this side waits for them to take its own. Where the newer can't be had, the side that needs it
+    /// refuses, the reason said to both. (Development's lobby refuses at once.)
     ///
     /// Its background pool isn't this side's (`Lobby::their_backgrounds`): this side takes every game's newest
     /// content, whatever Settings say (`contents::fetch_every_newest`), and where that changed its game's content or
@@ -1387,15 +1385,8 @@ impl Play {
             }
             return;
         };
-        let refuse = |play: &mut Play, why: String| play.refuse_content(&format!("playing {game} with the other player's content {theirs}"), why);
+        let refuse = |play: &mut Play, why: String| play.refuse_content(&format!("playing {game} with the other player's content, {theirs}"), why);
         match self.switch.take() {
-            Some(Switch::Finding(of, done)) if of == theirs => {
-                if !done.get() {
-                    self.switch = Some(Switch::Finding(of, done));
-                    return;
-                }
-                self.decide_content(shell, &game, theirs, false, &refuse);
-            }
             Some(Switch::Fetching(of, done)) if of == theirs => match done.borrow_mut().take() {
                 None => self.switch = Some(Switch::Fetching(of, done.clone())),
                 Some(Err(why)) => refuse(self, why),
@@ -1403,7 +1394,7 @@ impl Play {
                     if shell.play_newest(&game) {
                         self.switch = Some(Switch::Reloading(theirs));
                     } else {
-                        refuse(self, format!("{theirs} isn't {game}'s newest content in the store"));
+                        refuse(self, format!("{}.x isn't {game}'s newest content in the store", theirs.series()));
                     }
                 }
             },
@@ -1416,15 +1407,16 @@ impl Play {
                     }
                     return;
                 };
-                if ready.content().hash() != theirs {
-                    return refuse(self, format!("{game} loaded on the content downloaded plays {}", ready.content().hash()));
+                let loaded = ready.content().version();
+                if loaded.series() != theirs.series() {
+                    return refuse(self, format!("{game} loaded on the content downloaded is {loaded}"));
                 }
                 if let Err(why) = self.play_reloaded(shell, &game, ready.content(), "the other's content") {
                     refuse(self, why);
                 }
             }
             Some(Switch::Waiting(of)) if of == theirs => self.switch = Some(Switch::Waiting(of)),
-            _ => self.decide_content(shell, &game, theirs, true, &refuse),
+            _ => self.decide_content(shell, &game, theirs, &refuse),
         }
     }
 
@@ -1520,49 +1512,26 @@ impl Play {
     }
 
     /// Which side takes the other's content ([`Play::follow_content`]): `theirs` is the other player's content's
-    /// hash; with `look`, their game's index may be read again first where their revision isn't known.
-    fn decide_content(&mut self, shell: &Shell, game: &str, theirs: ContentHash, look: bool, refuse: &dyn Fn(&mut Play, String)) {
-        let mine = shell.ready().and_then(|(_, ready)| crate::contents::stored_at(&ready.loaded.game.dir)).map(|s| s.record.revision);
-        let Some(mine) = mine else {
-            return refuse(self, "this side plays content of no revision (development's)".into());
-        };
-        let Some(their_revision) = crate::contents::revision_of(game, theirs) else {
-            if !look {
-                return refuse(self, format!("{game}'s index lists no content {theirs} for nettai {}", crate::contents::line()));
-            }
-            let (done, game) = (Rc::new(Cell::new(false)), game.to_string());
-            let told = done.clone();
-            let started = slint::spawn_local(async move {
-                let read = async { crate::contents::fetch_catalog().await?; crate::contents::fetch_index(&game).await };
-                if let Err(why) = read.await {
-                    crate::errors::log(&format!("reading {game}'s index for the other player's content"), &why);
-                }
-                told.set(true);
-            });
-            return match started {
-                Ok(_) => self.switch = Some(Switch::Finding(theirs, done)),
-                Err(why) => refuse(self, format!("reading the index couldn't start: {why}")),
+    /// version, of another series than this side's.
+    fn decide_content(&mut self, shell: &Shell, game: &str, theirs: ContentVersion, refuse: &dyn Fn(&mut Play, String)) {
+        let Some((_, ready)) = shell.ready() else { return refuse(self, format!("{game} isn't loaded")) };
+        if theirs < ready.content().version() {
+            self.switch = Some(Switch::Waiting(theirs));
+            return;
+        }
+        let (done, game) = (Rc::new(RefCell::new(None)), game.to_string());
+        let told = done.clone();
+        let started = slint::spawn_local(async move {
+            let fetched = match crate::contents::fetch_series(&game, theirs.series()).await {
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => Err(format!("{game}'s index lists no {}.x for content line {}", theirs.series(), crate::contents::line())),
+                Err(why) => Err(why),
             };
-        };
-        match their_revision.cmp(&mine) {
-            std::cmp::Ordering::Less => self.switch = Some(Switch::Waiting(theirs)),
-            std::cmp::Ordering::Equal => refuse(self, format!("both play r{mine}, of other content")),
-            std::cmp::Ordering::Greater => {
-                let (done, game) = (Rc::new(RefCell::new(None)), game.to_string());
-                let told = done.clone();
-                let started = slint::spawn_local(async move {
-                    let fetched = match crate::contents::fetch_playing(&game, theirs).await {
-                        Ok(Some(_)) => Ok(()),
-                        Ok(None) => Err(format!("no bundle of {game} plays {theirs}")),
-                        Err(why) => Err(why),
-                    };
-                    *told.borrow_mut() = Some(fetched);
-                });
-                match started {
-                    Ok(_) => self.switch = Some(Switch::Fetching(theirs, done)),
-                    Err(why) => refuse(self, format!("the download couldn't start: {why}")),
-                }
-            }
+            *told.borrow_mut() = Some(fetched);
+        });
+        match started {
+            Ok(_) => self.switch = Some(Switch::Fetching(theirs, done)),
+            Err(why) => refuse(self, format!("the download couldn't start: {why}")),
         }
     }
 }

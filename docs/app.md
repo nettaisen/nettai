@@ -3762,8 +3762,8 @@ its own, started when it first asks something, and takes what the thread found a
   window's resolution. The box is empty until the selected replay's own still has come: a still is never shown
   beside another replay than its own.
 
-**A replay made on other content** (another revision of the game's: its head's content hash isn't the game's
-own) plays on the content it was made on, found in the content store or downloaded while it is selected, and the
+**A replay made on other content** (another minor version of the game's than its
+own) plays on content of the version it was made on, found in the content store or downloaded while it is selected, and the
 game loaded on it beside its own (§20). **A replay that can't be played is a row, not a failure.** A file that
 doesn't read (`ReadError`), a replay whose head names another engine, one whose content the store hasn't and its
 game's index doesn't list ("The content this replay was made with isn't available, so it can't be played."), one
@@ -4623,9 +4623,8 @@ bundles on the game's site, and the app downloads it (docs/design/content-deploy
 
 **Where it is** (`contents.rs`). In the data folder's `content/`, the store (`nettai_content::store`): each bundle
 unpacked in a folder named by its id (`content/<id>/`, a content directory: `bundle.toml`, `exe6/`, `exelib/`), its
-record beside it (`content/<id>.toml`: its game, line and revision, the content hash its index gives it, and the
-one computed here), and the catalog and the indexes as last read (`catalog.json`, `<game>.index.json`). A game plays
-the newest revision of the app's engine line (`0.11`) in the store; its assets are extracted from its ROMs by that
+record beside it (`content/<id>.toml`: its game, line and version), and the catalog and the indexes as last read (`catalog.json`, `<game>.index.json`). A game plays
+the newest version of the app's content line (`0.31`) in the store; its assets are extracted from its ROMs by that
 content's recipe as it loads (§17). A build run from the repository, or with `$NETTAI_CONTENT`, plays every game from that content directory
 instead, and downloads nothing for it.
 
@@ -4636,7 +4635,7 @@ extractor reads. At start, on the window's loop (`slint::spawn_local`; the files
 `nettai_threads::off_thread`): the catalog is read, then each game's index, and the newest bundle of the line
 downloaded where the store hasn't it, the game shown first, checked against its id as it is unpacked. A game the
 store has no content of is downloaded whatever Settings say, the first start included; Settings → General → Check
-for updates off stops only the look for newer revisions of the games that have some (the app's own updates, §19,
+for updates off stops only the look for newer versions of the games that have some (the app's own updates, §19,
 the same). A start without a connection plays what the store has, by the catalog and the indexes kept. A request
 gives up on a site that doesn't answer (`http.rs`: 10 seconds to connect, 30 with nothing heard; the browser's
 `fetch` has its own), and once the catalog or a game's download has failed, the games left fail with it, unasked:
@@ -4653,11 +4652,6 @@ back later.": every index empty for the line), a game with none published for th
 that is loaded when its newer content arrives plays it from the next time the main menu shows with nothing over it,
 loaded again behind the bar.
 
-**What a bundle plays.** The first time a game is loaded from a bundle, the content hash it computes (the bundle's
-alone: no ROM is read for it) is checked against the one its index gave (`contents::verify`), and recorded. A bundle
-that plays another is taken out of the store (the reason in the log), and the game loads its next newest; with none,
-it can't be played.
-
 **Assets that can't draw it.** A game's content names its assets itself (docs/design/content-model-v2.md §6.3); the
 assets extracted from its ROMs draw and play them. As the game loads, they are checked against the content
 (`nettai_content::load::asset_numbers`): they have every asset the content names. Assets that haven't are a load
@@ -4665,54 +4659,49 @@ failure naming the asset (content whose recipe doesn't extract what it names). A
 ROM's, or the game's `sprites.toml`'s), drawing's alone: the battle counts steps. Before a bundle is published,
 `nettai-content check <game>` holds the same to it (docs/tools.md, "The content check").
 
-**Replays** (§16). A replay plays on the content its head names: the game's own where the hashes match, else the
-store's bundle that plays its hash, or the one the game's index lists for it, downloaded while the replay is
-selected (the index read again, once a visit, where it lists no such hash). The game is loaded on it beside its own
+**Replays** (§16). A replay plays on the content its head names: the game's own where it is of the same major and
+minor version, else the store's newest bundle of that, or the newest the game's index lists, downloaded while the replay is
+selected (the index read again, once a visit, where it lists none). The game is loaded on it beside its own
 (`Games::want_other`: the last two kept; its content read first, on a thread, for the ROMs its recipe states, then
 its parts on a thread, its assets extracted by that content's recipe,
 its runtime on the window's thread, about a second with the window still), and the replay's still, its
 play-out, the viewer, its thumbnails, its index threads and its export are that load's. WATCH is unavailable until
 it is ready; a replay of the queue waits for it.
 
-**Online** (§4). The lobby compares content hashes, as before; but the app's lobby waits on other content
-(`Lobby::wait_on_content`; development's refuses it at once, as its content has no revision). While the hashes
-differ, neither takes the other's lobby, and each finds the other's revision (its store's, else the game's index,
-read again where it isn't listed). Both play the newer: the side with the older revision downloads the newer, its
-game loaded again on it behind the bar, and its lobby takes the new content and the player's build made again of it
-(`Lobby::replace_content`: not ready); the side with the newer waits. Content no index lists, the same revision of
-other content, or development's content is refused for its content (`Lobby::refuse_content`), each side told the
-content differs.
+**Online** (§4). The lobby compares the contents' major and minor versions, but the app's lobby waits on another
+(`Lobby::wait_on_content`; development's refuses it at once). While they differ, neither takes the other's lobby. Both
+play the newer: the side with the older downloads the newest bundle of the newer's major and minor version (the game's
+index read again where it isn't listed), its game loaded again on it behind the bar, and its lobby takes the new content
+and the player's build made again of it (`Lobby::replace_content`: not ready); the side with the newer waits. A side
+that can't have the newer refuses (`Lobby::refuse_content`), each side told the content differs.
 
 The background pool (every game's backgrounds, §1) comes from every game's content, so two players of the same
-content may still differ in it: one has another game's newer revision. The app's lobby waits on that too
-(`Lobby::their_backgrounds`; development's refuses it at once). Each side takes every game's newest revision
+content may still differ in it: one has another game's newer version. The app's lobby waits on that too
+(`Lobby::their_backgrounds`; development's refuses it at once). Each side takes every game's newest version
 whatever Settings say (`contents::fetch_every_newest`: Check for updates off, or a start without a connection, as
 well), and where its game's content or the pool changed, its game is loaded again behind the bar, the same as for
-the other player's revision above, and its lobby takes the new content and the build made again of it (not ready).
+the other player's version above, and its lobby takes the new content and the build made again of it (not ready).
 Then it tells the lobby what it couldn't have (`Lobby::updated_backgrounds`), and the lobby compares again: the side
 that had everything already waits for the other, and both come to the same pool. Only a side that couldn't have
 something (the catalog, or a game's bundle) refuses, once the pools still differ, the reason naming it (in the log of
 each side; each player is told the content differs). Two sides whose readings of the sites differ (a cache not
 caught up) wait until one leaves. Replays are untouched: each round's background is kept by name.
 
-Nothing on the wire changes, and an app of the line before the store refuses other content as it always did.
-
-**What has run.** Tests: the store (bundles kept by id and found by revision and hash, what a storing cut short
-leaves tidied); a bundle's hash checked against its index's; the download from a site of the tests' own, served on
+**What has run.** Tests: the store (bundles kept by id and found by version, what a storing cut short
+leaves tidied); the download from a site of the tests' own, served on
 this machine (the catalog's games this app plays, a game with nothing published for the line, the newest bundle
-downloaded with its progress and stored with its index's hash, then had, found by its hash, a bundle that isn't its
+downloaded with its progress and stored, then had, found by its version, a bundle that isn't its
 id and one that isn't there refused with nothing stored); the repository's exe6 as a bundle on such a site,
-downloaded, stored and hashed from the store, playing its published hash (`--ignored a_real_bundle`; it loaded the
-game with a pack when it first ran, and hashes the content alone since); the games as their content downloads (added from the catalog, the bar's progress, a failure told
+downloaded, stored and loaded from the store as the same content (`--ignored a_real_bundle`); the games as their content downloads (added from the catalog, the bar's progress, a failure told
 once, nothing published told as such); where a replay plays; two lobbies whose content differs waiting, one taking
 the other's and agreeing, a refusal ending both; two lobbies whose pools differ waiting, the one that took the newest
 and changed nothing waiting on, the other playing the same pool and both agreeing, a pool that changes told again, a
 side that couldn't have something refusing for it; and the same between two players with stores and sites of their
-own, served on this machine (`contents::tests`): pools that differ through BN5's revision, the side without it
+own, served on this machine (`contents::tests`): pools that differ through BN5's version, the side without it
 downloading it and its game's pool rebuilt, both agreeing, and a side whose download fails refused, the reason
 naming BN5's bundle. The live sites (`--ignored the_sites_give_each_games_content`) ran
 while bundles were published for 0.11 (2026-10-26): each game's newest downloaded, loaded with the checkout's packs
-(then), and playing its index's hash. Not run: the app itself on a store (a packaged build), the browser, a lobby between two
-apps of different revisions or pools (the window's part, `Play::follow_content`: the game loaded again behind the
-bar), and a replay played on another revision's content in the window.
+(then), and playing its index's hash (compared then). Not run: the app itself on a store (a packaged build), the browser, a lobby between two
+apps of different versions or pools (the window's part, `Play::follow_content`: the game loaded again behind the
+bar), and a replay played on another version's content in the window.
 

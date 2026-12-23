@@ -12,14 +12,14 @@
 //! marks, the ticks a round and the set ended on, which a reader may go by
 //! without playing, and the battle's digest every so often, which a
 //! playback compares to tell it reproduces. A replay plays only on the
-//! content it was made with and an engine of the same minor version (a
-//! patch release plays it: [`line`]): the head names them, and a player
+//! content and an engine of the same minor versions as it was made with (a
+//! patch release of either plays it: [`line`]): the head names them, and a player
 //! refuses another's ([`Head::require`]).
 //!
 //! ```text
 //! file   := "NTRP", layout (a byte: 2), head, info, match, input
 //! head   := "HEAD", length (u32), engine version (string), game (string),
-//!           content hash (u64), the first battle's digest before any tick (u64)
+//!           content version (string), the first battle's digest before any tick (u64)
 //! info   := "INFO", length (u32), when (u64: unix seconds), the side that
 //!           recorded (a byte: 0, 1), the kind of match (a byte: 0 offline,
 //!           1 online), open setups (a byte: 0 no, 1 yes), the players'
@@ -114,8 +114,8 @@ pub struct Head {
     pub engine: String,
     /// The game (its pack's id: `exe6`).
     pub game: String,
-    /// The content's hash (`nettai_battle::Content::hash`).
-    pub content: u64,
+    /// The game's content's version (`1.0.2`), as its manifest states it.
+    pub content: String,
     /// The digest of the set's first battle before any tick: a player
     /// compares it before playing, so a match that makes another battle on
     /// this engine is told from a simulation that goes another way later.
@@ -137,19 +137,20 @@ impl Head {
             return None;
         }
         let mut h = b.section(b"HEAD", "head").ok()?;
-        let head = Head { engine: h.string().ok()?, game: h.string().ok()?, content: h.u64().ok()?, start: h.u64().ok()? };
+        let head = Head { engine: h.string().ok()?, game: h.string().ok()?, content: h.string().ok()?, start: h.u64().ok()? };
         h.done().ok()?;
         Some(head)
     }
 
     /// That a replay of this head plays on `engine`'s build of `game`'s
-    /// `content` (an engine of the replay's [`line`]): or what differs.
-    pub fn require(&self, engine: &str, game: &str, content: u64) -> Result<(), Mismatch> {
+    /// content of version `content` (each of the replay's [`line`]): or what
+    /// differs.
+    pub fn require(&self, engine: &str, game: &str, content: &str) -> Result<(), Mismatch> {
         if self.game != game {
             return Err(Mismatch::Game { replay: self.game.clone(), here: game.to_string() });
         }
-        if self.content != content {
-            return Err(Mismatch::Content { replay: self.content, here: content });
+        if line(&self.content) != line(content) {
+            return Err(Mismatch::Content { replay: self.content.clone(), here: content.to_string() });
         }
         if line(&self.engine) != line(engine) {
             return Err(Mismatch::Engine { replay: self.engine.clone(), here: engine.to_string() });
@@ -164,8 +165,9 @@ impl Head {
 pub enum Mismatch {
     /// It is a replay of another game.
     Game { replay: String, here: String },
-    /// It was made on other content (the hashes).
-    Content { replay: u64, here: u64 },
+    /// It was made on the game's content of another minor version (the
+    /// versions).
+    Content { replay: String, here: String },
     /// It was made on an engine of another minor version (the versions).
     Engine { replay: String, here: String },
 }
@@ -174,7 +176,7 @@ impl fmt::Display for Mismatch {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Mismatch::Game { replay, here } => write!(f, "the replay is of {replay}, not {here}"),
-            Mismatch::Content { replay, here } => write!(f, "the replay was made on other content (its hash {replay:016x}, this one's {here:016x})"),
+            Mismatch::Content { replay, here } => write!(f, "the replay was made on content {replay}, this is {here}"),
             Mismatch::Engine { replay, here } => write!(f, "the replay was made on nettai {replay}, this is {here}"),
         }
     }
@@ -319,7 +321,7 @@ impl<W: Write> Writer<W> {
         let mut h = Vec::new();
         string(&mut h, &head.engine);
         string(&mut h, &head.game);
-        h.extend_from_slice(&head.content.to_le_bytes());
+        string(&mut h, &head.content);
         h.extend_from_slice(&head.start.to_le_bytes());
         section(&mut b, b"HEAD", &h);
         let mut i = info.when.to_le_bytes().to_vec();
@@ -545,7 +547,7 @@ impl Replay {
     fn read_sections(bytes: &[u8]) -> Result<Replay, String> {
         let mut b = Bytes { rest: bytes, what: "start" };
         let mut h = b.section(b"HEAD", "head")?;
-        let head = Head { engine: h.string()?, game: h.string()?, content: h.u64()?, start: h.u64()? };
+        let head = Head { engine: h.string()?, game: h.string()?, content: h.string()?, start: h.u64()? };
         h.done()?;
         let mut i = b.section(b"INFO", "info")?;
         let when = i.u64()?;

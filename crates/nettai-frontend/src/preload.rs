@@ -179,7 +179,7 @@ impl Preload {
         let mut steps = Vec::new();
         // The runtime is the wait (about a second against the rest's
         // hundredths), unless the thread has it.
-        let runtime = if Behaviors::is_loaded(set.first().content) { 1 } else { 600 };
+        let runtime = if Behaviors::is_loaded(content.hash()) { 1 } else { 600 };
         steps.push(Step { part: Part::Match, share: runtime, work: Work::Runtime, done: false });
         steps.push(Step { part: Part::Match, share: 6, work: Work::Battle, done: false });
         let first = set.first();
@@ -507,7 +507,7 @@ mod tests {
     fn the_runtime_is_loaded_ahead() {
         let set = set();
         fresh(move || {
-            let (content, hash) = (set.content(), set.first().content);
+            let (content, hash) = (set.content(), set.content().hash());
             assert!(!Behaviors::is_loaded(hash));
             assert_eq!((runtime(content), Behaviors::loads()), (Ok(true), 1));
             assert_eq!((runtime(content), Behaviors::loads()), (Ok(false), 1));

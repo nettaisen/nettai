@@ -187,7 +187,7 @@ impl Fighter {
     }
 
     fn ensure_round(&mut self, b: &Battle) -> RoundState {
-        let key = (b.setup.content.0, b.setup.score);
+        let key = (b.content.hash().0, b.setup.score);
         let new_round = self.round.as_ref().is_none_or(|r| r.key != key);
         if new_round {
             self.start_round(key)

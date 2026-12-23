@@ -431,7 +431,7 @@ impl Match {
             player
         };
         RoundSetup {
-            content: content.hash(),
+            content: content.series(),
             settings,
             // (Each navi's fresh stats, which its rules build on: the
             // version byte, what the save brings, a link navi's level, the

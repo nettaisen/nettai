@@ -466,7 +466,7 @@ pub struct TickEvents {
 pub struct Battle {
     /// The content the battle runs on (read-only and shared: snapshots
     /// share it, and it is not part of the digest; `setup.content` is its
-    /// identity).
+    /// version's series).
     pub content: Arc<Content>,
     pub setup: RoundSetup,
     pub stats: [NaviStats; 2],
@@ -955,8 +955,8 @@ impl Battle {
     /// empty ones (`BattleFolder::empty`) is set up all the same, for tools
     /// to ask the rules of (no folder is read before a custom screen opens).
     pub fn new(mut setup: RoundSetup, content: Arc<Content>) -> Battle {
-        let hash = content.hash();
-        assert_eq!(setup.content, hash, "the round's setup names content {} but runs on content {hash}", setup.content);
+        let series = content.series();
+        assert_eq!(setup.content, series, "the round's setup names content {} but runs on content {series}", setup.content);
         assert!(content.defs.defined, "a battle runs on defined content (Content::define)");
         Behaviors::for_content(&content).unwrap_or_else(|e| panic!("{e}"));
         let score = setup.score;

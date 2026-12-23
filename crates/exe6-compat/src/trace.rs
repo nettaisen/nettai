@@ -391,7 +391,7 @@ impl Round {
             }
         };
         RoundSetup {
-            content: content.hash(),
+            content: content.series(),
             settings: codec::battle_settings_of(self.console_game(), &unhex(&self.setup.settings), &ids),
             // EXE6's rules; its systems' setups say what the save
             // unlocks.

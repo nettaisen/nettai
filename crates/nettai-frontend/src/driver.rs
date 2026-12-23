@@ -372,7 +372,7 @@ pub fn live_setup(content: &Content, settings: BattleSettings, folders: [SavedFo
         player
     };
     RoundSetup {
-        content: content.hash(),
+        content: content.series(),
         settings,
         navi_stats: [stats, stats],
         rng: seed,

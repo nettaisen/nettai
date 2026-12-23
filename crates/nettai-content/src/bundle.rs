@@ -2,7 +2,7 @@
 //! deterministic tar, named by the tar's SHA-256.
 //!
 //! ```text
-//! bundle.toml          the game, the engine line, the revision, each pack's commit (`Manifest`)
+//! bundle.toml          the game, the engine line, the content's version, each pack's commit (`Manifest`)
 //! <pack>/...           each pack's files (exe6/init.luau, exelib/regions.luau, ...)
 //! ```
 //!
@@ -14,6 +14,7 @@ use std::fmt;
 use std::io::{Read, Write};
 use std::path::{Component, Path};
 
+use nettai_content_api::{ContentSeries, ContentVersion};
 use nettai_files as fs;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -73,8 +74,8 @@ pub struct Manifest {
     pub game: String,
     /// The engine line it is for: the engine's major and minor version (`0.11`).
     pub line: String,
-    /// The game's publish count within the line (1 for `r1`).
-    pub revision: u32,
+    /// The game's content's version, its pack's manifest's.
+    pub version: ContentVersion,
     /// Each pack it holds, the game's and its support packs', by id: the commit of the pack's repository.
     pub packs: BTreeMap<String, String>,
 }
@@ -113,7 +114,7 @@ pub struct Catalog {
     pub ai: Option<String>,
 }
 
-/// A game's site's `index.json`: its published bundles by engine line, each line's in publish order. (Fields an
+/// A game's site's `index.json`: its published bundles by engine line, each line's in version order. (Fields an
 /// app doesn't know are skipped, so a later index still reads.)
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Index {
@@ -125,11 +126,19 @@ pub struct Index {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Published {
     pub id: BundleId,
-    /// What it plays (`Content::hash`: the content alone), as 16 hex digits.
+    /// Its content's version. (0.0.0 where the entry states none: those of
+    /// lines 0.30 and before, which numbered their bundles' revisions
+    /// instead, and which no app of a later line plays.)
+    #[serde(default)]
+    pub version: ContentVersion,
+    /// Its content's hash (`Content::hash`), as 16 hex digits: what the next
+    /// publish tells by whether the code changed. No app compares it.
     #[serde(with = "content_hash_hex")]
     pub content_hash: nettai_battle::ContentHash,
-    /// Its revision within the line (1 for `r1`).
-    pub revision: u32,
+    /// What its content is numbered by (`Content::numbering`), for the next
+    /// publish too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbering: Option<String>,
     /// Each pack's commit, by pack id (its manifest's).
     pub packs: BTreeMap<String, String>,
     /// The day it was published (YYYY-MM-DD).
@@ -152,12 +161,12 @@ impl Published {
 impl Index {
     /// Line `line`'s newest bundle.
     pub fn newest(&self, line: &str) -> Option<&Published> {
-        self.lines.get(line)?.last()
+        self.lines.get(line)?.iter().max_by_key(|p| p.version)
     }
 
-    /// Line `line`'s newest bundle that plays `hash`.
-    pub fn playing(&self, line: &str, hash: nettai_battle::ContentHash) -> Option<&Published> {
-        self.lines.get(line)?.iter().rev().find(|p| p.content_hash == hash)
+    /// Line `line`'s newest bundle of content series `series`.
+    pub fn of_series(&self, line: &str, series: ContentSeries) -> Option<&Published> {
+        self.lines.get(line)?.iter().filter(|p| p.version.series() == series).max_by_key(|p| p.version)
     }
 }
 
@@ -349,7 +358,7 @@ mod tests {
         Manifest {
             game: "exe6".into(),
             line: "0.11".into(),
-            revision: 3,
+            version: ContentVersion::new(1, 0, 3),
             packs: [("exe6".to_string(), "aaaa".to_string()), ("exelib".to_string(), "bbbb".to_string())].into(),
         }
     }
@@ -454,31 +463,36 @@ mod tests {
     }
 
     #[test]
-    fn an_index_reads_back_and_finds_by_content_hash() {
-        let entry = |rev: u32, id: u8, hash: u64| Published {
+    fn an_index_reads_back_and_finds_by_series() {
+        let entry = |version: &str, id: u8| Published {
             id: BundleId([id; 32]),
-            content_hash: nettai_battle::ContentHash(hash),
-            revision: rev,
+            version: version.parse().unwrap(),
+            content_hash: nettai_battle::ContentHash(0xA),
+            numbering: None,
             packs: [("exe6".to_string(), "aaaa".to_string())].into(),
             date: "2026-10-26".into(),
             size: 1234,
             url: Some(format!("https://example.org/exe6/bundles/{}.tar.gz", BundleId([id; 32]))),
         };
-        let index = Index { game: "exe6".into(), lines: [("0.11".to_string(), vec![entry(1, 1, 0xA), entry(2, 2, 0xB), entry(3, 3, 0xA)])].into() };
+        let index = Index { game: "exe6".into(), lines: [("0.11".to_string(), vec![entry("1.0.0", 1), entry("1.0.1", 2), entry("1.1.0", 3)])].into() };
         let json = serde_json::to_string(&index).unwrap();
         assert!(json.contains("\"content_hash\":\"000000000000000a\""), "{json}");
         let back: Index = serde_json::from_str(&json).unwrap();
         assert_eq!(back, index);
-        assert_eq!(back.newest("0.11").unwrap().revision, 3);
-        assert_eq!(back.playing("0.11", nettai_battle::ContentHash(0xB)).unwrap().revision, 2);
-        assert_eq!(back.playing("0.11", nettai_battle::ContentHash(0xA)).unwrap().revision, 3);
-        assert!(back.playing("0.12", nettai_battle::ContentHash(0xA)).is_none());
+        let series = |major, minor| ContentSeries { major, minor };
+        assert_eq!(back.newest("0.11").unwrap().version.to_string(), "1.1.0");
+        assert_eq!(back.of_series("0.11", series(1, 0)).unwrap().version.to_string(), "1.0.1");
+        assert_eq!(back.of_series("0.11", series(1, 1)).unwrap().version.to_string(), "1.1.0");
+        assert!(back.of_series("0.11", series(1, 2)).is_none() && back.of_series("0.12", series(1, 0)).is_none());
+        // An index still lists the lines whose bundles had revisions and no version.
+        let old = json.replace("\"version\":\"1.0.0\"", "\"revision\":1");
+        assert_eq!(serde_json::from_str::<Index>(&old).unwrap().lines["0.11"][0].version, ContentVersion::default());
         // A later index's fields an app doesn't know are skipped.
         let later = json.replace("\"size\":1234", "\"size\":1234,\"notes\":\"new\"");
         assert_eq!(serde_json::from_str::<Index>(&later).unwrap(), index);
         assert!(back.newest("0.11").unwrap().url().unwrap().ends_with(&format!("{}.tar.gz", BundleId([3; 32]))));
         // A release's bundle.json has no address, and writes none.
-        let release = Published { url: None, ..entry(1, 1, 0xA) };
+        let release = Published { url: None, ..entry("1.0.0", 1) };
         assert!(!serde_json::to_string(&release).unwrap().contains("url"));
         assert!(release.url().unwrap_err().contains("without its address"));
     }
