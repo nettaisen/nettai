@@ -231,7 +231,7 @@ impl Gpu {
             512 * 1024,
             BufferUsages::VERTEX | BufferUsages::COPY_DST,
         );
-        let uniforms = buffer(&device, 80, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
+        let uniforms = buffer(&device, 96, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
         let atlas = texture(
             &device,
             Extent3d {
@@ -334,8 +334,7 @@ impl Gpu {
             pass.set_bind_group(0, &self.bindings, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             if i == 0 {
-                pass.draw(0..6, 0..240 * 72);
-                pass.draw(6..12, 0..1);
+                pass.draw(0..12, 0..1);
             } else {
                 pass.draw(12..scene.vertices.len() as u32, 0..1);
             }

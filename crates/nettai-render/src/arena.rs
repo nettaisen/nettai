@@ -14,7 +14,7 @@ use crate::objects::{FineProjected, Projected, View};
 use crate::present::Placement;
 pub(crate) use cutout::Cutout;
 
-// Original panel artwork and mesh heights, then one atlas cell per sprite.
+// Original panel artwork and recess heights, then one atlas cell per sprite.
 const ATLAS_WIDTH: usize = 512;
 const FIELD_ROWS: usize = 80;
 
@@ -156,6 +156,17 @@ impl Camera {
         }))
     }
 
+    /// Where it looks from, in homogeneous world coordinates (a direction
+    /// for the parallel one, W 0): the point no X, Y or W comes of.
+    fn eye(self) -> [f32; 4] {
+        let [a, b, c, d] = self.0;
+        let det = |p: [f32; 4], q: [f32; 4], r: [f32; 4]| {
+            p[0] * (q[1] * r[3] - q[3] * r[1]) - q[0] * (p[1] * r[3] - p[3] * r[1])
+                + r[0] * (p[1] * q[3] - p[3] * q[1])
+        };
+        [det(b, c, d), -det(a, c, d), det(a, b, d), -det(a, b, c)]
+    }
+
     fn project(self, Point(x, y, z): Point) -> (f32, f32) {
         let [a, b, c, d] = self.0;
         let dot = |i: usize| a[i] * x + b[i] * y + c[i] * z + d[i];
@@ -164,7 +175,7 @@ impl Camera {
     }
 }
 
-/// Use the same matrix as the mesh, retaining the game's whole-pixel
+/// Use the same matrix as the panels, retaining the game's whole-pixel
 /// anchor and its fractional remainder separately for smooth motion.
 pub(crate) fn project(pos: (i32, i32, i32), view: &View) -> (Projected, FineProjected) {
     let camera = Camera::new(view);
@@ -207,7 +218,7 @@ pub struct Scene {
 }
 
 impl Scene {
-    fn uniforms(&self) -> [[f32; 4]; 5] {
+    fn uniforms(&self) -> [[f32; 4]; 6] {
         let [a, b, c, mut d] = self.camera.0;
         // World anchors and camera shake are rounded independently. Only
         // the custom screen's smooth slide has a fractional camera offset.
@@ -227,6 +238,7 @@ impl Scene {
                 self.size.columns_left() as f32,
                 self.size.rows_above() as f32,
             ],
+            self.camera.eye(),
         ]
     }
 

@@ -122,15 +122,16 @@ starts winit. A Web Worker never accesses the page's GPU handles.
 practice menus share the Projection setting. Both lenses use the same world geometry, textures,
 vertex shader, render passes and compositor. Only the camera matrix changes. The live window eases between
 the two matrices over 360 ms, normalizing their homogeneous scale at the field center first.
-Changing direction mid-move retraces the same path. Reduce motion makes the switch immediate.
+The panels are one quad, not a mesh of their pixels, which a phone's GPU is slow at. Changing direction mid-move retraces the same path. Reduce motion makes the switch immediate.
 The original
 projection maps field coordinates to (120 + x, 80 + y − z) before camera movement and margins.
-A recess in the panel mesh moves along that viewing direction, keeping the original texel
-boundaries in Orthographic. Perspective fits the near edge to the window with a one-pixel
+A recess in the panels sinks along that viewing direction: the fragment shader moves where it
+reads the print by the recess's height and the line from the eye, which is nothing in
+Orthographic, whose texels stay the original's. Perspective fits the near edge to the window with a one-pixel
 margin in game coordinates. On ultrawide screens the rear fighter's chip marker and the
 front apron at the end of the custom-screen slide limit the zoom.
 
-`arena.wgsl` rasterizes the panel mesh and sprite cards to two integer texture layers.
+`arena.wgsl` rasterizes the panels and sprite cards to two integer texture layers.
 Keeping the two winners separate lets translucent sprites blend with the tile behind them.
 `layers.wgsl` resolves background and interface planes on the game grid. At each display
 sample, `hud.wgsl` combines them with the projected geometry in the original priority order

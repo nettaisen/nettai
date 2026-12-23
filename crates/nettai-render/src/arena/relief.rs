@@ -1,5 +1,5 @@
 //! Build a height map for every piece of field art once, before palette
-//! animation. The visible panel kind, owner and row select the mesh.
+//! animation. The visible panel kind, owner and row select the heights.
 //! The live print includes the game's highlights and palette cycles.
 use super::{ATLAS_WIDTH, HALF_DEPTH, Point, Scene};
 use nettai_assets::{Field, MapEntry};
@@ -130,7 +130,7 @@ impl Relief {
 impl Scene {
     pub(super) fn board(&mut self, panels: Panels) {
         // The spare columns next to the field art in the atlas hold
-        // the 241 x 73 heights of its shared mesh vertices.
+        // the 241 x 73 heights of its pixels' corners.
         for (row, line) in panels.into_iter().enumerate() {
             for (col, map) in line.into_iter().enumerate() {
                 let Some(map) = map else { continue };
@@ -142,20 +142,24 @@ impl Scene {
                 }
             }
         }
-        // The GPU instances this quad once per field texel. The edge
-        // print meets that surface at exactly its shared seam height.
+        // One quad: the shader finds each pixel's recess (arena.wgsl). The
+        // edge print meets it at the table's front edge.
         self.textured(
-            [Point::default(); 4],
-            [[0., 0.], [1., 0.], [1., 1.], [0., 1.]],
+            [
+                Point(-120., -HALF_DEPTH, 0.),
+                Point(120., -HALF_DEPTH, 0.),
+                Point(120., HALF_DEPTH, 0.),
+                Point(-120., HALF_DEPTH, 0.),
+            ],
+            [[0., 0.], [240., 0.], [240., 72.], [0., 72.]],
             1.,
             [[0.; 2]; 4],
             0,
         );
-        let z = -(SEAM * 255.).round() / 255.;
         self.textured(
             [
-                Point(-120., HALF_DEPTH + z, z),
-                Point(120., HALF_DEPTH + z, z),
+                Point(-120., HALF_DEPTH, 0.),
+                Point(120., HALF_DEPTH, 0.),
                 Point(120., HALF_DEPTH, -super::APRON),
                 Point(-120., HALF_DEPTH, -super::APRON),
             ],
