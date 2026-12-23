@@ -4512,9 +4512,9 @@ libdatachannel needed it. On Windows on Arm it needs LLVM's `clang` and `clang-c
 
 The workflow (`.github/workflows/release.yml`) is run by hand on main (`gh workflow run release.yml --ref main`), after
 the version in Cargo.toml is bumped and pushed. The icons are made once, on Linux; then Windows (x64 on
-`windows-latest`, arm64 on `windows-11-arm`), macOS (Apple silicon's app on `macos-latest`, Intel's on
-`macos-26-intel`, each signed and notarized), Linux (x86_64 on `ubuntu-22.04`, arm64 on `ubuntu-22.04-arm`), each desktop architecture in a
-job and with a Rust cache of its own, built natively, Android (`ubuntu-24.04`, §7) and iOS
+`windows-latest`, arm64 on `windows-11-arm`), macOS (both apps on `macos-26-intel`,
+Apple silicon's cross-compiled, each signed and notarized), Linux (x86_64 on `ubuntu-22.04`, arm64 on `ubuntu-22.04-arm`), each desktop architecture in a
+job and with a Rust cache of its own, built natively but for Apple silicon's, Android (`ubuntu-24.04`, §7) and iOS
 (`macos-26-intel`, the IPA) each package and upload theirs as the run's artifacts (`nettai-windows-<arch>`,
 `nettai-macos-<arch>`, `nettai-linux-<arch>`, `nettai-android`, `nettai-ios`, so that the release job's download puts
 all the files in one folder), the version Cargo.toml's. The desktop's install .NET 8 and vpk (`VPK_VERSION`). With
