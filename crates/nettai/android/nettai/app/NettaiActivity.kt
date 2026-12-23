@@ -20,6 +20,7 @@ import anypad.Gamepads
 import com.google.androidgamesdk.GameActivity
 import com.google.androidgamesdk.gametextinput.InputConnection
 import com.google.androidgamesdk.gametextinput.Settings
+import kotlin.math.roundToInt
 
 /**
  * The app's activity: Android's GameActivity, which loads the library (the manifest's android.app.lib_name) and runs
@@ -40,6 +41,25 @@ class NettaiActivity : GameActivity() {
         // The keyboard comes up over the app, which keeps its size: shrunk to what the keyboard leaves, a phone's
         // layout would turn to the desktop's.
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        askForEvenRate()
+    }
+
+    /**
+     * A display whose fastest rate is no multiple of 60 Hz (90, 144) can't show the battle's 60 ticks a second
+     * evenly, and leaves less time for each frame: it is asked for its 60 Hz. Any other keeps its own.
+     */
+    private fun askForEvenRate() {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
+        val size = display.mode
+        val rates = display.supportedModes
+            .filter { it.physicalWidth == size.physicalWidth && it.physicalHeight == size.physicalHeight }
+            .map { it.refreshRate }
+        val fastest = rates.maxOrNull() ?: return
+        val even = rates.find { it.roundToInt() == 60 } ?: return
+        if (fastest.roundToInt() % 60 != 0) {
+            window.attributes = window.attributes.apply { preferredRefreshRate = even }
+        }
     }
 
     /**
