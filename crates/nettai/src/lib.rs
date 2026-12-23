@@ -47,7 +47,7 @@ mod stage;
 #[cfg_attr(not(feature = "tour"), allow(dead_code, unused_imports))]
 mod tour;
 
-use nav::{Rect, Registry};
+use nav::{App as _, Rect};
 use nettai_ui::AppWindow;
 use shell::{App, NavInput};
 use i_slint_backend_winit::{EventResult, WinitWindowAccessor, winit};
@@ -353,16 +353,8 @@ fn key_probe() {
 /// What the UI tells the app: where its controls are (the focus's registry), and what was clicked, stepped and
 /// typed.
 fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
+    nav::Nettai::connect(ui, app.borrow().shell.nav.registry());
     let nav = ui.global::<nettai_ui::Nav>();
-    let registry = app.borrow().shell.nav.registry();
-    let r = registry.clone();
-    nav.on_register(move |id, index, kind| Registry::register(&r, id, index, kind));
-    let r = registry.clone();
-    nav.on_place(move |id, index, x, y, w, h, enabled| r.borrow_mut().place(id, index, Rect { x, y, w, h }, enabled));
-    let r = registry.clone();
-    nav.on_page(move |id, x, y, w, h, content, scroll| r.borrow_mut().page(id, Rect { x, y, w, h }, content, scroll));
-    let r = registry.clone();
-    nav.on_list(move |id, rows, pitch, row_height, scroll, row_width| r.borrow_mut().list(id, rows, pitch, row_height, scroll, row_width));
     nav.on_scrolled(|| {});
 
     // What happened, to the app now, or at the next frame if it is in the middle of something.
@@ -378,6 +370,15 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     nav.on_step(move |id, index, by| tell(&a, NavInput::Step(id, index, by)));
     let a = app.clone();
     nav.on_choose(move |id, index, choice| tell(&a, NavInput::Choose(id, index, choice)));
+    // (A row dragged, or taken out: a choice of the screen's, the pointer's place in the window as x * 65536 + y.)
+    let drag = ui.global::<nettai_ui::Drag>();
+    let at = |x: f32, y: f32| x.max(0.0).round() as i32 * 65536 + y.max(0.0).round() as i32;
+    let a = app.clone();
+    drag.on_moved(move |_, from, x, y| tell(&a, NavInput::Choose(nettai_ui::Control::DragOver, from, at(x, y))));
+    let a = app.clone();
+    drag.on_dropped(move |_, from, x, y| tell(&a, NavInput::Choose(nettai_ui::Control::DragDrop, from, at(x, y))));
+    let a = app.clone();
+    drag.on_remove(move |_, row| tell(&a, NavInput::Choose(nettai_ui::Control::Remove, row, 0)));
     let a = app.clone();
     nav.on_point(move |id, index| tell(&a, NavInput::Point(id, index)));
     let a = app.clone();

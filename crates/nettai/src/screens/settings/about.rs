@@ -7,7 +7,7 @@
 
 use nettai_ui::Control;
 use crate::control::Part;
-use crate::input::{Action, Scroll};
+use crate::input::{Action, Scroll, scroll_of};
 use crate::nav::Key;
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -185,7 +185,7 @@ impl About {
     /// The license with the focus on it: Up and Down scroll it a step, Page Up and Down a page less a step,
     /// Home and End to its ends. It takes them all, at an end too (its view is the one control there).
     pub fn scroll(&mut self, shell: &mut Shell, action: Action) -> bool {
-        let Some(by) = Scroll::of(action).filter(|_| Self::reading(shell)) else { return false };
+        let Some(by) = scroll_of(action).filter(|_| Self::reading(shell)) else { return false };
         if Self::scroll_text(shell, by) {
             shell.sound.play(Cue::Cursor);
         }

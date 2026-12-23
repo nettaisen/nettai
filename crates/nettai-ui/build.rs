@@ -124,6 +124,7 @@ fn main() {
     backdate(&bundle);
 
     let config = slint_build::CompilerConfiguration::new()
+        .with_library_paths(tayne_build::library_paths("ui/tayne"))
         .with_bundled_translations(bundle)
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config).expect("the UI compiles");

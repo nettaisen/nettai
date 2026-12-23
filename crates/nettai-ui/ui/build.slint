@@ -630,7 +630,7 @@ export component BuildRow inherits Rectangle {
     touch := RowTouch {
         nav: root.nav;
         nav-index: root.nav-index;
-        menu: root.menu;
+        menu: root.menu ? Control.row-menu : Control.none;
     }
 }
 

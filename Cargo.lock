@@ -3851,6 +3851,7 @@ dependencies = [
  "sha2 0.10.9",
  "slint",
  "sys-locale",
+ "tayne",
  "tempfile",
  "tokio",
  "toml 0.8.23",
@@ -4185,6 +4186,7 @@ version = "0.1.0"
 dependencies = [
  "slint",
  "slint-build",
+ "tayne-build",
 ]
 
 [[package]]
@@ -6654,6 +6656,20 @@ dependencies = [
  "libc 0.2.190",
  "xattr",
 ]
+
+[[package]]
+name = "tayne"
+version = "0.1.0"
+source = "git+https://github.com/tangobattle/tayne#082bfcf4ec10fd8f691d7171c692c42edc9db114"
+dependencies = [
+ "slint",
+ "web-time",
+]
+
+[[package]]
+name = "tayne-build"
+version = "0.1.0"
+source = "git+https://github.com/tangobattle/tayne#082bfcf4ec10fd8f691d7171c692c42edc9db114"
 
 [[package]]
 name = "tempfile"

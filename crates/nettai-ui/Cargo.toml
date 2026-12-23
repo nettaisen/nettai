@@ -25,3 +25,4 @@ slint = { version = "1.18", default-features = false, features = ["renderer-femt
 
 [build-dependencies]
 slint-build = "1.18"
+tayne-build = { git = "https://github.com/tangobattle/tayne" }

@@ -323,7 +323,7 @@ component ReplayRowView inherits Rectangle {
     touch := RowTouch {
         nav: root.nav;
         nav-index: root.nav-index;
-        menu: !root.compact;
+        menu: root.compact ? Control.none : Control.row-menu;
     }
 }
 

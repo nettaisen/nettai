@@ -1021,7 +1021,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? root.body-width : self.natural-width;
                 nav: Control.new;
                 text: I18n.upper(@tr("+ New build"));
-                kind: root.none ? ButtonKind.main : ButtonKind.normal;
+                kind: root.none ? ButtonKind.main : ButtonKind.plain;
             }
 
             list := ListView {
@@ -1175,7 +1175,7 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : self.natural-width;
                 nav: Control.invite;
                 text: I18n.upper(@tr("Host"));
-                kind: root.none ? ButtonKind.normal : ButtonKind.main;
+                kind: root.none ? ButtonKind.plain : ButtonKind.main;
                 big: Theme.handheld;
             }
 

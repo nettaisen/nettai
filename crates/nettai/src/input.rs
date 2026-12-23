@@ -14,8 +14,7 @@
 
 use crate::nav::Rect;
 use anypad::{Axis, Button, EventKind, Gamepads, Id};
-use nettai_battle::input::{Joypad, Keys as GbaKeys};
-use nettai_frontend::player::time_of;
+use nettai_battle::input::Keys as GbaKeys;
 use i_slint_backend_winit::winit::event::{ElementState, KeyEvent};
 use i_slint_backend_winit::winit::keyboard::{KeyCode, PhysicalKey};
 use web_time::Instant;
@@ -113,46 +112,20 @@ impl Action {
     }
 }
 
-/// A scroll that leaves the focus where it is, as the wheel does (`App::scroll`): the pad's right stick, and Shift
-/// with Page Up, Page Down, Home or End ([`scroll_key`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Scroll {
-    /// So far at once, down positive, with no slide (the right stick, each frame it is tilted).
-    By(f32),
-    /// A page up (-1) or down (1): the view's height less a step, slid there.
-    Page(i32),
-    Top,
-    Bottom,
-}
+pub use tayne::{Held, Scroll};
 
-impl Scroll {
-    /// What a page leaves in view of the one before it, and the least a page moves.
-    pub const STEP: f32 = 56.0;
-
-    /// The menus' moves as a view's scrolls, where a view of the screen's own takes them (`Screen::scroll`): Up and
-    /// Down a step, Page Up and Down a page, Home and End to the ends.
-    pub fn of(action: Action) -> Option<Scroll> {
-        Some(match action {
-            Action::Up => Scroll::By(-Self::STEP),
-            Action::Down => Scroll::By(Self::STEP),
-            Action::PageUp => Scroll::Page(-1),
-            Action::PageDown => Scroll::Page(1),
-            Action::Home => Scroll::Top,
-            Action::End => Scroll::Bottom,
-            _ => return None,
-        })
-    }
-
-    /// Where a view `view` tall, scrolled `at` of the `span` it can be, is scrolled to.
-    pub fn to(self, at: f32, span: f32, view: f32) -> f32 {
-        let to = match self {
-            Scroll::By(by) => at + by,
-            Scroll::Page(dir) => at + dir as f32 * (view - Self::STEP).max(Self::STEP),
-            Scroll::Top => 0.0,
-            Scroll::Bottom => span,
-        };
-        to.clamp(0.0, span.max(0.0))
-    }
+/// The menus' moves as a view's scrolls, where a view of the screen's own takes them (`Screen::scroll`): Up and Down a
+/// step, Page Up and Down a page, Home and End to the ends.
+pub fn scroll_of(action: Action) -> Option<Scroll> {
+    Some(match action {
+        Action::Up => Scroll::By(-Scroll::STEP),
+        Action::Down => Scroll::By(Scroll::STEP),
+        Action::PageUp => Scroll::Page(-1),
+        Action::PageDown => Scroll::Page(1),
+        Action::Home => Scroll::Top,
+        Action::End => Scroll::Bottom,
+        _ => return None,
+    })
 }
 
 /// Shift with Page Up, Page Down, Home or End: a scroll ([`Scroll`]). (Without Shift they move the focus.)
@@ -535,53 +508,6 @@ impl Keys {
         self.held = Buttons::empty();
         self.tab = false;
         self.moving.stop();
-    }
-}
-
-/// A move held in the menus (a key, a pad's direction), repeated on the app's own clock as the game's menus repeat
-/// a held button (`Joypad`): after 16 of its frames, then every 5th (some 268 ms, then every 84). The system's
-/// repeat of a key isn't used there: it may be far quicker (macOS's quickest is every 30 ms), and each move
-/// sounds the cursor, which ran together.
-pub struct Held<T> {
-    /// What is held, and when it next repeats.
-    held: Option<(T, Instant)>,
-}
-
-impl<T> Default for Held<T> {
-    fn default() -> Held<T> {
-        Held { held: None }
-    }
-}
-
-impl<T: Copy + PartialEq> Held<T> {
-    /// `what` was pressed at `now`: it is the one held.
-    pub fn start(&mut self, what: T, now: Instant) {
-        self.held = Some((what, now + time_of(Joypad::REPEAT_DELAY.into())));
-    }
-
-    /// Nothing is held.
-    pub fn stop(&mut self) {
-        self.held = None;
-    }
-
-    /// `what` was let go: nothing is held, if it was the one.
-    pub fn let_go(&mut self, what: T) {
-        if self.held.is_some_and(|(held, _)| held == what) {
-            self.held = None;
-        }
-    }
-
-    /// What repeats at `now`, if it's time. (The repeats keep their beat from the press, not from the frame that
-    /// last repeated, so a display whose frames don't divide it doesn't slow it; after a stall they start again
-    /// from `now` rather than catching up.)
-    pub fn due(&mut self, now: Instant) -> Option<T> {
-        let (what, next) = self.held.as_mut()?;
-        if now < *next {
-            return None;
-        }
-        let every = time_of(Joypad::REPEAT_PERIOD.into());
-        *next = if now >= *next + every { now + every } else { *next + every };
-        Some(*what)
     }
 }
 

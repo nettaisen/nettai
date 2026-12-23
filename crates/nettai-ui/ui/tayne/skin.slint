@@ -1,0 +1,52 @@
+// How tayne's widgets look in nettai (`@app/skin.slint`): each of their colors and sizes, from the theme.
+
+import { Theme } from "../theme.slint";
+
+export global Skin {
+    // Surfaces and lines.
+    out property <color> panel: Theme.panel;
+    out property <color> inset: Theme.inset;
+    out property <color> line: Theme.line;
+    // Text.
+    out property <color> text: Theme.text;
+    out property <color> muted: Theme.muted;
+    out property <color> dim: Theme.dim;
+    // The cursor, its glow, and the chosen row's tint and what that fades to.
+    out property <color> cursor: Theme.cursor;
+    out property <color> glow: Theme.glow;
+    out property <color> tint: Theme.tint;
+    out property <color> tint-hover: Theme.tint-hover;
+    out property <color> clear: Theme.clear;
+    // A button's fills; the main action's, and its text's color.
+    out property <color> raised: Theme.raised;
+    out property <color> raised-hover: Theme.raised-hover;
+    out property <color> action: Theme.action;
+    out property <color> action-hover: Theme.action.brighter(12%);
+    out property <color> action-ink: Theme.action-ink;
+    out property <color> bad: Theme.bad;
+    // The display face, its two weights, and a button's tracking in it.
+    out property <string> display: Theme.display;
+    out property <int> display-bold: Theme.display-bold;
+    out property <int> display-semibold: Theme.display-semibold;
+    out property <length> button-tracking: Theme.button-tracking;
+    // The faces.
+    out property <string> body: Theme.body;
+    out property <string> mono: Theme.mono;
+
+    // What moves, and for how long.
+    out property <bool> motion: Theme.motion;
+    // What moves without end: the cursor breathing, the main button's shine. (The ground does too: every frame is drawn.)
+    out property <bool> idle-motion: Theme.motion;
+    out property <bool> back: Theme.back;
+    out property <duration> quick: Theme.quick;
+    out property <duration> brisk: Theme.brisk;
+    out property <duration> settle: Theme.settle;
+    out property <duration> stagger: Theme.stagger;
+
+    // Fingers scroll: the bar takes no press.
+    out property <bool> touch-only: Theme.phone-app;
+    // A small control takes a press past its box.
+    out property <bool> reaches: Theme.handheld;
+    // The page lays an input of its own over the field being edited.
+    out property <bool> web-input: Theme.web;
+}

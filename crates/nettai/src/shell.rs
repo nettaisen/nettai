@@ -502,7 +502,7 @@ impl Shell {
         let ui = self.ui();
         let (title, message) = why.dialog(&ui);
         let errors = ui.global::<nettai_ui::Errors>();
-        let buttons = vec![button(&errors.invoke_choose_folder(), ButtonKind::Main), button(&errors.invoke_ok(), ButtonKind::Normal)];
+        let buttons = vec![button(&errors.invoke_choose_folder(), ButtonKind::Main), button(&errors.invoke_ok(), ButtonKind::Plain)];
         self.sound.play(Cue::Refused);
         self.open_dialog(Dialog { tag: SOURCE, title, message, buttons, focus: 0, cancel: 1 }, None, true);
     }
@@ -2043,7 +2043,7 @@ impl App {
             ui.global::<nettai_ui::Shell>().set_picture_shown(shown);
         }
         // The one focus, and where it is.
-        let moved = self.shell.nav.settle(&ui, now, ui.global::<Theme>().get_motion());
+        let moved = self.shell.nav.settle(&ui, ui.global::<Theme>().get_motion().then_some(now));
         // What was pressed before its controls existed, now that they do (or after a few frames without).
         if !self.pending.is_empty() && self.shell.swap.is_none() {
             let waiting = self.shell.nav.waiting();

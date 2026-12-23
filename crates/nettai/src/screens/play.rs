@@ -69,7 +69,7 @@ use list::Naming;
 use crate::errors::UserError;
 use crate::games::Names;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use crate::input::{Action, KeyPress, Scroll, button_index, key_cap, pad_cap, pad_face};
+use crate::input::{Action, KeyPress, Scroll, button_index, key_cap, pad_cap, pad_face, scroll_of};
 use crate::nav::Key;
 use crate::screens::{Screen, ScreenId, practice, settings};
 use crate::settings::MAX_INPUT_DELAY;
@@ -2122,7 +2122,7 @@ impl Screen for Play {
     /// the menu's focus stays where it was under them, and over the match the battle hears none of them (the
     /// shell keeps its keys: [`Play::set_peek`]).
     fn scroll(&mut self, shell: &mut Shell, action: Action) -> bool {
-        let Some(by) = Scroll::of(action).filter(|_| self.peeking()) else { return false };
+        let Some(by) = scroll_of(action).filter(|_| self.peeking()) else { return false };
         if Self::scroll_peek(shell, by) {
             shell.sound.play(Cue::Cursor);
         }

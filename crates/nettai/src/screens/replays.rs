@@ -1010,7 +1010,7 @@ impl Replays {
             tag: "clear",
             title: view.get_clear_title().into(),
             message: view.invoke_replay_count(count as i32).into(),
-            buttons: vec![button(&view.get_cancel(), ButtonKind::Normal), DialogButton { text: view.get_clear(), kind: ButtonKind::Normal, danger: true }],
+            buttons: vec![button(&view.get_cancel(), ButtonKind::Plain), DialogButton { text: view.get_clear(), kind: ButtonKind::Plain, danger: true }],
             focus: 0,
             cancel: 0,
         });
@@ -1208,7 +1208,7 @@ impl Replays {
             tag: "delete",
             title: view.get_delete_title().into(),
             message: format!("{who} · {} · {}", when.full, when.time),
-            buttons: vec![button(&view.get_cancel(), ButtonKind::Normal), DialogButton { text: view.get_delete(), kind: ButtonKind::Normal, danger: true }],
+            buttons: vec![button(&view.get_cancel(), ButtonKind::Plain), DialogButton { text: view.get_delete(), kind: ButtonKind::Plain, danger: true }],
             focus: 0,
             cancel: 0,
         });

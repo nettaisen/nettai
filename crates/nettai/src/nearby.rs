@@ -367,7 +367,7 @@ pub(crate) fn open_ask(shell: &mut Shell, name: &str) {
     let ui = shell.ui();
     let words = ui.global::<NearbyWords>();
     let (title, message) = (words.invoke_ask_title(name.into()).to_string(), words.invoke_ask_message(name.into()).to_string());
-    let buttons = vec![button(&words.get_send(), ButtonKind::Main), button(&words.get_not_now(), ButtonKind::Normal)];
+    let buttons = vec![button(&words.get_send(), ButtonKind::Main), button(&words.get_not_now(), ButtonKind::Plain)];
     shell.open_dialog(Dialog { tag: DIALOG, title, message, buttons, focus: 0, cancel: 1 }, None, false);
 }
 
@@ -376,7 +376,7 @@ pub(crate) fn show_sending(shell: &mut Shell, name: &str, progress: f32) {
     let ui = shell.ui();
     let words = ui.global::<NearbyWords>();
     let (title, message) = (words.invoke_sending_title(name.into()).to_string(), words.get_sending_message().to_string());
-    let buttons = vec![button(&words.get_cancel(), ButtonKind::Normal)];
+    let buttons = vec![button(&words.get_cancel(), ButtonKind::Plain)];
     shell.change_dialog(Dialog { tag: DIALOG, title, message, buttons, focus: 0, cancel: 0 });
     shell.dialog_progress(DIALOG, Some(progress));
 }

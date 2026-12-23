@@ -498,8 +498,16 @@ Two crates. **nettai-ui** is the Slint alone: `ui/` compiled by `slint-build`, t
 bundled. **nettai** is everything else. They are apart so that an edit to the app's Rust never compiles the UI
 again, and so that the UI can be built without optimization (§14).
 
+Under both is [tayne](https://github.com/tangobattle/tayne), which nettai shares with Tango: the focus and the
+scrolling (its Rust), and the markup's `Focusable`, cursor, pages and lists, text field, buttons, steppers, sliders,
+selects, key caps and clocks (imported as `@tayne/…`). The app gives it two files: `ui/tayne/control.slint`, the
+app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces and durations by tayne's names. `nav.slint`,
+`motion.slint` and `widgets.slint` pass on what is tayne's beside what is nettai's own, so a screen imports from them
+as ever. What both apps should have goes in tayne.
+
     crates/nettai-ui/ui/theme.slint       the colors, the type, the metrics, the durations (§10)
-                        motion.slint      what every animation is made of
+                        tayne/            the controls and the theme, as tayne knows them
+                        motion.slint      what every animation is made of (tayne's)
                         nav.slint         a focusable control; what a control tells the app (§11)
                         widgets.slint     the components
                         shell.slint       the header, the footer, a page, the ground, the cursor, dialogs
@@ -2653,7 +2661,8 @@ scrolling.
 
 ## 11. Focus and navigation
 
-docs/design/app-ui.md §5, rules 5 to 10. There is one focus, and the app holds it (`nav.rs`).
+docs/design/app-ui.md §5, rules 5 to 10. There is one focus, and the app holds it (tayne's
+`Nav`; `nav.rs` ties it to the app's window and controls).
 
 **A control is focusable by holding a `Focusable`** (nav.slint; every control of widgets.slint does), which
 tells the app where it is in the window and takes its clicks. From those rectangles:
