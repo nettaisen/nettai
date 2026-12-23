@@ -402,7 +402,7 @@ impl Output {
     /// is none is no error.
     pub fn open() -> io::Result<Output> {
         let shared = Shared::new();
-        let device = audial::Output::open(audial::Options::default())?;
+        let device = audial::Output::open(None)?;
         device.set_volume(0.8);
         let _playing = device.play(Queue::new(shared.clone()));
         Ok(Output { shared, device, _playing })

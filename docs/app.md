@@ -1350,7 +1350,7 @@ with threads must be.
   with an install-shaped folder of the twelve ROMs (2026-10-20), extracting and writing packs: BN6 2.0 s, BN4 3.0 s,
   BN5 1.9 s, on a worker, the window live.
 - **Sound** is audial's, an AudioWorklet (cpal's) on the shared memory, started again on each click or key (a page's sound
-  starts only then). **Time** is web-time's. The log is the console as well (console_log).
+  starts only then), and heard with an iPhone's silent switch on. **Time** is web-time's. The log is the console as well (console_log).
 - **No direct connect** (the user: "web should not support direct connect"): the browser has no sockets, and
   its button isn't there (`Theme.web`); netplay is WebRTC through the signaling server. Nor does it say anything
   of Steam: the missing collection's words are "choose its folder".
@@ -1458,9 +1458,9 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   activity's thread by the app's `NettaiHaptics.kt`. Neither is waited on, and each system plays nothing where its
   player turned such feedback off (iOS's System Haptics; Android's Touch feedback, which a view's feedback follows).
   The mouse on the pad, the desktop and a browser have none. Not felt yet: neither runs on a device.
-- **Sound:** cpal plays through CoreAudio on iOS and AAudio on Android (audial keeps the device open). On iOS the audio session is the system's
-  default: the silent switch mutes the game, as it does most games (the user's choice), and other apps' sound
-  stops while it plays. A phone stops the sound's device while the app is away or a call has the sound:
+- **Sound:** cpal plays through CoreAudio on iOS and AAudio on Android (audial keeps the device open). On iOS the
+  audio session is media's (audial's doing): the game plays with the silent switch on, as videos do (the user's
+  choice), and other apps' sound stops while it plays. A phone stops the sound's device while the app is away or a call has the sound:
   `lifecycle::resumed` says when the app came back (iOS: made active again, or its audio session
   interrupted or given back), and the sound starts its device again (`Output::resume`, as the web does after a
   click).
