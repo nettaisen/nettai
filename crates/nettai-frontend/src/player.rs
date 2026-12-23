@@ -83,7 +83,12 @@ const MOST_ELAPSED: Duration = Duration::from_millis(250);
 /// A display with frames to spare: its frames come this many ticks apart
 /// or less, on average. On one, a late frame's ticks are spread over the
 /// frames after it ([`Player::advance`]).
-const SPARE_FRAMES: f64 = 0.95;
+const SPARE_FRAMES: f64 = 0.9;
+
+/// A display at about the ticks' own rate (60 Hz): its frames come more than
+/// [`SPARE_FRAMES`] ticks apart and less than this, on average. On one, each
+/// frame runs one tick whatever the jitter in when it was called.
+const FRAMES_APART: f64 = 1.1;
 
 /// The most sound kept for a host that hasn't taken it: about a second.
 pub(crate) const MOST_SAMPLES: usize = nettai_audio::SAMPLE_RATE as usize;
@@ -94,7 +99,8 @@ pub(crate) const MOST_SAMPLES: usize = nettai_audio::SAMPLE_RATE as usize;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Clock {
     /// Ticks the clock owes: less than one, or less than two on a display
-    /// with frames to spare after a late frame.
+    /// with frames to spare after a late frame. On a display at the ticks'
+    /// own rate, half a tick less than none to one.
     owed: f64,
     /// The time between the host's frames, averaged (seconds).
     frame_time: f64,
@@ -115,14 +121,26 @@ impl Clock {
     /// original's rate: at most [`MOST_ELAPSED`]'s, the part of a tick left
     /// over kept; on a display with frames to spare, a late frame that owes
     /// two keeps one for the next frame.
+    ///
+    /// On a display at about the ticks' own rate the whole ticks owed would
+    /// go none, two, none, two for as long as the frames come near a tick's
+    /// edge, by the least jitter: the picture stops and jumps. There a frame
+    /// runs its one tick from half a tick early to a tick late, and only a
+    /// clock past those runs none, or more than one.
     pub(crate) fn due(&mut self, elapsed: Duration, speed: f64) -> u32 {
         let elapsed = elapsed.min(MOST_ELAPSED).as_secs_f64();
         self.frame_time += (elapsed - self.frame_time) / 16.0;
         let rate = FRAME_RATE * speed;
         self.owed += elapsed * rate;
+        let apart = self.frame_time * rate;
+        // (Owed less than none, no tick is due: the cast stops at 0.)
         let mut due = self.owed.floor() as u32;
-        if due >= 2 && self.frame_time * rate <= SPARE_FRAMES {
-            due -= 1;
+        if apart <= SPARE_FRAMES {
+            if due >= 2 {
+                due -= 1;
+            }
+        } else if apart < FRAMES_APART && self.owed < 2.0 {
+            due = (self.owed >= 0.5) as u32;
         }
         self.owed -= due as f64;
         due
@@ -1092,6 +1110,33 @@ mod tests {
         samples.clear();
         silent.take_samples(&mut samples);
         assert!(samples.is_empty());
+    }
+
+    /// On a 60 Hz display whose frames are called up to 2 ms early or late, each frame runs one tick but the one in
+    /// some 220 the display is ahead by, and the battle keeps its rate; a frame the display missed is made up.
+    #[test]
+    fn a_60_hz_displays_jitter_neither_stops_nor_doubles_a_tick() {
+        for speed in [1.0, 2.0] {
+            let hz = 60.0 * speed;
+            let mut clock = Clock::new();
+            let (mut last, mut ticks, mut none, mut more) = (0.0, 0, 0, 0);
+            let frames = 36_000;
+            for frame in 1..=frames {
+                let jitter = ((frame * 7919 % 41) as f64 / 20.0 - 1.0) * 0.002 / speed;
+                let now = frame as f64 / hz + jitter;
+                let due = clock.due(Duration::from_secs_f64(now - last), speed);
+                last = now;
+                ticks += due;
+                // (Its first second is the clock's to learn how far apart the frames come.)
+                none += (due == 0 && frame > 60) as u32;
+                more += (due > 1 && frame > 60) as u32;
+            }
+            assert!((ticks as f64 - frames as f64 / 60.0 * FRAME_RATE).abs() < 2.0, "{ticks} ticks");
+            assert!((160..=167).contains(&none) && more == 0, "{none} frames with no tick, {more} with more than one");
+        }
+        let mut clock = Clock::new();
+        let ran: u32 = (0..600).map(|n| clock.due(Duration::from_secs_f64(if n % 100 == 50 { 2.0 } else { 1.0 } / 60.0), 1.0)).sum();
+        assert!((602..=605).contains(&ran), "{ran} ticks in 606 frames' time");
     }
 
     /// The smooth motion (`nettai_render::smooth`): the gauge's fill shows between its whole pixels (a nudge)
