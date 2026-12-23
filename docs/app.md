@@ -1458,7 +1458,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   activity's thread by the app's `NettaiHaptics.kt`. Neither is waited on, and each system plays nothing where its
   player turned such feedback off (iOS's System Haptics; Android's Touch feedback, which a view's feedback follows).
   The mouse on the pad, the desktop and a browser have none. Not felt yet: neither runs on a device.
-- **Sound:** cpal plays through CoreAudio on iOS and AAudio on Android. On iOS the audio session is the system's
+- **Sound:** cpal plays through CoreAudio on iOS and AAudio on Android (audial keeps the device open). On iOS the audio session is the system's
   default: the silent switch mutes the game, as it does most games (the user's choice), and other apps' sound
   stops while it plays. A phone stops the sound's device while the app is away or a call has the sound:
   `lifecycle::resumed` says when the app came back (iOS: made active again, or its audio session

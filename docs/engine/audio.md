@@ -113,8 +113,10 @@ later still: the FIFOs play each frame's mix during the next). Output is
 32768 Hz stereo (`SAMPLE_RATE`), about 549 samples a frame: the DAC's
 65536 Hz taken down (§3), through a 20 Hz high-pass (the GBA's output
 capacitor, which takes out the PSG's offset). `AudioOut` (feature `playback`,
-on by default) does the same on the default output device through cpal,
-buffering a few frames and resampling to the device rate; the frontend
+on by default) does the same on the default output device through audial
+(a crate Tango uses too, over cpal: it opens the device again when the
+default changes, or it fails or stalls, and waits for one where there is
+none; in a browser cpal alone), buffering a few frames and resampling to the device rate; the frontend
 calls `tick` at the game's 59.73 Hz. The resampler is linear interpolation
 times a low-pass (a polyphase table): the tone linear interpolation gives
 (its gentle roll-off of the top octave, about -2.7 dB at 10 kHz) to a

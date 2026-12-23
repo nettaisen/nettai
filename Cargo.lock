@@ -444,6 +444,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
+name = "audial"
+version = "0.1.0"
+source = "git+https://github.com/tangobattle/audial#d9b6c29a379c92d8649d5d61fc4cdda9c43d4908"
+dependencies = [
+ "cpal",
+ "log",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3873,7 +3882,9 @@ dependencies = [
 name = "nettai-audio"
 version = "0.1.0"
 dependencies = [
+ "audial",
  "cpal",
+ "log",
  "m4a",
  "nettai-battle",
  "nettai-content",

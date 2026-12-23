@@ -6,9 +6,9 @@
 //! game's too, the song its rules' music role `title_screen` names, played across the menu screens, faded out as a
 //! battle starts, and crossfaded with the next game's as the game changes (docs/design/app-ui.md §6).
 //!
-//! The device gets one stream at the battle's rate. While a battle runs, the menus' sounds are ticked with
-//! its ticks and added to its samples; with none running they run on their own clock at the same rate
-//! (docs/app.md §1, "The sound").
+//! The device is the system's default, whichever that is (`Output`), and gets one stream at the battle's rate. While
+//! a battle runs, the menus' sounds are ticked with its ticks and added to its samples; with none running they run
+//! on their own clock at the same rate (docs/app.md §1, "The sound").
 
 use nettai_audio::{BattleAudio, Output, SoundCue};
 use nettai_battle::content::{MusicRole, SoundRole};
