@@ -242,7 +242,7 @@ impl Games {
                 Some(source) => {
                     self.found(source);
                 }
-                None if !nettai_dialogs::FOLDERS_READ_AGAIN => crate::errors::log("finding the Legacy Collection", &"no folder chosen, and no ROMs kept of one"),
+                None if !tayne::files::FOLDERS_READ_AGAIN => crate::errors::log("finding the Legacy Collection", &"no folder chosen, and no ROMs kept of one"),
                 None => crate::errors::log("finding the Legacy Collection", &"not found through Steam, nor in the folder chosen"),
             }
         } else {
@@ -268,7 +268,7 @@ impl Games {
             return RomSource::from_env().map_err(|why| crate::errors::log("finding the ROMs", &why)).ok();
         }
         let kept = || (!nettai_files::stowed(&copies()).is_empty()).then(|| RomSource::Copies(copies()));
-        if !nettai_dialogs::FOLDERS_READ_AGAIN {
+        if !tayne::files::FOLDERS_READ_AGAIN {
             return kept();
         }
         Install::find(self.chosen.as_deref()).map(RomSource::Collection).or_else(kept)

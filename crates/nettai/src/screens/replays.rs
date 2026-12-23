@@ -1236,7 +1236,11 @@ impl Replays {
                 self.watch(shell, &path, None, true);
             }
             Control::Export => shell.sound.play(Cue::Refused),
-            Control::File => nettai_dialogs::show_file(&path),
+            Control::File => {
+                if let Err(why) = crate::given::show(&path) {
+                    crate::errors::log(&format!("showing {}", path.display()), &why);
+                }
+            }
             Control::Delete => self.ask_delete(shell),
             Control::WatchMore => self.open_watch_menu(shell, self.sheet),
             _ => {}
@@ -1276,12 +1280,14 @@ impl Replays {
 }
 
 impl Screen for Replays {
-    /// The video's file, made as the export's EXPORT asked (in the browser, in the page's storage till it is whole).
-    fn chosen(&mut self, shell: &mut Shell, purpose: &str, _paths: &[std::path::PathBuf]) {
-        if purpose == export::VIDEO_FILE
-            && let Some(export) = self.export.as_mut()
-        {
-            export.chosen_file(shell);
+    /// Where the export's video goes, as Save as asked; or its file, made as EXPORT asked (in the browser, in the
+    /// page's storage till it is whole).
+    fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
+        let Some(export) = self.export.as_mut() else { return };
+        match purpose {
+            export::VIDEO_FILE => export.chosen_file(shell),
+            export::VIDEO_PLACE => paths.iter().for_each(|path| export.place(shell, path)),
+            _ => {}
         }
     }
 

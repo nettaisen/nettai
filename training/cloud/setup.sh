@@ -15,7 +15,7 @@ training="$(dirname "$here")"
 
 echo "== system packages"
 sudo apt-get update -q
-# (No libwayland-dev since nettai-platform's split, 2026-10-30: the file dialogs that needed it are nettai-dialogs',
+# (No libwayland-dev since nettai-platform's split, 2026-10-30: the file dialogs that needed it are the app's,
 # which the bridge doesn't build.)
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq build-essential pkg-config git tmux rsync curl ca-certificates
 

@@ -12,6 +12,7 @@ use crate::control::{ControlExt, Part};
 use crate::battle::{Battle, Loading};
 use crate::input::Buttons;
 use crate::errors::UserError;
+use crate::when;
 use crate::games::{Games, Notice, Ready, State};
 use crate::input::{Action, Bindings, KeyPress, Keys, Pad, Scroll, menu_action, scroll_key};
 use crate::nav::{Did, Direction, Key, Nav, Rect};
@@ -19,8 +20,8 @@ use crate::screens::{self, Screen, ScreenId};
 use crate::settings::{Settings, UI_SCALES};
 use crate::sound::{Cue, Sound};
 use nettai_frontend::game::Enhancements;
-use nettai_dialogs::Filter;
 use crate::page::text_entry::Entry;
+use tayne::files::Filter;
 use nettai_ui::{AppWindow, ButtonKind, DialogButton, Theme};
 use kickup::Status;
 use i_slint_backend_winit::WinitWindowAccessor;
@@ -235,6 +236,7 @@ pub struct Shell {
     pub games: Games,
     pub settings: Settings,
     pub sound: Sound,
+    clipboard: tayne::clipboard::Clipboard,
     pub nav: Nav,
     pub keys: Keys,
     pub pad: Pad,
@@ -947,30 +949,45 @@ impl Shell {
 
     /// Copy `text` to the system's clipboard (an invite's code, an address).
     pub fn copy(&self, text: &str) {
-        nettai_dialogs::clipboard::copy(text);
+        if let Err(why) = self.clipboard.text(text) {
+            crate::errors::log("copying to the clipboard", &why);
+        }
     }
 
     /// Ask the player for files to open, one or more, in the system's dialog: `kind` names what is asked for (in
     /// the language shown), `extensions` are those they may have, `purpose` what they are for. The screen shown
-    /// hears those chosen with `purpose` (`Screen::chosen`), once this call is done: the browser's dialog answers
-    /// later, and the desktop's is heard the same way.
+    /// hears those chosen with `purpose` (`Screen::chosen`), once the dialog has closed.
     pub fn choose_files(&self, kind: &str, extensions: &[&str], purpose: &'static str) {
-        nettai_dialogs::open_files(Filter { kind, extensions }, move |paths| {
-            if !paths.is_empty() {
-                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.chosen(purpose, &paths)));
+        let chosen = tayne::files::open(Filter { kind, extensions });
+        when(async move { crate::given::files(chosen.await?).await }, move |app, paths| match paths {
+            Ok(paths) if paths.is_empty() => {}
+            Ok(paths) => app.chosen(purpose, &paths),
+            Err(why) => crate::errors::log("choosing files", &why),
+        });
+    }
+
+    /// Ask the player where a file goes, starting from where it is to go now (`to`): the screen shown hears it with
+    /// `purpose`, as [`Shell::choose_files`]'s. (The desktop's alone: a browser and a phone have no such place.)
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub fn choose_place(&self, kind: &str, extensions: &[&str], to: &std::path::Path, purpose: &'static str) {
+        let name = to.file_name().unwrap_or_default().to_string_lossy();
+        let chosen = tayne::files::choose_save(Filter { kind, extensions }, &name, to.parent());
+        when(chosen, move |app, path| {
+            if let Some(path) = path {
+                app.chosen(purpose, &[path]);
             }
         });
     }
 
-    /// Ask the player where to save a file named `name`; once it is written there, [`Shell::saved`]. (In the
-    /// browser it is a path in the app's files, and `saved` downloads it.)
-    pub fn choose_save(&self, kind: &str, extensions: &[&str], name: &str) -> Option<std::path::PathBuf> {
-        nettai_dialogs::save_path(Filter { kind, extensions }, name, None)
-    }
-
-    /// The file [`Shell::choose_save`] said is written.
-    pub fn saved(&self, path: &std::path::Path) {
-        nettai_dialogs::saved(path);
+    /// Save `bytes` where the player says, as a file named `name`; that they couldn't be is said.
+    pub fn save_file(&self, kind: &str, extensions: &[&str], name: &str, bytes: Vec<u8>) {
+        let doing = format!("saving {name}");
+        when(tayne::files::save(Filter { kind, extensions }, name, bytes), move |app, saved| {
+            if let Err(why) = saved {
+                crate::errors::log(&doing, &why);
+                app.shell.fail(UserError::Other);
+            }
+        });
     }
 
     // ---- The window's scale ------------------------------------------------------------------------------
@@ -1133,6 +1150,7 @@ impl App {
             games,
             settings,
             sound,
+            clipboard: Default::default(),
             nav: Nav::new(),
             keys: Keys::default(),
             pad: Pad::start(),
@@ -1387,16 +1405,21 @@ impl App {
         }
     }
 
-    /// The player chooses the Legacy Collection's folder, in the system's dialog (the app's frames wait while it
-    /// is up). A folder that holds the collection is kept in the settings, and the games whose ROMs it has are
-    /// played from it; one that doesn't is said, and nothing is kept.
+    /// The player chooses the Legacy Collection's folder, in the system's dialog. A folder that holds the collection
+    /// is kept in the settings, and the games whose ROMs it has are played from it; one that doesn't is said, and
+    /// nothing is kept.
     fn choose_source(&mut self) {
-        // (Heard once this call is done: the browser's dialog answers later, its archives read into the app's
-        // files first.)
-        nettai_dialogs::open_folder(&nettai_extract::source::ARCHIVES, |folder| {
-            if let Some(folder) = folder {
-                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.source_chosen(folder)));
+        let chosen = tayne::files::open_folder(&nettai_extract::source::ARCHIVES);
+        let folder = async move {
+            match chosen.await? {
+                Some(folder) => crate::given::folder(folder).await.map(Some),
+                None => Ok(None),
             }
+        };
+        when(folder, |app, folder| match folder {
+            Ok(Some(folder)) => app.source_chosen(folder),
+            Ok(None) => {}
+            Err(why) => crate::errors::log("choosing the Legacy Collection's folder", &why),
         });
     }
 
@@ -1416,7 +1439,7 @@ impl App {
         }
         // (A browser and a phone keep copies of its ROMs, as its folder can't be read again without asking; the
         // desktop keeps the folder.)
-        if !nettai_dialogs::FOLDERS_READ_AGAIN {
+        if !tayne::files::FOLDERS_READ_AGAIN {
             self.shell.games.keep_copies(&folder);
             return;
         }
@@ -1913,8 +1936,6 @@ impl App {
     /// battle's ticks and its picture, the sound, the focus.
     /// A frame the window is about to draw: the app's clock (docs/app.md §1).
     pub fn frame(&mut self, now: Instant) {
-        // (A phone's dialogs answer on the system's threads: what came is heard here, on the app's.)
-        nettai_dialogs::poll();
         // (The browser's input over a field goes once its edit has ended, however it ended.)
         #[cfg(target_arch = "wasm32")]
         if !self.shell.nav.editing() && crate::page::text_entry::is_open() {

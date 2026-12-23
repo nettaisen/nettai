@@ -1306,8 +1306,8 @@ with threads must be.
 
 - **What the app asks of the system** is the same calls everywhere, a crate a concern (nettai-platform's modules until
   2026-10-30): nettai-files (files, the app's folders), nettai-threads (threads, their locks, work off the window's
-  thread), nettai-dialogs (files to open, a folder, where to save, a file written as it is made, files dropped, the
-  clipboard); the app's own updates are kickup's (§19), a crate Tango uses too; time is web-time's; the browser's page (the window is
+  thread); files to open, a folder, where to save, a file written as it is made, files dropped and the clipboard are
+  tayne's (its feature `files`, which Tango has too; `given` keeps what was given as paths); the app's own updates are kickup's (§19), a crate Tango uses too; time is web-time's; the browser's page (the window is
   the page's whole, following its size, and the input over a field: `page::text_entry`), the app's life (kept awake,
   come back: `lifecycle`), files over HTTP (`http.rs`), what the browser's page calls (`page`) and Android's entry
   point, activity and safe area (`activity.rs`) are the app's own modules (nettai-page's, nettai-lifecycle's,
@@ -1373,7 +1373,7 @@ with threads must be.
   and plays a download from its start. In a browser the codecs are WebCodecs (vidja's `platform::web`: its
   H.264, given an NV12 `VideoFrame` tagged BT.709 in the video range, as Annex B; its AAC, else Opus, an encoder a
   sound track); on the desktop ffmpeg's, whose raw H.264 and ADTS are read off its pipes.
-  EXPORT writes it to `nettai_dialogs::save_stream_to`'s file: on the desktop the samples beside the
+  EXPORT writes it to `tayne::files::Stream`: on the desktop the samples beside the
   path as `NAME.body.part`, then the head and they as `NAME.part`, named once whole; in a browser the samples in
   the page's own storage (its `.making` folder, out of the kept files and emptied as the page starts), then a
   download of the head and the file (a Blob of the two, read as it downloads). No save dialog in a browser:
@@ -1432,24 +1432,24 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
   collection found, asks it, and that computer's player chooses Send (§17, "From a computer nearby": nettai-nearby,
   found by DNS-SD, iOS's own and Android's NsdManager, and sent over TCP). The copies come as the app keeps them
   (about 51 MB) and the games play. The other way: as in a browser, a folder chosen can't be read again at another
-  start (`nettai_dialogs::FOLDERS_READ_AGAIN`), so the app keeps copies of its ROMs and lets the archives go. The
+  start (`tayne::files::FOLDERS_READ_AGAIN`), so the app keeps copies of its ROMs and lets the archives go. The
   player copies the install's `exe` folder to the phone from a computer (a cable, a cloud drive, AirDrop), and
   CHOOSE FOLDER opens the system's folder picker: iOS's document picker, Android's `ACTION_OPEN_DOCUMENT_TREE`. iOS
   asks the player once whether nettai may use the local network (Info.plist's `NSLocalNetworkUsageDescription`, in
   each language: `packaging/ios/*.lproj`; the service is declared in `NSBonjourServices`); Android asks nothing
   (NsdManager needs only the internet's permission at the app's target SDK).
-- **Files picked and saved** (nettai-dialogs' `phone`):
-  - Files to open, and a folder's wanted files (its paths matched as the browser matches them: `dialog/wanted.rs`),
-    are copied into the temporary folder's `picked/<n>`, a folder of their own on a thread of its own, and the app
+- **Files picked and saved** (tayne's `files::phone`):
+  - Files to open, and a folder's wanted files (its paths matched as the browser matches them: `files/wanted.rs`),
+    are copied into the temporary folder's `tayne/picked/<n>`, a folder of their own on a thread of its own, and the app
     is given their paths there. iOS picks files as copies and holds a folder's security-scoped access while it is
     copied; Android lists a folder's files through its content resolver and copies each.
-  - A file saved is made in the temporary folder's `outgoing` and handed over once whole: iOS's share sheet (Save
+  - A file saved is made in the temporary folder's `tayne/outgoing` and handed over once whole: iOS's share sheet (Save
     to Files, AirDrop, another app), Android's save dialog (`ACTION_CREATE_DOCUMENT`: the player says where, the
     file is copied there and removed). A replay's SAVE REPLAY (Show file on the desktop) hands over a copy. The
     video's Save as field is the desktop's alone.
-  - The answers come on the system's threads (iOS's main thread, Java's), so each waits until the app's next
-    frame takes it (`nettai_dialogs::poll`) and calls the dialog's `done` on the app's thread.
-  - Android's side is Kotlin (`crates/nettai-dialogs/android/nettai/dialogs/NettaiFiles.kt`: a fragment that
+  - The answers come on the system's threads (iOS's main thread, Java's), and the dialog's
+    future hears each on the window's (`crate::when`).
+  - Android's side is Kotlin (tayne's `android/tayne/Files.kt`: a fragment that
     starts the system's dialog and hears its result, the clipboard, a document's bytes copied out), found through
     the activity's class loader, its answers through native methods registered from Rust (`external` functions of
     its companion, static by `@JvmStatic`). The APK's build compiles it (below); `android.app.Fragment` is
@@ -1576,8 +1576,8 @@ what goes in, in `target/package/android`:
 then runs Gradle in packaging/android on them (their paths as `-P` properties): `gradlew`, the wrapper, fetches
 Gradle 9.8.1 and checks its zip's SHA-256; `build.gradle.kts` is AGP 9.5.0 with its own Kotlin (2.2.10), on a
 JDK 17 (`JAVA_HOME`). Gradle
-- compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`, `NettaiAwake` and `NettaiHaptics`,
-  nettai-dialogs' `NettaiFiles`), anypad's `Gamepads` and kickup's `Kickup`, from the source cargo has of them;
+- compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`, `NettaiAwake` and `NettaiHaptics`),
+  anypad's `Gamepads`, kickup's `Kickup` and tayne's `Files`, from the source cargo has of them;
 - adds GameActivity (`androidx.games:games-activity:4.4.0`), AppCompat (`androidx.appcompat:appcompat:1.7.1`,
   GameActivity's base class) and the verifier's AAR;
 - shrinks the code and resources with R8 (`proguard-rules.pro` keeps what native code finds by name: the crates'

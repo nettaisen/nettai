@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 pub const ROMS: &str = "NETTAI_ROMS";
 
 /// The per-game archives of a folder chosen as the install, at the three places [`Install::at`] looks: the
-/// browser reads them, and no more, from the folder chosen (`nettai_dialogs::open_folder`). (`exe?*`: not
+/// browser reads them, and no more, from the folder chosen (`tayne::files::open_folder`). (`exe?*`: not
 /// the shared `exe.dat`, which holds no ROM and is large.)
 pub const ARCHIVES: [&str; 3] = ["exe/data/exe?*.dat", "data/exe?*.dat", "exe?*.dat"];
 

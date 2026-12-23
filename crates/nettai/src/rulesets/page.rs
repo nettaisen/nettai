@@ -652,16 +652,11 @@ impl Page {
         let graphics = self.kit.ready.graphics(shell.i18n.code);
         let names = Names::of(self.kit.content(), &graphics);
         let name = shown_name(&names, &self.shown.ruleset.name);
-        let Some(path) = shell.choose_save(&Self::files_kind(shell), &EXTENSIONS, &format!("{}.{}", store::stem(&name), store::EXTENSION)) else { return Outcome::Nothing };
+        let file = format!("{}.{}", store::stem(&name), store::EXTENSION);
         let mut ruleset = self.shown.ruleset.clone();
         ruleset.name = Name::Own(name);
-        match store::write(&path, self.kit.content(), &self.kit.game, &ruleset) {
-            Ok(()) => shell.saved(&path),
-            Err(why) => {
-                crate::errors::log("exporting a ruleset", &why);
-                shell.fail(crate::errors::UserError::Other);
-            }
-        }
+        let text = store::text(self.kit.content(), &self.kit.game, &ruleset);
+        shell.save_file(&Self::files_kind(shell), &EXTENSIONS, &file, text.into_bytes());
         Outcome::Nothing
     }
 

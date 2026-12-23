@@ -9,11 +9,10 @@ description = "The nettai app: the menus, the builds, netplay and the replays ar
 # The app's battle button word as a typed set (`input::Buttons`).
 bitflags = "2"
 # What the app asks of its system, the same on the desktop, in a browser and on a phone, a crate a concern: files
-# and the app's folders, threads, and dialogs (and the clipboard). (The browser's page and the app's life are the
+# and the app's folders, and threads. (The browser's page and the app's life are the
 # app's own modules: `page.rs`, `lifecycle.rs`.)
 nettai-files = { path = "../nettai-files" }
 nettai-threads = { path = "../nettai-threads" }
-nettai-dialogs = { path = "../nettai-dialogs" }
 # Time: std's natively, the browser's `performance.now()` there (std's panics).
 web-time = "1"
 # Files over HTTP(S) (`http.rs`: the games' content, the dummy's network): reqwest, hyper and rustls natively (no
@@ -43,8 +42,9 @@ slint = { version = "1.18", default-features = false, features = ["std", "backen
 # window's own: `WinitWindowAccessor`), on every system: what `slint::winit_030` re-exports, used directly, as that
 # module (Slint's `unstable-winit-030`) doesn't build for Android. The version slint is, exactly.
 i-slint-backend-winit = { version = "=1.18.1", default-features = false }
-# The UI layer shared with Tango: the focus, and the markup's controls (docs/app.md §2).
-tayne = { git = "https://github.com/tangobattle/tayne" }
+# The UI layer shared with Tango: the focus, and the markup's controls (docs/app.md §2); the player's files (chosen,
+# saved, dropped) and the clipboard. (Its Kotlin goes into the APK: packaging/android/package.sh.)
+tayne = { git = "https://github.com/tangobattle/tayne", features = ["files"] }
 # Gamepads, one polled API on every system, in Rust: the controllers themselves over HID and USB on the desktop, the
 # browser's, GameController on iOS, Android's events. It says what goes wrong through `log`: it goes to the app's log
 # file. (Its Kotlin goes into the APK: packaging/android/package.sh.)

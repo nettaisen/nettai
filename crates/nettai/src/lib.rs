@@ -20,6 +20,7 @@ mod control;
 mod contents;
 mod errors;
 mod games;
+mod given;
 mod haptics;
 mod http;
 mod input;
@@ -71,6 +72,17 @@ thread_local! {
 pub(crate) fn with_app(f: impl FnOnce(&mut App)) {
     if let Some(app) = APP.with(|a| a.get().cloned()) {
         f(&mut app.borrow_mut());
+    }
+}
+
+/// Once `work` is done (one of the system's dialogs, answered), `then` hears of it, on the window's thread.
+pub(crate) fn when<T: 'static>(work: impl Future<Output = T> + 'static, then: impl FnOnce(&mut App, T) + 'static) {
+    let started = slint::spawn_local(async move {
+        let done = work.await;
+        with_app(|app| then(app, done));
+    });
+    if let Err(why) = started {
+        errors::log("waiting for a dialog", &why);
     }
 }
 
@@ -139,9 +151,19 @@ fn open() -> Result<(), slint::PlatformError> {
     });
     // (The browser's page hears files and folders dropped on it, the Legacy Collection's archives read out of a
     // folder; the desktop's window has its own events for them.)
-    nettai_dialogs::take_drops(&nettai_extract::source::ARCHIVES, |paths| {
-        for path in paths {
-            with_app(|app| app.dropped(&path));
+    #[cfg(target_arch = "wasm32")]
+    tayne::files::on_drop(&nettai_extract::source::ARCHIVES, |dropped| {
+        for dropped in dropped {
+            let kept = async move {
+                match dropped {
+                    tayne::files::Dropped::File(file) => given::files(vec![file]).await,
+                    tayne::files::Dropped::Folder(folder) => given::folder(folder).await.map(|path| vec![path]),
+                }
+            };
+            when(kept, |app, paths| match paths {
+                Ok(paths) => paths.iter().for_each(|path| app.dropped(path)),
+                Err(why) => errors::log("reading what was dropped", &why),
+            });
         }
     });
     app.borrow_mut().start();

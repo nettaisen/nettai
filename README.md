@@ -145,7 +145,7 @@ and the WASI SDK; see [docs/app.md](docs/app.md) §6.
 | `crates/nettai-netplay`, `nettai-signaling` | Rollback netplay; the signaling server's protocol and client, and the WebRTC link two players meet on |
 | `crates/nettai-replay` | The replay format |
 | `crates/nettai`, `nettai-ui` | The app (Slint), and its UI files |
-| `crates/nettai-files`, `nettai-threads`, `nettai-dialogs` | What the app asks of the system, the same on the desktop, in a browser and on a phone, a crate a concern |
+| `crates/nettai-files`, `nettai-threads` | What the app asks of the system, the same on the desktop, in a browser and on a phone, a crate a concern |
 | `crates/nettai-tools` | `nettai-tool`, the command line |
 | `crates/nettai-training`, `training/` | A learned AI opponent (work in progress): the Rust side and the Python trainer |
 | `crates/exe4-compat`, `exe5-compat`, `exe6-compat` | Each game's original IDs, save import and trace formats (the engine never depends on these) |

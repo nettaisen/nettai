@@ -60,7 +60,7 @@ thread_local! {
 /// it.
 #[unsafe(no_mangle)]
 fn android_main(activity: AndroidApp) {
-    // The crates' JNI (nettai-dialogs' pickers and clipboard, nettai-nearby, nettai-files) is on ndk-context's
+    // The crates' JNI (tayne's pickers and clipboard, nettai-nearby, nettai-files) is on ndk-context's
     // context, and their Kotlin takes it as an `android.app.Activity`: android-activity 0.6.1 sets the Application
     // there (0.6.0 set the activity), on which the Kotlin's calls of an Activity's methods do nothing (a debuggable
     // app's JNI checks stop it at the first; a release build's pickers opened nothing).

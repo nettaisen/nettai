@@ -22,11 +22,11 @@ use crate::shell::Shell;
 use nettai_frontend::game::{Loaded, Sound};
 use nettai_frontend::player::time_of;
 use nettai_ui::{ExportState, ReplaysView};
-use nettai_dialogs::{Filter, Stream};
 use nettai_frontend::video::{Options, Part, Progress, Sides, Titles};
 use slint::ComponentHandle;
 use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
+use tayne::files::Stream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -51,9 +51,12 @@ const PATH_SHOWN: usize = 42;
 /// What the video's file is for, as `Replays` hears it once it is made (`Screen::chosen`).
 pub const VIDEO_FILE: &str = "video";
 
+/// What the place the player chose for it is for, likewise.
+pub const VIDEO_PLACE: &str = "video-place";
+
 thread_local! {
     /// The video's file as it was made, till `Replays` hears of it.
-    static CHOSEN: std::cell::RefCell<Option<std::io::Result<Option<Stream>>>> = const { std::cell::RefCell::new(None) };
+    static CHOSEN: std::cell::RefCell<Option<std::io::Result<Stream>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// What the export's thread and the export mode share.
@@ -413,18 +416,22 @@ impl Export {
             }
             Control::ExportSides if self.open_to_change() => self.set_sides(shell, (self.sides + 1) % SIDES.len()),
             Control::ExportPath if self.open_to_change() => {
-                let kind = shell.ui().global::<ReplaysView>().get_video_kind();
-                if let Some(mut to) = choose(&kind, &self.to) {
-                    // (An MP4 and nothing else.)
-                    to.set_extension("mp4");
-                    self.to = to;
-                    self.placed = true;
-                }
-                self.show(shell);
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+                shell.choose_place(&shell.ui().global::<ReplaysView>().get_video_kind(), &["mp4"], &self.to, VIDEO_PLACE);
             }
             _ => {}
         }
         false
+    }
+
+    /// The video goes to `path`, as the player said.
+    pub fn place(&mut self, shell: &mut Shell, path: &Path) {
+        if self.open_to_change() {
+            // (An MP4 and nothing else.)
+            self.to = path.with_extension("mp4");
+            self.placed = true;
+            self.show(shell);
+        }
     }
 
     /// Left or Right on one of its settings.
@@ -475,18 +482,18 @@ impl Export {
         }
         // (A file of that name made since the export mode began isn't written over, unless the player chose it.)
         self.name(shell);
-        let kind = shell.ui().global::<ReplaysView>().get_video_kind().to_string();
-        nettai_dialogs::save_stream_to(Filter { kind: &kind, extensions: &["mp4"] }, &self.to, |chosen| {
-            CHOSEN.with(|kept| *kept.borrow_mut() = Some(chosen));
-            let _ = slint::invoke_from_event_loop(|| crate::with_app(|app| app.chosen(VIDEO_FILE, &[])));
+        let to = self.to.clone();
+        crate::when(async move { Stream::at(&to).await }, |app, made| {
+            CHOSEN.with(|kept| *kept.borrow_mut() = Some(made));
+            app.chosen(VIDEO_FILE, &[]);
         });
     }
 
-    /// The video's file, made (or none chosen, or it couldn't be): the export starts, written to it.
+    /// The video's file, made (or it couldn't be): the export starts, written to it.
     pub fn chosen_file(&mut self, shell: &mut Shell) {
         let Some(chosen) = CHOSEN.with(|kept| kept.borrow_mut().take()) else { return };
         match chosen {
-            Ok(Some(stream)) if self.open_to_change() => self.begin(shell, stream),
+            Ok(stream) if self.open_to_change() => self.begin(shell, stream),
             Ok(_) => {}
             Err(why) => {
                 crate::errors::log(&format!("exporting {}", self.replay.display()), &format_args!("{}: {why}", self.to.display()));
@@ -600,12 +607,6 @@ impl Export {
         }
         shell.nav.focus(if self.state == ExportState::Done { Control::ExportCancel } else { Control::ExportGo }, 0);
     }
-}
-
-/// Ask the player where to save the video, in the system's dialog, starting from where it is to go.
-fn choose(kind: &str, to: &Path) -> Option<PathBuf> {
-    let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    nettai_dialogs::save_path(Filter { kind, extensions: &["mp4"] }, &name, Some(to))
 }
 
 #[cfg(test)]
