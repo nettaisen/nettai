@@ -21,11 +21,9 @@ Updated December 15, 2026. The target is **2160 Elo** across EXE6, EXE5 and EXE4
 
 ## Controller diagram
 
-- [x] Draw a new [Gen 5b Hard controller map](../docs/design/nettai-decision-map.svg). It traces the shared Transformer, chip probes, hand and fight simulations, both StateEval branches and the return to `AiController`.
+- [x] Updated [nettai-decision-map.svg](../docs/design/nettai-decision-map.svg) to match `nettai-ai 0.36` (`g10_lv30`, `0e05a064f`, `StateEval v4` 901 features + FiLM `ctx 64` + `folder_max`, active `opp` head driving `sim_2p = 0.40` & `BFS_2P`, `FirstBarrier` charge-glow visibility, `no_trade` threat defense, symmetric `leaf_state` [`Invis`/panels/traps], and dimming+confirm+quiescence 280-tick screen preview). Visually verified via `rsvg-convert` render.
 
-Checked the layer widths and search settings against `gen5b_pac_lt_bellman.safetensors` and the decision paths in `ai.rs`, `search.rs` and `net.rs`. All eight icon placements matched the EXE6 Falzar source pixels at 3× scale. The Life Sword sequence illustrates the data flow. It is not a recorded decision.
-
-No gameplay changes. Elo was unmeasured. WindRack preservation, LifeAura removal and SlashCross positioning were each unmeasured. Next, recheck the diagram against the next checkpoint if its architecture or search settings change.
+No gameplay changes from the diagram update itself. Next, recheck the diagram again if `Gen 24` changes the architecture or search settings.
 
 ## Controller naming
 

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1840" height="1840" viewBox="0 0 1840 1840" role="img" aria-labelledby="mapTitle mapDesc">
-<title id="mapTitle">Gen 5b Hard — inside the Nettai controller</title>
-<desc id="mapDesc">Read down the left column. AiController prepares a screen or a delayed fight observation. One Transformer proposes choices. Follow the active phase to the right. Policy probabilities go straight to ranking. Engine copies test legal hands or button sequences, then a separate network scores each resulting state. The score travels up to ranking. The controller returns one screen choice or timed keys. LivePlayer advances the match and the loop repeats. Gen 5b Hard uses StateEval for both phases. A second engine preview checks promising hands.</desc>
+<title id="mapTitle">nettai-ai 0.36 — inside the Nettai controller</title>
+<desc id="mapDesc">Read down the left column. AiController prepares a screen or a delayed fight observation. One Transformer proposes choices and predicts opponent moves. Follow the active phase to the right. Policy probabilities go to ranking, and opponent predictions feed 2-player quantal-minimax and BFS aim. Engine copies test legal hands or button sequences, then StateEval v4 scores each resulting state. The controller returns one screen choice or timed keys. LivePlayer advances the match and the loop repeats.</desc>
 <style>text{font-family:Arial,Helvetica,sans-serif}</style>
 <defs>
 <marker id="a122943" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0 12 6 0 12Z" fill="#122943"/></marker>
@@ -84,7 +84,7 @@
 <rect x="76" y="84" width="18" height="18" rx="3" fill="#88CCFF" stroke="none" stroke-width="1.7"/>
 <rect x="98" y="84" width="18" height="18" rx="3" fill="#315072" stroke="none" stroke-width="1.7"/>
 <text x="146" y="70" font-size="48" fill="#FFFFFF" font-weight="700" text-anchor="start">Inside the Nettai controller</text>
-<text x="148" y="109" font-size="22" fill="#C3D7E9" font-weight="400" text-anchor="start">Gen 5b   /   Hard   /   EXE4 · EXE5 · EXE6     /     Follow the active phase.</text>
+<text x="148" y="109" font-size="22" fill="#C3D7E9" font-weight="400" text-anchor="start">nettai-ai 0.36 (g10_lv30)   /   Hard   /   EXE4 · EXE5 · EXE6     /     Follow the active phase.</text>
 <rect x="1110" y="42" width="15" height="15" rx="4" fill="#BEABFF" stroke="none" stroke-width="1.7"/>
 <text x="1135" y="56" font-size="20" fill="#F7FCFF" font-weight="600" text-anchor="start">Neural network</text>
 <rect x="1362" y="42" width="15" height="15" rx="4" fill="#72D9C1" stroke="none" stroke-width="1.7"/>
@@ -157,9 +157,9 @@
 <rect x="61" y="718" width="6" height="28" rx="3" fill="#122943" stroke="none" stroke-width="1.7"/>
 <text x="84" y="740" font-size="27" fill="#122943" font-weight="700" text-anchor="start">Observation encoder</text>
 <text x="493" y="738" font-size="15" fill="#122943" font-weight="700" text-anchor="end" letter-spacing="1.5">INPUT</text>
-<text x="85" y="772" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Encode HP, bugs, panels, objects, forms,</text>
-<text x="85" y="800" font-size="21" fill="#122943" font-weight="400" text-anchor="start">hand, folder, revealed chips and slots.</text>
-<text x="85" y="828" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Probe buttons to learn their effects.</text>
+<text x="85" y="772" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Encode HP, charge glow, bugs, panels,</text>
+<text x="85" y="800" font-size="21" fill="#122943" font-weight="400" text-anchor="start">objects, forms, hand, folder, revealed</text>
+<text x="85" y="828" font-size="21" fill="#122943" font-weight="400" text-anchor="start">chips, slots and probed button effects.</text>
 </g>
 
 <!-- Shared Transformer and auxiliary heads -->
@@ -221,10 +221,10 @@
 <text x="612" y="714" font-size="20" fill="#122943" font-weight="400" text-anchor="start">If the plan wins, the controller picks Sword first.</text>
 <rect x="1212" y="602" width="530" height="131" rx="16" fill="#F2EFFF" stroke="#C6BBEE" stroke-width="1.7"/>
 <rect x="1213" y="624" width="6" height="28" rx="3" fill="#5940B5" stroke="none" stroke-width="1.7"/>
-<text x="1236" y="646" font-size="27" fill="#5940B5" font-weight="700" text-anchor="start">StateEval</text>
+<text x="1236" y="646" font-size="27" fill="#5940B5" font-weight="700" text-anchor="start">StateEval v4</text>
 <text x="1720" y="644" font-size="15" fill="#5940B5" font-weight="700" text-anchor="end" letter-spacing="1.5">HAND AT FIGHT START</text>
-<text x="1236" y="679" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Score each hand for immediate value and win</text>
-<text x="1236" y="707" font-size="21" fill="#122943" font-weight="400" text-anchor="start">chances. Keep the best plan per first pick.</text>
+<text x="1236" y="679" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Score each hand (v_screen) with FiLM context</text>
+<text x="1236" y="707" font-size="21" fill="#122943" font-weight="400" text-anchor="start">and folder max. Keep the best plan per first pick.</text>
 <path d="M1372 602V574" fill="none" stroke="#5940B5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a5940B5)"/>
 <path d="M1662 602V586H1764V404H1644V387" fill="none" stroke="#5940B5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a5940B5)"/>
 <text x="1505" y="410" font-size="18" fill="#5940B5" font-weight="700" text-anchor="start">Hand score</text>
@@ -232,9 +232,9 @@
 <rect x="1213" y="464" width="6" height="28" rx="3" fill="#006D63" stroke="none" stroke-width="1.7"/>
 <text x="1236" y="486" font-size="27" fill="#006D63" font-weight="700" text-anchor="start">Fight preview</text>
 <text x="1720" y="484" font-size="15" fill="#006D63" font-weight="700" text-anchor="end" letter-spacing="1.5">280 ACTIVE TICKS</text>
-<text x="1236" y="514" font-size="20" fill="#122943" font-weight="400" text-anchor="start">Test top hands with the same random seed.</text>
-<text x="1236" y="537" font-size="20" fill="#122943" font-weight="400" text-anchor="start">Compare HP swings and StateEval’s long-term</text>
-<text x="1236" y="560" font-size="20" fill="#122943" font-weight="400" text-anchor="start">fight scores against the group average.</text>
+<text x="1236" y="514" font-size="20" fill="#122943" font-weight="400" text-anchor="start">Test top 10 hands with dimming, confirm probes</text>
+<text x="1236" y="537" font-size="20" fill="#122943" font-weight="400" text-anchor="start">and quiescence. Add HP swing + 0.12× long-term</text>
+<text x="1236" y="560" font-size="20" fill="#122943" font-weight="400" text-anchor="start">win value vs group mean (×1.80 weight).</text>
 <path d="M1302 442V387" fill="none" stroke="#006D63" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a006D63)"/>
 <text x="1318" y="418" font-size="18" fill="#006D63" font-weight="700" text-anchor="start">Bonus</text>
 <rect x="1212" y="222" width="530" height="161" rx="16" fill="#FFF3E0" stroke="#E9C28B" stroke-width="1.7"/>
@@ -255,14 +255,14 @@
 <text x="1106" y="839" font-size="15" fill="#5940B5" font-weight="700" text-anchor="end" letter-spacing="1.5">20 ACTIONS</text>
 <text x="612" y="872" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Score 5 directions (including stay) × 4 button</text>
 <text x="612" y="901" font-size="21" fill="#122943" font-weight="400" text-anchor="start">states (none, A, B, both). The opponent head</text>
-<text x="612" y="930" font-size="21" fill="#122943" font-weight="400" text-anchor="start">predicts replies. Hard ignores these predictions.</text>
+<text x="612" y="930" font-size="21" fill="#122943" font-weight="400" text-anchor="start">drives 2-player minimax (0.40) and BFS aim.</text>
 <rect x="588" y="1017" width="540" height="298" rx="16" fill="#E5F6F1" stroke="#9AD2C5" stroke-width="1.7"/>
 <rect x="589" y="1039" width="6" height="28" rx="3" fill="#006D63" stroke="none" stroke-width="1.7"/>
 <text x="612" y="1061" font-size="27" fill="#006D63" font-weight="700" text-anchor="start">Fight simulator</text>
 <text x="1106" y="1059" font-size="15" fill="#006D63" font-weight="700" text-anchor="end" letter-spacing="1.5">52 ACTIVE TICKS</text>
-<text x="612" y="1093" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Try the top 8 inputs plus stand, chip use and</text>
-<text x="612" y="1121" font-size="21" fill="#122943" font-weight="400" text-anchor="start">charge releases against a stationary opponent.</text>
-<text x="612" y="1149" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Test dodges, threats and follow-ups separately.</text>
+<text x="612" y="1093" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Try top 8 inputs plus stand, chip and B-release.</text>
+<text x="612" y="1121" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Check evasion (0.25), full-charge threat/no-trade</text>
+<text x="612" y="1149" font-size="21" fill="#122943" font-weight="400" text-anchor="start">(0.65/0.92), 2-player minimax (0.40) and BFS.</text>
 <rect x="620" y="1180" width="23" height="18" rx="2" fill="#A7C7EE" stroke="none" stroke-width="1.7"/>
 <rect x="645" y="1180" width="23" height="18" rx="2" fill="#A7C7EE" stroke="none" stroke-width="1.7"/>
 <rect x="670" y="1180" width="23" height="18" rx="2" fill="#A7C7EE" stroke="none" stroke-width="1.7"/>
@@ -315,16 +315,16 @@
 <text x="949" y="1299" font-size="18" fill="#445B70" font-weight="400" text-anchor="start">Attack area</text>
 <rect x="1212" y="1017" width="530" height="298" rx="16" fill="#F2EFFF" stroke="#C6BBEE" stroke-width="1.7"/>
 <rect x="1213" y="1039" width="6" height="28" rx="3" fill="#5940B5" stroke="none" stroke-width="1.7"/>
-<text x="1236" y="1061" font-size="27" fill="#5940B5" font-weight="700" text-anchor="start">StateEval</text>
+<text x="1236" y="1061" font-size="27" fill="#5940B5" font-weight="700" text-anchor="start">Leaf &amp; StateEval v4</text>
 <text x="1720" y="1059" font-size="15" fill="#5940B5" font-weight="700" text-anchor="end" letter-spacing="1.5">AFTER A FIGHT TRIAL</text>
-<text x="1236" y="1094" font-size="22" fill="#5940B5" font-weight="700" text-anchor="start">Tactical value</text>
-<text x="1236" y="1122" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Rate the position, remaining chips and forms</text>
-<text x="1236" y="1148" font-size="21" fill="#122943" font-weight="400" text-anchor="start">at the end of the simulation.</text>
-<text x="1236" y="1186" font-size="22" fill="#5940B5" font-weight="700" text-anchor="start">Long-term value</text>
-<text x="1236" y="1214" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Estimate the chance of winning from this state.</text>
+<text x="1236" y="1094" font-size="22" fill="#5940B5" font-weight="700" text-anchor="start">Engine state (zero chip names)</text>
+<text x="1236" y="1122" font-size="20" fill="#122943" font-weight="400" text-anchor="start">HP &amp; barrier lead + Invis (±0.10) + owned</text>
+<text x="1236" y="1148" font-size="20" fill="#122943" font-weight="400" text-anchor="start">panel diff (0.012) + own armed trap (+0.12).</text>
+<text x="1236" y="1186" font-size="22" fill="#5940B5" font-weight="700" text-anchor="start">Tactical residual (0.30 × se_cf)</text>
+<text x="1236" y="1214" font-size="20" fill="#122943" font-weight="400" text-anchor="start">Rates position, hand, forms &amp; folder (clamped ±0.20).</text>
 <path d="M1236 1234H1718" fill="none" stroke="#C7BEEA" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
-<text x="1236" y="1264" font-size="21" fill="#122943" font-weight="400" text-anchor="start">Add both weighted scores to the HP and barrier</text>
-<text x="1236" y="1290" font-size="21" fill="#122943" font-weight="400" text-anchor="start">lead. A win, loss or draw takes precedence.</text>
+<text x="1236" y="1264" font-size="20" fill="#122943" font-weight="400" text-anchor="start">Win, loss or draw takes precedence. Long-term</text>
+<text x="1236" y="1290" font-size="20" fill="#122943" font-weight="400" text-anchor="start">trunk runs in screen preview, not 52-tick leaves.</text>
 <rect x="1212" y="797" width="530" height="161" rx="16" fill="#FFF3E0" stroke="#E9C28B" stroke-width="1.7"/>
 <rect x="1213" y="819" width="6" height="28" rx="3" fill="#9B460A" stroke="none" stroke-width="1.7"/>
 <text x="1236" y="841" font-size="27" fill="#9B460A" font-weight="700" text-anchor="start">Rank fight inputs</text>
@@ -359,13 +359,13 @@
 
 <!-- Both StateEval calls reuse the same weights. Shapes show layer widths, not timing. -->
 <g id="state-eval-detail">
-<text x="60" y="1593" font-size="18" fill="#445B70" font-weight="700" text-anchor="start" letter-spacing="1.5">INSIDE STATEEVAL    /    ONE NETWORK SHARED BY BOTH PHASES</text>
-<text x="1778" y="1593" font-size="18" fill="#445B70" font-weight="400" text-anchor="end">gen5b_pac_lt_bellman   ·   Hard</text>
+<text x="60" y="1593" font-size="18" fill="#445B70" font-weight="700" text-anchor="start" letter-spacing="1.5">INSIDE STATEEVAL V4    /    ONE NETWORK SHARED BY BOTH PHASES</text>
+<text x="1778" y="1593" font-size="18" fill="#445B70" font-weight="400" text-anchor="end">g10_lv30   ·   nettai-ai 0.36   ·   Hard</text>
 <rect x="60" y="1620" width="456" height="180" rx="16" fill="#FFFFFF" stroke="#CCD8E1" stroke-width="1.7"/>
-<text x="84" y="1661" font-size="25" fill="#122943" font-weight="700" text-anchor="start">877 features per state</text>
-<text x="84" y="1697" font-size="21" fill="#122943" font-weight="400" text-anchor="start">HP, 18 panels, objects, chip order,</text>
-<text x="84" y="1726" font-size="21" fill="#122943" font-weight="400" text-anchor="start">current and reserve forms, folder</text>
-<text x="84" y="1755" font-size="21" fill="#122943" font-weight="400" text-anchor="start">and opponent chip history.</text>
+<text x="84" y="1661" font-size="25" fill="#122943" font-weight="700" text-anchor="start">901 features + FiLM (ctx 64)</text>
+<text x="84" y="1697" font-size="20" fill="#122943" font-weight="400" text-anchor="start">HP, 18 panels, objects, 5-chip order,</text>
+<text x="84" y="1726" font-size="20" fill="#122943" font-weight="400" text-anchor="start">current &amp; reserve forms, folder mean</text>
+<text x="84" y="1755" font-size="20" fill="#122943" font-weight="400" text-anchor="start">+ max (FiLM) and opp chip history.</text>
 <path d="M516 1710H552V1660" fill="none" stroke="#5940B5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
 <circle cx="552" cy="1710" r="5" fill="#5940B5"/>
 <path d="M552 1660H581" fill="none" stroke="#5940B5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a5940B5)"/>
@@ -380,7 +380,7 @@
 <text x="612" y="1769" font-size="24" fill="#5940B5" font-weight="700" text-anchor="start">Long-term layers</text>
 <text x="1100" y="1769" font-size="23" fill="#5940B5" font-weight="700" text-anchor="end">256 → 128</text>
 <path d="M1128 1760H1206" fill="none" stroke="#5940B5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#a5940B5)"/>
-<text x="1220" y="1752" font-size="22" fill="#122943" font-weight="700" text-anchor="start">Win estimates at turn start and during play</text>
-<text x="1220" y="1781" font-size="20" fill="#445B70" font-weight="400" text-anchor="start">Learn from completed self-play games.</text>
+<text x="1220" y="1752" font-size="22" fill="#122943" font-weight="700" text-anchor="start">Win estimates (TD-λ) for screen preview</text>
+<text x="1220" y="1781" font-size="20" fill="#445B70" font-weight="400" text-anchor="start">Added at 0.12× weight after 280-tick preview.</text>
 </g>
 </svg>
