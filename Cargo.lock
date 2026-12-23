@@ -3851,6 +3851,7 @@ dependencies = [
  "slint",
  "sys-locale",
  "tayne",
+ "tayne-battlenetwork",
  "tempfile",
  "tokio",
  "toml 0.8.23",
@@ -6636,7 +6637,7 @@ dependencies = [
 [[package]]
 name = "tayne"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#afd6698c907315aa1e843e4650d0ad27bbd72b38"
+source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
 dependencies = [
  "arboard",
  "cfg_aliases",
@@ -6659,9 +6660,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tayne-battlenetwork"
+version = "0.1.0"
+source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
+dependencies = [
+ "tayne",
+]
+
+[[package]]
 name = "tayne-build"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#afd6698c907315aa1e843e4650d0ad27bbd72b38"
+source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
 
 [[package]]
 name = "tempfile"

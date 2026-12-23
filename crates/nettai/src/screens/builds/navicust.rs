@@ -75,30 +75,15 @@ use nettai_content_api::{EntryHandle, Registry};
 use nettai_match::Side;
 use nettai_match::build::{Checked, Overview, Stat};
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, GridCell, NavicustView, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState};
+use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use tayne_battlenetwork::navicust::{self as page, Pointer, Wheel};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The lines each of the effects' and the bugs' panels has room for under its title.
 const LINES: usize = 10;
-
-/// What the view's pointer areas tell (`Nav.choose("drag", phase, value)`): the left button down on a row of the list
-/// (`value` its place) or on the board, let go (`value` where the pointer is: x * 65536 + y, the window's logical
-/// pixels), the wheel (`value` its delta); with a piece in hand, the pointer moved with no button held (`value`
-/// where), a right click (on the board, `value` where), and the left button down off the board and the list's rows
-/// (`value` where).
-const PRESS_ROW: i32 = 0;
-const PRESS_BOARD: i32 = 1;
-const RELEASE: i32 = 3;
-const WHEEL: i32 = 4;
-const HOVER: i32 = 7;
-const RIGHT_CLICK: i32 = 8;
-const PRESS_OFF: i32 = 9;
-
-/// How far the wheel goes for a quarter turn (a mouse's notch is more).
-const NOTCH: i32 = 40;
 
 /// The most letters the programs' search has.
 const SEARCH_LENGTH: usize = 24;
@@ -147,7 +132,7 @@ pub struct Navicust {
     /// The bugs shown last (one that wasn't there pulses).
     bugs: Option<Vec<String>>,
     /// The wheel's way toward the next quarter turn.
-    wheel: i32,
+    wheel: Wheel,
     /// The pointer is over the list with a piece in hand: a click there puts it away.
     over_list: bool,
 }
@@ -177,7 +162,7 @@ fn drawn(d: &GridData) -> (i32, i32) {
     if lo <= hi { (lo, hi - lo + 1) } else { (0, 0) }
 }
 
-/// The overview's numbers, in the order of the stats' words (`NavicustView.stat`).
+/// The overview's numbers, in the order of the stats' words (`NavicustWords.stat`).
 fn stats(o: &Overview) -> [Stat; 8] {
     [o.hp, o.attack, o.rapid, o.charge, o.custom, o.mega, o.giga, o.regular_memory]
 }
@@ -205,7 +190,7 @@ pub(super) struct Panels {
 /// not among `was` (the bugs said last, which this sets) pulses.
 pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overview>, was: &mut Option<Vec<String>>) -> Panels {
     let ui = shell.ui();
-    let view = ui.global::<NavicustView>();
+    let own = ui.global::<NavicustWords>();
     let say = ui.global::<BuildWords>();
     let (effects, bugs) = draft.with_words(shell, |words| {
         let mut effects: Vec<String> = alone
@@ -216,7 +201,7 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
                 // (The Regular memory's is in MB.)
                 let n = s.added();
                 let by = if i == 7 { format!("{}{}", if n > 0 { "+" } else { "" }, say.invoke_megabytes(n)) } else { format!("{n:+}") };
-                view.invoke_stat(i as i32, by.into()).to_string()
+                own.invoke_stat(i as i32, by.into()).to_string()
             })
             .collect();
         effects.extend(alone.iter().flat_map(|o| o.stats.iter()).filter(|s| s.stat.added() != 0).map(|s| format!("{} {:+}", overview::stat_name(words, s), s.stat.added())));
@@ -240,29 +225,14 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
     }
 }
 
-/// A color by its name, as the app draws a program in it.
-/// A shape's cells' box, row by row, and how many cells a row (none: a shape with no cells).
-fn boxed(shape: &grid::Shape) -> (Vec<bool>, i32) {
-    let cells: Vec<(usize, usize)> = shape.iter().enumerate().flat_map(|(y, r)| r.iter().enumerate().filter(|(_, c)| **c).map(move |(x, _)| (x, y))).collect();
-    let (Some(left), Some(right)) = (cells.iter().map(|c| c.0).min(), cells.iter().map(|c| c.0).max()) else { return (Vec::new(), 0) };
-    let (top, bottom) = (cells.iter().map(|c| c.1).min().unwrap_or(0), cells.iter().map(|c| c.1).max().unwrap_or(0));
-    ((top..=bottom).flat_map(|y| (left..=right).map(move |x| shape[y][x])).collect(), (right - left + 1) as i32)
-}
-
 /// A piece's cells, each from (dx, dy), with the sides of it that are the piece's edge and whether the crossing at
 /// its lower right corner is within it.
 fn piece(cells: &[(i32, i32)], (dx, dy): (i32, i32)) -> Vec<PieceCell> {
-    let has = |x: i32, y: i32| cells.contains(&(x, y));
     cells
         .iter()
-        .map(|&(x, y)| PieceCell {
-            x: x - dx,
-            y: y - dy,
-            top: !has(x, y - 1),
-            right: !has(x + 1, y),
-            bottom: !has(x, y + 1),
-            left: !has(x - 1, y),
-            corner: has(x + 1, y) && has(x, y + 1) && has(x + 1, y + 1),
+        .map(|&(x, y)| {
+            let at = page::edges((x, y), |c| cells.contains(&c));
+            PieceCell { x: x - dx, y: y - dy, top: at.top, right: at.right, bottom: at.bottom, left: at.left, corner: at.within_bottom_right }
         })
         .collect()
 }
@@ -393,27 +363,26 @@ impl Navicust {
                 };
                 let here = taken.get(&(x, y));
                 let on = here.and_then(|&i| parts.get(i));
-                // A side is the piece's edge where the cell past it isn't of the same piece; a corner's crossing is
-                // within the piece where its four cells are all of it, else on its edge.
-                let edge = |dx: i32, dy: i32| taken.get(&(x + dx, y + dy)) != here;
-                let crossing = |dx: i32, dy: i32| match here {
-                    None => Crossing::None,
-                    Some(_) if !edge(dx, 0) && !edge(0, dy) && !edge(dx, dy) => Crossing::Within,
-                    Some(_) => Crossing::Edge,
+                // (A corner's crossing is within the piece where its four cells are all of it, else on its edge.)
+                let edge = page::edges((x, y), |c| taken.get(&c) == here);
+                let crossing = |within: bool| match (here, within) {
+                    (None, _) => Crossing::None,
+                    (Some(_), true) => Crossing::Within,
+                    (Some(_), false) => Crossing::Edge,
                 };
-                cells.push(GridCell {
+                cells.push(BoardCell {
                     kind,
                     filled: on.is_some(),
                     tone: on.map_or_else(Default::default, |p| tone(p.color.as_deref())),
                     plus: on.is_some_and(|p| d.plus.contains(&p.piece)),
-                    top: edge(0, -1),
-                    right: edge(1, 0),
-                    bottom: edge(0, 1),
-                    left: edge(-1, 0),
-                    top_left: crossing(-1, -1),
-                    top_right: crossing(1, -1),
-                    bottom_left: crossing(-1, 1),
-                    bottom_right: crossing(1, 1),
+                    top: edge.top,
+                    right: edge.right,
+                    bottom: edge.bottom,
+                    left: edge.left,
+                    top_left: crossing(edge.within_top_left),
+                    top_right: crossing(edge.within_top_right),
+                    bottom_left: crossing(edge.within_bottom_left),
+                    bottom_right: crossing(edge.within_bottom_right),
                 });
             }
         }
@@ -447,7 +416,7 @@ impl Navicust {
             Some(h) => {
                 let shape = d.shape(h.piece, h.compressed, h.rotation);
                 let (cx, cy) = (self.at.0 - h.grab.0, self.at.1 - h.grab.1);
-                let held = piece(&grid::cells(&shape, cx, cy), self.at);
+                let held = piece(&grid::cells(&shape, (cx, cy)), self.at);
                 let color = d.colors.get(&h.piece).and_then(|c| c.get(h.color as usize)).cloned();
                 view.set_held_fits(d.misfit(board, &parts, &shape, cx, cy).is_none());
                 view.set_held(ModelRc::new(VecModel::from(held)));
@@ -516,7 +485,7 @@ impl Navicust {
                     // (The build's problems are about a placed copy of it: the game's rules', or the ruleset holds it back.)
                     let flagged = !Navicust::problems(draft, piece).is_empty();
                     // (A copy over the ring is out of bounds: no error, the rules bug it.)
-                    let out = copies.iter().any(|p| board.is_some_and(|b| grid::cells(&d.shape(p.piece, p.compressed, p.rotation), p.x, p.y).iter().any(|&(x, y)| kind_at(b, x, y) == b'f')));
+                    let out = copies.iter().any(|p| board.is_some_and(|b| grid::cells(&d.shape(p.piece, p.compressed, p.rotation), (p.x, p.y)).iter().any(|&(x, y)| kind_at(b, x, y) == b'f')));
                     let state = match &self.held {
                         Some(h) if h.piece == piece => ProgramState::Held,
                         _ if out => ProgramState::Out,
@@ -635,7 +604,7 @@ impl Navicust {
                     self.show_board(shell, draft);
                     return true;
                 }
-                let dropped = piece(&grid::cells(&shape, cx, cy), (self.first, self.first));
+                let dropped = piece(&grid::cells(&shape, (cx, cy)), (self.first, self.first));
                 if self.edit(draft, Edit::Place(cx, cy)) {
                     self.notice = None;
                     shell.sound.play(Cue::Pick);
@@ -739,35 +708,24 @@ impl Navicust {
         }
     }
 
-    /// The drawn grid's cell under window point `at` (`x * 65536 + y`), from where the view lays its cells out;
-    /// none off the grid.
-    fn cell_under(&self, shell: &Shell, at: i32) -> Option<(i32, i32)> {
-        let (x, y) = ((at >> 16) as f32, (at & 0xFFFF) as f32);
-        let n = self.columns;
+    /// The drawn grid's cell under window point `at`, from where the view lays its cells out; none off the grid.
+    fn cell_under(&self, shell: &Shell, at: (f32, f32)) -> Option<(i32, i32)> {
         let registry = shell.nav.registry();
         let registry = registry.borrow();
-        let rect = |i: i32| registry.rect(&crate::nav::Key::new(Control::Cell, i));
-        // (Two cells side by side give the grid's pitch: EXE6's corners are no cells.)
-        let (i, a, b) = (0..n * n).filter(|i| i % n + 1 < n).find_map(|i| Some((i, rect(i)?, rect(i + 1)?)))?;
-        let pitch = b.x - a.x;
-        if pitch <= 0.0 {
-            return None;
-        }
-        let (x0, y0) = (a.x - (i % n) as f32 * pitch, a.y - (i / n) as f32 * pitch);
-        let (cx, cy) = (((x - x0) / pitch).floor() as i32, ((y - y0) / pitch).floor() as i32);
-        ((0..n).contains(&cx) && (0..n).contains(&cy)).then_some((self.first + cx, self.first + cy))
+        let (x, y) = page::cell_under(at, self.columns, |i| registry.rect(&crate::nav::Key::new(Control::Cell, i)))?;
+        Some((self.first + x, self.first + y))
     }
 
-    /// Whether window point `at` (`x * 65536 + y`) is over the list (its rows and the room under them): a click
+    /// Whether window point `at` is over the list (its rows and the room under them): a click
     /// there with a piece in hand puts it away into it.
-    fn on_list(shell: &Shell, at: i32) -> bool {
-        editor::over(shell, &[Control::Programs], editor::pointer_at(at))
+    fn on_list(shell: &Shell, at: (f32, f32)) -> bool {
+        editor::over(shell, &[Control::Programs], at)
     }
 
     /// The pointer at `at` with no button held (or just let go), a piece in hand: over the board, the piece follows
     /// it from cell to cell (off the board it stays at the last cell it was over); over the list, the list shows that
     /// a click there puts it away.
-    fn hover(&mut self, shell: &mut Shell, draft: &Draft, at: i32) {
+    fn hover(&mut self, shell: &mut Shell, draft: &Draft, at: (f32, f32)) {
         let cell = self.cell_under(shell, at);
         let over_list = cell.is_none() && Navicust::on_list(shell, at);
         let moved = cell.filter(|&c| c != self.at);
@@ -780,27 +738,27 @@ impl Navicust {
         }
     }
 
-    /// What the mouse did (`PRESS_ROW` and the rest). A click acts as the button goes down, so a press that moves
-    /// before it is let go is the same click, and the held button carries nothing.
-    fn pointed(&mut self, shell: &mut Shell, draft: &mut Draft, phase: i32, value: i32) {
-        match phase {
+    /// What the mouse did. A click acts as the button goes down, so a press that moves before it is let go is the same
+    /// click, and the held button carries nothing.
+    fn pointed(&mut self, shell: &mut Shell, draft: &mut Draft, did: Pointer) {
+        match did {
             // (A click on a program's row takes a new copy of it; with a piece in hand, it puts that away into the
             // list: "drag it back to where it came from".)
-            PRESS_ROW => {
+            Pointer::PressRow(row) => {
                 shell.nav.used_pointer();
-                self.wheel = 0;
+                self.wheel = Wheel::default();
                 if self.held.is_some() {
                     self.put_away(shell, draft);
                 } else {
-                    self.activate(shell, draft, Control::Programs, value);
+                    self.activate(shell, draft, Control::Programs, row);
                 }
             }
             // (A click on the board puts the piece in hand down on the cell clicked, or it shakes and stays in hand;
             // with none, it picks up the placed piece there. One beside the cells puts the piece in hand back.)
-            PRESS_BOARD => {
+            Pointer::PressBoard(place) => {
                 shell.nav.used_pointer();
-                self.wheel = 0;
-                match (self.held.is_some(), self.cell_under(shell, value)) {
+                self.wheel = Wheel::default();
+                match (self.held.is_some(), self.cell_under(shell, place)) {
                     (true, Some(at)) => {
                         self.follow(shell, draft, at);
                         self.press(shell, draft, at);
@@ -814,23 +772,21 @@ impl Navicust {
                 }
             }
             // (Let go, the piece in hand comes under the pointer, and follows it.)
-            RELEASE | HOVER if self.held.is_some() => self.hover(shell, draft, value),
+            Pointer::Over(place) if self.held.is_some() => self.hover(shell, draft, place),
             // (A notch turns it a quarter; a trackpad's small steps add up to one.)
-            WHEEL if self.held.is_some() => {
-                self.wheel += value;
-                if self.wheel.abs() >= NOTCH {
-                    self.turn(shell, draft, self.wheel < 0);
-                    self.wheel = 0;
+            Pointer::Wheel(by) if self.held.is_some() => {
+                if let Some(clockwise) = self.wheel.turned(by) {
+                    self.turn(shell, draft, clockwise);
                 }
             }
             // (A right click puts the piece in hand away into the list, whoever took it and from where: off the
             // board, never back where it was.)
-            RIGHT_CLICK if self.held.is_some() => self.put_away(shell, draft),
+            Pointer::PressRight(_) if self.held.is_some() => self.put_away(shell, draft),
             // (A click off the board and the list's rows with a piece in hand: on the list (the room under its rows),
             // it is put away into it; anywhere else, it goes back where it was, and a new copy, which had no place,
             // goes away.)
-            PRESS_OFF if self.held.is_some() => {
-                if Navicust::on_list(shell, value) {
+            Pointer::PressOff(place) if self.held.is_some() => {
+                if Navicust::on_list(shell, place) {
                     self.put_away(shell, draft);
                 } else {
                     self.put_back(shell, draft);
@@ -838,8 +794,8 @@ impl Navicust {
             }
             // (With nothing in hand, a right click on a placed piece takes it off, as Del does; the cursor comes to
             // it first, as a click's does.)
-            RIGHT_CLICK => {
-                let Some(at) = self.cell_under(shell, value) else { return };
+            Pointer::PressRight(place) => {
+                let Some(at) = self.cell_under(shell, place) else { return };
                 shell.nav.used_pointer();
                 self.focus_cell(shell, at);
                 let Some(Some(d)) = &self.data else { return };
@@ -973,9 +929,9 @@ impl Navicust {
         let Some((Some(d), (piece, color))) = self.data.as_ref().zip(program) else { return view.set_detail(ProgramDetail::default()) };
         let detail = draft.with_words(shell, |words| {
             let colors = d.colors.get(&piece).cloned().unwrap_or_default();
-            let (shape, columns) = boxed(&d.shape(piece, false, 0));
+            let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
             // (A program of one shape alone has no compressed shape: "there's only one form of it".)
-            let (compressed, compressed_columns) = if d.compresses(piece) { boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
+            let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
             ProgramDetail {
                 there: true,
                 name: words.names.entry(EntryHandle(piece)).into(),
@@ -1044,7 +1000,7 @@ impl Tab for Navicust {
                 self.press(shell, draft, at);
             }
             Control::Clear => {
-                let question = shell.ui().global::<NavicustView>().get_clear_question();
+                let question = shell.ui().global::<NavicustWords>().get_clear_question();
                 editor::ask_clear(shell, question, self.empty(draft));
             }
             // (A phone's PROGRAMS: the list's sheet; with a piece in hand, PUT AWAY. A tap on the sheet's shade shuts
@@ -1065,7 +1021,11 @@ impl Tab for Navicust {
     /// The mouse's clicks and moves (the view's pointer areas).
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
-            Control::Drag => self.pointed(shell, draft, index, choice),
+            Control::Drag => {
+                if let Some(did) = Pointer::of(index, choice) {
+                    self.pointed(shell, draft, did);
+                }
+            }
             // (A click or a tap on one of a row's colors chooses it alone, as Left and Right do; a click on the row
             // takes the part. The user first asked that it take the part too, "selecting the color in the ncp editor
             // should also pick up the ncp", then: "selecting a color on the palette shouldn't pick up the navicust

@@ -28,9 +28,7 @@ use nettai_match::facts::{Stated, fact_of};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// A shape: rows of cells, `true` a cell it covers, its center the middle
-/// cell.
-pub type Shape = Vec<Vec<bool>>;
+pub use tayne_battlenetwork::navicust::{Shape, cells, rotate};
 
 /// The setup fields the grid edits.
 pub const SIZE_FIELD: &str = "navicust_expansions";
@@ -241,42 +239,6 @@ pub fn programs(c: &Content, side: &Side) -> Vec<(u16, Option<String>, usize)> {
     out
 }
 
-/// `shape` turned a quarter clockwise `rotation` times about its center.
-pub fn rotate(shape: &Shape, rotation: u8) -> Shape {
-    let n = shape.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let m = n - 1;
-    let mut out = vec![vec![false; n]; n];
-    for (y, row) in shape.iter().enumerate() {
-        for (x, &cell) in row.iter().enumerate().take(n) {
-            let (oy, ox) = match rotation & 3 {
-                0 => (y, x),
-                1 => (x, m - y),
-                2 => (m - y, m - x),
-                _ => (m - x, y),
-            };
-            out[oy][ox] = cell;
-        }
-    }
-    out
-}
-
-/// The cells `shape` covers with its center on (x, y).
-pub fn cells(shape: &Shape, x: i32, y: i32) -> Vec<(i32, i32)> {
-    let c = (shape.len() / 2) as i32;
-    let mut out = Vec::new();
-    for (j, row) in shape.iter().enumerate() {
-        for (i, &on) in row.iter().enumerate() {
-            if on {
-                out.push((x - c + i as i32, y - c + j as i32));
-            }
-        }
-    }
-    out
-}
-
 impl GridData {
     /// The board of `side`, by its place among the boards: the one its
     /// setup says, else the last (the full board, every build's); a game
@@ -306,7 +268,7 @@ impl GridData {
     pub fn occupied(&self, parts: &[Placed]) -> HashMap<(i32, i32), usize> {
         let mut out = HashMap::new();
         for (i, p) in parts.iter().enumerate() {
-            for cell in cells(&self.shape(p.piece, p.compressed, p.rotation), p.x, p.y) {
+            for cell in cells(&self.shape(p.piece, p.compressed, p.rotation), (p.x, p.y)) {
                 out.insert(cell, i);
             }
         }
@@ -324,7 +286,7 @@ impl GridData {
     /// rules type it of a build: a cell off the board (or every cell on its
     /// frame), or the piece of `others` it would cover. None: it fits.
     pub fn misfit(&self, board: &[Vec<u8>], others: &[Placed], shape: &Shape, x: i32, y: i32) -> Option<nettai_match::Wrong> {
-        let cs = cells(shape, x, y);
+        let cs = cells(shape, (x, y));
         let at = |(cx, cy): (i32, i32)| board.get(cy as usize).and_then(|r| r.get(cx as usize)).copied().filter(|_| cx >= 0 && cy >= 0);
         if cs.is_empty() || cs.iter().any(|&c| !matches!(at(c), Some(b'o' | b'f'))) || cs.iter().all(|&c| at(c) == Some(b'f')) {
             return Some(nettai_match::Wrong::OffBoard);
@@ -433,7 +395,7 @@ pub fn edit(d: &GridData, c: &Content, side: &mut Side, held: &mut Option<Held>,
                 h.compressed = !h.compressed;
                 // (The other shape, turned as the piece is, about the same center: held by the same cell where it
                 // still has it, else by its nearest.)
-                let others = cells(&d.shape(h.piece, h.compressed, h.rotation), 0, 0);
+                let others = cells(&d.shape(h.piece, h.compressed, h.rotation), (0, 0));
                 if !others.contains(&h.grab) {
                     let far = |&(x, y): &(i32, i32)| (x - h.grab.0).abs() + (y - h.grab.1).abs();
                     h.grab = others.iter().min_by_key(|c| far(c)).copied().unwrap_or((0, 0));
@@ -581,7 +543,7 @@ mod tests {
                 // wholly on the board, reading from the top.)
                 let color = if i < 2 { 0 } else { data.colors[&piece].len() as u8 - 1 };
                 let parts = placed(&content, &side);
-                let own = |&(x, y): &(i32, i32)| cells(&shape, x, y).iter().all(|&(cx, cy)| board.get(cy as usize).and_then(|r| r.get(cx as usize)) == Some(&b'o'));
+                let own = |&(x, y): &(i32, i32)| cells(&shape, (x, y)).iter().all(|&(cx, cy)| board.get(cy as usize).and_then(|r| r.get(cx as usize)) == Some(&b'o'));
                 let (x, y) = (0..7).flat_map(|y| (0..7).map(move |x| (x, y))).find(|at| own(at) && data.fits(&board, &parts, &shape, at.0, at.1)).unwrap();
                 edit(&data, &content, &mut side, &mut held, Edit::Hold(piece, color, false));
                 assert!(edit(&data, &content, &mut side, &mut held, Edit::Place(x, y)), "{game}: copy {} at ({x}, {y})", i + 1);
@@ -613,8 +575,8 @@ mod tests {
         let h = held.clone().unwrap();
         assert_eq!((h.compressed, h.rotation, h.grab), (true, 1, (0, 0)), "the middle, which both shapes have");
         // (SuprArmr's plain shape has a column its compressed one hasn't: turned once, its left one.)
-        let plain = cells(&data.shape(armor, false, 1), 0, 0);
-        let squeezed = cells(&data.shape(armor, true, 1), 0, 0);
+        let plain = cells(&data.shape(armor, false, 1), (0, 0));
+        let squeezed = cells(&data.shape(armor, true, 1), (0, 0));
         let gone = *plain.iter().find(|c| !squeezed.contains(c)).unwrap();
         held = Some(Held { compressed: false, grab: gone, ..h });
         edit(&data, &content, side, &mut held, Edit::Compress);
@@ -629,6 +591,6 @@ mod tests {
         let right: Shape = vec![vec![false, false, false], vec![false, true, true], vec![false, false, false]];
         assert_eq!(rotate(&up, 1), right);
         assert_eq!(rotate(&up, 4), up);
-        assert_eq!(cells(&right, 5, 5), [(5, 5), (6, 5)]);
+        assert_eq!(cells(&right, (5, 5)), [(5, 5), (6, 5)]);
     }
 }

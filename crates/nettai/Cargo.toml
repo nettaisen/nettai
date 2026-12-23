@@ -45,6 +45,7 @@ i-slint-backend-winit = { version = "=1.18.1", default-features = false }
 # The UI layer shared with Tango: the focus, and the markup's controls (docs/app.md §2); the player's files (chosen,
 # saved, dropped) and the clipboard. (Its Kotlin goes into the APK: packaging/android/package.sh.)
 tayne = { git = "https://github.com/tangobattle/tayne", features = ["files"] }
+tayne-battlenetwork = { git = "https://github.com/tangobattle/tayne" }
 # Gamepads, one polled API on every system, in Rust: the controllers themselves over HID and USB on the desktop, the
 # browser's, GameController on iOS, Android's events. It says what goes wrong through `log`: it goes to the app's log
 # file. (Its Kotlin goes into the APK: packaging/android/package.sh.)

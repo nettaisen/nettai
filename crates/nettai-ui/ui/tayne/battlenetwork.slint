@@ -1,0 +1,54 @@
+// What the pages nettai shares with Tango (`@tayne-battlenetwork`) take from the app (`@app/battlenetwork.slint`): their
+// colors past the widgets' (`Skin`), how the window lays them out, and their words.
+
+import { Theme, I18n } from "../theme.slint";
+
+export global Colors {
+    // A NaviCust's bug, and a program its game's rules don't let on.
+    out property <color> bug: Theme.bug;
+    out property <color> giga: Theme.giga;
+    // Its board: the ring of out-of-bounds cells and its hatching, the command line, a plus part's cross, the line round
+    // a piece, and round the one in hand.
+    out property <color> out-of-bounds: Theme.out-of-bounds;
+    out property <color> out-of-bounds-edge: Theme.out-of-bounds-edge;
+    out property <color> command-line: Theme.command-line;
+    out property <color> piece-mark: Theme.piece-mark;
+    out property <color> piece-edge: Theme.piece-edge;
+    out property <color> piece-held: Theme.piece-held;
+}
+
+export global Layout {
+    // A row of a list of a build's parts.
+    out property <length> list-row: Theme.list-row;
+}
+
+export global Words {
+    public pure function join(items: [string]) -> string {
+        return I18n.join(items);
+    }
+    // The NaviCust's.
+    out property <string> navicust: @tr("NaviCust");
+    out property <string> board: @tr("Board");
+    out property <string> command-line: @tr("Command line");
+    out property <string> plus-part: @tr("Plus part");
+    out property <string> out-of-bounds: @tr("Out of bounds");
+    out property <string> colors: @tr("Colors");
+    out property <string> programs: @tr("Programs");
+    out property <string> search-programs: @tr("Search programs");
+    out property <string> placed: @tr("Placed");
+    public pure function placed-copies(copies: int) -> string {
+        return @tr("Placed ×{}", copies);
+    }
+    out property <string> in-hand: @tr("In hand");
+    out property <string> not-allowed: @tr("Not allowed");
+    out property <string> put-away: @tr("Put away");
+    out property <string> click-to-put-away: @tr("Click to put away");
+    out property <string> compress: @tr("Compress");
+    out property <string> uncompress: @tr("Uncompress");
+    out property <string> compressed: @tr("Compressed");
+    out property <string> uncompressed: @tr("Uncompressed");
+    out property <string> clear: @tr("Clear");
+    out property <string> effects: @tr("Effects");
+    out property <string> bugs: @tr("Bugs");
+    out property <string> none: @tr("None");
+}

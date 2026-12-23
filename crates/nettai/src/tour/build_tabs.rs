@@ -180,7 +180,7 @@ fn put_now(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, spot: Spot) {
     let held: Vec<(i32, i32)> = view.get_held().iter().map(|c| (c.x, c.y)).collect();
     let at = |x: i32, y: i32| board.at(x, y);
     let fits = |gx: i32, gy: i32, ring: bool| -> bool {
-        let on: Vec<Option<&nettai_ui::GridCell>> = held.iter().map(|&(dx, dy)| at(gx + dx, gy + dy)).collect();
+        let on: Vec<Option<&nettai_ui::BoardCell>> = held.iter().map(|&(dx, dy)| at(gx + dx, gy + dy)).collect();
         let real = on.iter().all(|c| c.is_some_and(|c| c.kind != nettai_ui::CellKind::None));
         let out = on.iter().flatten().filter(|c| c.kind == nettai_ui::CellKind::Out).count();
         let over = on.iter().flatten().any(|c| c.filled);
@@ -511,7 +511,7 @@ enum Ev {
 /// The NaviCust's board as the view shows it, for a pointer script to find its pieces on.
 struct Board {
     n: i32,
-    cells: Vec<nettai_ui::GridCell>,
+    cells: Vec<nettai_ui::BoardCell>,
 }
 
 impl Board {
@@ -519,7 +519,7 @@ impl Board {
     /// NaviCust tab isn't the one shown (its columns kept), and nothing is read past them.
     fn of(ui: &nettai_ui::AppWindow) -> Board {
         let view = ui.global::<NavicustView>();
-        let (n, cells): (i32, Vec<nettai_ui::GridCell>) = (view.get_columns(), view.get_cells().iter().collect());
+        let (n, cells): (i32, Vec<nettai_ui::BoardCell>) = (view.get_columns(), view.get_cells().iter().collect());
         match n > 0 && cells.len() >= (n * n) as usize {
             true => Board { n, cells },
             false => Board { n: 0, cells: Vec::new() },
@@ -538,7 +538,7 @@ impl Board {
         Some(board)
     }
 
-    fn at(&self, x: i32, y: i32) -> Option<&nettai_ui::GridCell> {
+    fn at(&self, x: i32, y: i32) -> Option<&nettai_ui::BoardCell> {
         ((0..self.n).contains(&x) && (0..self.n).contains(&y)).then(|| &self.cells[(y * self.n + x) as usize])
     }
 

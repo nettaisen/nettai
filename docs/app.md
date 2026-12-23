@@ -505,6 +505,11 @@ app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces, sizes and 
 `motion.slint`, `widgets.slint` and `shell.slint` pass on what is tayne's beside what is nettai's own, so a screen imports from them
 as ever. What both apps should have goes in tayne.
 
+The NaviCust's page is shared too, in tayne's `tayne-battlenetwork` (`@tayne-battlenetwork/navicust.slint`, and
+`tayne_battlenetwork::navicust` for the shapes and the pointer). It takes its colors, its layout and its words from
+`ui/tayne/battlenetwork.slint`, so its strings are nettai's, translated here. `screens/builds/navicust.slint` passes it
+on with what is nettai's alone: the footer's hints and the overview's words.
+
     crates/nettai-ui/ui/theme.slint       the colors, the type, the metrics, the durations (§10)
                         tayne/            the controls and the theme, as tayne knows them
                         motion.slint      what every animation is made of (tayne's)
