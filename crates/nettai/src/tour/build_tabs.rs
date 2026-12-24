@@ -96,7 +96,7 @@ fn open_build(add: &mut dyn FnMut(u64, Step)) {
 /// where the game hasn't the tab, it can't be gone to, or the editor isn't shown.
 pub(super) fn go_to_tab(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, tab: EditorTab) -> bool {
     let view = ui.global::<BuildsView>();
-    let word = view.get_tab_names().row_data(tab as usize).unwrap_or_default();
+    let word = view.invoke_tab_name(tab);
     let at = view.get_tabs().iter().position(|t| t.text == word && t.enabled);
     let mut app = app.borrow_mut();
     let Some(at) = at.filter(|_| app.shell.screen() == ScreenId::Builds) else { return false };

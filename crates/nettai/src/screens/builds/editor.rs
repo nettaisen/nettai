@@ -623,7 +623,6 @@ impl Editor {
     fn show_frame(&self, shell: &Shell) {
         let ui = shell.ui();
         let view = ui.global::<BuildsView>();
-        let names = view.get_tab_names();
         let problems = &self.draft.checked.problems;
         let shown_on: Vec<Vec<usize>> = problems.iter().map(|p| self.tabs_of(p)).collect();
         let tabs: Vec<nettai_ui::Tab> = self
@@ -632,8 +631,7 @@ impl Editor {
             .enumerate()
             .map(|(i, tab)| {
                 let flagged = shown_on.iter().any(|on| on.contains(&i));
-                let word = slint::Model::row_data(&names, tab.id() as usize).unwrap_or_default();
-                nettai_ui::Tab { text: word, enabled: self.enabled(i), flagged, live: false }
+                nettai_ui::Tab { text: view.invoke_tab_name(tab.id()), enabled: self.enabled(i), flagged, live: false }
             })
             .collect();
         let (ruleset, missing) = self.draft.ruleset_shown(shell);

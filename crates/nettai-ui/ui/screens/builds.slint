@@ -43,7 +43,9 @@ export global BuildsView {
     in property <EditorTab> shown: EditorTab.navi;
     in property <int> tab-way: 1;
     // ---- Words the app asks for.
-    out property <[string]> tab-names: [I18n.upper(@tr("Navi")), I18n.upper(@tr("Party")), I18n.upper(@tr("Folder")), I18n.upper(@tr("NaviCust")), I18n.upper(@tr("Patch cards")), I18n.upper(@tr("Auto battle"))];
+    public pure function tab-name(tab: EditorTab) -> string {
+        return tab == EditorTab.navi ? I18n.upper(@tr("Navi")) : tab == EditorTab.party ? I18n.upper(@tr("Party")) : tab == EditorTab.folder ? I18n.upper(@tr("Folder")) : tab == EditorTab.navicust ? I18n.upper(@tr("NaviCust")) : tab == EditorTab.patch-cards ? I18n.upper(@tr("Patch cards")) : tab == EditorTab.auto-battle ? I18n.upper(@tr("Auto battle")) : "";
+    }
     // A tab's CLEAR's dialog's button (docs/design/app-ui.md §2.71).
     out property <string> clear-word: I18n.upper(@tr("Clear"));
 }
