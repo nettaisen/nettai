@@ -1029,6 +1029,9 @@ Each is settled unless the user changes it.
       game's rules say (`Wrong::NotAllowed`, `Wrong::Mixed`), which no game's rules say; every other kind is the game's
       rules'. A strip says both (`Draft::line`), and so does the Navi tab's fault line, a phone's too; a phone's
       other panes say the game's rules' alone (`Draft::pane_line`); the tab bar marks both.
+    - *Since moved* (the user, 2026-12-23, as Tango has it): every tab's strip is over the library at the right, not
+      across the page's top, and the build's pane has the page's whole height. A refusal or a problem is said in the
+      description's place (the Patch cards tab: under the card's facts), and not at the top right as below.
     - *The strip's top right:* the place a refusal has, empty otherwise, so nothing moves when a problem appears, on
       every tab the same; a long sentence is cut there with an ellipsis. The item's problems are said there whether or
       not they are said elsewhere (`Draft::unsaid`, which kept the strip from saying again what its pane's header said
@@ -2382,32 +2385,33 @@ DUPLICATE and DELETE.
   they don't fit; the fault line is a desktop's. The grid is a sheet from the bottom, the cards three to a row under
   NAVI, which the navi's card (its face and facts, an arrow at its name's end as a select has) opens; a navi chosen,
   a tap on the shade or Back shuts it.
-- **Folder** (§2.11 to §2.14): a strip across the top describes the chip under the cursor from either pane (its
-  art, name and code, the game's description, element, class, MB, attack, how many are in the folder). Below, left:
+- **Folder** (§2.11 to §2.14): a strip at the right, over the library, describes the chip under the cursor from either pane (its
+  art, name and code, the game's description, element, class, MB, attack, how many are in the folder). At the left,
+  the page's whole height:
   the framed folder, its header its title and Chips 30/30, Mega, Giga, Reg and Tag memory (on a line under the title
   where the language leaves them no room beside it; one past its limit in the error red) and CLEAR at its right end,
   which empties every entry and its marks, asked first (X; §2.71); then the overview's own 2
-  by 15 block (a phone's counts' box keeps its last line for what the game's rules have against the folder). Right: LIBRARY, a search field, Sort and its direction, then rows of one chip in one code (icon, name,
-  a note, MB, attack, element, code), 15 showing at the reference window (both panes run down to 18 over the tab's
+  by 15 block, its rows spread to fill the frame (up to 36 apart) (a phone's counts' box keeps its last line for what the game's rules have against the folder). Under the strip: LIBRARY, a search field, Sort and its direction, then rows of one chip in one code (icon, name,
+  a note, MB, attack, element, code) (both panes run down to the tab's
   foot, as the other tabs' do, and are taller in a taller window). The pointer on an entry or a row shows its chip in the strip
   (§2.64). Enter on a slot goes to the library; Enter on a row puts it in
   the slot and returns to the next slot. R sets the Regular chip, T tags. A chip that can't be added stays, greyed,
   with the reason in red ("Gregar only", "Giga limit reached", "4 copies at most"); the rules are Tango's. One the
   ruleset holds back is refused too (§2.68): its row greyed, "Not allowed" at its end; a build that holds it all the
   same has every entry of it as its problem, its name red. A mark the
-  rules refuse is said at the strip's top right (§2.66), and where nothing was, what the build's problems have
+  rules refuse is said in the strip, in the description's place (§2.66), and where nothing was, what the build's problems have
   against the entry described (an empty one: the folder's size; a version's Giga chip in a build that mixes versions
   under one version per build: the mix, of which every such chip, form and card variant has its name red); an entry a
   problem is about has its name in the error red.
-- **NaviCust** (§2.10, §2.26, §2.64): a strip across the top describes the program under the cursor (or the
+- **NaviCust** (§2.10, §2.26, §2.64): a strip at the right, over the list and the effects, describes the program under the cursor (or the
   pointer, on a row of the list): its compressed shape then its whole one over COMPRESSED and UNCOMPRESSED (a
   program of one shape, that one with no word; §2.65), its name in its color, the game's words (the user: "you
   should show ncp descriptions") and its colors; the board framed at the left with a key under it; PROGRAMS, an
   open list, in the middle, each program once (in its color chosen, a cross if a plus part; its chosen color's part
   Placed, Placed ×2 where more than one copy is, In hand, Out of bounds or, where none is placed, Not allowed in the
-  error red, the row dimmed (the ruleset holds it back: it isn't taken, the strip's top right saying so; a copy a
+  error red, the row dimmed (the ruleset holds it back: it isn't taken, the strip saying so; a copy a
   build has placed all the same is red, §2.68); then at the row's right edge
-  its colors as small boxes where it has more than one, Left and Right choosing, a click or a tap choosing it alone (§2.72); its name in the error red where a placed copy has a problem, which the strip's top right
+  its colors as small boxes where it has more than one, Left and Right choosing, a click or a tap choosing it alone (§2.72); its name in the error red where a placed copy has a problem, which the strip
   says of the program it describes, §2.66; a phone's line under the key and its sheet's title's line), and CLEAR at
   the right end of the board's pane's
   header, NAVICUST (§2.72), which takes every placed program off the board, asked first (X; §2.71); after NAVICUST
@@ -2422,7 +2426,7 @@ DUPLICATE and DELETE.
   to compressed in the editor"; its hint says Uncompress while the piece is compressed: "compress key on the
   navicust view should say uncompress if uncompress is possible"; a program of one shape has no C and no hint:
   "if the piece is the same compressed and uncompresse then it can't compress/uncompress, there's only one form of
-  it"), Enter (the pad's A) places it (where it doesn't fit, the strip's top right says why: §2.66; a phone's line
+  it"), Enter (the pad's A) places it (where it doesn't fit, the strip says why: §2.66; a phone's line
   under the key), Esc (the pad's B) puts it away into the list, as the game's B does: so a placed program is taken off by picking it
   up and putting it away, or with Del ("there seems to be no way to remove the ncp from the board once placed").
   Enter on a program's row takes a new copy in hand whether or not copies are placed, and Del there takes the
@@ -2443,13 +2447,13 @@ DUPLICATE and DELETE.
   title over its search, sort and direction) and at the right what the cards add up to, Effects over Bugs, the
   NaviCust tab's panels (on a phone a line each under the cards); the library's rows the same, with their note ("Not allowed" in the
   error red, greyed, where the ruleset holds the card or its variant back: it isn't put in nor chosen, §2.68); the
-  strip across the
-  top lays the card under the cursor (or the pointer) out: its lines in its two groups, Parameter then Ability, bug
-  lines purple, and at its top right why a library's card can't go in ("Needs 70 MB") or wasn't put in (§2.66); an
+  strip, over the library and the effects,
+  lays the card under the cursor (or the pointer) out: its lines in its two groups, Parameter then Ability, bug
+  lines purple, and under its facts why a library's card can't go in ("Needs 70 MB") or wasn't put in (§2.66); an
   installed card a problem is about (a version's variant in a build that mixes versions, one held back) has its name
   in the error red, and what the build's problems have against it (the mix, the cards' MB past the list's, MB in the
-  error red) is said, where nothing was refused, at the strip's top right of the card it describes (a phone's after
-  the counts). The strip's right of the card's name is three columns as wide: the two groups, then the top right's,
+  error red) is said, where nothing was refused, in the strip, under the facts of the card it describes (a phone's after
+  the counts). The strip is the card's name, facts and problem in one column, then the two groups,
   so a group's lines never run under it. EXE4:
   six slots
   named 0A to 0F, each with its card or Empty. A card belongs in one slot, which its library row names, and Enter
@@ -2473,7 +2477,7 @@ DUPLICATE and DELETE.
   chips, the Program Advance place the Program Advances (which no folder holds), any other place the chips a
   folder can hold. A Program Advance has no picture and no element, and none is shown ("program advances don't
   have elements or chip art, so don't show those"). A chip of another class in one of those three lists (a build or save made by hand) is a
-  problem of the build, shown as any other: its place's name in the error red, and the strip's top right says why of
+  problem of the build, shown as any other: its place's name in the error red, and the strip says why of
   the place it describes ("Cannon can't be in the Mega list"; §2.66; a phone's, a line of its own over the places).
   The ruleset's AUTO BATTLE category holds chips back here apart from the folder's Chips (§2.68): a library row of one
   is greyed and says "Not allowed", and it isn't put in (its row shakes, the strip says so); a build that holds one
