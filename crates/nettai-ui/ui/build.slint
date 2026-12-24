@@ -8,7 +8,7 @@
 
 import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
-import { Label, PanelBack, ProblemMark, RowTouch } from "widgets.slint";
+import { Label, PanelBack, ProblemMark, RowTouch, Scrollbar } from "widgets.slint";
 import { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
 
 // (Shared with Tango: docs/app.md §2.)
@@ -942,14 +942,18 @@ export component BuildOverview inherits Rectangle {
         }
     }
 
-    // Where the column is, as a thumb along its right edge.
-    Rectangle {
-        x: root.pad + 244px;
-        y: root.column-top + root.view * (-max(root.scroll, -root.span)) / max(1px, root.column-height);
-        width: 4px;
-        height: root.view * root.view / max(1px, root.column-height);
-        visible: root.span > 0.5px;
-        background: Theme.line;
+    // Where the column is, along its right edge.
+    Scrollbar {
+        x: root.pad + 248px - self.width;
+        y: root.column-top;
+        height: root.view;
+        visible: root.span > 0;
+        view: root.view;
+        content: root.column-height;
+        scroll: -max(root.scroll, -root.span);
+        scroll-to(y) => {
+            root.scroll = clamp(-y, -root.span, 0px);
+        }
     }
 
     // The folder: two columns of fifteen.
