@@ -15,14 +15,14 @@ import { TabBar, Tab, Rule, Label, Select, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
 import { NaviView, NaviTab, NaviOverlay } from "builds/navi.slint";
-import { FolderView, FolderTab, FolderOverlay } from "builds/folder.slint";
+import { FolderView, FolderWords, FolderTab, FolderOverlay } from "builds/folder.slint";
 import { NavicustView, NavicustWords, NavicustTab, NavicustOverlay } from "builds/navicust.slint";
 import { PatchCardsView, PatchCardsTab, PatchCardsOverlay } from "builds/patch_cards.slint";
 import { AutoBattleView, AutoBattleTab, AutoBattleOverlay } from "builds/auto_battle.slint";
 import { PartyView, PartyTab, PartyOverlay } from "builds/party.slint";
 
 // Each tab's view reaches the app through here (app.slint exports what this file does).
-export { NaviView, FolderView, NavicustView, NavicustWords, PatchCardsView, AutoBattleView, PartyView }
+export { NaviView, FolderView, FolderWords, NavicustView, NavicustWords, PatchCardsView, AutoBattleView, PartyView }
 
 // The editor's tabs, in the bar's order. A game has those its builds have something for (auto battle data and a
 // party: some games').
@@ -108,8 +108,8 @@ export component BuildsScreen inherits Page {
     back: BuildsView.to-practice ? I18n.upper(@tr("Practice")) : I18n.upper(@tr("Play"));
     // (A phone's header leaves the game out. A build has no version: docs/design/versions.md §3.3.)
     game: !Theme.phone;
-    hints: BuildsView.shown == EditorTab.navi ? NaviView.hints : BuildsView.shown == EditorTab.folder ? FolderView.hints : BuildsView.shown == EditorTab.navicust ? NavicustWords.hints : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.hints : BuildsView.shown == EditorTab.party ? PartyView.hints : AutoBattleView.hints;
-    status: BuildsView.shown == EditorTab.navi ? NaviView.status : BuildsView.shown == EditorTab.folder ? FolderView.status : BuildsView.shown == EditorTab.navicust ? NavicustWords.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.status : BuildsView.shown == EditorTab.party ? PartyView.status : AutoBattleView.status;
+    hints: BuildsView.shown == EditorTab.navi ? NaviView.hints : BuildsView.shown == EditorTab.folder ? FolderWords.hints : BuildsView.shown == EditorTab.navicust ? NavicustWords.hints : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.hints : BuildsView.shown == EditorTab.party ? PartyView.hints : AutoBattleView.hints;
+    status: BuildsView.shown == EditorTab.navi ? NaviView.status : BuildsView.shown == EditorTab.folder ? FolderWords.status : BuildsView.shown == EditorTab.navicust ? NavicustWords.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.status : BuildsView.shown == EditorTab.party ? PartyView.status : AutoBattleView.status;
 
     // The tab bar, flush under the header, and the tab chosen.
     Rule {

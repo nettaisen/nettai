@@ -45,12 +45,12 @@ use nettai_match::check::Problem;
 use nettai_match::folders::{self, View};
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder as Chips, Wrong};
-use nettai_ui::{ChipCell, ChipDetail, ChipMark, EditorTab, FolderCounts, FolderView, LibraryRow};
+use nettai_ui::{ChipCell, ChipDetail, ChipMark, EditorTab, FolderCount, FolderCountKind, FolderView, FolderWords, LibraryRow};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashMap;
 
-/// The sorts, in the order the library's select lists them (the UI's `FolderView.sorts`).
+/// The sorts, in the order the library's select lists them (the UI's `FolderWords.sorts`).
 const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort::Element, Sort::Attack];
 
 /// The most letters a search has.
@@ -199,19 +199,22 @@ impl Folder {
             let tags = stood.tags.map_or(0, |(a, b)| megabytes(a) + megabytes(b));
             // (A limit the build's ruleset lifts is none: -1.)
             let limit = |l: Option<u32>| l.map_or(-1, |n| n as i32);
-            view.set_counts(FolderCounts {
-                chips: held.chips as i32,
-                size: held.size as i32,
-                mega: held.mega.used as i32,
-                mega_limit: limit(held.mega.limit),
-                giga: held.giga.used as i32,
-                giga_limit: limit(held.giga.limit),
-                regular: stood.regular.map_or(0, megabytes),
-                regular_limit: limit(held.regular_memory),
-                tag: tags,
-                tag_limit: limit(held.tag_memory),
-                tags: content.defs.fact_name(PlayerFact::TagChips).is_some(),
-            });
+            let tagged = content.defs.fact_name(PlayerFact::TagChips).is_some();
+            let count = |kind, value: i32, limit: i32| FolderCount { kind, value, limit, over: limit >= 0 && value > limit };
+            let (chips, size) = (held.chips as i32, held.size as i32);
+            view.set_counts(ModelRc::new(VecModel::from(vec![
+                FolderCount { kind: FolderCountKind::Chips, value: chips, limit: size, over: chips != size },
+                count(FolderCountKind::Mega, held.mega.used as i32, limit(held.mega.limit)),
+                count(FolderCountKind::Giga, held.giga.used as i32, limit(held.giga.limit)),
+            ])));
+            let mut memories = vec![count(FolderCountKind::Regular, stood.regular.map_or(0, megabytes), limit(held.regular_memory))];
+            if tagged {
+                memories.push(count(FolderCountKind::Tag, tags, limit(held.tag_memory)));
+            }
+            view.set_memories(ModelRc::new(VecModel::from(memories)));
+            view.set_has_tags(tagged);
+            view.set_holds(chips > 0);
+            ui.global::<FolderWords>().set_chips(chips);
         }
     }
 
@@ -662,7 +665,7 @@ impl Tab for Folder {
             }
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
             Control::LibSort => {
-                let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
+                let options = ui.global::<FolderWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
             Control::LibDirection => {
@@ -680,7 +683,7 @@ impl Tab for Folder {
             Control::LibClose => self.leave_library(shell, self.slot),
             Control::Clear => {
                 let empty = draft.side().folder(draft.content()).chips().next().is_none();
-                editor::ask_clear(shell, view.get_clear_question(), empty);
+                editor::ask_clear(shell, ui.global::<FolderWords>().get_clear_question(), empty);
             }
             _ => {}
         }

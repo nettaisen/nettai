@@ -6,7 +6,13 @@ import { Theme, I18n } from "../theme.slint";
 export global Colors {
     // A NaviCust's bug, and a program its game's rules don't let on.
     out property <color> bug: Theme.bug;
+    // A chip's class and its code, and a folder's marks.
+    out property <color> mega: Theme.mega;
     out property <color> giga: Theme.giga;
+    out property <color> dark: Theme.bug;
+    out property <color> code: Theme.code;
+    out property <color> regular: Theme.reg;
+    out property <color> tag: Theme.tag;
     // Its board: the ring of out-of-bounds cells and its hatching, the command line, a plus part's cross, the line round
     // a piece, and round the one in hand.
     out property <color> out-of-bounds: Theme.out-of-bounds;
@@ -18,13 +24,33 @@ export global Colors {
 }
 
 export global Layout {
-    // A row of a list of a build's parts.
+    // A chip's row; a row of a list of a build's parts, and how far apart they are; and a thing's name on one.
+    out property <length> chip-row: Theme.chip-row;
     out property <length> list-row: Theme.list-row;
+    out property <length> list-gap: Theme.list-gap;
+    out property <length> row-name-size: Theme.row-name-size;
+    out property <int> row-name-weight: Theme.row-name-weight;
 }
 
 export global Words {
     public pure function join(items: [string]) -> string {
         return I18n.join(items);
+    }
+    // A library's.
+    out property <string> library: @tr("Library");
+    out property <string> sort: @tr("Sort");
+    out property <string> clear: @tr("Clear");
+    out property <string> remove: @tr("Remove");
+    out property <string> drop-to-remove: @tr("Drop to remove");
+    // The folder's; its counts, by their place in `FolderCountKind`.
+    out property <string> folder: @tr("Folder");
+    out property <string> search-chips: @tr("Search chips");
+    out property <[string]> folder-sorts: [@tr("Library order"), @tr("Name"), @tr("Code"), @tr("MB"), @tr("Element"), @tr("sort" => "Attack")];
+    out property <string> regular: @tr("Regular");
+    out property <string> tag: @tr("Tag");
+    public pure function folder-count(kind: int) -> string {
+        // (No game here has navi or dark chips' limits.)
+        return kind == 0 ? @tr("Chips") : kind == 2 ? @tr("Mega") : kind == 3 ? @tr("Giga") : kind == 5 ? (Theme.handheld ? @tr("Regular") : @tr("Reg")) : kind == 6 ? @tr("Tag") : "";
     }
     // The NaviCust's.
     out property <string> navicust: @tr("NaviCust");
@@ -47,7 +73,6 @@ export global Words {
     out property <string> uncompress: @tr("Uncompress");
     out property <string> compressed: @tr("Compressed");
     out property <string> uncompressed: @tr("Uncompressed");
-    out property <string> clear: @tr("Clear");
     out property <string> effects: @tr("Effects");
     out property <string> bugs: @tr("Bugs");
     out property <string> none: @tr("None");
