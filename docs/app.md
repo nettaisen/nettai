@@ -911,7 +911,7 @@ too), Page Up and Down, Home and End, the pad's too, which the screen takes befo
 (`Play::scroll_view`). Over the match, while they show, the shell keeps
 the keys from the battle (`Shell::keep_keys`): no button reaches it, and the moves are the builds' (the user:
 "holding tab should allow you to scroll the build instead of passing input to the game"). A thumb along each one's right
-edge says where it is. They show from their tops each time. This player's card in the lobby says the build's
+edge is its scrollbar. They show scrolled as they were last left in the match. This player's card in the lobby says the build's
 name, navi and version (`Lobby::side`).
 
 **The link and the lobby** are one `Session` (`session.rs`), and the screen runs the library's one loop over it

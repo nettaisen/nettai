@@ -1225,7 +1225,7 @@ impl Play {
     fn scroll_peek(shell: &Shell, by: Scroll) -> bool {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
-        let at = -view.get_peek_y();
+        let at = (-view.get_peek_y()).min(view.get_peek_span());
         let to = by.to(at, view.get_peek_span(), view.get_peek_view());
         if (to - at).abs() < 0.01 {
             return false;
@@ -1234,7 +1234,7 @@ impl Play {
         true
     }
 
-    /// Show the builds or put them away; they show from their tops. While they show over the match, the match's keys
+    /// Show the builds or put them away; they show scrolled as they were last in the match. While they show over the match, the match's keys
     /// are theirs to scroll with, and none reaches the battle (the user: "holding tab should allow you to scroll
     /// the build instead of passing input to the game").
     fn set_peek(&mut self, shell: &mut Shell, peek: bool) {
@@ -1243,7 +1243,6 @@ impl Play {
             shell.keep_keys(peek);
             let ui = shell.ui();
             let view = ui.global::<PlayView>();
-            view.set_peek_y(0.0);
             view.set_peek(peek);
         }
     }
@@ -2158,6 +2157,8 @@ impl Screen for Play {
             // The match begins: it is recorded from its first tick, by its agreement.
             (BattleEvent::Started, Stage::Loading { .. }) => {
                 self.stage = Stage::Match { result: None };
+                // (Its builds show from their tops the first time.)
+                shell.ui().global::<PlayView>().set_peek_y(0.0);
                 // (Not in the screenshot pass, which keeps nothing, unless it is told where the replays go.)
                 if (!shell.still || std::env::var_os("NETTAI_REPLAYS").is_some())
                     && let (Some(agreed), Some((game, ready)), Some(b)) = (&self.agreed, shell.ready(), shell.battle.as_mut())

@@ -16,7 +16,7 @@
 import { Theme, I18n, Audit } from "../theme.slint";
 import { NavKind, Focusable, Control, Nav } from "../nav.slint";
 import { PadButton, Hint, DialogFrame, Page, Picture, Shell } from "../shell.slint";
-import { Value, ButtonKind, PanelBack, ArrowDown, ProblemMark, Bars, Button, Field, Label, ListView, MenuItem, Message, Mono, Note, ReadyMark, Rule, ScrollPage, Seg, Select, Slider, Stepper } from "../widgets.slint";
+import { Value, ButtonKind, PanelBack, ArrowDown, ProblemMark, Bars, Button, Field, Label, ListView, MenuItem, Message, Mono, Note, ReadyMark, Rule, Scrollbar, ScrollPage, Seg, Select, Slider, Stepper } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { SettingsView, BindBox } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
@@ -178,7 +178,8 @@ export global PlayView {
     in property <bool> peek;
     // How far the builds shown are scrolled (0 or less: both by the same, each no further than its own end), how far
     // they can be (the longer's), and how tall the shorter's box is: the keys and the pad scroll them from the app
-    // while the menu is open (`Play::scroll`), the wheel and a drag over them here.
+    // while the menu is open (`Play::scroll`), the wheel, their scrollbars and a drag over them here. Kept while they are
+    // away, for the whole match.
     in-out property <length> peek-y;
     in-out property <length> peek-span;
     in-out property <length> peek-view;
@@ -1702,12 +1703,12 @@ export component MatchMenu inherits MenuOverlay {
 component Scrub inherits TouchArea {
     property <length> held-at;
     scroll-event(e) => {
-        PlayView.peek-y = clamp(PlayView.peek-y + e.delta-y, -PlayView.peek-span, 0px);
+        PlayView.peek-y = clamp(max(PlayView.peek-y, -PlayView.peek-span) + e.delta-y, -PlayView.peek-span, 0px);
         return accept;
     }
     pointer-event(e) => {
         if e.kind == PointerEventKind.down {
-            self.held-at = PlayView.peek-y;
+            self.held-at = max(PlayView.peek-y, -PlayView.peek-span);
         }
     }
     moved => {
@@ -1719,7 +1720,7 @@ component Scrub inherits TouchArea {
 // side, the other player's on theirs; where the setups aren't open, the player's own alone. Each is the narrow sheet,
 // the whole build (its partners' programs, its NaviCust, patch cards and auto battle data among its parts), as tall as
 // they make it; where one is taller than its box (the window less the margins; on a phone half of it)
-// they scroll together, by the wheel and a drag over them, and while the menu is open by the keys and the pad
+// they scroll together, by the wheel, their scrollbars and a drag over them, and while the menu is open by the keys and the pad
 // (`Play::scroll`). It takes no keys: the match goes on under it.
 export component MatchPeek inherits Rectangle {
     // (Sideways each half the window, less the gap between them.)
@@ -1742,7 +1743,6 @@ export component MatchPeek inherits Rectangle {
         }
         changed span => {
             PlayView.peek-span = self.span;
-            PlayView.peek-y = clamp(PlayView.peek-y, -self.span, 0px);
         }
         changed view => {
             PlayView.peek-view = self.view;
@@ -1784,23 +1784,29 @@ export component MatchPeek inherits Rectangle {
             Scrub { }
         }
 
-        // Where each is, as a thumb along its right edge.
-        Rectangle {
-            x: Theme.margin + root.sheet-width - 4px;
-            y: Theme.margin + parent.mine-box * (-mine.y) / max(1px, mine.sheet-height);
-            width: 4px;
-            height: parent.mine-box * parent.mine-box / max(1px, mine.sheet-height);
-            visible: parent.mine-span > 0.5px;
-            background: Theme.line;
+        // Where each is, along its right edge: both go with it.
+        Scrollbar {
+            x: Theme.margin + root.sheet-width - self.width;
+            y: Theme.margin;
+            height: parent.mine-box;
+            view: parent.mine-box;
+            content: mine.sheet-height;
+            scroll: -mine.y;
+            scroll-to(y) => {
+                PlayView.peek-y = clamp(-y, -parent.mine-span, 0px);
+            }
         }
 
-        Rectangle {
-            x: root.theirs-x + root.sheet-width - 4px;
-            y: root.theirs-y + parent.theirs-box * (-theirs.y) / max(1px, theirs.sheet-height);
-            width: 4px;
-            height: parent.theirs-box * parent.theirs-box / max(1px, theirs.sheet-height);
-            visible: parent.theirs-span > 0.5px && PlayView.open-match;
-            background: Theme.line;
+        if PlayView.open-match: Scrollbar {
+            x: root.theirs-x + root.sheet-width - self.width;
+            y: root.theirs-y;
+            height: parent.theirs-box;
+            view: parent.theirs-box;
+            content: theirs.sheet-height;
+            scroll: -theirs.y;
+            scroll-to(y) => {
+                PlayView.peek-y = clamp(-y, -parent.theirs-span, 0px);
+            }
         }
     }
 }
