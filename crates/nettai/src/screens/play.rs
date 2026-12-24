@@ -69,7 +69,7 @@ use list::Naming;
 use crate::errors::UserError;
 use crate::games::Names;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use crate::input::{Action, KeyPress, Scroll, button_index, key_cap, pad_cap, pad_face, scroll_of};
+use crate::input::{Action, KeyPress, Scroll, scroll_of};
 use crate::nav::Key;
 use crate::screens::{Screen, ScreenId, practice, settings};
 use crate::settings::MAX_INPUT_DELAY;
@@ -87,9 +87,10 @@ use nettai_match::Side;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Rulesets;
 use nettai_signaling::{ALPHABET, CODE_LENGTH};
-use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, MatchPage, PadButton, PlayBuild, PlayControl, PlayPart, PlayView, VersusCard};
+use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, MatchPage, PadButton, PlayBuild, PlayPart, PlayView, VersusCard};
 use session::{Net, Session, Stands, Way};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use tayne::input::Input;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1181,23 +1182,6 @@ impl Play {
             false => BuildSheet::default(),
         });
         view.set_open_match(agreed.open_setups());
-        let controls: Vec<PlayControl> = shell
-            .bindings
-            .keys
-            .iter()
-            .zip(&shell.bindings.pad)
-            .map(|(key, button)| {
-                let face = match button {
-                    Button::South => PadButton::South,
-                    Button::East => PadButton::East,
-                    Button::West => PadButton::West,
-                    Button::North => PadButton::North,
-                    _ => PadButton::None,
-                };
-                PlayControl { key: key_cap(*key).into(), face, pad: pad_cap(*button).into() }
-            })
-            .collect();
-        view.set_controls(ModelRc::new(VecModel::from(controls)));
         view.set_match_keys(ModelRc::new(VecModel::from(match_keys(shell, &view))));
         view.set_music(shell.settings.music as i32);
         view.set_effects(shell.settings.effects as i32);
@@ -1814,7 +1798,7 @@ impl Screen for Play {
             Control::MenuSetPicture => settings::pick_picture_size(shell, id),
             Control::MenuSetFullscreen => self.set_full_screen(shell, !shell.settings.full_screen),
             Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, None),
-            Control::MenuKeysKey | Control::MenuKeysButton => self.binding.ask(shell, index, id == Control::MenuKeysButton),
+            Control::MenuKeysBinding => settings::pick_binding(shell, id, index),
             Control::MenuReset => {
                 self.binding.reset(shell);
                 self.show_match(shell);
@@ -1869,6 +1853,10 @@ impl Screen for Play {
         }
         match id {
             Control::Build => self.choose_build(shell, choice.max(0) as usize),
+            Control::MenuKeysBinding => {
+                self.binding.choose(shell, index, choice);
+                self.show_match(shell);
+            }
             // The build's menu: from ⋯, or a right click on a row of the list (the press chose that build).
             Control::More if self.part() == PlayPart::Builds => self.menu_chosen(shell, choice),
             Control::RowMenu if self.part() == PlayPart::Builds && self.naming.is_none() => self.open_menu(shell, &Key::new(Control::Builds, index)),
@@ -1934,7 +1922,7 @@ impl Screen for Play {
             return page.focused(shell, id, index);
         }
         // (A binding asked for is asked no more once the focus moves, as on the Settings screen.)
-        self.binding.stop(shell);
+        self.binding.focused(shell, id, index);
         // The list's row under the cursor is the build chosen: the overview beside it follows.
         if id == Control::Builds {
             self.choose_build(shell, index.max(0) as usize);
@@ -2006,13 +1994,16 @@ impl Screen for Play {
         true
     }
 
-    /// A pad can't type a code: its confirm on the code's field opens the six boxes. (A pad's button for a binding
-    /// asked for is the binding's.)
-    fn button(&mut self, shell: &mut Shell, button: Button) -> bool {
-        if self.binding.button(shell, button) {
+    fn bind(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
+        let asked = self.binding.pad(shell, meant);
+        if asked {
             self.show_match(shell);
-            return true;
         }
+        asked
+    }
+
+    /// A pad can't type a code: its confirm on the code's field opens the six boxes.
+    fn button(&mut self, shell: &mut Shell, button: Button) -> bool {
         let on_field = shell.nav.focused().is_some_and(|k| k.id == Control::Code) && !shell.nav.editing();
         if button != shell.bindings.confirm_button() || !on_field || !matches!(self.stage, Stage::Idle | Stage::Meeting) || self.boxes.is_some() {
             return false;
@@ -2340,15 +2331,14 @@ impl Play {
 /// B; L and R, one hint where the pad's are the shoulders (the footer draws them as a pair); the builds, Tab and the
 /// pad's button bound to SELECT; the menu, Esc and the key bound to START, and the pad's.
 fn match_keys(shell: &Shell, view: &PlayView) -> Vec<Hint> {
-    let (keys, pad) = (&shell.bindings.keys, &shell.bindings.pad);
-    let at = button_index;
-    let one = |button: Buttons, text: &str| Hint { key: key_cap(keys[at(button)]).into(), pad: pad_face(pad[at(button)]), text: text.into(), ..Default::default() };
+    let bindings = &shell.bindings;
+    let one = |button: Buttons, text: &str| Hint { key: bindings.key_cap(button).into(), pad: bindings.pad_face(button), text: text.into(), ..Default::default() };
     let ways = [Buttons::UP, Buttons::DOWN, Buttons::LEFT, Buttons::RIGHT];
-    let caps: Vec<&str> = ways.iter().map(|&b| key_cap(keys[at(b)])).collect();
+    let caps = ways.map(|b| bindings.key_cap(b));
     let moving = Hint {
         // (Single glyphs together, "↑↓←→"; longer names apart.)
         key: caps.join(if caps.iter().all(|c| c.chars().count() == 1) { "" } else { " " }).into(),
-        pad: match ways.iter().all(|&b| pad_face(pad[at(b)]) == PadButton::Move) {
+        pad: match ways.iter().all(|&b| bindings.pad_face(b) == PadButton::Move) {
             true => PadButton::Move,
             false => PadButton::None,
         },
@@ -2356,13 +2346,13 @@ fn match_keys(shell: &Shell, view: &PlayView) -> Vec<Hint> {
         ..Default::default()
     };
     let mut out = vec![moving, one(Buttons::A, "A"), one(Buttons::B, "B")];
-    let shoulders = [Buttons::L, Buttons::R].iter().all(|&b| pad_face(pad[at(b)]) == PadButton::Shoulders);
+    let shoulders = [Buttons::L, Buttons::R].iter().all(|&b| bindings.pad_face(b) == PadButton::Shoulders);
     match shoulders {
-        true => out.push(Hint { key2: key_cap(keys[at(Buttons::R)]).into(), text: "L R".into(), ..one(Buttons::L, "") }),
+        true => out.push(Hint { key2: bindings.key_cap(Buttons::R).into(), text: "L R".into(), ..one(Buttons::L, "") }),
         false => out.extend([one(Buttons::L, "L"), one(Buttons::R, "R")]),
     }
-    out.push(Hint { key: "Tab".into(), pad: pad_face(pad[at(Buttons::SELECT)]), text: view.get_show_builds_word(), ..Default::default() });
-    out.push(Hint { key: "Esc".into(), key2: key_cap(keys[at(Buttons::START)]).into(), pad: pad_face(pad[at(Buttons::START)]), text: view.get_menu_word(), ..Default::default() });
+    out.push(Hint { key: "Tab".into(), pad: bindings.pad_face(Buttons::SELECT), text: view.get_show_builds_word(), ..Default::default() });
+    out.push(Hint { key: "Esc".into(), key2: bindings.key_cap(Buttons::START).into(), pad: bindings.pad_face(Buttons::START), text: view.get_menu_word(), ..Default::default() });
     out
 }
 

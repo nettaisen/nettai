@@ -4,16 +4,16 @@
 // (settings/about.slint), its Back coming back to the page.
 
 import { Theme, Audit, I18n } from "../theme.slint";
-import { Focusable, Control } from "../nav.slint";
-import { Shell, Page, PadButton, FaceButton } from "../shell.slint";
-import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage, Reach } from "../widgets.slint";
+import { Control } from "../nav.slint";
+import { BindingCap, BindingRow } from "@tayne/bindings.slint";
+import { Shell, Page, PadButton } from "../shell.slint";
+import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
 
-// A pad's button bound to an action: one of its four face buttons, drawn by its place, or a button with a cap.
-export struct PadBinding {
-    face: PadButton,
-    text: string,
+// What presses one of the battle's buttons.
+export struct Binding {
+    caps: [BindingCap],
 }
 
 // What the settings show: src/screens/settings.rs sets these.
@@ -35,12 +35,30 @@ export global SettingsView {
     in property <int> music;
     in property <int> effects;
     in property <int> input-delay;
-    // Each action's key and pad button, by their names, in the actions' order.
-    in property <[string]> keys;
-    in property <[PadBinding]> buttons;
-    // The action whose key (or pad button) is being asked for, or -1.
-    in property <int> asking-key: -1;
-    in property <int> asking-button: -1;
+    // What presses each of the battle's buttons, in their order, and which of them are held.
+    in property <[Binding]> bindings;
+    in property <[bool]> held;
+    // The one a key or a pad's button is being asked for, or -1.
+    in property <int> asking: -1;
+    // The words of a binding's list, and of a pad's inputs that have no cap of their own.
+    out property <string> add-binding: @tr("Add a key or button");
+    out property <string> south: @tr("Bottom button");
+    out property <string> east: @tr("Right button");
+    out property <string> west: @tr("Left button");
+    out property <string> north: @tr("Top button");
+    out property <string> touchpad: @tr("Touchpad");
+    public pure function remove-binding(input: string) -> string {
+        return @tr("Remove {}", input);
+    }
+    public pure function dpad(arrow: string) -> string {
+        return @tr("D-pad {}", arrow);
+    }
+    public pure function left-stick(arrow: string) -> string {
+        return @tr("L stick {}", arrow);
+    }
+    public pure function right-stick(arrow: string) -> string {
+        return @tr("R stick {}", arrow);
+    }
     in property <string> data-folder;
     // About is shown in the page's place.
     in property <bool> about;
@@ -113,51 +131,6 @@ component SubTitle inherits Rectangle {
         height: 20px;
         text: root.text;
         font-size: 12px;
-    }
-}
-
-// A key's or a pad button's box in the controls: Enter, then the key to bind.
-export component BindBox inherits Rectangle {
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <string> value;
-    // A pad's face button, drawn in place of the value.
-    in property <PadButton> face;
-    in property <bool> asking;
-    in property <string> ask;
-    height: 40px;
-    Rectangle {
-        background: Theme.inset;
-        border-width: 1px;
-        border-color: root.asking ? Theme.cursor : (hit.has-hover ? Theme.muted : Theme.line);
-    }
-
-    Mono {
-        x: 8px;
-        width: parent.width - 16px;
-        text: root.asking ? root.ask : (root.face == PadButton.none ? root.value : "");
-        color: root.asking ? Theme.cursor : Theme.text;
-        font-family: root.asking ? Theme.body : Theme.mono;
-        font-weight: root.asking ? 400 : 700;
-        horizontal-alignment: center;
-    }
-
-    FaceButton {
-        visible: !root.asking && root.face != PadButton.none;
-        button: root.face;
-    }
-
-    // (A phone's tap reaches past it to 44 tall.)
-    Reach {
-        box-width: root.width;
-        box-height: root.height;
-        nav: root.nav;
-        nav-index: root.nav-index;
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        nav-index: root.nav-index;
     }
 }
 
@@ -340,8 +313,8 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
-                    height: row14.height;
-                    row14 := SettingLabel {
+                    height: row12.height;
+                    row12 := SettingLabel {
                         label: @tr("Reduce motion");
                         control-x: root.control-x;
                         control-width: root.control-width;
@@ -503,62 +476,20 @@ component SettingsPage inherits Page {
                     text: I18n.upper(@tr("Controls"));
                 }
 
+                for action[i] in root.actions: BindingRow {
+                    nav: Control.set-binding;
+                    nav-index: i;
+                    name: action;
+                    caps: SettingsView.bindings[i].caps;
+                    held: SettingsView.held[i];
+                    asking: SettingsView.asking == i;
+                    ask: @tr("Press a key or button");
+                    column: root.control-x;
+                }
+
                 Rectangle {
                     height: row9.height;
                     row9 := SettingLabel {
-                        row-height: 24px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Label {
-                        x: root.control-x;
-                        width: (root.control-width - 24px) / 2;
-                        text: I18n.upper(@tr("Key"));
-                    }
-
-                    Label {
-                        x: root.control-x + (root.control-width + 24px) / 2;
-                        width: (root.control-width - 24px) / 2;
-                        text: I18n.upper(@tr("Pad"));
-                    }
-                }
-
-                for action[i] in root.actions: Rectangle {
-                    height: row10.height;
-                    row10 := SettingLabel {
-                        label: action;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    BindBox {
-                        x: root.control-x;
-                        y: 4px;
-                        width: (root.control-width - 24px) / 2;
-                        nav: Control.set-key;
-                        nav-index: i;
-                        value: SettingsView.keys[i];
-                        asking: SettingsView.asking-key == i;
-                        ask: @tr("Press a key");
-                    }
-
-                    BindBox {
-                        x: root.control-x + (root.control-width + 24px) / 2;
-                        y: 4px;
-                        width: (root.control-width - 24px) / 2;
-                        nav: Control.set-button;
-                        nav-index: i;
-                        value: SettingsView.buttons[i].text;
-                        face: SettingsView.buttons[i].face;
-                        asking: SettingsView.asking-button == i;
-                        ask: @tr("Press a button");
-                    }
-                }
-
-                Rectangle {
-                    height: row11.height;
-                    row11 := SettingLabel {
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -576,8 +507,8 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
-                    height: row12.height;
-                    row12 := SettingLabel {
+                    height: row10.height;
+                    row10 := SettingLabel {
                         label: @tr("Version");
                         control-x: root.control-x;
                         control-width: root.control-width;
@@ -593,8 +524,8 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
-                    height: row13.height;
-                    row13 := SettingLabel {
+                    height: row11.height;
+                    row11 := SettingLabel {
                         label: @tr("Your files");
                         note: SettingsView.data-folder;
                         cut: true;
@@ -611,8 +542,8 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
-                    height: row15.height;
-                    row15 := SettingLabel {
+                    height: row13.height;
+                    row13 := SettingLabel {
                         label: @tr("Made with");
                         control-x: root.control-x;
                         control-width: root.control-width;

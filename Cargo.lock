@@ -6637,8 +6637,9 @@ dependencies = [
 [[package]]
 name = "tayne"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
+source = "git+https://github.com/tangobattle/tayne#f733432faccc7e9b43ab36cba9fbac6d38e2bd81"
 dependencies = [
+ "anypad",
  "arboard",
  "cfg_aliases",
  "futures-channel",
@@ -6652,6 +6653,7 @@ dependencies = [
  "objc2-ui-kit 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "rfd",
+ "serde",
  "slint",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -6662,7 +6664,7 @@ dependencies = [
 [[package]]
 name = "tayne-battlenetwork"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
+source = "git+https://github.com/tangobattle/tayne#f733432faccc7e9b43ab36cba9fbac6d38e2bd81"
 dependencies = [
  "tayne",
 ]
@@ -6670,7 +6672,7 @@ dependencies = [
 [[package]]
 name = "tayne-build"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#6a0a67b35efdf3fdb7c13ea6f565cd2385780660"
+source = "git+https://github.com/tangobattle/tayne#f733432faccc7e9b43ab36cba9fbac6d38e2bd81"
 
 [[package]]
 name = "tempfile"

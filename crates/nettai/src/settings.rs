@@ -5,7 +5,7 @@
 //! A screen that remembers something of its own (the builds Practice last used, the rounds last played) keeps
 //! it by a key in [`Settings::remembered`], so it adds no field here.
 
-use crate::input::{BUTTONS, Bindings, key_name, key_named, pad_name, pad_named};
+use crate::input::Bindings;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -54,9 +54,9 @@ pub struct Settings {
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
-    /// The keys and the pad buttons bound, by the GBA button's name; one left out is the default.
-    pub keys: BTreeMap<String, String>,
-    pub pad: BTreeMap<String, String>,
+    /// What presses each of the battle's buttons, by the button's name; left out while they are the usual ones.
+    #[serde(skip_serializing_if = "Bindings::are_usual")]
+    pub bindings: Bindings,
     /// What screens remember, by their own keys (`play.build.<game>`).
     pub remembered: BTreeMap<String, String>,
 }
@@ -79,9 +79,8 @@ impl Default for Settings {
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
-            keys: BTreeMap::new(),
+            bindings: Bindings::default(),
             legacy_collection: None,
-            pad: BTreeMap::new(),
             remembered: BTreeMap::new(),
         }
     }
@@ -150,45 +149,13 @@ impl Settings {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         nettai_files::write(&path, format!("# nettai's settings (docs/app.md §9).\n\n{text}")).map_err(|e| format!("{}: {e}", path.display()))
     }
-
-    /// The battle's buttons as bound: the defaults, with what the file binds otherwise.
-    pub fn bindings(&self) -> Bindings {
-        let mut b = Bindings::default();
-        for (i, (_, name)) in BUTTONS.iter().enumerate() {
-            if let Some(key) = self.keys.get(*name).and_then(|k| key_named(k)) {
-                b.keys[i] = key;
-            }
-            if let Some(button) = self.pad.get(*name).and_then(|p| pad_named(p)) {
-                b.pad[i] = button;
-            }
-        }
-        b
-    }
-
-    /// Keep `bindings`: what differs from the defaults.
-    pub fn set_bindings(&mut self, bindings: &Bindings) {
-        let usual = Bindings::default();
-        self.keys.clear();
-        self.pad.clear();
-        for (i, (_, name)) in BUTTONS.iter().enumerate() {
-            if bindings.keys[i] != usual.keys[i]
-                && let Some(key) = key_name(bindings.keys[i])
-            {
-                self.keys.insert(name.to_string(), key.to_string());
-            }
-            if bindings.pad[i] != usual.pad[i]
-                && let Some(button) = pad_name(bindings.pad[i])
-            {
-                self.pad.insert(name.to_string(), button.to_string());
-            }
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use i_slint_backend_winit::winit::keyboard::KeyCode;
+    use crate::input::Buttons;
+    use tayne::input::Input;
 
     /// The UI's scale is one of those offered, whatever the file says, and at first the window's fit.
     #[test]
@@ -214,24 +181,12 @@ mod tests {
             ..Settings::default()
         };
         s.remembered.insert("play.build.exe6".into(), "Falzar heat".into());
-        s.keys.insert("a".into(), "KeyJ".into());
+        s.bindings.add(Buttons::A, Input::key("KeyJ"));
+        s.bindings.remove(Buttons::SWITCH_LEFT, 1);
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();
         assert_eq!(other, Settings { music: 40, ..Settings::default() });
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");
-    }
-
-    /// The bindings kept are those that differ from the defaults, and read back.
-    #[test]
-    fn bindings_read_back() {
-        let mut s = Settings::default();
-        let mut b = s.bindings();
-        assert_eq!(b, Bindings::default());
-        b.bind_key(4, KeyCode::KeyJ);
-        b.bind_pad(5, anypad::Button::LeftStick);
-        s.set_bindings(&b);
-        assert_eq!((s.keys.len(), s.pad.len()), (1, 1));
-        assert_eq!(s.bindings(), b);
     }
 }

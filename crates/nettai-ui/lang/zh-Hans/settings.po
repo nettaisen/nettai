@@ -103,12 +103,6 @@ msgstr "输入延迟"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "单位为帧。越低反应越快，越高回滚越少。"
 
-msgid "Key"
-msgstr "键盘"
-
-msgid "Pad"
-msgstr "手柄"
-
 msgid "Up"
 msgstr "上"
 
@@ -121,11 +115,38 @@ msgstr "左"
 msgid "Right"
 msgstr "右"
 
-msgid "Press a key"
-msgstr "请按下按键"
+msgid "Press a key or button"
+msgstr "请按下按键或手柄按钮"
 
-msgid "Press a button"
-msgstr "请按下按钮"
+msgid "Add a key or button"
+msgstr "添加按键或手柄按钮"
+
+msgid "Remove {}"
+msgstr "移除 {}"
+
+msgid "Bottom button"
+msgstr "下方按钮"
+
+msgid "Right button"
+msgstr "右侧按钮"
+
+msgid "Left button"
+msgstr "左侧按钮"
+
+msgid "Top button"
+msgstr "上方按钮"
+
+msgid "Touchpad"
+msgstr "触摸板"
+
+msgid "D-pad {}"
+msgstr "十字键 {}"
+
+msgid "L stick {}"
+msgstr "左摇杆 {}"
+
+msgid "R stick {}"
+msgstr "右摇杆 {}"
 
 msgid "Reset controls"
 msgstr "恢复默认按键"

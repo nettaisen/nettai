@@ -1375,8 +1375,8 @@ Each is settled unless the user changes it.
       Not the menu's own keys.
     - *Settings* has the Settings screen's Language, Picture size, Full screen and the four graphics enhancements
       beside Input delay, Music and Sound effects, each changing at once; an enhancement switches the match being
-      played from its next frame. *Controls* changes the bindings as the Settings screen's do (Enter on a box, then the key or
-      the button; RESET CONTROLS), the match going on under it by them as they change. No connection panel: the
+      played from its next frame. *Controls* changes the bindings as the Settings screen's do (Enter on a row, then add a key or
+      a button or take one away; RESET CONTROLS), the match going on under it by them as they change. No connection panel: the
       connection's corner says it.
 
 84. **Rulesets exported and imported; nettai's files by their own extensions; the window called when the other
@@ -2576,8 +2576,8 @@ The mockups show no screen for this; it is decided here.
 One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language),
 Video (Picture size, UI scale, Full screen, Reduce motion, then under a smaller title, Graphics enhancements: Sharp text, Sharp
 HUD, Smooth motion, Fill the window, each Off / On, all on at first), Audio (Music, Sound effects), Online (Input
-delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with its key and its pad
-button, each rebindable), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).
+delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with all that presses
+it, keys and a pad's inputs, to add to and take from as in Tango), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).
 
 ### About
 Settings' subscreen (§2.53): SHOW LICENSES in Settings' About group shows it in the page's place, its title

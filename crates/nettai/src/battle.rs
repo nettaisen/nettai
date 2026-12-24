@@ -464,8 +464,8 @@ impl Shell {
         let shell = ui.global::<nettai_ui::Shell>();
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Buttons::SWITCH_LEFT, Buttons::SWITCH_RIGHT].map(|bit| nettai_ui::Hint {
-            key: crate::input::key_cap(self.bindings.key(bit)).into(),
-            pad: crate::input::pad_face(self.bindings.pad_button(bit)),
+            key: self.bindings.key_cap(bit).into(),
+            pad: self.bindings.pad_face(bit),
             ..Default::default()
         });
         let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();

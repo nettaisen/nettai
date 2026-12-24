@@ -136,6 +136,12 @@ pub trait Screen {
         false
     }
 
+    /// What the player did with a pad, where a key or a button is asked for to be bound: the first of `meant` is it.
+    /// True if one is asked for (a pad does nothing else then).
+    fn bind(&mut self, _shell: &mut Shell, _meant: &[tayne::input::Input]) -> bool {
+        false
+    }
+
     /// A pad's button pressed, as [`Screen::key`].
     fn button(&mut self, _shell: &mut Shell, _button: anypad::Button) -> bool {
         false

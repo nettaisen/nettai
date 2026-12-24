@@ -9,14 +9,16 @@
 mod about;
 
 use nettai_ui::Control;
-use crate::input::{Action, Bindings, KeyPress, Scroll, key_cap, key_name, pad_cap, pad_name};
+use crate::input::{Action, Bindings, Buttons, KeyPress, Scroll, input_name, key_name};
+use crate::nav::Key;
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{MAX_INPUT_DELAY, UI_SCALES, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
 use anypad::Button;
-use nettai_ui::{PadBinding, PadButton, SettingsView};
+use nettai_ui::{BindingCap, PadButton, SettingsView};
+use tayne::input::{Bound, Input};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -24,9 +26,9 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 #[cfg(any(test, feature = "tour"))]
 pub(crate) use about::place_of;
 
-/// Each group's first control, and the room over it for what the group has above it (its title; in Controls the
-/// columns' heads, in About the version's row): where the list at the left jumps to.
-const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetKey, 68.0), (Control::SetFolder, 92.0)];
+/// Each group's first control, and the room over it for what the group has above it (its title; in
+/// About the version's row): where the list at the left jumps to.
+const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 40.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -38,7 +40,7 @@ fn group_of(id: Control) -> Option<i32> {
         Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => 1,
         Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
-        Control::SetKey | Control::SetButton | Control::SetReset => 4,
+        Control::SetBinding | Control::SetReset => 4,
         Control::SetFolder | Control::SetAbout => 5,
         _ => return None,
     })
@@ -153,30 +155,51 @@ pub fn set_full_screen(shell: &mut Shell, on: bool) {
     shell.ui().window().set_fullscreen(on);
 }
 
-/// The controls' bindings being changed: the button whose key or pad button is asked for, its box saying so. Enter
-/// on a box asks; the next key (or pad button) pressed is bound to it, taking it from the button that had it, which
-/// takes the one this had (`Bindings::bind_key`); Esc, a pad's button for a key or a key for a pad's button, or the
-/// focus moving, asks no more.
+/// The list of what presses the button of a controls' row (`index`), opened by it: a key or a pad's button to add, then
+/// each there is, to take away. (As Tango's.) [`Binding::choose`] hears the choice.
+pub fn pick_binding(shell: &mut Shell, id: Control, index: i32) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let mut options = vec![view.get_add_binding().to_string()];
+    options.extend(shell.bindings.of(asked(index)).iter().map(|input| view.invoke_remove_binding(input_name(&ui, input).into()).to_string()));
+    let apart = (options.len() > 1).then_some(1);
+    shell.pick_menu(id, index, &Key::new(id, index), options, apart);
+}
+
+/// The controls' bindings being changed. A row's list ([`pick_binding`]) adds or takes away: to add, the row asks, and
+/// the next key, pad's button, stick or trigger is it; Esc or the focus moving asks no more.
 #[derive(Default)]
 pub struct Binding {
-    /// The button whose key (false) or pad button (true) is being asked for.
-    asking: Option<(usize, bool)>,
+    /// The row that asks.
+    asking: Option<i32>,
 }
 
 impl Binding {
-    /// Ask for the key (`pad`: the pad's button) of the button at `index`.
-    pub fn ask(&mut self, shell: &Shell, index: i32, pad: bool) {
-        self.asking = Some((asked(index), pad));
+    /// The choice from a row's list: ask for the one to add, or take one away.
+    pub fn choose(&mut self, shell: &mut Shell, index: i32, choice: i32) {
+        if choice <= 0 {
+            self.asking = Some(index);
+        } else {
+            let mut bindings = shell.bindings.clone();
+            if bindings.remove(asked(index), choice as usize - 1) {
+                shell.set_bindings(bindings);
+            }
+        }
         self.show(shell);
     }
 
-    /// Ask no more. Whether it was asking.
-    pub fn stop(&mut self, shell: &Shell) -> bool {
-        let was = self.asking.take().is_some();
-        if was {
+    /// Ask no more.
+    pub fn stop(&mut self, shell: &Shell) {
+        if self.asking.take().is_some() {
             self.show(shell);
         }
-        was
+    }
+
+    /// The focus is on a control: another than the row that asks, and it asks no more.
+    pub fn focused(&mut self, shell: &Shell, id: Control, index: i32) {
+        if !matches!(id, Control::SetBinding | Control::MenuKeysBinding) || self.asking != Some(index) {
+            self.stop(shell);
+        }
     }
 
     /// The bindings back to their defaults.
@@ -186,74 +209,72 @@ impl Binding {
         self.show(shell);
     }
 
-    /// The bindings, as the controls' boxes show them.
+    /// The bindings, as the controls' rows show them.
     pub fn show(&self, shell: &Shell) {
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
-        let keys: Vec<slint::SharedString> = shell.bindings.keys.iter().map(|k| key_cap(*k).into()).collect();
-        let buttons: Vec<PadBinding> = shell
-            .bindings
-            .pad
-            .iter()
-            .map(|b| {
-                let face = match b {
-                    Button::South => PadButton::South,
-                    Button::East => PadButton::East,
-                    Button::West => PadButton::West,
-                    Button::North => PadButton::North,
-                    _ => PadButton::None,
-                };
-                PadBinding { face, text: pad_cap(*b).into() }
-            })
-            .collect();
-        view.set_keys(ModelRc::new(VecModel::from(keys)));
-        view.set_buttons(ModelRc::new(VecModel::from(buttons)));
-        view.set_asking_key(self.asking.filter(|a| !a.1).map_or(-1, |a| a.0 as i32));
-        view.set_asking_button(self.asking.filter(|a| a.1).map_or(-1, |a| a.0 as i32));
+        let cap = |input: &Input| {
+            let face = match input {
+                Input::Button(Button::South) => PadButton::South,
+                Input::Button(Button::East) => PadButton::East,
+                Input::Button(Button::West) => PadButton::West,
+                Input::Button(Button::North) => PadButton::North,
+                _ => PadButton::None,
+            };
+            BindingCap { face, text: input_name(&ui, input).into() }
+        };
+        let rows = Buttons::ALL.iter().map(|button| {
+            let caps: Vec<BindingCap> = shell.bindings.of(*button).iter().map(cap).collect();
+            nettai_ui::Binding { caps: ModelRc::new(VecModel::from(caps)) }
+        });
+        view.set_bindings(ModelRc::new(VecModel::from(rows.collect::<Vec<_>>())));
+        view.set_asking(self.asking.unwrap_or(-1));
     }
 
-    /// A key pressed while asking: bound, or the asking given up. False: it isn't asking.
+    /// A key pressed while asking: bound, or, Esc, the asking given up. False: it isn't asking.
     pub fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        let Some((button, pad)) = self.asking else { return false };
-        if key.repeat {
-            return true;
+        if self.asking.is_none() {
+            return false;
         }
-        if key.code == KeyCode::Escape || pad {
-            self.asking = None;
-        } else if key_name(key.code).is_some() {
-            let mut bindings = shell.bindings.clone();
-            bindings.bind_key(button, key.code);
-            shell.set_bindings(bindings);
-            self.asking = None;
-            shell.sound.play(Cue::Pick);
-        } else {
-            // (A key that can't be bound: the question stands.)
-            shell.sound.play(Cue::Refused);
+        if key.code == KeyCode::Escape {
+            self.stop(shell);
+        } else if !key.repeat {
+            self.add(shell, Input::Key(key_name(key.code)));
         }
-        self.show(shell);
         true
     }
 
-    /// A pad's button pressed while asking: bound, or the asking given up. False: it isn't asking.
-    pub fn button(&mut self, shell: &mut Shell, button: Button) -> bool {
-        let Some((at, pad)) = self.asking else { return false };
-        if pad && pad_name(button).is_some() {
-            let mut bindings = shell.bindings.clone();
-            bindings.bind_pad(at, button);
-            shell.set_bindings(bindings);
-            shell.sound.play(Cue::Pick);
+    /// What a pad did while asking: the first of `meant` is bound. (The guide button isn't: it is nettai's menu.)
+    /// False: it isn't asking.
+    pub fn pad(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
+        if self.asking.is_none() {
+            return false;
         }
-        self.asking = None;
-        self.show(shell);
+        if let Some(input) = meant.iter().find(|input| **input != Input::Button(Button::Guide)) {
+            self.add(shell, input.clone());
+        }
         true
+    }
+
+    fn add(&mut self, shell: &mut Shell, input: Input) {
+        let Some(index) = self.asking.take() else { return };
+        let mut bindings = shell.bindings.clone();
+        bindings.add(asked(index), input);
+        shell.set_bindings(bindings);
+        shell.sound.play(Cue::Pick);
+        self.show(shell);
     }
 }
 
-/// The button a controls' row asks for: its place in [`crate::input::BUTTONS`], every one of them (the navi changes
-/// after SELECT: the user, "changing the navi change buttons ends up changing the select button??", when the place
-/// was kept to the GBA's ten).
-fn asked(index: i32) -> usize {
-    index.clamp(0, crate::input::BUTTONS.len() as i32 - 1) as usize
+/// Light the controls' rows of the buttons held, to see a binding work.
+pub fn show_held(shell: &Shell, held: Buttons) {
+    let rows: Vec<bool> = Buttons::ALL.iter().map(|button| held.contains(*button)).collect();
+    shell.ui().global::<SettingsView>().set_held(ModelRc::new(VecModel::from(rows)));
+}
+
+/// The button of a controls' row.
+fn asked(index: i32) -> Buttons {
+    Buttons::ALL[index.clamp(0, Buttons::ALL.len() as i32 - 1) as usize]
 }
 
 #[derive(Default)]
@@ -331,7 +352,7 @@ impl Screen for Settings {
             Control::SetMotion => self.set_reduce_motion(shell, !shell.reduces_motion()),
             Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, None),
-            Control::SetKey | Control::SetButton => self.binding.ask(shell, index, id == Control::SetButton),
+            Control::SetBinding => pick_binding(shell, id, index),
             Control::SetReset => self.binding.reset(shell),
             Control::SetFolder => show_folder(&crate::paths::data()),
             Control::SetAbout => self.about.open(shell),
@@ -371,9 +392,10 @@ impl Screen for Settings {
         }
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: Control, _index: i32, choice: i32) {
+    fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
         match id {
             Control::SetLanguage => choose_language(shell, choice),
+            Control::SetBinding => self.binding.choose(shell, index, choice),
             Control::SetPicture => {
                 set_picture_size(shell, choice.max(0) as u32);
                 self.show(shell);
@@ -421,7 +443,7 @@ impl Screen for Settings {
         } else if let Some(group) = group_of(id) {
             view.set_group(group);
         }
-        self.binding.stop(shell);
+        self.binding.focused(shell, id, index);
     }
 
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
@@ -448,8 +470,8 @@ impl Screen for Settings {
         true
     }
 
-    fn button(&mut self, shell: &mut Shell, button: Button) -> bool {
-        self.binding.button(shell, button)
+    fn bind(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
+        self.binding.pad(shell, meant)
     }
 }
 
@@ -465,22 +487,5 @@ fn show_folder(path: &std::path::Path) {
     };
     if let Err(why) = std::process::Command::new(program).arg(path).spawn() {
         crate::errors::log("showing the data folder", &why);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::input::{BUTTONS, Buttons, button_index};
-
-    /// Each controls' row asks for its own button: the navi changes theirs, not SELECT's.
-    #[test]
-    fn each_row_asks_for_its_own_button() {
-        for (i, (bit, _)) in BUTTONS.iter().enumerate() {
-            assert_eq!(asked(i as i32), button_index(*bit));
-        }
-        assert_eq!(BUTTONS[asked(10)].0, Buttons::SWITCH_LEFT);
-        assert_eq!(BUTTONS[asked(11)].0, Buttons::SWITCH_RIGHT);
-        assert_eq!(BUTTONS[asked(9)].0, Buttons::SELECT);
     }
 }

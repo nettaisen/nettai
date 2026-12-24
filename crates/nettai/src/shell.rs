@@ -607,7 +607,7 @@ impl Shell {
 
     /// The battle's buttons bound anew: kept, and told to the hints.
     pub fn set_bindings(&mut self, bindings: Bindings) {
-        self.settings.set_bindings(&bindings);
+        self.settings.bindings = bindings.clone();
         self.bindings = bindings;
         self.keys.release();
         self.save_settings();
@@ -617,8 +617,8 @@ impl Shell {
     fn show_bindings(&self) {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
-        shell.set_key_l(crate::input::key_cap(self.bindings.key(Buttons::L)).into());
-        shell.set_key_r(crate::input::key_cap(self.bindings.key(Buttons::R)).into());
+        shell.set_key_l(self.bindings.key_cap(Buttons::L).into());
+        shell.set_key_r(self.bindings.key_cap(Buttons::R).into());
         // (The keys that confirm and go back are Enter and Esc; the pad's, the buttons bound to A and B.)
         shell.set_key_a("Enter".into());
         shell.set_key_b("Esc".into());
@@ -1123,6 +1123,8 @@ pub struct App {
     drawn_at: Option<Instant>,
     /// When the pad's right stick last scrolled, while it is tilted.
     tilted: Option<Instant>,
+    /// The buttons whose rows of the controls are lit ([`App::light_bindings`]).
+    lit: Buttons,
     /// A battle's slow frames, for the log: when the last frame began and how long the app's part of it took,
     /// when the one before was drawn, and how many have been logged (a few, then no more).
     slow: SlowFrames,
@@ -1141,7 +1143,7 @@ impl App {
         let i18n = crate::lang::select(ui, crate::lang::initial(settings.language.as_deref()));
         let mut sound = if still { Sound::silent() } else { Sound::open() };
         sound.set_levels(settings.music, settings.effects);
-        let bindings = settings.bindings();
+        let bindings = settings.bindings.clone();
         // (The screenshot pass leaves the player's data folder as it is.)
         let games = Games::find(settings.legacy_collection.as_deref(), !still);
         let looks = crate::look::Looks::new(ui, games.list.iter().map(|g| g.id.as_str()));
@@ -1199,6 +1201,7 @@ impl App {
             pending: Vec::new(),
             drawn_at: None,
             tilted: None,
+            lit: Buttons::empty(),
             slow: SlowFrames::default(),
             first_frame_after: None,
             clock_stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| (Instant::now(), 0, 0)),
@@ -1807,7 +1810,7 @@ impl App {
     pub fn key_of(&mut self, code: KeyCode, pressed: bool, text: Option<String>, repeat: bool) -> bool {
         let now = Instant::now();
         // The battle's buttons follow the keys whatever has them, so none sticks.
-        self.shell.keys.key(&self.shell.bindings, code, pressed, repeat, now);
+        self.shell.keys.key(&self.shell.bindings, code, pressed, now);
         let editing = self.shell.nav.editing();
         if !pressed {
             self.shell.keys.moving.let_go(code);
@@ -1831,7 +1834,7 @@ impl App {
         let (shift, bindings) = (self.shell.shift, &self.shell.bindings);
         scroll_key(code, shift).is_some()
             || menu_action(code, shift, bindings).is_some_and(Action::repeats)
-            || (self.shell.battle_has_keys() && self.shell.keys_kept() && matches!(bindings.of_key(code), Some(Buttons::UP | Buttons::DOWN)))
+            || (self.shell.battle_has_keys() && self.shell.keys_kept() && bindings.of_key(code).intersects(Buttons::UP | Buttons::DOWN))
     }
 
     /// The move key held, repeated on the app's clock (`Keys::moving`), while no text field is being edited.
@@ -1862,14 +1865,14 @@ impl App {
                     return true;
                 }
                 let action = match self.shell.bindings.of_key(code) {
-                    Some(Buttons::UP) => Some(Action::Up),
-                    Some(Buttons::DOWN) => Some(Action::Down),
+                    bound if bound.contains(Buttons::UP) => Some(Action::Up),
+                    bound if bound.contains(Buttons::DOWN) => Some(Action::Down),
                     _ => menu_action(code, self.shell.shift, &self.shell.bindings),
                 };
                 if let Some(action) = action {
                     self.scroll_kept(action);
                 }
-            } else if self.shell.bindings.of_key(code).is_none() && !repeat {
+            } else if self.shell.bindings.of_key(code).is_empty() && !repeat {
                 let hearer = self.hearer();
                 self.call(hearer, |s, shell| s.key(shell, &press));
                 self.settle();
@@ -2005,6 +2008,7 @@ impl App {
             });
         }
         self.read_pad(now);
+        self.light_bindings();
         self.repeat_key(now);
         self.tilt(now);
         self.follow_games();
@@ -2096,10 +2100,19 @@ impl App {
         self.slow.drawn(self.shell.battle.as_ref());
     }
 
+    /// The rows of what presses each button, where they are shown, lit as their buttons are held.
+    fn light_bindings(&mut self) {
+        let held = self.shell.keys.held | self.shell.pad.held(&self.shell.bindings);
+        if self.lit != held {
+            self.lit = held;
+            crate::screens::settings::show_held(&self.shell, held);
+        }
+    }
+
     /// The pad's presses: the battle's (its bound buttons are read as held), a screen's, or the menus'.
     fn read_pad(&mut self, now: Instant) {
         let events = self.shell.pad.poll(&self.shell.bindings, now);
-        if events.buttons.is_empty() && events.actions.is_empty() {
+        if events.buttons.is_empty() && events.actions.is_empty() && events.meant.is_empty() {
             return;
         }
         self.shell.last_input = Some(now);
@@ -2118,7 +2131,7 @@ impl App {
             for button in events.buttons {
                 if button == anypad::Button::Guide {
                     self.shell.open_menu();
-                } else if !self.shell.bindings.pad.contains(&button) {
+                } else if self.shell.bindings.of_pad(button).is_empty() {
                     let hearer = self.hearer();
                     self.call(hearer, |s, shell| s.button(shell, button));
                 }
@@ -2127,6 +2140,14 @@ impl App {
             return;
         }
         let over = self.shell.dialog.is_some() || self.shell.picking.is_some();
+        if !over {
+            let hearer = self.hearer();
+            let binding = self.call(hearer, |s, shell| s.bind(shell, &events.meant)).unwrap_or(false);
+            self.settle();
+            if binding {
+                return;
+            }
+        }
         let mut taken = false;
         if !over && !self.shell.nav.editing() {
             for button in &events.buttons {

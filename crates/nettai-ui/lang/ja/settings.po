@@ -102,12 +102,6 @@ msgstr "入力遅延"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "フレーム単位。小さいほど反応が速く、大きいほど巻き戻しが減ります。"
 
-msgid "Key"
-msgstr "キー"
-
-msgid "Pad"
-msgstr "パッド"
-
 msgid "Up"
 msgstr "上"
 
@@ -120,11 +114,38 @@ msgstr "左"
 msgid "Right"
 msgstr "右"
 
-msgid "Press a key"
-msgstr "キーを押してください"
+msgid "Press a key or button"
+msgstr "キーかボタンを押してください"
 
-msgid "Press a button"
-msgstr "ボタンを押してください"
+msgid "Add a key or button"
+msgstr "キーかボタンを追加"
+
+msgid "Remove {}"
+msgstr "{} を外す"
+
+msgid "Bottom button"
+msgstr "下ボタン"
+
+msgid "Right button"
+msgstr "右ボタン"
+
+msgid "Left button"
+msgstr "左ボタン"
+
+msgid "Top button"
+msgstr "上ボタン"
+
+msgid "Touchpad"
+msgstr "タッチパッド"
+
+msgid "D-pad {}"
+msgstr "十字キー{}"
+
+msgid "L stick {}"
+msgstr "Lスティック{}"
+
+msgid "R stick {}"
+msgstr "Rスティック{}"
 
 msgid "Reset controls"
 msgstr "初期設定にもどす"

@@ -18,7 +18,8 @@ import { NavKind, Focusable, Control, Nav } from "../nav.slint";
 import { PadButton, Hint, DialogFrame, Page, Picture, Shell } from "../shell.slint";
 import { Value, ButtonKind, PanelBack, ArrowDown, ProblemMark, Bars, Button, Field, Label, ListView, MenuItem, Message, Mono, Note, ReadyMark, Rule, Scrollbar, ScrollPage, Seg, Select, Slider, Stepper } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
-import { SettingsView, BindBox } from "settings.slint";
+import { BindingRow } from "@tayne/bindings.slint";
+import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
 
@@ -67,14 +68,6 @@ export enum MatchPage {
 export struct PlayBuild {
     name: string,
     navi: string,
-}
-
-// An action of the battle with what is bound to it: a key's cap; a pad's face button, drawn by its place, or a
-// button's cap.
-export struct PlayControl {
-    key: string,
-    face: PadButton,
-    pad: string,
 }
 
 // What Play shows: src/screens/play.rs sets these. (A struct or an enum a property here uses reaches Rust by
@@ -192,7 +185,6 @@ export global PlayView {
     // The two builds as the match plays them, each a player's panel.
     in property <BuildSheet> mine;
     in property <BuildSheet> theirs;
-    in property <[PlayControl]> controls;
     in property <int> music;
     in property <int> effects;
 
@@ -1491,69 +1483,34 @@ export component MatchMenu inherits MenuOverlay {
     }
 
     // What is bound to each of the battle's buttons, each to change as the Settings screen's controls change
-    // (Enter on a box, then the key or the pad's button), and RESET CONTROLS beside Back. The match goes on under it
+    // (Enter on a row, then add a key or a pad's button or take one away), and RESET CONTROLS beside Back. The match goes on under it
     // and plays by the bindings as they change.
     if PlayView.page == MatchPage.controls: Rectangle {
         x: 0;
         y: 0;
         width: root.inner-width;
         height: root.inner-height;
-        Label {
-            x: root.inner-width - 232px;
-            y: 0;
-            width: 110px;
-            height: 20px;
-            text: I18n.upper(@tr("Key"));
-        }
-
-        Label {
-            x: root.inner-width - 110px;
-            y: 0;
-            width: 110px;
-            height: 20px;
-            text: I18n.upper(@tr("Pad"));
-        }
-
         // (The rows scroll where the panel is too short for them all, a phone's held sideways: their page's bar is in
         // the panel's margin, so they are the panel's width either way.)
         ScrollPage {
             x: 0;
-            y: 24px;
+            y: 0;
             width: root.inner-width + 12px;
-            height: max(0px, root.inner-height - 24px - 52px);
+            height: max(0px, root.inner-height - 52px);
             nav: Control.menu-keys-page;
-            content-height: root.actions.length * 44px - 4px;
-            for action[i] in root.actions: Rectangle {
+            content-height: root.actions.length * 44px;
+            for action[i] in root.actions: BindingRow {
                 x: 0;
                 y: i * 44px;
                 width: root.inner-width;
-                height: 40px;
-                Value {
-                    x: 0;
-                    width: parent.width - 244px;
-                    text: action;
-                }
-
-                BindBox {
-                    x: parent.width - 232px;
-                    width: 110px;
-                    nav: Control.menu-keys-key;
-                    nav-index: i;
-                    value: SettingsView.keys[i];
-                    asking: SettingsView.asking-key == i;
-                    ask: @tr("Press a key");
-                }
-
-                BindBox {
-                    x: parent.width - 110px;
-                    width: 110px;
-                    nav: Control.menu-keys-button;
-                    nav-index: i;
-                    value: SettingsView.buttons[i].text;
-                    face: SettingsView.buttons[i].face;
-                    asking: SettingsView.asking-button == i;
-                    ask: @tr("Press a button");
-                }
+                nav: Control.menu-keys-binding;
+                nav-index: i;
+                name: action;
+                caps: SettingsView.bindings[i].caps;
+                held: SettingsView.held[i];
+                asking: SettingsView.asking == i;
+                ask: @tr("Press a key or button");
+                column: root.inner-width - 232px;
             }
         }
 

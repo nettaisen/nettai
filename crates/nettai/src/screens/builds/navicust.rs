@@ -1104,11 +1104,12 @@ impl Tab for Navicust {
             }
             return false;
         }
-        match (key.code, shell.bindings.of_key(key.code)) {
-            (_, Some(Buttons::L)) => self.turn(shell, draft, false),
-            (_, Some(Buttons::R)) => self.turn(shell, draft, true),
-            (KeyCode::KeyC, _) if !key.repeat => self.compress(shell, draft),
-            (KeyCode::KeyC, _) => {}
+        let bound = shell.bindings.of_key(key.code);
+        match key.code {
+            _ if bound.contains(Buttons::L) => self.turn(shell, draft, false),
+            _ if bound.contains(Buttons::R) => self.turn(shell, draft, true),
+            KeyCode::KeyC if !key.repeat => self.compress(shell, draft),
+            KeyCode::KeyC => {}
             _ => return false,
         }
         true

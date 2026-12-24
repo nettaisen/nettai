@@ -11,7 +11,8 @@ use nettai_ui::Control;
 use super::{Pair, SETTLE, Step, Tour};
 use crate::input::Buttons;
 use crate::errors::UserError;
-use crate::input::{Bindings, button_index};
+use crate::input::Bindings;
+use tayne::input::Input;
 use anypad::Button;
 use crate::screens::ScreenId;
 use crate::shell::App;
@@ -91,7 +92,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, step(|app| app.shell.nav.focus(Control::SetPicture, 0)));
     shot(add, "keys-hints", Pair::None);
     // (The Controls, whose A and B say they are the pad's confirm and back.)
-    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetKey, 4)));
+    add(SETTLE, step(|app| app.shell.nav.focus(Control::SetBinding, 4)));
     shot(add, "keys-controls", Pair::None);
     add(SETTLE, step(|app| app.shell.nav.focus(Control::SetPicture, 0)));
     add(SETTLE, press(KeyCode::KeyX, "x"));
@@ -139,7 +140,9 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
         SETTLE,
         step(|app| {
             let mut bindings = Bindings::default();
-            bindings.bind_pad(button_index(Buttons::A), Button::West);
+            while bindings.remove(Buttons::A, 0) {}
+            while bindings.remove(Buttons::SWITCH_LEFT, 0) {}
+            bindings.add(Buttons::A, Input::Button(Button::West));
             app.shell.set_bindings(bindings);
         }),
     );

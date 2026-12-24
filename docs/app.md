@@ -209,13 +209,16 @@ Nothing else is drawn under a battle that fills the window: the ground and its h
 **The keys** come from winit's window events through Slint's winit hook (`on_winit_window_event`), before Slint
 sees them. They are read by physical key (Z and X sit where they are whatever the layout) and timestamped as they
 arrive. While the battle has the keys, they don't reach the menus. The battle's buttons are the player's bindings
-(Settings' Controls, kept in the settings; `input::Bindings`). The defaults:
+(Settings' Controls, kept in the settings; `input::Bindings`, over tayne's, which Tango binds its buttons by too). A
+button can have any number of keys, pad's buttons, sticks' directions and triggers, and one of those can press several
+buttons. Enter on a button's row opens a list, to add one (the next key, or what a pad does; Esc gives up) or to take
+one away; the row is lit while the button is held. The defaults:
 
 - the arrows move; Z is A, X is B, A is L, S is R; Enter is START, Backspace is SELECT;
 - C and V are a party battle's two navi changes, left and right (EXE5 DS's Y and X: below, "A party battle's party");
 - Esc opens nettai's menu;
 - in a practice battle, R (or F5) starts the set over, unless the player bound it to a button;
-- in an online match, Tab held shows both builds (§4): no button can be bound to it.
+- in an online match, Tab held shows both builds (§4), whatever else it is bound to.
 
 **The gamepads** are read through [anypad](https://github.com/bigfarts/anypad) (the user's own library, all Rust: the
 controllers themselves over HID and USB on the desktop, with the system's interfaces for the rest; the browser's
@@ -226,7 +229,7 @@ SDL's gamepads, and took the place of SDL3 on 2026-12-19. Every pad plays the on
   B should be gamepad south, navi change left should be gamepad west, navi change right be gamepad north"): the east button A, the
   south button B, the west and north buttons the navi changes left and right (the DS's Y and X), the shoulders L and R, Start and Back;
 - in a practice battle, with the dummy's Action "A second pad", the second pad used plays the dummy instead (§15);
-- the left stick moves whatever is bound;
+- the left stick moves as the D-pad does until it is bound otherwise, and in the menus whatever is bound;
 - the right stick scrolls, the focus left where it is, faster the further it is tilted (§11, "Scrolls");
 - the Guide button opens nettai's menu, and in a practice battle the north button starts over.
 
@@ -1000,8 +1003,6 @@ its line (it sat in the line's middle whatever its alignment).
 **What is wrong with a build** is said in the builds' words for its kind (`builds::words`): beside JOIN
 before a link (`words::first_problem`, as `UserError::BuildUnusable`'s reason), and in the lobby's line
 (`words::problem` of the first of `Lobby::problems`, which names the part of the build it is about): "This build can't be used: 28 chips, a folder has 30."
-
-**Not done.** CONTROLS in the match menu shows the bindings and doesn't change them.
 
 **What has run, and what was only written** (2026-10-12). Between two players in one process over real links
 (the screenshot pass's second player, §13), in English, Japanese and the pseudo-locale at both sizes:
@@ -2757,9 +2758,9 @@ false for the stick), and each tells it how tall what it holds is and how far it
 changes. Over a battle that has the keys nothing scrolls, unless its owner keeps them (the builds over the match).
 
 **Pads** (rule 10) follow the pad's bindings in the same way (`Bindings::pad_action`): the D-pad or the stick
-moves, the button bound to A confirms and B's goes back (the east and south buttons until rebound; east and
-south stand in where A or B is bound to a direction or shares a button), the buttons bound to L and R are
-previous and next, Start's is the menu (closing a battle's, nothing elsewhere), the face button that is neither
+moves, the first button bound to A confirms and B's goes back (the east and south buttons until rebound; east and
+south stand in where A or B has only a direction or buttons it shares), the buttons bound to L and R are
+previous and next (a trigger bound to them too), Start's is the menu (closing a battle's, nothing elsewhere), the face button that is neither
 A's nor B's on the east or west deletes (west until rebound), and north is a screen's second action. The
 footer's hints show key caps or the pad's buttons, by which was last used: a face button by its place in the
 four, since its letter depends on the pad's maker. They go through the shell's properties (`Shell.key-a` and

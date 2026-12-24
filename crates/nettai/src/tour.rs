@@ -548,7 +548,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "settings-list", Pair::None);
     add(SETTLE, act(Action::Back));
-    add(SETTLE, focus(Control::SetKey, 4));
+    add(SETTLE, focus(Control::SetBinding, 4));
     shot(&mut add, "settings-controls", Pair::None);
     add(SETTLE, act(Action::Confirm));
     shot(&mut add, "settings-binding", Pair::None);
