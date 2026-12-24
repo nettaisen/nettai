@@ -50,7 +50,7 @@ use nettai_content_api::{EntryHandle, FieldType, Registry};
 use nettai_match::Wrong;
 use nettai_match::build::{Budget, Checked, EntryRefusal};
 use nettai_match::facts::Stated;
-use nettai_ui::{BuildWords, CardCounts, CardDetail, CardLine, CardRow, EditorTab, PatchCardsView};
+use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardLine, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -63,7 +63,7 @@ const SEARCH_LENGTH: usize = 24;
 /// The lines each of the strip's groups has room for.
 const GROUP_LINES: usize = 4;
 
-/// The sorts, in the order the library's select lists them (`PatchCardsView.sorts`): the number, the name, the MB
+/// The sorts, in the order the library's select lists them (`PatchCardsWords.sorts`): the number, the name, the MB
 /// (in a game with slots, the slot).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -229,17 +229,17 @@ impl PatchCards {
     }
 
     /// A card as a row shows it (none: an empty row or slot).
-    fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> CardRow {
+    fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> PatchCardRow {
         let content = draft.content();
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         let slot_name = |n: usize| slots.and_then(|s| s.name(n)).unwrap_or_default().to_string();
         let ui = shell.ui();
         let say = ui.global::<BuildWords>();
-        let Some(card) = card else { return CardRow { slot: slot.map(slot_name).unwrap_or_default().into(), ..Default::default() } };
+        let Some(card) = card else { return PatchCardRow { slot: slot.map(slot_name).unwrap_or_default().into(), ..Default::default() } };
         let h = card.0;
         draft.with_words(shell, |words| {
             let own = slots.and_then(|s| s.own(content, h));
-            CardRow {
+            PatchCardRow {
                 there: true,
                 number: self.number(draft, h).into(),
                 // (Its variant's version is its mark, after the card's own name: the strip says both in words.)
@@ -276,7 +276,7 @@ impl PatchCards {
     fn show_installed(&mut self, shell: &Shell, draft: &mut Draft, budget: Option<&Budget>) {
         let installed = PatchCards::installed(draft);
         let slotted = PatchCards::slotted(draft);
-        let rows: Vec<CardRow> = installed
+        let rows: Vec<PatchCardRow> = installed
             .iter()
             .enumerate()
             .map(|(i, c)| {
@@ -290,7 +290,7 @@ impl PatchCards {
         let cards = installed.iter().flatten().count() as i32;
         view.set_installed(ModelRc::new(VecModel::from(rows)));
         view.set_slot(self.slot.min(installed.len().saturating_sub(1)) as i32);
-        view.set_counts(CardCounts {
+        view.set_counts(PatchCardCounts {
             cards,
             megabytes: budget.map_or(0, |b| b.count.used as i32),
             // (No limit, the build's ruleset lifting it: -1.)
@@ -319,7 +319,7 @@ impl PatchCards {
         let content = draft.content();
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         let held: Vec<Option<Card>> = PatchCards::installed(draft);
-        let rows: Vec<CardRow> = self
+        let rows: Vec<PatchCardRow> = self
             .rows
             .iter()
             .map(|card| {
@@ -400,7 +400,7 @@ impl PatchCards {
                 _ => None,
             };
             let problem = notice.or(problem).unwrap_or_default();
-            let Some(card) = card else { return CardDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
+            let Some(card) = card else { return PatchCardDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
             let h = card.0;
             let named = cards::named_by(words.kit);
             let lines = cards::lines(words.names, h, card.1.as_deref(), &named).unwrap_or_default();
@@ -417,18 +417,18 @@ impl PatchCards {
                 let a = groups.first().cloned().flatten();
                 (lines.iter().filter(|l| l.group == a).collect(), lines.iter().filter(|l| l.group != a).collect(), (title(groups.first()), title(groups.get(1))))
             } else {
-                (lines.iter().filter(|l| !l.bug).collect(), lines.iter().filter(|l| l.bug).collect(), (view.get_effects_title().into(), view.get_bugs_title().into()))
+                (lines.iter().filter(|l| !l.bug).collect(), lines.iter().filter(|l| l.bug).collect(), (ui.global::<PatchCardsWords>().get_effects_title().into(), ui.global::<PatchCardsWords>().get_bugs_title().into()))
             };
-            let fit = |ls: Vec<&Line>| -> Vec<CardLine> {
-                let mut out: Vec<CardLine> = ls.iter().take(if ls.len() > GROUP_LINES { GROUP_LINES - 1 } else { GROUP_LINES }).map(|l| CardLine { text: l.text.as_str().into(), bug: l.bug }).collect();
+            let fit = |ls: Vec<&Line>| -> Vec<PatchCardLine> {
+                let mut out: Vec<PatchCardLine> = ls.iter().take(if ls.len() > GROUP_LINES { GROUP_LINES - 1 } else { GROUP_LINES }).map(|l| PatchCardLine { text: l.text.as_str().into(), bug: l.bug }).collect();
                 if ls.len() > GROUP_LINES {
-                    out.push(CardLine { text: say.invoke_more((ls.len() - (GROUP_LINES - 1)) as i32), bug: false });
+                    out.push(PatchCardLine { text: say.invoke_more((ls.len() - (GROUP_LINES - 1)) as i32), bug: false });
                 }
                 out
             };
             let own = slots.and_then(|s| s.own(content, h)).and_then(|n| slots?.name(n));
-            let facts: Vec<String> = [budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32).to_string()), own.map(|n| view.invoke_slot_word(n.into()).to_string())].into_iter().flatten().collect();
-            CardDetail {
+            let facts: Vec<String> = [budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32).to_string()), own.map(|n| ui.global::<PatchCardsWords>().invoke_slot_word(n.into()).to_string())].into_iter().flatten().collect();
+            PatchCardDetail {
                 there: true,
                 number: self.number(draft, h).into(),
                 name: PatchCards::name_of(shell, words, &card),
@@ -758,7 +758,7 @@ impl Tab for PatchCards {
             }
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
             Control::LibSort => {
-                let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
+                let options = ui.global::<PatchCardsWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
             Control::LibDirection => {
@@ -774,7 +774,7 @@ impl Tab for PatchCards {
             Control::LibClose => self.leave_library(shell),
             Control::Clear => {
                 let empty = PatchCards::installed(draft).iter().all(Option::is_none);
-                editor::ask_clear(shell, view.get_clear_question(), empty);
+                editor::ask_clear(shell, ui.global::<PatchCardsWords>().get_clear_question(), empty);
             }
             _ => {}
         }

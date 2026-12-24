@@ -52,6 +52,21 @@ export global Words {
         // (No game here has navi or dark chips' limits.)
         return kind == 0 ? @tr("Chips") : kind == 2 ? @tr("Mega") : kind == 3 ? @tr("Giga") : kind == 5 ? (Theme.handheld ? @tr("Regular") : @tr("Reg")) : kind == 6 ? @tr("Tag") : "";
     }
+    // The patch cards'.
+    out property <string> patch-cards: @tr("Patch cards");
+    out property <string> search-patch-cards: @tr("Search cards");
+    out property <[string]> patch-card-sorts: [@tr("Number"), @tr("Name"), @tr("MB")];
+    out property <[string]> patch-card-slot-sorts: [@tr("Number"), @tr("Name"), @tr("Slot")];
+    out property <string> cards: @tr("Cards");
+    out property <string> megabytes: @tr("MB");
+    out property <string> slots: @tr("Slots");
+    out property <string> empty: @tr("Empty");
+    out property <string> empty-slot: @tr("verb" => "Empty");
+    out property <string> move-up: @tr("move" => "Up");
+    out property <string> move-down: @tr("move" => "Down");
+    public pure function numbered(number: string) -> string {
+        return @tr("No. {}", number);
+    }
     // The NaviCust's.
     out property <string> navicust: @tr("NaviCust");
     out property <string> board: @tr("Board");

@@ -418,7 +418,7 @@ fn bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
         if view.get_bug_items().row_count() != 0 {
             return;
         }
-        let rows: Vec<nettai_ui::CardRow> = view.get_rows().iter().collect();
+        let rows: Vec<nettai_ui::PatchCardRow> = view.get_rows().iter().collect();
         let mut app = app.borrow_mut();
         for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.refused && r.note.is_empty()) {
             app.shell.nav.focus(Control::LibRows, i as i32);
