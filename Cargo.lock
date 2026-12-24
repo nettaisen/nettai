@@ -6660,7 +6660,7 @@ dependencies = [
 [[package]]
 name = "tayne"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#92af4a9d70b14bf32b4e0c53c3aee8b8a7e2e6c4"
+source = "git+https://github.com/tangobattle/tayne#564db90991686d1d5738f6248dcd731ce29e895c"
 dependencies = [
  "anypad",
  "arboard",
@@ -6689,7 +6689,7 @@ dependencies = [
 [[package]]
 name = "tayne-battlenetwork"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#92af4a9d70b14bf32b4e0c53c3aee8b8a7e2e6c4"
+source = "git+https://github.com/tangobattle/tayne#564db90991686d1d5738f6248dcd731ce29e895c"
 dependencies = [
  "tayne",
 ]
@@ -6697,7 +6697,7 @@ dependencies = [
 [[package]]
 name = "tayne-build"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#92af4a9d70b14bf32b4e0c53c3aee8b8a7e2e6c4"
+source = "git+https://github.com/tangobattle/tayne#564db90991686d1d5738f6248dcd731ce29e895c"
 
 [[package]]
 name = "tempfile"

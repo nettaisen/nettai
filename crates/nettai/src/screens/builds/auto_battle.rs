@@ -58,7 +58,7 @@ enum Described {
 pub struct AutoBattle {
     /// The place being filled (from 0), and where each place is in the panel (its column and row).
     place: usize,
-    at: Vec<(i32, i32)>,
+    at: Vec<(i32, i32, i32)>,
     /// The places shown, in their order (a pattern's aren't).
     editable: Vec<usize>,
     in_library: bool,
@@ -126,9 +126,9 @@ impl AutoBattle {
         let kit = draft.kit.clone();
         let Some(layout) = kit.auto_layout() else { return };
         let data = Data::of_side(draft.content(), draft.side());
-        self.at = vec![(0, 0); auto::PLACES];
+        self.at = vec![(0, 0, 0); auto::PLACES];
         self.editable.clear();
-        let mut row = 0;
+        let (mut row, mut titles) = (0, 0);
         let lines: Vec<PlaceLine> = draft.with_words(shell, |words| {
             let mut lines = Vec::new();
             // (A pattern's places aren't shown: a build states no pattern records, the rules' default being
@@ -137,15 +137,17 @@ impl AutoBattle {
                 // (A list with no name in a game of one list has no title.)
                 if !list.name.is_empty() {
                     let title = auto::list_name(words.names, list);
-                    lines.push(PlaceLine { title: true, text: title.into(), row, ..Default::default() });
+                    lines.push(PlaceLine { title: true, text: title.into(), row, section: titles, ..Default::default() });
                     row += 1;
+                    titles += 1;
                 }
+                let section = (titles - 1).max(0);
                 for (k, place) in list.places().enumerate() {
                     let (column, r) = ((k % columns) as i32, row + (k / columns) as i32);
-                    self.at[place] = (column, r);
+                    self.at[place] = (column, r, section);
                     self.editable.push(place);
                     let chip = AutoBattle::cell(draft, words, data.places[place], AutoBattle::problems(draft, place).next().is_some());
-                    lines.push(PlaceLine { chip, number: k as i32 + 1, place: place as i32, column, row: r, ..Default::default() });
+                    lines.push(PlaceLine { chip, number: k as i32 + 1, place: place as i32, column, row: r, section, ..Default::default() });
                 }
                 row += list.len.div_ceil(columns) as i32;
             }
@@ -407,9 +409,10 @@ impl AutoBattle {
         let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
         shell.fly((Control::LibRows, row as i32), (Control::PlacesPlace, place as i32), icon, &name);
         self.landed += 1;
-        let (column, r) = self.at.get(place).copied().unwrap_or_default();
+        let (column, r, section) = self.at.get(place).copied().unwrap_or_default();
         view.set_landed_column(column);
         view.set_landed_row(r);
+        view.set_landed_section(section);
         view.set_landed_seq(self.landed);
         shell.sound.play(Cue::Pick);
         true
@@ -539,9 +542,10 @@ impl AutoBattle {
         self.notice = None;
         self.changed(shell, draft);
         self.landed += 1;
-        let (column, r) = self.at.get(to).copied().unwrap_or_default();
+        let (column, r, section) = self.at.get(to).copied().unwrap_or_default();
         view.set_landed_column(column);
         view.set_landed_row(r);
+        view.set_landed_section(section);
         view.set_landed_seq(self.landed);
         shell.nav.focus(Control::PlacesPlace, to as i32);
     }
