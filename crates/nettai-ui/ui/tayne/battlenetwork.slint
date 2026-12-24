@@ -73,6 +73,14 @@ export global Words {
     // (No game here counts a chip's uses.)
     out property <string> used: "";
     out property <string> used-second: "";
+    // The navi's; its game's own navi is `own`, whom a NaviCust and patch cards are of.
+    out property <string> navi: @tr("Navi");
+    public pure function navi-note(own: string) -> string {
+        return @tr("NaviCust and patch cards are {} only.", own);
+    }
+    // A list's ALL and NONE.
+    out property <string> all: @tr("All");
+    out property <string> none-of: @tr("None");
     // The party's.
     out property <string> party: @tr("Party");
     out property <string> partners: @tr("Partners");

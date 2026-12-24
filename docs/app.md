@@ -509,7 +509,7 @@ app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces, sizes and 
 as ever. What both apps should have goes in tayne.
 
 The folder's page, the patch cards', the auto battle data's and the NaviCust's are shared too, in tayne's `tayne-battlenetwork`
-(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, `auto-battle.slint`, `party.slint`, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
+(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, `auto-battle.slint`, `party.slint`, `navi.slint`, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
 other pages take from it (`parts.slint`: a chip's row, a library's head and rows, a count). They take their colors, their
 layout and their words from `ui/tayne/battlenetwork.slint`, so their strings are nettai's, translated here.
 `screens/builds/folder.slint`, `patch_cards.slint`, `auto_battle.slint` and `navicust.slint` pass them on with what is nettai's alone: the footer's hints, the

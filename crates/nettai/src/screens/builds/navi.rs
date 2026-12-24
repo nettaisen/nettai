@@ -49,7 +49,7 @@ use nettai_match::Wrong;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
-use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviForm, NaviFormGroup, NaviView, StatLine};
+use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviView, StatLine};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 /// A card of the grid: a navi, or a preset of a choice offered as navis (the choice's place among the game's, and the
@@ -370,8 +370,8 @@ impl Tab for Navi {
         self.sets = sets;
         view.set_form_groups(ModelRc::new(VecModel::from(groups)));
         let (ruleset, missing) = draft.ruleset_shown(shell);
-        view.set_ruleset(ruleset.into());
-        view.set_ruleset_missing(missing);
+        ui.global::<NaviFoot>().set_ruleset(ruleset.into());
+        ui.global::<NaviFoot>().set_missing(missing);
         view.set_face(face);
         view.set_element(kit.pictures.element(family(&content, content.navi(chosen).element)));
         // (The focus starts on the build's navi's card: in the grid, or on a phone the one that opens its sheet.)

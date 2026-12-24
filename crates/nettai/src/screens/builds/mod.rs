@@ -115,7 +115,7 @@ impl Screen for Builds {
     fn show(&mut self, shell: &mut Shell) {
         let to_practice = self.back_to == Some(ScreenId::Practice);
         shell.ui().global::<BuildsView>().set_to_practice(to_practice);
-        shell.ui().global::<nettai_ui::NaviView>().set_practice(!to_practice);
+        shell.ui().global::<nettai_ui::NaviFoot>().set_practice(!to_practice);
         // (The editor's build is its game's: the game can't change under it.)
         if let Some(editor) = &mut self.editor {
             editor.show(shell);
