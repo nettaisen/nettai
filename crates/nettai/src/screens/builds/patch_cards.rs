@@ -638,7 +638,7 @@ impl PatchCards {
         self.described = Some(Described::Installed(to));
         self.notice = None;
         self.changed(shell, draft);
-        if !shell.ui().global::<PatchCardsView>().get_sheet() {
+        if !editor::sheet_open(shell, EditorTab::PatchCards) {
             shell.nav.focus(Control::Card, to as i32);
         }
         true
@@ -683,8 +683,8 @@ impl PatchCards {
     fn leave_library(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
-        if view.get_sheet() {
-            view.set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::PatchCards) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
         self.in_library = false;
@@ -722,7 +722,7 @@ impl Tab for PatchCards {
             self.described = Some(Described::Installed(self.slot));
         }
         // (A phone turned sideways has the library beside the cards: its sheet shuts.)
-        if !shell.scale.phone && shell.ui().global::<PatchCardsView>().get_sheet() {
+        if !shell.scale.phone && editor::sheet_open(shell, EditorTab::PatchCards) {
             self.leave_library(shell);
         }
         self.changed(shell, draft);
@@ -731,9 +731,8 @@ impl Tab for PatchCards {
     fn hide(&mut self, shell: &mut Shell, _draft: &mut Draft) {
         self.notice = None;
         self.hovered = None;
-        let ui = shell.ui();
-        if ui.global::<PatchCardsView>().get_sheet() {
-            ui.global::<PatchCardsView>().set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::PatchCards) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
     }
@@ -750,7 +749,7 @@ impl Tab for PatchCards {
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
                 let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
                 if shell.scale.phone {
-                    view.set_sheet(true);
+                    editor::show_sheet(shell, EditorTab::PatchCards);
                     shell.nav.open(Part::Lib, to);
                 } else {
                     shell.nav.focus(to.id, to.index);
@@ -917,7 +916,7 @@ impl Tab for PatchCards {
 
     /// Esc in the library goes back to the build's cards.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || shell.ui().global::<PatchCardsView>().get_sheet() {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || editor::sheet_open(shell, EditorTab::PatchCards) {
             self.leave_library(shell);
             return true;
         }

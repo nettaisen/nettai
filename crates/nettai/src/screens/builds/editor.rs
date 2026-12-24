@@ -58,7 +58,7 @@ use nettai_match::Side;
 use nettai_match::Wrong;
 use nettai_match::build::Checked;
 use nettai_match::check::Problem;
-use nettai_ui::{BuildsView, EditorTab};
+use nettai_ui::{BuildsView, EditorTab, SheetView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -533,6 +533,16 @@ pub fn tab_of(content: &Content, field: &str) -> Option<EditorTab> {
     all().iter().find(|t| t.fields(content).iter().any(|f| f == field)).map(|t| t.id())
 }
 
+/// Whether tab `tab`'s sheet is open over the window (a phone's).
+pub fn sheet_open(shell: &Shell, tab: EditorTab) -> bool {
+    shell.ui().global::<SheetView>().get_open() == tab
+}
+
+/// Tab `tab`'s sheet opens over the window, or with `EditorTab::None` the one open shuts.
+pub fn show_sheet(shell: &Shell, tab: EditorTab) {
+    shell.ui().global::<SheetView>().set_open(tab);
+}
+
 /// A tab's name: the focus's memory's.
 fn name(tab: EditorTab) -> &'static str {
     match tab {
@@ -542,6 +552,7 @@ fn name(tab: EditorTab) -> &'static str {
         EditorTab::PatchCards => "builds.patch_cards",
         EditorTab::AutoBattle => "builds.auto_battle",
         EditorTab::Party => "builds.party",
+        EditorTab::None => unreachable!("every tab here is one of the pages"),
     }
 }
 

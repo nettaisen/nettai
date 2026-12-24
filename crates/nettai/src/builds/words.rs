@@ -57,7 +57,7 @@ pub fn part_of(content: &nettai_battle::Content, _builds: &nettai_match::build::
         Some(EditorTab::Party) => BuildPart::Party,
         Some(EditorTab::Folder) => BuildPart::Folder,
         Some(EditorTab::Navi) => BuildPart::Navi,
-        None => BuildPart::None,
+        Some(EditorTab::None) | None => BuildPart::None,
     }
 }
 

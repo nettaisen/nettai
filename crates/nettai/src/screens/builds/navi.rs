@@ -173,16 +173,14 @@ impl Navi {
     fn open_sheet(&mut self, shell: &mut Shell, draft: &Draft) {
         let current = Navi::current(draft);
         let at = self.cards.iter().position(|&c| c == current).unwrap_or(0);
-        shell.ui().global::<NaviView>().set_sheet(true);
+        editor::show_sheet(shell, EditorTab::Navi);
         shell.nav.open(SHEET, crate::nav::Key::new(SHEET_NAVI, at as i32));
     }
 
     /// The sheet shuts (if it is open), the focus back where it was under it: on the navi's card.
     fn close_sheet(&mut self, shell: &mut Shell) {
-        let ui = shell.ui();
-        let view = ui.global::<NaviView>();
-        if view.get_sheet() {
-            view.set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::Navi) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(SHEET);
         }
     }
@@ -494,7 +492,7 @@ impl Tab for Navi {
 
     /// Back on a phone's sheet of the navis shuts it.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if !shell.ui().global::<NaviView>().get_sheet() {
+        if !editor::sheet_open(shell, EditorTab::Navi) {
             return false;
         }
         self.close_sheet(shell);

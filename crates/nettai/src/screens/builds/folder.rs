@@ -471,8 +471,8 @@ impl Folder {
     fn leave_library(&mut self, shell: &mut Shell, to: usize) {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
-        if view.get_sheet() {
-            view.set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::Folder) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
         self.in_library = false;
@@ -619,7 +619,7 @@ impl Tab for Folder {
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.slot = self.slot.min(nettai_battle::custom::folder::FOLDER_SIZE - 1);
         // (A phone turned sideways has the library beside the folder: its sheet shuts.)
-        if !shell.scale.phone && shell.ui().global::<FolderView>().get_sheet() {
+        if !shell.scale.phone && editor::sheet_open(shell, EditorTab::Folder) {
             self.leave_library(shell, self.slot);
         }
         if self.described.is_none() {
@@ -637,9 +637,8 @@ impl Tab for Folder {
         self.tagging = None;
         self.notice = None;
         self.hovered = None;
-        let ui = shell.ui();
-        if ui.global::<FolderView>().get_sheet() {
-            ui.global::<FolderView>().set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::Folder) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
     }
@@ -657,7 +656,7 @@ impl Tab for Folder {
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
                 let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
                 if shell.scale.phone {
-                    view.set_sheet(true);
+                    editor::show_sheet(shell, EditorTab::Folder);
                     shell.nav.open(Part::Lib, to);
                 } else {
                     shell.nav.focus(to.id, to.index);
@@ -816,7 +815,7 @@ impl Tab for Folder {
 
     /// Esc in the library goes back to the entry being filled.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || shell.ui().global::<FolderView>().get_sheet() {
+        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || editor::sheet_open(shell, EditorTab::Folder) {
             self.leave_library(shell, self.slot);
             return true;
         }

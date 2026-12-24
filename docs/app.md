@@ -509,7 +509,7 @@ app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces, sizes and 
 as ever. What both apps should have goes in tayne.
 
 The folder's page, the patch cards', the auto battle data's and the NaviCust's are shared too, in tayne's `tayne-battlenetwork`
-(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, `auto-battle.slint`, `party.slint`, `navi.slint`, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
+(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, `auto-battle.slint`, `party.slint`, `navi.slint`, `editor.slint`, which draws them by name, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
 other pages take from it (`parts.slint`: a chip's row, a library's head and rows, a count). They take their colors, their
 layout and their words from `ui/tayne/battlenetwork.slint`, so their strings are nettai's, translated here.
 `screens/builds/folder.slint`, `patch_cards.slint`, `auto_battle.slint` and `navicust.slint` pass them on with what is nettai's alone: the footer's hints, the
@@ -1958,8 +1958,9 @@ one Slint file and one Rust module**, as a screen is for the shell:
 
 - `ui/screens/builds/<tab>.slint` has `<Tab>View`, a global the module sets (with `hints`, the footer's key
   hints while the tab shows, and `status`, its one short status), and `<Tab>Tab`, a component the frame places
-  under the tab bar, the page's body wide. What a tab opens over the window is a component of its own, named in
-  `BuildsOverlay` (the Folder's, the Patch cards' and the Auto battle tab's sheets on a phone).
+  under the tab bar, the page's body wide. What a tab opens over the window on a phone is a sheet of its own. Both are
+  tayne's, which draws them by name (`BuildTab`, `BuildSheet`); the Navi tab alone is nettai's own, around tayne's
+  page. The sheet that is open is `SheetView.open` (`editor::show_sheet`).
 - `src/screens/builds/<tab>.rs` has a struct that implements `editor::Tab`: the calls a `Screen` gets (`show`,
   `activate`, `step`, `choose`, `edit`, `focused`, `key`, `button`, `action`, `back`, `answered`), each handed
   the shell and the `Draft`.
@@ -2079,10 +2080,10 @@ places filled). The answer is the tab's (`Tab::answered`, `editor::cleared`): on
 dropped; the board kept), the cards `edit::ListEdit::Clear` (EXE4's slots too, one list of records), the places
 `auto::Edit::Clear`; the cursor goes back to the tab's list.
 
-The five tabs are built. **Adding a tab** is its two files, `lang/ja/builds.po` and a few lines: its place in
-`EditorTab` and its `if` (builds.slint's `EditorBody`, whose one clock brings in whichever tab is chosen), its
-view's export (builds.slint and app.slint), its word in `BuildsView.tab-names`, its module in `editor::all()`,
-and its sheet's `if` in `BuildsOverlay` if it opens one on a phone.
+**Adding a tab** is its page in `tayne-battlenetwork` (with its name in `EditorTab`, and its lines in `BuildTab` and
+`BuildSheet`: its `editor.slint`), its two files here, `lang/ja/builds.po` and a few lines: its view's export
+(builds.slint and app.slint), its word in `BuildsView.tab-names`, its footer in `BuildsScreen` and its module in
+`editor::all()`.
 
 **The NaviCust tab** (`navicust`; docs/design/app-ui.md §2.10, §2.26). What it draws is the game's data, read by
 `builds::grid` (the boards and the command line from the game's rules/navicust/board module as it loaded, each

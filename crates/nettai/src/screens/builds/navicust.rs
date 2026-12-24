@@ -857,18 +857,16 @@ impl Navicust {
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
         let to = if view.get_programs().row_count() == 0 { crate::nav::Key::new(Control::ProgramsSearch, 0) } else { crate::nav::Key::new(Control::Programs, 0) };
-        view.set_sheet(true);
+        editor::show_sheet(shell, EditorTab::Navicust);
         shell.nav.open(SHEET, to);
     }
 
     /// The sheet shuts, if it is open (the focus back where it was under it): whether it was.
     fn close_sheet(&mut self, shell: &mut Shell) -> bool {
-        let ui = shell.ui();
-        let view = ui.global::<NavicustView>();
-        if !view.get_sheet() {
+        if !editor::sheet_open(shell, EditorTab::Navicust) {
             return false;
         }
-        view.set_sheet(false);
+        editor::show_sheet(shell, EditorTab::None);
         shell.nav.close(SHEET);
         true
     }

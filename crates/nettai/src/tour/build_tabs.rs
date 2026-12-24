@@ -16,7 +16,7 @@ use crate::input::{Action, KeyPress};
 use nettai_battle::content::ChipClass;
 use crate::screens::ScreenId;
 use crate::shell::App;
-use nettai_ui::{BuildsView, EditorTab, NavicustView};
+use nettai_ui::{BuildsView, EditorTab, NavicustView, SheetView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model};
 use std::cell::RefCell;
@@ -144,7 +144,7 @@ fn programs() -> Step {
     Box::new(|ui, app, tour| {
         let view = ui.global::<NavicustView>();
         let mut app = app.borrow_mut();
-        if tour.passing.get() || !app.shell.scale.phone || view.get_sheet() || view.get_holding() {
+        if tour.passing.get() || !app.shell.scale.phone || ui.global::<SheetView>().get_open() == EditorTab::Navicust || view.get_holding() {
             return;
         }
         app.shell.nav.focus(Control::OpenPrograms, 0);

@@ -6,9 +6,9 @@
 import { I18n } from "../../theme.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Words } from "../../tayne/battlenetwork.slint";
-import { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView, PatchCardsTab, PatchCardsOverlay } from "@tayne-battlenetwork/patch-cards.slint";
+import { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView } from "@tayne-battlenetwork/patch-cards.slint";
 
-export { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView, PatchCardsTab, PatchCardsOverlay }
+export { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView }
 
 export global PatchCardsWords {
     out property <[Hint]> hints: PatchCardsView.counts.slotted ? self.slot-hints : self.list-hints;

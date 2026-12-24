@@ -891,7 +891,7 @@ impl Party {
         let view = ui.global::<PartyView>();
         let to = if view.get_rows().row_count() == 0 { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(ROWS, 0) };
         if shell.scale.phone {
-            view.set_sheet(true);
+            editor::show_sheet(shell, EditorTab::Party);
             shell.nav.open(Part::Lib, to);
         } else {
             shell.nav.focus(to.id, to.index);
@@ -899,10 +899,8 @@ impl Party {
     }
 
     fn close_sheet(&mut self, shell: &mut Shell) {
-        let ui = shell.ui();
-        let view = ui.global::<PartyView>();
-        if view.get_sheet() {
-            view.set_sheet(false);
+        if editor::sheet_open(shell, EditorTab::Party) {
+            editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
     }
@@ -1188,8 +1186,7 @@ impl Tab for Party {
 
     /// Back from the library to the slot (a phone's sheet shuts).
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        let ui = shell.ui();
-        if ui.global::<PartyView>().get_sheet() {
+        if editor::sheet_open(shell, EditorTab::Party) {
             self.close_sheet(shell);
             shell.nav.focus(SLOTS, self.slot as i32);
             return true;

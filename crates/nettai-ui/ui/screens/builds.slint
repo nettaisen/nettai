@@ -14,26 +14,16 @@ import { Page } from "../shell.slint";
 import { TabBar, Tab, Rule, Label, Select, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
-import { NaviView, NaviWords, NaviFoot, NaviTab, NaviOverlay } from "builds/navi.slint";
-import { FolderView, FolderWords, FolderTab, FolderOverlay } from "builds/folder.slint";
-import { NavicustView, NavicustWords, NavicustTab, NavicustOverlay } from "builds/navicust.slint";
-import { PatchCardsView, PatchCardsWords, PatchCardsTab, PatchCardsOverlay } from "builds/patch_cards.slint";
-import { AutoBattleView, AutoBattleWords, AutoBattleTab, AutoBattleOverlay } from "builds/auto_battle.slint";
-import { PartyView, PartyWords, PartyTab, PartyOverlay } from "builds/party.slint";
+import { NaviView, NaviWords, NaviFoot, NaviTab } from "builds/navi.slint";
+import { FolderView, FolderWords } from "builds/folder.slint";
+import { NavicustView, NavicustWords } from "builds/navicust.slint";
+import { PatchCardsView, PatchCardsWords } from "builds/patch_cards.slint";
+import { AutoBattleView, AutoBattleWords } from "builds/auto_battle.slint";
+import { PartyView, PartyWords } from "builds/party.slint";
+import { BuildSheet, BuildTab, EditorTab, SheetView } from "@tayne-battlenetwork/editor.slint";
 
 // Each tab's view reaches the app through here (app.slint exports what this file does).
-export { NaviView, NaviWords, NaviFoot, FolderView, FolderWords, NavicustView, NavicustWords, PatchCardsView, PatchCardsWords, AutoBattleView, AutoBattleWords, PartyView, PartyWords }
-
-// The editor's tabs, in the bar's order. A game has those its builds have something for (auto battle data and a
-// party: some games').
-export enum EditorTab {
-    navi,
-    party,
-    folder,
-    navicust,
-    patch-cards,
-    auto-battle,
-}
+export { NaviView, NaviWords, NaviFoot, FolderView, FolderWords, NavicustView, NavicustWords, PatchCardsView, PatchCardsWords, AutoBattleView, AutoBattleWords, PartyView, PartyWords, EditorTab, SheetView }
 
 // What Builds shows: src/screens/builds/mod.rs sets these.
 export global BuildsView {
@@ -50,7 +40,7 @@ export global BuildsView {
     // The tab chosen: its place in the bar, and which it is. `tab-way` is the way it was reached (-1 from the
     // right): its body arrives from that side.
     in property <int> tab;
-    in property <EditorTab> shown;
+    in property <EditorTab> shown: EditorTab.navi;
     in property <int> tab-way: 1;
     // ---- Words the app asks for.
     out property <[string]> tab-names: [I18n.upper(@tr("Navi")), I18n.upper(@tr("Party")), I18n.upper(@tr("Folder")), I18n.upper(@tr("NaviCust")), I18n.upper(@tr("Patch cards")), I18n.upper(@tr("Auto battle"))];
@@ -77,19 +67,10 @@ component EditorBody inherits Rectangle {
         if BuildsView.shown == EditorTab.navi: NaviTab {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
-        if BuildsView.shown == EditorTab.folder: FolderTab {
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        if BuildsView.shown == EditorTab.navicust: NavicustTab {
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        if BuildsView.shown == EditorTab.patch-cards: PatchCardsTab {
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        if BuildsView.shown == EditorTab.auto-battle: AutoBattleTab {
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        if BuildsView.shown == EditorTab.party: PartyTab {
+        // (The navi's has the ruleset and PRACTICE around it on a phone.)
+        if BuildsView.shown != EditorTab.navi: BuildTab {
+            page: BuildsView.shown;
+
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
     }
@@ -207,22 +188,7 @@ export component BuildsScreen inherits Page {
 // and the Party tab's sheets. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.
 export component BuildsOverlay inherits Rectangle {
-    if BuildsView.shown == EditorTab.navi && NaviView.sheet: NaviOverlay {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-    if BuildsView.shown == EditorTab.navicust && NavicustView.sheet: NavicustOverlay {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-    if BuildsView.shown == EditorTab.folder && FolderView.sheet: FolderOverlay {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-    if BuildsView.shown == EditorTab.patch-cards && PatchCardsView.sheet: PatchCardsOverlay {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-    if BuildsView.shown == EditorTab.auto-battle && AutoBattleView.sheet: AutoBattleOverlay {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-    if BuildsView.shown == EditorTab.party && PartyView.sheet: PartyOverlay {
+    if BuildsView.shown == SheetView.open: BuildSheet {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }
