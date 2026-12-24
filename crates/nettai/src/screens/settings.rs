@@ -35,7 +35,8 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill |        Control::SetMusic | Control::SetEffects => 2,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => 1,
+        Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
         Control::SetKey | Control::SetButton | Control::SetReset => 4,
         Control::SetFolder | Control::SetAbout => 5,
