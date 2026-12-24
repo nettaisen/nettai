@@ -39,10 +39,10 @@ use nettai_battle::content::ChipCode;
 use nettai_content_api::{ChipHandle, Registry};
 use nettai_match::build::{self, ChipInfo, Sort};
 use nettai_match::ruleset::Item;
-use nettai_ui::{AutoBattleView, BuildWords, ChipCell, ChipDetail, EditorTab, LibraryRow, PlaceLine};
+use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipCell, ChipDetail, EditorTab, LibraryRow, PlaceLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-/// The sorts, in the order the library's select lists them (`AutoBattleView.sorts`).
+/// The sorts, in the order the library's select lists them (`AutoBattleWords.sorts`).
 const SORTS: [Sort; 5] = [Sort::Library, Sort::Name, Sort::Mb, Sort::Element, Sort::Attack];
 
 /// The most letters a search has.
@@ -224,7 +224,7 @@ impl AutoBattle {
                     let note = if banned {
                         say.invoke_not_allowed_here()
                     } else if copies > 0 {
-                        view.invoke_in_places(copies)
+                        ui.global::<AutoBattleWords>().invoke_in_places(copies)
                     } else {
                         Default::default()
                     };
@@ -609,7 +609,7 @@ impl Tab for AutoBattle {
             }
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
             Control::LibSort => {
-                let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
+                let options = ui.global::<AutoBattleWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
             Control::LibDirection => {
@@ -623,7 +623,7 @@ impl Tab for AutoBattle {
             Control::LibClose => self.leave_library(shell),
             Control::Clear => {
                 let empty = Data::of_side(draft.content(), draft.side()).entries() == 0;
-                editor::ask_clear(shell, view.get_clear_question(), empty);
+                editor::ask_clear(shell, ui.global::<AutoBattleWords>().get_clear_question(), empty);
             }
             _ => {}
         }

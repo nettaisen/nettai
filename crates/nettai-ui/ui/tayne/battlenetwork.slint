@@ -67,6 +67,12 @@ export global Words {
     public pure function numbered(number: string) -> string {
         return @tr("No. {}", number);
     }
+    // The auto battle data's.
+    out property <string> auto-battle: @tr("Auto battle");
+    out property <[string]> auto-battle-sorts: [@tr("Library order"), @tr("Name"), @tr("MB"), @tr("Element"), @tr("sort" => "Attack")];
+    // (No game here counts a chip's uses.)
+    out property <string> used: "";
+    out property <string> used-second: "";
     // The NaviCust's.
     out property <string> navicust: @tr("NaviCust");
     out property <string> board: @tr("Board");

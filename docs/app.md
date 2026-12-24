@@ -508,11 +508,11 @@ app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces, sizes and 
 `motion.slint`, `widgets.slint` and `shell.slint` pass on what is tayne's beside what is nettai's own, so a screen imports from them
 as ever. What both apps should have goes in tayne.
 
-The folder's page, the patch cards' and the NaviCust's are shared too, in tayne's `tayne-battlenetwork`
-(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
+The folder's page, the patch cards', the auto battle data's and the NaviCust's are shared too, in tayne's `tayne-battlenetwork`
+(`@tayne-battlenetwork/folder.slint`, `patch-cards.slint`, `auto-battle.slint`, and `navicust.slint` with `tayne_battlenetwork::navicust` for the shapes and the pointer), and with them the parts the
 other pages take from it (`parts.slint`: a chip's row, a library's head and rows, a count). They take their colors, their
 layout and their words from `ui/tayne/battlenetwork.slint`, so their strings are nettai's, translated here.
-`screens/builds/folder.slint`, `patch_cards.slint` and `navicust.slint` pass them on with what is nettai's alone: the footer's hints, the
+`screens/builds/folder.slint`, `patch_cards.slint`, `auto_battle.slint` and `navicust.slint` pass them on with what is nettai's alone: the footer's hints, the
 question before a folder is cleared and the overview's words.
 
     crates/nettai-ui/ui/theme.slint       the colors, the type, the metrics, the durations (§10)
