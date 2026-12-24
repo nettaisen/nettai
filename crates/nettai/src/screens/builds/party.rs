@@ -48,7 +48,7 @@ use nettai_content_api::{EntryHandle, NaviHandle, Registry};
 use nettai_match::build::{Budget, Checked, EntryRefusal, NamedStat, Stat};
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, EditorTab, PartyRow, PartySlot, PartySlotKind, PartyView, StatLine};
+use nettai_ui::{BuildWords, EditorTab, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, StatLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// PARTY's list of slots, and the library's rows.
@@ -332,7 +332,7 @@ impl Party {
         if !draft.allows_for(&self.programs_category(), partner.and_then(|p| p.navi).map(|n| n.0), h.0) {
             return Some(ui.global::<BuildWords>().invoke_not_allowed_here().into());
         }
-        let needs = |needs: u32| Some(ui.global::<PartyView>().invoke_needs_blocks(needs as i32).into());
+        let needs = |needs: u32| Some(ui.global::<PartyWords>().invoke_needs_blocks(needs as i32).into());
         let content = draft.content();
         match slot {
             Slot::End(i) => {
@@ -363,7 +363,7 @@ impl Party {
     fn navi_refusal(&self, shell: &Shell, draft: &Draft, n: NaviHandle) -> Option<String> {
         let ui = shell.ui();
         if self.partners(draft).iter().any(|p| p.navi == Some(n)) {
-            return Some(ui.global::<PartyView>().get_in_party().into());
+            return Some(ui.global::<PartyWords>().get_in_party().into());
         }
         if !draft.allows(FIELD, n.0) {
             return Some(ui.global::<BuildWords>().invoke_not_allowed_here().into());
@@ -637,7 +637,7 @@ impl Party {
             let mut d = match (described, navi) {
                 (_, Some(n)) => {
                     let tag = kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0));
-                    let stats = facts.as_ref().map(|(with, alone)| with.lines(alone, words, &view.invoke_slots_label())).unwrap_or_default();
+                    let stats = facts.as_ref().map(|(with, alone)| with.lines(alone, words, &ui.global::<PartyWords>().invoke_slots_label())).unwrap_or_default();
                     let i = partners.iter().position(|p| p.navi == Some(n));
                     nettai_ui::PartyDetail {
                         there: true,
@@ -682,14 +682,13 @@ impl Party {
     fn program_detail(&self, shell: &Shell, draft: &Draft, words: &crate::builds::words::Words, table: &str, budgets: &[Option<Budget>], slot: Slot, h: EntryHandle, fitting: bool) -> nettai_ui::PartyDetail {
         let content = draft.content();
         let ui = shell.ui();
-        let view = ui.global::<PartyView>();
         let b = slot.partner().and_then(|i| budgets.get(i).cloned().flatten());
         let cost = b.as_ref().or(self.costing.as_ref()).map_or(0, |b| b.cost_of(content, h)) as i32;
         let kind = content.defs.definitions.get(Registry::Entry, &content.defs.entry(h).key).and_then(|d| d.spec.field("kind").str().map(str::to_string));
         let kind = kind.and_then(|k| words.names.text(table, &format!("kind.{k}")));
         let why = if fitting { self.program_refusal(shell, draft, budgets, slot, h) } else { None };
-        let fits = (fitting && why.is_none() && b.is_some()).then(|| view.invoke_fits_word(b.as_ref().and_then(|b| b.count.free()).unwrap_or(0) as i32));
-        let facts: Vec<slint::SharedString> = [Some(view.invoke_blocks_word(cost)), kind.map(Into::into), fits].into_iter().flatten().collect();
+        let fits = (fitting && why.is_none() && b.is_some()).then(|| ui.global::<PartyWords>().invoke_fits_word(b.as_ref().and_then(|b| b.count.free()).unwrap_or(0) as i32));
+        let facts: Vec<slint::SharedString> = [Some(ui.global::<PartyWords>().invoke_blocks_word(cost)), kind.map(Into::into), fits].into_iter().flatten().collect();
         nettai_ui::PartyDetail {
             there: true,
             name: words.names.entry(h).into(),
@@ -999,7 +998,7 @@ impl Tab for Party {
                 shell.nav.focus(SLOTS, self.slot as i32);
             }
             Control::LibSort => {
-                let options = shell.ui().global::<PartyView>().get_sorts().iter().map(|s| s.to_string()).collect();
+                let options = shell.ui().global::<PartyWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 let sort = self.listing().sort;
                 shell.pick(id, 0, options, sort);
             }
@@ -1009,7 +1008,7 @@ impl Tab for Party {
                 self.changed(shell, draft);
             }
             Control::Clear => {
-                let question = shell.ui().global::<PartyView>().get_clear_question();
+                let question = shell.ui().global::<PartyWords>().get_clear_question();
                 editor::ask_clear(shell, question, self.partners(draft).is_empty());
             }
             _ => {}

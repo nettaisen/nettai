@@ -73,6 +73,16 @@ export global Words {
     // (No game here counts a chip's uses.)
     out property <string> used: "";
     out property <string> used-second: "";
+    // The party's.
+    out property <string> party: @tr("Party");
+    out property <string> partners: @tr("Partners");
+    out property <string> navi-changes: @tr("Navi changes");
+    out property <string> search-navis: @tr("Search navis");
+    out property <[string]> party-navi-sorts: [@tr("Library order"), @tr("Name")];
+    out property <[string]> party-program-sorts: [@tr("Library order"), @tr("Name"), @tr("Slots")];
+    out property <string> hp: @tr("HP");
+    out property <string> attack: @tr("Attack");
+    out property <string> element: @tr("Element");
     // The NaviCust's.
     out property <string> navicust: @tr("NaviCust");
     out property <string> board: @tr("Board");

@@ -9,19 +9,10 @@
 import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
 import { Label, PanelBack, ProblemMark, RowTouch } from "widgets.slint";
-import { ChipCell, ChipKind, ChipMark, ChipRow, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
 
 // (Shared with Tango: docs/app.md §2.)
-export { ChipCell, ChipKind, ChipMark, ChipRow, VersionMark, VersionTag }
-
-// A number of the overview: as the build leaves it, and what the build's installed parts added to it. A stat of the
-// game's rules' own, after the eight, has its name (in the game's strings: "Soul time"); the eight's are the
-// overview's own.
-export struct StatLine {
-    label: string,
-    value: string,
-    added: string,
-}
+export { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag }
 
 // One of the forms a build has, as the overview's row of them shows it: its face, and the version it is one's own
 // (its color, the mark under the face).
