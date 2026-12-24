@@ -262,6 +262,8 @@ pub struct MatchMemory {
     pub enemy_delta2: [i8; 2],
     pub enemy_move_age: u16,
     pub enemy_flashing_ticks: u16,
+    /// Public visual memory: opponent recently showed visible full B-charge glow (buffered release mid-Move).
+    pub opp_full_glow_mem: u8,
     hp_ring: [(f32, f32); 16],
     hp_ring_idx: u8,
     hp_ring_len: u8,
@@ -291,6 +293,7 @@ impl Default for MatchMemory {
             enemy_delta2: [0, 0],
             enemy_move_age: 0,
             enemy_flashing_ticks: 0,
+            opp_full_glow_mem: 0,
             hp_ring: [(1.0, 1.0); 16],
             hp_ring_idx: 0,
             hp_ring_len: 0,
@@ -313,6 +316,7 @@ impl MatchMemory {
         self.enemy_delta2 = [0, 0];
         self.enemy_move_age = 0;
         self.enemy_flashing_ticks = 0;
+        self.opp_full_glow_mem = 0;
         self.hp_ring_idx = 0;
         self.hp_ring_len = 0;
         self.hp_sample_counter = 0;
@@ -398,9 +402,31 @@ impl MatchMemory {
                 } else {
                     self.enemy_flashing_ticks = 0;
                 }
+                let opp_act = b.objects.get(r).actor.map(|aid| b.actors.get(aid));
+                let full_glow = opp_act.is_some_and(|a| {
+                    a.charge_source == 2
+                        && a.charge_shot.is_some()
+                        && a.charge_level >= 2
+                        && sim::charge_glow_visible_to(b, r, me)
+                });
+                let in_move_or_idle = opp_act.is_some_and(|a| {
+                    matches!(
+                        a.navi_action,
+                        NaviAction::Idle
+                            | NaviAction::Engine(nettai_battle::kinds::player::EngineAction::Move)
+                    )
+                });
+                if full_glow {
+                    self.opp_full_glow_mem = 18;
+                } else if !in_move_or_idle {
+                    self.opp_full_glow_mem = 0;
+                } else {
+                    self.opp_full_glow_mem = self.opp_full_glow_mem.saturating_sub(1);
+                }
             } else {
                 self.enemy_move_age = self.enemy_move_age.saturating_add(1);
                 self.enemy_flashing_ticks = 0;
+                self.opp_full_glow_mem = self.opp_full_glow_mem.saturating_sub(1);
             }
 
             let own_frac = b.player(me).filter(|&r| b.objects.is_allocated(r)).map_or(self.last_own_hp, |r| {

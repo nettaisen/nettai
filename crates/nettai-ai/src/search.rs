@@ -1370,7 +1370,17 @@ pub fn decide_fight_recording(
             let glow = a.charge_source == 2
                 && a.charge_shot.is_some()
                 && sim::charge_glow_visible_to(&ctx.snap, r, side);
-            (glow && a.charge_level >= 2, glow && a.charge_level >= 1)
+            let full_now = glow && a.charge_level >= 2;
+            let full_mem = ctx.memory.opp_full_glow_mem > 0
+                && a.charge_shot.is_some()
+                && matches!(
+                    a.navi_action,
+                    nettai_battle::kinds::player::NaviAction::Idle
+                        | nettai_battle::kinds::player::NaviAction::Engine(
+                            nettai_battle::kinds::player::EngineAction::Move
+                        )
+                );
+            (full_now || full_mem, (glow && a.charge_level >= 1) || full_mem)
         });
     let opp_vis_buster_held = sim::navi_ref(&ctx.snap, other)
         .filter(|&r| sim::seen_to(&ctx.snap, r, side))
@@ -1409,9 +1419,11 @@ pub fn decide_fight_recording(
     let keep_b = ctx.past_inputs.last().copied().unwrap_or(Keys::empty()) & Keys::B;
     let keep_a = ctx.past_inputs.last().copied().unwrap_or(Keys::empty()) & Keys::A;
     let charging_a = keep_a.contains(Keys::A) && sim::a_chargeable(&sim, side);
+    // `buster_held` (e.g. Beast Out rapid-fire buster) triggers `Requests::BUSTER` which outprioritizes
+    // `Move` in `idle::control`, so never attach `keep_b` to `keep_hold` when only `buster_held` is true.
     let keep_hold = if charging_a {
         Keys::A
-    } else if can_b_charge || buster_held {
+    } else if can_b_charge {
         keep_b
     } else {
         Keys::empty()
@@ -1642,6 +1654,9 @@ pub fn decide_fight_recording(
     } else if !keep_b.contains(Keys::B) && !cands.contains(&1) {
         cands.push(1);
     }
+    if buster_held && !cands.contains(&1) {
+        cands.push(1);
+    }
     // On Hard (candidates >= 6), never prune away a cardinal dodge/step or B+Back special
     // before V(leaf) gets to roll it out. (`LEFT` is always Back for both sides!)
     if knobs.candidates >= 6 {
@@ -1842,6 +1857,7 @@ pub fn decide_fight_recording(
     // or visibly in a continuous held-buster form (e.g. Beast Out), evaluate firing that publicly
     // visible weapon at `t = 0` across `cands` and defensively penalize actions that take damage
     // (`vt < primary_v[a] - 0.02`).
+    let pre_threat_v = primary_v;
     let mut threat_back_sp_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = None;
     let threat_b_active = opp_vis_b_charge_full || opp_vis_b_charging;
     let threat_w = if !opp_vis_b_charge_full && opp_vis_b_charging {
@@ -2477,10 +2493,16 @@ pub fn decide_fight_recording(
                             let fhd = eval_hp_delta(fl_b, side, names, knobs.delay, *fl_log, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
                             v_step += (knobs.leaf_v_weight * (fhd - shd)).clamp(-strat_clamp, strat_clamp);
                         }
-                        let vd = if v_step > primary_v[move_a] {
-                            primary_v[move_a] + gamma * (v_step - primary_v[move_a])
+                        let tpen = if pre_threat_v[move_a].is_finite() && primary_v[move_a].is_finite() {
+                            (pre_threat_v[move_a] - primary_v[move_a]).max(0.0)
                         } else {
-                            v_step
+                            0.0
+                        };
+                        let v_step_eff = v_step - tpen;
+                        let vd = if v_step_eff > primary_v[move_a] {
+                            primary_v[move_a] + gamma * (v_step_eff - primary_v[move_a])
+                        } else {
+                            v_step_eff
                         };
                         let qd = vd + knobs.prior * log_pi[move_a];
                         if qd > q_scores[move_a] {
