@@ -219,7 +219,7 @@ impl Page {
             }))
             .collect();
         // (On a phone held sideways they are the header's tabs.)
-        let tabs: Vec<nettai_ui::Tab> = categories.iter().map(|c| nettai_ui::Tab { text: c.name.clone(), enabled: true, flagged: false }).collect();
+        let tabs: Vec<nettai_ui::Tab> = categories.iter().map(|c| nettai_ui::Tab { text: c.name.clone(), enabled: true, flagged: false, live: false }).collect();
         view.set_categories(ModelRc::new(VecModel::from(categories)));
         view.set_tabs(ModelRc::new(VecModel::from(tabs)));
         view.set_category(self.category as i32);

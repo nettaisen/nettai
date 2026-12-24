@@ -4,9 +4,9 @@
 // (settings/about.slint), its Back coming back to the page.
 
 import { Theme, Audit, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable, Control } from "../nav.slint";
+import { Focusable, Control } from "../nav.slint";
 import { Shell, Page, PadButton, FaceButton } from "../shell.slint";
-import { Label, Note, Mono, Button, ButtonKind, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage, Reach } from "../widgets.slint";
+import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage, Reach } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
 
@@ -204,6 +204,7 @@ component SettingsPage inherits Page {
             x: 0;
             y: i * (Theme.row + 2px);
             width: root.group-width;
+            alone: true;
             nav: Control.group;
             nav-index: i;
             text: group;

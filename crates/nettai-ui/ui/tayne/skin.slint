@@ -1,8 +1,13 @@
 // How tayne's widgets look in nettai (`@app/skin.slint`): each of their colors and sizes, from the theme.
 
-import { Theme } from "../theme.slint";
+import { I18n, Theme } from "../theme.slint";
 
 export global Skin {
+    // The ground at the window's top and at its foot; the bars on it, and the shade under what opens over a screen.
+    out property <color> ground: Theme.ground-top;
+    out property <color> ground-foot: Theme.ground-bottom;
+    out property <color> bar: Theme.bar;
+    out property <color> shade: Theme.shade;
     // Surfaces and lines.
     out property <color> panel: Theme.panel;
     out property <color> inset: Theme.inset;
@@ -23,12 +28,23 @@ export global Skin {
     out property <color> action: Theme.action;
     out property <color> action-hover: Theme.action.brighter(12%);
     out property <color> action-ink: Theme.action-ink;
+    // What is good, what isn't quite, and an error.
+    out property <color> good: Theme.good;
+    out property <color> warn: Theme.action;
     out property <color> bad: Theme.bad;
-    // The display face, its two weights, and a button's tracking in it.
+    // The two players.
+    out property <color> p1: Theme.p1;
+    out property <color> p2: Theme.p2;
+    out property <color> p1-tint: Theme.p1-tint;
+    out property <color> p2-tint: Theme.p2-tint;
+    // The display face, its two weights, and the tracking in it: a button's, a label's, a title's, a tab's.
     out property <string> display: Theme.display;
     out property <int> display-bold: Theme.display-bold;
     out property <int> display-semibold: Theme.display-semibold;
     out property <length> button-tracking: Theme.button-tracking;
+    out property <length> label-tracking: Theme.label-tracking;
+    out property <length> title-tracking: Theme.title-tracking;
+    out property <length> tab-tracking: Theme.cjk ? 0.3px : (Theme.handheld ? 0.6px : 1px);
     // The faces.
     out property <string> body: Theme.body;
     out property <string> mono: Theme.mono;
@@ -45,8 +61,18 @@ export global Skin {
 
     // Fingers scroll: the bar takes no press.
     out property <bool> touch-only: Theme.phone-app;
-    // A small control takes a press past its box.
-    out property <bool> reaches: Theme.handheld;
+    // A phone's sizes: a small control takes a press past its box, and tabs are closer. `upright`: held so.
+    out property <bool> handheld: Theme.handheld;
+    out property <bool> upright: Theme.phone;
+    // A list's row.
+    out property <length> row: Theme.row;
     // The page lays an input of its own over the field being edited.
     out property <bool> web-input: Theme.web;
+
+    // Every text says whether it is cut (`Audit`).
+    out property <bool> audit: Theme.audit;
+    // Words in capitals, by the language's rules.
+    pure public function upper(text: string) -> string {
+        return I18n.upper(text);
+    }
 }

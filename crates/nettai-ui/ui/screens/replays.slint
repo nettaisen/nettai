@@ -8,8 +8,8 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable, Control } from "../nav.slint";
 import { Shell, Page, PadButton, Picture, PartyHud } from "../shell.slint";
-import { Cut, Label, Note, Value, Mono, Button, ButtonKind, Field, Select, Seg, ListView, RowBack, RowTouch, PanelBack, Bar, ScrollPage, TabBar, Reach } from "../widgets.slint";
-import { Arrive, Tween, Pulse } from "../motion.slint";
+import { Note, Value, Mono, Button, ButtonKind, Field, Seg, ListView, RowBack, RowTouch, PanelBack, TabBar, Fact, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
+import { Arrive } from "../motion.slint";
 import { BuildSheet, BuildOverview } from "../build.slint";
 import { InputDisplay } from "../inputs.slint";
 import { PartyStrip } from "battle.slint";
@@ -327,134 +327,6 @@ component ReplayRowView inherits Rectangle {
     }
 }
 
-// A square button with a drawn sign in place of a word (`icon`: a path in a box of 16): the transport's, WATCH's
-// arrow, a queue entry's MOVE UP and MOVE DOWN. It presses as a `Button` does, and unavailable it is drawn as one is:
-// no fill, its edge and its sign dim, the main action's amber too (the user: "the yellow arrow button isn't correctly
-// disabled on replays that cannot be played").
-component IconButton inherits Rectangle {
-    in property <Control> nav;
-    in property <string> icon;
-    // The main action: amber.
-    in property <bool> main;
-    in property <bool> enabled: true;
-    // What it shows is on (BUILDS): its edge in the cursor's cyan.
-    in property <bool> lit;
-    // A count over its top right corner (the queue's up next), or nothing.
-    in property <string> badge;
-    property <int> presses;
-    property <int> key-press: Nav.press-seq;
-    property <bool> down: hit.pressed || reach.pressed;
-    property <length> dip: press.v > 0.4 ? 1px : 0px;
-    width: 40px;
-    height: Theme.handheld ? 44px : 40px;
-    press := Pulse {
-        seq: root.presses;
-    }
-
-    Cut {
-        y: root.dip;
-        cut: 7px;
-        background: !root.enabled ? transparent : root.main ? (hit.has-hover ? Theme.action.brighter(12%) : Theme.action) : (hit.has-hover ? Theme.raised-hover : Theme.raised);
-        line: !root.enabled ? Theme.dim : root.main ? Theme.action : (root.lit ? Theme.cursor : Theme.line);
-    }
-
-    Cut {
-        y: root.dip;
-        cut: 7px;
-        background: #ffffff;
-        line: transparent;
-        opacity: press.v * 0.38;
-    }
-
-    Path {
-        y: (parent.height - self.height) / 2 + root.dip;
-        width: 16px;
-        height: 16px;
-        commands: root.icon;
-        fill: !root.enabled ? Theme.dim : root.main ? Theme.action-ink : Theme.text;
-        viewbox-width: 16;
-        viewbox-height: 16;
-    }
-
-    Rectangle {
-        x: parent.width - self.width + 6px;
-        y: -6px;
-        width: max(18px, badge-text.preferred-width + 8px);
-        height: 18px;
-        visible: root.badge != "";
-        background: Theme.cursor;
-        badge-text := Text {
-            text: root.badge;
-            color: Theme.action-ink;
-            font-family: Theme.mono;
-            font-size: 11px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    // (A phone's tap reaches past its 40 across to 44.)
-    reach := Reach {
-        box-width: root.width;
-        box-height: root.height;
-        enabled: root.enabled;
-        nav: root.nav;
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        enabled: root.enabled;
-    }
-
-    changed key-press => {
-        if hit.focused {
-            root.presses += 1;
-        }
-    }
-    changed down => {
-        if root.down {
-            root.presses += 1;
-        }
-    }
-}
-
-// A fact of the selected replay: what it is, and its value; `stacked`, what it is over its value (a phone's pane held
-// sideways, beside the still).
-component Fact inherits Rectangle {
-    in property <string> label;
-    in property <string> value;
-    in property <color> tone: Theme.text;
-    in property <bool> stacked;
-    height: root.stacked ? 32px : 20px;
-    Text {
-        x: 0;
-        y: 0;
-        width: root.stacked ? parent.width : 108px;
-        height: root.stacked ? 14px : parent.height;
-        text: root.value == "" ? "" : root.label;
-        color: Theme.muted;
-        font-family: Theme.body;
-        font-size: root.stacked ? 12px : 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    Text {
-        x: root.stacked ? 0px : 120px;
-        y: root.stacked ? 14px : 0px;
-        width: parent.width - self.x;
-        height: root.stacked ? 18px : parent.height;
-        text: root.value;
-        color: root.tone;
-        font-family: Theme.body;
-        font-size: 13px;
-        font-weight: 600;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
 // What is said of the selected replay under its still: who played, when, how it went, how long it was; or why
 // it can't be played. (`stacked`: beside the still, each fact's word over its value; `names-x`, `names-y`: where who
 // played is said, over the still where the facts have too little room beside it.)
@@ -607,7 +479,7 @@ component DetailPanel inherits Rectangle {
         visible: ReplaysView.tab == 0;
         nav: Control.watch-more;
         icon: Signs.arrow;
-        main: true;
+        kind: ButtonKind.main;
         enabled: ReplaysView.tab == 0 && ReplaysView.playable;
     }
 
@@ -688,156 +560,132 @@ component DetailPanel inherits Rectangle {
 }
 
 // The same on a phone: a sheet from the bottom, opened by a tap on a row. Its controls' names begin `sheet.`.
-component DetailSheet inherits Rectangle {
+component DetailSheet inherits Sheet {
+    close: Control.sheet-close;
+    tall: root.still-height + 344px;
     property <bool> queue: ReplaysView.tab == 1;
     property <length> inner: self.width - 32px;
     property <length> still-height: self.inner * 2 / 3;
-    arrive := Tween {
-        duration: Theme.quick;
-    }
-
-    TouchArea {
-        clicked => {
-            Nav.activate(Control.sheet-close, 0);
-        }
-    }
-
-    Rectangle {
-        background: Theme.shade;
-        opacity: arrive.t;
+    Picture {
+        x: 16px;
+        y: 16px;
+        width: root.inner;
+        height: root.still-height;
+        ground: Theme.inset;
     }
 
     Rectangle {
-        x: 0;
-        y: parent.height - self.height + (1 - arrive.t) * 24px;
-        height: root.still-height + 344px;
-        opacity: arrive.t;
-        background: Theme.panel;
-        border-width: 1px;
-        border-color: Theme.line;
-        TouchArea { }
+        x: 16px;
+        y: 16px;
+        width: root.inner;
+        height: root.still-height;
+        visible: !ReplaysView.still;
+        background: Theme.inset;
+    }
 
-        Picture {
-            x: 16px;
-            y: 16px;
-            width: root.inner;
-            height: root.still-height;
-            ground: Theme.inset;
-        }
+    Facts {
+        x: 16px;
+        y: root.still-height + 28px;
+        width: root.inner;
+        height: 112px;
+    }
 
-        Rectangle {
-            x: 16px;
-            y: 16px;
-            width: root.inner;
-            height: root.still-height;
-            visible: !ReplaysView.still;
-            background: Theme.inset;
-        }
+    // (A replay's actions, or in the Queue tab the entry's: the other's are hidden and passed by. WATCH has its
+    // arrow at its right, as beside the list.)
+    Button {
+        x: 16px;
+        y: root.still-height + 148px;
+        width: root.inner - 42px;
+        visible: !root.queue;
+        nav: Control.sheet-watch;
+        text: I18n.upper(@tr("Watch"));
+        kind: ButtonKind.main;
+        square: true;
+        enabled: !root.queue && ReplaysView.playable;
+    }
 
-        Facts {
-            x: 16px;
-            y: root.still-height + 28px;
-            width: root.inner;
-            height: 112px;
-        }
+    IconButton {
+        x: 16px + root.inner - self.width;
+        y: root.still-height + 148px;
+        visible: !root.queue;
+        nav: Control.sheet-watch-more;
+        icon: Signs.arrow;
+        kind: ButtonKind.main;
+        enabled: !root.queue && ReplaysView.playable;
+    }
 
-        // (A replay's actions, or in the Queue tab the entry's: the other's are hidden and passed by. WATCH has its
-        // arrow at its right, as beside the list.)
-        Button {
-            x: 16px;
-            y: root.still-height + 148px;
-            width: root.inner - 42px;
-            visible: !root.queue;
-            nav: Control.sheet-watch;
-            text: I18n.upper(@tr("Watch"));
-            kind: ButtonKind.main;
-            square: true;
-            enabled: !root.queue && ReplaysView.playable;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 196px;
+        width: root.inner;
+        visible: !root.queue;
+        nav: Control.sheet-export;
+        text: I18n.upper(@tr("verb" => "Export video"));
+        enabled: !root.queue && ReplaysView.playable;
+    }
 
-        IconButton {
-            x: 16px + root.inner - self.width;
-            y: root.still-height + 148px;
-            visible: !root.queue;
-            nav: Control.sheet-watch-more;
-            icon: Signs.arrow;
-            main: true;
-            enabled: !root.queue && ReplaysView.playable;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 244px;
+        width: root.inner;
+        visible: !root.queue;
+        nav: Control.sheet-file;
+        text: ReplaysView.file-word;
+        enabled: !root.queue;
+    }
 
-        Button {
-            x: 16px;
-            y: root.still-height + 196px;
-            width: root.inner;
-            visible: !root.queue;
-            nav: Control.sheet-export;
-            text: I18n.upper(@tr("verb" => "Export video"));
-            enabled: !root.queue && ReplaysView.playable;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 292px;
+        width: root.inner;
+        visible: !root.queue;
+        nav: Control.sheet-delete;
+        text: I18n.upper(@tr("Delete"));
+        kind: ButtonKind.ghost;
+        danger: true;
+        enabled: !root.queue;
+    }
 
-        Button {
-            x: 16px;
-            y: root.still-height + 244px;
-            width: root.inner;
-            visible: !root.queue;
-            nav: Control.sheet-file;
-            text: ReplaysView.file-word;
-            enabled: !root.queue;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 148px;
+        width: root.inner;
+        visible: root.queue;
+        nav: Control.sheet-watch-from;
+        text: I18n.upper(@tr("Watch from here"));
+        kind: ButtonKind.main;
+        enabled: root.queue && ReplaysView.playable;
+    }
 
-        Button {
-            x: 16px;
-            y: root.still-height + 292px;
-            width: root.inner;
-            visible: !root.queue;
-            nav: Control.sheet-delete;
-            text: I18n.upper(@tr("Delete"));
-            kind: ButtonKind.ghost;
-            danger: true;
-            enabled: !root.queue;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 196px;
+        width: root.inner;
+        visible: root.queue;
+        nav: Control.sheet-move-up;
+        text: I18n.upper(@tr("Move up"));
+        enabled: root.queue && ReplaysView.queue-chosen > 0;
+    }
 
-        Button {
-            x: 16px;
-            y: root.still-height + 148px;
-            width: root.inner;
-            visible: root.queue;
-            nav: Control.sheet-watch-from;
-            text: I18n.upper(@tr("Watch from here"));
-            kind: ButtonKind.main;
-            enabled: root.queue && ReplaysView.playable;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 244px;
+        width: root.inner;
+        visible: root.queue;
+        nav: Control.sheet-move-down;
+        text: I18n.upper(@tr("Move down"));
+        enabled: root.queue && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
+    }
 
-        Button {
-            x: 16px;
-            y: root.still-height + 196px;
-            width: root.inner;
-            visible: root.queue;
-            nav: Control.sheet-move-up;
-            text: I18n.upper(@tr("Move up"));
-            enabled: root.queue && ReplaysView.queue-chosen > 0;
-        }
-
-        Button {
-            x: 16px;
-            y: root.still-height + 244px;
-            width: root.inner;
-            visible: root.queue;
-            nav: Control.sheet-move-down;
-            text: I18n.upper(@tr("Move down"));
-            enabled: root.queue && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
-        }
-
-        Button {
-            x: 16px;
-            y: root.still-height + 292px;
-            width: root.inner;
-            visible: root.queue;
-            nav: Control.sheet-remove;
-            text: I18n.upper(@tr("Remove"));
-            kind: ButtonKind.ghost;
-            enabled: root.queue;
-        }
+    Button {
+        x: 16px;
+        y: root.still-height + 292px;
+        width: root.inner;
+        visible: root.queue;
+        nav: Control.sheet-remove;
+        text: I18n.upper(@tr("Remove"));
+        kind: ButtonKind.ghost;
+        enabled: root.queue;
     }
 }
 
@@ -1019,188 +867,36 @@ component ListPage inherits Page {
 // In the export mode the range is a band in the code color between two handles, brackets taller than the playhead
 // (`export.handle`, 0 the start, 1 the end, to the app; no control of the focus's: the keys set them where the viewer
 // is); the pointer pressed within 8 of one drags it (the nearer), anywhere else the bar.
-component SeekBar inherits Rectangle {
-    property <length> at: self.width * clamp(ReplaysView.position, 0, 1);
-    property <bool> range: ReplaysView.exporting;
-    property <length> from: self.width * clamp(ReplaysView.range-start, 0, 1);
-    property <length> to: self.width * clamp(ReplaysView.range-end, 0, 1);
-    // What the pointer holds: 0 nothing, 1 the bar, 2 the start's handle, 3 the end's.
-    property <int> held;
-    height: 24px;
+component ReplayBar inherits SeekBar {
+    position: ReplaysView.position;
+    ready: ReplaysView.indexed;
+    marks: ReplaysView.marks;
+    range-start: ReplaysView.exporting ? ReplaysView.range-start : -1;
+    range-end: ReplaysView.exporting ? ReplaysView.range-end : -1;
+    grips: true;
+    thumb-shown: ReplaysView.thumb-shown;
+    thumb: ReplaysView.thumb;
+    thumb-time: ReplaysView.thumb-time;
     // (The bar's place, which the preview and the ⋯ menu go by. The viewer's keys are its own: no focus comes here.)
     Focusable {
+        z: -1;
         nav: Control.seek;
         kind: NavKind.stepper;
     }
 
-    Rectangle {
-        y: 10px;
-        height: 4px;
-        background: Theme.raised;
-    }
-
-    // (Once the whole replay is indexed, the whole bar.)
-    Rectangle {
-        x: 0;
-        y: 10px;
-        width: root.width * clamp(ReplaysView.indexed, 0, 1);
-        height: 4px;
-        background: Theme.line;
-    }
-
-    Rectangle {
-        x: root.from;
-        y: 8px;
-        width: root.to - root.from;
-        height: 8px;
-        visible: root.range;
-        background: Theme.code.with-alpha(0.35);
-    }
-
-    // (What is lit keeps its size, and is cut where the replay is: a glow drawn anew each tick would cost.)
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: root.at;
-        clip: true;
-        Rectangle {
-            x: 0;
-            y: 10px;
-            width: root.width;
-            height: 4px;
-            background: Theme.cursor;
-            drop-shadow-blur: 8px;
-            drop-shadow-color: Theme.glow;
-        }
-    }
-
-    for mark in ReplaysView.marks: Rectangle {
-        x: root.width * mark - 1px;
-        y: 4px;
-        width: 2px;
-        height: 16px;
-        background: Theme.text;
-    }
-
-    Rectangle {
-        x: root.at - 4px;
-        y: 2px;
-        width: 8px;
-        height: 20px;
-        background: Theme.text;
-    }
-
-    // (The start's opens to the right, the end's to the left, each its upright on its tick.)
-    Path {
-        x: root.from - 5.5px;
-        y: -2px;
-        width: 10px;
-        height: 28px;
-        visible: root.range;
-        commands: "M 4 0 H 10 V 3 H 7 V 25 H 10 V 28 H 4 Z";
-        fill: Theme.code;
-        viewbox-width: 10;
-        viewbox-height: 28;
-    }
-
-    Path {
-        x: root.to - 4.5px;
-        y: -2px;
-        width: 10px;
-        height: 28px;
-        visible: root.range;
-        commands: "M 0 0 H 6 V 28 H 0 V 25 H 3 V 3 H 0 Z";
-        fill: Theme.code;
-        viewbox-width: 10;
-        viewbox-height: 28;
-    }
-
-    // (A phone's reaches 10 over and under the bar: 44 tall.)
-    drag := TouchArea {
-        y: Theme.handheld ? -10px : 0px;
-        height: root.height + (Theme.handheld ? 20px : 0px);
-        // (The handle the pointer is on: within 8 of one, the nearer; two at one place, by the side it is on.)
-        property <length> to-start: abs(self.mouse-x - root.from);
-        property <length> to-end: abs(self.mouse-x - root.to);
-        property <int> grip: !root.range || min(self.to-start, self.to-end) > 8px ? 1 : (self.to-start < self.to-end || (self.to-start == self.to-end && self.mouse-x < root.from)) ? 2 : 3;
-        mouse-cursor: self.grip >= 2 ? MouseCursor.ew-resize : MouseCursor.default;
-        function place() -> int {
-            return round(clamp(self.mouse-x / self.width, 0, 1) * 10000);
-        }
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.held = self.grip;
-                if root.held == 1 {
-                    Nav.point(Control.seek, 0);
-                    Nav.choose(Control.seek, 0, self.place());
-                } else {
-                    Nav.point(Control.export-handle, root.held - 2);
-                    Nav.choose(Control.export-handle, root.held - 2, self.place());
-                }
-            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) && root.held > 0 {
-                if root.held == 1 {
-                    Nav.choose(Control.seek, 1, self.place());
-                } else {
-                    Nav.choose(Control.export-handle-done, root.held - 2, self.place());
-                }
-                root.held = 0;
+    used(part, act, at) => {
+        if act == SeekAct.hover || act == SeekAct.leave {
+            Nav.choose(Control.seek-hover, act == SeekAct.hover ? 1 : 0, round(at * 10000));
+        } else if part == SeekPart.bar {
+            if act == SeekAct.press {
+                Nav.point(Control.seek, 0);
             }
-        }
-        moved => {
-            if self.pressed && root.held == 1 {
-                Nav.choose(Control.seek, 0, self.place());
-            } else if self.pressed && root.held >= 2 {
-                Nav.choose(Control.export-handle, root.held - 2, self.place());
+            Nav.choose(Control.seek, act == SeekAct.release ? 1 : 0, round(at * 10000));
+        } else {
+            if act == SeekAct.press {
+                Nav.point(Control.export-handle, part == SeekPart.start ? 0 : 1);
             }
-        }
-        changed has-hover => {
-            Nav.choose(Control.seek-hover, self.has-hover ? 1 : 0, self.place());
-        }
-        changed mouse-x => {
-            if self.has-hover {
-                Nav.choose(Control.seek-hover, 1, self.place());
-            }
-        }
-    }
-
-    // The preview, above the bar at the pointer (kept over the bar's length): the battle at the time under it, the
-    // frame itself in size, and that time under it. Until its own is drawn, the nearest drawn shows; until one is,
-    // the box alone. (A phone has no pointer over the bar.)
-    Rectangle {
-        property <length> middle: max(121px, min(drag.mouse-x, root.width - 121px));
-        x: self.middle - 121px;
-        y: -self.height - 12px;
-        width: 242px;
-        height: 188px;
-        visible: drag.has-hover && !Theme.handheld;
-        background: Theme.panel;
-        border-width: 1px;
-        border-color: Theme.line;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000080;
-        Rectangle {
-            x: 1px;
-            y: 1px;
-            width: 240px;
-            height: 160px;
-            background: Theme.inset;
-            Image {
-                width: parent.width;
-                height: parent.height;
-                visible: ReplaysView.thumb-shown;
-                source: ReplaysView.thumb;
-                image-fit: fill;
-            }
-        }
-
-        Mono {
-            x: 0;
-            y: 161px;
-            width: parent.width;
-            height: 26px;
-            text: ReplaysView.thumb-time;
-            font-size: 12px;
-            horizontal-alignment: center;
+            Nav.choose(act == SeekAct.release ? Control.export-handle-done : Control.export-handle, part == SeekPart.start ? 0 : 1, round(at * 10000));
         }
     }
 }
@@ -1218,7 +914,7 @@ component TransportButtons inherits Rectangle {
         x: 52px;
         nav: Control.play;
         icon: ReplaysView.playing ? "M 4 3 h 3 v 10 h -3 Z M 9 3 h 3 v 10 h -3 Z" : "M 5 2.5 L 13 8 L 5 13.5 Z";
-        main: true;
+        kind: ButtonKind.main;
     }
 
     IconButton {
@@ -1277,7 +973,7 @@ component Transport inherits Rectangle {
         font-size: root.phone ? 12px : 13px;
     }
 
-    SeekBar {
+    ReplayBar {
         x: root.edge + root.clock + (root.phone ? 8px : 12px);
         y: root.edge;
         width: parent.width - 2 * self.x;

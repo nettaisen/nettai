@@ -13,8 +13,8 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ArrowDown, Refusal, ProblemNote, WordButton, Reach } from "../../widgets.slint";
-import { Tween, Flash, Shake, Count } from "../../motion.slint";
+import { Cut, PanelBack, Label, Field, Select, ButtonKind, ListView, RowTouch, Refusal, Reach, Lifted, Button, DropGap, ProblemNote, RemoveTarget, WordButton } from "../../widgets.slint";
+import { Shake, Count, Flash, Tween } from "../../motion.slint";
 import { ChipCell, ChipKind, ChipRow, VersionTag, VersionMark } from "../../build.slint";
 
 // The chip under the cursor, for the strip: its picture, its name and code, the game's description of it, its
@@ -237,19 +237,8 @@ export component LiftedRow inherits Rectangle {
     in property <int> number;
     in property <bool> big;
     in property <bool> removing;
-    Rectangle {
-        transform-scale: 1.03;
-        background: Theme.raised;
-        border-width: 1px;
-        border-color: root.removing ? Theme.bad : Theme.cursor;
-        drop-shadow-blur: 10px;
-        drop-shadow-offset-y: 4px;
-        drop-shadow-color: #00000090;
-        opacity: root.removing ? 0.6 : 1;
-        animate opacity, border-color {
-            duration: Theme.quick;
-            easing: ease-out;
-        }
+    Lifted {
+        removing: root.removing;
         ChipRow {
             x: 0;
             y: 0;
@@ -259,59 +248,6 @@ export component LiftedRow inherits Rectangle {
             number: root.number;
             big: root.big;
             chosen: !root.removing;
-        }
-    }
-}
-
-// Where the row being dragged would land: a gap, outlined in the cursor's color.
-export component DropGap inherits Rectangle {
-    Rectangle {
-        background: Theme.tint;
-        border-width: 1px;
-        border-color: Theme.cursor.with-alpha(0.6);
-    }
-}
-
-// Over the library (the NaviCust's, its programs) while what is dragged or carried there would be taken out if let
-// go (or clicked): what is under it fades back under the ground, its edge and a faint wash in the error color, and a
-// line in its middle says so. It fades in and out (`quick`); it takes no clicks. (Small, it is copied into its uses:
-// docs/app.md §14.)
-export component RemoveTarget inherits Rectangle {
-    in property <bool> shown;
-    in property <string> text;
-    Rectangle {
-        x: 0;
-        y: 0;
-        opacity: root.shown ? 1 : 0;
-        animate opacity {
-            duration: Theme.quick;
-            easing: ease-out;
-        }
-        background: Theme.ground-bottom.with-alpha(0.7);
-        Rectangle {
-            x: 0;
-            y: 0;
-            background: Theme.bad.with-alpha(0.06);
-            border-width: 1px;
-            border-color: Theme.bad.with-alpha(0.7);
-        }
-
-        // (Its line on a band of the ground, so the rows under it don't run through the words.)
-        Rectangle {
-            x: 1px;
-            y: (parent.height - self.height) / 2;
-            width: parent.width - 2px;
-            height: 36px;
-            background: Theme.ground-bottom.with-alpha(0.9);
-            Label {
-                x: 12px;
-                y: 8px;
-                width: parent.width - 24px;
-                height: 20px;
-                text: root.text;
-                color: Theme.bad;
-                horizontal-alignment: center;
-            }
         }
     }
 }
@@ -902,7 +838,6 @@ export component FolderTab inherits Rectangle {
         visible: Theme.handheld;
         text: FolderView.problems;
     }
-
 
     if !Theme.phone: Rectangle {
         // (Where an entry would land while one is dragged. Sideways the entries are the phone's list's, below.)

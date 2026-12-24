@@ -11,6 +11,9 @@ import "../fonts/corporate-logo/Corporate-Logo-Bold-ver3.otf";
 // `lang::register_fonts`, so the program holds them once. It registers M PLUS 1 Code, the mono face, there too:
 // nettai-render holds it as WOFF2 with them.)
 
+// The screenshot pass's check that no label is cut: a label whose text doesn't fit says so here while `Theme.audit` is on.
+export { Audit } from "@tayne/audit.slint";
+
 // What a backdrop's pattern is drawn of (the ground: shell.slint's `Backdrop`).
 export enum PatternKind {
     // A field of hexagons, stroked.
@@ -235,10 +238,4 @@ export global I18n {
     public pure function join(items: [string]) -> string {
         return root.language >= 0 ? root.joined(items) : "";
     }
-}
-
-// The screenshot pass's check that no label is cut: a label whose text doesn't fit says so here while
-// `Theme.audit` is on.
-export global Audit {
-    callback clipped(string);
 }

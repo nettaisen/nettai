@@ -29,12 +29,12 @@
 // (docs/design/app-ui.md §2.103). Its Rust half is src/screens/builds/party.rs.
 
 import { Theme, I18n } from "../../theme.slint";
-import { Nav, Focusable, Drag, Control } from "../../nav.slint";
+import { Drag, Control, Nav } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { PanelBack, Label, Button, ListView, RowTouch, ProblemNote, Refusal, WordButton } from "../../widgets.slint";
-import { Tween, Shake } from "../../motion.slint";
+import { PanelBack, Label, ListView, RowTouch, Refusal, Button, DropGap, ProblemNote, RemoveTarget, WordButton } from "../../widgets.slint";
+import { Shake, Tween } from "../../motion.slint";
 import { VersionTag, VersionMark, StatLine } from "../../build.slint";
-import { DropGap, RemoveTarget, CountBox, LibraryHead, LibraryRowLook } from "folder.slint";
+import { CountBox, LibraryHead, LibraryRowLook } from "folder.slint";
 
 // A row of the library or a program of a partner's: its name, a note beside it (a partner's held back by the build's
 // ruleset: `bad`, "Not allowed") or why it won't go in (`why`, the row greyed), and what leads it: a program's blocks in

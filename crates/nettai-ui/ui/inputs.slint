@@ -3,30 +3,7 @@
 // the replay (the console shown's player's over the other's), each placing it where it goes.
 
 import { Theme } from "theme.slint";
-
-// A button of the input display: lit while it is held. (In the fixed-width face, which has the arrows.)
-component InputKey inherits Rectangle {
-    in property <bool> lit;
-    in property <string> text;
-    in property <color> tone;
-    width: 16px;
-    height: 16px;
-    Rectangle {
-        background: root.lit ? root.tone : Theme.inset;
-        border-width: 1px;
-        border-color: root.lit ? root.tone : Theme.line;
-    }
-
-    Text {
-        text: root.text;
-        color: root.lit ? Theme.inset : Theme.dim;
-        font-family: Theme.mono;
-        font-size: root.width > 16px ? 9px : 11px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
+import { InputKey } from "widgets.slint";
 
 // A side's buttons in a row, its color before them: the directions, A and B, L and R, SELECT and START (the
 // GBA's own names for them).
@@ -105,6 +82,7 @@ component InputRow inherits Rectangle {
     InputKey {
         x: 171px;
         width: 38px;
+        face: 9px;
         text: "SELECT";
         lit: root.on(2);
         tone: root.tone;
@@ -113,6 +91,7 @@ component InputRow inherits Rectangle {
     InputKey {
         x: 211px;
         width: 32px;
+        face: 9px;
         text: "START";
         lit: root.on(3);
         tone: root.tone;

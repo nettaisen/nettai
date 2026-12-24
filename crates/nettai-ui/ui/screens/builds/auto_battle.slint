@@ -8,13 +8,13 @@
 // sideways (docs/design/app-ui.md §2.103) there is no strip: the places, framed, one column at the left, the library
 // beside them. Its Rust half is src/screens/builds/auto_battle.rs.
 
-import { Theme, Audit, I18n } from "../../theme.slint";
+import { Theme, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag, Control } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ScrollPage, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
-import { Tween, Flash, Shake, Count } from "../../motion.slint";
+import { PanelBack, Label, Button, ButtonKind, ListView, RowTouch, ScrollPage, Refusal, ProblemNote, WordButton, DropGap, RemoveTarget } from "../../widgets.slint";
+import { Tween, Flash, Shake } from "../../motion.slint";
 import { ChipCell, ChipKind, ChipRow, VersionMark } from "../../build.slint";
-import { ChipDetail, LibraryRow, LibraryHead, DropGap, LiftedRow, RemoveTarget } from "folder.slint";
+import { ChipDetail, LibraryRow, LibraryHead, LiftedRow } from "folder.slint";
 
 // A line of the places: a list's title (over both columns), or one of its places (its chip, by its place in its list
 // from 1, where it is: a column and a row of the panel).

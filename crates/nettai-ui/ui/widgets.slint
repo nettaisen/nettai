@@ -15,186 +15,32 @@
 // Motion (docs/app.md §10): each control moves by itself (a press flashes, a value slides in its box, a chosen
 // row's bar slides to the next), with the theme's durations. A screen writes no animation to get that.
 
-import { Theme, Audit, I18n } from "theme.slint";
-import { Nav, NavKind, Focusable, Drag, Control } from "nav.slint";
-import { Tween, Pulse } from "motion.slint";
-import { Cut, ArrowLeft, ArrowRight, ArrowDown } from "@tayne/shapes.slint";
-import { Reach, Field as PlainField } from "@tayne/field.slint";
-import { Button as PlainButton, ButtonKind, KeyCap, Select as PlainSelect, Slider, Stepper as PlainStepper } from "@tayne/controls.slint";
-import { Marker, RowTouch, Scrollbar, ScrollPage, ListView } from "@tayne/scroll.slint";
+import { Theme, I18n } from "theme.slint";
+import { Nav, NavKind, Focusable, Control } from "nav.slint";
+import { ArrowDown, ArrowLeft, ArrowRight, Chevron, Cut } from "@tayne/shapes.slint";
+import { Fact, Heading, Label, Message, Mono, Note, ProblemMark, ProblemNote, Refusal, Value } from "@tayne/text.slint";
+import { Field as PlainField, Reach } from "@tayne/field.slint";
+import { Button, ButtonKind, CheckBox, IconButton, KeyCap, Select as PlainSelect, Slider, Stepper as PlainStepper, WordButton } from "@tayne/controls.slint";
+import { ListView, Marker, RowTouch, Scrollbar, ScrollPage } from "@tayne/scroll.slint";
+import { MenuItem as PlainMenuItem, Row, RowBack } from "@tayne/rows.slint";
+import { Tab, TabBar as PlainTabBar } from "@tayne/tabs.slint";
+import { Bar, GroupTitle, PanelBack, ReadyMark, Rule } from "@tayne/panels.slint";
+import { Bars, Connection, LinkPanel, LinkRow } from "@tayne/link.slint";
+import { MenuFrame, Popup, Sheet } from "@tayne/dialogs.slint";
+import { DropGap, Lifted, RemoveTarget } from "@tayne/dragged.slint";
+import { InputKey, SeekAct, SeekBar, SeekPart } from "@tayne/seek.slint";
 
 // (Shared with Tango: docs/app.md §2.)
-export { ButtonKind, KeyCap, Slider, Cut, ArrowLeft, ArrowRight, ArrowDown, Reach, Marker, RowTouch, Scrollbar, ScrollPage, ListView }
-
-// ---- Shapes ---------------------------------------------------------------------------------------------
-
-// Back's chevron.
-export component Chevron inherits Path {
-    width: 5px;
-    height: 9px;
-    stroke: Theme.muted;
-    stroke-width: 1.5px;
-    commands: "M 4.5 0.5 L 0.5 4.5 L 4.5 8.5";
+export {
+    ArrowDown, ArrowLeft, ArrowRight, Chevron, Cut,
+    Fact, Heading, Label, Message, Mono, Note, ProblemMark, ProblemNote, Refusal, Value,
+    Button, ButtonKind, CheckBox, IconButton, KeyCap, Reach, Slider, WordButton,
+    ListView, Marker, Row, RowBack, RowTouch, Scrollbar, ScrollPage, Tab,
+    Bar, Bars, Connection, DropGap, GroupTitle, InputKey, Lifted, LinkPanel, LinkRow, MenuFrame, PanelBack, Popup, ReadyMark, RemoveTarget, Rule,
+    SeekAct, SeekBar, SeekPart, Sheet,
 }
 
 // ---- Text -----------------------------------------------------------------------------------------------
-
-// A label: 11, capitals (its text is set so: `I18n.upper`), tracked.
-export component Label inherits Text {
-    // (A label hidden isn't cut, whatever room it is left: a phone's Patch cards tab hides its title in none.)
-    property <bool> over: Theme.audit && self.visible && self.preferred-width > self.width + 0.5px;
-    color: Theme.muted;
-    font-family: Theme.display;
-    font-size: 11px;
-    font-weight: Theme.display-semibold;
-    letter-spacing: Theme.label-tracking;
-    vertical-alignment: center;
-    overflow: elide;
-    changed over => {
-        if over {
-            Audit.clipped(self.text);
-        }
-    }
-}
-
-// A line that says what its label can't (what a setting changes, what happens next): 13, muted, wrapped.
-export component Note inherits Text {
-    property <bool> over: Theme.audit && self.preferred-height > self.height + 0.5px;
-    color: Theme.muted;
-    font-family: Theme.body;
-    font-size: 13px;
-    vertical-alignment: center;
-    wrap: word-wrap;
-    changed over => {
-        if over {
-            Audit.clipped(self.text);
-        }
-    }
-}
-
-// A build's problem's mark (docs/design/app-ui.md §2.66): a square of the error red, as a tab's in the bar. It goes
-// before what says something is wrong with a build as it stands (a strip's top right, a phone's pane's header, a build's
-// line in a list, the lobby's, Play's); a refusal, why what was asked wasn't done, has none.
-export component ProblemMark inherits Rectangle {
-    width: 5px;
-    height: 5px;
-    background: Theme.bad;
-}
-
-// A reserved line for a message: 16 tall whether it says anything or not, in the error red. What it says fades
-// in. `mark`: what it says is a build's problem (the lobby's "This build can't be used", the build editor's inline
-// ones: `ProblemNote`), which has the problem's mark before it (`ProblemMark`).
-export component Message inherits Rectangle {
-    in property <string> text;
-    in property <color> tone: Theme.bad;
-    in property <TextHorizontalAlignment> horizontal-alignment: left;
-    in property <bool> mark;
-    property <length> lead: root.mark ? 9px : 0px;
-    property <bool> centered: root.horizontal-alignment == TextHorizontalAlignment.center;
-    height: 16px;
-    said := Text {
-        x: root.centered ? 0px : root.lead;
-        width: parent.width - (root.centered ? 0px : root.lead);
-        text: root.text;
-        color: root.tone;
-        font-family: Theme.body;
-        font-size: 12px;
-        horizontal-alignment: root.horizontal-alignment;
-        vertical-alignment: center;
-        overflow: elide;
-        opacity: root.text == "" ? 0 : 1;
-        animate opacity {
-            duration: Theme.brisk;
-            easing: ease-out;
-        }
-    }
-
-    // (Before the words wherever they start: at the left, where the middle's start, or where the right's start.)
-    ProblemMark {
-        x: root.centered ? max(0px, (root.width - min(said.preferred-width, root.width)) / 2 - 9px) : root.horizontal-alignment == TextHorizontalAlignment.right ? max(0px, root.width - min(said.preferred-width, said.width) - 9px) : 0px;
-        y: (root.height - 5px) / 2;
-        visible: root.mark && root.text != "";
-    }
-}
-
-// What is wrong with a build as it stands, said in its editor (docs/design/app-ui.md §2.66): at a strip's top right of
-// the item it describes (the ruleset's with the game's rules'), and on a phone, which has no strip, in the header of the
-// pane of the part of the build it is about (the game's rules' alone). One look for both: the problem's mark, then its
-// words in the error red, at the right of the place it has (which is there when it says nothing: nothing moves when it
-// does), cut with an ellipsis where they don't fit.
-export component ProblemNote inherits Message {
-    mark: true;
-    horizontal-alignment: right;
-}
-
-// Why what was asked of the item a build editor's strip describes wasn't done, or can't be ("Needs 70 MB", "Giga
-// limit reached", "Overlaps a program"): at the strip's top right in the error red, with no problem's mark (§2.66).
-// Every tab's strip has it in the same place. Where there is none, `problem`, what the build's problems have against
-// the item (the ruleset's among them), said as a problem is (`ProblemNote`).
-export component Refusal inherits Rectangle {
-    in property <string> text;
-    in property <string> problem;
-    height: 20px;
-    ProblemNote {
-        x: 0;
-        y: (parent.height - self.height) / 2;
-        width: parent.width;
-        visible: root.text == "";
-        text: root.problem;
-    }
-
-    Text {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        text: root.text;
-        color: Theme.bad;
-        font-family: Theme.body;
-        font-size: 12px;
-        font-weight: 500;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-}
-
-// A name or a value the app gives (a player, a build): one line, cut with an ellipsis.
-export component Value inherits Text {
-    color: Theme.text;
-    font-family: Theme.body;
-    font-size: 14px;
-    font-weight: 600;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
-// A code, a number, a time: fixed-width digits.
-export component Mono inherits Text {
-    color: Theme.text;
-    font-family: Theme.mono;
-    font-size: 13px;
-    font-weight: 700;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
-// A dialog's or a menu's heading.
-export component Heading inherits Text {
-    property <bool> over: Theme.audit && self.preferred-width > self.width + 0.5px;
-    color: Theme.text;
-    font-family: Theme.display;
-    font-size: 20px;
-    font-weight: Theme.display-bold;
-    letter-spacing: Theme.title-tracking * 0.7;
-    vertical-alignment: center;
-    overflow: elide;
-    changed over => {
-        if over {
-            Audit.clipped(self.text);
-        }
-    }
-}
 
 // A tag: PRACTICE, a new build's version.
 export component Pill inherits Rectangle {
@@ -222,31 +68,6 @@ export component Pill inherits Rectangle {
 }
 
 // ---- Controls -------------------------------------------------------------------------------------------
-
-// A button, 40 tall, as wide as its text and at least 120 (give it a `width` where it should be another: its
-// text is cut to it), as tayne has it.
-export component Button inherits PlainButton {
-    // 52 tall (a phone's READY).
-    in property <bool> big;
-    // A tool inside a panel or a bar (a build's EDIT and ⋯, the editor's tab bar's): 32 tall and as wide as its
-    // words, on a desktop; an upright phone's is the standard 40, to be tapped (sideways it stays compact, its tap
-    // reaching to 44 as every control's). (docs/design/app-ui.md §2.87: three sizes, compact, standard and big.)
-    in property <bool> compact;
-    // Its right side square, uncut: the left half of a split button, whose arrow beside it has the cut (WATCH).
-    in property <bool> square;
-    property <bool> small: root.compact && !Theme.phone;
-    property <bool> over: Theme.audit && root.cut;
-    pad: root.small ? 12px : 16px;
-    least: root.small ? 32px : 120px;
-    notch: root.square ? 0px : (root.small ? 7px : 9px);
-    face: root.big ? 16px : root.small ? 12px : 13px;
-    height: root.big ? 52px : root.small ? 32px : 40px;
-    changed over => {
-        if over {
-            Audit.clipped(root.text);
-        }
-    }
-}
 
 // A list's ALL and NONE (docs/design/app-ui.md §2.69; the user: "the souls/crosses should be able to select
 // all/none"): two words in the version heads' letters at the right end of the line they are on, a hairline between,
@@ -315,42 +136,6 @@ export component AllNone inherits Rectangle {
     }
 }
 
-// A small word that is a control, on a line that was there (the build editor's CLEAR at the right end of a pane's
-// header: docs/design/app-ui.md §2.71), as the Navi tab's ALL and NONE are: in the panes' heads' letters, muted, the
-// cursor's color under the pointer; `enabled` off, dim, and the focus and the pointer pass it by. Its word is `pad` in
-// from each side of it; it takes a little more than its line (a phone's more, to be tapped), and nothing moves for it.
-export component WordButton inherits Rectangle {
-    in property <string> text;
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <bool> enabled: true;
-    out property <length> pad: 6px;
-    property <length> reach: Theme.handheld ? 6px : 2px;
-    height: 16px;
-    width: word.preferred-width + 2 * root.pad;
-    word := Text {
-        x: root.pad;
-        width: self.preferred-width;
-        text: root.text;
-        color: !root.enabled ? Theme.dim : hit.has-hover ? Theme.cursor : Theme.muted;
-        font-family: Theme.display;
-        font-size: 10px;
-        font-weight: Theme.display-bold;
-        letter-spacing: 0.8px;
-        vertical-alignment: center;
-    }
-
-    hit := Focusable {
-        x: 0;
-        y: -root.reach;
-        width: root.width;
-        height: root.height + 2 * root.reach;
-        nav: root.nav;
-        nav-index: root.nav-index;
-        enabled: root.enabled;
-    }
-}
-
 // A value between two arrows, as tayne has it.
 export component Stepper inherits PlainStepper {
     // Fixed-width digits (a number).
@@ -358,17 +143,11 @@ export component Stepper inherits PlainStepper {
     // The header's game: larger, in the display face. (It slides only when it changes: a screen's header is made anew
     // with the screen, and the game it shows, the same as the last one's, stays still.)
     in property <bool> title;
-    property <bool> over: Theme.audit && root.cut;
     calm: root.title;
     family: root.numeric ? Theme.mono : (root.title ? Theme.display : Theme.body);
     face: root.title ? 16px : 14px;
     weight: root.title ? Theme.display-bold : 700;
     tracking: root.title ? 0.6px : 0px;
-    changed over => {
-        if over {
-            Audit.clipped(root.value);
-        }
-    }
 }
 
 // One of two: off and on, enhanced and original; or of three, where it has a third. Taken (Enter), Left and Right
@@ -580,441 +359,17 @@ export component Field inherits PlainField {
     worded: root.code;
 }
 
-// ---- Rows -----------------------------------------------------------------------------------------------
-
-// A row's own back: lit under the pointer, and marked where the row is the chosen one and no `Marker` slides
-// over its list.
-export component RowBack inherits Rectangle {
-    in property <bool> chosen;
-    in property <bool> hover;
-    Rectangle {
-        background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : root.hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
-    }
-
-    Rectangle {
-        x: 0;
-        width: 2px;
-        background: root.chosen ? Theme.cursor : transparent;
-    }
-}
-
-// A list row of one text, 44 tall: a row of a short list, each focusable by itself (`nav-index` its place).
-export component Row inherits Rectangle {
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <string> text;
-    in property <bool> chosen;
-    out property <bool> focused: hit.focused;
-    height: Theme.row;
-    RowBack {
-        chosen: root.chosen;
-        hover: hit.has-hover;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
-    Value {
-        x: 12px;
-        width: parent.width - 24px;
-        text: root.text;
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        nav-index: root.nav-index;
-    }
-}
-
-// An item of a menu: the main menu's (`big`: 96 tall, a phone's 68, in `Theme.menu-word`) and a menu overlay's (48
-// tall). The one the cursor or the pointer is on is lit: its bar grows and its tint sweeps in from the left.
-export component MenuItem inherits Rectangle {
-    in property <string> text;
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <bool> big;
-    in property <bool> danger;
-    out property <bool> on: Nav.shown ? hit.focused : hit.has-hover;
-    property <bool> over: Theme.audit && label.preferred-width > label.width + 0.5px;
+// An item of a menu, as tayne has it: a menu overlay's (48 tall), and the main menu's (`big`: 96 tall, a phone's 68, in
+// `Theme.menu-word`).
+export component MenuItem inherits PlainMenuItem {
     height: !root.big ? 48px : (Theme.handheld ? 68px : 96px);
-    Rectangle {
-        x: 0;
-        width: root.on ? parent.width : 0px;
-        background: @linear-gradient(90deg, Theme.tint 0%, Theme.clear 100%);
-        opacity: root.on ? 1 : 0;
-        animate width, opacity {
-            duration: Theme.brisk;
-            easing: ease-out;
-        }
-    }
-
-    Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.on ? parent.height : 0px;
-        background: Theme.cursor;
-        animate height {
-            duration: Theme.quick;
-            easing: ease-out;
-        }
-    }
-
-    label := Text {
-        x: root.big && !Theme.handheld ? 24px : 16px;
-        width: parent.width - self.x - 8px;
-        text: root.text;
-        color: root.danger ? Theme.bad : (root.on || !root.big ? Theme.text : Theme.muted);
-        font-family: Theme.display;
-        font-size: !root.big ? 14px : Theme.menu-word;
-        font-weight: Theme.display-bold;
-        letter-spacing: !root.big ? 0.9px : Theme.menu-tracking;
-        vertical-alignment: center;
-        overflow: elide;
-        animate color {
-            duration: Theme.quick;
-        }
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        nav-index: root.nav-index;
-    }
-
-    changed over => {
-        if over {
-            Audit.clipped(root.text);
-        }
-    }
+    pad: root.big && !Theme.handheld ? 24px : 16px;
+    face: !root.big ? 14px : Theme.menu-word;
+    tracking: !root.big ? 0.9px : Theme.menu-tracking;
 }
 
-// A row of a menu overlay: a label and a value between arrows (the practice menu's).
-export component OptionRow inherits Rectangle {
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <string> label;
-    in property <string> value;
-    in property <length> value-width: 170px;
-    height: Theme.row;
-    Value {
-        x: 12px;
-        width: parent.width - root.value-width - 104px;
-        text: root.label;
-    }
-
-    Stepper {
-        x: parent.width - self.width - 8px;
-        nav: root.nav;
-        nav-index: root.nav-index;
-        value: root.value;
-        value-width: root.value-width;
-    }
-}
-
-// ---- Frames ---------------------------------------------------------------------------------------------
-
-// A tab of a `TabBar`: its word, whether it can be gone to (one that can't stays in its place, greyed), and
-// whether something in it is wrong (a mark in the error red by its word).
-export struct Tab {
-    text: string,
-    enabled: bool,
-    flagged: bool,
-}
-
-// One tab.
-component TabItem inherits Rectangle {
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <Tab> tab;
-    in property <bool> chosen;
-    in property <bool> upper;
-    property <bool> over: Theme.audit && label.preferred-width > label.width + 0.5px;
-    height: 40px;
-    width: label.preferred-width + (Theme.handheld ? 20px : 32px);
-    label := Text {
-        text: root.upper ? I18n.upper(root.tab.text) : root.tab.text;
-        color: !root.tab.enabled ? Theme.dim : (root.chosen ? Theme.text : Theme.muted);
-        font-family: Theme.display;
-        font-size: Theme.handheld ? 11px : 13px;
-        font-weight: Theme.display-bold;
-        letter-spacing: Theme.cjk ? 0.3px : (Theme.handheld ? 0.6px : 1px);
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        animate color {
-            duration: Theme.brisk;
-        }
-    }
-
-    // (Something in the tab is wrong: the problem's mark at its word's upper right.)
-    ProblemMark {
-        x: parent.width - (Theme.handheld ? 9px : 13px);
-        y: 9px;
-        visible: root.tab.flagged && root.tab.enabled;
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        nav-index: root.nav-index;
-        enabled: root.tab.enabled;
-    }
-
-    changed over => {
-        if over {
-            Audit.clipped(root.tab.text);
-        }
-    }
-}
-
-// A row of tabs over what they switch (a build's editor): the chosen one's underline slides to the next. Each
-// tab is a control (`nav`, its index its place); the screen switches on `activate`, and on the shoulders. Where
-// the tabs are wider than the bar (five of them on a phone, or four in a long language), the bar is a window on
-// them, which moves to keep the chosen tab whole and in its middle: no tab's word is ever cut, and the one
-// before and the one after show enough to be tapped.
-export component TabBar inherits Rectangle {
-    in property <Control> nav;
-    in property <[Tab]> tabs;
-    in property <int> chosen;
-    // It is in the header's row (a phone held sideways): no line of its own under it (the header's is), and its ends
-    // fade into the header's bar.
-    in property <bool> headed;
-    // Its tabs' words are set in capitals here (a ruleset's categories, by their names as the game has them).
-    in property <bool> upper;
-    property <color> fade: root.headed ? Theme.ground-top.mix(Theme.bar.with-alpha(1), 0.28) : Theme.ground-top;
-    // Where the chosen tab is: the underline's place.
-    property <length> under-x;
-    property <length> under-width;
-    // How wide the tabs are, side by side (what is right of them is free: the build editor's says the ruleset's
-    // problems there).
-    out property <length> tabs-width: row.preferred-width;
-    // How far the tabs are moved to the left.
-    property <length> shift: clamp(root.under-x + root.under-width / 2 - self.width / 2, 0px, max(0px, row.preferred-width - self.width));
-    height: 40px;
-    Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        visible: !root.headed;
-        background: Theme.line;
-    }
-
-    Rectangle {
-        clip: true;
-        Rectangle {
-            x: -root.shift;
-            width: max(root.width, row.preferred-width);
-            animate x {
-                duration: Theme.brisk;
-                easing: ease-out;
-            }
-            row := HorizontalLayout {
-                alignment: start;
-                spacing: Theme.handheld ? 0px : 4px;
-                for tab[i] in root.tabs: TabItem {
-                    property <int> picked: root.chosen;
-                    function say() {
-                        if i == root.chosen {
-                            root.under-x = self.x;
-                            root.under-width = self.width;
-                        }
-                    }
-                    nav: root.nav;
-                    nav-index: i;
-                    tab: tab;
-                    chosen: i == root.chosen;
-                    upper: root.upper;
-                    init => {
-                        say();
-                    }
-                    changed picked => {
-                        say();
-                    }
-                    changed x => {
-                        say();
-                    }
-                    changed width => {
-                        say();
-                    }
-
-                    Rectangle { }  // (Copied in: docs/app.md §14.)
-                }
-            }
-
-            Rectangle {
-                x: root.under-x;
-                y: parent.height - 3px;
-                width: root.under-width;
-                height: 3px;
-                background: Theme.cursor;
-                animate x, width {
-                    duration: Theme.brisk;
-                    easing: ease-out;
-                }
-            }
-        }
-
-        // Where there are more tabs past an end of the window, that end fades: a tab's word there is on its way
-        // out, not cut by an edge.
-        Rectangle {
-            x: 0px;
-            width: 36px;
-            height: parent.height - 1px;
-            y: 0px;
-            visible: root.shift > 0px;
-            background: @linear-gradient(90deg, root.fade 0%, root.fade.with-alpha(0) 100%);
-        }
-
-        Rectangle {
-            x: parent.width - self.width;
-            width: 36px;
-            height: parent.height - 1px;
-            y: 0px;
-            visible: root.shift < row.preferred-width - root.width;
-            background: @linear-gradient(90deg, root.fade.with-alpha(0) 0%, root.fade 100%);
-        }
-    }
-}
-
-// A panel's back: the cut corner, the line, and the short cyan accent at its top left, which draws from the
-// left as the panel arrives. `side` gives it a player's color along its top in place of the accent (1 or 2).
-export component PanelBack inherits Rectangle {
-    in property <length> cut: 12px;
-    in property <bool> accent: true;
-    in property <int> side;
-    in property <brush> fill: Theme.panel;
-    draw := Tween {
-        delay: 60ms;
-        duration: Theme.settle;
-    }
-
-    Cut {
-        cut: root.cut;
-        background: root.fill;
-    }
-
-    Rectangle {
-        y: 1px;
-        height: 70%;
-        visible: root.side != 0;
-        background: root.side == 1 ? @linear-gradient(180deg, Theme.p1-tint 0%, transparent 100%) : @linear-gradient(180deg, Theme.p2-tint 0%, transparent 100%);
-    }
-
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: (root.side != 0 ? parent.width : 72px) * draw.t;
-        height: 2px;
-        visible: root.accent || root.side != 0;
-        background: root.side == 1 ? Theme.p1 : root.side == 2 ? Theme.p2 : @linear-gradient(90deg, Theme.cursor 0%, Theme.clear 100%);
-    }
-}
-
-// What a build holds sits in one of these (rule 11); the list to pick from beside it has no frame.
-export component Panel inherits Rectangle {
-    in property <length> cut: 12px;
-    in property <bool> accent: true;
-    in property <int> side;
-    PanelBack {
-        cut: root.cut;
-        accent: root.accent;
-        side: root.side;
-    }
-
-    @children
-}
-
-// A line across.
-export component Rule inherits Rectangle {
-    height: 1px;
-    background: Theme.line;
-}
-
-// A group's title over its line (a settings group, a menu's section). It sits nearer its own group than the
-// one above: 8 of room over it, but for a page's first.
-export component GroupTitle inherits Rectangle {
-    in property <string> text;
-    in property <bool> first;
-    property <length> lead: root.first ? 0px : 8px;
-    height: 22px + root.lead;
-    Label {
-        x: 0;
-        y: root.lead;
-        width: parent.width;
-        height: 20px;
-        text: root.text;
-    }
-
-    Rule {
-        y: parent.height - 1px;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-}
-
-// A progress bar: 4 tall, its fill lit, filling smoothly under a highlight that moves along it.
-export component Bar inherits Rectangle {
-    // 0 to 1.
-    in property <float> value;
-    // Whether the fill slides to a new value: for a value that moves in steps. One that moves every frame (an
-    // export's) is shown as it is: a slide begun again each frame never gets anywhere.
-    in property <bool> smooth: true;
-    property <float> sweep: Theme.motion && root.value < 1 ? mod(animation-tick(), 1.1s) / 1.1s : 0;
-    height: 4px;
-    Rectangle {
-        background: Theme.raised;
-    }
-
-    fill := Rectangle {
-        x: 0;
-        width: parent.width * clamp(root.value, 0, 1);
-        background: Theme.cursor;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: Theme.glow;
-        clip: true;
-        animate width {
-            duration: root.smooth ? Theme.brisk : 0ms;
-            easing: ease-out;
-        }
-        Rectangle {
-            x: root.sweep * (parent.width + 56px) - 56px;
-            width: 56px;
-            background: @linear-gradient(90deg, #ffffff00 0%, #ffffffc0 50%, #ffffff00 100%);
-            visible: Theme.motion && root.value < 1;
-        }
-    }
-}
-
-// The connection's four bars: how many are lit (0 to 4), green, then amber, then red as the link worsens.
-export component Bars inherits Rectangle {
-    in property <int> level: 4;
-    property <color> tone: root.level >= 3 ? Theme.good : root.level == 2 ? Theme.action : Theme.bad;
-    width: 22px;
-    height: 14px;
-    Rectangle {
-        x: 0;
-        y: 9px;
-        width: 4px;
-        height: 5px;
-        background: root.level >= 1 ? root.tone : Theme.dim;
-    }
-
-    Rectangle {
-        x: 6px;
-        y: 6px;
-        width: 4px;
-        height: 8px;
-        background: root.level >= 2 ? root.tone : Theme.dim;
-    }
-
-    Rectangle {
-        x: 12px;
-        y: 3px;
-        width: 4px;
-        height: 11px;
-        background: root.level >= 3 ? root.tone : Theme.dim;
-    }
-
-    Rectangle {
-        x: 18px;
-        y: 0;
-        width: 4px;
-        height: 14px;
-        background: root.level >= 4 ? root.tone : Theme.dim;
-    }
+// A row of tabs, as tayne has it. In the header's row (`headed`: a phone held sideways) its ends fade into the header's
+// bar.
+export component TabBar inherits PlainTabBar {
+    ground: root.headed ? Theme.ground-top.mix(Theme.bar.with-alpha(1), 0.28) : Theme.ground-top;
 }

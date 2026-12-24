@@ -2361,7 +2361,7 @@ fn match_keys(shell: &Shell, view: &PlayView) -> Vec<Hint> {
         false => out.extend([one(Buttons::L, "L"), one(Buttons::R, "R")]),
     }
     out.push(Hint { key: "Tab".into(), pad: pad_face(pad[at(Buttons::SELECT)]), text: view.get_show_builds_word(), ..Default::default() });
-    out.push(Hint { key: "Esc".into(), key2: key_cap(keys[at(Buttons::START)]).into(), pad: pad_face(pad[at(Buttons::START)]), text: view.get_menu_word() });
+    out.push(Hint { key: "Esc".into(), key2: key_cap(keys[at(Buttons::START)]).into(), pad: pad_face(pad[at(Buttons::START)]), text: view.get_menu_word(), ..Default::default() });
     out
 }
 

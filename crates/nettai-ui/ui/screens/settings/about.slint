@@ -7,10 +7,10 @@
 
 import { AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, I18n } from "../../theme.slint";
-import { Nav, Focusable, Control } from "../../nav.slint";
+import { Focusable, Control } from "../../nav.slint";
 import { Shell, Page, PadButton } from "../../shell.slint";
-import { Label, Note, Value, Mono, Heading, Button, ListView, Scrollbar, RowBack, RowTouch, PanelBack, GroupTitle } from "../../widgets.slint";
-import { Arrive, Tween } from "../../motion.slint";
+import { Note, Value, Mono, Heading, Button, ListView, Scrollbar, RowBack, RowTouch, PanelBack, GroupTitle, Sheet } from "../../widgets.slint";
+import { Arrive } from "../../motion.slint";
 
 // A package or a font in the list.
 export struct SoftwareRow {
@@ -309,53 +309,30 @@ export component AboutPage inherits Page {
 }
 
 // The same on a phone: a sheet from the bottom, opened by a tap on a row. Its controls' names begin `sheet.`.
-component LicenseSheet inherits Rectangle {
-    arrive := Tween {
-        duration: Theme.quick;
+component LicenseSheet inherits Sheet {
+    close: Control.sheet-close;
+    tall: root.height - Theme.header;
+
+    SoftwareHead {
+        x: 16px;
+        y: 16px;
+        width: root.width - 32px;
     }
 
-    TouchArea {
-        clicked => {
-            Nav.activate(Control.sheet-close, 0);
-        }
+    LicenseText {
+        x: 16px;
+        y: 96px;
+        width: root.width - 20px;
+        height: root.tall - 96px - 72px;
+        nav: Control.sheet-text;
     }
 
-    Rectangle {
-        background: Theme.shade;
-        opacity: arrive.t;
-    }
-
-    Rectangle {
-        x: 0;
-        y: Theme.header + (1 - arrive.t) * 24px;
-        height: parent.height - Theme.header;
-        opacity: arrive.t;
-        background: Theme.panel;
-        border-width: 1px;
-        border-color: Theme.line;
-        TouchArea { }
-
-        SoftwareHead {
-            x: 16px;
-            y: 16px;
-            width: parent.width - 32px;
-        }
-
-        LicenseText {
-            x: 16px;
-            y: 96px;
-            width: parent.width - 20px;
-            height: parent.height - 96px - 72px;
-            nav: Control.sheet-text;
-        }
-
-        Button {
-            x: 16px;
-            y: parent.height - 56px;
-            width: parent.width - 32px;
-            nav: Control.sheet-close;
-            text: I18n.upper(@tr("Close"));
-        }
+    Button {
+        x: 16px;
+        y: root.tall - 56px;
+        width: root.width - 32px;
+        nav: Control.sheet-close;
+        text: I18n.upper(@tr("Close"));
     }
 }
 

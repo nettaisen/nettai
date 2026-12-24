@@ -8,13 +8,13 @@
 // buttons, lit as they are held, in a corner of the picture. And the dummy that fights getting ready
 // (`PracticeGettingReady`), in the corner netplay's connection takes.
 
-import { Theme, Audit, I18n } from "../theme.slint";
-import { NavKind, Focusable, Control } from "../nav.slint";
-import { Shell } from "../shell.slint";
-import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, ScrollPage, Mono, Bar, Cut } from "../widgets.slint";
+import { Theme, I18n, Audit } from "../theme.slint";
+import { Bar, Button, ButtonKind, GroupTitle, Label, MenuItem, Mono, ScrollPage, Select, Stepper } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { InputDisplay } from "../inputs.slint";
+import { Control, Focusable, NavKind } from "../nav.slint";
 import { Tween } from "../motion.slint";
+import { Shell } from "../shell.slint";
 
 // What a row of the practice menu is.
 export enum PracticeOption {

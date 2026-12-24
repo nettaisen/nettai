@@ -499,10 +499,10 @@ bundled. **nettai** is everything else. They are apart so that an edit to the ap
 again, and so that the UI can be built without optimization (§14).
 
 Under both is [tayne](https://github.com/tangobattle/tayne), which nettai shares with Tango: the focus and the
-scrolling (its Rust), and the markup's `Focusable`, cursor, pages and lists, text field, buttons, steppers, sliders,
-selects, key caps and clocks (imported as `@tayne/…`). The app gives it two files: `ui/tayne/control.slint`, the
-app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces and durations by tayne's names. `nav.slint`,
-`motion.slint` and `widgets.slint` pass on what is tayne's beside what is nettai's own, so a screen imports from them
+scrolling (its Rust), and every component both apps have (its markup, imported as `@tayne/…`: tayne's README has
+which file has what). It holds no words: a component is given its text. The app gives it two files: `ui/tayne/control.slint`, the
+app's controls, and `ui/tayne/skin.slint`, the theme's colors, faces, sizes and durations by tayne's names. `nav.slint`,
+`motion.slint`, `widgets.slint` and `shell.slint` pass on what is tayne's beside what is nettai's own, so a screen imports from them
 as ever. What both apps should have goes in tayne.
 
     crates/nettai-ui/ui/theme.slint       the colors, the type, the metrics, the durations (§10)
@@ -2542,11 +2542,11 @@ defaults (BN6's), and one whose file doesn't read is too, with the reason in the
   the rest the theme's colors read where they were constants), and the bundled faces 1.8 MB more (M PLUS 1 at 800,
   with its Japanese; since replaced by Corporate Logo at 700, 2.8 MB).
 
-**The components** (widgets.slint, shell.slint):
+**The components** (widgets.slint, shell.slint; most are tayne's, §2):
 
 | Component | What it is |
 |---|---|
-| `Cut`, `PanelBack`, `Panel` | The rectangle with one line and its bottom right corner cut (9 on a button, 12 on a panel, 18 on a dialog or a menu); a panel's back with the cyan accent, or a player's color; a panel with something in it |
+| `Cut`, `PanelBack` | The rectangle with one line and its bottom right corner cut (9 on a button, 12 on a panel, 18 on a dialog or a menu); a panel's back with the cyan accent, or a player's color |
 | `Button` | Default, the main action (amber), ghost, text (no fill and no line, its words muted until hovered or focused), unavailable (`enabled` off: the focus passes it by); `danger`, `big` |
 | `Field` | A text field (§11); `code`, a code's (fixed-width type, larger, tracked; what goes in it, while it is empty, in the body face) |
 | `Select` | A value box whose choices step with Left and Right and open as a list (`Shell::pick`: at most ten rows at once, fewer where the window has less room by the select; more scroll, and it opens with the chosen one in view); `focusable` off where its row is what is focused |
@@ -2555,13 +2555,14 @@ defaults (BN6's), and one whose file doesn't read is too, with the reason in the
 | `Slider` | A level, with its number in a box of its own |
 | `TabBar` | A row of tabs, the chosen one's underline sliding; a window on them where they are wider than it, an end with more past it fading |
 | `Row`, `RowBack`, `Marker`, `RowTouch`, `ListView` | A list row (44); a row's own back; the mark of the chosen row, which slides; a row's clicks; a list of any length, of which only the rows in view exist |
-| `MenuItem`, `OptionRow` | A menu's item; a label and a value between arrows |
+| `MenuItem`, `IconButton`, `CheckBox` | A menu's item; a button with a drawn sign; a check's box |
 | `ScrollPage` | A page that scrolls its controls into view |
 | `Label`, `Note`, `Message`, `Value`, `Mono`, `Heading`, `Pill`, `GroupTitle`, `Rule` | The text styles; a reserved line for a message; a tag; a group's title over its line |
 | `Bar`, `Bars` | A progress bar; the connection's four bars |
 | `Page`, `Header`, `Footer`, `Hint` | A menu screen; its header (Back, the title, the game) and footer (key hints, one status) |
 | `Picture` | Where the battle's picture goes (§1) |
-| `DialogFrame`, `MenuOverlay` | A dialog of a screen's own; a menu over the battle |
+| `DialogFrame`, `MenuOverlay`, `Popup`, `Sheet` | A dialog of a screen's own; a menu over the battle; what a select opens; a phone's sheet |
+| `SeekBar`, `Connection`, `LinkPanel` | A replay's bar; a match's connection in its corner; the panel over that |
 | `Backdrop`, `Cursor` | The ground, in the selected game's look, with its pattern (the grounds of a change of game sweeping in over it), behind everything, a battle that fills the window too (the user: "the backdrop should be behind the game at all times"); the bracket cursor |
 
 **The rules** (docs/design/app-ui.md §5) are built into them: a value has a box of a set width and is cut with an
@@ -2635,10 +2636,10 @@ Four rules hold for all of it:
 together) has a `Focusable` of its own under its control, named as the control is, and the control's own is
 turned off (`focusable: false` on a `Stepper` or a `Select`): the arrows' clicks still step it, a click anywhere
 else on the row activates it, and the list `Shell::pick` opens is as wide as the row. Practice's rows are so
-(`BuildOption` and `MenuRow` in practice.slint); `OptionRow` here is the other way, the stepper alone focused.
+(`BuildOption` and `MenuRow` in practice.slint).
 
 **What has run.** Everything the built screens use is in the screenshot pass and the motion probe (§13). The
-components no built screen uses yet (`TabBar`, `ListView`, `Panel`, `OptionRow`, `Count`, `Flash`, `Shake`, and
+components no built screen uses yet (`TabBar`, `ListView`, `Count`, `Flash`, `Shake`, and
 a `DialogFrame` of a screen's own with a `Field` and its scope) were drawn and walked once, in both, at the
 desktop's size and a phone's, in a harness that isn't in the tree (2026-10-12); it found the tab bar running off
 a phone's edge, which is fixed and now said by the pass. Play has since put `ListView`, `Flash` and a

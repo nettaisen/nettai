@@ -13,14 +13,14 @@
 // file's menu (`MatchMenu`), the two builds shown while Tab is held (`MatchPeek`), and how the match went once its
 // set is over (`MatchResult`).
 
-import { Theme, Audit, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable, Control } from "../nav.slint";
-import { Shell, Page, PadButton, Hint, Picture, DialogFrame, FaceButton } from "../shell.slint";
-import { Cut, Label, Note, Message, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, Seg, Select, Slider, MenuItem, RowBack, RowTouch, ListView, ScrollPage, PanelBack, Rule, Bars, ArrowDown, ProblemMark } from "../widgets.slint";
+import { Theme, I18n, Audit } from "../theme.slint";
+import { NavKind, Focusable, Control, Nav } from "../nav.slint";
+import { PadButton, Hint, DialogFrame, Page, Picture, Shell } from "../shell.slint";
+import { Value, ButtonKind, PanelBack, ArrowDown, ProblemMark, Bars, Button, Field, Label, ListView, MenuItem, Message, Mono, Note, ReadyMark, Rule, ScrollPage, Seg, Select, Slider, Stepper } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { SettingsView, BindBox } from "settings.slint";
-import { Arrive, Tween, Pulse, Flash, Count } from "../motion.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
+import { Arrive, Count, Flash, Tween } from "../motion.slint";
 
 // The part of Play shown.
 export enum PlayPart {
@@ -523,11 +523,6 @@ component LobbyCard inherits Rectangle {
     property <length> name-y: Theme.phone ? root.pad + 18px : Theme.sideways ? 22px : root.pad + 22px;
     property <length> build-y: Theme.phone ? root.pad + 52px : Theme.sideways ? 50px : root.pad + 66px;
     property <length> navi-y: Theme.phone ? root.pad + 78px : Theme.sideways ? 72px : root.pad + 95px;
-    stamp := Pulse {
-        seq: root.ready-seq;
-        duration: Theme.settle;
-    }
-
     PanelBack {
         side: root.side;
         accent: false;
@@ -575,34 +570,13 @@ component LobbyCard inherits Rectangle {
         font-weight: 400;
     }
 
-    mark := Rectangle {
+    mark := ReadyMark {
         x: parent.width - root.pad - self.width;
         y: parent.height - root.pad - self.height;
-        width: 144px;
-        height: 32px;
         visible: root.marked;
-        transform-scale: 1 + stamp.v * 0.16;
-        Rectangle {
-            border-width: 1px;
-            border-color: root.ready ? Theme.good : Theme.line;
-        }
-
-        Flash {
-            seq: root.ready-seq;
-            tone: Theme.good;
-
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-
-        Label {
-            x: 8px;
-            width: parent.width - 16px;
-            text: root.ready ? I18n.upper(@tr("Ready")) : I18n.upper(@tr("Not ready"));
-            color: root.ready ? Theme.good : Theme.muted;
-            font-size: 12px;
-            font-weight: 700;
-            horizontal-alignment: center;
-        }
+        ready: root.ready;
+        seq: root.ready-seq;
+        text: root.ready ? I18n.upper(@tr("Ready")) : I18n.upper(@tr("Not ready"));
     }
 }
 

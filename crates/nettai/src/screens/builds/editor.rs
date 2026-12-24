@@ -622,7 +622,7 @@ impl Editor {
             .map(|(i, tab)| {
                 let flagged = shown_on.iter().any(|on| on.contains(&i));
                 let word = slint::Model::row_data(&names, tab.id() as usize).unwrap_or_default();
-                nettai_ui::Tab { text: word, enabled: self.enabled(i), flagged }
+                nettai_ui::Tab { text: word, enabled: self.enabled(i), flagged, live: false }
             })
             .collect();
         let (ruleset, missing) = self.draft.ruleset_shown(shell);
