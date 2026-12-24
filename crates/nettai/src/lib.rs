@@ -21,7 +21,6 @@ mod contents;
 mod errors;
 mod games;
 mod given;
-mod haptics;
 mod http;
 mod input;
 mod lang;
@@ -133,7 +132,7 @@ fn open() -> Result<(), slint::PlatformError> {
     #[cfg(not(target_os = "android"))]
     select_backend(tour.is_some())?;
     #[cfg(target_os = "android")]
-    activity::select_backend()?;
+    tayne::device::set_platform()?;
     lang::register_fonts();
     let ui = AppWindow::new()?;
     #[cfg(target_arch = "wasm32")]
@@ -268,7 +267,7 @@ fn open() -> Result<(), slint::PlatformError> {
             // (Android's app back in front: its sound starts again, as the sound hears from `lifecycle`.)
             #[cfg(target_os = "android")]
             WindowEvent::Focused(true) => {
-                lifecycle::came_back();
+                lifecycle::came();
                 EventResult::Propagate
             }
             // (`NETTAI_PLAY_STATS`: whether the system says the window is covered, for the clock's figures.)

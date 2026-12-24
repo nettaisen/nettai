@@ -135,16 +135,16 @@ pub fn display_face(code: &str) -> &'static str {
 /// holds their files as WOFF2, and this unpacks them (nettai-render's `bundled`). Before the first window: the theme
 /// names them.
 pub fn register_fonts() {
-    use slint::fontique_011::fontique;
+    use slint::fontique_012::fontique;
     use nettai_render::vfont::Cut;
-    let mut collection = slint::fontique_011::shared_collection();
+    let mut collection = slint::fontique_012::shared_collection();
     let mut families = Vec::new();
     for cut in [Cut::Japanese, Cut::Simplified, Cut::Traditional] {
         let blob = fontique::Blob::new(std::sync::Arc::new(cut.data()));
         families.extend(collection.register_fonts(blob, None).into_iter().map(|(family, _)| family));
     }
-    for script in ["Hani", "Hira", "Kana"] {
-        collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_str_unchecked(script), None), families.iter().copied());
+    for script in [b"Hani", b"Hira", b"Kana"] {
+        collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None), families.iter().copied());
     }
     collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(nettai_render::bundled::m_plus_1_code())), None);
 }

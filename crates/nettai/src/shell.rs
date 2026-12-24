@@ -287,12 +287,12 @@ pub struct Shell {
     pub probe_motion: bool,
     /// A screen has something running that must keep its time whatever covers the window (a link to another
     /// player, before and between their battles): the app isn't napped while this is set, as it isn't while a
-    /// battle runs (`crate::lifecycle::Awake`).
+    /// battle runs (`tayne::device::Awake`).
     pub stay_awake: bool,
     /// The app's update: checked for, downloaded and installed at the loading screen as the app starts
     /// (kickup).
     pub updates: kickup::Updater,
-    awake: Option<crate::lifecycle::Awake>,
+    awake: Option<tayne::device::Awake>,
     /// This frame is being drawn (the window's rendering runs it). When the window isn't drawn (minimized,
     /// hidden, covered), a timer runs the frames instead, and no picture is presented in them: there is no
     /// frame to show it in, and the window's OpenGL isn't the thread's.
@@ -1792,7 +1792,7 @@ impl App {
         // (The finger came down on a button, or slid onto another: a light tap felt, on a phone.)
         let under = self.shell.touch.under(finger);
         if under.is_some() && under != was_under {
-            crate::haptics::tap();
+            tayne::device::tap();
         }
         self.shell.show_pad();
         taken
@@ -2023,7 +2023,7 @@ impl App {
         // What must keep its time whatever covers the window: a battle, a screen's link, the screenshot pass.
         let awake = self.shell.battle.is_some() || self.shell.loading_battle() || self.shell.stay_awake || self.shell.still;
         if awake != self.shell.awake.is_some() {
-            self.shell.awake = awake.then(crate::lifecycle::Awake::new);
+            self.shell.awake = awake.then(|| tayne::device::Awake::new("a battle is running"));
         }
         // The battle: loading behind the cards, or running.
         if let Some((owner, event)) = self.shell.load_battle(now) {

@@ -37,14 +37,14 @@ nettai-content-api = { path = "../nettai-content-api" }
 # The audio device (`Output`: the `playback` feature, audial).
 nettai-audio = { path = "../nettai-audio" }
 # The window's types (the features are nettai-ui's).
-slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-012"] }
 # Slint's winit backend, whose window events the app hears before Slint does (`on_winit_window_event`, the
 # window's own: `WinitWindowAccessor`), on every system: what `slint::winit_030` re-exports, used directly, as that
 # module (Slint's `unstable-winit-030`) doesn't build for Android. The version slint is, exactly.
-i-slint-backend-winit = { version = "=1.18.1", default-features = false }
+i-slint-backend-winit = { version = "=1.19.1", default-features = false }
 # The UI layer shared with Tango: the focus, and the markup's controls (docs/app.md §2); the player's files (chosen,
 # saved, dropped) and the clipboard. (Its Kotlin goes into the APK: packaging/android/package.sh.)
-tayne = { git = "https://github.com/tangobattle/tayne", features = ["files", "input"] }
+tayne = { git = "https://github.com/tangobattle/tayne", features = ["device", "files", "input"] }
 tayne-battlenetwork = { git = "https://github.com/tangobattle/tayne" }
 # Gamepads, one polled API on every system, in Rust: the controllers themselves over HID and USB on the desktop, the
 # browser's, GameController on iOS, Android's events. It says what goes wrong through `log`: it goes to the app's log
@@ -83,42 +83,24 @@ nettai-extract = { path = "../nettai-extract" }
 # The Legacy Collection from a computer nearby, to a device without it (`nearby.rs`; docs/app.md §17).
 nettai-nearby = { path = "../nettai-nearby" }
 
-# Android: Slint's winit backend set by the app (`select_backend`), as Slint's selector offers none there, with femtovg
-# on the activity's OpenGL ES (the version slint is, exactly); winit on the activity android-activity runs
-# (GameActivity: android/nettai/app/NettaiActivity.kt), whose entry point is the app's (`activity.rs`).
-# (The screenshot pass's window that doesn't take the keyboard: the selector's winit hook, which Android's selector
-# hasn't.)
+# The screenshot pass's window that doesn't take the keyboard: the selector's winit hook, which Android's selector
+# hasn't.
 [target.'cfg(not(target_os = "android"))'.dependencies]
-slint = { version = "1.18", default-features = false, features = ["unstable-winit-030"] }
+slint = { version = "1.19.1", default-features = false, features = ["unstable-winit-030"] }
 
+# Android: femtovg on the activity's OpenGL ES, by Slint's winit backend (the version slint is, exactly), which tayne
+# sets on the activity android-activity runs (android/nettai/app/NettaiActivity.kt).
 [target.'cfg(target_os = "android")'.dependencies]
-i-slint-backend-winit = { version = "=1.18.1", default-features = false, features = ["renderer-femtovg"] }
-winit = { version = "0.30", default-features = false, features = ["rwh_06", "android-game-activity"] }
-# The app's calls into Java and Java's into it (`activity.rs`: the safe area; `lifecycle.rs`: the window's screen
-# kept on, by android/nettai/lifecycle/NettaiAwake.kt; `haptics.rs`: the pad's taps, by
-# android/nettai/haptics/NettaiHaptics.kt), through JNI on the activity android-activity hands over.
-# (The Kotlin is the APK's: its Gradle build compiles every crate's android/ folder in.)
-jni = "0.22"
-# The context the crates' JNI is on (their pickers, nearby, the clipboard: they call an `android.app.Activity`'s
-# methods), which `android_main` sets to the activity: android-activity 0.6.1 sets the Application there.
-ndk-context = "0.1"
+i-slint-backend-winit = { version = "=1.19.1", default-features = false, features = ["renderer-femtovg"] }
 # reqwest checks certificates with Android's own verifier through this (the version reqwest's is), which calls its
 # Kotlin component in the APK through JNI: it is given the VM and the activity first (`android_main`).
 rustls-platform-verifier = "0.7"
 
-# macOS: the activity that keeps the app's time while a battle runs in a covered window (`lifecycle::Awake`). (In the
-# tree already, for the window.)
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
-
-# iOS: the idle timer (`lifecycle::Awake`); the app made active and its sound given back (`lifecycle::resumed`); the
-# pad's taps (`haptics.rs`: an impact feedback generator). (In the tree already, for the window.)
+# iOS: the app made active and its sound given back (`lifecycle::resumed`). (In the tree already, for the window.)
 [target.'cfg(target_os = "ios")'.dependencies]
-objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSNotification", "NSObject", "NSOperation", "NSString"] }
-objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSessionTypes"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

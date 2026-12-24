@@ -11,7 +11,7 @@ description = "The nettai app's UI: its Slint files compiled to Rust, with its f
 
 [dependencies]
 # Slint on winit (the app reaches winit's events itself, through Slint's winit backend: crates/nettai).
-slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011"] }
+slint = { version = "1.19.1", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-012"] }
 
 # The renderer: femtovg, on OpenGL (WebGL in a browser); on iOS, where Slint has no OpenGL, on wgpu (Metal), which tells
 # when it draws, as the app's clock asks (docs/app.md §1), only with `unstable-wgpu-30` (without it the window drew
@@ -19,10 +19,10 @@ slint = { version = "1.18", default-features = false, features = ["std", "backen
 # there, since Skia can't have the UI changed in its rendering notifier, where the app's frame runs: a component
 # dropped there panics in it.) The app draws the same on each.
 [target.'cfg(not(target_os = "ios"))'.dependencies]
-slint = { version = "1.18", default-features = false, features = ["renderer-femtovg"] }
+slint = { version = "1.19.1", default-features = false, features = ["renderer-femtovg"] }
 [target.'cfg(target_os = "ios")'.dependencies]
-slint = { version = "1.18", default-features = false, features = ["renderer-femtovg-wgpu", "unstable-wgpu-30"] }
+slint = { version = "1.19.1", default-features = false, features = ["renderer-femtovg-wgpu", "unstable-wgpu-30"] }
 
 [build-dependencies]
-slint-build = "1.18"
+slint-build = "1.19.1"
 tayne-build = { git = "https://github.com/tangobattle/tayne" }

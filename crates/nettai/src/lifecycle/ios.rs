@@ -1,5 +1,4 @@
-//! iOS: the idle timer turned off while an [`crate::lifecycle::Awake`] is held (the screen kept on), and the app made active
-//! again or its sound given back, heard through the system's notifications.
+//! iOS: the app made active again or its sound given back, heard through the system's notifications.
 
 use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
 use std::ptr::NonNull;
@@ -27,27 +26,4 @@ pub fn watch() {
             std::mem::forget(observer);
         }
     });
-}
-
-pub struct Held;
-
-impl Held {
-    pub fn new() -> Held {
-        keep_screen_on(true);
-        Held
-    }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        keep_screen_on(false);
-    }
-}
-
-/// The idle timer off (or on again); what goes wrong is logged.
-fn keep_screen_on(on: bool) {
-    match objc2::MainThreadMarker::new() {
-        Some(main) => objc2_ui_kit::UIApplication::sharedApplication(main).setIdleTimerDisabled(on),
-        None => log::warn!("keeping the screen on: not on the main thread"),
-    }
 }

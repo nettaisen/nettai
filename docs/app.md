@@ -73,7 +73,7 @@ variables are for development:
 `AfterRendering` notes that the frame was drawn and asks for the next one, so the app runs at the display's rate:
 120 frames a second on this Mac's display. A frame shows the picture presented for it, not the previous frame's.
 
-**The app keeps its time while something runs** (the app's `lifecycle::Awake`). macOS gives an app that isn't in front, or whose
+**The app keeps its time while something runs** (`tayne::device::Awake`). macOS gives an app that isn't in front, or whose
 window is covered, the lowest priority and delays its timers (App Nap); on a busy machine it then gets no time at
 all. The screenshot pass found it: covered by another window while builds loaded the machine (load average 170),
 it stopped mid-walk, in the middle of a frame, and never went on. So while a battle is loading or running, while
@@ -1423,7 +1423,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
     winit backend builds Skia there too and picks it first, so the app names femtovg on wgpu (`lib.rs`). The
     picture is an image as everywhere. wgpu is held at 30.0.0: 30.0.1's web dependencies want a js-sys newer than
     the one the web build's pinned wasm-bindgen takes. iOS 27's SDK refuses an app without the UIScene life cycle;
-    Slint 1.18's winit backend has the scene delegate (`SlintWindowSceneDelegate`), which Info.plist's
+    Slint's winit backend has the scene delegate (`SlintWindowSceneDelegate`), which Info.plist's
     `UIApplicationSceneManifest` names.
   - Android: winit too, which the app sets up itself (Slint's selector offers Android its android-activity backend
     alone), drawn by femtovg on OpenGL ES (below, "Android").
@@ -1463,15 +1463,15 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
     its companion, static by `@JvmStatic`). The APK's build compiles it (below); `android.app.Fragment` is
     deprecated, and present.
 - **The clipboard:** iOS's general pasteboard; Android's clipboard manager, on Java's main thread.
-- **Kept awake** (`lifecycle::Awake`): while a battle or a link runs, iOS's idle timer is off and Android's
-  window keeps the screen on (`FLAG_KEEP_SCREEN_ON`, set on the activity's thread by the app's
-  `NettaiAwake.kt`: android-activity's own `set_window_flags` waits forever when called from the app's loop, as it
+- **Kept awake** (`tayne::device::Awake`): while a battle or a link runs, iOS's idle timer is off and Android's
+  window keeps the screen on (`FLAG_KEEP_SCREEN_ON`, set on the activity's thread by
+  tayne's `Activity.kt`: android-activity's own `set_window_flags` waits forever when called from the app's loop, as it
   takes for writing the lock its loop holds for reading).
-- **Haptics** (`haptics.rs`): a finger that comes down on a button of the on-screen pad, or slides onto another, is
+- **Haptics** (`tayne::device::tap`): a finger that comes down on a button of the on-screen pad, or slides onto another, is
   a light tap felt (`App::touched`, from what each finger holds: `TouchPad::under`), upright and sideways alike. iOS
   plays a light impact (`UIImpactFeedbackGenerator`, made once on the main thread, where the touches come, and kept
   prepared); Android's window's view performs a keyboard tap (`HapticFeedbackConstants.KEYBOARD_TAP`), posted to the
-  activity's thread by the app's `NettaiHaptics.kt`. Neither is waited on, and each system plays nothing where its
+  activity's thread by tayne's `Activity.kt`. Neither is waited on, and each system plays nothing where its
   player turned such feedback off (iOS's System Haptics; Android's Touch feedback, which a view's feedback follows).
   The mouse on the pad, the desktop and a browser have none. Not felt yet: neither runs on a device.
 - **Sound:** cpal plays through CoreAudio on iOS and AAudio on Android (audial keeps the device open). On iOS the
@@ -1520,7 +1520,7 @@ run in the emulator (below, "Android"). What builds: the whole app, for iOS (typ
 `android_main` (`activity.rs`) keeps the activity first, sets up the certificate verifier
 (`rustls_platform_verifier::android::init_with_env`) and runs `nettai::run` under tokio, as the desktop's `main`
 does. android-activity puts stdout and stderr on logcat (tagged RustStdoutStderr), and a panic of that thread
-(RustPanic). The activity is `nettai.app.NettaiActivity` (Kotlin, crates/nettai/android), a GameActivity:
+(RustPanic). The activity is `nettai.app.NettaiActivity` (Kotlin, crates/nettai/android), made of tayne's `Activity`, a GameActivity:
 androidx.games' games-activity 4.4.0, the version android-activity 0.6's `game-activity` feature is written for
 (winit's is `android-game-activity`). The app's build script links the NDK's compiler-rt builtins there, whose
 outline atomics compiled C may call and rustc's `-nodefaultlibs` link leaves out.
@@ -1536,7 +1536,7 @@ GameActivity's Java side takes first (below); what winit 0.30's Android input la
   `resumed`); Slint's winit backend makes its windows once and keeps them. So the app's window waits for the
   activity's (Slint would make it at the loop's first wait, before there is one, fail, and drop it for good: the
   first runs drew nothing), and is hidden at each suspend and shown at each resume, which makes it anew on the new
-  surface (Slint drops a hidden window's surface when `SLINT_DESTROY_WINDOW_ON_HIDE` is set, which `NettaiActivity`
+  surface (Slint drops a hidden window's surface when `SLINT_DESTROY_WINDOW_ON_HIDE` is set, which tayne's `Activity`
   sets before the library loads). The loop is `run_event_loop_until_quit`, so the hidden window doesn't end it.
 - **Sound** pauses as the window loses focus and starts again as it gains it (`lifecycle::came_back`).
 - **The safe area:** Slint's winit backend has none on Android. GameActivity's surface is the whole window, under
@@ -1555,8 +1555,8 @@ GameActivity's Java side takes first (below); what winit 0.30's Android input la
   text (android-activity's text events are a TODO in its Android backend), so the app has a text path of its own:
   the activity's surface (`KeySurface`) tells the keyboard it is a text field (`TYPE_CLASS_TEXT`, Done, no
   full-screen editor in landscape), and its input connection (`Typing`, a GameTextInput connection with no
-  listener) says each edit to native code (`NettaiActivity.typed`: letters erased before and after the cursor, and
-  text typed), which the app's thread dispatches to Slint as keys in the order they came (`activity.rs`: Backspace,
+  listener) says each edit to native code (tayne's `Activity.typed`: letters erased before and after the cursor, and
+  text typed), which the app's thread dispatches to Slint as keys in the order they came (`tayne::device`: Backspace,
   Delete, the text; a line break is Enter). What is being composed is typed into the field as it goes and typed
   over as it changes; once nothing is, the keyboard's own text is emptied, so it sees an empty field and a delete
   past it is the field's. So composing keyboards type (pinyin, kana, the clipboard's text, suggestions); a
@@ -1584,8 +1584,8 @@ what goes in, in `target/package/android`:
 then runs Gradle in packaging/android on them (their paths as `-P` properties): `gradlew`, the wrapper, fetches
 Gradle 9.8.1 and checks its zip's SHA-256; `build.gradle.kts` is AGP 9.5.0 with its own Kotlin (2.2.10), on a
 JDK 17 (`JAVA_HOME`). Gradle
-- compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`, `NettaiAwake` and `NettaiHaptics`),
-  anypad's `Gamepads`, kickup's `Kickup` and tayne's `Files`, from the source cargo has of them;
+- compiles every crate's `android/**/*.kt` (the app's `NettaiActivity`),
+  anypad's `Gamepads`, kickup's `Kickup` and tayne's `Activity` and `Files`, from the source cargo has of them;
 - adds GameActivity (`androidx.games:games-activity:4.4.0`), AppCompat (`androidx.appcompat:appcompat:1.7.1`,
   GameActivity's base class) and the verifier's AAR;
 - shrinks the code and resources with R8 (`proguard-rules.pro` keeps what native code finds by name: the crates'
@@ -1593,7 +1593,7 @@ JDK 17 (`JAVA_HOME`). Gradle
   the hand-built APK's was 2.3 MB of Kotlin's standard library unshrunk;
 - merges the manifest (`AndroidManifest.xml`: INTERNET; REQUEST_INSTALL_PACKAGES and
   UPDATE_PACKAGES_WITHOUT_USER_ACTION, the app's update (§19); OpenGL ES 3; touch screen and gamepad optional; both
-  orientations; `configChanges` so the activity isn't made again as the phone turns; AppCompat's theme, which
+  orientations; `configChanges` so the activity isn't made again as the phone turns or the font size changes; AppCompat's theme, which
   GameActivity needs; the verifier's network security config);
 - stores the library uncompressed (Android maps it from the APK), aligned for 16 KB pages, and signs the APK with
   `NETTAI_ANDROID_KEYSTORE` (its password and key alias in `NETTAI_ANDROID_KEYSTORE_PASSWORD`,
