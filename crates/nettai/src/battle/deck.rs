@@ -8,6 +8,8 @@ use crate::input::{Bindings, Buttons, TouchPad};
 use crate::nav::Rect;
 use nettai_battle::Battle;
 use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
+use nettai_battle::custom::layer::Target;
+use nettai_content_api::ChipHandle;
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Item, Kind, Room, Shape};
@@ -18,20 +20,24 @@ use nettai_ui::{DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Duration;
+use web_time::Instant;
 
 /// What the window keeps of a battle's deck.
 #[derive(Default)]
 pub struct DeckState {
     /// The items as the window has them, and what they were made of.
     shown: Rc<VecModel<DeckItem>>,
-    made_of: Option<(Vec<Item>, Buttons, &'static str, bool)>,
+    made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool)>,
+    glides: Glides,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
     emotion: Option<(Image, slint::Image)>,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
-    /// It is on something a click takes that isn't the custom screen's.
-    over_key: bool,
+    /// Where the mouse is on the deck, and where it or a finger went down on it.
+    over: Option<(f32, f32)>,
+    down: Option<(f32, f32)>,
     /// On a phone: a keyboard or a gamepad was used since a finger last was, so the focus shows.
     keyed: bool,
 }
@@ -46,6 +52,109 @@ pub struct Made<'a> {
     /// Who the player is against, by name.
     pub opponent: &'a slint::SharedString,
     pub held: Buttons,
+    pub now: Instant,
+    /// Things move (the player's Reduce motion is off).
+    pub motion: bool,
+}
+
+/// How an item is drawn away from its place now, and how much of it shows; and the pointer on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Moved {
+    dx: f32,
+    dy: f32,
+    shows: f32,
+    over: bool,
+    down: bool,
+}
+
+/// How long a chip takes to its new place, how long an item takes to show, and how far apart those of a deal do.
+const GLIDE: Duration = Duration::from_millis(220);
+const SHOW: Duration = Duration::from_millis(160);
+const APART: Duration = Duration::from_millis(28);
+
+/// The deck's own motion: a chip goes from where it was to where it is (the picks into the queue on OK, the queue up
+/// to the next chip's button), and what wasn't there shows in its place. None of it holds the battle or a press up:
+/// the items are where they are at once, and this is how they are drawn.
+#[derive(Default)]
+struct Glides {
+    room: Option<Room>,
+    fighting: bool,
+    /// Each item followed: what it is, where it was last, and its motion's start, offset and whether it shows anew.
+    was: HashMap<Followed, Seen>,
+}
+
+/// What an item is followed by: a chip its slot, a form its place in the list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Followed {
+    Chip(u8),
+    Form(u8),
+    Description,
+    Custom,
+}
+
+struct Seen {
+    chip: Option<ChipHandle>,
+    at: (f32, f32),
+    from: (f32, f32),
+    since: Instant,
+    shows_anew: bool,
+}
+
+impl Glides {
+    fn of(i: &Item) -> Option<Followed> {
+        match (i.kind, i.target) {
+            (Kind::Chip | Kind::Next, _) if !i.beside => i.slot.map(Followed::Chip),
+            (Kind::Form, Some(Target::Form(k))) => Some(Followed::Form(k)),
+            (Kind::Description, _) => Some(Followed::Description),
+            (Kind::Custom, _) => Some(Followed::Custom),
+            _ => None,
+        }
+    }
+
+    /// Each item's offset and how much of it shows at `now`.
+    fn follow(&mut self, items: &[Item], room: Room, now: Instant, motion: bool) -> Vec<(f32, f32, f32)> {
+        let fighting = items.iter().any(|i| i.kind == Kind::Next);
+        // (Another custom screen's chips are other chips; and in another room nothing moved, the room did.)
+        let another_room = self.room.replace(room) != Some(room);
+        if another_room || self.fighting && !fighting {
+            self.was.clear();
+        }
+        self.fighting = fighting;
+        let motion = motion && !another_room;
+        let mut fresh = 0;
+        let mut was = std::mem::take(&mut self.was);
+        items
+            .iter()
+            .map(|i| {
+                let Some(key) = Glides::of(i) else { return (0.0, 0.0, 1.0) };
+                // (By its middle: the next chip's button is bigger than a card.)
+                let at = i.at.middle();
+                let ease = |since: Instant, over: Duration| {
+                    let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
+                    (1.0 - t).powi(3)
+                };
+                let one = match was.remove(&key) {
+                    Some(one) if one.chip == i.chip && one.at == at => one,
+                    // (On its way already, it goes on from where it is drawn.)
+                    Some(one) if one.chip == i.chip && motion => {
+                        let left = ease(one.since, GLIDE);
+                        let from = (one.at.0 + one.from.0 * left - at.0, one.at.1 + one.from.1 * left - at.1);
+                        Seen { chip: i.chip, at, from, since: now, shows_anew: false }
+                    }
+                    _ => {
+                        fresh += 1;
+                        let since = if motion { now + APART * (fresh - 1) } else { now.checked_sub(GLIDE).unwrap_or(now) };
+                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion }
+                    }
+                };
+                let left = ease(one.since, GLIDE);
+                let shows = if one.shows_anew { 1.0 - ease(one.since, SHOW) } else { 1.0 };
+                let moved = (one.from.0 * left, one.from.1 * left, shows);
+                self.was.insert(key, one);
+                moved
+            })
+            .collect()
+    }
 }
 
 /// What a press on an item does, but the custom screen's own.
@@ -106,18 +215,27 @@ impl DeckState {
             Press::Key(bit) => Some((bit, Rect { x: corner.0 + i.at.x, y: corner.1 + i.at.y, w: i.at.w, h: i.at.h })),
             Press::Menu => None,
         }));
-        view.set_hand(self.over_key || player.pointer_on_target());
+        let on = |p: Option<(f32, f32)>, i: &Item| p.is_some_and(|(x, y)| i.at.holds(x, y)) && takes(i);
+        view.set_hand(items.iter().any(|i| on(self.over, i)));
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
         let focus = !room.touch || self.keyed;
-        let of = (items, made.held, made.lang, focus);
+        let moved = self.glides.follow(&items, room, made.now, made.motion);
+        let moved: Vec<Moved> = items
+            .iter()
+            .zip(moved)
+            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) })
+            .collect();
+        let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
         if self.made_of.as_ref() == Some(&of) && !emotion && !party {
             return;
         }
         let b = player.battle();
-        for (k, item) in of.0.iter().enumerate() {
-            let item = self.item(b, side, item, &made, room, focus);
+        for (k, (item, moved)) in of.0.iter().zip(&of.1).enumerate() {
+            let mut item = self.item(b, side, item, &made, room, focus);
+            (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
+            (item.over, item.down) = (moved.over, moved.down);
             match self.shown.row_data(k) {
                 Some(was) if was == item => {}
                 Some(_) => self.shown.set_row_data(k, item),
@@ -261,7 +379,12 @@ impl DeckState {
     pub fn point(&mut self, player: &mut Player, touch: &mut TouchPad, kind: PointerKind, button: PointerButton, x: f32, y: f32) -> Option<Press> {
         self.keyed = false;
         let under = player.deck_items().iter().find(|i| i.at.holds(x, y)).and_then(press_of);
-        self.over_key = under.is_some() && kind != PointerKind::Left;
+        self.over = (!matches!(kind, PointerKind::Left | PointerKind::Cancel)).then_some((x, y));
+        match kind {
+            PointerKind::Down => self.down = Some((x, y)),
+            PointerKind::Up | PointerKind::Cancel | PointerKind::Left => self.down = None,
+            _ => {}
+        }
         if self.pressing && matches!(kind, PointerKind::Up | PointerKind::Cancel | PointerKind::Left) {
             self.pressing = false;
             touch.press(None);
@@ -282,6 +405,11 @@ impl DeckState {
     pub fn keyed(&mut self, held: Buttons) {
         self.keyed |= !held.is_empty();
     }
+}
+
+/// Whether a click does something on an item now.
+fn takes(i: &Item) -> bool {
+    !i.dim && (i.target.is_some() || press_of(i).is_some())
 }
 
 /// An item's damage in words: the chip's, twice it where the navi doubles the next, and what the navi adds.
@@ -310,5 +438,43 @@ mod tests {
         assert_eq!(press_of(&item(Kind::Switch(1), Keys::empty())), Some(Press::Key(15)));
         assert_eq!(press_of(&item(Kind::Menu, Keys::empty())), Some(Press::Menu));
         assert_eq!(press_of(&item(Kind::Ok, Keys::empty())), None);
+    }
+
+    const ROOM: Room = Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false };
+
+    fn chip(kind: Kind, slot: u8, x: f32) -> Item {
+        Item { slot: Some(slot), at: nettai_frontend::deck::Place::new(x, 600.0, 100.0, 100.0), ..Item::of(kind) }
+    }
+
+    /// A chip that changes its place is drawn where it was and goes to where it is; one that wasn't there shows in
+    /// its place; with Reduce motion each is where it is at once.
+    #[test]
+    fn a_chip_goes_to_its_place() {
+        let start = Instant::now();
+        let end = start + GLIDE * 2;
+        let mut g = Glides::default();
+        assert_eq!(g.follow(&[chip(Kind::Chip, 3, 100.0)], ROOM, start, true), [(0.0, 0.0, 1.0)], "the room is new: nothing moves");
+        let queue = [chip(Kind::Next, 3, 900.0), chip(Kind::Chip, 5, 700.0)];
+        let moved = g.follow(&queue, ROOM, start, true);
+        assert_eq!(moved[0], (-800.0, 0.0, 1.0), "the chip is still where it was");
+        assert_eq!(moved[1], (0.0, 0.0, 0.0), "the new one doesn't show yet");
+        let half = g.follow(&queue, ROOM, start + GLIDE / 2, true);
+        assert!(half[0].0 > -800.0 && half[0].0 < 0.0 && half[1].2 > 0.0, "{half:?}");
+        assert_eq!(g.follow(&queue, ROOM, end, true), [(0.0, 0.0, 1.0); 2]);
+        // (The next custom screen's chip in that slot is another one, the same chip or not.)
+        assert_eq!(g.follow(&[chip(Kind::Chip, 3, 100.0)], ROOM, end, true), [(0.0, 0.0, 0.0)]);
+        let mut still = Glides::default();
+        still.follow(&[chip(Kind::Chip, 3, 100.0)], ROOM, start, false);
+        assert_eq!(still.follow(&queue, ROOM, start, false), [(0.0, 0.0, 1.0); 2]);
+    }
+
+    /// The mouse's hand is over what a click takes: a chip that can be picked, not one that can't, nor a plate.
+    #[test]
+    fn the_hand_is_over_what_a_click_takes() {
+        let pick = Item { target: Some(Target::Slot(0)), ..chip(Kind::Chip, 0, 0.0) };
+        assert!(takes(&pick));
+        assert!(!takes(&Item { dim: true, ..pick }));
+        assert!(!takes(&chip(Kind::Chip, 0, 0.0)), "the queue's take no click");
+        assert!(!takes(&Item::of(Kind::Me)) && takes(&Item::of(Kind::Menu)));
     }
 }

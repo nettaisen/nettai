@@ -131,6 +131,9 @@ pub struct Item {
     /// What it holds down in the fight.
     pub keys: Keys,
     pub chip: Option<ChipHandle>,
+    /// The slot of the custom screen a chip was dealt in, in the fight too: a
+    /// host can follow a chip from place to place by it.
+    pub slot: Option<u8>,
     pub code: Option<char>,
     pub damage: ShownDamage,
     /// What the navi adds to the next chip's damage, and whether it doubles
@@ -175,6 +178,7 @@ impl Item {
             target: None,
             keys: Keys::empty(),
             chip: None,
+            slot: None,
             code: None,
             damage: ShownDamage::None,
             bonus: 0,
@@ -381,7 +385,6 @@ impl Places {
             Shape::Upright => {
                 let m = self.cards.x;
                 self.cards.h = 112.0;
-                self.queued = (self.cards.w - 4.0 * self.gap) / 5.0;
                 self.pad = Place::new(m, h - 296.0, 204.0, 204.0);
                 self.ok = Place::new(w - m - 142.0, h - 296.0, 142.0, 130.0);
                 self.buster = Place::new(w - m - 122.0, h - 150.0, 102.0, 102.0);
@@ -598,6 +601,7 @@ impl Deck {
         Item {
             target: takes.then_some(target),
             chip: Some(chip.id),
+            slot: Some(s),
             code: code_letter(chip.code.0),
             damage: dealt.damage,
             regular: dealt.regular,
@@ -661,18 +665,19 @@ impl Deck {
         let card = |s: usize, k: usize, place: u8, at: Place| {
             let dealt = &self.dealt[s];
             let own = dealt.chip.filter(|c| Some(c.id) == hand.ids[k]);
-            Item { picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
+        // (More than have room at their width share it.)
+        let count = left.len().saturating_sub(1).max(1) as f32;
+        let queued = places.queued.min((places.cards.w - places.gap * (count - 1.0)) / count);
         for (j, &(s, k, place)) in left.iter().skip(1).enumerate() {
-            let x = places.cards.right() - (places.queued + places.gap) * (j + 1) as f32 + places.gap;
-            if x >= places.cards.x - 1.0 {
-                out.push(card(s as usize, k, place, Place::new(x, places.cards.y, places.queued, places.cards.h)));
-            }
+            let x = places.cards.right() - (queued + places.gap) * (j + 1) as f32 + places.gap;
+            out.push(card(s as usize, k, place, Place::new(x, places.cards.y, queued, places.cards.h)));
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
-        if let (Some(&(_, k, _)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { dim: !fighting, ..held(b, side, k, next) };
+        if let (Some(&(s, k, _)), Some(r)) = (left.first(), b.player(side)) {
+            next = Item { slot: Some(s), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
         }

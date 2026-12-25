@@ -54,7 +54,7 @@ fn start(app: &mut App) {
         viewer: 0,
         recorder: None,
         cards: None,
-        opponent: "Opponent".into(),
+        opponent: "TheOpponentsName".into(),
         full: true,
         music: BattleMusic::None,
         gate: None,
@@ -93,6 +93,19 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     shot(add, "first");
     add(SETTLE, click(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim, 0));
     shot(add, "picked");
+    // The mouse on a card, and off it.
+    let over = |is: fn(&Item) -> bool| -> Step {
+        Box::new(move |_, app, _| {
+            let mut app = app.borrow_mut();
+            let found = app.shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().into_iter().find(is));
+            if let Some(i) = found {
+                let (x, y) = i.at.middle();
+                app.shell.deck_pointer(2, 0, x, y);
+            }
+        })
+    };
+    add(SETTLE, over(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim));
+    shot(add, "over");
     add(SETTLE, click(slot(2), 1));
     shot(add, "description");
     add(SETTLE, click(slot(2), 0));
@@ -108,7 +121,24 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     for _ in 0..3 {
         add(SETTLE, click(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim, 0));
     }
+    // (Its own motion, a frame on the way: the picks to the queue.)
+    add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
     add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+    let shots = std::rc::Rc::new(std::cell::Cell::new(0));
+    for _ in 0..200 {
+        let shots = shots.clone();
+        add(
+            20,
+            Box::new(move |ui, app, tour| {
+                let fight = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Next));
+                if fight && shots.get() < 4 {
+                    drop(write(ui, tour, &format!("deck-queueing{}-{lang}-{size}", shots.get())));
+                    shots.set(shots.get() + 1);
+                }
+            }),
+        );
+    }
+    add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
     add(7000, Box::new(|_, _, _| {}));
     shot(add, "fight");
     add(12000, Box::new(|_, _, _| {}));

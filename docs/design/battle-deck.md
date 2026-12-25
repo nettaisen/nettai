@@ -36,6 +36,18 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
 - **A party battle** has the two switches under the player's plate, and the round's switches left.
 
+## 2.1 Motion and text
+
+- A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
+  as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
+- A new deal's cards, the forms, a description and Custom show in their places, a deal's one after another.
+- What the mouse or the focus is on rises and is lit, goes down as it is pressed, and a pick lights its card. The HP bar
+  leaves what was lost a moment. Custom breathes while it waits, and the clock is lit at each of its last ten seconds.
+- None of it holds a press or the battle up, and Reduce motion turns all of it off.
+- The mouse's cursor is a hand over what a click takes now.
+- A name too long for its place is drawn smaller, not cut. A description runs on as its language does, without the
+  game's own line breaks.
+
 ## 3. Playing it
 
 - **Mouse**: a click is a click on the picture's own targets. In the fight Custom, the next chip and the switches take

@@ -1028,6 +1028,29 @@ impl<'a> Names<'a> {
         out
     }
 
+    /// A description as running text: the game breaks its lines for a small box, inside a word too ("burn-", "ing"),
+    /// which goes together again; and Japanese and Chinese have no space between words.
+    fn passage(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        for line in s.lines() {
+            let (before, next) = (out.chars().rev().nth(1), line.chars().next());
+            if out.ends_with('-') {
+                // (A hyphen of its own stays: "Bass-Cross", "Cross-slice".)
+                if next.is_some_and(char::is_lowercase) && before.is_some_and(char::is_alphabetic) && before != next {
+                    out.pop();
+                }
+            } else if out.chars().next_back().is_some_and(|c| c.is_ascii()) && next.is_some_and(|c| c.is_ascii()) {
+                out.push(' ');
+            }
+            out.push_str(line);
+        }
+        Names::line(&out)
+    }
+
+    fn told(&self, key: &str, get: impl Fn(&Strings, &str) -> Option<String>) -> Option<String> {
+        self.strings.and_then(|s| get(s, key)).or_else(|| get(&self.content.strings, key)).map(|s| Names::passage(&s))
+    }
+
     /// A name by `key` from the language's table, else the content's, else
     /// the key, on one line.
     fn pick(&self, key: &str, get: impl Fn(&Strings, &str) -> Option<String>) -> String {
@@ -1062,18 +1085,18 @@ impl<'a> Names<'a> {
         self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
     }
 
-    /// What R says of a chip and of a form, and a navi's word on running, each on one line; none where the strings
+    /// What R says of a chip and of a form, and a navi's word on running, each as running text; none where the strings
     /// have none.
     pub fn chip_description(&self, chip: nettai_content_api::ChipHandle) -> Option<String> {
-        self.found(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.description.clone()))
+        self.told(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.description.clone()))
     }
 
     pub fn form_description(&self, form: nettai_content_api::FormHandle) -> Option<String> {
-        self.found(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.description.clone()))
+        self.told(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.description.clone()))
     }
 
     pub fn run_message(&self, navi: nettai_content_api::NaviHandle) -> Option<String> {
-        self.found(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.run_message.clone()))
+        self.told(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.run_message.clone()))
     }
 
     pub fn form(&self, form: nettai_content_api::FormHandle) -> String {
@@ -1139,6 +1162,15 @@ pub fn one_line(d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A description's lines run together as its language has them: the game's break inside a word is mended, a
+    /// hyphen of its own kept, and Japanese has no space put in.
+    #[test]
+    fn a_description_runs_on() {
+        assert_eq!(Names::passage("Elec Chip Attk\n+50! Chrg Elm-\nntless: Parlyz"), "Elec Chip Attk +50! Chrg Elmntless: Parlyz");
+        assert_eq!(Names::passage("Cross-\nslice!"), "Cross-slice!");
+        assert_eq!(Names::passage("たて1れつを自分の\nエリアにぬりかえる"), "たて1れつを自分のエリアにぬりかえる");
+    }
 
     /// A game whose load fails is no longer one to play, and is given once for the player to be told of; the
     /// others stay.
