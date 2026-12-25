@@ -26,6 +26,8 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 /// The slots that are always chips of the hand; the next two are chips of a
 /// larger hand, or the rules' buttons.
 const HAND: usize = 8;
+/// How wide the clock is on the custom screen.
+const CLOCK: f32 = 126.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -378,10 +380,18 @@ impl Room {
         (top, top - if self.shape == Shape::Upright { 36.0 } else { 4.0 })
     }
 
-    /// Where the host's own corner (the connection) goes, down the right side
+    /// Where the host's own corner (a practice's settings) goes, down the right side
     /// under the plates and the chip just used.
     pub fn corner(&self) -> f32 {
         self.places(0).telops[1].bottom() + 8.0
+    }
+
+    /// Where the host's connection goes: its right edge, and its middle's
+    /// height. It is by the clock, across it from the menu's button, and stays
+    /// as the clock widens on the custom screen.
+    pub fn link(&self) -> (f32, f32) {
+        let (x, y) = self.places(0).clock.middle();
+        (x - CLOCK / 2.0 - 8.0, y)
     }
 
     /// The rows at its top that are the deck's plates'.
@@ -572,7 +582,7 @@ impl Deck {
         // (On the custom screen it says so: wider, about the same middle.)
         let mut clock = places.clock;
         if p.is_some() {
-            clock = Place { x: clock.middle().0 - 63.0, w: 126.0, ..clock };
+            clock = Place { x: clock.middle().0 - CLOCK / 2.0, w: CLOCK, ..clock };
         }
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
         out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, clock) });

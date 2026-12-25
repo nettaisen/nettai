@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
-import { DeckView, DeckPiece } from "../deck.slint";
+import { DeckView, DeckPiece, DeckLink } from "../deck.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -904,9 +904,9 @@ export component BattleScreen inherits Rectangle {
     // (A phone held sideways: at the foot, right of the pad's MENU, clear of START in the corner.)
     property <bool> overlay: Theme.phone-app && !Theme.phone;
     corner := Corner {
-        x: DeckView.shown ? parent.width - self.width - (Theme.handheld ? 12px : 64px) : root.overlay ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03 : parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
-        y: DeckView.shown ? DeckView.corner : root.overlay ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2 : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
-        visible: Shell.connection-shown;
+        x: root.overlay ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03 : parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
+        y: root.overlay ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2 : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
+        visible: Shell.connection-shown && !DeckView.shown;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
@@ -927,10 +927,12 @@ export component BattleScreen inherits Rectangle {
         party: Shell.party;
     }
 
+    if Shell.connection-shown && DeckView.shown: DeckLink { }
+
     if Shell.connection-shown && Shell.connection-open: LinkFacts {
         width: min(340px, parent.width - 2 * Theme.margin);
-        x: corner.x + corner.width - self.width;
-        y: DeckView.shown ? corner.y + corner.height + 8px : max(8px, corner.y - self.height - 8px);
+        x: DeckView.shown ? max(Theme.margin, DeckView.link-right - 48px - self.width / 2) : corner.x + corner.width - self.width;
+        y: DeckView.shown ? DeckView.link-middle + 25px : max(8px, corner.y - self.height - 8px);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }

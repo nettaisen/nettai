@@ -31,6 +31,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 - **The battle stopped** for the custom screen: the field is dark under the deck and the clock says Custom beside
   the seconds left, or Waiting once the player has sent their choice.
+- **The connection** of an online match is by the clock, across it from the menu's button (`Room::link`), and opens its panel
+  under it.
 - **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
 - **EXE6's Crosses** are a list, one under the other as in the game, up from the Cross button with the hand to be seen beside
   it (upright in the chips' place), while that button is on. A press on the one
