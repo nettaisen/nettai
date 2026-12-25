@@ -445,7 +445,11 @@ fn a_partys_switches() {
         // (A telop's place is the same in every battle, and clear of them.)
         let places = room.places(0);
         for s in places.switches {
-            for t in places.telops {
+            for (k, t) in places.telops.into_iter().enumerate() {
+                // (Sideways the player's own has their place while it is up.)
+                if room.shape == Shape::Sideways && k == 0 {
+                    continue;
+                }
                 assert!(s.x >= t.right() || s.right() <= t.x || s.bottom() <= t.y || s.y >= t.bottom(), "{room:?}: a switch is over a telop");
             }
         }
@@ -460,6 +464,34 @@ fn a_partys_switches() {
         until(&mut p, "the switch", |p| party(p).active == member);
         assert_eq!(switches(&p), 2, "{room:?}");
     }
+}
+
+/// No switch is made while the player's own telop is up, so on a phone held
+/// sideways it has the switches' place; they are back as it goes.
+#[test]
+fn the_players_telop_has_the_switches_place() {
+    let mut p = player("exe5", &[("anti_damage", "*")], "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]", SIDEWAYS);
+    until(&mut p, "the custom screen", chooses);
+    click(&mut p, Target::Slot(0));
+    click(&mut p, Target::Slot(OK_SLOT));
+    until(&mut p, "the fight", fights);
+    let party = |p: &Player| crate::party::view(p.battle(), 0).unwrap();
+    let mut panel = crate::party::Panel::default();
+    panel.follow(Some(&party(&p)));
+    let (member, active) = (panel.member(0).unwrap(), party(&p).active);
+    let switches = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Switch(_))).count();
+    let telop = |p: &Player| item(p, |i| i.kind == Kind::Telop(0)).is_some();
+    press(&mut p, Keys::A);
+    until(&mut p, "the telop", telop);
+    while telop(&p) {
+        assert_eq!(switches(&p), 0);
+        assert_eq!(party(&p).active, active, "no switch under the telop");
+        p.ask_switch(member);
+        p.tick(Keys::empty());
+    }
+    assert_eq!(switches(&p), 2);
+    until(&mut p, "the battle undimmed", |p| !p.battle().is_dimmed());
+    assert_eq!(party(&p).active, active, "none was kept for after it");
 }
 
 /// Chips left over stay in the hand where a custom screen sends none: OK says

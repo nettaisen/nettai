@@ -336,10 +336,10 @@ impl Room {
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
                     buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
-                    // (Under the player's plate; the player's telop is beside
-                    // them, there in every battle, a party's or not.)
+                    // (Under the player's plate, where the player's telop goes
+                    // over them: `Deck::items`.)
                     switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
-                    telops: [at(m + 196.0, 56.0, (w - 2.0 * m - 434.0).min(230.0), 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
+                    telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                 }
             }
@@ -554,7 +554,11 @@ impl Deck {
         let set = b.linked[(side ^ 1) as usize & 1].chip.is_some();
         out.push(Item { value, tone, most: most(side ^ 1), on: set, ..Item::new(Kind::Foe, places.foe) });
         self.telops(b, side, &places, &mut out);
-        if party {
+        // (No switch is made while the player's own chip dims the battle, the
+        // time its telop is up: on a phone held sideways the telop has their
+        // place.)
+        let covered = self.room.shape == Shape::Sideways && out.iter().any(|i| i.kind == Kind::Telop(0));
+        if party && !covered {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
