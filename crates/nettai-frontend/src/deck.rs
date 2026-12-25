@@ -158,7 +158,8 @@ pub struct Item {
     /// It is in the column of buttons beside the cards (a chip there: a dark
     /// chip or the like, offered).
     pub beside: bool,
-    /// It can't be chosen now, or it isn't in the hand.
+    /// It can't be chosen now, or it isn't in the hand; the clock's: the
+    /// player has chosen, and the battle waits.
     pub dim: bool,
     pub focus: bool,
     /// It is open (the form list's tab), or holds a chip (a button); the
@@ -573,7 +574,8 @@ impl Deck {
         if p.is_some() {
             clock = Place { x: clock.middle().0 - 63.0, w: 126.0, ..clock };
         }
-        out.push(Item { value, most, on: p.is_some(), ..Item::new(Kind::Clock, clock) });
+        let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
+        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, clock) });
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
             None => self.fight(b, side, fighting, &places, &mut out),
@@ -613,7 +615,7 @@ impl Deck {
         // (It takes a choice while it chooses; the window of a choice made,
         // a re-deal, plays with the cards where they are.)
         let takes = screen.phase == Phase::Choosing;
-        let shows = screen.phase.chooses() || matches!(screen.phase, Phase::Opening { .. });
+        let shows = still_chooses(p);
         let list = layer.list_stage().filter(|_| takes).and(p.form_list);
         let reading = matches!(layer.sub, Sub::Description { .. } | Sub::RunMessage { .. });
         let focused = |t: Target| takes && !reading && self.focus(p, layer) == Some(t);
@@ -926,6 +928,11 @@ fn has_list(p: &Presented) -> bool {
 /// Unite, a link navi's chip).
 fn has_special(p: &Presented) -> bool {
     !p.screen.slots[SPECIAL_SLOT as usize].kind.is_absent()
+}
+
+/// Whether the side's player is still to send their choice.
+fn still_chooses(p: &Presented) -> bool {
+    p.screen.phase.chooses() || matches!(p.screen.phase, Phase::Opening { .. })
 }
 
 /// How many buttons are at the cards' end: that slot's and the form list's.

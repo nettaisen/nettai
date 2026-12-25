@@ -154,11 +154,16 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
     add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
     let shots = std::rc::Rc::new(std::cell::Cell::new(0));
+    let waited = std::rc::Rc::new(std::cell::Cell::new(false));
     for _ in 0..200 {
-        let shots = shots.clone();
+        let (shots, waited) = (shots.clone(), waited.clone());
         add(
             20,
             Box::new(move |ui, app, tour| {
+                let waits = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Waiting));
+                if waits && !waited.replace(true) {
+                    drop(write(ui, tour, &format!("deck-waiting-{lang}-{size}")));
+                }
                 let fight = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Next));
                 if fight && shots.get() < 4 {
                     drop(write(ui, tour, &format!("deck-queueing{}-{lang}-{size}", shots.get())));

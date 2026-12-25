@@ -868,12 +868,12 @@ component Clock inherits Rectangle {
         light: Theme.bad;
     }
 
-    // (On the custom screen: its name, and the seconds left where there is a limit.)
+    // (On the custom screen: its name, or once the player has chosen that it waits, and the seconds left where there is a limit.)
     if root.item.on: Line {
         x: 10px;
         width: root.item.most > 0 ? parent.width - 54px : parent.width - 20px;
         height: parent.height;
-        text: I18n.upper(@tr("Custom"));
+        text: I18n.upper(root.item.dim ? @tr("Waiting") : @tr("Custom"));
         color: Theme.cursor;
         size: 15px;
         font-weight: Theme.display-bold;

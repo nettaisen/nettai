@@ -51,3 +51,6 @@ msgstr "待機中…"
 
 msgid "Cut in"
 msgstr "カットイン"
+
+msgid "Waiting"
+msgstr "待機中"

@@ -464,6 +464,21 @@ fn the_hand_is_in_the_games_cells() {
     }
 }
 
+/// The clock says the custom screen's name while the player chooses, and that
+/// the battle waits from their OK to the fight.
+#[test]
+fn the_clock_waits_once_the_choice_is_sent() {
+    let mut p = player("exe6", &PLAIN, "", WIDE);
+    let clock = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.on, i.dim)).unwrap();
+    until(&mut p, "the custom screen", chooses);
+    assert_eq!(clock(&p), (true, false));
+    click(&mut p, Target::Slot(OK_SLOT));
+    until(&mut p, "the choice sent", |p| item(p, |i| i.kind == Kind::Waiting).is_some());
+    assert_eq!(clock(&p), (true, true));
+    until(&mut p, "the fight", fights);
+    assert_eq!(clock(&p), (false, false));
+}
+
 /// A party battle's switches are on the deck, on the custom screen and in the
 /// fight, over nothing else of it.
 #[test]
