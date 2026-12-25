@@ -188,6 +188,26 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(7000, Box::new(|_, _, _| {}));
     shot(add, "fight");
     // (A chip used, its telop up; and what it left.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "telops") {
+        // (The telop as it comes, in motion.)
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        hold(add, Kind::Next);
+        let shots = std::rc::Rc::new(std::cell::Cell::new(0));
+        for _ in 0..60 {
+            let shots = shots.clone();
+            add(
+                20,
+                Box::new(move |ui, app, tour| {
+                    let up = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Telop(0)));
+                    if up && shots.get() < 6 {
+                        drop(write(ui, tour, &format!("deck-telop{}-{lang}-{size}", shots.get())));
+                        shots.set(shots.get() + 1);
+                    }
+                }),
+            );
+        }
+        add(4000, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
+    }
     for names in [["used0", "used1", "used2"], ["second0", "second1", "second2"]] {
         hold(add, Kind::Next);
         for name in names {
@@ -197,6 +217,12 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     }
     add(12000, Box::new(|_, _, _| {}));
     shot(add, "full");
+    // (Its stripes going by.)
+    add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+    for name in ["full0", "full1", "full2", "full3"] {
+        add(130, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-{name}-{lang}-{size}")))));
+    }
+    add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
     // (Held a moment, as a press is.)
     hold(add, Kind::Custom);
     add(3500, Box::new(|_, _, _| {}));

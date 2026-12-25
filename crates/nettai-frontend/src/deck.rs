@@ -161,7 +161,8 @@ pub struct Item {
     /// It can't be chosen now, or it isn't in the hand.
     pub dim: bool,
     pub focus: bool,
-    /// It is open (the form list's tab), or holds a chip (a button); the next
+    /// It is open (the form list's tab), or holds a chip (a button); the
+    /// clock's battle is stopped for the custom screen; the next
     /// chip would cut in on the other player's now.
     pub on: bool,
     /// The folder's Regular chip.
@@ -241,6 +242,9 @@ pub struct Deck {
     /// The same of the screen the hand was picked on: another hand's chips
     /// stay where a screen sends none.
     hand_of: ([Dealt; HAND + 2], [Option<u8>; 6]),
+    /// How many buttons the last hand had at its end: its cards' size goes by
+    /// it, and the queue's are of that size.
+    ended: usize,
     /// While there is time to cut in: whether the next chip, this one, does.
     cuts_in: Option<(Option<ChipHandle>, bool)>,
     joypad: Joypad,
@@ -266,8 +270,6 @@ struct Places {
     cards: Place,
     gap: f32,
     rows: usize,
-    /// How wide a chip of the fight's queue is.
-    queued: f32,
     /// The buttons at the end of the cards, by OK, from the bottom one up;
     /// and where there is one alone.
     column: [Place; 2],
@@ -301,7 +303,6 @@ impl Room {
                     cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
                     rows: 1,
-                    queued: 104.0,
                     column: [column(77.0, 53.0), column(138.0, 53.0)],
                     alone: column(138.0, 114.0),
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
@@ -329,7 +330,6 @@ impl Room {
                     cards,
                     gap: 5.0,
                     rows: 1,
-                    queued: 72.0,
                     column: [column(55.0, 41.0), column(102.0, 41.0)],
                     alone: column(102.0, 88.0),
                     ok: at(w - m - 108.0, h - 114.0, 108.0, 100.0),
@@ -356,7 +356,6 @@ impl Room {
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
                     rows: 2,
-                    queued: 85.0,
                     column: [at(m, h - 168.0, 168.0, 56.0), at(m, h - 232.0, 168.0, 56.0)],
                     alone: at(m, h - 232.0, 168.0, 120.0),
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
@@ -421,6 +420,22 @@ impl Places {
         self
     }
 
+    /// The form list's `n` entries, from the top.
+    fn list(&self, n: usize) -> impl Iterator<Item = Place> + use<> {
+        let (gap, foot) = (4.0, self.column[1].y - 6.0);
+        let each = |room: f32| (room + gap) / n.max(1) as f32 - gap;
+        let area = match self.rows {
+            // (As high as there is room for under the plates.)
+            1 => {
+                let h = each(foot - self.foe.bottom() - 8.0).min(self.column[1].h.min(44.0));
+                let w = 176.0;
+                Place::new(self.column[1].right() - w, foot - (h + gap) * n as f32 + gap, w, h)
+            }
+            _ => Place { h: each(self.cards.h), ..self.cards },
+        };
+        (0..n).map(move |k| Place { y: area.y + (area.h + gap) * k as f32, ..area })
+    }
+
     /// The `n` parts of the cards' area, over `rows` rows.
     fn split(&self, n: usize, rows: usize) -> impl Iterator<Item = Place> + '_ {
         let columns = n.div_ceil(rows).max(1);
@@ -431,7 +446,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
+        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
     }
 
     /// Another round: nothing dealt.
@@ -459,6 +474,7 @@ impl Deck {
         if !(matches!(p.screen.phase, Phase::Opening { .. }) || p.screen.phase.chooses()) {
             return;
         }
+        self.ended = at_the_end(&p);
         for (s, dealt) in self.dealt.iter_mut().enumerate() {
             let slot = &p.screen.slots[s];
             *dealt = match slot.kind {
@@ -552,7 +568,12 @@ impl Deck {
         }
         let left = p.as_ref().and_then(|p| p.time_left);
         let (value, most) = left.map_or((b.round.turn as i32, 0), |t| (t.div_ceil(60) as i32, 1));
-        out.push(Item { value, most, ..Item::new(Kind::Clock, places.clock) });
+        // (On the custom screen it says so: wider, about the same middle.)
+        let mut clock = places.clock;
+        if p.is_some() {
+            clock = Place { x: clock.middle().0 - 63.0, w: 126.0, ..clock };
+        }
+        out.push(Item { value, most, on: p.is_some(), ..Item::new(Kind::Clock, clock) });
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
             None => self.fight(b, side, fighting, &places, &mut out),
@@ -596,10 +617,10 @@ impl Deck {
         let list = layer.list_stage().filter(|_| takes).and(p.form_list);
         let reading = matches!(layer.sub, Sub::Description { .. } | Sub::RunMessage { .. });
         let focused = |t: Target| takes && !reading && self.focus(p, layer) == Some(t);
-        // The cards, or the form list in their place.
+        // The form list, one under the other as the game has it: up from its
+        // button, or upright in the cards' place.
         if let Some(list) = list {
-            let rows = if places.rows == 1 { 1 } else { (list.count as usize).div_ceil(2).max(1) };
-            for (k, at) in places.split(list.count as usize, rows).enumerate() {
+            for (k, at) in places.list(list.count as usize).enumerate() {
                 let target = Target::Form(k as u8);
                 let chosen = list.chosen == Some(k as u8);
                 out.push(Item {
@@ -611,7 +632,10 @@ impl Deck {
                     ..Item::new(Kind::Form, at)
                 });
             }
-        } else {
+        }
+        if list.is_none() || places.rows == 1 {
+            // (Beside the list they are to be seen, not chosen.)
+            let (takes, shows) = (takes && list.is_none(), shows && list.is_none());
             // (The game's ten cells, five to a row or all in one: the rules'
             // buttons and the chips offered are in the last two, as there.)
             let cells: Vec<Place> = places.split(HAND + 2, places.rows).collect();
@@ -748,10 +772,11 @@ impl Deck {
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
         let count = left.len().saturating_sub(1).max(1) as f32;
-        let queued = places.queued.min((places.cards.w - places.gap * (count - 1.0)) / count);
+        let cell = self.room.places(self.ended).split(HAND + 2, places.rows).next().unwrap_or(places.cards);
+        let queued = cell.w.min((places.cards.w - places.gap * (count - 1.0)) / count);
         for (j, &(s, k, place)) in left.iter().skip(1).enumerate() {
             let x = places.cards.right() - (queued + places.gap) * (j + 1) as f32 + places.gap;
-            out.push(card(s as usize, k, place, Place::new(x, places.cards.y, queued, places.cards.h)));
+            out.push(card(s as usize, k, place, Place::new(x, places.cards.y, queued, cell.h)));
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k, _)), Some(r)) = (left.first(), b.player(side)) {

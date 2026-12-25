@@ -24,12 +24,16 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 | Item | On the custom screen | In the fight |
 |---|---|---|
-| Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each with its number. The chips not picked are gone |
+| Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
 | By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
 | Right | OK, with how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn |
 
-- **EXE6's Crosses** are cards in the chips' place while the Cross button is on (it reads Chips then). A press on the one
+- **The battle stopped** for the custom screen: the field is dark under the deck and the clock says Custom beside
+  the seconds left.
+- **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
+- **EXE6's Crosses** are a list, one under the other as in the game, up from the Cross button with the hand to be seen beside
+  it (upright in the chips' place), while that button is on. A press on the one
   chosen un-chooses it, the picks kept.
 - **A Program Advance** made of the hand is in the queue for its chips.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
@@ -37,7 +41,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   no more, as the game tells it. `Deck::items` never gives the opponent's chip.
 - **A telop** is under the plate of whoever used the chip, with its art, its whole name and its damage; "????" where the
   game hides it. The bar at its foot is the time left to cut in on it, by the engine's own test
-  (`Battle::cut_in_left`); there is none on a chip that can't be cut in on.
+  (`Battle::cut_in_left`); there is none on a chip that can't be cut in on. It comes lit in its side's color, down onto its place, with a ring going out from
+  it (Reduce motion: at once).
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).

@@ -778,7 +778,7 @@ export component BattleScreen inherits Rectangle {
     property <length> past-left: DeckView.shown ? max(Shell.safe-left, root.least) : 0px;
     property <length> past-top: DeckView.shown ? Shell.safe-top : 0px;
     // (No ground of its own: the backdrop is behind the picture, around it too.)
-    Picture {
+    picture := Picture {
         x: -root.past-left;
         y: -root.past-top;
         width: parent.width + root.past-left + (DeckView.shown ? max(Shell.safe-right, root.least) : 0px);
@@ -824,6 +824,19 @@ export component BattleScreen inherits Rectangle {
             if !self.has-hover {
                 self.send(4, 0);
             }
+        }
+    }
+
+    // (Stopped for the custom screen, the field is dark under the deck.)
+    if DeckView.shown: Rectangle {
+        x: picture.x;
+        y: picture.y;
+        width: picture.width;
+        height: picture.height;
+        background: Theme.inset;
+        opacity: DeckView.paused ? 0.5 : 0;
+        animate opacity {
+            duration: Theme.settle;
         }
     }
 

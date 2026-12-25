@@ -90,7 +90,6 @@ enum Followed {
     Form(u8),
     Description,
     Custom,
-    Telop(u8),
 }
 
 struct Seen {
@@ -108,7 +107,6 @@ impl Glides {
             (Kind::Form, Some(Target::Form(k))) => Some(Followed::Form(k)),
             (Kind::Description, _) => Some(Followed::Description),
             (Kind::Custom, _) => Some(Followed::Custom),
-            (Kind::Telop(k), _) => Some(Followed::Telop(k)),
             _ => None,
         }
     }
@@ -255,6 +253,7 @@ impl DeckState {
         view.set_foot(room.foot().0);
         view.set_corner(room.corner());
         let items = player.deck_items();
+        view.set_paused(items.iter().any(|i| i.kind == Kind::Clock && i.on));
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {
             Press::Key(bit) => Some((bit, Rect { x: corner.0 + i.at.x, y: corner.1 + i.at.y, w: i.at.w, h: i.at.h })),

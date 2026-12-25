@@ -446,6 +446,21 @@ fn the_hand_is_in_the_games_cells() {
         for i in items.iter().filter(|i| i.beside || i.kind == Kind::FormTab) {
             assert!(room.shape == Shape::Upright || i.at.x >= end && i.at.right() <= ok.x, "{room:?}: {i:?}");
         }
+        // (The queue's cards are the hand's in size.)
+        let size = |i: &Item| (i.at.w.round(), i.at.h.round());
+        let cell = size(cells[0]);
+        let mut picked = 0;
+        for s in 0..5 {
+            if item(&p, |i| i.target == Some(Target::Slot(s)) && !i.dim).is_some() {
+                click(&mut p, Target::Slot(s));
+                picked += 1;
+            }
+        }
+        assert!(picked > 1);
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        let queue: Vec<_> = p.deck_items().iter().filter(|i| i.kind == Kind::Chip).map(size).collect();
+        assert_eq!(queue, vec![cell; picked - 1], "{room:?}");
     }
 }
 
