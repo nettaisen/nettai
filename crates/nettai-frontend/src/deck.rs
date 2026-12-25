@@ -304,7 +304,8 @@ impl Room {
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
-                    switches: [at(x, 76.0, 104.0, 36.0), at(x + 108.0, 76.0, 104.0, 36.0)],
+                    // (Beside the plate: under it is the chip just used.)
+                    switches: [at(x + 220.0, 20.0, 104.0, 36.0), at(x + 328.0, 20.0, 104.0, 36.0)],
                     telops: [at(x, 76.0, 212.0, 36.0), at(x + 1152.0 - 212.0, 76.0, 212.0, 36.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
@@ -330,7 +331,7 @@ impl Room {
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
                     buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
-                    switches: [at(m, 56.0, 82.0, 34.0), at(m + 86.0, 56.0, 82.0, 34.0)],
+                    switches: [at(m + 196.0, 56.0, 82.0, 34.0), at(m + 282.0, 56.0, 82.0, 34.0)],
                     telops: [at(m, 56.0, 188.0, 34.0), at(w - m - 188.0, 56.0, 188.0, 34.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                 }
@@ -361,7 +362,7 @@ impl Room {
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
                     pad: at(m, h - 226.0, 168.0, 168.0),
                     buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
-                    switches: [at(m, 60.0, 82.0, 36.0), at(m, 100.0, 82.0, 36.0)],
+                    switches: [at(m, 58.0, 74.0, 34.0), at(m + 78.0, 58.0, 74.0, 34.0)],
                     telops: [at(m, 112.0, 172.0, 34.0), at(w - m - 172.0, 112.0, 172.0, 34.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                 }
@@ -520,9 +521,12 @@ impl Deck {
         // (That something is set, and no more: the game shows "????".)
         let set = b.linked[(side ^ 1) as usize & 1].chip.is_some();
         out.push(Item { value, tone, most: most(side ^ 1), on: set, ..Item::new(Kind::Foe, places.foe) });
-        let party = crate::party::view(b, side).is_some();
-        self.telops(b, side, party, &places, &mut out);
-        if party {
+        self.telops(b, side, &places, &mut out);
+        if crate::party::view(b, side).is_some() {
+            // (Upright the switches come up to the middle: the clock is past them.)
+            if self.room.shape == Shape::Upright {
+                places.clock.x = places.clock.x.max(places.switches[1].right() + 8.0);
+            }
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
@@ -549,16 +553,9 @@ impl Deck {
     }
 
     /// The chips just used, as the game's telops name them for side `side`'s
-    /// player: beside a party's switches where those are.
-    fn telops(&self, b: &Battle, side: u8, party: bool, places: &Places, out: &mut Vec<Item>) {
-        let [mut me, mut foe] = places.telops;
-        if party {
-            me.x = places.switches[1].right() + 8.0;
-            if me.right() + 6.0 > foe.x {
-                me.w = 150.0;
-                (foe.x, foe.w) = (me.right() + 6.0, foe.right() - me.right() - 6.0);
-            }
-        }
+    /// player.
+    fn telops(&self, b: &Battle, side: u8, places: &Places, out: &mut Vec<Item>) {
+        let [me, foe] = places.telops;
         let mut say = |remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool| {
             let (k, at) = if remote { (1, foe) } else { (0, me) };
             if out.iter().any(|i| i.kind == Kind::Telop(k)) {

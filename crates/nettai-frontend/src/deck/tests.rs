@@ -442,6 +442,12 @@ fn a_partys_switches() {
         until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING);
         assert_eq!(switches(&p), 2, "{room:?}");
         apart(&p.deck_items(), room);
+        // (A telop's place is the same in every battle, and clear of them.)
+        let places = room.places(0);
+        for s in places.switches {
+            let t = places.telops[0];
+            assert!(s.x >= t.right() || s.bottom() <= t.y, "{room:?}: a switch is over the telop");
+        }
         // (A button's member comes in, in the fight.)
         until(&mut p, "the fight", fights);
         let party = |p: &Player| crate::party::view(p.battle(), 0).unwrap();

@@ -39,8 +39,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   it. In the picture it was measured from the top of the game's own screen, which put it over the navi.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches under the player's plate, and the round's switches left; a telop is beside
-  them. A switch is asked for there on the custom screen and in the fight.
+- **A party battle** has the two switches beside the player's plate (upright and sideways a row lower), and the round's
+  switches left. They leave the place under the plate, where a telop is in every battle. A switch is asked for there on the custom screen and in the fight.
 
 ## 2.1 Motion and text
 
