@@ -196,7 +196,8 @@ One per player, beside the renderer's per-console HUD state, outside the simulat
 
 ## 5. Mouse and touch
 
-*As built (B).*
+*As built (B).* Off until the player turns it on: Settings → Controls → Mouse and touch (`custom_pointer`, 2026-12-24).
+Off, the picture takes no pointer, and a phone held sideways keeps its whole pad while the screen is open.
 
 - **Hit targets** (nettai-render `custom::targets`, `Renderer::targets` and `Renderer::target_at`): while a side's
   window is at rest, the renderer reports what a pointer finds where, from the places it draws the cursor and those

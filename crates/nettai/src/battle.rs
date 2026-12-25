@@ -470,17 +470,19 @@ impl Shell {
         });
         let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();
         b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, faces, keys);
-        // The custom screen by pointer: the picture takes it while the battle has the keys and its screen something
+        // The custom screen by pointer, where the settings have it on (off, its screen is the keys' and the pad's
+        // alone): the picture takes it while the battle has the keys and its screen something
         // to point at (the window at rest); a phone held sideways gives its pad's keys over the window way while the
         // screen is open (docs/design/custom-screen-actions.md §5).
         let has_keys = b.playing() && !b.kept && self.dialog.is_none();
-        let pointer = has_keys && b.stage.player.takes_pointer();
+        let by_pointer = has_keys && self.settings.custom_pointer;
+        let pointer = by_pointer && b.stage.player.takes_pointer();
         shell.set_screen_pointer(pointer);
         // (The mouse's cursor a hand over what a click there takes, as over the app's controls.)
         shell.set_picture_hand(pointer && b.stage.player.pointer_on_target());
         let sideways = cfg!(any(target_os = "ios", target_os = "android")) && !self.scale.phone;
         let local = b.stage.player.battle().setup.local_side;
-        let away = if sideways && has_keys && b.stage.player.battle().presented(local).is_some() { PAD_OVER_WINDOW } else { Buttons::empty() };
+        let away = if sideways && by_pointer && b.stage.player.battle().presented(local).is_some() { PAD_OVER_WINDOW } else { Buttons::empty() };
         shell.set_pad_gives_way(!away.is_empty());
         self.touch.give_way(away);
         if let Some(net) = b.stage.player.net_status() {

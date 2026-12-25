@@ -51,6 +51,8 @@ pub struct Settings {
     /// Netplay's input delay, in frames: the value the lobby starts with (the library's
     /// `NetOptions::input_delay`).
     pub input_delay: u32,
+    /// The custom screen takes the mouse and touch (docs/design/custom-screen-actions.md §5).
+    pub custom_pointer: bool,
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
@@ -79,6 +81,7 @@ impl Default for Settings {
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
+            custom_pointer: false,
             bindings: Bindings::default(),
             legacy_collection: None,
             remembered: BTreeMap::new(),
@@ -188,5 +191,6 @@ mod tests {
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();
         assert_eq!(other, Settings { music: 40, ..Settings::default() });
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");
+        assert!(!Settings::default().custom_pointer, "the custom screen takes no pointer until the player turns it on");
     }
 }

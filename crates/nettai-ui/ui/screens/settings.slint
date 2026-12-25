@@ -35,6 +35,8 @@ export global SettingsView {
     in property <int> music;
     in property <int> effects;
     in property <int> input-delay;
+    // The custom screen takes the mouse and touch.
+    in property <bool> custom-pointer;
     // What presses each of the battle's buttons, in their order, and which of them are held.
     in property <[Binding]> bindings;
     in property <[bool]> held;
@@ -474,6 +476,25 @@ component SettingsPage inherits Page {
 
                 GroupTitle {
                     text: I18n.upper(@tr("Controls"));
+                }
+
+                Rectangle {
+                    height: row21.height;
+                    row21 := SettingLabel {
+                        label: @tr("Mouse and touch");
+                        note: @tr("Choose chips on the custom screen by clicking or tapping.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: Control.set-pointer;
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.custom-pointer ? 1 : 0;
+                    }
                 }
 
                 for action[i] in root.actions: BindingRow {

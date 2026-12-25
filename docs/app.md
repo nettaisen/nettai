@@ -2416,7 +2416,7 @@ app starts: the player's name (their account's on this machine until they choose
 last used, the picture's size (the largest that fits, or at most 1 to 8 times), the UI's scale, full screen, Reduce motion (as
 the system asks until the player says), the graphics enhancements (`sharp_text`, `sharp_hud`, `smooth_motion`,
 `fill_window`, each on at first: docs/frontend.md §3), the levels of the music and the
-sound effects, the input delay (4), the folder the player chose the Legacy Collection in (`legacy_collection`,
+sound effects, the input delay (4), whether the custom screen takes the mouse and touch (`custom_pointer`, off at first), the folder the player chose the Legacy Collection in (`legacy_collection`,
 where Steam doesn't list it: §17), the keys and the pad's buttons bound (those that differ from the defaults),
 and what screens remember by their own keys (`remembered`: what a screen chose last, such as Practice's builds and
 its dummy's setup and options, §15, Play's build and First to, Builds' tab, a video's folder). A setting the file leaves out is the app's default. The battle's

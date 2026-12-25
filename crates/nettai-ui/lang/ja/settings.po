@@ -102,6 +102,12 @@ msgstr "入力遅延"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "フレーム単位。小さいほど反応が速く、大きいほど巻き戻しが減ります。"
 
+msgid "Mouse and touch"
+msgstr "マウスとタッチ操作"
+
+msgid "Choose chips on the custom screen by clicking or tapping."
+msgstr "カスタム画面のチップをクリックやタップで選びます。"
+
 msgid "Up"
 msgstr "上"
 

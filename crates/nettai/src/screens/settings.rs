@@ -28,7 +28,7 @@ pub(crate) use about::place_of;
 
 /// Each group's first control, and the room over it for what the group has above it (its title; in
 /// About the version's row): where the list at the left jumps to.
-const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 40.0), (Control::SetFolder, 92.0)];
+const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetPointer, 40.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -40,7 +40,7 @@ fn group_of(id: Control) -> Option<i32> {
         Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => 1,
         Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
-        Control::SetBinding | Control::SetReset => 4,
+        Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
         Control::SetFolder | Control::SetAbout => 5,
         _ => return None,
     })
@@ -95,6 +95,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_fill_window(s.fill_window);
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
+    view.set_custom_pointer(s.custom_pointer);
     view.set_input_delay(s.input_delay as i32);
     view.set_data_folder(crate::paths::data().display().to_string().into());
     binding.show(shell);
@@ -303,6 +304,12 @@ impl Settings {
         self.show(shell);
     }
 
+    fn set_custom_pointer(&mut self, shell: &mut Shell, on: bool) {
+        shell.settings.custom_pointer = on;
+        shell.save_settings();
+        self.show(shell);
+    }
+
     fn set_enhancement(&mut self, shell: &mut Shell, id: Control, on: Option<bool>) {
         set_enhancement(shell, id, on);
         self.show(shell);
@@ -351,6 +358,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, !shell.reduces_motion()),
             Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
+            Control::SetPointer => self.set_custom_pointer(shell, !shell.settings.custom_pointer),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, None),
             Control::SetBinding => pick_binding(shell, id, index),
             Control::SetReset => self.binding.reset(shell),
@@ -377,6 +385,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, by > 0),
             Control::SetUpdates => self.set_check_updates(shell, by > 0),
+            Control::SetPointer => self.set_custom_pointer(shell, by > 0),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(by > 0)),
             Control::SetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => {
@@ -410,6 +419,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, choice == 1),
             Control::SetUpdates => self.set_check_updates(shell, choice == 1),
+            Control::SetPointer => self.set_custom_pointer(shell, choice == 1),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill => self.set_enhancement(shell, id, Some(choice == 1)),
             Control::SetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),

@@ -103,6 +103,12 @@ msgstr "输入延迟"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "单位为帧。越低反应越快，越高回滚越少。"
 
+msgid "Mouse and touch"
+msgstr "鼠标和触控"
+
+msgid "Choose chips on the custom screen by clicking or tapping."
+msgstr "在改装画面中点击或轻触来选择芯片。"
+
 msgid "Up"
 msgstr "上"
 
