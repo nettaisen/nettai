@@ -277,6 +277,20 @@ impl Banner {
         }
     }
 
+    /// The ticks a banner that doesn't hold still shows, of all it shows for
+    /// (the last with its slide-out done).
+    pub fn left(&self) -> Option<(u16, u16)> {
+        let s = self.steps.filter(|_| self.active && !self.holds)?;
+        let [slide_in, hold, slide_out, t] = [s.slide_in, s.hold, s.slide_out, self.timer].map(u16::from);
+        let left = match self.step {
+            0 => (slide_in + hold + slide_out + 1).saturating_sub(t),
+            4 => (hold + slide_out + 1).saturating_sub(t),
+            8 => (slide_out + 1).saturating_sub(t),
+            _ => 1,
+        };
+        Some((left, slide_in + hold + slide_out + 1))
+    }
+
     /// Let a holding banner go: EXE6's `sub_801E780` holds it three more
     /// ticks, then slides it out; EXE4's 0x0801616C slides it out at once
     /// (`BannerSteps::release`).

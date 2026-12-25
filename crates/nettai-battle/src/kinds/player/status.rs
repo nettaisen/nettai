@@ -1404,7 +1404,7 @@ fn form_change_action(b: &Battle, r: ObjectRef) -> Option<nettai_content_api::Ac
 /// `sub_800BEDA`: the navi may cut in on the other side's dimming: its own
 /// side isn't freezing (or it is waiting on a counter), and the other
 /// side's chip, which can be cut in on, is showing its telop.
-fn can_cut_in(b: &Battle, r: ObjectRef) -> bool {
+pub(crate) fn can_cut_in(b: &Battle, r: ObjectRef) -> bool {
     use crate::dimming::DimmingState;
     let side = b.objects.get(r).alliance as usize;
     let own = b.dimming[side];

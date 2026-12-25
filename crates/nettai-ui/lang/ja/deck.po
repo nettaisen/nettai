@@ -48,3 +48,6 @@ msgstr "{}枚キープ"
 
 msgid "Waiting…"
 msgstr "待機中…"
+
+msgid "Cut in"
+msgstr "カットイン"

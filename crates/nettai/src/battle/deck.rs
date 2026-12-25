@@ -159,6 +159,47 @@ impl Glides {
     }
 }
 
+/// The window's rows, one to a piece for the whole battle: a piece that comes or goes moves no other's row, so what
+/// the window animates as a row's values change is that piece's own change. In the order they are drawn.
+const CARDS: usize = 8;
+const BESIDE: usize = CARDS + 10;
+const FORMS: usize = BESIDE + 6;
+const PAD: usize = FORMS + 8;
+const REST: usize = PAD + 4;
+const ROWS: usize = REST + 9;
+
+/// The row each item has: its own, or for the cards, the buttons beside them and the forms, its place among them.
+fn rows(items: &[Item]) -> Vec<Option<usize>> {
+    let (mut beside, mut forms, mut pad) = (0, 0, 0);
+    let next = |n: &mut usize, from: usize, to: usize| {
+        *n += 1;
+        Some(from + *n - 1).filter(|&row| row < to)
+    };
+    items
+        .iter()
+        .map(|i| match i.kind {
+            Kind::Me => Some(0),
+            Kind::Foe => Some(1),
+            Kind::Switch(k) => Some(2 + k as usize),
+            Kind::Menu => Some(4),
+            Kind::Gauge => Some(5),
+            Kind::Clock => Some(6),
+            Kind::Buster => Some(7),
+            Kind::Chip if i.beside => next(&mut beside, BESIDE, FORMS),
+            Kind::Chip | Kind::Blank => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < BESIDE),
+            Kind::Button(_) | Kind::FormTab => next(&mut beside, BESIDE, FORMS),
+            Kind::Form => next(&mut forms, FORMS, PAD),
+            Kind::Direction => next(&mut pad, PAD, REST),
+            Kind::Ok => Some(REST),
+            Kind::Waiting => Some(REST + 1),
+            Kind::Custom => Some(REST + 2),
+            Kind::Next => Some(REST + 3),
+            Kind::Telop(k) => Some(REST + 4 + k as usize),
+            Kind::Description => Some(REST + 6),
+        })
+        .collect()
+}
+
 /// What a press on an item does, but the custom screen's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -234,18 +275,20 @@ impl DeckState {
             return;
         }
         let b = player.battle();
-        for (k, (item, moved)) in of.0.iter().zip(&of.1).enumerate() {
+        let mut now = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
+        for ((item, moved), row) in of.0.iter().zip(&of.1).zip(rows(&of.0)) {
+            let Some(row) = row else { continue };
             let mut item = self.item(b, side, item, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
-            match self.shown.row_data(k) {
+            now[row] = item;
+        }
+        for (row, item) in now.into_iter().enumerate() {
+            match self.shown.row_data(row) {
                 Some(was) if was == item => {}
-                Some(_) => self.shown.set_row_data(k, item),
+                Some(_) => self.shown.set_row_data(row, item),
                 None => self.shown.push(item),
             }
-        }
-        while self.shown.row_count() > of.0.len() {
-            self.shown.remove(self.shown.row_count() - 1);
         }
         self.made_of = Some(of);
     }
@@ -317,7 +360,8 @@ impl DeckState {
                 out.text = made.opponent.clone();
                 DeckKind::Foe
             }
-            Kind::Telop(_) => {
+            Kind::Telop(k) => {
+                out.on = k == 1;
                 // (Its whole name: a line has the room.)
                 out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
                 DeckKind::Telop
@@ -361,7 +405,7 @@ impl DeckState {
                     Some(m) => (out.picture, out.value, out.most) = (m.face, m.hp, m.max_hp),
                     None => out.dim = true,
                 }
-                (out.picked, out.uses) = (made.party.switches * k as i32, made.party.limit * k as i32);
+                (out.picked, out.uses) = (made.party.switches, made.party.limit);
                 if !room.touch {
                     out.hint = if k == 0 { made.party.left_key.clone() } else { made.party.right_key.clone() };
                 }
@@ -474,6 +518,26 @@ mod tests {
         let mut still = Glides::default();
         still.follow(&[chip(Kind::Chip, 3, 100.0)], ROOM, start, false);
         assert_eq!(still.follow(&queue, ROOM, start, false), [(0.0, 0.0, 1.0); 2]);
+    }
+
+    /// A piece that comes or goes (a telop, Custom) leaves every other in its row, and no two have one.
+    #[test]
+    fn each_piece_keeps_its_row() {
+        let slot = |kind, s| Item { slot: Some(s), ..Item::of(kind) };
+        let fight = [Item::of(Kind::Me), Item::of(Kind::Foe), Item::of(Kind::Gauge), Item::of(Kind::Clock), slot(Kind::Chip, 4), slot(Kind::Next, 2)];
+        let mut more = fight.to_vec();
+        more.insert(2, Item::of(Kind::Telop(1)));
+        more.insert(4, Item::of(Kind::Custom));
+        let of = |items: &[Item]| items.iter().map(|i| i.kind).zip(rows(items)).filter(|(k, _)| !matches!(k, Kind::Telop(_) | Kind::Custom)).collect::<Vec<_>>();
+        assert_eq!(of(&fight), of(&more));
+        let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::Switch(0)), Item::of(Kind::Switch(1)), Item::of(Kind::Menu), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
+        all.extend(more);
+        all.extend([Item::of(Kind::Direction); 4]);
+        all.extend([Item::of(Kind::Form); 5]);
+        all.extend((5..10).map(|s| slot(Kind::Blank, s)));
+        let mut taken: Vec<usize> = rows(&all).into_iter().map(|r| r.expect("each has a row")).collect();
+        taken.sort();
+        assert!(taken.windows(2).all(|w| w[0] < w[1]) && taken.iter().all(|&r| r < ROWS), "{taken:?}");
     }
 
     /// The mouse's hand is over what a click takes: a chip that can be picked, not one that can't, nor a plate.

@@ -771,12 +771,18 @@ export component BattleScreen inherits Rectangle {
     // multiple of the game's, and a gutter's 32 can be the difference between one multiple and the next.)
     // (With the deck: the whole room, the deck over its foot; upright, down to where the deck starts.)
     property <length> picture-height: DeckView.shown ? (Theme.phone ? DeckView.foot : self.height) : Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
+    // (With the deck the picture runs under a phone's notch and home bar to the screen's edges: the deck alone keeps
+    // to the safe area.)
+    // (A phone held sideways keeps 12 at each side at least: app.slint's.)
+    property <length> least: DeckView.shown && Theme.sideways && Theme.phone-app ? 12px : 0px;
+    property <length> past-left: DeckView.shown ? max(Shell.safe-left, root.least) : 0px;
+    property <length> past-top: DeckView.shown ? Shell.safe-top : 0px;
     // (No ground of its own: the backdrop is behind the picture, around it too.)
     Picture {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: root.picture-height;
+        x: -root.past-left;
+        y: -root.past-top;
+        width: parent.width + root.past-left + (DeckView.shown ? max(Shell.safe-right, root.least) : 0px);
+        height: root.picture-height + root.past-top + (DeckView.shown && !Theme.phone ? Shell.safe-bottom : 0px);
         ground: transparent;
     }
 

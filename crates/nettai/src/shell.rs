@@ -1077,6 +1077,7 @@ impl Shell {
         shell.set_safe_left(left);
         shell.set_safe_top(ui.get_safe_top());
         shell.set_safe_right(right);
+        shell.set_safe_bottom(ui.get_safe_bottom());
         // The ground's patterns, for the window in units.
         let units = ((size.width as f32 / factor).ceil() as i32, (size.height as f32 / factor).ceil() as i32);
         if units != self.scale.ground {

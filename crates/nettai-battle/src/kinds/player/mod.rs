@@ -73,7 +73,7 @@ pub(crate) mod idle;
 mod input;
 mod intake;
 mod reactions;
-mod status;
+pub(crate) mod status;
 pub(crate) use status::slide_state;
 
 pub(crate) use intake::strip_body_programs;

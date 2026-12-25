@@ -246,7 +246,7 @@ impl Shell {
                 let size = ui.window().size();
                 let (width, height) = (size.width as f32, size.height as f32);
                 let fit = match loading.start.full && self.settings.battle_deck {
-                    true => self.deck_fit(width, height, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
+                    true => self.deck_fit(width, height, 0.0, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
                     false => self.fit(width, height),
                 };
                 let size = fit.presented();
@@ -602,13 +602,14 @@ impl Shell {
         deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app())
     }
 
-    /// How the picture fits a space of `width` by `height` display pixels round which the deck is, in `room`.
-    fn deck_fit(&self, width: f32, height: f32, room: nettai_frontend::deck::Room) -> stage::Fit {
+    /// How the picture fits a space of `width` by `height` display pixels round which the deck is, in `room`, which
+    /// starts `past` display pixels under the space's top (a phone's notch).
+    fn deck_fit(&self, width: f32, height: f32, past: f32, room: nettai_frontend::deck::Room) -> stage::Fit {
         let factor = self.scale.os * self.scale.unit;
         let (top, foot) = room.foot();
         // (Upright the picture ends where the deck starts.)
-        let height = if room.shape == nettai_frontend::deck::Shape::Upright { height.min(top * factor) } else { height };
-        stage::deck_fit(width, height, foot * factor, room.head() * factor, self.settings.picture_size, self.scale.os, self.sharp, self.settings.enhancements())
+        let height = if room.shape == nettai_frontend::deck::Shape::Upright { height.min(past + top * factor) } else { height };
+        stage::deck_fit(width, height, past + foot * factor, past + room.head() * factor, self.settings.picture_size, self.scale.os, self.sharp, self.settings.enhancements())
     }
 
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'
@@ -631,7 +632,8 @@ impl Shell {
                 let ui = self.ui();
                 let shell = ui.global::<nettai_ui::Shell>();
                 let factor = ui.window().scale_factor();
-                self.deck_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, room)
+                let past = ui.global::<nettai_ui::DeckView>().get_y() - shell.get_picture_room_y() - shell.get_safe_top();
+                self.deck_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, past * factor, room)
             }
         };
         let shown = stage.picture(fit);

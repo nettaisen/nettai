@@ -491,6 +491,36 @@ fn a_hand_is_kept_where_none_is_picked() {
     }
 }
 
+/// The next chip says it cuts in while the other player's telop is up and it
+/// dims the battle too, and no other time; then a press does cut in.
+#[test]
+fn the_next_chip_says_it_cuts_in() {
+    for (chips, cuts) in [([("invisible", "*")], true), ([("cannon", "*")], false)] {
+        let content = content_of("exe6");
+        let folder = |chip: &str| format!("folder = [{}]\n", format!("{{ chip = \"{chip}\", code = \"*\" }},").repeat(30));
+        let side = |chip: &str| format!("navi = \"megaman\"\ncybeast = \"falzar_beast\"\n{}", folder(chip));
+        let text = format!("game = \"exe6\"\nseed = 7\n[[round]]\n[left]\n{}[right]\n{}", side(chips[0].0), side("anti_damage"));
+        let m = nettai_match::parse(&content, &text).unwrap();
+        let live = LivePlayer::against(nettai_match::Set::of(&content, &m, 7), Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+        let mut p = Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+        p.set_deck(Some(WIDE));
+        until(&mut p, "the custom screen", chooses);
+        click(&mut p, Target::Slot(0));
+        click(&mut p, Target::Slot(OK_SLOT));
+        let next = |p: &Player| item(p, |i| i.kind == Kind::Next).is_some_and(|i| i.on);
+        until(&mut p, "the other's telop", |p| {
+            let up = item(p, |i| i.kind == Kind::Telop(1) && i.most > 0).is_some();
+            assert!(up || !next(p), "not before it");
+            up
+        });
+        assert_eq!(next(&p), cuts);
+        press(&mut p, Keys::A);
+        let used = p.battle().hands[0].remaining() == 0;
+        assert_eq!(used, cuts, "a press cuts in where it says so");
+        assert!(!next(&p));
+    }
+}
+
 /// A trap set is on its player's plate by name, and on the other player's
 /// deck only as set; the chip used is said the same way, and the picture
 /// leaves both to the deck.
@@ -515,6 +545,14 @@ fn a_trap_is_named_to_its_player_alone() {
         assert_eq!(of(&mine, Kind::Telop(0)).unwrap().chip, trap);
         assert_eq!(of(&theirs, Kind::Telop(1)).unwrap().chip, None, "hidden from the other player");
         apart(&mine, room);
+        // (The other player's time to cut in runs out as the telop goes, a tick at a time.)
+        let mut left = of(&theirs, Kind::Telop(1)).unwrap().value;
+        assert!(left > 30, "{left}");
+        while let Some(t) = { p.tick(Keys::empty()); of(&both(&p)[1], Kind::Telop(1)) } {
+            assert_eq!((t.value, t.most > 0), (left - 1, true));
+            left = t.value;
+        }
+        assert_eq!(left, 1);
         until(&mut p, "the trap", |p| item(p, |i| i.kind == Kind::Me).is_some_and(|i| i.on));
         let [mine, theirs] = both(&p);
         assert_eq!(of(&mine, Kind::Me).unwrap().chip, trap);

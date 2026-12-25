@@ -48,3 +48,6 @@ msgstr "保留{}枚"
 
 msgid "Waiting…"
 msgstr "等待中…"
+
+msgid "Cut in"
+msgstr "切入"

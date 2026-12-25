@@ -35,12 +35,15 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
   no more, as the game tells it. `Deck::items` never gives the opponent's chip.
-- **A telop** is under the plate of whoever used the chip, by its whole name with its damage; "????" where the game hides
-  it. In the picture it was measured from the top of the game's own screen, which put it over the navi.
+- **A telop** is under the plate of whoever used the chip, with its art, its whole name and its damage; "????" where the
+  game hides it. The bar at its foot is the time left to cut in on it, by the engine's own test
+  (`Battle::cut_in_left`); there is none on a chip that can't be cut in on.
+- **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
+  key. In the picture it was measured from the top of the game's own screen, which put it over the navi.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches beside the player's plate (upright and sideways a row lower), and the round's
-  switches left. They leave the place under the plate, where a telop is in every battle. A switch is asked for there on the custom screen and in the fight.
+- **A party battle** has the two switches between the cards and OK or the next chip, in the same place on both
+  screens (upright on the strip under the field, at the right), each with the round's switches left. A switch is asked for there on the custom screen and in the fight.
 
 ## 2.1 Motion and text
 
@@ -49,6 +52,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - A new deal's cards, the forms, a description and Custom show in their places, a deal's one after another.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed, and a pick lights its card. The HP bar
   leaves what was lost a moment. Custom breathes while it waits, and the clock is lit at each of its last ten seconds.
+- Each piece has its own row in the window's list for the whole battle (`rows`), so one that comes or goes (a telop,
+  Custom) sets off nothing in the others.
 - None of it holds a press or the battle up, and Reduce motion turns all of it off.
 - The mouse's cursor is a hand over what a click takes now.
 - A name too long for its place is drawn smaller, not cut. A description runs on as its language does, without the
@@ -73,7 +78,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 Three, by the window (`deck::Shape`): **Wide** (a window), **Sideways** (a phone held sideways, or the UI scaled up)
 and **Upright**. The picture is the largest whole multiple of the game's pixels that has the field over the deck
 (`stage::deck_fit`; the setting for the picture's size still holds it), the field's foot just over the deck: the frame
-fills its room, the field raised in it (`compose::Size::with_room`). Upright, the picture ends where the deck starts.
+fills its room, the field raised in it (`compose::Size::with_room`). It runs under a phone's notch and home bar to the screen's edges; the deck keeps to the
+  safe area. Upright, the picture ends where the deck starts.
 
 In a window three buttons or more share the cards' height; on a phone each keeps a finger's 44 and the third goes up
 beside the field.

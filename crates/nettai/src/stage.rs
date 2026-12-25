@@ -130,11 +130,12 @@ const FIELD_ROWS: f32 = 128.0;
 /// The picture round which a battle deck is, in a space of `width` by `height` display pixels: `foot` where the
 /// field's foot goes over the deck, `head` where the deck's plates at the top end (display pixels from the space's
 /// top). The largest multiple that has the field over the deck (held to `most`, the settings' picture size, where it
-/// isn't 0), the frame always as large as the space.
+/// isn't 0), the frame always over the whole space: what its last column and row have past it is cut.
 pub fn deck_fit(width: f32, height: f32, foot: f32, head: f32, most: u32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
     let scale = ((width / WIDTH as f32).min(foot / FIELD_ROWS).floor() as u32).max(1);
     let scale = if most == 0 { scale } else { scale.min(most) };
-    let (columns, rows) = (columns(width, scale, true), rows(height, scale, true));
+    let over = |space: f32, least: usize| ((space / scale as f32).ceil() as u32).max(least as u32);
+    let (columns, rows) = (over(width, WIDTH), over(height, HEIGHT));
     let middle = (rows as i32 - HEIGHT as i32) / 2;
     let lift = middle - (foot / scale as f32 - FIELD_FOOT).floor() as i32;
     Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: (head / scale as f32).ceil() as i32, lift }
@@ -484,7 +485,7 @@ mod tests {
                 let fit = deck_fit(w, h, foot, head, most, 1.0, false, Enhancements::NONE);
                 let scale = fit.scale as f32;
                 assert!(most == 0 || fit.scale <= most);
-                assert!(fit.columns as f32 * scale <= w && (fit.columns + 1) as f32 * scale > w, "{fit:?} fills {w}");
+                assert!(fit.columns as f32 * scale >= w && (fit.columns - 1) as f32 * scale < w, "{fit:?} fills {w}");
                 let below = (fit.size().rows_above() as f32 + FIELD_FOOT) * scale;
                 assert!((below - foot).abs() <= scale, "{fit:?}: the field's foot at {below}, the deck's {foot}");
                 assert!(fit.size().rows_above() as f32 + (FIELD_FOOT - FIELD_ROWS) >= -1.0, "{fit:?}: the navis are in view");

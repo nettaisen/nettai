@@ -93,7 +93,9 @@ pub enum Kind {
     /// theirs is set (never which: the player isn't told).
     Foe,
     /// The chip just used, under its user's plate, as the game's telop names
-    /// it (0 the player's, 1 the other's): no `chip` where it is hidden.
+    /// it (0 the player's, 1 the other's): no `chip` where it is hidden. Its
+    /// `value` of `most`: the ticks left to cut in on it (`most` 0: nobody
+    /// can).
     Telop(u8),
     /// The time left to choose, where the round limits it, else the turn.
     Clock,
@@ -159,7 +161,8 @@ pub struct Item {
     /// It can't be chosen now, or it isn't in the hand.
     pub dim: bool,
     pub focus: bool,
-    /// It is open (the form list's tab), or holds a chip (a button).
+    /// It is open (the form list's tab), or holds a chip (a button); the next
+    /// chip would cut in on the other player's now.
     pub on: bool,
     /// The folder's Regular chip.
     pub regular: bool,
@@ -238,6 +241,8 @@ pub struct Deck {
     /// The same of the screen the hand was picked on: another hand's chips
     /// stay where a screen sends none.
     hand_of: ([Dealt; HAND + 2], [Option<u8>; 6]),
+    /// While there is time to cut in: whether the next chip, this one, does.
+    cuts_in: Option<(Option<ChipHandle>, bool)>,
     joypad: Joypad,
     mode: Mode,
     /// Keys held since before the mode began: nobody's until let go.
@@ -294,7 +299,7 @@ impl Room {
                     clock: at(w / 2.0 - 50.0, 20.0, 100.0, 44.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
                     menu: at(w / 2.0 + 90.0, 20.0, 48.0, 48.0),
-                    gauge: at(x + 132.0, h - 152.0, 888.0, 8.0),
+                    gauge: at(x + 132.0, h - 156.0, 888.0, 15.0),
                     cards: at(x + 132.0, h - 138.0, 888.0, 114.0),
                     gap: 7.0,
                     rows: 1,
@@ -304,9 +309,8 @@ impl Room {
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
-                    // (Beside the plate: under it is the chip just used.)
-                    switches: [at(x + 220.0, 20.0, 104.0, 36.0), at(x + 328.0, 20.0, 104.0, 36.0)],
-                    telops: [at(x, 76.0, 212.0, 36.0), at(x + 1152.0 - 212.0, 76.0, 212.0, 36.0)],
+                    switches: [at(x + 920.0, h - 138.0, 100.0, 53.0), at(x + 920.0, h - 77.0, 100.0, 53.0)],
+                    telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
             }
@@ -320,7 +324,7 @@ impl Room {
                     clock: at(w / 2.0 - 40.0, 10.0, 80.0, 34.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
                     menu: at(w / 2.0 + 68.0, 10.0, 44.0, 44.0),
-                    gauge: at(cards.x, h - 114.0, cards.w, 7.0),
+                    gauge: at(cards.x, h - 117.0, cards.w, 13.0),
                     cards,
                     gap: 5.0,
                     rows: 1,
@@ -331,8 +335,8 @@ impl Room {
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
                     buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
-                    switches: [at(m + 196.0, 56.0, 82.0, 34.0), at(m + 282.0, 56.0, 82.0, 34.0)],
-                    telops: [at(m, 56.0, 188.0, 34.0), at(w - m - 188.0, 56.0, 188.0, 34.0)],
+                    switches: [at(cards.right() - 78.0, cards.y, 78.0, 42.0), at(cards.right() - 78.0, cards.y + 46.0, 78.0, 42.0)],
+                    telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                 }
             }
@@ -352,7 +356,7 @@ impl Room {
                     // (Under the pad, by the thumb.)
                     custom: at(m, h - 82.0, 204.0, 62.0),
                     menu: at(w - m - 48.0, 58.0, 48.0, 48.0),
-                    gauge: at(m, h - 448.0, w - 2.0 * m, 8.0),
+                    gauge: at(m, h - 452.0, w - 2.0 * m, 15.0),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
                     rows: 2,
@@ -362,8 +366,9 @@ impl Room {
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
                     pad: at(m, h - 226.0, 168.0, 168.0),
                     buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
-                    switches: [at(m, 58.0, 74.0, 34.0), at(m + 78.0, 58.0, 74.0, 34.0)],
-                    telops: [at(m, 112.0, 172.0, 34.0), at(w - m - 172.0, 112.0, 172.0, 34.0)],
+                    // (On the strip under the field, on the side of what is pressed.)
+                    switches: [at(w - m - 176.0, h - 487.0, 86.0, 32.0), at(w - m - 86.0, h - 487.0, 86.0, 32.0)],
+                    telops: [at(m, 112.0, 175.0, 50.0), at(w - m - 175.0, 112.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                 }
             }
@@ -429,7 +434,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
+        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
     }
 
     /// Another round: nothing dealt.
@@ -440,6 +445,12 @@ impl Deck {
     /// Follow a tick of the battle: what side `side`'s screen deals and
     /// what is picked, while it shows them.
     pub fn observe(&mut self, b: &Battle, side: u8) {
+        let next = b.hands[side as usize & 1].next_chip();
+        self.cuts_in = match (b.cut_in_left(side), self.cuts_in) {
+            (None, _) => None,
+            (Some(_), Some((chip, cuts_in))) if chip == next => Some((chip, cuts_in)),
+            _ => Some((next, b.next_chip_cuts_in(side))),
+        };
         let Some(p) = b.presented(side) else {
             // (Sent: the hand is these picks', or with none the one it was.)
             if self.picks[0].is_some() {
@@ -504,6 +515,11 @@ impl Deck {
         if p.is_none() {
             places = places.in_fight(&self.room);
         }
+        let party = crate::party::view(b, side).is_some();
+        if party && self.room.shape != Shape::Upright {
+            // (A party's switches are between the cards and what is beside them.)
+            places.cards.w = places.switches[0].x - places.gap - places.cards.x;
+        }
         let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
         // The plates.
@@ -522,11 +538,7 @@ impl Deck {
         let set = b.linked[(side ^ 1) as usize & 1].chip.is_some();
         out.push(Item { value, tone, most: most(side ^ 1), on: set, ..Item::new(Kind::Foe, places.foe) });
         self.telops(b, side, &places, &mut out);
-        if crate::party::view(b, side).is_some() {
-            // (Upright the switches come up to the middle: the clock is past them.)
-            if self.room.shape == Shape::Upright {
-                places.clock.x = places.clock.x.max(places.switches[1].right() + 8.0);
-            }
+        if party {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
@@ -535,8 +547,8 @@ impl Deck {
             out.push(Item::new(Kind::Menu, places.menu));
         }
         let gauge = b.gauge_for(side) as i32;
-        if b.gauge.enabled && !b.hud_hidden.gauge {
-            out.push(Item { value: if p.is_some() { 0 } else { gauge.min(FULL) }, most: FULL, ..Item::new(Kind::Gauge, places.gauge) });
+        if p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge {
+            out.push(Item { value: gauge.min(FULL), most: FULL, ..Item::new(Kind::Gauge, places.gauge) });
         }
         let ready = fighting && b.gauge.enabled && gauge >= FULL;
         if ready {
@@ -562,7 +574,9 @@ impl Deck {
                 return;
             }
             let shows = if damage == 0 { ShownDamage::None } else { ShownDamage::Of(damage) };
-            out.push(Item { chip, damage: shows, bonus, doubled, ..Item::new(Kind::Telop(k), at) });
+            // (Who can cut in is the other than its user.)
+            let (left, all) = b.cut_in_left(if remote { side } else { side ^ 1 }).unwrap_or_default();
+            out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, ..Item::new(Kind::Telop(k), at) });
         };
         for (t, _) in b.telops_for(side).into_iter().flatten() {
             match t.name {
@@ -653,7 +667,7 @@ impl Deck {
     /// The card of slot `s` of the hand.
     fn card(&self, p: &Presented, s: u8, at: Place, takes: bool, shows: bool, focused: &impl Fn(Target) -> bool) -> Item {
         let dealt = &self.dealt[s as usize];
-        let Some(chip) = dealt.chip else { return Item::new(Kind::Blank, at) };
+        let Some(chip) = dealt.chip else { return Item { slot: Some(s), ..Item::new(Kind::Blank, at) } };
         let place = p.screen.selection().iter().position(|&t| t == s);
         // (A picked chip is its pick, which a click takes back.)
         let target = place.map_or(Target::Slot(s), |k| Target::Pick(k as u8));
@@ -739,6 +753,7 @@ impl Deck {
         if let (Some(&(s, k, _)), Some(r)) = (left.first(), b.player(side)) {
             next = Item { slot: Some(s), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
+            next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
         }
         out.push(next);

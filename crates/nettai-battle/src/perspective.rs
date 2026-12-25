@@ -289,6 +289,30 @@ impl Battle {
         (decided && id == self.result_banner(viewer, self.round.winner == viewer)).then_some(id)
     }
 
+    /// The ticks `side`'s player still has to cut in on the other side's chip,
+    /// of all its telop gave; none while a cut-in isn't taken (its chip can't
+    /// be cut in on, or its telop isn't up). Whether the player's next chip
+    /// is one that cuts in isn't asked.
+    pub fn cut_in_left(&self, side: u8) -> Option<(u16, u16)> {
+        let navi = self.player(side)?;
+        if !self.is_dimmed() || !self.setup.settings.effects.contains(crate::setup::BattleEffects::LINK) || !crate::kinds::player::status::can_cut_in(self, navi) {
+            return None;
+        }
+        [&self.banner, &self.remote_telop].into_iter().find(|block| block.active && block.telop.is_some_and(|t| t.side & 1 != side & 1))?.left()
+    }
+
+    /// `side`'s next chip would cut in now: there is time to
+    /// ([`Battle::cut_in_left`]), it dims the battle, and the side's rules
+    /// don't bar it. (They are asked on a copy of the battle: ask once as the
+    /// time starts, not every tick.)
+    pub fn next_chip_cuts_in(&self, side: u8) -> bool {
+        let Some(navi) = self.player(side) else { return false };
+        let chip = self.hands[side as usize & 1].next_chip();
+        self.cut_in_left(side).is_some()
+            && chip.is_some_and(|c| self.content.chip(c).flags.contains(crate::content::ChipFlags::DIMMING))
+            && !self.clone().rules_cut_in_barred(side, navi, chip)
+    }
+
     /// What `viewer`'s console shows of its navi's chips.
     pub fn chip_hud_for(&self, viewer: u8) -> crate::hud::ChipHud {
         self.chip_hud[viewer as usize & 1]

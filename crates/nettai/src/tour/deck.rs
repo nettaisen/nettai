@@ -17,7 +17,7 @@ use slint::ComponentHandle;
 /// Each game's sides: the lines over the folder, and the chips it has over and over.
 fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) {
     // (`NETTAI_TOUR_DECK=telops`: chips that dim the battle under a telop, and a trap.)
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "telops") {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "telops" || d == "foe") {
         let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
         let trap = if game == "exe4" { "anti_sword" } else { "anti_damage" };
         let lines = if game == "exe5" { "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n" } else { lines };
@@ -168,6 +168,23 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         );
     }
     add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe") {
+        // (The opponent's telop, the first there is.)
+        let taken = std::rc::Rc::new(std::cell::Cell::new(false));
+        for _ in 0..200 {
+            let taken = taken.clone();
+            add(
+                100,
+                Box::new(move |ui, app, tour| {
+                    let up = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Telop(1) && i.value > 0 && i.value < i.most * 3 / 4));
+                    if up && !taken.replace(true) {
+                        drop(write(ui, tour, &format!("deck-foe-{lang}-{size}")));
+                    }
+                }),
+            );
+        }
+        return;
+    }
     add(7000, Box::new(|_, _, _| {}));
     shot(add, "fight");
     // (A chip used, its telop up; and what it left.)
