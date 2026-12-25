@@ -92,9 +92,11 @@ export global DeckView {
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
     in property <length> foot;
     in property <length> corner;
-    // The connection's right edge and its middle's height, by the clock.
-    in property <length> link-right;
-    in property <length> link-middle;
+    // The other player's plate: a press on it opens the connection's panel, online.
+    in property <length> foe-x;
+    in property <length> foe-y;
+    in property <length> foe-width;
+    in property <length> foe-height;
     // The mouse's cursor is a hand: a click takes what is under it.
     in property <bool> hand;
     // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
@@ -566,7 +568,24 @@ component Status inherits Rectangle {
     Cut {
         cut: 9px;
         background: Theme.shade;
-        line: Theme.line;
+        line: root.down ? Theme.bad : root.linked && Shell.connection-open ? Theme.cursor : Theme.line;
+    }
+
+    // (Online, the connection to the other player is on their plate: four small bars by the name, gray while it does
+    // well, and how long it has been down in the name's place. A press on the plate opens its panel.)
+    property <bool> linked: !root.mine && Shell.connection-shown;
+    property <bool> down: root.linked && Shell.connection-down >= 0;
+    property <color> link: Shell.connection-level <= 1 ? Theme.bad : Shell.connection-level == 2 ? Theme.action : Theme.muted;
+    // (On a phone a long name, the bars and what is set don't all fit: the bars go while they have nothing to say.)
+    property <bool> barred: root.linked && !(root.width < 200px && root.item.on && (root.down || Shell.connection-level > 2));
+    if root.barred: Rectangle {
+        for i in 4: Rectangle {
+            x: 8px + i * 4px;
+            y: (root.height - 5px) / 2 + 6px - self.height;
+            width: 3px;
+            height: 4px + i * 2px;
+            background: !root.down && i < Shell.connection-level ? root.link : Theme.dim.with-alpha(0.5);
+        }
     }
 
     emotion := Image {
@@ -581,14 +600,15 @@ component Status inherits Rectangle {
     }
 
     Line {
-        x: 8px;
+        x: root.barred ? 28px : 8px;
         y: 0;
-        width: (root.item.on ? mark.x + (root.narrow ? 4px : 0px) : hp.x) - self.x - 8px;
+        width: (root.item.on && !root.down ? mark.x + (root.narrow ? 4px : 0px) : hp.x) - self.x - 8px;
         least: 8px;
         height: parent.height - 5px;
         // (A player's name as they write it, in any script.)
         visible: !root.mine;
-        text: root.item.text;
+        text: root.down ? @tr("Reconnecting {} s", Shell.connection-down) : root.item.text;
+        color: root.down ? Theme.bad : Theme.text;
         font-family: Theme.body;
         size: 14px;
     }
@@ -600,7 +620,7 @@ component Status inherits Rectangle {
         y: (parent.height - 5px - self.height) / 2;
         width: !root.mine ? (root.narrow ? 16px : 20px) : self.room >= 32px ? 32px : 16px;
         height: self.width;
-        visible: root.item.on;
+        visible: root.item.on && !root.down;
         Image {
             visible: root.mine;
             width: 100%;
@@ -1029,53 +1049,6 @@ component Description inherits Rectangle {
         font-size: 14px;
         wrap: word-wrap;
         overflow: elide;
-    }
-}
-
-// The connection, by the clock, across it from the menu's button: four bars and the round trip, or how long the link has
-// been down. A press opens the link panel under it, and another closes it.
-export component DeckLink inherits Rectangle {
-    property <bool> down: Shell.connection-down >= 0;
-    property <color> tone: root.down || Shell.connection-level <= 1 ? Theme.bad : Shell.connection-level == 2 ? Theme.action : Theme.good;
-    property <string> long: @tr("Reconnecting {} s", Shell.connection-down);
-    // (A phone has no room for the word there.)
-    property <bool> worded: root.down && !Theme.handheld;
-    width: root.worded ? said.preferred-width + 24px : 96px;
-    height: 34px;
-    x: DeckView.link-right - self.width;
-    y: DeckView.link-middle - self.height / 2;
-    Cut {
-        cut: 9px;
-        background: Theme.shade;
-        line: root.down ? Theme.bad : Shell.connection-open || touch.has-hover ? Theme.cursor : Theme.line;
-    }
-
-    for i in root.worded ? 0 : 4: Rectangle {
-        x: 11px + i * 6px;
-        y: 24px - self.height;
-        width: 4px;
-        height: 5px + i * 3px;
-        background: !root.down && i < Shell.connection-level ? root.tone : Theme.dim;
-    }
-    said := Text {
-        x: parent.width - self.width - 12px;
-        height: parent.height;
-        text: root.worded ? root.long : root.down ? Shell.connection-down : Shell.connection-ping < 0 ? "–" : @tr("{} ms", Shell.connection-ping);
-        color: root.down ? Theme.bad : Theme.text;
-        font-family: root.worded ? Theme.body : Theme.mono;
-        font-size: 13px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    // (On a phone what is tapped is 44 tall.)
-    touch := TouchArea {
-        y: Theme.handheld ? -5px : 0px;
-        height: Theme.handheld ? 44px : parent.height;
-        mouse-cursor: MouseCursor.pointer;
-        clicked => {
-            Shell.connection-open = !Shell.connection-open;
-        }
     }
 }
 

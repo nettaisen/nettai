@@ -190,13 +190,28 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     }
     add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe") {
-        // (The opponent's telop, the first there is.)
+        // (The opponent's telop, the first there is; and a trap of theirs, online: its mark and the connection on
+        // one plate, the link well, poor and down.)
         let taken = std::rc::Rc::new(std::cell::Cell::new(false));
+        let trapped = std::rc::Rc::new(std::cell::Cell::new(false));
         for _ in 0..200 {
-            let taken = taken.clone();
+            let (taken, trapped) = (taken.clone(), trapped.clone());
             add(
                 100,
                 Box::new(move |ui, app, tour| {
+                    let set = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Foe && i.on));
+                    if set && !trapped.replace(true) {
+                        let shell = ui.global::<nettai_ui::Shell>();
+                        shell.set_connection_shown(true);
+                        shell.set_connection_ping(42);
+                        for (name, level, down) in [("well", 4, -1), ("poor", 1, -1), ("down", 0, 12)] {
+                            shell.set_connection_level(level);
+                            shell.set_connection_down(down);
+                            drop(write(ui, tour, &format!("deck-trap-{name}-{lang}-{size}")));
+                        }
+                        shell.set_connection_shown(false);
+                        shell.set_connection_down(-1);
+                    }
                     let up = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Telop(1) && i.value > 0 && i.value < i.most * 3 / 4));
                     if up && !taken.replace(true) {
                         drop(write(ui, tour, &format!("deck-foe-{lang}-{size}")));

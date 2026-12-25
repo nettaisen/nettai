@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
-import { DeckView, DeckPiece, DeckLink } from "../deck.slint";
+import { DeckView, DeckPiece } from "../deck.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -927,12 +927,21 @@ export component BattleScreen inherits Rectangle {
         party: Shell.party;
     }
 
-    if Shell.connection-shown && DeckView.shown: DeckLink { }
+    if Shell.connection-shown && DeckView.shown: TouchArea {
+        x: DeckView.foe-x;
+        y: DeckView.foe-y;
+        width: DeckView.foe-width;
+        height: DeckView.foe-height;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Shell.connection-open = !Shell.connection-open;
+        }
+    }
 
     if Shell.connection-shown && Shell.connection-open: LinkFacts {
         width: min(340px, parent.width - 2 * Theme.margin);
-        x: DeckView.shown ? max(Theme.margin, DeckView.link-right - 48px - self.width / 2) : corner.x + corner.width - self.width;
-        y: DeckView.shown ? DeckView.link-middle + 25px : max(8px, corner.y - self.height - 8px);
+        x: DeckView.shown ? DeckView.foe-x + DeckView.foe-width - self.width : corner.x + corner.width - self.width;
+        y: DeckView.shown ? DeckView.foe-y + DeckView.foe-height + 8px : max(8px, corner.y - self.height - 8px);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }

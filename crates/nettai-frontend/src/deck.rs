@@ -386,12 +386,9 @@ impl Room {
         self.places(0).telops[1].bottom() + 8.0
     }
 
-    /// Where the host's connection goes: its right edge, and its middle's
-    /// height. It is by the clock, across it from the menu's button, and stays
-    /// as the clock widens on the custom screen.
-    pub fn link(&self) -> (f32, f32) {
-        let (x, y) = self.places(0).clock.middle();
-        (x - CLOCK / 2.0 - 8.0, y)
+    /// The other player's plate, which has the host's connection to them.
+    pub fn foe(&self) -> Place {
+        self.places(0).foe
     }
 
     /// The rows at its top that are the deck's plates'.
