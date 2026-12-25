@@ -1,0 +1,44 @@
+# Simplified Chinese: the battle deck (ui/deck.slint).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh-Hans\n"
+
+msgid "Unite"
+msgstr "共鸣"
+
+msgid "Chaos"
+msgstr "混沌"
+
+msgid "Shuffle"
+msgstr "洗牌"
+
+msgid "Dust chute"
+msgstr "垃圾槽"
+
+msgid "Beast Out"
+msgstr "野兽出笼"
+
+msgid "Arm Change"
+msgstr "手臂变换"
+
+msgid "Capsule"
+msgstr "胶囊"
+
+msgid "Cross"
+msgstr "交错"
+
+msgid "Buster"
+msgstr "炮击"
+
+msgid "Turn {}"
+msgstr "第{}回合"
+
+msgid "1 chip"
+msgstr "1枚"
+
+msgid "{} chips"
+msgstr "{}枚"
+
+msgid "Waiting…"
+msgstr "等待中…"

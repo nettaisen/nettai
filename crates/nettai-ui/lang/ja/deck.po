@@ -1,0 +1,44 @@
+# Japanese: the battle deck (ui/deck.slint).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: ja\n"
+
+msgid "Unite"
+msgstr "ユニゾン"
+
+msgid "Chaos"
+msgstr "カオス"
+
+msgid "Shuffle"
+msgstr "シャッフル"
+
+msgid "Dust chute"
+msgstr "ダストシュート"
+
+msgid "Beast Out"
+msgstr "ビーストアウト"
+
+msgid "Arm Change"
+msgstr "アームチェンジ"
+
+msgid "Capsule"
+msgstr "カプセル"
+
+msgid "Cross"
+msgstr "クロス"
+
+msgid "Buster"
+msgstr "バスター"
+
+msgid "Turn {}"
+msgstr "ターン{}"
+
+msgid "1 chip"
+msgstr "1枚"
+
+msgid "{} chips"
+msgstr "{}枚"
+
+msgid "Waiting…"
+msgstr "待機中…"

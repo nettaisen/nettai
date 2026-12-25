@@ -8,6 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
+import { DeckView, DeckPiece } from "../deck.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -768,7 +769,8 @@ component TouchOverlay inherits Rectangle {
 export component BattleScreen inherits Rectangle {
     // (On a phone the picture's room is the window's width, at its top, with no gutter: the picture is a whole
     // multiple of the game's, and a gutter's 32 can be the difference between one multiple and the next.)
-    property <length> picture-height: Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
+    // (With the deck: the whole room, the deck over its foot; upright, down to where the deck starts.)
+    property <length> picture-height: DeckView.shown ? (Theme.phone ? DeckView.foot : self.height) : Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
     // (No ground of its own: the backdrop is behind the picture, around it too.)
     Picture {
         x: 0;
@@ -819,11 +821,72 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
+    // The deck, and its pointer: as the picture's above, over the whole room.
+    if DeckView.shown: Rectangle {
+        for item in DeckView.items: DeckPiece {
+            item: item;
+        }
+        TouchArea {
+            mouse-cursor: DeckView.hand ? MouseCursor.pointer : MouseCursor.default;
+            function send(kind: int, button: int) {
+                DeckView.pointer(kind, button, self.mouse-x, self.mouse-y);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down || e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    self.send(
+                        e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : 3,
+                        e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.right ? 1 : 2);
+                }
+            }
+            moved => {
+                self.send(2, 0);
+            }
+            changed mouse-x => {
+                if self.has-hover && !self.pressed {
+                    self.send(2, 0);
+                }
+            }
+            changed mouse-y => {
+                if self.has-hover && !self.pressed {
+                    self.send(2, 0);
+                }
+            }
+            changed has-hover => {
+                if !self.has-hover {
+                    self.send(4, 0);
+                }
+            }
+        }
+    }
+    property <length> ax: self.absolute-position.x;
+    property <length> ay: self.absolute-position.y;
+    function place() {
+        DeckView.x = root.ax;
+        DeckView.y = root.ay;
+        DeckView.width = self.width;
+        DeckView.height = self.height;
+    }
+    init => {
+        place();
+    }
+    changed ax => {
+        place();
+    }
+    changed ay => {
+        place();
+    }
+    changed width => {
+        place();
+    }
+    changed height => {
+        place();
+    }
+
     // (A phone held sideways: at the foot, right of the pad's MENU, clear of START in the corner.)
     property <bool> overlay: Theme.phone-app && !Theme.phone;
     corner := Corner {
-        x: root.overlay ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03 : parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
-        y: root.overlay ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2 : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
+        x: DeckView.shown ? parent.width - self.width - (Theme.handheld ? 12px : 64px) : root.overlay ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03 : parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
+        y: DeckView.shown ? DeckView.corner : root.overlay ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2 : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
         visible: Shell.connection-shown;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -841,19 +904,19 @@ export component BattleScreen inherits Rectangle {
     PartyStrip {
         x: (corner.visible ? min(root.strip-right, corner.x - 12px) : root.strip-right) - self.width;
         y: root.height - root.picture-bottom >= self.height + 16px || Shell.picture-height <= 0 ? root.height - self.height - 16px : root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2);
-        visible: Shell.party.shown && !Theme.phone && !root.overlay;
+        visible: Shell.party.shown && !Theme.phone && !root.overlay && !DeckView.shown;
         party: Shell.party;
     }
 
     if Shell.connection-shown && Shell.connection-open: LinkFacts {
         width: min(340px, parent.width - 2 * Theme.margin);
         x: corner.x + corner.width - self.width;
-        y: max(8px, corner.y - self.height - 8px);
+        y: DeckView.shown ? corner.y + corner.height + 8px : max(8px, corner.y - self.height - 8px);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    if Theme.phone: TouchPad {
+    if Theme.phone && !DeckView.shown: TouchPad {
         x: Theme.margin;
         y: root.picture-height + 16px;
         width: parent.width - 2 * Theme.margin;
@@ -862,7 +925,7 @@ export component BattleScreen inherits Rectangle {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    if root.overlay: TouchOverlay {
+    if root.overlay && !DeckView.shown: TouchOverlay {
         width: parent.width;
         height: parent.height;
     }

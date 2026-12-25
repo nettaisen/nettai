@@ -377,12 +377,23 @@ impl Player {
         self.renderer.bare = self.deck.is_some();
     }
 
+    /// The room of the deck shown, if one is.
+    pub fn deck_room(&self) -> Option<crate::deck::Room> {
+        self.deck.as_ref().map(|d| d.room)
+    }
+
     /// The deck's items as the battle stands, and their places (none: no
     /// deck).
     pub fn deck_items(&self) -> Vec<crate::deck::Item> {
         let side = self.session.battle.setup.local_side & 1;
         let (Some(deck), Some(layer)) = (&self.deck, self.session.driver.layers()[side as usize]) else { return Vec::new() };
         deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
+    }
+
+    /// The emotion window of side `side` as its frames have it, for the deck's
+    /// plate.
+    pub fn emotion_window(&mut self, side: u8) -> Option<nettai_render::pictures::Image> {
+        self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
     }
 
     /// A pointer's event on the deck, in its room's units, as

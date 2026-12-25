@@ -102,6 +102,18 @@ msgstr "入力遅延"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "フレーム単位。小さいほど反応が速く、大きいほど巻き戻しが減ります。"
 
+msgid "Battle layout"
+msgstr "バトル画面の配置"
+
+msgid "Deck: chips and buttons always around the battle. Classic: the game's own screens."
+msgstr "デッキ:チップとボタンを常にバトルの周りに表示。クラシック:ゲーム本来の画面。"
+
+msgid "Deck"
+msgstr "デッキ"
+
+msgid "Classic"
+msgstr "クラシック"
+
 msgid "Mouse and touch"
 msgstr "マウスとタッチ操作"
 

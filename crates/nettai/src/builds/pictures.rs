@@ -27,7 +27,7 @@ pub struct Pictures {
 }
 
 /// An RGBA picture as the window shows one (none: an empty image).
-fn image(p: Option<Image>) -> slint::Image {
+pub fn image(p: Option<Image>) -> slint::Image {
     let Some(p) = p else { return slint::Image::default() };
     let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&p.rgba, p.width, p.height);
     slint::Image::from_rgba8(buffer)

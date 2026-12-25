@@ -2594,11 +2594,11 @@ the bottom.
 ### On a phone
 One column; pickers, the chip library, the NaviCust's programs and the navis open as sheets from the bottom; what is
 tapped is 44 by 44 at least (a control drawn smaller takes a tap past its box: §2.102), but a list's rows, the tabs
-and the small words on a line; no key hints, and the cursor only with a pad or keyboard connected; in battle the pad
-is drawn under the picture and START and MENU open the same menus. Held sideways (§2.103), a phone has a layout of
+and the small words on a line; no key hints, and the cursor only with a pad or keyboard connected; in battle the deck
+has the pad (docs/design/battle-deck.md; in the Classic layout the pad is drawn under the picture, and START and MENU open the same menus). Held sideways (§2.103), a phone has a layout of
 its own: the desktop's panes side by side at the upright phone's sizes, under a header of one row 44 tall that holds
 a screen's tabs after its title; what upright opens as a sheet from a tab is a pane; dialogs at the upright width and
-a select's choices a sheet at most 480 wide; the battle the see-through pad over the full-height picture. A tablet
+a select's choices a sheet at most 480 wide; the battle its deck (Classic: the see-through pad over the full-height picture). A tablet
 held sideways keeps the desktop layout. Where a screen doesn't fit a short phone, its lists take the height that is
 left: nothing scrolls the whole screen (§2.98).
 

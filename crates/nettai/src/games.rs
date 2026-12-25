@@ -1053,6 +1053,29 @@ impl<'a> Names<'a> {
         self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.name.clone()))
     }
 
+    /// A chip's and a form's whole names ("Long Sword" for "LongSwrd"), found as a navi's is.
+    pub fn chip_long(&self, chip: nettai_content_api::ChipHandle) -> String {
+        self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
+    }
+
+    pub fn form_long(&self, form: nettai_content_api::FormHandle) -> String {
+        self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
+    }
+
+    /// What R says of a chip and of a form, and a navi's word on running, each on one line; none where the strings
+    /// have none.
+    pub fn chip_description(&self, chip: nettai_content_api::ChipHandle) -> Option<String> {
+        self.found(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.description.clone()))
+    }
+
+    pub fn form_description(&self, form: nettai_content_api::FormHandle) -> Option<String> {
+        self.found(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.description.clone()))
+    }
+
+    pub fn run_message(&self, navi: nettai_content_api::NaviHandle) -> Option<String> {
+        self.found(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.run_message.clone()))
+    }
+
     pub fn form(&self, form: nettai_content_api::FormHandle) -> String {
         self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.name.clone()))
     }

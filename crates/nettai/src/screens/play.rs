@@ -775,6 +775,7 @@ impl Play {
             // (Recorded from its first tick: `Play::battle`. A match that is agreed and never starts leaves no
             // file.)
             recorder: None,
+            opponent: cards[1].name.clone(),
             cards: Some(cards),
             full: true,
             // (A match plays its game's own music: the user, "for pvp it should use the game's default for now".)

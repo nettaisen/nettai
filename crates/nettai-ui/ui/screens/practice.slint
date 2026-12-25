@@ -15,6 +15,7 @@ import { InputDisplay } from "../inputs.slint";
 import { Control, Focusable, NavKind } from "../nav.slint";
 import { Tween } from "../motion.slint";
 import { Shell } from "../shell.slint";
+import { DeckView } from "../deck.slint";
 
 // What a row of the practice menu is.
 export enum PracticeOption {
@@ -528,8 +529,9 @@ export component PracticeMenu inherits MenuOverlay {
 export component PracticeInputs inherits Rectangle {
     InputDisplay {
         visible: PracticeView.inputs;
-        x: Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
+        // (With the battle deck: at the right, under the corner's box under the deck's plates.)
+        x: DeckView.shown ? parent.width - self.width - (Theme.handheld ? 12px : 64px) : Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
+        y: DeckView.shown ? DeckView.corner + 38px : Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
         held-top: PracticeView.held-yours;
         held-bottom: PracticeView.held-dummys;
     }
@@ -550,8 +552,8 @@ export component PracticeGettingReady inherits Rectangle {
         // (One width while the count goes on: room for the words and the count at its widest, all asked made.)
         width: max(132px, words.preferred-width + widest.preferred-width + 8px + 24px);
         height: 30px;
-        x: parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
-        y: (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
+        x: parent.width - self.width - (DeckView.shown ? (Theme.handheld ? 12px : 64px) : Theme.phone ? Theme.margin : 56px);
+        y: DeckView.shown ? DeckView.corner : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
         background: Theme.shade;
         border-width: 1px;
         border-color: Theme.line;
@@ -1061,8 +1063,8 @@ export component PracticeAiViz inherits Rectangle {
     badge := Rectangle {
         width: 148px;
         height: 30px;
-        x: parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
-        y: (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
+        x: parent.width - self.width - (DeckView.shown ? (Theme.handheld ? 12px : 64px) : Theme.phone ? Theme.margin : 56px);
+        y: DeckView.shown ? DeckView.corner : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
         background: Theme.shade;
         border-width: 1px;
         border-color: PracticeView.ai-viz-open || hit.has-hover ? Theme.cursor : Theme.line;

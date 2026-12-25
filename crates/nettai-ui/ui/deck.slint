@@ -1,0 +1,699 @@
+// The battle deck (docs/design/battle-deck.md): the custom screen's cards and buttons and the fight's hand and pad,
+// round the picture and always there. The app says what is where (`crates/nettai/src/battle/deck.rs`, from the
+// library's `nettai_frontend::deck`), so that what a pointer finds, where the keys go and what is drawn are one;
+// here each item is drawn in its place. It changes in place: nothing of it slides in or out.
+
+import { Theme, I18n } from "theme.slint";
+import { Shell } from "shell.slint";
+import { Hint, HintView, PadButton } from "@tayne/hints.slint";
+import { Nav } from "@tayne/nav.slint";
+import { Cut } from "@tayne/shapes.slint";
+
+export enum DeckKind {
+    me,
+    foe,
+    clock,
+    gauge,
+    blank,
+    chip,
+    button,
+    form-tab,
+    form,
+    ok,
+    waiting,
+    custom,
+    next,
+    buster,
+    direction,
+    switch,
+    menu,
+    description,
+}
+
+// A chip's class, as its card's edge has it.
+export enum DeckClass {
+    standard,
+    mega,
+    giga,
+    dark,
+}
+
+export struct DeckItem {
+    kind: DeckKind,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    // What it is called: a chip's, a form's or a navi's name, as the game has it; a button of the rules, its name in
+    // the content (`DeckWords.button`).
+    text: string,
+    // The text of a description.
+    more: string,
+    code: string,
+    damage: string,
+    picture: image,
+    // It is in the column of buttons (a chip there: one offered, EXE4's dark chips).
+    beside: bool,
+    element: image,
+    class: DeckClass,
+    picked: int,
+    dim: bool,
+    focus: bool,
+    on: bool,
+    held: bool,
+    regular: bool,
+    alternate: bool,
+    uses: int,
+    value: int,
+    most: int,
+    tone: int,
+    // The control that does it, where the player has a keyboard or a gamepad.
+    hint: Hint,
+}
+
+// The deck, as the app says it each frame.
+export global DeckView {
+    in property <bool> shown;
+    in property <[DeckItem]> items;
+    // Where the deck's own part starts under the field, and where the connection's corner goes under the plates.
+    in property <length> foot;
+    in property <length> corner;
+    // The mouse's cursor is a hand: a click takes what is under it.
+    in property <bool> hand;
+    // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> width;
+    in-out property <length> height;
+    // The mouse's and a finger's events on it, as `Shell.picture-pointer`'s, at their place in the room.
+    callback pointer(int, int, length, length);
+}
+
+export global DeckWords {
+    // A button of the rules, by its name in the content; one the app has no words for by its name.
+    public pure function button(name: string, plain: string, alternate: bool) -> string {
+        return name == "soul" ? (alternate ? @tr("Chaos") : @tr("Unite"))
+            : name == "redeal" ? @tr("Shuffle")
+            : name == "scrap" ? @tr("Dust chute")
+            : name == "beast_out" ? @tr("Beast Out")
+            : name == "arm_change" ? @tr("Arm Change")
+            : name == "capsule_1" || name == "capsule_2" ? @tr("Capsule")
+            : plain;
+    }
+}
+
+// A line of the deck's: the display face, cut with an ellipsis where it is too long.
+component Line inherits Text {
+    color: Theme.text;
+    font-family: Theme.display;
+    font-size: 12px;
+    font-weight: Theme.display-semibold;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+
+// The bracket round what the keys or the pointer are on.
+component Focus inherits Rectangle {
+    border-width: 2px;
+    border-color: Theme.cursor;
+}
+
+// A chip's card: its art over its name, its code, element and damage under it; its place in the hand at its corner.
+component Card inherits Rectangle {
+    in property <DeckItem> item;
+    property <color> class: root.item.class == DeckClass.mega ? Theme.mega : root.item.class == DeckClass.giga ? Theme.giga : root.item.class == DeckClass.dark ? Theme.bug : Theme.line;
+    property <bool> blank: root.item.kind == DeckKind.blank;
+    // (The art's box is the chip window's 7 by 6; short cards have it no taller than leaves the two lines.)
+    property <length> foot: self.height < 90px ? 30px : 36px;
+    property <length> art-height: self.height - root.foot - 6px;
+    // (Ten on a phone held sideways: a name's eight letters still fit.)
+    property <bool> narrow: self.width < 56px;
+    opacity: root.item.dim ? 0.45 : 1;
+    Cut {
+        cut: 9px;
+        background: root.blank ? Theme.inset.with-alpha(0.55) : root.item.picked > 0 ? Theme.raised : Theme.shade;
+        line: root.blank ? Theme.line.with-alpha(0.4) : root.item.picked > 0 ? Theme.action : root.class;
+    }
+
+    Image {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: root.art-height;
+        visible: !root.blank;
+        source: root.item.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    // (The class's edge along the art's foot.)
+    Rectangle {
+        x: 3px;
+        y: 3px + root.art-height;
+        width: parent.width - 6px;
+        height: 2px;
+        visible: !root.blank && root.item.class != DeckClass.standard;
+        background: root.class;
+    }
+
+    Line {
+        x: root.narrow ? 1px : 3px;
+        y: 5px + root.art-height;
+        width: parent.width - 2 * self.x;
+        height: root.foot / 2 - 1px;
+        text: root.item.text;
+        font-size: root.narrow ? 9px : parent.width < 70px ? 10px : 12px;
+        horizontal-alignment: center;
+    }
+
+    code := Text {
+        x: root.narrow ? 3px : 5px;
+        y: parent.height - root.foot / 2 - 2px;
+        height: root.foot / 2;
+        text: root.item.code;
+        color: Theme.code;
+        font-family: Theme.mono;
+        font-size: root.narrow ? 10px : parent.width < 70px ? 11px : 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Image {
+        x: code.x + code.width + 2px;
+        y: code.y + (code.height - self.height) / 2;
+        width: min(14px, root.width / 5);
+        height: self.width;
+        visible: !root.blank;
+        source: root.item.element;
+        image-rendering: pixelated;
+    }
+
+    Text {
+        x: parent.width - self.width - 9px;
+        y: code.y;
+        height: code.height;
+        text: root.item.damage;
+        color: Theme.text;
+        font-family: Theme.mono;
+        font-size: code.font-size;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    // Regular: a mark at the top right.
+    Rectangle {
+        x: parent.width - 11px;
+        y: 5px;
+        width: 6px;
+        height: 6px;
+        visible: root.item.regular;
+        background: Theme.reg;
+    }
+
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        x: 0;
+        y: 0;
+        visible: root.item.picked > 0;
+        background: Theme.action;
+        Text {
+            text: root.item.picked;
+            color: Theme.action-ink;
+            font-family: Theme.mono;
+            font-size: 14px;
+            font-weight: 700;
+        }
+    }
+
+    Focus {
+        visible: root.item.focus;
+    }
+}
+
+// A form of the list: its face over its name.
+component FormCard inherits Rectangle {
+    in property <DeckItem> item;
+    opacity: root.item.dim ? 0.45 : 1;
+    Cut {
+        cut: 9px;
+        background: root.item.picked > 0 ? Theme.raised : Theme.shade;
+        line: root.item.picked > 0 ? Theme.action : Theme.line;
+    }
+
+    Image {
+        x: 6px;
+        y: 4px;
+        width: parent.width - 12px;
+        height: parent.height - 34px;
+        source: root.item.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    Line {
+        x: 4px;
+        y: parent.height - 28px;
+        width: parent.width - 8px;
+        height: 24px;
+        text: root.item.text;
+        font-size: 13px;
+        horizontal-alignment: center;
+    }
+
+    Focus {
+        visible: root.item.focus;
+    }
+}
+
+// A button beside the cards: what it does, with its picture where it has one (the form it would unite with, the
+// chip it holds); its uses left; and what it is now.
+component DeckButton inherits Rectangle {
+    in property <DeckItem> item;
+    property <bool> tab: root.item.kind == DeckKind.form-tab;
+    property <bool> pictured: root.item.picture.width > 0;
+    property <bool> tall: self.height > 80px;
+    // (An EXE4 dark chip offered beside the hand is a button's shape with a chip's code and damage.)
+    property <string> word: root.tab ? (root.item.on ? @tr("Chips") : root.item.text != "" ? root.item.text : @tr("Cross")) : root.item.kind == DeckKind.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more, root.item.alternate);
+    property <bool> named: root.item.kind == DeckKind.chip || (root.tab && !root.item.on && root.item.text != "");
+    property <string> figures: root.item.uses > 0 ? "×" + root.item.uses : root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
+    // (Dim, its ground stays: it may be over the field.)
+    property <float> strength: root.item.dim ? 0.45 : 1;
+    Cut {
+        cut: 9px;
+        background: root.item.on || root.item.picked > 0 ? Theme.raised : Theme.shade;
+        line: root.item.picked > 0 || root.item.on ? Theme.action : root.item.kind == DeckKind.chip ? Theme.bug : Theme.line;
+    }
+
+    Image {
+        x: 4px;
+        y: 4px;
+        width: root.tall ? parent.width - 8px : root.pictured ? root.side : 0px;
+        height: root.tall ? parent.height - 40px : parent.height - 8px;
+        visible: root.pictured;
+        opacity: root.strength;
+        source: root.item.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    property <length> text-x: root.tall || !root.pictured ? 6px : 8px + root.side;
+    property <length> side: min(48px, root.width * 0.33, (root.height - 8px) * 7 / 6);
+    property <bool> two: root.figures != "" && !root.tall;
+    Line {
+        x: root.text-x;
+        y: root.tall ? (root.pictured ? parent.height - 34px : 0px) : root.two ? parent.height / 2 - 18px : 0px;
+        width: parent.width - self.x - 5px;
+        height: root.tall ? (root.pictured ? 28px : parent.height) : root.two ? 18px : parent.height;
+        // (A form's and a chip's names as the game has them; the app's own words in capitals.)
+        text: root.named ? root.word : I18n.upper(root.word);
+        opacity: root.strength;
+        font-size: root.height < 44px ? 11px : root.width < 130px ? 12px : 13px;
+        horizontal-alignment: root.tall || !root.pictured ? center : left;
+        wrap: root.two || root.tall || root.named || root.height < 44px ? no-wrap : word-wrap;
+    }
+
+    Text {
+        x: root.text-x;
+        y: root.tall ? 6px : parent.height / 2;
+        width: parent.width - root.text-x - 8px;
+        height: 18px;
+        horizontal-alignment: root.tall ? right : root.pictured ? left : center;
+        text: root.figures;
+        opacity: root.strength;
+        color: Theme.code;
+        font-family: Theme.mono;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 18px;
+        height: 18px;
+        visible: root.item.picked > 0;
+        background: Theme.action;
+        Text {
+            text: root.item.picked;
+            color: Theme.action-ink;
+            font-family: Theme.mono;
+            font-size: 13px;
+            font-weight: 700;
+        }
+    }
+
+    Focus {
+        visible: root.item.focus;
+    }
+}
+
+// OK, the fight's next chip in its place, and the custom screen's button: what is pressed most.
+component Main inherits Rectangle {
+    in property <DeckItem> item;
+    property <bool> next: root.item.kind == DeckKind.next;
+    property <bool> custom: root.item.kind == DeckKind.custom;
+    property <bool> waiting: root.item.kind == DeckKind.waiting;
+    property <bool> lit: !root.next && !root.waiting && !root.item.dim;
+    property <color> ink: root.lit ? Theme.action-ink : Theme.text;
+    Cut {
+        cut: 12px;
+        background: root.item.held ? Theme.line : root.lit ? Theme.action : Theme.shade;
+        line: root.lit ? Theme.action : root.next && !root.item.dim ? Theme.action : Theme.line;
+    }
+
+    // (The chip to use: its art, its name and its damage.)
+    Image {
+        x: 6px;
+        y: 5px;
+        width: parent.width - 12px;
+        height: parent.height - 46px;
+        visible: root.next;
+        opacity: root.item.dim ? 0.45 : 1;
+        source: root.item.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    Line {
+        x: 6px;
+        y: root.next ? parent.height - 41px : 0px;
+        width: parent.width - 12px;
+        height: root.next ? 18px : root.item.kind == DeckKind.ok && root.item.value > 0 ? parent.height * 0.62 : parent.height;
+        text: root.next ? root.item.text : root.custom ? I18n.upper(@tr("Custom")) : root.waiting ? @tr("Waiting…") : I18n.upper(@tr("OK"));
+        color: root.ink;
+        font-size: root.next ? 13px : root.waiting ? 14px : root.custom ? 18px : 26px;
+        font-weight: Theme.display-bold;
+        horizontal-alignment: center;
+        vertical-alignment: root.item.kind == DeckKind.ok && root.item.value > 0 ? bottom : center;
+    }
+
+    Text {
+        x: 6px;
+        y: root.next ? parent.height - 23px : parent.height * 0.62;
+        width: parent.width - 12px;
+        height: 18px;
+        visible: root.next || (root.item.kind == DeckKind.ok && root.item.value > 0);
+        text: root.next ? root.item.damage : root.item.value == 1 ? @tr("1 chip") : @tr("{} chips", root.item.value);
+        color: root.next ? Theme.code : root.ink;
+        font-family: root.next ? Theme.mono : Theme.display;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Focus {
+        visible: root.item.focus;
+    }
+
+    HintView {
+        x: parent.width - self.width - 8px;
+        y: 6px;
+        height: 22px;
+        visible: root.next;
+        hint: root.item.hint;
+    }
+
+    // (On the lit ones the key's name alone, in their ink: a cap's own colors are the ground's.)
+    Text {
+        x: parent.width - self.width - 8px;
+        y: 5px;
+        visible: root.lit;
+        text: !Nav.pad ? root.item.hint.key : root.item.hint.pad == PadButton.start ? "START" : root.item.hint.pad == PadButton.shoulders ? "L" : "";
+        color: root.ink;
+        opacity: 0.75;
+        font-family: Theme.mono;
+        font-size: 11px;
+        font-weight: 700;
+    }
+}
+
+// The two plates at the top: the player's emotion window and HP, the other player's name and HP.
+component Status inherits Rectangle {
+    in property <DeckItem> item;
+    property <bool> mine: root.item.kind == DeckKind.me;
+    property <color> tone: root.item.tone == 1 ? Theme.good : root.item.tone == 2 ? Theme.bad : Theme.text;
+    Cut {
+        cut: 9px;
+        background: Theme.shade;
+        line: Theme.line;
+    }
+
+    Image {
+        x: 6px;
+        y: (parent.height - 5px - self.height) / 2;
+        // (The emotion window is 48 by 16: twice it.)
+        width: root.item.picture.width > 0 ? min(96px, (root.height - 13px) * 3) : 0px;
+        height: self.width / 3;
+        source: root.item.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+
+    Line {
+        x: 8px;
+        y: 0;
+        width: parent.width - 80px;
+        height: parent.height - 5px;
+        // (A player's name as they write it, in any script.)
+        visible: !root.mine;
+        text: root.item.text;
+        font-family: Theme.body;
+        font-size: 14px;
+    }
+
+    Text {
+        x: parent.width - self.width - 9px;
+        y: 0;
+        height: parent.height - 5px;
+        text: root.item.value < 0 ? "–" : root.item.value;
+        color: root.tone;
+        font-family: Theme.mono;
+        font-size: 22px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 6px;
+        y: parent.height - 7px;
+        width: parent.width - 20px;
+        height: 3px;
+        background: Theme.inset;
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0);
+            background: root.item.tone == 2 ? Theme.bad : Theme.good;
+        }
+    }
+}
+
+// The custom gauge, over the cards.
+component Gauge inherits Rectangle {
+    in property <DeckItem> item;
+    property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
+    background: Theme.inset;
+    border-width: 1px;
+    border-color: Theme.line;
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: (parent.width - 2px) * root.full;
+        height: parent.height - 2px;
+        background: root.full >= 1 ? Theme.action : Theme.cursor;
+    }
+}
+
+// The time left to choose, or the turn.
+component Clock inherits Rectangle {
+    in property <DeckItem> item;
+    Cut {
+        cut: 9px;
+        background: Theme.shade;
+        line: root.item.most > 0 && root.item.value <= 10 ? Theme.bad : Theme.line;
+    }
+
+    Line {
+        text: root.item.most > 0 ? root.item.value : I18n.upper(@tr("Turn {}", root.item.value));
+        width: parent.width - 8px;
+        height: parent.height;
+        color: root.item.most > 0 && root.item.value <= 10 ? Theme.bad : Theme.text;
+        font-size: root.item.most > 0 ? 22px : 14px;
+        horizontal-alignment: center;
+    }
+}
+
+// A key of the fight's pad: a direction, solid with its neighbors, or the buster.
+component PadPiece inherits Rectangle {
+    in property <DeckItem> item;
+    property <bool> buster: root.item.kind == DeckKind.buster;
+    background: root.item.held ? Theme.line : Theme.raised.with-alpha(0.85);
+    border-width: root.buster ? 1px : 0px;
+    border-color: Theme.line;
+    border-radius: root.buster ? self.width / 2 : 0px;
+    // (The cross is solid: up has its middle too.)
+    Rectangle {
+        y: parent.height;
+        height: parent.height;
+        visible: root.item.value == 6 && !root.buster;
+        background: Theme.raised.with-alpha(0.85);
+    }
+
+    Line {
+        visible: root.buster;
+        width: parent.width;
+        text: I18n.upper(@tr("Buster"));
+        horizontal-alignment: center;
+    }
+
+    Path {
+        visible: !root.buster;
+        width: parent.width * 0.4;
+        height: self.width;
+        viewbox-width: 14;
+        viewbox-height: 14;
+        fill: Theme.text;
+        // (By its button's bit: right, left, up, down.)
+        commands: root.item.value == 4 ? "M 13 7 L 2 1 L 2 13 Z" : root.item.value == 5 ? "M 1 7 L 12 1 L 12 13 Z" : root.item.value == 6 ? "M 7 1 L 13 12 L 1 12 Z" : "M 7 13 L 13 2 L 1 2 Z";
+    }
+}
+
+component MenuPiece inherits Rectangle {
+    Cut {
+        cut: 9px;
+        background: Theme.shade;
+        line: Theme.line;
+    }
+
+    for i in 3: Rectangle {
+        x: parent.width * 0.3;
+        y: parent.height / 2 - 1px + (i - 1) * 7px;
+        width: parent.width * 0.4;
+        height: 2px;
+        background: Theme.text;
+    }
+}
+
+// One of a party battle's switches: the member it names, and its HP.
+component SwitchPiece inherits Rectangle {
+    in property <DeckItem> item;
+    opacity: root.item.dim ? 0.45 : 1;
+    Cut {
+        cut: 9px;
+        background: root.item.held ? Theme.line : Theme.shade;
+        line: Theme.line;
+    }
+
+    Image {
+        x: 5px;
+        width: 32px;
+        height: 16px;
+        source: root.item.picture;
+        image-rendering: pixelated;
+    }
+
+    Text {
+        x: parent.width - self.width - 8px;
+        text: root.item.value;
+        visible: root.item.most > 0;
+        color: root.item.value > 0 ? Theme.text : Theme.bad;
+        font-family: Theme.mono;
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    HintView {
+        x: 0;
+        y: parent.height + 4px;
+        height: 22px;
+        hint: root.item.hint;
+    }
+
+    // (The round's navi changes, under the second: those left lit.)
+    for i in root.item.uses: Rectangle {
+        x: root.width - (root.item.uses - i) * 13px + 4px;
+        y: root.height + 10px;
+        width: 9px;
+        height: 9px;
+        border-width: i < root.item.picked ? 1px : 0px;
+        border-color: Theme.dim;
+        background: i < root.item.picked ? transparent : Theme.cursor;
+    }
+}
+
+// What a chip or a form does, or the navi's word on running, over the field's foot: all of it at once.
+component Description inherits Rectangle {
+    in property <DeckItem> item;
+    Cut {
+        cut: 12px;
+        background: Theme.panel;
+        line: Theme.cursor;
+    }
+
+    Line {
+        x: 12px;
+        y: 6px;
+        width: parent.width - 24px;
+        height: root.item.text != "" ? 18px : 0px;
+        text: root.item.text;
+        font-size: 14px;
+    }
+
+    Text {
+        x: 12px;
+        y: root.item.text != "" ? 26px : 8px;
+        width: parent.width - 24px;
+        height: parent.height - self.y - 6px;
+        text: root.item.more;
+        color: Theme.text;
+        font-family: Theme.body;
+        font-size: 14px;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}
+
+export component DeckPiece inherits Rectangle {
+    in property <DeckItem> item;
+    property <DeckKind> kind: root.item.kind;
+    // (A dark chip offered in the buttons' column is as wide as they are.)
+    property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
+    x: root.item.x;
+    y: root.item.y;
+    width: root.item.width;
+    height: root.item.height;
+    if (root.kind == DeckKind.chip || root.kind == DeckKind.blank) && !root.beside: Card {
+        item: root.item;
+    }
+    if root.kind == DeckKind.form: FormCard {
+        item: root.item;
+    }
+    if root.beside: DeckButton {
+        item: root.item;
+    }
+    if root.kind == DeckKind.ok || root.kind == DeckKind.waiting || root.kind == DeckKind.custom || root.kind == DeckKind.next: Main {
+        item: root.item;
+    }
+    if root.kind == DeckKind.me || root.kind == DeckKind.foe: Status {
+        item: root.item;
+    }
+    if root.kind == DeckKind.gauge: Gauge {
+        item: root.item;
+    }
+    if root.kind == DeckKind.clock: Clock {
+        item: root.item;
+    }
+    if root.kind == DeckKind.direction || root.kind == DeckKind.buster: PadPiece {
+        item: root.item;
+    }
+    if root.kind == DeckKind.menu: MenuPiece { }
+    if root.kind == DeckKind.switch: SwitchPiece {
+        item: root.item;
+    }
+    if root.kind == DeckKind.description: Description {
+        item: root.item;
+    }
+}

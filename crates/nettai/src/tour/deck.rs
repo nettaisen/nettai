@@ -1,0 +1,138 @@
+//! The screenshot pass's steps for the battle deck (docs/design/battle-deck.md), walked only where they are asked for
+//! (`NETTAI_TOUR_ONLY=deck`): a battle of the selected game against a dummy that stands still, with the build that
+//! has the most on its deck, clicked through a turn (chips picked, the form list or the soul's button, a
+//! description, the hand sent, the fight, the full gauge) into the next custom screen, a shot at each.
+//! At a UI scale past 100% (`NETTAI_TOUR_SCALE=150`) it is as a phone held sideways has it.
+
+use super::{SETTLE, Step, write};
+use crate::battle::{BattleMusic, BattleStart, Play};
+use crate::screens::ScreenId;
+use crate::shell::App;
+use nettai_battle::custom::layer::Target;
+use nettai_frontend::deck::{Item, Kind};
+use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use nettai_ui::{BattleKind, Theme};
+use slint::ComponentHandle;
+
+/// Each game's sides: the lines over the folder, and the chips it has over and over.
+fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) {
+    match game {
+        // (The Regular chip, which starts the hand, isn't one a soul takes.)
+        "exe4" => ("karma = 0\n", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]),
+        "exe5" => ("", &[("recovery_30", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]),
+        _ => (
+            "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"tomahawk_cross\", \"tengu_cross\", \"ground_cross\", \"dust_cross\"]\n",
+            &[("cannon", "*"), ("sword", "S"), ("wide_sword", "S"), ("long_sword", "S"), ("recovery_30", "*")],
+        ),
+    }
+}
+
+fn start(app: &mut App) {
+    let Some((game, ready)) = app.shell.ready() else { return };
+    let (lines, chips) = build(&game);
+    let folder: String = (0..30).map(|k| chips[k % chips.len()]).map(|(chip, code)| format!("{{ chip = \"{chip}\", code = \"{code}\" }},")).collect();
+    // (`NETTAI_TOUR_DECK=full`: with EXE6's Number Open, a hand of ten; with EXE5's party, its switches.)
+    let full = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "full");
+    let more = match game.to_string().as_str() {
+        "exe6" if full => "navicust_programs = [{ program = \"number_open\", color = \"pink\", x = 3, y = 3 }]\n",
+        "exe5" if full => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
+        _ => "",
+    };
+    let side = format!("navi = \"megaman\"\n{lines}{more}folder = [{folder}]\n");
+    let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{side}");
+    let content = ready.content().clone();
+    let made = nettai_match::parse(&content, &text).unwrap_or_else(|why| panic!("the deck's match: {why:?}"));
+    let set = nettai_match::Set::of(&content, &made, 7);
+    let live = LivePlayer::against(set.clone(), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+    app.shell.start_battle(BattleStart {
+        owner: ScreenId::Practice,
+        kind: BattleKind::Practice,
+        game: game.to_string(),
+        ready: None,
+        set,
+        play: Play::Drive(Box::new(live)),
+        viewer: 0,
+        recorder: None,
+        cards: None,
+        opponent: "Opponent".into(),
+        full: true,
+        music: BattleMusic::None,
+        gate: None,
+    });
+}
+
+/// A click on the first item `is` finds, with `button` (0 the primary, 1 the secondary); nothing where there is none.
+fn click(is: impl Fn(&Item) -> bool + 'static, button: i32) -> Step {
+    Box::new(move |_, app, _| {
+        let mut app = app.borrow_mut();
+        let found = app.shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().into_iter().find(&is));
+        if let Some(i) = found {
+            let (x, y) = i.at.middle();
+            app.shell.deck_pointer(0, button, x, y);
+            app.shell.deck_pointer(1, button, x, y);
+        }
+    })
+}
+
+pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'static str) {
+    let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| {
+        add(SETTLE * 2, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-{name}-{lang}-{size}")))));
+    };
+    let slot = |s: u8| move |i: &Item| i.target == Some(Target::Slot(s));
+    add(
+        SETTLE,
+        Box::new(|ui, app, _| {
+            ui.global::<Theme>().set_phone_app(super::scale().is_some_and(|s| s > 100));
+            start(&mut app.borrow_mut());
+        }),
+    );
+    add(9000, Box::new(|_, _, _| {}));
+    shot(add, "custom");
+    add(SETTLE, click(slot(0), 0));
+    // (EXE4's and EXE5's soul button, lit by the chip just picked.)
+    shot(add, "first");
+    add(SETTLE, click(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim, 0));
+    shot(add, "picked");
+    add(SETTLE, click(slot(2), 1));
+    shot(add, "description");
+    add(SETTLE, click(slot(2), 0));
+    add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
+    shot(add, "forms");
+    add(SETTLE, click(|i| i.target == Some(Target::Form(4)), 0));
+    // (A soul's button goes by the last chip picked: the second taken back.)
+    add(SETTLE, click(|i| i.target == Some(Target::Pick(1)), 0));
+    add(SETTLE, click(|i| matches!(i.kind, Kind::Button(_)) && i.form.is_some() && !i.dim, 0));
+    add(2500, Box::new(|_, _, _| {}));
+    shot(add, "form");
+    // (As many as go with them, for the queue.)
+    for _ in 0..3 {
+        add(SETTLE, click(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim, 0));
+    }
+    add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+    add(7000, Box::new(|_, _, _| {}));
+    shot(add, "fight");
+    add(12000, Box::new(|_, _, _| {}));
+    shot(add, "full");
+    // (Held a moment, as a press is.)
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let mut app = app.borrow_mut();
+            let found = app.shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().into_iter().find(|i| i.kind == Kind::Custom));
+            if let Some(i) = found {
+                let (x, y) = i.at.middle();
+                app.shell.deck_pointer(0, 0, x, y);
+            }
+        }),
+    );
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.deck_pointer(1, 0, 0.0, 0.0)));
+    add(3500, Box::new(|_, _, _| {}));
+    shot(add, "second");
+    add(
+        SETTLE,
+        Box::new(|ui, app, _| {
+            app.borrow_mut().shell.end_battle();
+            ui.global::<Theme>().set_phone_app(false);
+        }),
+    );
+}

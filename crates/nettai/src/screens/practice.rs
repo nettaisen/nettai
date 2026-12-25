@@ -742,6 +742,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         play: Play::Drive(Box::new(driver)),
         viewer: 0,
         recorder: None,
+        opponent: start.dummy.name.as_str().into(),
         cards,
         full: start.full,
         // (Practice's own plays the pick; the session beside a waiting invite leaves the menus' music on.)

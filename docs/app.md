@@ -55,7 +55,7 @@ variables are for development:
 | `NETTAI_PHYSICAL_PIXELS` | Presents the picture at the display's density. |
 | `NETTAI_CATALOG=<url>` | The catalog of games the content is downloaded by (§20), instead of `https://nettai.n1gp.net/catalog.json`: a site of indexes and bundles served from elsewhere, to test with. |
 | `NETTAI_AI_WEIGHTS=<file>` | In a build with the `ai` feature, the practice dummy that fights plays these weights (a `nettai_ai.export` file) instead of downloading the nettai-ai repository's ("The dummy that fights"). |
-| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone. A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
+| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
 
 ## 1. The battle in a Slint window
 
@@ -2416,7 +2416,7 @@ app starts: the player's name (their account's on this machine until they choose
 last used, the picture's size (the largest that fits, or at most 1 to 8 times), the UI's scale, full screen, Reduce motion (as
 the system asks until the player says), the graphics enhancements (`sharp_text`, `sharp_hud`, `smooth_motion`,
 `fill_window`, each on at first: docs/frontend.md §3), the levels of the music and the
-sound effects, the input delay (4), whether the custom screen takes the mouse and touch (`custom_pointer`, off at first), the folder the player chose the Legacy Collection in (`legacy_collection`,
+sound effects, the input delay (4), whether battles are played on the battle deck (`battle_deck`, on at first: docs/design/battle-deck.md), whether the game's own custom screen takes the mouse and touch (`custom_pointer`, off at first), the folder the player chose the Legacy Collection in (`legacy_collection`,
 where Steam doesn't list it: §17), the keys and the pad's buttons bound (those that differ from the defaults),
 and what screens remember by their own keys (`remembered`: what a screen chose last, such as Practice's builds and
 its dummy's setup and options, §15, Play's build and First to, Builds' tab, a video's folder). A setting the file leaves out is the app's default. The battle's

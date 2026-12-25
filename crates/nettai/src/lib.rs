@@ -416,5 +416,7 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let a = app.clone();
     ui.global::<nettai_ui::Shell>().on_pad_key(move |bit, x, y, w, h| tell(&a, NavInput::PadKey(bit, Rect { x, y, w, h })));
     let a = app.clone();
+    ui.global::<nettai_ui::DeckView>().on_pointer(move |kind, button, x, y| tell(&a, NavInput::Deck { kind, button, x, y }));
+    let a = app.clone();
     ui.global::<nettai_ui::Shell>().on_picture_pointer(move |kind, button, x, y| tell(&a, NavInput::Picture { kind, button, x, y }));
 }

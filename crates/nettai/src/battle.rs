@@ -25,6 +25,7 @@ use crate::shell::Shell;
 use crate::stage::{self, Stage, Surface};
 use nettai_battle::BattleResult;
 use nettai_frontend::driver::{Driver, StopReason};
+use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::preload::{Part, Preload};
 use nettai_frontend::replay::{Recorder, Replay};
 use nettai_frontend::viewer::Viewer;
@@ -35,6 +36,7 @@ use slint::ComponentHandle;
 use std::time::Duration;
 use web_time::Instant;
 
+mod deck;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
@@ -93,6 +95,8 @@ pub struct BattleStart {
     /// The two cards shown while it is made ready, left and right; none: it starts with no cards (the practice
     /// battle beside a waiting invite).
     pub cards: Option<[VersusCard; 2]>,
+    /// Who the player is against, as the battle deck's plate names them: the other player, or the dummy's build.
+    pub opponent: slint::SharedString,
     /// The picture fills the window. Else the owner's screen shows it in a `Picture` of its own.
     pub full: bool,
     /// Its music.
@@ -121,6 +125,8 @@ pub struct Battle {
     pub owner: ScreenId,
     pub kind: BattleKind,
     pub game: String,
+    /// Who the player is against, by name.
+    pub opponent: slint::SharedString,
     pub full: bool,
     /// Its music: with none, the menus' music goes on under it.
     pub music: BattleMusic,
@@ -142,6 +148,8 @@ pub struct Battle {
     link: link::LinkHistory,
     /// A party battle's party beside it: the switches asked, and what the window shows (`battle/party.rs`).
     party: party::PartyState,
+    /// The battle deck, where the battle is played on it (`battle/deck.rs`).
+    deck: deck::DeckState,
 }
 
 /// The keys of a phone's pad held sideways that are over the custom screen's window, by bit: SELECT, the four
@@ -183,6 +191,23 @@ pub struct Loading {
     theirs: f32,
 }
 
+/// A pointer's event as the UI says it (`Shell.picture-pointer`, `DeckView.pointer`): its kind and its button.
+fn pointer_event(kind: i32, button: i32) -> (PointerKind, PointerButton) {
+    let kind = match kind {
+        0 => PointerKind::Down,
+        1 => PointerKind::Up,
+        2 => PointerKind::Moved,
+        3 => PointerKind::Cancel,
+        _ => PointerKind::Left,
+    };
+    let button = match button {
+        0 => PointerButton::Primary,
+        1 => PointerButton::Secondary,
+        _ => PointerButton::Other,
+    };
+    (kind, button)
+}
+
 impl Shell {
     /// Start a battle: the two cards while it is made ready, then the battle. The battle before it, if there
     /// is one, ends unheard.
@@ -219,7 +244,11 @@ impl Shell {
             None => {
                 // The picture's size as the battle will show it: the text is laid out at it.
                 let size = ui.window().size();
-                let fit = self.fit(size.width as f32, size.height as f32);
+                let (width, height) = (size.width as f32, size.height as f32);
+                let fit = match loading.start.full && self.settings.battle_deck {
+                    true => self.deck_fit(width, height, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
+                    false => self.fit(width, height),
+                };
                 let size = fit.presented();
                 let enhancements = self.settings.enhancements();
                 let graphics = ready.graphics(self.i18n.code);
@@ -321,7 +350,7 @@ impl Shell {
         shell.set_connection_shown(false);
         shell.set_connection_open(false);
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default() });
+        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, opponent: start.opponent, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
         Some((start.owner, BattleEvent::Started))
     }
 
@@ -416,7 +445,7 @@ impl Shell {
 
     /// End the battle: the owner's screen shows again.
     pub fn end_battle(&mut self) {
-        let Some(b) = self.battle.take() else { return };
+        let Some(mut b) = self.battle.take() else { return };
         // The loading screens' check: a battle made ready loads no runtime and reads nothing while it plays.
         let late = b.stage.player.late();
         if late.runtimes > 0 || late.reads > 0 {
@@ -436,6 +465,7 @@ impl Shell {
         shell.set_connection_shown(false);
         shell.set_connection_open(false);
         shell.set_party(Default::default());
+        b.deck.hide(&ui.global::<nettai_ui::DeckView>(), &mut self.touch);
         self.keys.release();
     }
 
@@ -446,6 +476,12 @@ impl Shell {
         let Some(mut b) = self.battle.take() else { return (None, None) };
         b.hold.before(b.menu, &mut b.stage.player);
         let held = if b.playing() && !b.kept && self.dialog.is_none() { self.keys.held | self.pad.held(&self.bindings) | self.touch.held() } else { Buttons::empty() };
+        // The deck round it, where it is played on one.
+        let ui = self.ui();
+        let deck = ui.global::<nettai_ui::DeckView>();
+        let room = (b.full && self.settings.battle_deck && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
+        b.stage.player.set_deck(room);
+        b.deck.keyed(self.keys.held | self.pad.held(&self.bindings));
         // (A party battle's switches are asked of the player; the battle's buttons alone go on.)
         let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, held);
         let ran = b.stage.advance(now, buttons.keys(), &mut self.keys.pressed);
@@ -470,12 +506,20 @@ impl Shell {
         });
         let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();
         b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, faces, keys);
+        match (room, &kit) {
+            (Some(room), Some(kit)) => {
+                let graphics = kit.ready.graphics(self.i18n.code);
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held() };
+                b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
+            }
+            _ => b.deck.hide(&deck, &mut self.touch),
+        }
         // The custom screen by pointer, where the settings have it on (off, its screen is the keys' and the pad's
         // alone): the picture takes it while the battle has the keys and its screen something
         // to point at (the window at rest); a phone held sideways gives its pad's keys over the window way while the
         // screen is open (docs/design/custom-screen-actions.md §5).
         let has_keys = b.playing() && !b.kept && self.dialog.is_none();
-        let by_pointer = has_keys && self.settings.custom_pointer;
+        let by_pointer = has_keys && self.settings.custom_pointer && room.is_none();
         let pointer = by_pointer && b.stage.player.takes_pointer();
         shell.set_screen_pointer(pointer);
         // (The mouse's cursor a hand over what a click there takes, as over the app's controls.)
@@ -522,7 +566,6 @@ impl Shell {
     /// picture in logical pixels; the mouse's and a finger's alike), to the battle's player in the frame's pixels:
     /// the local player's custom screen's (`Player::point`), while the battle has the keys.
     pub fn picture_pointer(&mut self, kind: i32, button: i32, x: f32, y: f32) {
-        use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         let (width, height) = (shell.get_picture_width(), shell.get_picture_height());
@@ -532,20 +575,40 @@ impl Shell {
             return;
         }
         let size = b.stage.player.renderer().frame_size();
-        let kind = match kind {
-            0 => PointerKind::Down,
-            1 => PointerKind::Up,
-            2 => PointerKind::Moved,
-            3 => PointerKind::Cancel,
-            _ => PointerKind::Left,
-        };
-        let button = match button {
-            0 => PointerButton::Primary,
-            1 => PointerButton::Secondary,
-            _ => PointerButton::Other,
-        };
+        let (kind, button) = pointer_event(kind, button);
         let (x, y) = (x / width * size.width as f32, y / height * size.height as f32);
         b.stage.player.point(PointerEvent { kind, button, x, y });
+    }
+
+    /// The pointer on the battle deck (`DeckView.pointer`), at its place in the battle's room, while the battle has the
+    /// keys: a chip, a button or OK is the custom screen's; a key of the fight's is held while it is; the menu opens.
+    pub fn deck_pointer(&mut self, kind: i32, button: i32, x: f32, y: f32) {
+        let dialog = self.dialog.is_some();
+        let Some(b) = self.battle.as_mut().filter(|b| b.playing() && !b.kept && !dialog) else { return };
+        let (kind, button) = pointer_event(kind, button);
+        let before = self.touch.held();
+        let pressed = b.deck.point(&mut b.stage.player, &mut self.touch, kind, button, x, y);
+        if self.touch.held().intersects(!before) {
+            self.keys.pressed.push(Instant::now());
+        }
+        self.show_pad();
+        if pressed == Some(deck::Press::Menu) {
+            self.open_menu();
+        }
+    }
+
+    /// The battle deck's room in a battle of `width` by `height` units, in the window's layout.
+    fn deck_room(&self, width: f32, height: f32) -> nettai_frontend::deck::Room {
+        deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app())
+    }
+
+    /// How the picture fits a space of `width` by `height` display pixels round which the deck is, in `room`.
+    fn deck_fit(&self, width: f32, height: f32, room: nettai_frontend::deck::Room) -> stage::Fit {
+        let factor = self.scale.os * self.scale.unit;
+        let (top, foot) = room.foot();
+        // (Upright the picture ends where the deck starts.)
+        let height = if room.shape == nettai_frontend::deck::Shape::Upright { height.min(top * factor) } else { height };
+        stage::deck_fit(width, height, foot * factor, room.head() * factor, self.settings.picture_size, self.scale.os, self.sharp, self.settings.enhancements())
     }
 
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'
@@ -562,6 +625,15 @@ impl Shell {
             return;
         }
         let Some(fit) = self.room_fit(&mut stage.surface) else { return };
+        let fit = match stage.player.deck_room() {
+            None => fit,
+            Some(room) => {
+                let ui = self.ui();
+                let shell = ui.global::<nettai_ui::Shell>();
+                let factor = ui.window().scale_factor();
+                self.deck_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, room)
+            }
+        };
         let shown = stage.picture(fit);
         self.place_picture(fit, shown);
     }
@@ -676,7 +748,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default() };
+        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), opponent: Default::default(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -939,7 +1011,7 @@ mod tests {
         nettai_frontend::testing::scrolling_background(&mut graphics);
         let audio = nettai_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default() }
+        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), opponent: Default::default(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's

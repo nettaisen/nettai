@@ -36,6 +36,7 @@ export global SettingsView {
     in property <int> effects;
     in property <int> input-delay;
     // The custom screen takes the mouse and touch.
+    in property <bool> battle-deck;
     in property <bool> custom-pointer;
     // What presses each of the battle's buttons, in their order, and which of them are held.
     in property <[Binding]> bindings;
@@ -476,6 +477,25 @@ component SettingsPage inherits Page {
 
                 GroupTitle {
                     text: I18n.upper(@tr("Controls"));
+                }
+
+                Rectangle {
+                    height: row22.height;
+                    row22 := SettingLabel {
+                        label: @tr("Battle layout");
+                        note: @tr("Deck: chips and buttons always around the battle. Classic: the game's own screens.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: Control.set-deck;
+                        first: I18n.upper(@tr("Deck"));
+                        second: I18n.upper(@tr("Classic"));
+                        chosen: SettingsView.battle-deck ? 0 : 1;
+                    }
                 }
 
                 Rectangle {

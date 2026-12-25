@@ -103,6 +103,18 @@ msgstr "輸入延遲"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "單位為影格。越低反應越快，越高則回溯越少。"
 
+msgid "Battle layout"
+msgstr "戰鬥畫面配置"
+
+msgid "Deck: chips and buttons always around the battle. Classic: the game's own screens."
+msgstr "面板：晶片和按鈕始終顯示在戰鬥周圍。經典：遊戲原本的畫面。"
+
+msgid "Deck"
+msgstr "面板"
+
+msgid "Classic"
+msgstr "經典"
+
 msgid "Mouse and touch"
 msgstr "滑鼠和觸控"
 

@@ -87,7 +87,7 @@ pub struct Room {
 pub enum Kind {
     /// The player's plate: the emotion window and the HP.
     Me,
-    /// The other player's: their navi's name and HP.
+    /// The other player's: who they are and their HP.
     Foe,
     /// The time left to choose, where the round limits it, else the turn.
     Clock,
@@ -142,6 +142,9 @@ pub struct Item {
     pub alternate: bool,
     /// Its place among the picks, from 1; a chosen form's is 1.
     pub picked: u8,
+    /// It is in the column of buttons beside the cards (a chip there: a dark
+    /// chip or the like, offered).
+    pub beside: bool,
     /// It can't be chosen now, or it isn't in the hand.
     pub dim: bool,
     pub focus: bool,
@@ -160,6 +163,11 @@ pub struct Item {
 }
 
 impl Item {
+    /// An item of its kind with nothing said of it.
+    pub fn of(kind: Kind) -> Item {
+        Item::new(kind, Place::default())
+    }
+
     fn new(kind: Kind, at: Place) -> Item {
         Item {
             kind,
@@ -174,6 +182,7 @@ impl Item {
             form: None,
             alternate: false,
             picked: 0,
+            beside: false,
             dim: false,
             focus: false,
             on: false,
@@ -237,10 +246,12 @@ struct Places {
     cards: Place,
     gap: f32,
     rows: usize,
-    /// The column of buttons, from the bottom one up; and the two lower as
-    /// one.
+    /// How wide a chip of the fight's queue is.
+    queued: f32,
+    /// The column of buttons, from the bottom one up; and where there is one
+    /// alone.
     column: [Place; 4],
-    double: Place,
+    alone: Place,
     ok: Place,
     pad: Place,
     buster: Place,
@@ -249,13 +260,17 @@ struct Places {
 }
 
 impl Room {
-    fn places(&self) -> Places {
+    /// `buttons`: how many are in the column (in a window, those past two
+    /// share the cards' height rather than go up over the field).
+    fn places(&self, buttons: usize) -> Places {
         let (w, h) = (self.width, self.height);
         let at = Place::new;
         match self.shape {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
-                let column = |k: f32| at(x, h - 77.0 - 61.0 * k, 120.0, 53.0);
+                let gap = if buttons > 2 { 4.0 } else { 8.0 };
+                let each = (114.0 + gap) / buttons.max(2) as f32;
+                let column = |k: f32| at(x, h - 24.0 + gap - each * (k + 1.0), 120.0, each - gap);
                 Places {
                     me: at(x, 20.0, 212.0, 48.0),
                     foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
@@ -266,10 +281,11 @@ impl Room {
                     cards: at(x + 132.0, h - 138.0, 888.0, 114.0),
                     gap: 7.0,
                     rows: 1,
+                    queued: 104.0,
                     column: [column(0.0), column(1.0), column(2.0), column(3.0)],
-                    double: at(x, h - 138.0, 120.0, 114.0),
+                    alone: at(x, h - 138.0, 120.0, 114.0),
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
-                    pad: at(x, h - 138.0, 114.0, 114.0),
+                    pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
                     switches: [at(x, 76.0, 104.0, 36.0), at(x + 108.0, 76.0, 104.0, 36.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
@@ -289,10 +305,12 @@ impl Room {
                     cards,
                     gap: 5.0,
                     rows: 1,
+                    queued: 72.0,
                     column: [column(0.0), column(1.0), column(2.0), column(3.0)],
-                    double: at(m, h - 114.0, 108.0, 100.0),
+                    alone: at(m, h - 114.0, 108.0, 100.0),
                     ok: at(w - m - 108.0, h - 114.0, 108.0, 100.0),
-                    pad: at(m, h - 122.0, 108.0, 108.0),
+                    // (Bigger than the column: 50 to a direction, a thumb's.)
+                    pad: at(m, h - 162.0, 150.0, 150.0),
                     buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
                     switches: [at(m, 56.0, 82.0, 34.0), at(m + 86.0, 56.0, 82.0, 34.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
@@ -301,8 +319,11 @@ impl Room {
             Shape::Upright => {
                 let m = 16.0;
                 let column = |k: usize| match k {
-                    3 => at(196.0, h - 104.0, 178.0, 56.0),
-                    k => at(m, h - 104.0 - 64.0 * k as f32, 168.0, 56.0),
+                    // (Two level with OK, the rest under them.)
+                    0 => at(m, h - 168.0, 168.0, 56.0),
+                    1 => at(m, h - 232.0, 168.0, 56.0),
+                    2 => at(m, h - 104.0, 168.0, 56.0),
+                    _ => at(w - m - 178.0, h - 104.0, 178.0, 56.0),
                 };
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
@@ -314,8 +335,9 @@ impl Room {
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
                     rows: 2,
+                    queued: 85.0,
                     column: [column(0), column(1), column(2), column(3)],
-                    double: at(m, h - 168.0, 168.0, 120.0),
+                    alone: at(m, h - 232.0, 168.0, 120.0),
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
                     pad: at(m, h - 226.0, 168.0, 168.0),
                     buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
@@ -329,17 +351,53 @@ impl Room {
     /// Where the deck starts under the field, and where the field's foot
     /// goes over it.
     pub fn foot(&self) -> (f32, f32) {
-        let top = self.places().gauge.y;
+        let top = self.places(0).gauge.y;
         (top, top - if self.shape == Shape::Upright { 36.0 } else { 4.0 })
+    }
+
+    /// Where the host's own corner (the connection) goes, down the right side
+    /// under the plates.
+    pub fn corner(&self) -> f32 {
+        let p = self.places(0);
+        match self.shape {
+            Shape::Upright => p.menu.bottom() + 8.0,
+            _ => p.foe.bottom() + 8.0,
+        }
     }
 
     /// The rows at its top that are the deck's plates'.
     pub fn head(&self) -> f32 {
-        self.places().me.bottom() + 6.0
+        self.places(0).me.bottom() + 6.0
     }
 }
 
 impl Places {
+    /// The fight's: the cards' area is the queue's, beside the pad where there
+    /// is one there; upright the pad and what is pressed beside it have the
+    /// room of the cards' second row.
+    fn in_fight(mut self, room: &Room) -> Places {
+        let (w, h) = (room.width, room.height);
+        match room.shape {
+            Shape::Upright => {
+                let m = self.cards.x;
+                self.cards.h = 112.0;
+                self.queued = (self.cards.w - 4.0 * self.gap) / 5.0;
+                self.pad = Place::new(m, h - 296.0, 204.0, 204.0);
+                self.ok = Place::new(w - m - 142.0, h - 296.0, 142.0, 130.0);
+                self.buster = Place::new(w - m - 122.0, h - 150.0, 102.0, 102.0);
+            }
+            _ if room.touch => {
+                let left = self.pad.right() + self.gap + 5.0;
+                for place in [&mut self.cards, &mut self.gauge] {
+                    place.w = place.right() - left;
+                    place.x = left;
+                }
+            }
+            _ => {}
+        }
+        self
+    }
+
     /// The `n` parts of the cards' area, over `rows` rows.
     fn split(&self, n: usize, rows: usize) -> impl Iterator<Item = Place> + '_ {
         let columns = n.div_ceil(rows).max(1);
@@ -412,9 +470,12 @@ impl Deck {
     /// and its place. `hp`: each side's HP as its HUD rolls it, with its
     /// color, the player's own first.
     pub fn items(&self, b: &Battle, layer: &Layer, side: u8, hp: [Option<(u16, u8)>; 2]) -> Vec<Item> {
-        let places = self.room.places();
-        let mut out = Vec::new();
         let p = b.presented(side);
+        let mut places = self.room.places(p.as_ref().map_or(0, |p| beside(p).0));
+        if p.is_none() {
+            places = places.in_fight(&self.room);
+        }
+        let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
         // The plates.
         let most = |side: u8| b.player(side).map_or(0, |r| b.objects.get(r).max_hp as i32);
@@ -487,18 +548,18 @@ impl Deck {
                 out.push(self.card(p, s as u8, at, takes, shows, &focused));
             }
         }
-        // The buttons beside them.
-        let layout = p.view.library.layout();
-        let tab = layout.form_list.is_some() && screen.megaman;
-        let mut column = 0;
-        let special = screen.slots[SPECIAL_SLOT as usize].kind;
-        if !special.is_absent() {
-            let at = if tab { places.column[0] } else { places.double };
+        // The buttons beside them, from the foot up.
+        let tab = has_list(p);
+        let (count, slots) = beside(p);
+        let alone = [places.alone];
+        let mut at = (if count == 1 { &alone[..] } else { &places.column[..] }).iter().copied();
+        if slots[0].is_some()
+            && let Some(at) = at.next()
+        {
             out.push(self.button(b, p, side, SPECIAL_SLOT, at, takes, &focused));
         }
-        column += 1;
         let offered = p.form_list.filter(|l| tab && l.count != 0 && (screen.form.is_none() || l.chosen.is_some()));
-        if tab {
+        if tab && let Some(at) = at.next() {
             let chosen = p.form_list.and_then(|l| l.chosen.and_then(|k| l.forms[k as usize & 7]));
             out.push(Item {
                 target: takes.then_some(Target::FormTab),
@@ -506,17 +567,11 @@ impl Deck {
                 dim: offered.is_none() || !shows,
                 focus: focused(Target::FormTab),
                 on: list.is_some(),
-                ..Item::new(Kind::FormTab, places.column[column])
+                ..Item::new(Kind::FormTab, at)
             });
         }
-        column += 1;
-        for s in [HAND as u8, HAND as u8 + 1] {
-            let kind = screen.slots[s as usize].kind;
-            let second = matches!(kind, SlotKind::Button { cell: ButtonCell::Right, .. });
-            if !kind.is_absent() && !second && !matches!(kind, SlotKind::Chip { .. }) && column < places.column.len() {
-                out.push(self.button(b, p, side, s, places.column[column], takes, &focused));
-                column += 1;
-            }
+        for (s, at) in slots[1..].iter().flatten().zip(at) {
+            out.push(self.button(b, p, side, *s, at, takes, &focused));
         }
         // OK.
         let ok = Target::Slot(OK_SLOT);
@@ -566,6 +621,7 @@ impl Deck {
         let mut item = Item {
             target: takes.then_some(target),
             picked: place.map_or(0, |k| k as u8 + 1),
+            beside: true,
             dim: place.is_none() && holds.is_none() && slot.state != SlotState::Selectable,
             focus: focused(target),
             ..Item::new(Kind::Chip, at)
@@ -596,28 +652,23 @@ impl Deck {
         item
     }
 
-    /// The fight's items: the hand in its cards' places, the next chip in
-    /// OK's, and by touch the pad.
+    /// The fight's items: the cards are the hand's queue now, the next chip
+    /// in OK's place and those after it lined up to it, and by touch the pad.
     fn fight(&self, b: &Battle, side: u8, fighting: bool, places: &Places, out: &mut Vec<Item>) {
         let hand = &b.hands[side as usize & 1];
         let left = self.hand(b, side);
-        let more = self.dealt[HAND..].iter().any(|d| d.chip.is_some());
-        let n = if more { HAND + 2 } else { HAND };
-        for (s, at) in places.split(n, places.rows).enumerate() {
+        // Pick `k` of the hand, dealt in slot `s`, as the card at `at`.
+        let card = |s: usize, k: usize, place: u8, at: Place| {
             let dealt = &self.dealt[s];
-            let picked = self.picks.contains(&Some(s as u8));
-            out.push(match left.iter().find(|&&(t, _, _)| t == s as u8) {
-                Some(&(_, k, place)) => {
-                    let own = dealt.chip.filter(|c| Some(c.id) == hand.ids[k]);
-                    Item { picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
-                }
-                // (Used, or gone into a Program Advance.)
-                None if picked => Item::new(Kind::Blank, at),
-                None => match dealt.chip {
-                    Some(c) => Item { chip: Some(c.id), code: code_letter(c.code.0), damage: dealt.damage, regular: dealt.regular, dim: true, ..Item::new(Kind::Chip, at) },
-                    None => Item::new(Kind::Blank, at),
-                },
-            });
+            let own = dealt.chip.filter(|c| Some(c.id) == hand.ids[k]);
+            Item { picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+        };
+        // (Nothing where there is no chip left.)
+        for (j, &(s, k, place)) in left.iter().skip(1).enumerate() {
+            let x = places.cards.right() - (places.queued + places.gap) * (j + 1) as f32 + places.gap;
+            if x >= places.cards.x - 1.0 {
+                out.push(card(s as usize, k, place, Place::new(x, places.cards.y, places.queued, places.cards.h)));
+            }
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(_, k, _)), Some(r)) = (left.first(), b.player(side)) {
@@ -755,6 +806,25 @@ impl Deck {
         }
         out
     }
+}
+
+/// Whether the side's screen has a form list (EXE6's Crosses).
+fn has_list(p: &Presented) -> bool {
+    p.view.library.layout().form_list.is_some() && p.screen.megaman
+}
+
+/// The slots that go beside the hand (the last slot's; the two past the
+/// hand's where they are the rules' or chips offered), and how many buttons
+/// that is with the form list's.
+fn beside(p: &Presented) -> (usize, [Option<u8>; 3]) {
+    let there = |s: u8| {
+        let kind = p.screen.slots[s as usize].kind;
+        // (A button two cells wide is its first; a chip dealt is a card.)
+        let taken = kind.is_absent() || s != SPECIAL_SLOT && matches!(kind, SlotKind::Chip { .. } | SlotKind::Button { cell: ButtonCell::Right, .. });
+        (!taken).then_some(s)
+    };
+    let slots = [there(SPECIAL_SLOT), there(HAND as u8), there(HAND as u8 + 1)];
+    (slots.iter().flatten().count() + has_list(p) as usize, slots)
 }
 
 /// `item` with chip `k` of side `side`'s hand, worth what the hand has it.

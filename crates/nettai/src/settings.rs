@@ -51,6 +51,9 @@ pub struct Settings {
     /// Netplay's input delay, in frames: the value the lobby starts with (the library's
     /// `NetOptions::input_delay`).
     pub input_delay: u32,
+    /// Battles are played on the battle deck (docs/design/battle-deck.md): the cards and the buttons round the picture,
+    /// always there. Off, the game's own screens, over the picture.
+    pub battle_deck: bool,
     /// The custom screen takes the mouse and touch (docs/design/custom-screen-actions.md §5).
     pub custom_pointer: bool,
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
@@ -81,6 +84,7 @@ impl Default for Settings {
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
+            battle_deck: true,
             custom_pointer: false,
             bindings: Bindings::default(),
             legacy_collection: None,

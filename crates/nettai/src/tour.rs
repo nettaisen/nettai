@@ -51,6 +51,7 @@ use web_time::Instant;
 mod build_tabs;
 mod builds;
 mod confirm_keys;
+mod deck;
 mod practice;
 mod replays;
 
@@ -499,6 +500,10 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // The screens to be built.
     taking.set(walks("practice"));
     practice::steps(&mut add, lang, size);
+
+    // (The battle deck's are walked only where they are named.)
+    taking.set(std::env::var("NETTAI_TOUR_ONLY").is_ok_and(|only| only.split(',').any(|p| p == "deck")));
+    deck::steps(&mut add, lang, size);
 
     // The builds: Play's, their dialogs, and the editor's tabs.
     taking.set(walks("builds"));

@@ -250,13 +250,13 @@ fn a_turn_is_played() {
                 let items = p.deck_items();
                 apart(&items, room);
                 let shown: Vec<(u8, bool)> = items.iter().filter(|i| i.kind == Kind::Chip).map(|i| (i.picked, i.dim)).collect();
-                assert_eq!(shown.iter().filter(|(k, dim)| *k > 0 && !dim).count(), 2, "{label}: {shown:?}");
+                assert_eq!(shown, [(2, false)], "{label}: the queue is the chip after the next one");
                 let next = item(&p, |i| i.kind == Kind::Next).unwrap();
                 assert!(next.chip.is_some() && !next.dim && next.keys == Keys::A, "{label}: {next:?}");
                 assert_eq!(items.iter().any(|i| i.kind == Kind::Buster), room.touch, "{label}: the pad is touch's");
                 assert_eq!(items.iter().filter(|i| i.kind == Kind::Direction).count(), if room.touch { 4 } else { 0 });
                 press(&mut p, Keys::A);
-                until(&mut p, "the chip's use", |p| p.deck_items().iter().filter(|i| i.kind == Kind::Chip && i.picked > 0).count() == 1);
+                until(&mut p, "the chip's use", |p| item(p, |i| i.kind == Kind::Chip).is_none() && item(p, |i| i.kind == Kind::Next && i.chip.is_some()).is_some());
                 until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
                 apart(&p.deck_items(), room);
                 let custom = item(&p, |i| i.kind == Kind::Custom).unwrap();
@@ -424,10 +424,26 @@ fn the_souls_buttons() {
     }
 }
 
-/// A Program Advance's chip is in the place of the first of the chips that
-/// made it.
+/// A party battle's switches are on the deck, on the custom screen and in the
+/// fight, over nothing else of it.
 #[test]
-fn a_program_advance_is_in_its_first_chips_place() {
+fn a_partys_switches() {
+    for room in ROOMS {
+        let mut p = player("exe5", &[("cannon", "*")], "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]", room);
+        let switches = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Switch(_))).count();
+        until(&mut p, "the custom screen", chooses);
+        assert_eq!(switches(&p), 2, "{room:?}");
+        apart(&p.deck_items(), room);
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING);
+        assert_eq!(switches(&p), 2, "{room:?}");
+        apart(&p.deck_items(), room);
+    }
+}
+
+/// A Program Advance's chip is in the queue for the chips that made it.
+#[test]
+fn a_program_advance_takes_its_chips_places() {
     let mut p = player("exe6", &[("sword", "S"), ("wide_sword", "S"), ("long_sword", "S")], "", WIDE);
     until(&mut p, "the custom screen", chooses);
     let of = |p: &Player, name: &str| {
@@ -439,14 +455,12 @@ fn a_program_advance_is_in_its_first_chips_place() {
     for t in &slots {
         click(&mut p, *t);
     }
-    let picked = picks(&p);
-    let first = picked[0];
     click(&mut p, Target::Slot(OK_SLOT));
     until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING && item(p, |i| i.kind == Kind::Next && i.chip.is_some()).is_some());
-    let cards: Vec<Item> = p.deck_items().into_iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Blank)).collect();
-    let held: Vec<usize> = cards.iter().enumerate().filter(|(_, i)| i.picked > 0).map(|(k, _)| k).collect();
-    assert_eq!(held, [first as usize]);
-    assert!(picked[1..].iter().all(|&s| cards[s as usize].kind == Kind::Blank), "the other two went into it");
+    let next = item(&p, |i| i.kind == Kind::Next).and_then(|i| i.chip).unwrap();
+    let dealt = ["sword", "wide_sword", "long_sword"];
+    assert!(!dealt.contains(&nettai_content_api::keys::local(&p.battle().content.defs.chip(next).key)), "the next chip is the Program Advance");
+    assert!(item(&p, |i| i.kind == Kind::Chip).is_none(), "the three went into it");
 }
 
 /// A key held as the screen opens or as the fight starts belongs to neither

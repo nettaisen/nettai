@@ -1,0 +1,70 @@
+# The battle deck
+
+A battle's controls round its picture, always there: the custom screen's chips and buttons, OK, the custom gauge, each
+side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out. The user chose it from
+mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Controls →
+Battle layout (`battle_deck`) has the game's own screens in its place, as they were.
+
+## 1. What it is, and isn't
+
+The deck is a second view of what the custom screen shows and a second way to the same choices. Every item that takes
+a choice is a pointer's `Target` (docs/design/custom-screen-actions.md §5), and what is chosen goes through the
+player's own layer (`nettai_battle::custom::Layer`) as from the picture. So the simulation, a tick's input, replays,
+netplay and the games' content know nothing of it: two players can each have either layout, and a replay is the same.
+
+- **The model and its layout** are the library's: `nettai_frontend::deck`. `Deck::items` says each item and its place in
+  the host's units. What is drawn, what a pointer finds and where the keys go are read from that one list.
+- **The app** (`crates/nettai/src/battle/deck.rs`) adds names, pictures and key hints, and **`ui/deck.slint`** draws each
+  item in its place.
+- **The picture** leaves out what the deck shows (`Renderer::bare`): the custom screen's window, the HP box, the
+  gauge, the next chip's name, the emotion window, the time limit, the chatbox. It keeps what belongs to the field:
+  the telops and banners, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
+
+## 2. The items
+
+| Item | On the custom screen | In the fight |
+|---|---|---|
+| Cards (8; 10 where the hand has them, NumberSoul's) | The hand, in its slots. A picked one has its number | The queue: the chips after the next one, lined up to its button, the nearest first, each with its number. The chips not picked are gone |
+| Column at the left | The rules' buttons: Beast Out, the Dust chute, Shuffle, Unite and Chaos, Arm Change, the capsules; EXE4's dark chips; EXE6's Cross | – (the pad, by touch) |
+| Right | OK, with how many chips it sends; then Waiting until the fight goes on | The next chip: a press uses it |
+| Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn; with the gauge full, Custom in its place |
+
+- **EXE6's Crosses** are cards in the chips' place while the Cross button is on (it reads Chips then). A press on the one
+  chosen un-chooses it, the picks kept.
+- **A Program Advance** made of the hand is in the queue for its chips.
+- **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
+- **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
+- **A party battle** has the two switches under the player's plate, and the round's switches left.
+
+## 3. Playing it
+
+- **Mouse**: a click is a click on the picture's own targets. In the fight Custom, the next chip and the switches take
+  clicks; moving and the buster are the keyboard's.
+- **Touch**: the same, and the fight's pad: a solid cross of four directions (there is no diagonal in the games) and
+  the buster. The pad takes each finger for itself, and a thumb that slides past the cross keeps its direction.
+  Held sideways the cross is wider than the column, and the queue starts after it; upright the pad, the next chip and
+  the buster have the room of the cards' second row.
+- **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
+  they go round it. A chooses, B takes the last pick back, START goes to OK, R describes, L is the no-running
+  message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.
+- **A key held as the screen changes** is nobody's until it is let go, so a direction held in the fight doesn't move
+  the focus as the custom screen opens.
+
+## 4. The layouts
+
+Three, by the window (`deck::Shape`): **Wide** (a window), **Sideways** (a phone held sideways, or the UI scaled up)
+and **Upright**. The picture is the largest whole multiple of the game's pixels that has the field over the deck
+(`stage::deck_fit`; the setting for the picture's size still holds it), the field's foot just over the deck: the frame
+fills its room, the field raised in it (`compose::Size::with_room`). Upright, the picture ends where the deck starts.
+
+In a window three buttons or more share the cards' height; on a phone each keeps a finger's 44 and the third goes up
+beside the field.
+
+## 5. Tests
+
+- `crates/nettai-frontend/src/deck/tests.rs` plays all three games on every layout, by the keys alone and by the pointer
+  alone: a whole turn, EXE6's Crosses, Beast Out and Dust chute, EXE4's and EXE5's souls with Shuffle, Arm Change, the
+  capsules and ten cards, a Program Advance, keys held over a change; that the keys reach every item from every other,
+  and that no two presses are over each other.
+- `NETTAI_TOUR_ONLY=deck` in the screenshot pass (docs/app.md §13) takes a turn's pictures of the game selected
+  (`NETTAI_TOUR_SCALE=150`: sideways). It is walked only where it is named.

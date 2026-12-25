@@ -584,7 +584,8 @@ fn is_use(event: EventKind) -> bool {
 /// (`main`'s winit hook): a finger that comes down on a button is the pad's until it lifts, holds the button
 /// under it, and holds another as it slides onto it (a thumb rolling from Left to Down). The four directions
 /// are read as one control: anywhere in their square, the direction is the one the finger is farthest toward
-/// from the middle, so a thumb needn't land on a key; in the very middle it holds none.
+/// from the middle, so a thumb needn't land on a key; in the very middle it holds none. A thumb already on them
+/// holds the direction it is toward however far past the square it slides, until it is on another button.
 #[derive(Default)]
 pub struct TouchPad {
     /// Each button's place in the window, in units: a GBA button's bit number, and its rectangle (the UI says
@@ -601,6 +602,8 @@ impl TouchPad {
     pub const MOUSE: u64 = u64::MAX;
     /// How far outside a button a finger still holds it.
     const REACH: f32 = 8.0;
+    /// The same, outside the directions' square, where no other button is.
+    const DIRECTIONS_REACH: f32 = 20.0;
     /// The directions' bits: right, left, up, down.
     const DIRECTIONS: [u8; 4] = [4, 5, 6, 7];
 
@@ -609,6 +612,17 @@ impl TouchPad {
         match self.keys.iter_mut().find(|(b, _)| *b == button) {
             Some(key) => key.1 = rect,
             None => self.keys.push((button, rect)),
+        }
+    }
+
+    /// The pad is these buttons where they are, and no others: a finger on one that went lets it go.
+    pub fn lay(&mut self, keys: impl Iterator<Item = (u8, Rect)>) {
+        self.keys.clear();
+        self.keys.extend(keys);
+        for (finger, held) in &mut self.fingers {
+            if *finger != TouchPad::MOUSE && held.is_some_and(|b| !self.keys.iter().any(|(k, _)| *k == b)) {
+                *held = None;
+            }
         }
     }
 
@@ -641,10 +655,13 @@ impl TouchPad {
         }
     }
 
-    fn at(&self, x: f32, y: f32) -> Option<Option<u8>> {
+    /// `thumb`: the finger is on the directions already.
+    fn at(&self, x: f32, y: f32, thumb: bool) -> Option<Option<u8>> {
         let within = |r: &Rect, reach: f32| x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach;
         let directions = TouchPad::DIRECTIONS.iter().fold(Buttons::empty(), |m, b| m | Buttons::from_bits_retain(1 << b));
-        if let Some(square) = self.directions().filter(|r| !self.away.intersects(directions) && within(r, TouchPad::REACH)) {
+        let on_other = self.keys.iter().any(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && !self.away.contains(Buttons::from_bits_retain(1 << b)) && within(r, 0.0));
+        let takes = |r: &Rect| within(r, 0.0) || !on_other && (thumb || within(r, TouchPad::DIRECTIONS_REACH));
+        if let Some(square) = self.directions().filter(|r| !self.away.intersects(directions) && takes(r)) {
             let (dx, dy) = (x - (square.x + square.w / 2.0), y - (square.y + square.h / 2.0));
             // (The middle sixth holds none: a thumb at rest there isn't pressing a direction.)
             if dx.abs().max(dy.abs()) < square.w.min(square.h) / 12.0 {
@@ -662,7 +679,7 @@ impl TouchPad {
 
     /// A finger came down. True if it is on the pad (and so the pad's until it lifts: nothing else gets it).
     pub fn down(&mut self, finger: u64, x: f32, y: f32) -> bool {
-        let Some(button) = self.at(x, y) else { return false };
+        let Some(button) = self.at(x, y, false) else { return false };
         self.fingers.retain(|(f, _)| *f != finger);
         self.fingers.push((finger, button));
         true
@@ -670,7 +687,8 @@ impl TouchPad {
 
     /// A finger moved. True if it is one of the pad's: it holds what is under it now, or nothing.
     pub fn moved(&mut self, finger: u64, x: f32, y: f32) -> bool {
-        let under = self.at(x, y).flatten();
+        let thumb = self.under(finger).is_some_and(|b| TouchPad::DIRECTIONS.contains(&b));
+        let under = self.at(x, y, thumb).flatten();
         match self.fingers.iter_mut().find(|(f, _)| *f == finger) {
             Some(held) => {
                 held.1 = under;
@@ -804,7 +822,7 @@ mod tests {
     }
 
     /// A thumb rolls from one direction to the next without lifting; in the square's very middle it holds none;
-    /// just off a key's edge it still holds it; and it stays the pad's when it slides off every button.
+    /// past the square's edge it still holds one; and it takes another button it slides onto.
     #[test]
     fn a_thumb_slides_across_the_directions() {
         let mut pad = pad();
@@ -821,8 +839,10 @@ mod tests {
         assert_eq!(pad.held(), Buttons::RIGHT);
         assert!(pad.moved(1, 120.0, 514.0));
         assert_eq!(pad.held(), Buttons::UP);
+        // (Far past the square, on nothing else: still the way it is toward.)
         assert!(pad.moved(1, 200.0, 400.0));
-        assert_eq!(pad.held(), Buttons::empty());
+        assert_eq!(pad.held(), Buttons::UP);
+        assert!(!pad.down(2, 200.0, 400.0), "no finger comes down on them there");
         assert!(pad.moved(1, 330.0, 590.0));
         assert_eq!(pad.held(), Buttons::A);
     }

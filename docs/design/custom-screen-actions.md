@@ -196,6 +196,9 @@ One per player, beside the renderer's per-console HUD state, outside the simulat
 
 ## 5. Mouse and touch
 
+(The battle deck, the app's layout since 2026-12-25, takes the pointer always, through the same targets:
+docs/design/battle-deck.md. This section is the game's own screen's, Settings' Classic layout.)
+
 *As built (B).* Off until the player turns it on: Settings → Controls → Mouse and touch (`custom_pointer`, 2026-12-24).
 Off, the picture takes no pointer, and a phone held sideways keeps its whole pad while the screen is open.
 
