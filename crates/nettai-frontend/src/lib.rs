@@ -36,6 +36,7 @@
 #![forbid(unsafe_code)]
 
 pub mod connection;
+pub mod deck;
 pub mod driver;
 pub mod game;
 pub mod lobby;

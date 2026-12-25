@@ -240,6 +240,14 @@ pub struct Renderer {
     /// changes: a host's picture of a fight no one plays (Practice's
     /// arena preview).
     pub custom_gauge: bool,
+    /// The frame leaves out what a host shows its own way around the
+    /// picture (the battle deck, docs/design/battle-deck.md): the custom
+    /// screen's window, with the camera left where the fight has it, its
+    /// chatbox, and the HUD's HP box, emotion window, gauge, time limit,
+    /// wait for the other player and next chip. The field, what is over it
+    /// (the navis' chips, HP numbers, telops, banners, the Program
+    /// Advance's names) and the screen's fades stay.
+    pub bare: bool,
     /// The drawings, gathered as they are set.
     drawings: Arc<Vec<nettai_assets::shapes::Drawing>>,
     /// How large the frames are with the window filled (the original's 240
@@ -286,6 +294,7 @@ impl Renderer {
             lookups_only: false,
             scenery: StageClock::default(),
             custom_gauge: true,
+            bare: false,
             size: compose::Size::ORIGINAL,
         }
     }
@@ -441,7 +450,35 @@ impl Renderer {
     }
 
     pub fn camera_sub(&self, b: &Battle, layers: Layers) -> i32 {
-        Self::view_for(b, self.consoles, layers).camera.1 & 0xFFFF
+        self.seen(b, layers).camera.1 & 0xFFFF
+    }
+
+    /// The view this renderer's frames see the battle from
+    /// ([`Renderer::view_for`]), the camera left where the fight has it in a
+    /// bare frame.
+    fn seen(&self, b: &Battle, layers: Layers) -> View {
+        let mut view = Self::view_for(b, self.consoles, layers);
+        if self.bare {
+            let field = crate::seat::field_side(self.consoles, b);
+            view.camera.1 -= crate::custom::camera_y(b, layers[field as usize & 1], field);
+        }
+        view
+    }
+
+    /// The HUD's own pieces the frames draw.
+    fn hud_pieces(&self) -> crate::hud::Pieces {
+        crate::hud::Pieces { own: !self.bare, gauge: self.custom_gauge && !self.bare }
+    }
+
+    /// The emotion window of side `side`'s console as the frames draw it
+    /// (its face and the box beside it, 48x16), on its own: for a host that
+    /// shows it in its own place ([`Renderer::bare`]). None while the HUD
+    /// has none.
+    pub fn emotion_window(&self, b: &Battle, layers: Layers, side: u8) -> Option<crate::pictures::Image> {
+        let mut graphics = self.graphics.view();
+        graphics.set_version(self.console_version);
+        let state = if side & 1 == b.setup.local_side & 1 { &self.hud_state } else { &self.other_hud };
+        crate::hud::emotion_window(b, graphics.bundle(), &graphics, state, layers[side as usize & 1], side)
     }
 
     /// Draw a battle as a frame (`Renderer::frame_size`) with its text items.
@@ -469,7 +506,7 @@ impl Renderer {
         // (The gauge is off the HUD while the custom screen's window
         // slides, so a lift and a nudge never meet; were they to, the gauge
         // would show at its whole pixels on the lifted rows.)
-        let sub = crate::hud::gauge_sub(b, &self.hud_state, self.custom_gauge);
+        let sub = crate::hud::gauge_sub(b, &self.hud_state, self.hud_pieces().gauge);
         if sub != 0 {
             let again = self.draw(b, layers, Smooth { on, nudged: true, ..Smooth::default() });
             frame.nudge = Some(Nudge { pixels: again.pixels, depth: again.depth, sub });
@@ -508,7 +545,8 @@ impl Renderer {
         // renderer's own fields, written while these are read.)
         let mut graphics = self.graphics.view();
         graphics.set_version(self.console_version);
-        let view = Self::view_for(b, self.consoles, screen_layers);
+        let view = self.seen(b, screen_layers);
+        let pieces = self.hud_pieces();
         // (The background is its own game's, another game's too (the
         // background pool's), or where that game's isn't here, the stage's own;
         // the field, the game's: `FieldArt`.)
@@ -606,6 +644,7 @@ impl Renderer {
         let chatbox = seats
             .iter()
             .filter(|s| s.shows != Shows::Nothing)
+            .filter(|_| pieces.own)
             .find_map(|s| crate::chatbox::prepare(b, screen_layers[s.side as usize & 1], s.side, own_game, &graphics, &text, &mut self.problems));
         let huds = (&self.hud_state, &self.other_hud);
         let hud_of = |seat: Seat| if seat.side == local as u8 { huds.0 } else { huds.1 };
@@ -633,9 +672,11 @@ impl Renderer {
             // `Seat::clip`.)
             let clip = seat.clip(b, screen_layers, &seats, size);
             list.clip = clip;
-            let found = crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems);
+            // (Of a bare frame's, the Program Advance's names alone.)
+            let shown = pieces.own || crate::custom::advancing(b, seat.side);
+            let found = if !shown { Vec::new() } else { crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems) };
             targets.extend(found.into_iter().map(|(t, r)| (seat.side, t, r)));
-            crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
+            crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer), pieces, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
             list.clip = None;
             if let Some([x0, x1]) = clip {
                 hud.keep_columns(x0 as i32..x1 as i32);

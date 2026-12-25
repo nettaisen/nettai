@@ -167,6 +167,9 @@ pub struct Player {
     choice: Option<nettai_battle::CustomScreenChoice>,
     /// The pointer on the local player's custom screen ([`Player::point`]).
     pointer: crate::pointer::ScreenPointer,
+    /// The battle deck round the picture, where the host shows one
+    /// ([`Player::set_deck`]).
+    deck: Option<crate::deck::Deck>,
     speed: usize,
     clock: Clock,
     /// What had been made before the player was: this thread's runtimes
@@ -220,6 +223,7 @@ impl Player {
             switch: None,
             choice: None,
             pointer: crate::pointer::ScreenPointer::default(),
+            deck: None,
             speed: NORMAL,
             clock: Clock::new(),
             before,
@@ -275,6 +279,9 @@ impl Player {
     /// console the driver's.
     fn start_over(&mut self) {
         self.renderer.reset();
+        if let Some(deck) = &mut self.deck {
+            deck.clear();
+        }
         self.renderer.console_version = self.session.driver.console_version();
         self.clock.rest();
     }
@@ -351,6 +358,44 @@ impl Player {
         self.session.driver.layer_mut(side).is_some() && self.renderer.targets(side).next().is_some()
     }
 
+    /// Show the battle with the deck in `room` round it (`crate::deck`), the
+    /// picture without what the deck shows; none, as the game shows it.
+    /// For a battle the local player plays: a replay's has no layer for it
+    /// to go through, and no items.
+    pub fn set_deck(&mut self, room: Option<crate::deck::Room>) {
+        let side = self.session.battle.setup.local_side;
+        match (&mut self.deck, room) {
+            (Some(deck), Some(room)) => deck.room = room,
+            (deck, room) => {
+                *deck = room.map(crate::deck::Deck::new);
+                self.pointer.clear();
+                if let Some(deck) = deck {
+                    deck.observe(&self.session.battle, side);
+                }
+            }
+        }
+        self.renderer.bare = self.deck.is_some();
+    }
+
+    /// The deck's items as the battle stands, and their places (none: no
+    /// deck).
+    pub fn deck_items(&self) -> Vec<crate::deck::Item> {
+        let side = self.session.battle.setup.local_side & 1;
+        let (Some(deck), Some(layer)) = (&self.deck, self.session.driver.layers()[side as usize]) else { return Vec::new() };
+        deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
+    }
+
+    /// A pointer's event on the deck, in its room's units, as
+    /// [`Player::point`] takes one on the picture.
+    pub fn point_deck(&mut self, e: crate::pointer::PointerEvent) {
+        let items = self.deck_items();
+        let side = self.session.battle.setup.local_side;
+        let gesture = self.pointer.event(e, |x, y| crate::deck::Deck::target_at(&items, x, y));
+        if let (Some(g), Some(deck), Some(layer)) = (gesture, &mut self.deck, self.session.driver.layer_mut(side)) {
+            deck.gesture(g, layer);
+        }
+    }
+
     /// Run one tick with `buttons` held, whatever the clock or the pause
     /// say: a host that paces itself, or a frame's step while paused. (A
     /// driver that runs the battle itself, netplay's, runs one wall-clock
@@ -369,6 +414,21 @@ impl Player {
             }
             return true;
         }
+        // (With the deck, the custom screen's keys go by the deck's places.)
+        let buttons = if self.deck.is_some() {
+            let items = self.deck_items();
+            let side = self.session.battle.setup.local_side;
+            // (A copy the layer is written through: the battle is read beside it.)
+            let mut layer = self.session.driver.layers()[side as usize & 1].copied();
+            let deck = self.deck.as_mut().expect("there is one");
+            let given = layer.as_mut().map_or(buttons, |l| deck.keys(buttons & Keys::BUTTONS, &self.session.battle, l, side, &items));
+            if let (Some(to), Some(from)) = (self.session.driver.layer_mut(side), layer) {
+                *to = from;
+            }
+            given
+        } else {
+            buttons
+        };
         // (The tick's input: the buttons, and the switch asked for and the choice made until a tick that ran
         // carried them. A driver that runs the battle itself may wait this frame: they wait with it.)
         let input = nettai_battle::PlayerTick { held: buttons & Keys::BUTTONS, switch_to: self.switch, choice: self.choice, ..Default::default() };
@@ -387,8 +447,14 @@ impl Player {
         if self.session.new_round {
             self.renderer.reset();
             self.pointer.clear();
+            if let Some(deck) = &mut self.deck {
+                deck.clear();
+            }
         }
         if self.session.fresh {
+            if let Some(deck) = &mut self.deck {
+                deck.observe(&self.session.battle, self.session.battle.setup.local_side);
+            }
             self.renderer.observe(&self.session.battle);
         } else if self.real_time() {
             // (A real-time frame that ran no tick: the other player's input isn't in yet, or the clocks are being

@@ -46,7 +46,7 @@ fn player(game: &Game, file: &str) -> Player {
 
 /// Draw the frame at `size` (the targets are the last frame's).
 fn draw(p: &mut Player, (w, h): (usize, usize)) {
-    p.renderer().size = Size { width: w, height: h };
+    p.renderer().size = Size::new(w, h);
     p.frame();
 }
 

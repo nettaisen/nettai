@@ -711,12 +711,21 @@ fn transform_hides(b: &Battle, state: &HudState, local: u8) -> (bool, bool) {
     }
 }
 
+/// Which of its pieces the HUD draws: its `own` (the HP box, the emotion
+/// window, the waiting word, the custom screen's time limit, the next chip's
+/// name), and the custom `gauge` (`Renderer::bare`, `Renderer::custom_gauge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pieces {
+    pub own: bool,
+    pub gauge: bool,
+}
+
 /// Draw the HUD layer and queue the HUD sprites of `seat`'s console
 /// (`state` its HUD's), where `seat` puts them: a console's own screen, or
 /// its share of a screen of both (`crate::seat`). What the HUD needs and
 /// the game's assets or the content doesn't have (a chip's icon, a character of its
-/// name, a banner's glyphs) goes to `problems`. Without
-/// `custom_gauge`, the custom gauge (`Renderer::custom_gauge`). `smooth`
+/// name, a banner's glyphs) goes to `problems`. `pieces` says which of its
+/// own it draws. `smooth`
 /// is the smooth motion: the gauge's fill drawn between whole
 /// pixels. `scratch` is a layer to lay a piece out in before it is put in
 /// its place (the right seat's chip name, right-aligned). `screen_layer` is
@@ -730,7 +739,7 @@ pub fn draw<'a>(
     state: &HudState,
     shared: &'a SharedGlyphs,
     (seat, view, screen_layer): (Seat, &View, Option<&nettai_battle::custom::Layer>),
-    custom_gauge: bool,
+    pieces: Pieces,
     smooth: Smooth,
     (layer, scratch): (&mut Layer, &mut Layer),
     list: &mut SpriteList<'a>,
@@ -760,7 +769,7 @@ pub fn draw<'a>(
     // digits in their cells' mirrored place.
     keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
     let shift = crate::custom::hud_shift(b, screen_layer, local);
-    if let Some(r) = player.filter(|_| !hide_boxes && !b.hud_hidden.hp_box) {
+    if let Some(r) = player.filter(|_| pieces.own && !hide_boxes && !b.hud_hidden.hp_box) {
         let shown = state.hp.map(|h| h.shown).unwrap_or(b.objects.get(r).hp);
         let pal = &hud.hp_palettes[color.min(2)];
         let digits_x = seat.x(shift + 8, 32);
@@ -795,7 +804,7 @@ pub fn draw<'a>(
     // Custom gauge, top center (one on a screen of both: the gauge is the
     // battle's).
     keep_to(seat, Anchor::TOP, (&mut *layer, &mut *scratch), list, text);
-    if custom_gauge && seat.draws_shared() && gauge_shown(b, state, local) {
+    if pieces.gauge && seat.draws_shared() && gauge_shown(b, state, local) {
         let pal = &hud.gauge_palette;
         let color = |_: u8, c: u8| pal[c as usize & 15];
         // With the sharp HUD the frame's word in the lettering font, in
@@ -928,7 +937,7 @@ pub fn draw<'a>(
     // both, once, the left's: both consoles show it while both wait for the
     // round to go on, each blinking in its own time, and two would trade
     // sides as they blink.
-    if seat.draws_shared() && waiting_ticks(b, local).is_some_and(|n| (n / 32) % 2 == 0) {
+    if pieces.own && seat.draws_shared() && waiting_ticks(b, local).is_some_and(|n| (n / 32) % 2 == 0) {
         // (Up to the right edge: from column 22, eight columns in English.)
         keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);
         let columns = (hud.waiting.len() / 2).max(1);
@@ -1084,7 +1093,7 @@ pub fn draw<'a>(
     // The custom screen's time limit (nettai's own, not the original's:
     // `RoundSetup::custom_screen_limit`): the seconds left on the local
     // player's screen, the whole time it counts (`time_left`).
-    if let Some(left) = b.custom_time_left(local) {
+    if let Some(left) = b.custom_time_left(local).filter(|_| pieces.own) {
         keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);
         time_left(layer, text, hud, left, TimeAt::Corner(seat), problems);
         keep_to(seat, Anchor::TOP, (&mut *layer, &mut *scratch), list, text);
@@ -1099,7 +1108,7 @@ pub fn draw<'a>(
 
     // The next chip's name (and damage) at the bottom left, while the
     // navi stands holding chips.
-    if let Some(r) = player {
+    if let Some(r) = player.filter(|_| pieces.own) {
         let o = b.objects.get(r);
         let hand = &b.hands[local as usize];
         if b.chip_hud_for(local).window
@@ -1238,7 +1247,7 @@ pub fn draw<'a>(
     // task stops with the round's result.)
     let over = state.was_over && !window.running;
     let hidden = b.hud_hidden.emotion_window;
-    if let Some(r) = player.filter(|_| !over && !hidden && !hide_mugshot && !matches!(flicker, 5 | 6)) {
+    if let Some(r) = player.filter(|_| pieces.own && !over && !hidden && !hide_mugshot && !matches!(flicker, 5 | 6)) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
         let mut items = mugshot_parts(b, hud, graphics, state, r, (shift, seat, screen_layer), (shared, text), &mut group, problems);
@@ -1912,6 +1921,53 @@ fn mugshot_parts<'a>(
     note_true_face(b, graphics, side, b.content.form(face.form).version.as_deref(), seat.x(x, 48), problems);
     items.extend(number);
     items
+}
+
+/// The emotion window of side `side`'s console on its own, 48x16
+/// (`Renderer::emotion_window`): its face and the box beside it as the
+/// original draws them, while the HUD has the window.
+pub(crate) fn emotion_window(
+    b: &Battle,
+    assets: &Bundle,
+    graphics: &crate::graphics::Graphics,
+    state: &HudState,
+    layer: Option<&nettai_battle::custom::Layer>,
+    side: u8,
+) -> Option<crate::pictures::Image> {
+    let window = b.consoles[side as usize & 1].emotion_window;
+    let r = b.player(side).filter(|_| !b.hud_hidden.emotion_window && !(state.was_over && !window.running))?;
+    let shared = SharedGlyphs::default();
+    let text = TextSink::new(crate::Enhancements::NONE, None);
+    let mut parts = Vec::new();
+    let seat = Seat::alone(side);
+    mugshot_parts(b, &assets.hud, graphics, state, r, (0, seat, layer), (&shared, &text), &mut parts, &mut Problems::default());
+    const W: usize = 48;
+    const H: usize = 16;
+    let mut rgba = vec![0u8; W * H * 4];
+    // (The parts are drawn front first.)
+    for p in parts.iter().rev() {
+        for y in 0..p.height as usize {
+            for x in 0..p.width as usize {
+                let from = if p.hflip { p.width as usize - 1 - x } else { x };
+                let tile = p.first_tile + (y / 8) * (p.width as usize / 8) + from / 8;
+                let c = p.tiles.pixels.get(tile * Tiles::TILE + (y % 8) * 8 + from % 8).copied().unwrap_or(0);
+                let (px, py) = (p.x + x as i32, p.y - EMOTION_WINDOW_Y + y as i32);
+                if c != 0 && (0..W as i32).contains(&px) && (0..H as i32).contains(&py) {
+                    let at = 4 * (py as usize * W + px as usize);
+                    rgba[at..at + 4].copy_from_slice(&crate::pictures::color(p.palette[c as usize & 15]));
+                }
+            }
+        }
+    }
+    parts.iter().any(|p| p.width > 0).then_some(crate::pictures::Image { width: W as u32, height: H as u32, rgba })
+}
+
+impl HudState {
+    /// The HP its console's HP box shows, rolling, and its color (0 plain,
+    /// 1 healing, 2 hurt or low).
+    pub fn hp(&self) -> Option<(u16, u8)> {
+        self.hp.map(|h| (h.shown, h.color))
+    }
 }
 
 /// A count's 16x16 box (2x2 tiles) flipped, with its digits (their boxes in
@@ -2824,7 +2880,7 @@ mod tests {
             let state = HudState::default();
             let shared = shared_glyphs(&b, &assets, &graphics, &state, seat, &text, &mut problems);
             let view = crate::render::Renderer::view(&b);
-            draw(&b, &assets, &graphics, &state, &shared, (seat, &view, None), false, Smooth::default(), (&mut layer, &mut scratch), &mut list, &mut text, &mut problems);
+            draw(&b, &assets, &graphics, &state, &shared, (seat, &view, None), Pieces { own: true, gauge: false }, Smooth::default(), (&mut layer, &mut scratch), &mut list, &mut text, &mut problems);
             let pal = assets.hud.hp_palettes[0];
             assert_eq!((at(&layer, lit, 0), at(&layer, dark, 0)), (pal[2], CLEAR), "{seat:?}: the outer frame cell's lit half");
             assert_eq!(at(&layer, digits + 8, 0), pal[1], "{seat:?}: the digits' cells");

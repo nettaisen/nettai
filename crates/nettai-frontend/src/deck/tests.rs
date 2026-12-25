@@ -1,0 +1,476 @@
+//! Each game played on its deck, by the keys alone and by the pointer alone.
+
+use super::*;
+use crate::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use crate::player::Player;
+use crate::pointer::{LONG_PRESS, PointerButton, PointerEvent, PointerKind};
+use nettai_battle::Content;
+use nettai_battle::custom::layer::ListStage;
+use std::sync::Arc;
+
+const WIDE: Room = Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false };
+const SIDEWAYS: Room = Room { shape: Shape::Sideways, width: 734.0, height: 372.0, touch: true };
+const UPRIGHT: Room = Room { shape: Shape::Upright, width: 390.0, height: 800.0, touch: true };
+const ROOMS: [Room; 3] = [WIDE, SIDEWAYS, UPRIGHT];
+
+fn content_of(game: &str) -> Arc<Content> {
+    match game {
+        "exe4" => nettai_match::testing::exe4_content(),
+        "exe5" => nettai_match::testing::exe5_content(),
+        _ => nettai_match::testing::exe6_content(),
+    }
+}
+
+/// A match of `game`, each side MegaMan with a folder of `chips` over and
+/// over, and `more` of the left side's lines, played against a dummy that
+/// stands still.
+fn player(game: &str, chips: &[(&str, &str)], more: &str, room: Room) -> Player {
+    let content = content_of(game);
+    playing(&content, game, chips, more, room)
+}
+
+fn playing(content: &Arc<Content>, game: &str, chips: &[(&str, &str)], more: &str, room: Room) -> Player {
+    let folder: String = (0..30).map(|k| chips[k % chips.len()]).map(|(chip, code)| format!("{{ chip = \"{chip}\", code = \"{code}\" }},")).collect();
+    let beast = |mine: &str| if game == "exe6" && !mine.contains("cybeast") { "cybeast = \"falzar_beast\"\n" } else { "" };
+    let (left, right) = (beast(more), beast(""));
+    let text = format!("game = \"{game}\"\nseed = 7\n[[round]]\n[left]\nnavi = \"megaman\"\n{left}{more}\nfolder = [{folder}]\n[right]\nnavi = \"megaman\"\n{right}folder = [{folder}]\n");
+    let m = nettai_match::parse(content, &text).unwrap_or_else(|p| panic!("{game}: {p:?}\n{text}"));
+    let live = LivePlayer::against(nettai_match::Set::of(content, &m, 7), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+    let mut p = Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+    p.set_deck(Some(room));
+    p
+}
+
+fn chooses(p: &Player) -> bool {
+    p.battle().presented(0).is_some_and(|s| s.screen.phase == Phase::Choosing) && !p.layers()[0].unwrap().is_up()
+}
+
+fn until(p: &mut Player, what: &str, come: impl Fn(&Player) -> bool) {
+    for _ in 0..4000 {
+        if come(p) {
+            return;
+        }
+        assert!(p.tick(Keys::empty()), "the battle stopped before {what}");
+    }
+    panic!("{what} never came");
+}
+
+/// A key pressed and let go.
+fn press(p: &mut Player, key: Keys) {
+    for held in [key, key, Keys::empty(), Keys::empty()] {
+        p.tick(held);
+    }
+}
+
+fn focus(p: &Player) -> Option<Item> {
+    p.deck_items().into_iter().find(|i| i.focus)
+}
+
+fn picks(p: &Player) -> Vec<u8> {
+    p.battle().presented(0).unwrap().screen.selection().to_vec()
+}
+
+/// The keys go to `t`, a step at a time, the way that brings them nearer.
+fn go(p: &mut Player, t: Target) {
+    for _ in 0..24 {
+        let here = focus(p).unwrap_or_else(|| panic!("nothing in focus on the way to {t:?}"));
+        if here.target == Some(t) {
+            return;
+        }
+        let items = p.deck_items();
+        let to = items.iter().find(|i| i.target == Some(t)).unwrap_or_else(|| panic!("no {t:?}")).at.middle();
+        let away = |i: Target| {
+            let (x, y) = items.iter().find(|j| j.target == Some(i)).unwrap().at.middle();
+            (x - to.0).abs() + (y - to.1).abs()
+        };
+        let best = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT]
+            .into_iter()
+            .filter_map(|k| Some((k, toward(&items, here.target.unwrap(), k)?)))
+            .min_by(|a, b| away(a.1).total_cmp(&away(b.1)));
+        press(p, best.unwrap_or_else(|| panic!("no way from {here:?}")).0);
+    }
+    panic!("the keys never came to {t:?}");
+}
+
+fn point(p: &mut Player, kind: PointerKind, button: PointerButton, (x, y): (f32, f32)) {
+    p.point_deck(PointerEvent { kind, button, x, y });
+}
+
+fn middle_of(p: &Player, t: Target) -> (f32, f32) {
+    p.deck_items().iter().find(|i| i.target == Some(t)).unwrap_or_else(|| panic!("no {t:?}")).at.middle()
+}
+
+/// A click, or a tap, on `t`.
+fn click(p: &mut Player, t: Target) {
+    let at = middle_of(p, t);
+    point(p, PointerKind::Down, PointerButton::Primary, at);
+    point(p, PointerKind::Up, PointerButton::Primary, at);
+    for _ in 0..4 {
+        p.tick(Keys::empty());
+    }
+}
+
+fn item(p: &Player, is: impl Fn(&Item) -> bool) -> Option<Item> {
+    p.deck_items().into_iter().find(is)
+}
+
+/// A choice made with what the test plays by.
+#[derive(Clone, Copy, Debug)]
+enum By {
+    Keys,
+    Pointer,
+}
+
+impl By {
+    fn choose(self, p: &mut Player, t: Target) {
+        match self {
+            By::Keys => {
+                go(p, t);
+                press(p, Keys::A);
+            }
+            By::Pointer => click(p, t),
+        }
+    }
+}
+
+const BOTH: [By; 2] = [By::Keys, By::Pointer];
+
+fn button(p: &Player, name: &str) -> Option<Item> {
+    let content = p.battle().content.clone();
+    item(p, |i| matches!(i.kind, Kind::Button(b) if content.defs.button(b).name == name))
+}
+
+/// Chips every game has, that go together.
+const PLAIN: [(&str, &str); 3] = [("cannon", "*"), ("air_shot", "*"), ("mini_bomb", "*")];
+
+/// Every target can be reached by the keys from every other, on every
+/// layout; no two items that take a press are over each other.
+#[test]
+fn the_keys_reach_everything() {
+    for game in ["exe4", "exe5", "exe6"] {
+        for room in ROOMS {
+            let more = if game == "exe6" { "cybeast = \"gregar_beast\"\ncrosses = [\"heat_cross\", \"elec_cross\", \"slash_cross\", \"erase_cross\", \"charge_cross\"]" } else { "" };
+            let mut p = player(game, &PLAIN, more, room);
+            until(&mut p, "the custom screen", chooses);
+            for list in [false, true] {
+                if list {
+                    if game != "exe6" {
+                        continue;
+                    }
+                    click(&mut p, Target::FormTab);
+                    until(&mut p, "the list", |p| matches!(p.layers()[0].unwrap().list_stage(), Some(ListStage::Up(n)) if n > 2));
+                }
+                let items = p.deck_items();
+                let targets: Vec<Target> = items.iter().filter_map(|i| i.target).collect();
+                assert!(targets.len() >= 6, "{game} {room:?}: {targets:?}");
+                for &from in &targets {
+                    let mut seen = vec![from];
+                    let mut at = 0;
+                    while at < seen.len() {
+                        for k in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
+                            if let Some(t) = toward(&items, seen[at], k).filter(|t| !seen.contains(t)) {
+                                seen.push(t);
+                            }
+                        }
+                        at += 1;
+                    }
+                    assert_eq!(seen.len(), targets.len(), "{game} {room:?}: from {from:?} the keys reach {seen:?} of {targets:?}");
+                }
+                apart(&items, room);
+            }
+        }
+    }
+}
+
+/// The items are in the room, and none that takes a press is over another.
+fn apart(items: &[Item], room: Room) {
+    let presses = |i: &Item| i.target.is_some() || !i.keys.is_empty() || matches!(i.kind, Kind::Switch(_) | Kind::Menu);
+    for (n, a) in items.iter().enumerate() {
+        assert!(a.at.x >= 0.0 && a.at.y >= 0.0 && a.at.right() <= room.width + 0.1 && a.at.bottom() <= room.height + 0.1, "{a:?} is in {room:?}");
+        for b in items[n + 1..].iter().filter(|b| presses(a) && presses(b)) {
+            let over = a.at.x + 0.1 < b.at.right() && b.at.x + 0.1 < a.at.right() && a.at.y + 0.1 < b.at.bottom() && b.at.y + 0.1 < a.at.bottom();
+            assert!(!over, "{room:?}: {a:?} is over {b:?}");
+        }
+    }
+}
+
+/// Two chips picked, the first taken back, a chip described, the hand sent
+/// and in the fight on its cards; the next chip used; and the custom screen
+/// opened again from the full gauge.
+#[test]
+fn a_turn_is_played() {
+    for game in ["exe4", "exe5", "exe6"] {
+        for by in BOTH {
+            for room in ROOMS {
+                let label = format!("{game} {by:?} {:?}", room.shape);
+                let mut p = player(game, &PLAIN, "", room);
+                until(&mut p, "the custom screen", chooses);
+                by.choose(&mut p, Target::Slot(0));
+                assert_eq!(picks(&p), [0], "{label}");
+                assert_eq!(item(&p, |i| i.picked == 1).and_then(|i| i.target), Some(Target::Pick(0)), "{label}: a picked card is its pick");
+                let second = p.deck_items().iter().find(|i| i.kind == Kind::Chip && i.picked == 0 && !i.dim).and_then(|i| i.target).unwrap();
+                by.choose(&mut p, second);
+                assert_eq!(picks(&p).len(), 2, "{label}");
+                by.choose(&mut p, Target::Pick(0));
+                assert_eq!(second, Target::Slot(picks(&p)[0]), "{label}: the first taken back alone");
+                // Described, by R or a right-click, and closed by one press.
+                match by {
+                    By::Keys => press(&mut p, Keys::R),
+                    By::Pointer => {
+                        let at = middle_of(&p, Target::Slot(0));
+                        point(&mut p, PointerKind::Down, PointerButton::Secondary, at);
+                        for _ in 0..4 {
+                            p.tick(Keys::empty());
+                        }
+                    }
+                }
+                let read = item(&p, |i| i.kind == Kind::Description).unwrap_or_else(|| panic!("{label}: no description"));
+                assert_eq!(read.chip, item(&p, |i| i.kind == Kind::Chip).unwrap().chip, "{label}");
+                for _ in 0..40 {
+                    p.tick(Keys::empty());
+                }
+                assert!(item(&p, |i| i.kind == Kind::Description).is_some(), "{label}: it stays until a press");
+                match by {
+                    By::Keys => press(&mut p, Keys::A),
+                    By::Pointer => {
+                        point(&mut p, PointerKind::Down, PointerButton::Primary, (1.0, 1.0));
+                        point(&mut p, PointerKind::Up, PointerButton::Primary, (1.0, 1.0));
+                    }
+                }
+                for _ in 0..12 {
+                    p.tick(Keys::empty());
+                }
+                assert!(chooses(&p), "{label}: one press closes the description");
+                assert_eq!(picks(&p).len(), 1, "{label}: and chooses nothing");
+                by.choose(&mut p, Target::Slot(0));
+                let picked = picks(&p);
+                assert_eq!(picked.len(), 2);
+                by.choose(&mut p, Target::Slot(OK_SLOT));
+                until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING && p.battle().fight.state == nettai_battle::battle::fight::FIGHTING);
+                let items = p.deck_items();
+                apart(&items, room);
+                let shown: Vec<(u8, bool)> = items.iter().filter(|i| i.kind == Kind::Chip).map(|i| (i.picked, i.dim)).collect();
+                assert_eq!(shown.iter().filter(|(k, dim)| *k > 0 && !dim).count(), 2, "{label}: {shown:?}");
+                let next = item(&p, |i| i.kind == Kind::Next).unwrap();
+                assert!(next.chip.is_some() && !next.dim && next.keys == Keys::A, "{label}: {next:?}");
+                assert_eq!(items.iter().any(|i| i.kind == Kind::Buster), room.touch, "{label}: the pad is touch's");
+                assert_eq!(items.iter().filter(|i| i.kind == Kind::Direction).count(), if room.touch { 4 } else { 0 });
+                press(&mut p, Keys::A);
+                until(&mut p, "the chip's use", |p| p.deck_items().iter().filter(|i| i.kind == Kind::Chip && i.picked > 0).count() == 1);
+                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+                apart(&p.deck_items(), room);
+                let custom = item(&p, |i| i.kind == Kind::Custom).unwrap();
+                press(&mut p, custom.keys);
+                until(&mut p, "the second custom screen", chooses);
+                assert_eq!(p.battle().round.turn, 2, "{label}");
+            }
+        }
+    }
+}
+
+/// A finger held on a card describes it, and its letting go picks nothing.
+#[test]
+fn a_long_press_describes() {
+    let mut p = player("exe6", &PLAIN, "", UPRIGHT);
+    until(&mut p, "the custom screen", chooses);
+    let at = middle_of(&p, Target::Slot(1));
+    point(&mut p, PointerKind::Down, PointerButton::Primary, at);
+    for _ in 0..LONG_PRESS + 3 {
+        p.tick(Keys::empty());
+    }
+    assert!(item(&p, |i| i.kind == Kind::Description).is_some());
+    point(&mut p, PointerKind::Up, PointerButton::Primary, at);
+    for _ in 0..30 {
+        p.tick(Keys::empty());
+    }
+    assert!(picks(&p).is_empty());
+}
+
+/// EXE6's Crosses in the cards' place: chosen, on its tab, and un-chosen
+/// with the picks kept; DustCross's chute the turn after; Beast Out; and
+/// ChpShufl.
+#[test]
+fn exe6s_buttons() {
+    let crosses = "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]";
+    for by in BOTH {
+        for room in ROOMS {
+            let label = format!("{by:?} {:?}", room.shape);
+            let mut p = player("exe6", &PLAIN, crosses, room);
+            until(&mut p, "the custom screen", chooses);
+            by.choose(&mut p, Target::Slot(0));
+            let open = |p: &mut Player| {
+                match by {
+                    // (UP from the top opens it, as in the game.)
+                    By::Keys => {
+                        go(p, Target::Slot(1));
+                        press(p, Keys::UP);
+                    }
+                    By::Pointer => click(p, Target::FormTab),
+                }
+                until(p, "the list", |p| matches!(p.layers()[0].unwrap().list_stage(), Some(ListStage::Up(n)) if n > 2));
+            };
+            open(&mut p);
+            let forms: Vec<Item> = p.deck_items().into_iter().filter(|i| i.kind == Kind::Form).collect();
+            assert_eq!(forms.len(), 2, "{label}");
+            assert!(forms.iter().all(|i| i.form.is_some()) && item(&p, |i| i.kind == Kind::Chip && i.picked == 0 && i.at.y >= forms[0].at.y && i.at.x >= forms[0].at.x && i.at.x < forms[1].at.right()).is_none());
+            by.choose(&mut p, Target::Form(1));
+            until(&mut p, "the Cross", chooses);
+            assert_eq!(item(&p, |i| i.kind == Kind::FormTab).unwrap().form, forms[1].form, "{label}");
+            assert!(button(&p, "beast_out").unwrap().dim, "{label}: a Cross or the Beast");
+            assert_eq!(picks(&p), [0], "{label}");
+            open(&mut p);
+            by.choose(&mut p, Target::Form(1));
+            until(&mut p, "the cards", |p| item(p, |i| i.kind == Kind::FormTab).unwrap().form.is_none());
+            assert_eq!(picks(&p), [0], "{label}: the pick is kept");
+            if !chooses(&p) {
+                match by {
+                    By::Keys => press(&mut p, Keys::B),
+                    By::Pointer => click(&mut p, Target::FormTab),
+                }
+            }
+            until(&mut p, "the cards", chooses);
+            open(&mut p);
+            by.choose(&mut p, Target::Form(1));
+            until(&mut p, "the Cross", chooses);
+            by.choose(&mut p, Target::Slot(OK_SLOT));
+            until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+            press(&mut p, Keys::L);
+            until(&mut p, "the second custom screen", chooses);
+            // The chute: a chip picked and scrapped.
+            by.choose(&mut p, Target::Slot(0));
+            let chute = button(&p, "scrap").unwrap_or_else(|| panic!("{label}: no chute"));
+            assert!(!chute.dim, "{label}");
+            by.choose(&mut p, chute.target.unwrap());
+            assert!(!chooses(&p), "{label}: it scraps");
+            until(&mut p, "the cards", chooses);
+            assert!(picks(&p).is_empty(), "{label}");
+        }
+        // Beast Out, a pick of its own that a press takes back.
+        let mut p = player("exe6", &PLAIN, crosses, WIDE);
+        until(&mut p, "the custom screen", chooses);
+        let beast = button(&p, "beast_out").unwrap();
+        by.choose(&mut p, beast.target.unwrap());
+        until(&mut p, "the Beast", chooses);
+        let beast = button(&p, "beast_out").unwrap();
+        assert_eq!((beast.picked, beast.target), (1, Some(Target::Pick(0))));
+        assert!(item(&p, |i| i.kind == Kind::FormTab).unwrap().dim);
+        by.choose(&mut p, beast.target.unwrap());
+        assert!(picks(&p).is_empty());
+    }
+}
+
+/// A soul's unison by its button, and what its next screen adds: EXE4's and
+/// EXE5's Shuffle, EXE5's Arm Change and capsules, NumberSoul's ten chips.
+#[test]
+fn the_souls_buttons() {
+    for (game, form, chip, code) in [
+        ("exe4", "search_soul", "invisible", "*"),
+        ("exe4", "number_soul", "attack_10", "*"),
+        ("exe5", "search_soul", "circle_gun", "A"),
+        ("exe5", "colonel_soul", "silence", "*"),
+        ("exe5", "meddy_soul", "recovery_30", "*"),
+        ("exe5", "number_soul", "attack_10", "*"),
+    ] {
+        let content = content_of(game);
+        for by in BOTH {
+            for room in ROOMS {
+                let label = format!("{game} {form} {by:?} {:?}", room.shape);
+                let mut p = playing(&content, game, &[(chip, code), ("cannon", "*")], "", room);
+                until(&mut p, "the custom screen", chooses);
+                assert!(button(&p, "soul").unwrap().dim, "{label}: nothing to unite with yet");
+                let fits = item(&p, |i| i.kind == Kind::Chip && i.chip.is_some_and(|c| nettai_content_api::keys::local(&content.defs.chip(c).key) == chip)).unwrap();
+                by.choose(&mut p, fits.target.unwrap());
+                let soul = button(&p, "soul").unwrap();
+                assert!(!soul.dim && soul.form.is_some(), "{label}: {soul:?}");
+                by.choose(&mut p, soul.target.unwrap());
+                until(&mut p, "the unison", chooses);
+                let soul = button(&p, "soul").unwrap();
+                assert!(soul.picked == 1 && soul.form.is_some(), "{label}: {soul:?}");
+                by.choose(&mut p, Target::Slot(OK_SLOT));
+                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+                press(&mut p, Keys::L);
+                until(&mut p, "the second custom screen", chooses);
+                apart(&p.deck_items(), room);
+                let cards = p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Blank)).count();
+                match form {
+                    "number_soul" => assert_eq!(cards, 10, "{label}"),
+                    "search_soul" => {
+                        let shuffle = item(&p, |i| i.uses == 3).unwrap_or_else(|| panic!("{label}: no Shuffle"));
+                        by.choose(&mut p, shuffle.target.unwrap());
+                        until(&mut p, "the new deal", chooses);
+                        assert!(item(&p, |i| i.uses == 2).is_some(), "{label}");
+                    }
+                    "colonel_soul" => {
+                        let lent = item(&p, |i| i.kind == Kind::Chip && !i.dim).unwrap();
+                        by.choose(&mut p, lent.target.unwrap());
+                        let arm = button(&p, "arm_change").unwrap();
+                        if arm.dim {
+                            continue;
+                        }
+                        by.choose(&mut p, arm.target.unwrap());
+                        until(&mut p, "the arm chip", chooses);
+                        let arm = button(&p, "arm_change").unwrap();
+                        assert!(arm.on && arm.chip == lent.chip, "{label}: {arm:?}");
+                        by.choose(&mut p, arm.target.unwrap());
+                        assert!(!button(&p, "arm_change").unwrap().on, "{label}: released");
+                    }
+                    _ => {
+                        let capsules = p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Button(_)) && i.chip.is_some()).count();
+                        assert_eq!(capsules, 2, "{label}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A Program Advance's chip is in the place of the first of the chips that
+/// made it.
+#[test]
+fn a_program_advance_is_in_its_first_chips_place() {
+    let mut p = player("exe6", &[("sword", "S"), ("wide_sword", "S"), ("long_sword", "S")], "", WIDE);
+    until(&mut p, "the custom screen", chooses);
+    let of = |p: &Player, name: &str| {
+        let content = p.battle().content.clone();
+        item(p, |i| i.kind == Kind::Chip && i.picked == 0 && nettai_content_api::keys::local(&content.defs.chip(i.chip.unwrap()).key) == name).and_then(|i| i.target)
+    };
+    let slots: Vec<Target> = ["sword", "wide_sword", "long_sword"].iter().filter_map(|n| of(&p, n)).collect();
+    assert_eq!(slots.len(), 3, "the hand has one of each");
+    for t in &slots {
+        click(&mut p, *t);
+    }
+    let picked = picks(&p);
+    let first = picked[0];
+    click(&mut p, Target::Slot(OK_SLOT));
+    until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING && item(p, |i| i.kind == Kind::Next && i.chip.is_some()).is_some());
+    let cards: Vec<Item> = p.deck_items().into_iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Blank)).collect();
+    let held: Vec<usize> = cards.iter().enumerate().filter(|(_, i)| i.picked > 0).map(|(k, _)| k).collect();
+    assert_eq!(held, [first as usize]);
+    assert!(picked[1..].iter().all(|&s| cards[s as usize].kind == Kind::Blank), "the other two went into it");
+}
+
+/// A key held as the screen opens or as the fight starts belongs to neither
+/// the other: the fight's direction moves nothing on the deck, and the
+/// fight has its keys as they are.
+#[test]
+fn a_key_held_over_waits_to_be_let_go() {
+    let mut p = player("exe6", &PLAIN, "", WIDE);
+    while !chooses(&p) {
+        p.tick(Keys::RIGHT | Keys::A);
+    }
+    for _ in 0..40 {
+        p.tick(Keys::RIGHT | Keys::A);
+    }
+    assert_eq!(focus(&p).unwrap().target, Some(Target::Slot(0)));
+    assert!(picks(&p).is_empty());
+    press(&mut p, Keys::empty());
+    press(&mut p, Keys::RIGHT);
+    assert_eq!(focus(&p).unwrap().target, Some(Target::Slot(1)));
+    // Held, it goes on.
+    for _ in 0..40 {
+        p.tick(Keys::RIGHT);
+    }
+    assert_ne!(focus(&p).unwrap().target, Some(Target::Slot(1)));
+    press(&mut p, Keys::START);
+    assert_eq!(focus(&p).unwrap().target, Some(Target::Slot(OK_SLOT)));
+}

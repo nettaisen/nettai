@@ -32,6 +32,13 @@ pub const CLEAR: u16 = 0x8000;
 pub struct Size {
     pub width: usize,
     pub height: usize,
+    /// How far over the frame's middle what keeps to the middle is, in rows
+    /// (the field, with the rows over it): a host with something of its own
+    /// at the frame's foot (the battle deck, docs/design/battle-deck.md).
+    pub lift: i32,
+    /// The rows at the frame's top a host keeps for its own: what keeps to
+    /// the top edge starts under them.
+    pub header: i32,
 }
 
 /// Where a piece keeps to across a frame wider than the original's.
@@ -95,8 +102,8 @@ impl Anchor {
             Horizontal::Right => more_x,
         };
         let y = match self.vertical {
-            Vertical::Top => 0,
-            Vertical::Middle => more_y / 2,
+            Vertical::Top => size.header,
+            Vertical::Middle => more_y / 2 - size.lift,
             Vertical::Bottom => more_y,
         };
         (x, y)
@@ -116,11 +123,17 @@ impl Anchor {
 
 impl Size {
     /// The original's 240 by 160.
-    pub const ORIGINAL: Size = Size { width: WIDTH, height: HEIGHT };
+    pub const ORIGINAL: Size = Size { width: WIDTH, height: HEIGHT, lift: 0, header: 0 };
 
     /// A frame `width` by `height` (240 by 160 at least).
     pub fn new(width: usize, height: usize) -> Size {
-        Size { width: width.max(WIDTH), height: height.max(HEIGHT) }
+        Size { width: width.max(WIDTH), height: height.max(HEIGHT), lift: 0, header: 0 }
+    }
+
+    /// The same frame with room for a host's own at its top and its foot
+    /// ([`Size::header`], [`Size::lift`]).
+    pub fn with_room(self, header: i32, lift: i32) -> Size {
+        Size { lift, header, ..self }
     }
 
     /// The columns left of the original's 240.
@@ -128,9 +141,10 @@ impl Size {
         (self.width - WIDTH) as i32 / 2
     }
 
-    /// The rows above the original's 160.
+    /// The rows above the original's 160 (less than none where the frame is
+    /// lifted past its top).
     pub fn rows_above(self) -> i32 {
-        (self.height - HEIGHT) as i32 / 2
+        (self.height - HEIGHT) as i32 / 2 - self.lift
     }
 
     /// The frame's column and row the original's top left is at for a
@@ -205,6 +219,8 @@ pub struct Layer {
     /// Its columns and rows: the frame's.
     pub width: usize,
     pub height: usize,
+    /// The room its frame keeps ([`Size::lift`], [`Size::header`]).
+    pub(crate) room: (i32, i32),
     /// Where the piece drawn next keeps to, and the column and row the
     /// original's top left is drawn at for it.
     pub(crate) anchor: Anchor,
@@ -233,6 +249,7 @@ impl Layer {
             palettes: Palettes::Stage,
             width: WIDTH,
             height: HEIGHT,
+            room: (0, 0),
             anchor: Anchor::CENTER,
             origin: (0, 0),
             pixels: vec![CLEAR; PIXELS],
@@ -244,13 +261,14 @@ impl Layer {
 
     /// Its columns and rows.
     pub fn size(&self) -> Size {
-        Size { width: self.width, height: self.height }
+        Size { width: self.width, height: self.height, lift: self.room.0, header: self.room.1 }
     }
 
     /// Make it `size`, cleared if that is a change.
     pub fn set_size(&mut self, size: Size) {
         if size != self.size() {
             (self.width, self.height) = (size.width, size.height);
+            self.room = (size.lift, size.header);
             self.pixels = vec![CLEAR; size.pixels()];
             self.anchors = vec![Anchor::CENTER; size.pixels()];
             self.past_ranged = vec![false; size.pixels()];
@@ -846,6 +864,19 @@ mod tests {
     /// piece kept to an edge stays as far from it as on the original's
     /// screen, each way, and one mirrored keeps to the other side edge, as
     /// high.
+    /// A frame with a host's own at its top and foot: the field is up by the
+    /// lift (past the top too), and what keeps to the top starts under the
+    /// header.
+    #[test]
+    fn a_frame_keeps_room_for_a_hosts_own() {
+        let plain = Size::new(300, 200);
+        let size = plain.with_room(12, 30);
+        assert_eq!((size.width, size.height), (300, 200));
+        assert_eq!(plain.rows_above(), 20);
+        assert_eq!(size.rows_above(), -10);
+        assert_eq!(size.with_room(0, 0), plain);
+    }
+
     #[test]
     fn a_large_frame_puts_each_piece_by_its_anchor() {
         let size = Size::new(285, 203);

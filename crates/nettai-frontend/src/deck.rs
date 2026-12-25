@@ -1,0 +1,798 @@
+//! The battle deck: the fight's and the custom screen's controls laid out
+//! around the picture, always there and never sliding in or out
+//! (docs/design/battle-deck.md). It is another view of what the game's own
+//! screen shows, and another way to the same gestures: the chips dealt, the
+//! rules' buttons, the forms and OK are its items, each with the pointer's
+//! [`Target`] it is, and what is chosen goes through the player's layer
+//! (`nettai_battle::custom::layer`) as it does from the picture. The
+//! simulation, a replay and the other player know nothing of it.
+//!
+//! [`Deck::items`] says what is where, in the host's units, for the host to
+//! draw; the pointer finds its target among them ([`Deck::target_at`]), and
+//! the keys go from one to the next by where they are ([`Deck::keys`]).
+
+use nettai_battle::battle::mode;
+use nettai_battle::content::ButtonHandle;
+use nettai_battle::custom::layer::{Gesture, Layer, Presented, Sub, Target};
+use nettai_battle::custom::{ButtonCell, FolderChip, Phase, SlotKind, SlotState};
+use nettai_battle::input::{Joypad, Keys};
+use nettai_battle::Battle;
+use nettai_battle::content::ChipFlags;
+use nettai_content_api::{ChipHandle, FormHandle};
+use nettai_render::custom::{ShownDamage, chip_damage, code_letter};
+
+const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys::RIGHT);
+/// The slots that are always chips of the hand; the next two are chips of a
+/// larger hand, or the rules' buttons.
+const HAND: usize = 8;
+const OK_SLOT: u8 = 10;
+const SPECIAL_SLOT: u8 = 11;
+/// The gauge's full count.
+const FULL: i32 = 0x4000;
+
+/// A box in the host's units, from the room's top left.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Place {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Place {
+    pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Place {
+        Place { x, y, w, h }
+    }
+
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn middle(&self) -> (f32, f32) {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    pub fn holds(&self, x: f32, y: f32) -> bool {
+        (self.x..self.right()).contains(&x) && (self.y..self.bottom()).contains(&y)
+    }
+}
+
+/// How the deck is laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    /// A window: the cards in a row under the field.
+    Wide,
+    /// A phone held sideways, or a short window: the same, smaller.
+    Sideways,
+    /// A phone held upright: the cards in two rows.
+    Upright,
+}
+
+/// The room the deck and the picture have, in the host's units, and
+/// whether it is played by touch (the fight's own buttons are there then).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub shape: Shape,
+    pub width: f32,
+    pub height: f32,
+    pub touch: bool,
+}
+
+/// What an item is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The player's plate: the emotion window and the HP.
+    Me,
+    /// The other player's: their navi's name and HP.
+    Foe,
+    /// The time left to choose, where the round limits it, else the turn.
+    Clock,
+    /// The custom gauge.
+    Gauge,
+    /// A place for a card with none in it.
+    Blank,
+    /// A chip.
+    Chip,
+    /// A button of the rules.
+    Button(ButtonHandle),
+    /// Opens the form list (EXE6's Crosses) in the cards' place, and closes
+    /// it.
+    FormTab,
+    /// A form of the list.
+    Form,
+    Ok,
+    /// OK's place once it was pressed, until the fight goes on.
+    Waiting,
+    /// Opens the custom screen (the gauge is full).
+    Custom,
+    /// Uses the next chip.
+    Next,
+    Buster,
+    /// A direction of the pad.
+    Direction,
+    /// One of a party battle's two switches (0 the left, 1 the right).
+    Switch(u8),
+    Menu,
+    /// What R says of a chip or a form, or L's message (neither).
+    Description,
+}
+
+/// A piece of the deck, and where.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Item {
+    pub kind: Kind,
+    pub at: Place,
+    /// What it is on the custom screen, while that takes a choice.
+    pub target: Option<Target>,
+    /// What it holds down in the fight.
+    pub keys: Keys,
+    pub chip: Option<ChipHandle>,
+    pub code: Option<char>,
+    pub damage: ShownDamage,
+    /// What the navi adds to the next chip's damage, and whether it doubles
+    /// it.
+    pub bonus: u16,
+    pub doubled: bool,
+    pub form: Option<FormHandle>,
+    /// The form's alternate (EXE5's Chaos Unison).
+    pub alternate: bool,
+    /// Its place among the picks, from 1; a chosen form's is 1.
+    pub picked: u8,
+    /// It can't be chosen now, or it isn't in the hand.
+    pub dim: bool,
+    pub focus: bool,
+    /// It is open (the form list's tab), or holds a chip (a button).
+    pub on: bool,
+    /// The folder's Regular chip.
+    pub regular: bool,
+    /// A button's uses left, where it has more than one.
+    pub uses: u8,
+    /// A count, and its most: HP, the gauge, the clock's seconds (its most
+    /// 0 where it is the turn), the picks OK sends.
+    pub value: i32,
+    pub most: i32,
+    /// The HP's color, as the HP box has it (0 plain, 1 healing, 2 low).
+    pub tone: u8,
+}
+
+impl Item {
+    fn new(kind: Kind, at: Place) -> Item {
+        Item {
+            kind,
+            at,
+            target: None,
+            keys: Keys::empty(),
+            chip: None,
+            code: None,
+            damage: ShownDamage::None,
+            bonus: 0,
+            doubled: false,
+            form: None,
+            alternate: false,
+            picked: 0,
+            dim: false,
+            focus: false,
+            on: false,
+            regular: false,
+            uses: 0,
+            value: 0,
+            most: 0,
+            tone: 0,
+        }
+    }
+}
+
+/// What was dealt to a slot, kept past the screen for the fight.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Dealt {
+    chip: Option<FolderChip>,
+    damage: ShownDamage,
+    regular: bool,
+}
+
+/// What the keys go to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Mode {
+    /// The battle, as they are.
+    #[default]
+    Battle,
+    Cards,
+    List,
+    /// A description or a message.
+    Reading,
+}
+
+/// The deck of a player.
+#[derive(Clone, Copy, Debug)]
+pub struct Deck {
+    pub room: Room,
+    /// The hand's slots as the screen last showed them, and the slots
+    /// picked.
+    dealt: [Dealt; HAND + 2],
+    picks: [Option<u8>; 6],
+    joypad: Joypad,
+    mode: Mode,
+    /// Keys held since before the mode began: nobody's until let go.
+    latched: Keys,
+    /// The keys held the tick before.
+    last: Keys,
+    /// The focus is on the form list's tab, which is no slot of the
+    /// layer's.
+    on_tab: bool,
+}
+
+/// Where the deck's parts are.
+struct Places {
+    me: Place,
+    foe: Place,
+    clock: Place,
+    custom: Place,
+    menu: Place,
+    gauge: Place,
+    /// The cards' area, their gap and their rows.
+    cards: Place,
+    gap: f32,
+    rows: usize,
+    /// The column of buttons, from the bottom one up; and the two lower as
+    /// one.
+    column: [Place; 4],
+    double: Place,
+    ok: Place,
+    pad: Place,
+    buster: Place,
+    switches: [Place; 2],
+    description: Place,
+}
+
+impl Room {
+    fn places(&self) -> Places {
+        let (w, h) = (self.width, self.height);
+        let at = Place::new;
+        match self.shape {
+            Shape::Wide => {
+                let x = (w - 1152.0) / 2.0;
+                let column = |k: f32| at(x, h - 77.0 - 61.0 * k, 120.0, 53.0);
+                Places {
+                    me: at(x, 20.0, 212.0, 48.0),
+                    foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
+                    clock: at(w / 2.0 - 50.0, 20.0, 100.0, 44.0),
+                    custom: at(w / 2.0 - 80.0, 20.0, 160.0, 48.0),
+                    menu: at(w / 2.0 + 90.0, 20.0, 48.0, 48.0),
+                    gauge: at(x + 132.0, h - 152.0, 888.0, 8.0),
+                    cards: at(x + 132.0, h - 138.0, 888.0, 114.0),
+                    gap: 7.0,
+                    rows: 1,
+                    column: [column(0.0), column(1.0), column(2.0), column(3.0)],
+                    double: at(x, h - 138.0, 120.0, 114.0),
+                    ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
+                    pad: at(x, h - 138.0, 114.0, 114.0),
+                    buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
+                    switches: [at(x, 76.0, 104.0, 36.0), at(x + 108.0, 76.0, 104.0, 36.0)],
+                    description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
+                }
+            }
+            Shape::Sideways => {
+                let m = 12.0;
+                let column = |k: f32| at(m, h - 60.0 - 54.0 * k, 108.0, 46.0);
+                let cards = at(m + 116.0, h - 102.0, w - 2.0 * m - 232.0, 88.0);
+                Places {
+                    me: at(m, 10.0, 168.0, 40.0),
+                    foe: at(w - m - 168.0, 10.0, 168.0, 40.0),
+                    clock: at(w / 2.0 - 40.0, 10.0, 80.0, 34.0),
+                    custom: at(w / 2.0 - 60.0, 10.0, 120.0, 44.0),
+                    menu: at(w / 2.0 + 68.0, 10.0, 44.0, 44.0),
+                    gauge: at(cards.x, h - 114.0, cards.w, 7.0),
+                    cards,
+                    gap: 5.0,
+                    rows: 1,
+                    column: [column(0.0), column(1.0), column(2.0), column(3.0)],
+                    double: at(m, h - 114.0, 108.0, 100.0),
+                    ok: at(w - m - 108.0, h - 114.0, 108.0, 100.0),
+                    pad: at(m, h - 122.0, 108.0, 108.0),
+                    buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
+                    switches: [at(m, 56.0, 82.0, 34.0), at(m + 86.0, 56.0, 82.0, 34.0)],
+                    description: at(cards.x, h - 200.0, cards.w, 80.0),
+                }
+            }
+            Shape::Upright => {
+                let m = 16.0;
+                let column = |k: usize| match k {
+                    3 => at(196.0, h - 104.0, 178.0, 56.0),
+                    k => at(m, h - 104.0 - 64.0 * k as f32, 168.0, 56.0),
+                };
+                Places {
+                    me: at(m, 10.0, 172.0, 42.0),
+                    foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
+                    clock: at(w / 2.0 - 44.0, 58.0, 88.0, 34.0),
+                    custom: at(w / 2.0 - 64.0, 58.0, 128.0, 48.0),
+                    menu: at(w - m - 48.0, 58.0, 48.0, 48.0),
+                    gauge: at(m, h - 448.0, w - 2.0 * m, 8.0),
+                    cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
+                    gap: 6.0,
+                    rows: 2,
+                    column: [column(0), column(1), column(2), column(3)],
+                    double: at(m, h - 168.0, 168.0, 120.0),
+                    ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
+                    pad: at(m, h - 226.0, 168.0, 168.0),
+                    buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
+                    switches: [at(m, 60.0, 82.0, 36.0), at(m, 100.0, 82.0, 36.0)],
+                    description: at(m, h - 548.0, w - 2.0 * m, 92.0),
+                }
+            }
+        }
+    }
+
+    /// Where the deck starts under the field, and where the field's foot
+    /// goes over it.
+    pub fn foot(&self) -> (f32, f32) {
+        let top = self.places().gauge.y;
+        (top, top - if self.shape == Shape::Upright { 36.0 } else { 4.0 })
+    }
+
+    /// The rows at its top that are the deck's plates'.
+    pub fn head(&self) -> f32 {
+        self.places().me.bottom() + 6.0
+    }
+}
+
+impl Places {
+    /// The `n` parts of the cards' area, over `rows` rows.
+    fn split(&self, n: usize, rows: usize) -> impl Iterator<Item = Place> + '_ {
+        let columns = n.div_ceil(rows).max(1);
+        let (w, h) = ((self.cards.w - self.gap * (columns - 1) as f32) / columns as f32, (self.cards.h - self.gap * (rows - 1) as f32) / rows as f32);
+        (0..n).map(move |k| Place::new(self.cards.x + (w + self.gap) * (k % columns) as f32, self.cards.y + (h + self.gap) * (k / columns) as f32, w, h))
+    }
+}
+
+impl Deck {
+    pub fn new(room: Room) -> Deck {
+        Deck { room, dealt: Default::default(), picks: [None; 6], joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
+    }
+
+    /// Another round: nothing dealt.
+    pub fn clear(&mut self) {
+        *self = Deck::new(self.room);
+    }
+
+    /// Follow a tick of the battle: what side `side`'s screen deals and
+    /// what is picked, while it shows them.
+    pub fn observe(&mut self, b: &Battle, side: u8) {
+        let Some(p) = b.presented(side) else { return };
+        if !(matches!(p.screen.phase, Phase::Opening { .. }) || p.screen.phase.chooses()) {
+            return;
+        }
+        for (s, dealt) in self.dealt.iter_mut().enumerate() {
+            let slot = &p.screen.slots[s];
+            *dealt = match slot.kind {
+                SlotKind::Chip { regular, .. } => {
+                    let chip = p.screen.chip_in(s as u8, p.folder).map(|c| nettai_battle::custom::screen::checked(c, &p.view));
+                    Dealt { chip, damage: chip.map_or(ShownDamage::None, |c| chip_damage(b, c, side)), regular }
+                }
+                _ => Dealt::default(),
+            };
+        }
+        self.picks = [None; 6];
+        for (pick, &s) in self.picks.iter_mut().zip(p.screen.selection()) {
+            *pick = Some(s);
+        }
+    }
+
+    /// The hand in the fight, by the slot each chip left was picked from: the
+    /// slot, the chip's place in the hand and its place from the next (1).
+    /// (A chip the hand made of others, a Program Advance, is in the place of
+    /// the first of them.)
+    fn hand(&self, b: &Battle, side: u8) -> Vec<(u8, usize, u8)> {
+        let hand = &b.hands[side as usize & 1];
+        let left = b.player(side).map_or(0, |r| b.objects.get(r).chips_held as usize);
+        let picks: Vec<u8> = self.picks.iter().flatten().copied().collect();
+        let mut from = 0;
+        let mut out = Vec::new();
+        for (k, chip) in hand.ids.iter().map_while(|c| *c).enumerate() {
+            let own = |s: &u8| self.dealt.get(*s as usize).and_then(|d| d.chip).is_some_and(|c| c.id == chip);
+            let j = picks.iter().skip(from).position(own).map_or(from, |j| from + j);
+            from = j + 1;
+            if k >= hand.cursor as usize && k < hand.cursor as usize + left {
+                // (More chips than picks, or picks that were no cards: the
+                // first place none of the hand's is in.)
+                let slot = picks.get(j).copied().filter(|&s| (s as usize) < self.dealt.len());
+                let taken = |s: u8| out.iter().any(|&(t, _, _)| t == s);
+                if let Some(slot) = slot.filter(|&s| !taken(s)).or_else(|| (0..HAND as u8).find(|&s| !taken(s) && !picks.contains(&s))) {
+                    out.push((slot, k, (k - hand.cursor as usize + 1) as u8));
+                }
+            }
+        }
+        out
+    }
+
+    /// The deck of side `side`'s player, whose layer is `layer`: every item
+    /// and its place. `hp`: each side's HP as its HUD rolls it, with its
+    /// color, the player's own first.
+    pub fn items(&self, b: &Battle, layer: &Layer, side: u8, hp: [Option<(u16, u8)>; 2]) -> Vec<Item> {
+        let places = self.room.places();
+        let mut out = Vec::new();
+        let p = b.presented(side);
+        let fighting = b.round.mode == mode::FIGHTING;
+        // The plates.
+        let most = |side: u8| b.player(side).map_or(0, |r| b.objects.get(r).max_hp as i32);
+        if let Some((value, tone)) = hp[0].filter(|_| !b.hud_hidden.hp_box) {
+            out.push(Item { value: value as i32, most: most(side), tone, ..Item::new(Kind::Me, places.me) });
+        }
+        // (A blind navi's player sees no HP, as the numbers under the navis.)
+        let blind = b
+            .player(side)
+            .and_then(|r| b.objects.get(r).collision)
+            .is_some_and(|c| b.collision.get(c).f1.contains(nettai_battle::collision::StatusFlags::BLIND));
+        let (value, tone) = hp[1].filter(|_| !blind).map_or((-1, 0), |(v, t)| (v as i32, t));
+        out.push(Item { value, tone, most: most(side ^ 1), ..Item::new(Kind::Foe, places.foe) });
+        if crate::party::view(b, side).is_some() {
+            for k in 0..2 {
+                out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
+            }
+        }
+        if self.room.touch {
+            out.push(Item::new(Kind::Menu, places.menu));
+        }
+        let gauge = b.gauge_for(side) as i32;
+        if b.gauge.enabled && !b.hud_hidden.gauge {
+            out.push(Item { value: if p.is_some() { 0 } else { gauge.min(FULL) }, most: FULL, ..Item::new(Kind::Gauge, places.gauge) });
+        }
+        let ready = fighting && b.gauge.enabled && gauge >= FULL;
+        if ready {
+            out.push(Item { keys: Keys::L, ..Item::new(Kind::Custom, places.custom) });
+        } else {
+            let left = p.as_ref().and_then(|p| p.time_left);
+            let (value, most) = left.map_or((b.round.turn as i32, 0), |t| (t.div_ceil(60) as i32, 1));
+            out.push(Item { value, most, ..Item::new(Kind::Clock, places.clock) });
+        }
+        match p {
+            Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
+            None => self.fight(b, side, fighting, &places, &mut out),
+        }
+        out
+    }
+
+    /// The custom screen's items.
+    fn screen(&self, b: &Battle, p: &Presented, layer: &Layer, side: u8, places: &Places, out: &mut Vec<Item>) {
+        let screen = p.screen;
+        // (It takes a choice while it chooses; the window of a choice made,
+        // a re-deal, plays with the cards where they are.)
+        let takes = screen.phase == Phase::Choosing;
+        let shows = screen.phase.chooses() || matches!(screen.phase, Phase::Opening { .. });
+        let list = layer.list_stage().filter(|_| takes).and(p.form_list);
+        let reading = matches!(layer.sub, Sub::Description { .. } | Sub::RunMessage { .. });
+        let focused = |t: Target| takes && !reading && self.focus(p, layer) == Some(t);
+        // The cards, or the form list in their place.
+        if let Some(list) = list {
+            let rows = if places.rows == 1 { 1 } else { (list.count as usize).div_ceil(2).max(1) };
+            for (k, at) in places.split(list.count as usize, rows).enumerate() {
+                let target = Target::Form(k as u8);
+                let chosen = list.chosen == Some(k as u8);
+                out.push(Item {
+                    target: Some(target),
+                    form: list.forms[k],
+                    picked: chosen as u8,
+                    dim: list.marked[k] || list.chosen.is_some() && !chosen,
+                    focus: focused(target),
+                    ..Item::new(Kind::Form, at)
+                });
+            }
+        } else {
+            let more = self.dealt[HAND..].iter().any(|d| d.chip.is_some());
+            let n = if more { HAND + 2 } else { HAND };
+            for (s, at) in places.split(n, places.rows).enumerate() {
+                out.push(self.card(p, s as u8, at, takes, shows, &focused));
+            }
+        }
+        // The buttons beside them.
+        let layout = p.view.library.layout();
+        let tab = layout.form_list.is_some() && screen.megaman;
+        let mut column = 0;
+        let special = screen.slots[SPECIAL_SLOT as usize].kind;
+        if !special.is_absent() {
+            let at = if tab { places.column[0] } else { places.double };
+            out.push(self.button(b, p, side, SPECIAL_SLOT, at, takes, &focused));
+        }
+        column += 1;
+        let offered = p.form_list.filter(|l| tab && l.count != 0 && (screen.form.is_none() || l.chosen.is_some()));
+        if tab {
+            let chosen = p.form_list.and_then(|l| l.chosen.and_then(|k| l.forms[k as usize & 7]));
+            out.push(Item {
+                target: takes.then_some(Target::FormTab),
+                form: chosen,
+                dim: offered.is_none() || !shows,
+                focus: focused(Target::FormTab),
+                on: list.is_some(),
+                ..Item::new(Kind::FormTab, places.column[column])
+            });
+        }
+        column += 1;
+        for s in [HAND as u8, HAND as u8 + 1] {
+            let kind = screen.slots[s as usize].kind;
+            let second = matches!(kind, SlotKind::Button { cell: ButtonCell::Right, .. });
+            if !kind.is_absent() && !second && !matches!(kind, SlotKind::Chip { .. }) && column < places.column.len() {
+                out.push(self.button(b, p, side, s, places.column[column], takes, &focused));
+                column += 1;
+            }
+        }
+        // OK.
+        let ok = Target::Slot(OK_SLOT);
+        out.push(match shows {
+            true => Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, dim: !takes, ..Item::new(Kind::Ok, places.ok) },
+            false => Item::new(Kind::Waiting, places.ok),
+        });
+        // What is being read, over the field's foot.
+        match layer.sub {
+            Sub::Description { chip, form, chatbox, .. } if chatbox.is_open() => out.push(Item { chip, form, ..Item::new(Kind::Description, places.description) }),
+            Sub::RunMessage { chatbox: Some(chatbox) } if chatbox.is_open() => out.push(Item::new(Kind::Description, places.description)),
+            _ => {}
+        }
+    }
+
+    /// The card of slot `s` of the hand.
+    fn card(&self, p: &Presented, s: u8, at: Place, takes: bool, shows: bool, focused: &impl Fn(Target) -> bool) -> Item {
+        let dealt = &self.dealt[s as usize];
+        let Some(chip) = dealt.chip else { return Item::new(Kind::Blank, at) };
+        let place = p.screen.selection().iter().position(|&t| t == s);
+        // (A picked chip is its pick, which a click takes back.)
+        let target = place.map_or(Target::Slot(s), |k| Target::Pick(k as u8));
+        let state = p.screen.slots[s as usize].state;
+        Item {
+            target: takes.then_some(target),
+            chip: Some(chip.id),
+            code: code_letter(chip.code.0),
+            damage: dealt.damage,
+            regular: dealt.regular,
+            picked: place.map_or(0, |k| k as u8 + 1),
+            dim: place.is_none() && (state != SlotState::Selectable || !shows),
+            focus: focused(target),
+            ..Item::new(Kind::Chip, at)
+        }
+    }
+
+    /// The button, or the chip offered, in slot `s` beside the hand.
+    #[allow(clippy::too_many_arguments)]
+    fn button(&self, b: &Battle, p: &Presented, side: u8, s: u8, at: Place, takes: bool, focused: &impl Fn(Target) -> bool) -> Item {
+        let screen = p.screen;
+        let slot = &screen.slots[s as usize];
+        let place = screen.selection().iter().position(|&t| t == s);
+        let holds = screen.hold.filter(|h| screen.button_slot(s) == Some(h.button));
+        // (Picked in its own right, it is its pick; attached to a chip, or
+        // holding one, itself.)
+        let target = place.map_or(Target::Slot(s), |k| Target::Pick(k as u8));
+        let mut item = Item {
+            target: takes.then_some(target),
+            picked: place.map_or(0, |k| k as u8 + 1),
+            dim: place.is_none() && holds.is_none() && slot.state != SlotState::Selectable,
+            focus: focused(target),
+            ..Item::new(Kind::Chip, at)
+        };
+        match slot.kind {
+            SlotKind::Button { button, .. } => {
+                item.kind = Kind::Button(button);
+                item.chip = slot.face;
+                item.on = holds.is_some();
+                if b.content.defs.button(button).uses > 1 {
+                    item.uses = slot.uses_left;
+                }
+                if let Some(h) = holds {
+                    item.chip = screen.chip_in(h.chip, p.folder).map(|c| c.id);
+                }
+                if b.content.defs.button(button).view == Some(nettai_battle::content::ButtonView::FormOffer) {
+                    let offer = b.offer(side).unwrap_or_default();
+                    (item.form, item.alternate) = (offer.form, offer.alternate);
+                }
+            }
+            _ => {
+                let chip = screen.chip_in(s, p.folder).map(|c| nettai_battle::custom::screen::checked(c, &p.view));
+                item.chip = chip.map(|c| c.id);
+                item.code = chip.and_then(|c| code_letter(c.code.0));
+                item.damage = chip.map_or(ShownDamage::None, |c| chip_damage(b, c, side));
+            }
+        }
+        item
+    }
+
+    /// The fight's items: the hand in its cards' places, the next chip in
+    /// OK's, and by touch the pad.
+    fn fight(&self, b: &Battle, side: u8, fighting: bool, places: &Places, out: &mut Vec<Item>) {
+        let hand = &b.hands[side as usize & 1];
+        let left = self.hand(b, side);
+        let more = self.dealt[HAND..].iter().any(|d| d.chip.is_some());
+        let n = if more { HAND + 2 } else { HAND };
+        for (s, at) in places.split(n, places.rows).enumerate() {
+            let dealt = &self.dealt[s];
+            let picked = self.picks.contains(&Some(s as u8));
+            out.push(match left.iter().find(|&&(t, _, _)| t == s as u8) {
+                Some(&(_, k, place)) => {
+                    let own = dealt.chip.filter(|c| Some(c.id) == hand.ids[k]);
+                    Item { picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+                }
+                // (Used, or gone into a Program Advance.)
+                None if picked => Item::new(Kind::Blank, at),
+                None => match dealt.chip {
+                    Some(c) => Item { chip: Some(c.id), code: code_letter(c.code.0), damage: dealt.damage, regular: dealt.regular, dim: true, ..Item::new(Kind::Chip, at) },
+                    None => Item::new(Kind::Blank, at),
+                },
+            });
+        }
+        let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
+        if let (Some(&(_, k, _)), Some(r)) = (left.first(), b.player(side)) {
+            next = Item { dim: !fighting, ..held(b, side, k, next) };
+            next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
+            next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
+        }
+        out.push(next);
+        if self.room.touch {
+            out.push(Item { keys: Keys::B, ..Item::new(Kind::Buster, places.buster) });
+            let key = places.pad.w / 3.0;
+            for (keys, x, y) in [(Keys::UP, 1.0, 0.0), (Keys::LEFT, 0.0, 1.0), (Keys::RIGHT, 2.0, 1.0), (Keys::DOWN, 1.0, 2.0)] {
+                out.push(Item { keys, ..Item::new(Kind::Direction, Place::new(places.pad.x + key * x, places.pad.y + key * y, key, key)) });
+            }
+        }
+    }
+
+    /// What the keys and the pointer are on, on the custom screen.
+    fn focus(&self, p: &Presented, layer: &Layer) -> Option<Target> {
+        if layer.list_stage().is_some() {
+            let chosen = p.form_list.and_then(|l| l.chosen);
+            return Some(Target::Form(chosen.unwrap_or(layer.list_cursor)));
+        }
+        if self.on_tab {
+            return Some(Target::FormTab);
+        }
+        if layer.away {
+            return None;
+        }
+        if let Some(k) = layer.pick_cursor {
+            return Some(Target::Pick(k));
+        }
+        // (The slot of a pick is its pick; a button's second cell its
+        // first.)
+        let s = p.screen.button_slot(layer.cursor).unwrap_or(layer.cursor);
+        Some(p.screen.selection().iter().position(|&t| t == s).map_or(Target::Slot(s), |k| Target::Pick(k as u8)))
+    }
+
+    /// The gesture goes to the player's layer.
+    pub fn gesture(&mut self, g: Gesture, layer: &mut Layer) {
+        match g {
+            Gesture::Over(t) | Gesture::Click(Some(t)) => self.on_tab = t == Target::FormTab,
+            Gesture::Away => self.on_tab = false,
+            _ => {}
+        }
+        layer.point(g);
+    }
+
+    /// The target at a place.
+    pub fn target_at(items: &[Item], x: f32, y: f32) -> Option<Target> {
+        items.iter().find(|i| i.target.is_some() && i.at.holds(x, y)).and_then(|i| i.target)
+    }
+
+    /// The buttons held this tick as the battle and the layer get them:
+    /// in the fight as they are; on the custom screen the directions go from
+    /// item to item by where they are, A clicks the one in focus, R
+    /// describes it, and UP from the top opens the form list, as gestures;
+    /// the other keys do what the game has them do.
+    pub fn keys(&mut self, held: Keys, b: &Battle, layer: &mut Layer, side: u8, items: &[Item]) -> Keys {
+        let p = b.presented(side).filter(|p| p.screen.phase == Phase::Choosing);
+        let mode = match (&p, layer.sub) {
+            (None, _) => Mode::Battle,
+            (_, Sub::None) => Mode::Cards,
+            (_, Sub::List(_)) => Mode::List,
+            _ => Mode::Reading,
+        };
+        if mode != self.mode {
+            self.mode = mode;
+            self.latched = self.last;
+        }
+        self.last = held;
+        self.latched &= held;
+        let free = held - self.latched;
+        let (Some(p), true) = (p, mode != Mode::Battle) else {
+            self.joypad.update(held);
+            return held;
+        };
+        self.joypad.update(free);
+        let (pressed, repeat) = (self.joypad.pressed, self.joypad.repeat);
+        // (Nothing of the deck's hides: SELECT has nothing to do.)
+        let mut out = free - Keys::SELECT;
+        if pressed.contains(Keys::START) {
+            self.on_tab = false;
+        }
+        match mode {
+            Mode::Battle => {}
+            Mode::Cards => {
+                let focus = self.focus(&p, layer);
+                out -= DIRECTIONS;
+                let direction = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT].into_iter().find(|&k| repeat.contains(k));
+                let Some(focus) = focus else {
+                    // (Off everything: back to where the keys were.)
+                    if direction.is_some() || pressed.contains(Keys::A) {
+                        self.gesture(Gesture::Over(Target::Slot(layer.cursor)), layer);
+                    }
+                    return out - Keys::A;
+                };
+                if let Some(direction) = direction {
+                    match toward(items, focus, direction) {
+                        Some(t) => self.gesture(Gesture::Over(t), layer),
+                        None if direction == Keys::UP && items.iter().any(|i| i.kind == Kind::FormTab && !i.dim) => {
+                            self.gesture(Gesture::Click(Some(Target::FormTab)), layer);
+                        }
+                        None => {}
+                    }
+                } else if pressed.contains(Keys::A) {
+                    self.gesture(Gesture::Click(Some(focus)), layer);
+                } else if pressed.contains(Keys::R) {
+                    layer.point(Gesture::Describe(focus));
+                }
+                out -= Keys::A | Keys::R;
+            }
+            Mode::List => {
+                // (The list's own cursor goes up and down it.)
+                out -= DIRECTIONS;
+                if free.intersects(Keys::UP | Keys::LEFT) {
+                    out |= Keys::UP;
+                } else if free.intersects(Keys::DOWN | Keys::RIGHT) {
+                    out |= Keys::DOWN;
+                }
+                if pressed.contains(Keys::A)
+                    && let Some(focus) = self.focus(&p, layer)
+                {
+                    layer.point(Gesture::Click(Some(focus)));
+                }
+                out -= Keys::A;
+            }
+            Mode::Reading => {
+                // (The whole text shows at once: the box is through it as
+                // soon as it can be, so that one key or click closes it.)
+                if layer.chatbox().is_some_and(|c| c.is_open() && !c.waits_for_key()) {
+                    out |= Keys::B;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// `item` with chip `k` of side `side`'s hand, worth what the hand has it.
+fn held(b: &Battle, side: u8, k: usize, item: Item) -> Item {
+    let hand = &b.hands[side as usize & 1];
+    let chip = hand.ids[k];
+    let shows = chip.is_some_and(|c| b.content.chip(c).flags.contains(ChipFlags::HAS_DAMAGE));
+    Item { chip, damage: if shows { ShownDamage::Of(hand.damage[k]) } else { ShownDamage::None }, ..item }
+}
+
+/// The nearest target from `from`'s place in a direction: the items level
+/// with it first; past the last on a row, round to the row's other end.
+fn toward(items: &[Item], from: Target, direction: Keys) -> Option<Target> {
+    let here = items.iter().find(|i| i.target == Some(from))?.at;
+    let (cx, cy) = here.middle();
+    let sideways = direction.intersects(Keys::LEFT | Keys::RIGHT);
+    let sign = if direction.intersects(Keys::RIGHT | Keys::DOWN) { 1.0 } else { -1.0 };
+    // How far along the direction an item is, and how far off level.
+    let of = |i: &Item| {
+        let (x, y) = i.at.middle();
+        let gap = |a0: f32, a1: f32, b0: f32, b1: f32| (b0 - a1).max(a0 - b1).max(0.0);
+        match sideways {
+            true => (sign * (x - cx), gap(here.y, here.bottom(), i.at.y, i.at.bottom()), (y - cy).abs()),
+            false => (sign * (y - cy), gap(here.x, here.right(), i.at.x, i.at.right()), (x - cx).abs()),
+        }
+    };
+    let others = || items.iter().filter(|i| i.target.is_some() && i.target != Some(from)).map(|i| (i.target, of(i)));
+    let nearest = |level: bool| {
+        others()
+            .filter(|&(_, (along, off, _))| along > 1.0 && (!level || off <= 0.0))
+            .min_by(|(_, a), (_, b)| (a.0 + 4.0 * a.1 + 0.01 * a.2).total_cmp(&(b.0 + 4.0 * b.1 + 0.01 * b.2)))
+    };
+    let found = nearest(true).or_else(|| nearest(false).filter(|_| sideways)).or_else(|| {
+        let round = others().filter(|&(_, (along, off, _))| sideways && along < -1.0 && off <= 0.0);
+        round.min_by(|(_, a), (_, b)| (a.0 + 0.01 * a.2).total_cmp(&(b.0 + 0.01 * b.2)))
+    });
+    found.and_then(|(t, _)| t)
+}
+
+#[cfg(test)]
+mod tests;

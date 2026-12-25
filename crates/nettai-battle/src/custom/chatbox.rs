@@ -330,6 +330,11 @@ impl Chatbox {
         self
     }
 
+    /// Its text is all printed, and it waits for a key to close.
+    pub fn waits_for_key(&self) -> bool {
+        self.open && self.halt != 0
+    }
+
     /// Whether the box is still up.
     pub fn is_open(&self) -> bool {
         self.open

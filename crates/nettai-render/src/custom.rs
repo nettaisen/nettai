@@ -110,6 +110,38 @@ pub fn screens_left(b: &Battle) -> [u8; 2] {
     })
 }
 
+/// The damage the custom screen shows of a chip.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShownDamage {
+    /// It has none.
+    #[default]
+    None,
+    /// "???".
+    Unknown,
+    Of(u16),
+}
+
+/// The damage side `side`'s custom screen shows of chip `c`: "???" for a
+/// chip that hides it as an A (`ChipTraits::HIDES_DAMAGE_AS_A`), and for a
+/// chip of `damage_shown_variable` where the game's rule says so.
+pub fn chip_damage(b: &Battle, c: FolderChip, side: u8) -> ShownDamage {
+    let data = b.content.chip(c.id);
+    if !data.flags.intersects(ChipFlags::HAS_DAMAGE | ChipFlags::DAMAGE_SHOWN_VARIABLE) {
+        return ShownDamage::None;
+    }
+    // (The trait: the original compares the whole chip word, number and
+    // code, with Muramasa's number: only an A matches.)
+    let hidden = data.traits.contains(ChipTraits::HIDES_DAMAGE_AS_A) && c.code.0 == 0
+        || data.flags.contains(ChipFlags::DAMAGE_SHOWN_VARIABLE)
+            && b.content.rules().custom_screen.variable_damage_shows == VariableDamageShows::QuestionMarks;
+    if hidden { ShownDamage::Unknown } else { ShownDamage::Of(nettai_battle::hand::chip_damage(b, Some(c.id), side).min(999)) }
+}
+
+/// Whether side `side`'s screen shows its Program Advance.
+pub(crate) fn advancing(b: &Battle, side: u8) -> bool {
+    screen_of(b, side).is_some_and(|(_, s)| matches!(s.phase, Phase::ProgramAdvance { .. }))
+}
+
 /// Side `side`'s custom screen while the battle is on the custom screen.
 pub fn screen_of(b: &Battle, side: u8) -> Option<(&Side, &Screen)> {
     if !screens_open(b) {
@@ -1640,19 +1672,10 @@ impl Window {
             }
             self.element_framed = framed.then_some(family);
         }
-        let shows = data.flags.intersects(ChipFlags::HAS_DAMAGE | ChipFlags::DAMAGE_SHOWN_VARIABLE);
-        let digits: Vec<usize> = if !shows {
-            Vec::new()
-        } else if (data.traits.contains(ChipTraits::HIDES_DAMAGE_AS_A) && c.code.0 == 0)
-            || (data.flags.contains(ChipFlags::DAMAGE_SHOWN_VARIABLE)
-                && v.b.content.rules().custom_screen.variable_damage_shows == VariableDamageShows::QuestionMarks)
-        {
-            // (The trait: the original compares the whole chip word,
-            // number and code, with Muramasa's number: only an A matches.)
-            vec![DIGIT_UNKNOWN; 3]
-        } else {
-            let damage = nettai_battle::hand::chip_damage(v.b, Some(c.id), v.side);
-            damage.min(999).to_string().bytes().map(|d| (d - b'0') as usize).collect()
+        let digits: Vec<usize> = match chip_damage(v.b, c, v.side) {
+            ShownDamage::None => Vec::new(),
+            ShownDamage::Unknown => vec![DIGIT_UNKNOWN; 3],
+            ShownDamage::Of(damage) => damage.to_string().bytes().map(|d| (d - b'0') as usize).collect(),
         };
         // With the sharp HUD the digits in the lettering font (`damage_item`),
         // their cells blank.
@@ -2299,7 +2322,7 @@ pub(crate) fn align_of(a: nettai_assets::letters::TextAlign) -> Align {
 
 /// A chip code's letter: A to Z, then `*` (none for the special codes past
 /// it).
-fn code_letter(code: u8) -> Option<char> {
+pub fn code_letter(code: u8) -> Option<char> {
     match code {
         0..26 => Some(char::from(b'A' + code)),
         26 => Some('*'),

@@ -35,11 +35,25 @@ pub fn image(tiles: &Tiles, w: usize, h: usize, palette: &Palette) -> Option<Ima
                 continue;
             }
             let (x, y) = (tx + i % 8, ty + i / 8);
-            let c = to_rgb(palette[p as usize]);
-            rgba[(y * pw + x) * 4..][..4].copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, 0xFF]);
+            rgba[(y * pw + x) * 4..][..4].copy_from_slice(&color(palette[p as usize]));
         }
     }
     Some(Image { width: pw as u32, height: ph as u32, rgba })
+}
+
+/// A palette's color (BGR555) as an image's pixel.
+pub(crate) fn color(c: u16) -> [u8; 4] {
+    let c = to_rgb(c);
+    [(c >> 16) as u8, (c >> 8) as u8, c as u8, 0xFF]
+}
+
+/// The picture the custom screen's chip window shows of a button of the
+/// rules on side `side`'s screen (EXE6's Beast's, its re-deal's), if its
+/// game's graphics have one.
+pub fn button(graphics: &Graphics, b: &nettai_battle::Battle, side: u8, button: nettai_battle::content::ButtonHandle) -> Option<Image> {
+    let assets = &graphics.bundle().custom;
+    let look = crate::lookups::button(assets, crate::custom::button_pictures(b, assets, side), &b.content, button, &mut Problems::default())?;
+    image(&look.picture.tiles, 7, 6, look.palettes.first().unwrap_or(&look.picture.palette))
 }
 
 /// A chip's 16x16 icon, in its game's HUD's icon palette (the slots'
