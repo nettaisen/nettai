@@ -445,8 +445,9 @@ fn a_partys_switches() {
         // (A telop's place is the same in every battle, and clear of them.)
         let places = room.places(0);
         for s in places.switches {
-            let t = places.telops[0];
-            assert!(s.x >= t.right() || s.bottom() <= t.y, "{room:?}: a switch is over the telop");
+            for t in places.telops {
+                assert!(s.x >= t.right() || s.right() <= t.x || s.bottom() <= t.y || s.y >= t.bottom(), "{room:?}: a switch is over a telop");
+            }
         }
         // (A button's member comes in, in the fight.)
         until(&mut p, "the fight", fights);

@@ -42,8 +42,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   key. In the picture it was measured from the top of the game's own screen, which put it over the navi.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches between the cards and OK or the next chip, in the same place on both
-  screens (upright on the strip under the field, at the right), each with the round's switches left. A switch is asked for there on the custom screen and in the fight.
+- **A party battle** has the two switches in the same place on both screens, each with the round's switches left: in a
+  window by Custom, at the cards' start; upright on the strip under the field, at the left; on a phone held sideways
+  under the player's plate, the player's telop beside them (there in every battle). By touch a switch takes only a finger that comes down on it:
+  a thumb that slides off the buster switches nothing (`TouchPad`). A switch is asked for there on the custom screen and in the fight.
 
 ## 2.1 Motion and text
 

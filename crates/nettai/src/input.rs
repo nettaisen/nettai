@@ -586,6 +586,9 @@ fn is_use(event: EventKind) -> bool {
 /// are read as one control: anywhere in their square, the direction is the one the finger is farthest toward
 /// from the middle, so a thumb needn't land on a key; in the very middle it holds none. A thumb already on them
 /// holds the direction it is toward however far past the square it slides, until it is on another button.
+///
+/// A party battle's switches are taken only by a finger that comes down on one: none slides onto them (a thumb off
+/// the buster), and the finger that did holds nothing else until it lifts.
 #[derive(Default)]
 pub struct TouchPad {
     /// Each button's place in the window, in units: a GBA button's bit number, and its rectangle (the UI says
@@ -606,6 +609,11 @@ impl TouchPad {
     const DIRECTIONS_REACH: f32 = 20.0;
     /// The directions' bits: right, left, up, down.
     const DIRECTIONS: [u8; 4] = [4, 5, 6, 7];
+
+    /// A party battle's switch.
+    fn is_switch(button: u8) -> bool {
+        Buttons::SWITCHES.contains(Buttons::from_bits_retain(1 << button))
+    }
 
     /// The UI laid a button out at `rect`.
     pub fn place(&mut self, button: u8, rect: Rect) {
@@ -655,11 +663,12 @@ impl TouchPad {
         }
     }
 
-    /// `thumb`: the finger is on the directions already.
-    fn at(&self, x: f32, y: f32, thumb: bool) -> Option<Option<u8>> {
+    /// `thumb`: the finger is on the directions already. `lands`: it comes down here (the switches take no other).
+    fn at(&self, x: f32, y: f32, thumb: bool, lands: bool) -> Option<Option<u8>> {
         let within = |r: &Rect, reach: f32| x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach;
         let directions = TouchPad::DIRECTIONS.iter().fold(Buttons::empty(), |m, b| m | Buttons::from_bits_retain(1 << b));
-        let on_other = self.keys.iter().any(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && !self.away.contains(Buttons::from_bits_retain(1 << b)) && within(r, 0.0));
+        let open = |b: u8| !self.away.contains(Buttons::from_bits_retain(1 << b)) && (lands || !TouchPad::is_switch(b));
+        let on_other = self.keys.iter().any(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && open(*b) && within(r, 0.0));
         let takes = |r: &Rect| within(r, 0.0) || !on_other && (thumb || within(r, TouchPad::DIRECTIONS_REACH));
         if let Some(square) = self.directions().filter(|r| !self.away.intersects(directions) && takes(r)) {
             let (dx, dy) = (x - (square.x + square.w / 2.0), y - (square.y + square.h / 2.0));
@@ -672,14 +681,14 @@ impl TouchPad {
         let near = |r: &Rect| (x - (r.x + r.w / 2.0)).abs() + (y - (r.y + r.h / 2.0)).abs();
         self.keys
             .iter()
-            .filter(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && !self.away.contains(Buttons::from_bits_retain(1 << b)) && within(r, TouchPad::REACH))
+            .filter(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && open(*b) && within(r, if TouchPad::is_switch(*b) { 0.0 } else { TouchPad::REACH }))
             .min_by(|a, b| near(&a.1).total_cmp(&near(&b.1)))
             .map(|(b, _)| Some(*b))
     }
 
     /// A finger came down. True if it is on the pad (and so the pad's until it lifts: nothing else gets it).
     pub fn down(&mut self, finger: u64, x: f32, y: f32) -> bool {
-        let Some(button) = self.at(x, y, false) else { return false };
+        let Some(button) = self.at(x, y, false, true) else { return false };
         self.fingers.retain(|(f, _)| *f != finger);
         self.fingers.push((finger, button));
         true
@@ -688,7 +697,7 @@ impl TouchPad {
     /// A finger moved. True if it is one of the pad's: it holds what is under it now, or nothing.
     pub fn moved(&mut self, finger: u64, x: f32, y: f32) -> bool {
         let thumb = self.under(finger).is_some_and(|b| TouchPad::DIRECTIONS.contains(&b));
-        let under = self.at(x, y, thumb).flatten();
+        let under = self.under(finger).filter(|b| TouchPad::is_switch(*b)).or_else(|| self.at(x, y, thumb, false).flatten());
         match self.fingers.iter_mut().find(|(f, _)| *f == finger) {
             Some(held) => {
                 held.1 = under;
@@ -758,6 +767,28 @@ mod tests {
         pad.place(2, at(91.0, 740.0, 96.0, 44.0));
         pad.place(3, at(203.0, 740.0, 96.0, 44.0));
         pad
+    }
+
+    /// A party battle's switch is pressed by a finger that comes down on it alone: one that slides onto it from the
+    /// buster holds nothing there, one that misses it by a little is on nothing, and the one on it stays its.
+    #[test]
+    fn a_switch_takes_a_finger_that_lands_on_it() {
+        let mut pad = TouchPad::default();
+        pad.place(1, Rect { x: 200.0, y: 100.0, w: 80.0, h: 80.0 });
+        pad.place(14, Rect { x: 128.0, y: 114.0, w: 52.0, h: 52.0 });
+        assert!(pad.down(1, 240.0, 140.0));
+        assert!(pad.moved(1, 150.0, 140.0));
+        assert_eq!(pad.held(), Buttons::empty(), "slid off the buster");
+        assert!(pad.moved(1, 240.0, 140.0));
+        assert_eq!(pad.held(), Buttons::B);
+        pad.up(1);
+        assert!(!pad.down(2, 186.0, 140.0), "between the two");
+        assert!(pad.down(3, 150.0, 140.0));
+        assert_eq!(pad.held(), Buttons::SWITCH_LEFT);
+        assert!(pad.moved(3, 240.0, 140.0));
+        assert_eq!(pad.held(), Buttons::SWITCH_LEFT, "it doesn't become the buster's");
+        pad.up(3);
+        assert_eq!(pad.held(), Buttons::empty());
     }
 
     /// While the custom screen is open on a phone held sideways, the keys over its window give way: a finger there

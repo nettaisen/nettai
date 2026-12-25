@@ -309,7 +309,8 @@ impl Room {
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
-                    switches: [at(x + 920.0, h - 138.0, 100.0, 53.0), at(x + 920.0, h - 77.0, 100.0, 53.0)],
+                    // (Where the cards start: `Places::with_party`.)
+                    switches: [at(x + 132.0, h - 138.0, 100.0, 53.0), at(x + 132.0, h - 77.0, 100.0, 53.0)],
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
@@ -335,8 +336,10 @@ impl Room {
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
                     buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
-                    switches: [at(cards.right() - 78.0, cards.y, 78.0, 42.0), at(cards.right() - 78.0, cards.y + 46.0, 78.0, 42.0)],
-                    telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
+                    // (Under the player's plate; the player's telop is beside
+                    // them, there in every battle, a party's or not.)
+                    switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
+                    telops: [at(m + 196.0, 56.0, (w - 2.0 * m - 434.0).min(230.0), 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                 }
             }
@@ -366,8 +369,8 @@ impl Room {
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
                     pad: at(m, h - 226.0, 168.0, 168.0),
                     buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
-                    // (On the strip under the field, on the side of what is pressed.)
-                    switches: [at(w - m - 176.0, h - 487.0, 86.0, 32.0), at(w - m - 86.0, h - 487.0, 86.0, 32.0)],
+                    // (On the strip under the field, away from the buster.)
+                    switches: [at(m, h - 487.0, 86.0, 32.0), at(m + 90.0, h - 487.0, 86.0, 32.0)],
                     telops: [at(m, 112.0, 175.0, 50.0), at(w - m - 175.0, 112.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                 }
@@ -420,6 +423,20 @@ impl Places {
                 }
             }
             _ => {}
+        }
+        self
+    }
+
+    /// A party battle's: in a window its switches are at the cards' start, by
+    /// Custom, and the cards after them.
+    fn with_party(mut self, shape: Shape) -> Places {
+        if shape == Shape::Wide {
+            for s in &mut self.switches {
+                s.x = self.cards.x;
+            }
+            let right = self.cards.right();
+            self.cards.x = self.switches[0].right() + self.gap;
+            self.cards.w = right - self.cards.x;
         }
         self
     }
@@ -516,9 +533,8 @@ impl Deck {
             places = places.in_fight(&self.room);
         }
         let party = crate::party::view(b, side).is_some();
-        if party && self.room.shape != Shape::Upright {
-            // (A party's switches are between the cards and what is beside them.)
-            places.cards.w = places.switches[0].x - places.gap - places.cards.x;
+        if party {
+            places = places.with_party(self.room.shape);
         }
         let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
