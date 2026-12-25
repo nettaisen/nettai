@@ -428,6 +428,27 @@ fn the_souls_buttons() {
     }
 }
 
+/// The hand is in the game's ten cells, five to a row upright and all in one
+/// row else; a button two cells wide has the last two, and what is by OK in
+/// the game is after them.
+#[test]
+fn the_hand_is_in_the_games_cells() {
+    for room in ROOMS {
+        let mut p = player("exe6", &PLAIN, "cybeast = \"falzar_beast\"\ncrosses = [\"dust_cross\"]", room);
+        until(&mut p, "the custom screen", chooses);
+        let items = p.deck_items();
+        let cells: Vec<&Item> = items.iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Blank) && !i.beside).collect();
+        assert_eq!(cells.iter().map(|i| i.slot.unwrap()).collect::<Vec<_>>(), (0..10).collect::<Vec<u8>>(), "{room:?}");
+        let top = cells.iter().filter(|i| i.at.y == cells[0].at.y).count();
+        assert_eq!(top, if room.shape == Shape::Upright { 5 } else { 10 }, "{room:?}");
+        let end = cells.iter().map(|i| i.at.right()).fold(0.0, f32::max);
+        let ok = items.iter().find(|i| i.kind == Kind::Ok).unwrap().at;
+        for i in items.iter().filter(|i| i.beside || i.kind == Kind::FormTab) {
+            assert!(room.shape == Shape::Upright || i.at.x >= end && i.at.right() <= ok.x, "{room:?}: {i:?}");
+        }
+    }
+}
+
 /// A party battle's switches are on the deck, on the custom screen and in the
 /// fight, over nothing else of it.
 #[test]
@@ -446,8 +467,8 @@ fn a_partys_switches() {
         let places = room.places(0);
         for s in places.switches {
             for (k, t) in places.telops.into_iter().enumerate() {
-                // (Sideways the player's own has their place while it is up.)
-                if room.shape == Shape::Sideways && k == 0 {
+                // (But upright the player's own has their place while it is up.)
+                if room.shape != Shape::Upright && k == 0 {
                     continue;
                 }
                 assert!(s.x >= t.right() || s.right() <= t.x || s.bottom() <= t.y || s.y >= t.bottom(), "{room:?}: a switch is over a telop");

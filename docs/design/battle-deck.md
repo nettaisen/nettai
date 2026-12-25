@@ -24,8 +24,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 | Item | On the custom screen | In the fight |
 |---|---|---|
-| Cards (8; 10 where the hand has them, NumberSoul's) | The hand, in its slots. A picked one has its number | The queue: the chips after the next one, lined up to its button, the nearest first, each with its number. The chips not picked are gone |
-| Column at the left | The rules' buttons: Beast Out, the Dust chute, Shuffle, Unite and Chaos, Arm Change, the capsules; EXE4's dark chips; EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
+| Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each with its number. The chips not picked are gone |
+| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
 | Right | OK, with how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn |
 
@@ -39,13 +39,13 @@ netplay and the games' content know nothing of it: two players can each have eit
   game hides it. The bar at its foot is the time left to cut in on it, by the engine's own test
   (`Battle::cut_in_left`); there is none on a chip that can't be cut in on.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
-  key. In the picture it was measured from the top of the game's own screen, which put it over the navi.
+  key.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, each with the round's switches left: in a
-  window by Custom, at the cards' start; upright on the strip under the field, at the left; on a phone held sideways
-  under the player's plate, where the player's own telop goes over them while it is up (no switch is made then). By touch a switch takes only a finger that comes down on it:
-  a thumb that slides off the buster switches nothing (`TouchPad`). A switch is asked for there on the custom screen and in the fight.
+- **A party battle** has the two switches in the same place on both screens, each with the round's switches left: under the
+  player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
+  strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
+  onto it from another button switches nothing (`TouchPad`).
 
 ## 2.1 Motion and text
 

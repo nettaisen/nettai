@@ -168,9 +168,9 @@ const PAD: usize = FORMS + 8;
 const REST: usize = PAD + 4;
 const ROWS: usize = REST + 9;
 
-/// The row each item has: its own, or for the cards, the buttons beside them and the forms, its place among them.
+/// The row each item has: its own, or for the cards and the buttons its slot's, or for the forms and the pad its place among them.
 fn rows(items: &[Item]) -> Vec<Option<usize>> {
-    let (mut beside, mut forms, mut pad) = (0, 0, 0);
+    let (mut forms, mut pad) = (0, 0);
     let next = |n: &mut usize, from: usize, to: usize| {
         *n += 1;
         Some(from + *n - 1).filter(|&row| row < to)
@@ -185,9 +185,11 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Gauge => Some(5),
             Kind::Clock => Some(6),
             Kind::Buster => Some(7),
-            Kind::Chip if i.beside => next(&mut beside, BESIDE, FORMS),
+            // (By its slot, 8 to 11, so one that goes moves no other's.)
+            Kind::Chip | Kind::Button(_) if i.beside => i.slot.map(|s| BESIDE + s as usize - 8).filter(|&row| row < FORMS),
             Kind::Chip | Kind::Blank => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < BESIDE),
-            Kind::Button(_) | Kind::FormTab => next(&mut beside, BESIDE, FORMS),
+            Kind::Button(_) => None,
+            Kind::FormTab => Some(BESIDE + 4),
             Kind::Form => next(&mut forms, FORMS, PAD),
             Kind::Direction => next(&mut pad, PAD, REST),
             Kind::Ok => Some(REST),

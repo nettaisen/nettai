@@ -268,9 +268,9 @@ struct Places {
     rows: usize,
     /// How wide a chip of the fight's queue is.
     queued: f32,
-    /// The column of buttons, from the bottom one up; and where there is one
-    /// alone.
-    column: [Place; 4],
+    /// The buttons at the end of the cards, by OK, from the bottom one up;
+    /// and where there is one alone.
+    column: [Place; 2],
     alone: Place,
     ok: Place,
     pad: Place,
@@ -282,17 +282,15 @@ struct Places {
 }
 
 impl Room {
-    /// `buttons`: how many are in the column (in a window, those past two
-    /// share the cards' height rather than go up over the field).
+    /// `buttons`: how many are at the cards' end.
     fn places(&self, buttons: usize) -> Places {
         let (w, h) = (self.width, self.height);
         let at = Place::new;
         match self.shape {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
-                let gap = if buttons > 2 { 4.0 } else { 8.0 };
-                let each = (114.0 + gap) / buttons.max(2) as f32;
-                let column = |k: f32| at(x, h - 24.0 + gap - each * (k + 1.0), 120.0, each - gap);
+                let end = if buttons > 0 { 132.0 } else { 0.0 };
+                let column = |y: f32, height: f32| at(x + 900.0, h - y, 120.0, height);
                 Places {
                     me: at(x, 20.0, 212.0, 48.0),
                     foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
@@ -300,38 +298,40 @@ impl Room {
                     custom: at(x, h - 138.0, 120.0, 114.0),
                     menu: at(w / 2.0 + 90.0, 20.0, 48.0, 48.0),
                     gauge: at(x + 132.0, h - 156.0, 888.0, 15.0),
-                    cards: at(x + 132.0, h - 138.0, 888.0, 114.0),
+                    cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
                     rows: 1,
                     queued: 104.0,
-                    column: [column(0.0), column(1.0), column(2.0), column(3.0)],
-                    alone: at(x, h - 138.0, 120.0, 114.0),
+                    column: [column(77.0, 53.0), column(138.0, 53.0)],
+                    alone: column(138.0, 114.0),
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
-                    // (Where the cards start: `Places::with_party`.)
-                    switches: [at(x + 132.0, h - 138.0, 100.0, 53.0), at(x + 132.0, h - 77.0, 100.0, 53.0)],
+                    // (Under the player's plate, where the player's telop goes
+                    // over them: `Deck::items`.)
+                    switches: [at(x, 76.0, 104.0, 53.0), at(x + 108.0, 76.0, 104.0, 53.0)],
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
             }
             Shape::Sideways => {
                 let m = 12.0;
-                let column = |k: f32| at(m, h - 60.0 - 54.0 * k, 108.0, 46.0);
-                let cards = at(m + 116.0, h - 102.0, w - 2.0 * m - 232.0, 88.0);
+                let end = if buttons > 0 { 100.0 } else { 0.0 };
+                let column = |y: f32, height: f32| at(w - m - 208.0, h - y, 92.0, height);
+                let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
                     clock: at(w / 2.0 - 40.0, 10.0, 80.0, 34.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
                     menu: at(w / 2.0 + 68.0, 10.0, 44.0, 44.0),
-                    gauge: at(cards.x, h - 117.0, cards.w, 13.0),
+                    gauge: at(m + 116.0, h - 117.0, w - 2.0 * m - 232.0, 13.0),
                     cards,
                     gap: 5.0,
                     rows: 1,
                     queued: 72.0,
-                    column: [column(0.0), column(1.0), column(2.0), column(3.0)],
-                    alone: at(m, h - 114.0, 108.0, 100.0),
+                    column: [column(55.0, 41.0), column(102.0, 41.0)],
+                    alone: column(102.0, 88.0),
                     ok: at(w - m - 108.0, h - 114.0, 108.0, 100.0),
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
@@ -345,13 +345,6 @@ impl Room {
             }
             Shape::Upright => {
                 let m = 16.0;
-                let column = |k: usize| match k {
-                    // (Two level with OK, the rest under them.)
-                    0 => at(m, h - 168.0, 168.0, 56.0),
-                    1 => at(m, h - 232.0, 168.0, 56.0),
-                    2 => at(m, h - 104.0, 168.0, 56.0),
-                    _ => at(w - m - 178.0, h - 104.0, 178.0, 56.0),
-                };
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
@@ -364,7 +357,7 @@ impl Room {
                     gap: 6.0,
                     rows: 2,
                     queued: 85.0,
-                    column: [column(0), column(1), column(2), column(3)],
+                    column: [at(m, h - 168.0, 168.0, 56.0), at(m, h - 232.0, 168.0, 56.0)],
                     alone: at(m, h - 232.0, 168.0, 120.0),
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
                     pad: at(m, h - 226.0, 168.0, 168.0),
@@ -422,21 +415,8 @@ impl Places {
                     place.x = left;
                 }
             }
-            _ => {}
-        }
-        self
-    }
-
-    /// A party battle's: in a window its switches are at the cards' start, by
-    /// Custom, and the cards after them.
-    fn with_party(mut self, shape: Shape) -> Places {
-        if shape == Shape::Wide {
-            for s in &mut self.switches {
-                s.x = self.cards.x;
-            }
-            let right = self.cards.right();
-            self.cards.x = self.switches[0].right() + self.gap;
-            self.cards.w = right - self.cards.x;
+            // (The queue is as wide as the gauge, after Custom.)
+            _ => (self.cards.x, self.cards.w) = (self.gauge.x, self.gauge.w),
         }
         self
     }
@@ -528,14 +508,11 @@ impl Deck {
     /// color, the player's own first.
     pub fn items(&self, b: &Battle, layer: &Layer, side: u8, hp: [Option<(u16, u8)>; 2]) -> Vec<Item> {
         let p = b.presented(side);
-        let mut places = self.room.places(p.as_ref().map_or(0, |p| beside(p).0));
+        let mut places = self.room.places(p.as_ref().map_or(0, at_the_end));
         if p.is_none() {
             places = places.in_fight(&self.room);
         }
         let party = crate::party::view(b, side).is_some();
-        if party {
-            places = places.with_party(self.room.shape);
-        }
         let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
         // The plates.
@@ -555,9 +532,8 @@ impl Deck {
         out.push(Item { value, tone, most: most(side ^ 1), on: set, ..Item::new(Kind::Foe, places.foe) });
         self.telops(b, side, &places, &mut out);
         // (No switch is made while the player's own chip dims the battle, the
-        // time its telop is up: on a phone held sideways the telop has their
-        // place.)
-        let covered = self.room.shape == Shape::Sideways && out.iter().any(|i| i.kind == Kind::Telop(0));
+        // time its telop is up: but upright, the telop has their place.)
+        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| i.kind == Kind::Telop(0));
         if party && !covered {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
@@ -636,18 +612,28 @@ impl Deck {
                 });
             }
         } else {
-            let more = self.dealt[HAND..].iter().any(|d| d.chip.is_some());
-            let n = if more { HAND + 2 } else { HAND };
-            for (s, at) in places.split(n, places.rows).enumerate() {
-                out.push(self.card(p, s as u8, at, takes, shows, &focused));
+            // (The game's ten cells, five to a row or all in one: the rules'
+            // buttons and the chips offered are in the last two, as there.)
+            let cells: Vec<Place> = places.split(HAND + 2, places.rows).collect();
+            for (s, &at) in cells.iter().enumerate() {
+                out.push(match screen.slots[s].kind {
+                    SlotKind::Button { cell: ButtonCell::Right, .. } => continue,
+                    SlotKind::Button { cell: ButtonCell::Left, .. } => {
+                        let wide = Place { w: cells[s + 1].right() - at.x, ..at };
+                        self.button(b, p, side, s as u8, wide, takes, &focused)
+                    }
+                    SlotKind::Button { .. } => self.button(b, p, side, s as u8, at, takes, &focused),
+                    // (A card as the hand's are.)
+                    SlotKind::Offered(_) => Item { beside: false, ..self.button(b, p, side, s as u8, at, takes, &focused) },
+                    _ => self.card(p, s as u8, at, takes, shows, &focused),
+                });
             }
         }
-        // The buttons beside them, from the foot up.
+        // The buttons at their end, from the foot up.
         let tab = has_list(p);
-        let (count, slots) = beside(p);
         let alone = [places.alone];
-        let mut at = (if count == 1 { &alone[..] } else { &places.column[..] }).iter().copied();
-        if slots[0].is_some()
+        let mut at = (if at_the_end(p) == 1 { &alone[..] } else { &places.column[..] }).iter().copied();
+        if has_special(p)
             && let Some(at) = at.next()
         {
             out.push(self.button(b, p, side, SPECIAL_SLOT, at, takes, &focused));
@@ -663,9 +649,6 @@ impl Deck {
                 on: list.is_some(),
                 ..Item::new(Kind::FormTab, at)
             });
-        }
-        for (s, at) in slots[1..].iter().flatten().zip(at) {
-            out.push(self.button(b, p, side, *s, at, takes, &focused));
         }
         // OK.
         let ok = Target::Slot(OK_SLOT);
@@ -720,6 +703,7 @@ impl Deck {
             target: takes.then_some(target),
             picked: place.map_or(0, |k| k as u8 + 1),
             beside: true,
+            slot: Some(s),
             dim: place.is_none() && holds.is_none() && slot.state != SlotState::Selectable,
             focus: focused(target),
             ..Item::new(Kind::Chip, at)
@@ -913,18 +897,15 @@ fn has_list(p: &Presented) -> bool {
     p.view.library.layout().form_list.is_some() && p.screen.megaman
 }
 
-/// The slots that go beside the hand (the last slot's; the two past the
-/// hand's where they are the rules' or chips offered), and how many buttons
-/// that is with the form list's.
-fn beside(p: &Presented) -> (usize, [Option<u8>; 3]) {
-    let there = |s: u8| {
-        let kind = p.screen.slots[s as usize].kind;
-        // (A button two cells wide is its first; a chip dealt is a card.)
-        let taken = kind.is_absent() || s != SPECIAL_SLOT && matches!(kind, SlotKind::Chip { .. } | SlotKind::Button { cell: ButtonCell::Right, .. });
-        (!taken).then_some(s)
-    };
-    let slots = [there(SPECIAL_SLOT), there(HAND as u8), there(HAND as u8 + 1)];
-    (slots.iter().flatten().count() + has_list(p) as usize, slots)
+/// Whether the side's screen has something in the slot by OK (Beast Out,
+/// Unite, a link navi's chip).
+fn has_special(p: &Presented) -> bool {
+    !p.screen.slots[SPECIAL_SLOT as usize].kind.is_absent()
+}
+
+/// How many buttons are at the cards' end: that slot's and the form list's.
+fn at_the_end(p: &Presented) -> usize {
+    has_special(p) as usize + has_list(p) as usize
 }
 
 /// `item` with chip `k` of side `side`'s hand, worth what the hand has it.
