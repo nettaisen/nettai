@@ -40,5 +40,11 @@ msgstr "1枚"
 msgid "{} chips"
 msgstr "{}枚"
 
+msgid "Keep 1 chip"
+msgstr "1枚キープ"
+
+msgid "Keep {} chips"
+msgstr "{}枚キープ"
+
 msgid "Waiting…"
 msgstr "待機中…"

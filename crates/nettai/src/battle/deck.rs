@@ -90,6 +90,7 @@ enum Followed {
     Form(u8),
     Description,
     Custom,
+    Telop(u8),
 }
 
 struct Seen {
@@ -107,6 +108,7 @@ impl Glides {
             (Kind::Form, Some(Target::Form(k))) => Some(Followed::Form(k)),
             (Kind::Description, _) => Some(Followed::Description),
             (Kind::Custom, _) => Some(Followed::Custom),
+            (Kind::Telop(k), _) => Some(Followed::Telop(k)),
             _ => None,
         }
     }
@@ -308,11 +310,17 @@ impl DeckState {
         out.kind = match i.kind {
             Kind::Me => {
                 out.picture = self.emotion.as_ref().map(|(_, shown)| shown.clone()).unwrap_or_default();
+                out.element = i.chip.map(|c| pictures.icon(c)).unwrap_or_default();
                 DeckKind::Me
             }
             Kind::Foe => {
                 out.text = made.opponent.clone();
                 DeckKind::Foe
+            }
+            Kind::Telop(_) => {
+                // (Its whole name: a line has the room.)
+                out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
+                DeckKind::Telop
             }
             Kind::Clock => DeckKind::Clock,
             Kind::Gauge => DeckKind::Gauge,

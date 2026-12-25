@@ -45,6 +45,10 @@ fn chooses(p: &Player) -> bool {
     p.battle().presented(0).is_some_and(|s| s.screen.phase == Phase::Choosing) && !p.layers()[0].unwrap().is_up()
 }
 
+fn fights(p: &Player) -> bool {
+    p.battle().round.mode == mode::FIGHTING && p.battle().fight.state == nettai_battle::battle::fight::FIGHTING
+}
+
 fn until(p: &mut Player, what: &str, come: impl Fn(&Player) -> bool) {
     for _ in 0..4000 {
         if come(p) {
@@ -246,7 +250,7 @@ fn a_turn_is_played() {
                 let picked = picks(&p);
                 assert_eq!(picked.len(), 2);
                 by.choose(&mut p, Target::Slot(OK_SLOT));
-                until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING && p.battle().fight.state == nettai_battle::battle::fight::FIGHTING);
+                until(&mut p, "the fight", fights);
                 let items = p.deck_items();
                 apart(&items, room);
                 let shown: Vec<(u8, bool)> = items.iter().filter(|i| i.kind == Kind::Chip).map(|i| (i.picked, i.dim)).collect();
@@ -438,6 +442,79 @@ fn a_partys_switches() {
         until(&mut p, "the fight", |p| p.battle().round.mode == mode::FIGHTING);
         assert_eq!(switches(&p), 2, "{room:?}");
         apart(&p.deck_items(), room);
+        // (A button's member comes in, in the fight.)
+        until(&mut p, "the fight", fights);
+        let party = |p: &Player| crate::party::view(p.battle(), 0).unwrap();
+        let mut panel = crate::party::Panel::default();
+        panel.follow(Some(&party(&p)));
+        let member = panel.member(0).unwrap();
+        assert_ne!(party(&p).active, member);
+        p.ask_switch(member);
+        until(&mut p, "the switch", |p| party(p).active == member);
+        assert_eq!(switches(&p), 2, "{room:?}");
+    }
+}
+
+/// Chips left over stay in the hand where a custom screen sends none: OK says
+/// how many, until one is picked, and they are in the queue again as they were.
+#[test]
+fn a_hand_is_kept_where_none_is_picked() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &PLAIN, "", SIDEWAYS);
+        let ok = |p: &Player| item(p, |i| i.kind == Kind::Ok).unwrap();
+        let hand = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Next)).map(|i| (i.kind, i.chip, i.code, i.damage)).collect::<Vec<_>>();
+        until(&mut p, "the custom screen", chooses);
+        assert_eq!((ok(&p).value, ok(&p).most), (0, 0), "{game}: there is no hand yet");
+        click(&mut p, Target::Slot(0));
+        let second = p.deck_items().iter().find(|i| i.kind == Kind::Chip && i.picked == 0 && !i.dim).and_then(|i| i.target).unwrap();
+        click(&mut p, second);
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        let was = hand(&p);
+        assert!(was.len() == 2 && was.iter().all(|c| c.1.is_some() && (c.0 == Kind::Next || c.2 == Some('*'))), "{game}: {was:?}");
+        until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+        press(&mut p, Keys::L);
+        until(&mut p, "the second custom screen", chooses);
+        assert_eq!((ok(&p).value, ok(&p).most), (0, 2), "{game}: both are kept");
+        click(&mut p, Target::Slot(0));
+        assert_eq!((ok(&p).value, ok(&p).most), (1, 0), "{game}: a pick takes their place");
+        click(&mut p, Target::Pick(0));
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight again", fights);
+        assert_eq!(hand(&p), was, "{game}");
+    }
+}
+
+/// A trap set is on its player's plate by name, and on the other player's
+/// deck only as set; the chip used is said the same way, and the picture
+/// leaves both to the deck.
+#[test]
+fn a_trap_is_named_to_its_player_alone() {
+    for room in ROOMS {
+        let mut p = player("exe6", &[("anti_damage", "*")], "", room);
+        until(&mut p, "the custom screen", chooses);
+        click(&mut p, Target::Slot(0));
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        let trap = item(&p, |i| i.kind == Kind::Next).unwrap().chip;
+        // The two players' decks: this one's, and one of the other side's.
+        let both = |p: &Player| {
+            let layer = p.layers()[0].unwrap();
+            [0, 1].map(|side| Deck::new(room).items(p.battle(), layer, side, [Some((100, 0)); 2]))
+        };
+        let of = |items: &[Item], kind: Kind| items.iter().find(|i| i.kind == kind).copied();
+        press(&mut p, Keys::A);
+        until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Telop(0)).is_some());
+        let [mine, theirs] = both(&p);
+        assert_eq!(of(&mine, Kind::Telop(0)).unwrap().chip, trap);
+        assert_eq!(of(&theirs, Kind::Telop(1)).unwrap().chip, None, "hidden from the other player");
+        apart(&mine, room);
+        until(&mut p, "the trap", |p| item(p, |i| i.kind == Kind::Me).is_some_and(|i| i.on));
+        let [mine, theirs] = both(&p);
+        assert_eq!(of(&mine, Kind::Me).unwrap().chip, trap);
+        assert!(!of(&mine, Kind::Foe).unwrap().on && !of(&theirs, Kind::Me).unwrap().on);
+        let foe = of(&theirs, Kind::Foe).unwrap();
+        assert!(foe.on && foe.chip.is_none(), "{foe:?}");
     }
 }
 

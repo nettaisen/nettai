@@ -970,7 +970,7 @@ pub fn draw<'a>(
     // side's beside its own emotion window (the right's at its mirrored
     // place), and none at the edges.
     let marks_hidden = b.message.is_some() || b.hud_hidden.defensive_marks || result_started(b);
-    if !open && !hide_boxes && !crate::custom::gauge_held(b, local) && !marks_hidden {
+    if pieces.own && !open && !hide_boxes && !crate::custom::gauge_held(b, local) && !marks_hidden {
         let pal = &hud.hp_palettes[0];
         for (side, column, anchor) in [(local, 6, Anchor::TOP_LEFT), (local ^ 1, 26, Anchor::TOP_RIGHT)] {
             if b.linked[side as usize & 1].chip.is_none() || (side != local && !seat.draws_other()) {
@@ -1337,7 +1337,7 @@ pub fn draw<'a>(
     // block where telops run apart from the banners (beside a banner, then).
     // (A telop shows whether or not its banner has an id: a game whose telop
     // has no banner of its own, EXE4's, draws it in its HUD's own look.)
-    for (telop, block) in telops.into_iter().flatten() {
+    for (telop, block) in telops.into_iter().flatten().filter(|_| pieces.own) {
         // (Centered in its half of the screen: the viewer's left, the other
         // player's right.)
         keep_to(seat, if telop.remote { Anchor::TOP_RIGHT } else { Anchor::TOP_LEFT }, (&mut *layer, &mut *scratch), list, text);
@@ -1359,7 +1359,7 @@ pub fn draw<'a>(
         shared.patch_signs(&mut group, laid.signs);
         insert_named(list, text, NAME_BUCKET, group, laid.name);
     }
-    if let Some(used) = b.used_chip_for(local) {
+    if let Some(used) = b.used_chip_for(local).filter(|_| pieces.own) {
         // (On a screen of both the right console's at the left: its
         // mirrored place, `seat::mirror_run`.)
         keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);

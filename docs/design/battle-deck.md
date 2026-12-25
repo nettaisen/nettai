@@ -17,24 +17,30 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The app** (`crates/nettai/src/battle/deck.rs`) adds names, pictures and key hints, and **`ui/deck.slint`** draws each
   item in its place.
 - **The picture** leaves out what the deck shows (`Renderer::bare`): the custom screen's window, the HP box, the
-  gauge, the next chip's name, the emotion window, the time limit, the chatbox. It keeps what belongs to the field:
-  the telops and banners, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
+  gauge, the next chip's name, the emotion window, the time limit, the chatbox, the telops and the "????" of a trap
+  that is set. It keeps what belongs to the field: the banners, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
 
 ## 2. The items
 
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards (8; 10 where the hand has them, NumberSoul's) | The hand, in its slots. A picked one has its number | The queue: the chips after the next one, lined up to its button, the nearest first, each with its number. The chips not picked are gone |
-| Column at the left | The rules' buttons: Beast Out, the Dust chute, Shuffle, Unite and Chaos, Arm Change, the capsules; EXE4's dark chips; EXE6's Cross | – (the pad, by touch) |
-| Right | OK, with how many chips it sends; then Waiting until the fight goes on | The next chip: a press uses it |
-| Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn; with the gauge full, Custom in its place |
+| Column at the left | The rules' buttons: Beast Out, the Dust chute, Shuffle, Unite and Chaos, Arm Change, the capsules; EXE4's dark chips; EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
+| Right | OK, with how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
+| Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn |
 
 - **EXE6's Crosses** are cards in the chips' place while the Cross button is on (it reads Chips then). A press on the one
   chosen un-chooses it, the picks kept.
 - **A Program Advance** made of the hand is in the queue for its chips.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
+- **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
+  no more, as the game tells it. `Deck::items` never gives the opponent's chip.
+- **A telop** is under the plate of whoever used the chip, by its whole name with its damage; "????" where the game hides
+  it. In the picture it was measured from the top of the game's own screen, which put it over the navi.
+- **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches under the player's plate, and the round's switches left.
+- **A party battle** has the two switches under the player's plate, and the round's switches left; a telop is beside
+  them. A switch is asked for there on the custom screen and in the fight.
 
 ## 2.1 Motion and text
 
@@ -76,7 +82,9 @@ beside the field.
 
 - `crates/nettai-frontend/src/deck/tests.rs` plays all three games on every layout, by the keys alone and by the pointer
   alone: a whole turn, EXE6's Crosses, Beast Out and Dust chute, EXE4's and EXE5's souls with Shuffle, Arm Change, the
-  capsules and ten cards, a Program Advance, keys held over a change; that the keys reach every item from every other,
+  capsules and ten cards, a Program Advance, a hand kept, a trap and its telop as each player sees them, a party's
+  switch, keys held over a change; that the keys reach every item from every other,
   and that no two presses are over each other.
 - `NETTAI_TOUR_ONLY=deck` in the screenshot pass (docs/app.md §13) takes a turn's pictures of the game selected
-  (`NETTAI_TOUR_SCALE=150`: sideways). It is walked only where it is named.
+  (`NETTAI_TOUR_SCALE=150`: sideways; `NETTAI_TOUR_DECK=telops`: a dimming chip and a trap, `foe`: the opponent's
+  traps, `full`: ten cards or a party). It is walked only where it is named.

@@ -16,6 +16,13 @@ use slint::ComponentHandle;
 
 /// Each game's sides: the lines over the folder, and the chips it has over and over.
 fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) {
+    // (`NETTAI_TOUR_DECK=telops`: chips that dim the battle under a telop, and a trap.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "telops") {
+        let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
+        let trap = if game == "exe4" { "anti_sword" } else { "anti_damage" };
+        let lines = if game == "exe5" { "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n" } else { lines };
+        return (lines, if trap == "anti_sword" { &[("invisible", "*"), ("anti_sword", "*")] } else { &[("invisible", "*"), ("anti_damage", "*")] });
+    }
     match game {
         // (The Regular chip, which starts the hand, isn't one a soul takes.)
         "exe4" => ("karma = 0\n", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]),
@@ -39,11 +46,17 @@ fn start(app: &mut App) {
         _ => "",
     };
     let side = format!("navi = \"megaman\"\n{lines}{more}folder = [{folder}]\n");
-    let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{side}");
+    // (`NETTAI_TOUR_DECK=foe`: an opponent of traps alone, which uses them.)
+    let foe = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe");
+    let trap = if game.to_string() == "exe4" { "anti_sword" } else { "anti_damage" };
+    let traps = format!("{{ chip = \"{trap}\", code = \"*\" }},").repeat(30);
+    let other = if foe { format!("navi = \"megaman\"\n{lines}folder = [{traps}]\n") } else { side.clone() };
+    let in_fight = if foe { InFight::AttacksAtRandom } else { InFight::StandsStill };
+    let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{other}");
     let content = ready.content().clone();
     let made = nettai_match::parse(&content, &text).unwrap_or_else(|why| panic!("the deck's match: {why:?}"));
     let set = nettai_match::Set::of(&content, &made, 7);
-    let live = LivePlayer::against(set.clone(), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+    let live = LivePlayer::against(set.clone(), Opponent { in_fight, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
     app.shell.start_battle(BattleStart {
         owner: ScreenId::Practice,
         kind: BattleKind::Practice,
@@ -72,6 +85,22 @@ fn click(is: impl Fn(&Item) -> bool + 'static, button: i32) -> Step {
             app.shell.deck_pointer(1, button, x, y);
         }
     })
+}
+
+/// The button of `kind` pressed, and let go a moment after, as a finger's press is.
+fn hold(add: &mut dyn FnMut(u64, Step), kind: Kind) {
+    add(
+        SETTLE,
+        Box::new(move |_, app, _| {
+            let mut app = app.borrow_mut();
+            let found = app.shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().into_iter().find(|i| i.kind == kind));
+            if let Some(i) = found {
+                let (x, y) = i.at.middle();
+                app.shell.deck_pointer(0, 0, x, y);
+            }
+        }),
+    );
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.deck_pointer(1, 0, 0.0, 0.0)));
 }
 
 pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'static str) {
@@ -141,21 +170,18 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
     add(7000, Box::new(|_, _, _| {}));
     shot(add, "fight");
+    // (A chip used, its telop up; and what it left.)
+    for names in [["used0", "used1", "used2"], ["second0", "second1", "second2"]] {
+        hold(add, Kind::Next);
+        for name in names {
+            shot(add, name);
+        }
+        add(4000, Box::new(|_, _, _| {}));
+    }
     add(12000, Box::new(|_, _, _| {}));
     shot(add, "full");
     // (Held a moment, as a press is.)
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            let mut app = app.borrow_mut();
-            let found = app.shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().into_iter().find(|i| i.kind == Kind::Custom));
-            if let Some(i) = found {
-                let (x, y) = i.at.middle();
-                app.shell.deck_pointer(0, 0, x, y);
-            }
-        }),
-    );
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.deck_pointer(1, 0, 0.0, 0.0)));
+    hold(add, Kind::Custom);
     add(3500, Box::new(|_, _, _| {}));
     shot(add, "second");
     add(
