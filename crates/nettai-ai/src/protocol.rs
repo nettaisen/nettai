@@ -84,9 +84,10 @@ pub fn probe_button(b: &Battle, side: u8, slot: u8) -> ButtonEffect {
     if !step_ticks(&mut copy, both) {
         return ButtonEffect::None;
     }
-    // If pressing the button started a short fade/transition (e.g. Soul Unison flight/flash),
-    // advance up to 40 ticks until it settles so we see its true effect.
-    for _ in 0..40 {
+    // If pressing the button started a fade/transition (e.g. EXE4/5 Soul Unison ~57t,
+    // MeddySoul Capsules ~57t, or EXE6 Beast Out 70-85t), advance up to 120 ticks until
+    // it settles so we observe its true effect.
+    for _ in 0..120 {
         let Some(cur) = copy.custom.sides[side as usize].screen else { break };
         if cur.form != before.form
             || cur.trade.is_some() != before.trade.is_some()

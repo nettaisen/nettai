@@ -3107,7 +3107,7 @@ pub fn preview_custom_screen_choice(b: &Battle, side: u8, choice: CustomScreenCh
     let mut both = [PlayerTick::default(); 2];
     both[side as usize] = PlayerTick::default().with_choice(Some(choice));
     let _ = sim::step_ticks(&mut c, both);
-    let max_wait = if matches!(choice, CustomScreenChoice::Ok) { 420 } else { 40 };
+    let max_wait = if matches!(choice, CustomScreenChoice::Ok) { 420 } else { 120 };
     for _ in 0..max_wait {
         if matches!(choice, CustomScreenChoice::Ok) {
             if sim::fight_runs(&c) {
