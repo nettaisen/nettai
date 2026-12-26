@@ -213,7 +213,29 @@ pub struct FightContext {
     pub telemetry: Option<Telemetry>,
 }
 
-/// Pure public-information effective HP+barrier fraction difference for `side` (zero heuristics).
+/// Count active own NaviCust / Patch Card / battle bugs and emotion-window glitch (strictly own state).
+fn own_bug_count(b: &Battle, side: u8) -> u32 {
+    let me = (side & 1) as usize;
+    let bg = &b.stats[me].bugs;
+    let glitch = b.consoles[me].emotion_window.glitch || b.consoles[me].emotion_window_glitch;
+    let flags = [
+        bg.processing != 0,
+        bg.panel_trail_level != 0,
+        bg.buster_blanks != 0,
+        bg.hit_status != 0,
+        bg.custom_damage != 0,
+        bg.emotion != 0,
+        bg.hp_drain != 0,
+        bg.custom_drain != 0,
+        bg.battle_start != 0,
+        bg.hand_shrink_turn != 0,
+        bg.auto_step != 0,
+        glitch,
+    ];
+    flags.iter().filter(|&&k| k).count() as u32
+}
+
+/// Pure public-information effective HP+barrier+tactical utility difference for `side` (zero heuristics).
 fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
     if leaf.round.mode == mode::FIGHTING {
         let local = leaf.round.local_side & 1;
@@ -228,14 +250,18 @@ fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
     let them = me ^ 1;
     let (own_hp, own_frac) = leaf.player(me).filter(|&r| leaf.objects.is_allocated(r)).map_or((0u16, 0.0), |r| {
         let o = leaf.objects.get(r);
-        let eff = o.hp as f32 + 0.50 * sim::navi_barrier_hp(leaf, me) as f32;
+        let eff = o.hp as f32
+            + 0.50 * sim::navi_barrier_hp(leaf, me) as f32
+            + 0.75 * sim::navi_barrier_threshold(leaf, me) as f32;
         (o.hp, if o.max_hp > 0 { eff / o.max_hp as f32 } else { 0.0 })
     });
     let other = leaf.player(them).filter(|&r| leaf.objects.is_allocated(r) && crate::observe::sees_object(leaf, me, r));
     let (other_hp, other_frac) = match other {
         Some(other_r) => {
             let o = leaf.objects.get(other_r);
-            let eff = o.hp as f32 + 0.50 * sim::navi_barrier_hp(leaf, them) as f32;
+            let eff = o.hp as f32
+                + 0.50 * sim::navi_barrier_hp(leaf, them) as f32
+                + 0.75 * sim::navi_barrier_threshold(leaf, them) as f32;
             (o.hp, if o.max_hp > 0 { eff / o.max_hp as f32 } else { 0.0 })
         }
         None => (1u16, 1.0),
@@ -247,9 +273,20 @@ fn eff_hp_diff_only(leaf: &Battle, side: u8) -> f32 {
         return 1.5;
     }
     // Nonlinear HP-ratio survival utility: values equal HP trades negatively when behind in HP
-    // (avoiding suicidal trades) and positively when ahead (pressing lethal advantage).
+    // (avoiding suicidal trades) and positively when ahead (pressing lethal advantage),
+    // plus symmetric pure-engine panel, trap, and own-bug valuation.
     let lin = own_frac - other_frac;
-    lin + 0.25 * lin / (own_frac + other_frac + 0.15)
+    let mut u = lin + 0.25 * lin / (own_frac + other_frac + 0.15);
+    let panel_diff = sim::owned_panel_count(leaf, me) - sim::owned_panel_count(leaf, them);
+    u += 0.008 * (panel_diff as f32).clamp(-12.0, 12.0);
+    if own_trap_active(leaf, me) {
+        u += 0.06;
+    }
+    let bugs = own_bug_count(leaf, me);
+    if bugs > 0 {
+        u -= 0.015 * (bugs.min(6) as f32);
+    }
+    u
 }
 
 /// Whether `side` currently has an armed defensive trap chip or trap status (strictly own state).
@@ -340,6 +377,41 @@ fn eval_leaf(
         v += 0.012 * (panel_diff as f32).clamp(-12.0, 12.0);
         if own_trap_active(leaf, me) {
             v += 0.12;
+        }
+        let bugs = own_bug_count(leaf, me);
+        if bugs > 0 {
+            v -= 0.025 * (bugs.min(6) as f32);
+        }
+        if leaf.hands[me as usize].next_chip().is_some()
+            && leaf
+                .player(me)
+                .filter(|&r| leaf.objects.is_allocated(r))
+                .is_some_and(|r| nettai_battle::kinds::player::next_chip_doubles(leaf, r))
+        {
+            v += 0.10;
+        }
+        let own_st = sim::navi_status(leaf, me);
+        let oth_st = if other.is_some() {
+            sim::navi_status(leaf, them)
+        } else {
+            nettai_battle::collision::StatusFlags::empty()
+        };
+        let immob = nettai_battle::collision::StatusFlags::PARALYZED
+            | nettai_battle::collision::StatusFlags::FROZEN
+            | nettai_battle::collision::StatusFlags::BUBBLED;
+        if own_st.intersects(immob) {
+            v -= 0.10;
+        }
+        if oth_st.intersects(immob) {
+            v += 0.10;
+        }
+        let disorient = nettai_battle::collision::StatusFlags::CONFUSED
+            | nettai_battle::collision::StatusFlags::BLIND;
+        if own_st.intersects(disorient) {
+            v -= 0.04;
+        }
+        if oth_st.intersects(disorient) {
+            v += 0.04;
         }
         if net.has_state_eval() && knobs.leaf_v_weight > 0.0 {
             let extra = ObservationExtras {
@@ -3558,7 +3630,10 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
     let max_total = ticks.saturating_mul(12).max(1200);
     let mut undimmed = 0u32;
     let mut total = 0u32;
+    let mut inv_ticks = 0u32;
     let mut prev_me_b = false;
+    let mut me_a_charging = false;
+    let mut me_ac_ticks = 0u32;
     let mut last_no_align: Option<(
         Option<nettai_content_api::PanelPos>,
         Option<nettai_content_api::PanelPos>,
@@ -3639,7 +3714,24 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         let mut me_ft = step_k;
         let mut me_after = me_keep_b;
         let mut me_confirm_delay: Option<u32> = None;
-        if !cur.is_dimmed() && sim::navi_idle(&cur, side) {
+        if me_a_charging {
+            let (ch, full) = sim::navi_ref(&cur, side)
+                .and_then(|r| cur.objects.get(r).actor)
+                .map_or((false, false), |aid| {
+                    let a = cur.actors.get(aid);
+                    (a.charge_source == 1 && a.charge_level >= 1, a.charge_source == 1 && a.charge_level >= 2)
+                });
+            if full || me_ac_ticks >= 56 || (me_ac_ticks >= 8 && !ch) {
+                me_a_charging = false;
+                me_ac_ticks = 0;
+                me_first = me_keep_b;
+                me_after = me_keep_b;
+            } else {
+                me_first = Keys::A;
+                me_after = Keys::A;
+                me_ac_ticks = me_ac_ticks.saturating_add(step_k);
+            }
+        } else if !cur.is_dimmed() && sim::navi_idle(&cur, side) {
             let st_m = if let Some((mut c, mut und, mut t)) = st_o_carry {
                 let cap = 32u32 * 4 + 120;
                 while und < 32 && t < cap && c.round_end().is_none() && sim::fight_runs(&c) {
@@ -3662,6 +3754,10 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             let mut best_v = stand_v;
             let has_chip = cur.hands[me].remaining() > 0;
             let me_b_full = me_can_b && b_full_of(&cur, side);
+            let me_buster_held = !me_can_b
+                && sim::navi_ref(&cur, side)
+                    .and_then(|r| cur.objects.get(r).actor)
+                    .is_some_and(|aid| cur.actors.get(aid).buster.is_some_and(|w| cur.content.weapon(w).held));
             let has_back_sp = sim::navi_ref(&cur, side)
                 .and_then(|r| cur.objects.get(r).actor)
                 .is_some_and(|aid| {
@@ -3686,6 +3782,45 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                     me_after = me_keep_b;
                     me_confirm_delay = cdelay;
                 }
+                if sim::a_chargeable(&cur, side) {
+                    let mut ac = cur.clone();
+                    let mut ac_t = 0u32;
+                    let mut ac_und = 0u32;
+                    let mut released = false;
+                    let mut post_und = 0u32;
+                    while ac_t < 240 && post_und < 36 && ac.round_end().is_none() && sim::fight_runs(&ac) {
+                        if !released {
+                            let (ch, full) = sim::navi_ref(&ac, side)
+                                .and_then(|r| ac.objects.get(r).actor)
+                                .map_or((false, false), |aid| {
+                                    let a = ac.actors.get(aid);
+                                    (a.charge_source == 1 && a.charge_level >= 1, a.charge_source == 1 && a.charge_level >= 2)
+                                });
+                            if full || ac_und >= 56 || (ac_t >= 10 && !ch) {
+                                released = true;
+                            }
+                        }
+                        let mut p = [Keys::empty(); 2];
+                        p[me] = if released { me_keep_b } else { Keys::A };
+                        p[other_idx] = if ac_t < 4 { opp_first } else { opp_after };
+                        if !sim::step_battle(&mut ac, p) { break; }
+                        ac_t += 1;
+                        if !ac.is_dimmed() {
+                            ac_und += 1;
+                            if released { post_und += 1; }
+                        }
+                    }
+                    let v_ac = eff_hp_diff_only(&ac, side);
+                    if v_ac > best_v + 0.015 {
+                        best_v = v_ac;
+                        me_first = Keys::A;
+                        me_ft = step_k;
+                        me_after = Keys::A;
+                        me_confirm_delay = None;
+                        me_a_charging = true;
+                        me_ac_ticks = step_k;
+                    }
+                }
             }
             if me_b_full {
                 let l = step_roll(&cur, Keys::empty(), 2, Keys::empty(), opp_first, opp_after, 32);
@@ -3695,6 +3830,15 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                     me_first = Keys::empty();
                     me_ft = 2;
                     me_after = Keys::empty();
+                }
+            } else if me_buster_held {
+                let l = step_roll(&cur, Keys::B, 10, Keys::empty(), opp_first, opp_after, 32);
+                let v = eff_hp_diff_only(&l, side);
+                if v > best_v + 0.005 {
+                    best_v = v;
+                    me_first = Keys::B;
+                    me_ft = step_k;
+                    me_after = Keys::B;
                 }
             }
             if has_back_sp {
@@ -3756,7 +3900,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                 && opp_after == opp_keep_b
                 && last_no_align == Some(align_key);
             if !skip_repeat_align
-                && (stand_took_dmg || (best_v <= stand_v + 0.01 && (has_chip || me_b_full)))
+                && (stand_took_dmg || (best_v <= stand_v + 0.01 && (has_chip || me_b_full || me_buster_held)))
                 && let Some(mp) = sim::navi_panel(&cur, side)
             {
                 let mut mids: Vec<(Keys, Battle)> = if two_step { Vec::with_capacity(4) } else { Vec::new() };
@@ -3777,7 +3921,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                         }
                     }
                     // 1-step align -> fire chip or full B-charge when no immediate hit yet
-                    if best_v <= stand_v + 0.01 && (has_chip || me_b_full) {
+                    if best_v <= stand_v + 0.01 && (has_chip || me_b_full || me_buster_held) {
                         let mut mid = cur.clone();
                         let mut moved = false;
                         for st in 0..12u32 {
@@ -3805,6 +3949,15 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
                             }
                             if me_b_full {
                                 let bl = step_roll(&mid, Keys::empty(), 2, Keys::empty(), opp_after, opp_after, 28);
+                                let vb = stand_v + 0.92 * (eff_hp_diff_only(&bl, side) - stand_v);
+                                if vb > best_v + 0.01 {
+                                    best_v = vb;
+                                    me_first = dir | me_keep_b;
+                                    me_ft = 4;
+                                    me_after = me_keep_b;
+                                }
+                            } else if me_buster_held {
+                                let bl = step_roll(&mid, Keys::B, 10, Keys::empty(), opp_after, opp_after, 28);
                                 let vb = stand_v + 0.92 * (eff_hp_diff_only(&bl, side) - stand_v);
                                 if vb > best_v + 0.01 {
                                     best_v = vb;
@@ -3902,6 +4055,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         // Advance `cur` by `step_k` undimmed ticks (delivering any interactive dimming confirm cleanly).
         let mut step_und = 0u32;
         let mut st = 0u32;
+        let mut stepped_ok = true;
         let cur_reads_a0 = cur.dimmed_key_reads(side, Keys::A);
         let mut interactive_started_at: Option<u32> = None;
         while step_und < step_k && undimmed < ticks && total < max_total {
@@ -3931,6 +4085,7 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             p[other_idx] = k_opp;
             prev_me_b = k_me.contains(Keys::B);
             if !sim::step_battle(&mut cur, p) {
+                stepped_ok = false;
                 break;
             }
             st += 1;
@@ -3938,14 +4093,21 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
             if !cur.is_dimmed() {
                 step_und += 1;
                 undimmed += 1;
+                if sim::navi_status(&cur, side).contains(nettai_battle::collision::StatusFlags::INVISIBLE) {
+                    inv_ticks += 1;
+                }
             }
             if cur.round_end().is_some() || !sim::fight_runs(&cur) {
                 break;
             }
         }
+        if !stepped_ok {
+            break;
+        }
     }
 
-    let delta = (eff_hp_diff_only(&cur, side) - hp0).clamp(-1.5, 1.5);
+    let inv_bonus = 0.06 * (inv_ticks.min(180) as f32 / 180.0);
+    let delta = (eff_hp_diff_only(&cur, side) + inv_bonus - hp0).clamp(-1.5, 1.5);
     (cur, delta)
 }
 
