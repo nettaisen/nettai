@@ -28,6 +28,8 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 const HAND: usize = 8;
 /// The gap between the strip at the top, the plates and the host's warning.
 const STRIP_GAP: f32 = 8.0;
+/// How wide that warning is.
+const WARNING: f32 = 28.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -323,8 +325,8 @@ impl Room {
                 let end = if buttons > 0 { 100.0 } else { 0.0 };
                 let column = |y: f32, height: f32| at(w - m - 208.0, h - y, 92.0, height);
                 let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
-                // (The warning, as high as the plates, has room at its side.)
-                let strip = (w - 2.0 * (m + 188.0 + 40.0 + 2.0 * STRIP_GAP)).min(340.0);
+                // (The warning has room at its side.)
+                let strip = (w - 2.0 * (m + 188.0 + WARNING + 2.0 * STRIP_GAP)).min(340.0);
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
@@ -386,19 +388,17 @@ impl Room {
     }
 
     /// Where the host's warning of a poor connection goes: before the strip,
-    /// as high as the plates; upright, where the strip is a row of its own,
+    /// as high as it; upright, where the strip is a row of its own,
     /// over its start (`Room::warned`).
     pub fn warning(&self) -> Place {
-        let Places { strip, me, .. } = self.places(0);
-        match self.shape {
-            Shape::Upright => Place::new(strip.x, strip.y, 28.0, strip.h),
-            _ => Place::new(strip.x - STRIP_GAP - me.h, me.y, me.h, me.h),
-        }
+        let strip = self.places(0).strip;
+        let x = if self.shape == Shape::Upright { strip.x } else { strip.x - STRIP_GAP - WARNING };
+        Place::new(x, strip.y, WARNING, strip.h)
     }
 
     /// How much later the strip starts while the warning is there.
     pub fn warned(&self) -> f32 {
-        if self.shape == Shape::Upright { self.warning().w + 6.0 } else { 0.0 }
+        if self.shape == Shape::Upright { WARNING + 6.0 } else { 0.0 }
     }
 
     /// The other player's plate, a press on which is the host's: their
