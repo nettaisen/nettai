@@ -747,3 +747,24 @@ fn a_key_held_over_waits_to_be_let_go() {
     press(&mut p, Keys::START);
     assert_eq!(focus(&p).unwrap().target, Some(Target::Slot(OK_SLOT)));
 }
+
+/// The chips picked are over the player's navi while the custom screen is
+/// there, the first picked first and each next one two pixels up; one taken
+/// back is gone from them, and in the fight the picture has its own.
+#[test]
+fn the_picks_are_over_the_navi() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &[("cannon", "A")], "", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        assert!(p.picked_icons().is_empty(), "{game}");
+        click(&mut p, Target::Slot(1));
+        click(&mut p, Target::Slot(0));
+        let icons = p.picked_icons();
+        assert_eq!((icons.len(), icons[1].2), (2, icons[0].2 - 2), "{game}: {icons:?}");
+        click(&mut p, Target::Pick(1));
+        assert_eq!(p.picked_icons(), icons[..1], "{game}");
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        assert!(p.picked_icons().is_empty(), "{game}");
+    }
+}

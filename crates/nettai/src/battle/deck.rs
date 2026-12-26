@@ -16,7 +16,7 @@ use nettai_frontend::deck::{Item, Kind, Place, Room, Shape};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::pictures::Image;
-use nettai_ui::{DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud};
+use nettai_ui::{DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -40,6 +40,8 @@ pub struct DeckState {
     down: Option<(f32, f32)>,
     /// On a phone: a keyboard or a gamepad was used since a finger last was, so the focus shows.
     keyed: bool,
+    /// The picks' icons over the navi, as the window has them (`Player::picked_icons`).
+    stack: Vec<(ChipHandle, i32, i32)>,
 }
 
 /// What the window's items are made with.
@@ -238,6 +240,7 @@ impl DeckState {
     pub fn hide(&mut self, view: &DeckView, touch: &mut TouchPad) {
         if view.get_shown() {
             view.set_shown(false);
+            view.set_stack(ModelRc::default());
             touch.forget();
             *self = DeckState::default();
         }
@@ -275,7 +278,16 @@ impl DeckState {
         view.set_notice_y(notice.y);
         view.set_notice_width(notice.w);
         view.set_notice_height(if described { 0.0 } else { notice.h });
-        view.set_paused(items.iter().any(|i| i.kind == Kind::Clock && i.on));
+        let paused = items.iter().any(|i| i.kind == Kind::Clock && i.on);
+        view.set_paused(paused);
+        // (The first picked is in front: drawn last. As the fight starts they stay as they are and go with the dark,
+        // the picture's own under them.)
+        let stack = if paused { player.picked_icons() } else { self.stack.clone() };
+        if self.stack != stack {
+            let icons: Vec<StackIcon> = stack.iter().rev().map(|&(chip, x, y)| StackIcon { icon: made.kit.pictures.icon(chip), x, y }).collect();
+            view.set_stack(ModelRc::new(VecModel::from(icons)));
+            self.stack = stack;
+        }
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {
             Press::Key(bit) => Some((bit, Rect { x: corner.0 + i.at.x, y: corner.1 + i.at.y, w: i.at.w, h: i.at.h })),
@@ -362,6 +374,7 @@ impl DeckState {
             let data = content.chip(chip);
             out.text = names.chip(chip).into();
             out.picture = pictures.art(chip);
+            out.icon = pictures.icon(chip);
             out.element = pictures.chip_element(chip);
             out.class = match data.class {
                 _ if data.flags.contains(ChipFlags::DARK) => DeckClass::Dark,

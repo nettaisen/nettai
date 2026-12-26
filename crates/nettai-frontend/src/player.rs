@@ -390,6 +390,23 @@ impl Player {
         deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
     }
 
+    /// The chips picked so far as their icons over the player's navi, where
+    /// the fight has them, while the battle is stopped for the custom screen:
+    /// each chip and its icon's top left in the frame's pixels, the first
+    /// picked first (none with no deck). They are the player's alone: no
+    /// other console has them.
+    pub fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, i32, i32)> {
+        use crate::deck::Kind;
+        let items = self.deck_items();
+        if !items.iter().any(|i| i.kind == Kind::Clock && i.on) {
+            return Vec::new();
+        }
+        let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
+        picks.sort_by_key(|&(k, _)| k);
+        let chips: Vec<_> = picks.into_iter().map(|(_, c)| c).collect();
+        self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips)
+    }
+
     /// The emotion window of side `side` as its frames have it, for the deck's
     /// plate.
     pub fn emotion_window(&mut self, side: u8) -> Option<nettai_render::pictures::Image> {

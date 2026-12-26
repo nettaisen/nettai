@@ -813,10 +813,11 @@ impl Deck {
         let hand = &b.hands[side as usize & 1];
         let left = self.hand(b, side);
         // Pick `k` of the hand, dealt in slot `s`, as the card at `at`.
+        let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
+        let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
         let card = |s: usize, k: usize, place: u8, at: Place| {
-            let dealt = &self.hand_of.0[s];
-            let own = dealt.chip.filter(|c| Some(c.id) == hand.ids[k]);
-            Item { slot: Some(s as u8), picked: place, regular: own.is_some() && dealt.regular, code: own.and_then(|c| code_letter(c.code.0)), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            let regular = own(s, k).is_some() && self.hand_of.0[s].regular;
+            Item { slot: Some(s as u8), picked: place, regular, code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
@@ -829,7 +830,7 @@ impl Deck {
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k, _)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { slot: Some(s), dim: !fighting, ..held(b, side, k, next) };
+            next = Item { slot: Some(s), code: code(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);

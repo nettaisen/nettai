@@ -2117,6 +2117,65 @@ fn on_screen(p: crate::objects::Projected) -> bool {
     (-0x20..0x110).contains(&p.x) && (-0x20..0xE0).contains(&p.y)
 }
 
+/// Where the chip icons over a navi go: the navi's place on the screen, the
+/// first icon's from it (`dx` across, `y` the row), and how far across each
+/// next one is (each is two pixels up).
+struct StackPlace {
+    p: crate::objects::Projected,
+    dx: i32,
+    y: i32,
+    step: i32,
+}
+
+/// The place of the chip icons over the navi `r`, by its game's rule
+/// (`ChipIcons`). None: the navi is off the screen, or has no place for them.
+fn stack_place(b: &Battle, r: ObjectRef, view: &View, seat: Seat, problems: &mut Problems) -> Option<StackPlace> {
+    let o = b.objects.get(r);
+    let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
+    if !on_screen(p) {
+        return None;
+    }
+    let identity = b.content.identity(o.identity);
+    if b.game_rules().effects.chip_icons == ChipIcons::NaviOffset {
+        let Some((dx, dy)) = identity.chip_icons_at else {
+            problems.note(format!("identity {} has no `chip_icons_at`: its chip icons aren't drawn", identity.key));
+            return None;
+        };
+        return Some(StackPlace { p, dx: dx as i32, y: p.y + dy as i32, step: -2 });
+    }
+    // (The console's own direction: `object_getAllianceDirection` of the
+    // local side, whichever navi the icons are over.)
+    let a = if seat.side & 1 == 0 { 1 } else { -1 };
+    let f = nettai_battle::kinds::common::facing(o.alliance, o.flip);
+    // Attach point 3 of the navi's sprite (player NameIDs 0x1A0..=0x1C3).
+    let (ax, ay) = if identity.class.is_player() {
+        let Some(at) = b.content.try_attach_point(o.identity, 3) else {
+            problems.note(format!("identity {} has no attach point 3: its chip icons aren't drawn", identity.key));
+            return None;
+        };
+        (at.x as i32, at.y as i32)
+    } else {
+        (8, 48)
+    };
+    Some(StackPlace { p, dx: a * (ax * f - 1) - 8, y: p.y - ay - 8, step: -2 * a * f })
+}
+
+/// The icons the navi of `seat`'s player would have over it with `chips` in
+/// its hand, the next one first: each icon's chip and its top left on the
+/// original's screen. As the fight stacks them ([`icon_parts`]), for a host
+/// that shows the chips picked there while they are picked.
+pub(crate) fn picked_icons(b: &Battle, chips: &[ChipHandle], view: &View, seat: Seat) -> Vec<(ChipHandle, i32, i32)> {
+    let Some(r) = b.player(seat.side) else { return Vec::new() };
+    let vanished = b.objects.get(r).actor.is_some_and(|a| b.actors.get(a).status.contains(ActorStatus::VANISHED));
+    let own = b.game_rules().effects.chip_icons == ChipIcons::NaviOffset;
+    let silent = |c: &ChipHandle| own && b.content.chip(*c).traits.contains(nettai_battle::content::ChipTraits::NO_ICON_WHEN_NEXT);
+    let chips = if chips.first().is_some_and(silent) { &chips[1..] } else { chips };
+    let Some(&next) = chips.first().filter(|_| !vanished) else { return Vec::new() };
+    let Some(StackPlace { p, dx, y, step }) = stack_place(b, r, view, seat, &mut Problems::default()) else { return Vec::new() };
+    let icon = |(k, &c): (usize, &ChipHandle)| (if own { c } else { next }, seat.about(p.x, dx + step * k as i32, 16), y - 2 * k as i32);
+    chips.iter().take(6).enumerate().map(icon).collect()
+}
+
 /// The chip icons stacked over a navi (`sub_801C082`): its next chip's
 /// icon, once for every chip it holds, wherever the navi's position is on
 /// the screen (seen or not), but not while its navi chip's navi stands in
@@ -2154,33 +2213,14 @@ fn icon_parts<'a>(
         let Some(icon) = crate::lookups::chip_icon(graphics, &b.content, chip, problems) else { return };
         icon
     };
-    let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
-    if !on_screen(p) {
-        return;
-    }
+    let Some(StackPlace { p, dx, y: y0, step }) = stack_place(b, r, view, seat, problems) else { return };
     let fine = project_hud_fine((o.pos.x, o.pos.y, o.pos.z), view);
     let fine = (fine.x, fine.y);
-    // (The console's own direction: `object_getAllianceDirection` of the
-    // local side, whichever navi the icons are over.)
-    let a = if seat.side & 1 == 0 { 1 } else { -1 };
-    let f = nettai_battle::kinds::common::facing(o.alliance, o.flip);
-    // Attach point 3 of the navi's sprite (player NameIDs 0x1A0..=0x1C3).
-    let (ax, ay) = if b.content.identity(o.identity).class.is_player() {
-        let Some(p) = b.content.try_attach_point(o.identity, 3) else {
-            problems.note(format!("identity {} has no attach point 3: its chip icons aren't drawn", b.content.identity(o.identity).key));
-            return;
-        };
-        (p.x as i32, p.y as i32)
-    } else {
-        (8, 48)
-    };
-    // (The first icon's place from the navi's on its console.)
-    let (dx, y0) = (a * (ax * f - 1) - 8, p.y - ay - 8);
     // The first icon is the front one; each next is a bucket back.
     let count = o.chips_held.min(6) as i32;
     // (The stack's reach: from its leftmost icon, 16 and its steps wide.)
     let back = 2 * (count - 1);
-    let reach = seat.about(p.x, if a * f > 0 { dx - back } else { dx }, 16 + back);
+    let reach = seat.about(p.x, if step < 0 { dx - back } else { dx }, 16 + back);
     // (The other version's chip's icon is its own ROM's: the stack's reach
     // is a known difference.)
     if !hidden && crate::lookups::other_versions_icon(graphics, b, chip) {
@@ -2194,7 +2234,7 @@ fn icon_parts<'a>(
         }
     }
     for k in 0..count {
-        let icon = block(tiles, 16, 16, *icon_palette, seat.about(p.x, dx - 2 * k * a * f, 16), y0 - 2 * k);
+        let icon = block(tiles, 16, 16, *icon_palette, seat.about(p.x, dx + step * k, 16), y0 - 2 * k);
         list.insert_placed(FIELD_LAYER, ICON_BUCKET + (count - k) as usize, vec![icon], None, fine);
     }
 }
@@ -2223,27 +2263,18 @@ fn own_icon_parts<'a>(
     if side != seat.side || !b.chip_hud_for(side).icons {
         return;
     }
-    let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
-    if !on_screen(p) {
-        return;
-    }
+    let Some(StackPlace { p, dx, y: y0, step }) = stack_place(b, r, view, seat, problems) else { return };
     let fine = project_hud_fine((o.pos.x, o.pos.y, o.pos.z), view);
     let fine = (fine.x, fine.y);
-    let identity = b.content.identity(o.identity);
-    let Some((dx, dy)) = identity.chip_icons_at else {
-        problems.note(format!("identity {} has no `chip_icons_at`: its chip icons aren't drawn", identity.key));
-        return;
-    };
     let hand = &b.hands[side as usize];
     let mut chips: Vec<ChipHandle> = hand.ids.iter().skip(hand.cursor as usize).map_while(|c| *c).collect();
     if chips.first().is_some_and(|&c| b.content.chip(c).traits.contains(nettai_battle::content::ChipTraits::NO_ICON_WHEN_NEXT)) {
         chips.remove(0);
     }
     let count = chips.len();
-    let y0 = p.y + dy as i32;
     for (k, &chip) in chips.iter().enumerate() {
         let Some((tiles, palette)) = crate::lookups::chip_icon(graphics, &b.content, chip, problems) else { continue };
-        let (x, y) = (seat.about(p.x, dx as i32 - 2 * k as i32, 16), y0 - 2 * k as i32);
+        let (x, y) = (seat.about(p.x, dx + step * k as i32, 16), y0 - 2 * k as i32);
         if crate::lookups::other_versions_icon(graphics, b, chip) {
             problems.known(x, y, 16, 16, crate::lookups::OTHER_VERSIONS_ART);
         }

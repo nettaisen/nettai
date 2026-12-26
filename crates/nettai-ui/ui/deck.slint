@@ -44,6 +44,13 @@ export enum DeckClass {
     dark,
 }
 
+// An icon over the player's navi: its top left in the picture's own pixels.
+export struct StackIcon {
+    icon: image,
+    x: int,
+    y: int,
+}
+
 export struct DeckItem {
     kind: DeckKind,
     x: length,
@@ -58,6 +65,8 @@ export struct DeckItem {
     code: string,
     damage: string,
     picture: image,
+    // A chip's icon.
+    icon: image,
     // It is in the column of buttons (a chip there: one offered, EXE4's dark chips).
     beside: bool,
     element: image,
@@ -92,6 +101,8 @@ export global DeckView {
     in property <[DeckItem]> items;
     // The battle is stopped for the custom screen: the field is dark under the deck.
     in property <bool> paused;
+    // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
+    in property <[StackIcon]> stack;
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
     in property <length> foot;
     in property <length> corner;
@@ -220,17 +231,21 @@ component Focus inherits Rectangle {
     border-color: Theme.cursor;
 }
 
-// A chip's card: its art over its name, its code, element and damage under it; its place in the hand at its corner.
+// A chip's card: the icon the game's own screen has for it by its name, to go along the hand by; its art whole under
+// them; its code, element and damage at the foot. Its place in the picks is at the art's corner. A narrow card (a phone's
+// held sideways) has the code by the icon and the name under the art.
 component Card inherits Rectangle {
     in property <DeckItem> item;
     property <color> class: root.item.class == DeckClass.mega ? Theme.mega : root.item.class == DeckClass.giga ? Theme.giga : root.item.class == DeckClass.dark ? Theme.bug : Theme.line;
     property <bool> blank: root.item.kind == DeckKind.blank;
-    // (The art is as wide as the card, as far from its sides as from its top; no taller than leaves the two lines.)
-    property <length> foot: self.height < 90px ? 30px : 36px;
-    property <length> most: self.height - root.foot - 6px;
-    property <length> art-height: root.item.picture.width > 0 ? min(root.most, (self.width - 6px) * root.item.picture.height / root.item.picture.width) : root.most;
-    // (Ten on a phone held sideways: a name's eight letters still fit.)
     property <bool> narrow: self.width < 56px;
+    property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
+    property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
+    property <length> head: 3px + root.icon + 3px;
+    // (The art is as wide as the card, or as tall as the lines leave it; in the middle of what they leave.)
+    property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
+    property <length> art-height: root.item.picture.width > 0 ? min(root.most, (self.width - 6px) * root.item.picture.height / root.item.picture.width) : root.most;
+    property <length> art-y: root.head + (root.most - root.art-height) / 2;
     opacity: root.item.dim ? 0.45 : 1;
     animate opacity {
         duration: Theme.quick;
@@ -245,6 +260,21 @@ component Card inherits Rectangle {
     Image {
         x: 3px;
         y: 3px;
+        width: root.icon;
+        height: root.icon;
+        visible: !root.blank;
+        // (Its tile, without the line round it.)
+        source: root.item.icon;
+        source-clip-x: 1;
+        source-clip-y: 1;
+        source-clip-width: 14;
+        source-clip-height: 14;
+        image-rendering: pixelated;
+    }
+
+    Image {
+        x: 3px;
+        y: root.art-y;
         width: parent.width - 6px;
         height: root.art-height;
         visible: !root.blank;
@@ -256,7 +286,7 @@ component Card inherits Rectangle {
     // (The class's edge along the art's foot.)
     Rectangle {
         x: 3px;
-        y: 3px + root.art-height;
+        y: root.art-y + root.art-height;
         width: parent.width - 6px;
         height: 2px;
         visible: !root.blank && root.item.class != DeckClass.standard;
@@ -264,31 +294,31 @@ component Card inherits Rectangle {
     }
 
     Line {
-        x: root.narrow ? 1px : 3px;
-        y: 5px + root.art-height + (root.most - root.art-height) * 0.4;
-        width: parent.width - 2 * self.x;
-        height: root.foot / 2 - 1px;
+        x: root.narrow ? 1px : 3px + root.icon + 3px;
+        y: root.narrow ? parent.height - root.foot - 15px : 3px;
+        width: parent.width - self.x - (root.narrow ? 1px : 3px);
+        height: root.narrow ? 13px : root.icon;
         text: root.item.text;
         size: parent.width < 70px ? 11px : 12px;
-        horizontal-alignment: center;
+        horizontal-alignment: root.narrow ? center : left;
     }
 
     code := Text {
-        x: root.narrow ? 3px : 5px;
-        y: parent.height - root.foot / 2 - 2px;
-        height: root.foot / 2;
+        x: root.narrow ? 3px + root.icon + 3px : 5px;
+        y: root.narrow ? 3px : parent.height - root.foot - 2px;
+        height: root.narrow ? root.icon : root.foot;
         text: root.item.code;
         color: Theme.code;
         font-family: Theme.mono;
-        font-size: root.narrow ? 10px : parent.width < 70px ? 11px : 13px;
+        font-size: root.narrow ? 12px : parent.width < 70px ? 11px : 13px;
         font-weight: 700;
         vertical-alignment: center;
     }
 
     Image {
-        x: code.x + code.width + 2px;
-        y: code.y + (code.height - self.height) / 2;
-        width: min(14px, root.width / 5);
+        x: root.narrow ? 4px : code.x + code.width + 2px;
+        y: parent.height - root.foot - 2px + (root.foot - self.height) / 2;
+        width: root.narrow ? 11px : min(14px, root.width / 5);
         height: self.width;
         visible: !root.blank;
         source: root.item.element;
@@ -297,20 +327,20 @@ component Card inherits Rectangle {
 
     Text {
         x: parent.width - self.width - 9px;
-        y: code.y;
-        height: code.height;
+        y: parent.height - root.foot - 2px;
+        height: root.foot;
         text: root.item.damage;
         color: Theme.text;
         font-family: Theme.mono;
-        font-size: code.font-size;
+        font-size: root.narrow ? 10px : code.font-size;
         font-weight: 700;
         vertical-alignment: center;
     }
 
-    // Regular: a mark at the top right.
+    // Regular: a mark at the art's top right.
     Rectangle {
         x: parent.width - 11px;
-        y: 5px;
+        y: root.art-y + 2px;
         width: 6px;
         height: 6px;
         visible: root.item.regular;
@@ -318,10 +348,10 @@ component Card inherits Rectangle {
     }
 
     Rectangle {
-        width: 20px;
-        height: 20px;
-        x: 0;
-        y: 0;
+        width: root.narrow ? 16px : 18px;
+        height: self.width;
+        x: root.narrow ? parent.width - self.width : 3px;
+        y: root.narrow ? 2px : root.art-y;
         visible: root.item.picked > 0;
         background: Theme.action;
         Text {
@@ -492,12 +522,14 @@ component Main inherits Rectangle {
 
     if (root.custom || root.cuts) && !root.item.held: Breath { }
 
-    // (The chip to use: its art, as far from the sides as from the top, over its name and its damage in one line.)
+    // (The chip to use: its art, as far from the sides as from the top, under its icon and
+    // its name as on a card, over its key, its code, its element
+    // and its damage.)
     Image {
         x: 3px + root.dx;
-        y: 3px + root.dy;
+        y: 26px + root.dy;
         width: parent.width - 6px;
-        height: parent.height - 27px;
+        height: parent.height - 51px;
         visible: root.next;
         opacity: root.item.dim ? 0.45 : 1;
         source: root.item.picture;
@@ -506,24 +538,61 @@ component Main inherits Rectangle {
     }
 
     if root.next: Rectangle {
-        x: 6px + root.dx;
-        y: parent.height - 23px + root.dy;
-        // (Clear of the cut corner.)
-        width: parent.width - 16px;
-        height: 20px;
-        Line {
+        x: 3px + root.dx;
+        y: 3px + root.dy;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        Image {
             x: 0;
-            width: parent.width - (root.item.damage != "" ? figures.preferred-width + 5px : 0px);
-            height: parent.height;
+            y: 0;
+            width: 21px;
+            height: 21px;
+            source: root.item.icon;
+            source-clip-x: 1;
+            source-clip-y: 1;
+            source-clip-width: 14;
+            source-clip-height: 14;
+            image-rendering: pixelated;
+        }
+
+        Line {
+            x: 25px;
+            y: 0;
+            width: parent.width - 28px;
+            height: 21px;
             text: root.item.text;
             color: root.ink;
             size: 13px;
             font-weight: Theme.display-bold;
         }
 
+        // (After the key, where there is one.)
+        letter := Text {
+            x: 3px + (root.item.hint.key != "" || Nav.pad ? cap.width - 5px : 0px);
+            y: parent.height - 20px;
+            height: 20px;
+            text: root.item.code;
+            color: root.cuts ? root.ink : Theme.code;
+            font-family: Theme.mono;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        Image {
+            x: letter.x + letter.width + (root.item.code != "" ? 4px : 0px);
+            y: parent.height - 17px;
+            width: 14px;
+            height: 14px;
+            source: root.item.element;
+            image-rendering: pixelated;
+        }
+
         figures := Text {
-            x: parent.width - self.width;
-            height: parent.height;
+            // (Clear of the cut corner.)
+            x: parent.width - self.width - 8px;
+            y: parent.height - 20px;
+            height: 20px;
             text: root.item.damage;
             color: root.cuts ? root.ink : Theme.code;
             font-family: Theme.mono;
@@ -591,7 +660,7 @@ component Main inherits Rectangle {
 
     if root.cuts: Rectangle {
         x: 3px;
-        y: 3px;
+        y: 26px;
         width: parent.width - 6px;
         height: 22px;
         background: Theme.inset;
@@ -611,10 +680,10 @@ component Main inherits Rectangle {
         visible: root.item.focus;
     }
 
-    // (At the art's foot: a cut in's word is at its head. On a ground of its own, to be read over any art.)
+    // (Under the art, on a ground of its own: a cut in's is lit.)
     Rectangle {
-        x: 6px;
-        y: parent.height - 49px;
+        x: 3px;
+        y: parent.height - 24px;
         // (Less the room the view keeps for a word after the key.)
         width: max(0px, cap.width - 8px);
         height: 22px;

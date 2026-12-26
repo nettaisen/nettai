@@ -54,6 +54,13 @@ netplay and the games' content know nothing of it: two players can each have eit
   it (Reduce motion: at once).
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
+- **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
+  screen; its art whole under them; its code, element and damage at the foot; its place in the picks at the art's corner.
+  On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
+  button in the fight is laid out the same, with its key at the foot.
+- **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
+  stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
+  pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
 - **A party battle** has the two switches in the same place on both screens, each with the round's switches left: under the

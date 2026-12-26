@@ -470,6 +470,16 @@ impl Renderer {
         crate::hud::Pieces { own: !self.bare, gauge: self.custom_gauge && !self.bare }
     }
 
+    /// The icons over the local player's navi were `chips` its hand, as the
+    /// fight stacks them: each icon's chip and its top left in the frame's
+    /// pixels, the next chip's first (for a host that shows there what is
+    /// picked on the custom screen: [`Renderer::bare`]).
+    pub fn picked_icons(&self, b: &Battle, layers: Layers, chips: &[nettai_content_api::ChipHandle]) -> Vec<(nettai_content_api::ChipHandle, i32, i32)> {
+        let seat = Seat::of(Consoles::One, b)[0];
+        let (x, y) = self.size.origin(crate::compose::Anchor::CENTER);
+        crate::hud::picked_icons(b, chips, &self.seen(b, layers), seat).into_iter().map(|(c, cx, cy)| (c, cx + x, cy + y)).collect()
+    }
+
     /// The emotion window of side `side`'s console as the frames draw it
     /// (its face and the box beside it, 48x16), on its own: for a host that
     /// shows it in its own place ([`Renderer::bare`]). None while the HUD

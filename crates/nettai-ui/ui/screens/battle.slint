@@ -822,6 +822,28 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
+    // The chips picked so far, over the navi as the fight stacks them, on the picture's own pixels.
+    if DeckView.shown: Rectangle {
+        x: picture.x + Shell.picture-x;
+        y: picture.y + Shell.picture-y;
+        width: 0;
+        height: 0;
+        property <length> unit: Shell.picture-height / max(1, Shell.picture-rows);
+        // (They go with the dark.)
+        opacity: DeckView.paused ? 1 : 0;
+        animate opacity {
+            duration: Theme.settle;
+        }
+        for one in DeckView.stack: Image {
+            x: one.x * parent.unit;
+            y: one.y * parent.unit;
+            width: 16 * parent.unit;
+            height: self.width;
+            source: one.icon;
+            image-rendering: pixelated;
+        }
+    }
+
     // The deck, and its pointer: as the picture's above, over the whole room.
     if DeckView.shown: Rectangle {
         for item in DeckView.items: DeckPiece {
