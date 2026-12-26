@@ -158,7 +158,7 @@ pub(crate) struct Asked {
 
 /// A select's list open: the control it is of, its screen, and the rows that can't be chosen now (a menu's, dim:
 /// `Shell::pick_marked`).
-struct Picking {
+pub(crate) struct Picking {
     owner: ScreenId,
     key: Key,
     dim: Vec<bool>,
@@ -925,11 +925,7 @@ impl Shell {
         shell.set_picker_y(y);
         shell.set_picker_width(width);
         shell.set_picker(true);
-        // (The battle's menu's list is its owner's, as the menu is: `App::hearer_of`.)
-        let owner = match &self.battle {
-            Some(b) if b.full || key.id.part() == Some(Part::Menu) => b.owner,
-            _ => self.screen,
-        };
+        let owner = self.hearer_of(key.id);
         self.picking = Some(Picking { owner, key, dim: Vec::new() });
         let row = chosen.max(0);
         let focus = if grid.is_some() { GRID_CELL_KEY } else { Control::PickOption };
@@ -938,7 +934,16 @@ impl Shell {
         self.nav.focus(focus, row);
     }
 
-    fn close_picker(&mut self) -> Option<Picking> {
+    /// The screen that hears of the control `id`: the battle's owner while one is on, else the screen shown. The
+    /// wait's own over the practice battle (Play's: the invite, the match's settings) are the screen's.
+    fn hearer_of(&self, id: Control) -> ScreenId {
+        match &self.battle {
+            Some(b) if !id.of_wait() => b.owner,
+            _ => self.screen,
+        }
+    }
+
+    pub(crate) fn close_picker(&mut self) -> Option<Picking> {
         let picking = self.picking.take()?;
         self.ui().global::<nettai_ui::Shell>().set_picker(false);
         self.nav.close(Part::Pick);
@@ -1273,17 +1278,6 @@ impl App {
         self.shell.battle.as_ref().map_or(self.shell.screen, |b| b.owner)
     }
 
-    /// The screen that hears of the control `id`: the battle's owner for the battle's own (its menu's, whose
-    /// names begin `menu.`, and everything while it fills the window), else the screen shown. A screen that
-    /// shows a battle another owns in a `Picture` of its own (Play, the practice battle beside a waiting
-    /// invite) keeps its own controls.
-    fn hearer_of(&self, id: Control) -> ScreenId {
-        match &self.shell.battle {
-            Some(b) if b.full || id.part() == Some(Part::Menu) => b.owner,
-            _ => self.shell.screen,
-        }
-    }
-
     /// Do what the screens asked of the app while they were called.
     fn settle(&mut self) {
         while !self.shell.asks.is_empty() {
@@ -1370,7 +1364,7 @@ impl App {
                     CHOOSE_SOURCE => self.choose_source(),
                     Control::Game | Control::None => {}
                     id => {
-                        let hearer = self.hearer_of(id);
+                        let hearer = self.shell.hearer_of(id);
                         self.call(hearer, |s, shell| s.activate(shell, id, key.index));
                     }
                 }
@@ -1382,12 +1376,12 @@ impl App {
                 if key.id == Control::Game {
                     self.shell.step_game(by);
                 } else {
-                    let hearer = self.hearer_of(key.id);
+                    let hearer = self.shell.hearer_of(key.id);
                     self.call(hearer, |s, shell| s.step(shell, key.id, key.index, by));
                 }
             }
             Did::Edit { key, text, done } => {
-                let hearer = self.hearer_of(key.id);
+                let hearer = self.shell.hearer_of(key.id);
                 self.call(hearer, |s, shell| s.edit(shell, key.id, key.index, &text, done));
             }
         }
@@ -1611,7 +1605,7 @@ impl App {
             }
             NavInput::Step(id, index, by) => self.did(Did::Step(Key::new(id, index), by)),
             NavInput::Choose(id, index, choice) => {
-                let hearer = self.hearer_of(id);
+                let hearer = self.shell.hearer_of(id);
                 self.call(hearer, |s, shell| s.choose(shell, id, index, choice));
             }
             NavInput::Point(id, index) => {
@@ -1623,7 +1617,7 @@ impl App {
             // keys scroll its list, isn't one the pointer went to: the keys were used last.)
             NavInput::Hover(id, index, on) => {
                 if !self.shell.scale.handheld() && (!on || self.shell.nav.pointing()) {
-                    let hearer = self.hearer_of(id);
+                    let hearer = self.shell.hearer_of(id);
                     self.call(hearer, |s, shell| s.hovered(shell, id, index, on));
                 }
             }
@@ -1644,7 +1638,7 @@ impl App {
                 self.did(did);
                 // (Enter, which is what ends an edit here: the field's purpose follows.)
                 if let Some(key) = entered {
-                    let hearer = self.hearer_of(key.id);
+                    let hearer = self.shell.hearer_of(key.id);
                     self.call(hearer, |s, shell| s.submitted(shell, key.id, key.index));
                     self.settle();
                 }
@@ -2021,7 +2015,7 @@ impl App {
         self.shell.looks.frame(&self.shell.ui(), now);
         let shown = self.shell.screen;
         for id in ScreenId::ALL {
-            self.call(id, |s, shell| s.frame(shell, now, id == shown && shell.battle.as_ref().is_none_or(|b| !b.full)));
+            self.call(id, |s, shell| s.frame(shell, now, id == shown && shell.battle.is_none()));
         }
         self.settle();
         // What must keep its time whatever covers the window: a battle, a screen's link, the screenshot pass.
@@ -2090,7 +2084,7 @@ impl App {
             && key.id.part() != Some(Part::Dialog)
             && key.id.part() != Some(Part::Pick)
         {
-            let hearer = self.hearer_of(key.id);
+            let hearer = self.shell.hearer_of(key.id);
             self.call(hearer, |s, shell| s.focused(shell, key.id, key.index));
             self.settle();
         }

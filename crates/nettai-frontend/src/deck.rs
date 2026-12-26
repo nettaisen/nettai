@@ -401,6 +401,21 @@ impl Room {
         Place::new(x, strip.y, WARNING, strip.h)
     }
 
+    /// Where a line of the host's over the battle goes (the wait for an opponent): under the strip, between the chips
+    /// just used; upright, where those have the width, under the field, after a party battle's switches.
+    pub fn notice(&self, party: bool) -> Place {
+        let places = self.places(0);
+        let strip = places.strip;
+        if self.shape == Shape::Upright {
+            let switches = places.switches;
+            let x = if party { switches[1].right() + 8.0 } else { strip.x };
+            return Place::new(x, switches[0].y - 1.0, strip.right() - x, 34.0);
+        }
+        let clear = self.width - 2.0 * (places.telops[0].right() + 6.0);
+        let w = clear.min(440.0);
+        Place::new((self.width - w) / 2.0, strip.bottom() + 8.0, w, 30.0)
+    }
+
     /// How much later the strip starts while the warning is there.
     pub fn warned(&self) -> f32 {
         if self.shape == Shape::Upright { WARNING + 6.0 } else { 0.0 }

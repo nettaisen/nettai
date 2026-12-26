@@ -150,7 +150,7 @@ Each is settled unless the user changes it.
 28. **Training is called Practice** (2026-10-13): "Training should be called Practice actually, and you should be
     able to go to builds screen from the practice screen somehow while having the relevant build displayed". The
     word on screen is PRACTICE wherever the player meets it: the main menu, the screen and its title, its menu over
-    the battle, START PRACTICE, the tag beside a waiting invite and STOP PRACTICE; in Japanese 練習, where
+    the battle, START PRACTICE, the lobby's PRACTICE while an invite waits; in Japanese 練習, where
     トレーニング was. The code is named for it too ("training.rs and TrainingView should be renamed practice but
     nettai-training can stay as it is"): the AI's crate keeps its name. **Practice opens a build in Builds:**
     beside each build's select on Practice's entry is EDIT (or E, or the pad's north button), which opens that
@@ -663,18 +663,18 @@ Each is settled unless the user changes it.
       dropdown of the game's builds that can be played, the player's own at first; Action; Level), STAGE (Arena,
       Background) and OPTIONS, all of them. Its way out is CANCEL INVITE (a direct host's STOP HOSTING) in EXIT's
       place under RESUME and RESTART, and there is no COPY INVITE CODE: the code was copied as the wait began, and
-      the panel has COPY CODE (the user: "the stop hosting button should be in the place of the exit button on the
-      regular practice menu. get rid of copy code"); on a phone STOP PRACTICE is the one row at the top, back to the
-      panel the session covers. (The two rows at the top were taken out for the waiting panel's own buttons, "get rid
+      the panel beside the menu has COPY CODE (the user: "the stop hosting button should be in the place of the exit button on the
+      regular practice menu. get rid of copy code"); on a phone INVITE AND MATCH SETTINGS is the one row at the top, to the
+      lobby the session covers (§2.108). (The two rows at the top were taken out for the waiting panel's own buttons, "get rid
       of COPY INVITE CODE and CANCEL INVITE since it's already available on the host screen", and put back, "the
       practice menu should still have copy code and cancel match in the lobby waiting because otherwise there's no
       way to do it with keyboard": while the practice battle has the keys, the panel's buttons are the mouse's
-      alone.) Two rows stay out (chosen here): Music, since its music is the menus' (§2.29, the user: "in
+      alone; since §2.108 they are beside the menu, where the keys reach them.) Two rows stay out (chosen here): Music, since its music is the menus' (§2.29, the user: "in
       the practice mode while the lobby is waiting, don't switch the music", and #36's "it really shouldn't let
       you change the music because it does nothing"), so the row would change nothing heard; and EDIT, since the
       editor is another screen and Play gives up its link as it is left (a link nobody polls reads as dropped),
       so it would cancel the invite or the direct host's listening. What the menu sets there lasts for that
-      wait, a phone's STOP PRACTICE and its PRACTICE again included, and is forgotten when the wait ends; it
+      wait, a phone's visit to the lobby and its PRACTICE again included, and is forgotten when the wait ends; it
       never carries into a visit to Practice. (Superseding §6's "no Dummy's build or EDIT" beside a waiting
       invite and the session that "keeps nothing of the dummy's setup".) (§6 Play and Practice, docs/app.md §4
       and §15.)
@@ -1356,7 +1356,7 @@ Each is settled unless the user changes it.
       panel of their own, YOUR CONNECTION, beside the MATCH SETTINGS panel (on a phone under it, under its own
       name), no longer cells of one row.
     - The practice battle there is drawn at twice the battle's size (it was three times beside the old panel), so
-      that both places fit side by side over the settings.
+      that both places fit side by side over the settings. (Since §2.108 it fills the window instead.)
 
 83. **A match's builds whole, Tab alone for them, the game's controls in the menu's footer, and the menu's settings
     and controls** (2026-10-17). The user: "it's not possible to view all the abilities/bugs in the show builds in
@@ -1828,7 +1828,7 @@ Each is settled unless the user changes it.
        invite's code in the other's while the host waits with COPY at its right; the match's settings in one row
        under them, each named over its control; the player's connection at the foot's left, READY, CHANGE BUILD and
        LEAVE (PRACTICE and CANCEL INVITE while waiting) beside it, 52 tall, the reserved line over them. The wait's
-       practice battle fills the window as upright (PRACTICE starts it): a battle's pad shows only there.
+       practice battle fills the window as everywhere (§2.108).
      - *The build editor:* the name's box 160 wide, then the tabs, then the game, locked; no strip (as upright, a pane's
        header says what the game's rules have against it). Folder: the folder framed at the left, its header on three
        lines (FOLDER, its problems and CLEAR; Chips, Mega, Giga; Regular, Tag) over the upright phone's one column of
@@ -1921,6 +1921,17 @@ Each is settled unless the user changes it.
      where the video is saved, CANCEL and EXPORT in one under it; the two HERE stay on the transport. An upright window
      keeps its own layout, and a phone's app, fitted to its screen, has no such row. A press on a scrollbar goes there
      and a drag of its thumb scrolls; under the pointer the thumb is 8 wide and the cursor's color.
+
+108. **The wait is a practice that fills the window** (2026-12-26). The user: "practice mode in lobby wait doesn't use
+    the new ui", "maybe have the practice view be full screen with ui elements for the lobby wait?", "like how overwatch
+    does it"; chosen from mockups. HOST goes straight into the practice battle, on the deck, on every layout:
+    - *A banner* over it says that the opponent is waited for, how long, and the code with COPY: under the turn's strip,
+      upright under the field.
+    - *Beside its menu* are the invite and MATCH SETTINGS, a line each, with your input delay; CANCEL INVITE (STOP
+      HOSTING) stays in EXIT's place. A phone, which has no room beside the menu, has a row at the menu's top to the
+      lobby, with the same.
+    - *When the opponent comes* the battle goes dark: OPPONENT JOINED, their name, "Going to the lobby in 3"; then
+      the lobby. There is no staying in the practice.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2220,8 +2231,8 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   once they are together, read top to bottom; in the body's units (1216 by 644), a block 1040 wide and 548 tall
   in the middle:
   - *The two players' places,* 480 by 320 each, 80 apart with VS between: yours at the left, theirs at the right.
-    Waiting, yours has the practice battle (the picture at twice the battle's size, tagged PRACTICE), started at
-    once, and theirs has the invite: INVITE CODE over the code, large, in fixed-width type, grouped in threes,
+    Waiting, a practice battle fills the window over all of this from the start (§2.108); under it yours has your
+    card, and theirs the invite: INVITE CODE over the code, large, in fixed-width type, grouped in threes,
     copied to the clipboard as it comes ("you should automatically copy the invite code when hosting starts"; a
     direct host's address too), COPY CODE, a line, a slow pulse with "Waiting for opponent", and "The lobby opens
     when they join." (hosting directly: YOUR ADDRESS, this machine's address and port, COPY ADDRESS, "Send this
@@ -2246,20 +2257,20 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
     Yours: Input delay (a stepper, yours alone, default 4, remembered; the opponent never sees it) and the
     connection's bars and ping (empty while nobody has come). No music: "don't allow bgm select in lobby"; the
     battle's music is picked in Practice, §2.29.
-  - 24 under them *the buttons*: with the opponent READY, CHANGE BUILD, LEAVE; waiting, CANCEL INVITE (STOP
-    HOSTING) alone. Then the reserved status line. A build that holds something the ruleset doesn't allow can't
+  - 24 under them *the buttons*: with the opponent READY, CHANGE BUILD, LEAVE; waiting, PRACTICE and CANCEL INVITE (STOP
+    HOSTING). Then the reserved status line. A build that holds something the ruleset doesn't allow can't
     ready up and the line says the first thing ("Bass isn't allowed"), already while waiting; nothing is taken
     out of a build to play it (Patch cards off, which played each build without its cards, is gone: §2.59).
-  Waiting, the keys go to the battle and the pointer to the rest (the settings, COPY CODE, CANCEL INVITE); Esc or
+  Waiting, the keys go to the battle and the pointer to the banner's COPY too; Esc or
   Start opens the practice menu, the usual one (§2.57, "The waiting practice's menu is the usual one"), its rows
   the same but Music and EDIT, with CANCEL INVITE (STOP HOSTING) in place of EXIT; what it sets lasts for the
-  wait. (It starts as it always did, with no menu over it: §2.57.) The Ruleset's EDIT stops the practice battle
+  wait. (It starts with no menu over it: §2.57.) The Ruleset's EDIT stops the practice battle
   while its page is open (the page has the keys) and starts it again, on what its menu was left at, as it
   closes. The title is LOBBY throughout.
   On a phone one column: your card (126 tall), theirs 8 under it (the invite while waiting: its code, COPY CODE
   and the pulse beside it), the match's settings a line each, YOUR CONNECTION and its two lines, then READY (52,
   the column's width) and CHANGE BUILD and LEAVE side by side under it; waiting, PRACTICE (52, which starts the
-  practice battle filling the window, STOP PRACTICE at its menu's top going back) and CANCEL INVITE under it.
+  practice battle again, INVITE AND MATCH SETTINGS at its menu's top coming here) and CANCEL INVITE under it.
 
 ### Practice
 - **No screen of its own** (§2.57): the build editor's PRACTICE (§2.86) goes straight into a practice battle, the

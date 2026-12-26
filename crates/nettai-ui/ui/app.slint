@@ -14,7 +14,7 @@ import { SettingsScreen, SettingsOverlay } from "screens/settings.slint";
 import { VersusScreen } from "screens/versus.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
-import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView } from "screens/play.slint";
+import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
 import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeAiViz, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
@@ -42,7 +42,7 @@ export { RulesetView, RulesetCategory, RulesetItem, RulesetChoice, RulesetKey, R
 export component AppWindow inherits Window {
     // What is shown in place of a menu screen: the bar while the game loads, the two cards before a battle,
     // the battle.
-    property <bool> in-battle: Shell.battle != BattleKind.none && Shell.battle-full;
+    property <bool> in-battle: Shell.battle != BattleKind.none;
     property <bool> covered: Shell.loading || Shell.versus || root.in-battle;
     // The safe area's insets, in the UI's units, for the app (`Shell::fit_window`): Slint's, or on Android the app's
     // (Slint has none there: crates/nettai/src/activity.rs).
@@ -152,6 +152,17 @@ export component AppWindow inherits Window {
         }
 
         if Shell.battle == BattleKind.practice && Shell.battle-menu: PracticeMenu {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        // (While the other player is waited for: the banner over the practice battle, the invite and the match's
+        // settings beside its menu, and that they have come.)
+        if Shell.battle == BattleKind.practice && PlayView.waiting && !Shell.battle-menu: WaitBanner {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if Shell.battle == BattleKind.practice && PlayView.waiting && Shell.battle-menu && !Theme.handheld: WaitPanel {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if Shell.battle == BattleKind.practice && PlayView.joined > 0: JoinedNotice {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if Shell.battle == BattleKind.online && Shell.battle-menu: MatchMenu {

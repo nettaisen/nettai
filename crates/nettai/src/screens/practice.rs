@@ -96,9 +96,6 @@ pub struct Start {
     /// INVITE; the user: "the stop hosting button should be in the place of the exit button on the regular
     /// practice menu"), heard as `Screen::answered(tag, `[`EXIT`]`)`; none, no EXIT.
     pub exit: Option<String>,
-    /// The picture fills the window. Else the screen shown has a `Picture` of its own for it, and the session
-    /// lasts while that screen is shown.
-    pub full: bool,
     /// The two cards show while it is made ready.
     pub cards: bool,
     /// The builds the menu's Dummy's build offers, and the one the dummy is on (its place among them): a session
@@ -138,7 +135,6 @@ impl Start {
             from: None,
             rows: Vec::new(),
             exit: None,
-            full: true,
             cards: true,
             builds: Vec::new(),
             dummys: 0,
@@ -146,13 +142,12 @@ impl Start {
         }
     }
 
-    /// A session screen `from` shows beside something of its own while the player waits (Play, by an invite's
-    /// code): the dummy on the player's own build, standing still, every option at its normal value and the
-    /// places Random (or, started again in the same wait, as the last session's menu was left); the picture in
-    /// the screen's own `Picture`, with no cards before it; `rows` at the top of the practice menu, each heard by
+    /// A session screen `from` starts while the player waits (Play, an invite out): the dummy on the player's own build, standing still, every option at its normal value and the
+    /// places Random (or, started again in the same wait, as the last session's menu was left);
+    /// with no cards before it; `rows` at the top of the practice menu, each heard by
     /// `tag`, in place of EXIT.
     pub fn beside(game: &str, build: Build, from: ScreenId, tag: &'static str, rows: Vec<String>) -> Start {
-        Start { from: Some((from, tag)), rows, full: false, cards: false, ..Start::new(game, build.clone(), build) }
+        Start { from: Some((from, tag)), rows, cards: false, ..Start::new(game, build.clone(), build) }
     }
 }
 
@@ -309,7 +304,6 @@ struct Session {
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
     /// Its picture fills the window.
-    full: bool,
     /// The rows its starter added: the menu's first; and the menu's own shown under them ([`shown_rows`]).
     added: usize,
     rows: Vec<PracticeOption>,
@@ -691,7 +685,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         place_labels,
         place,
         music: crate::music::shown(shell),
-        full: start.full,
         added: start.rows.len(),
         rows: shown_rows(start.opponent.in_fight, start.ai_vs_ai, start.from.is_some(), !start.builds.is_empty()),
         opponent: start.opponent,
@@ -744,7 +737,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         recorder: None,
         opponent: start.dummy.name.as_str().into(),
         cards,
-        full: start.full,
         // (Practice's own plays the pick; the session beside a waiting invite leaves the menus' music on.)
         music: if start.from.is_none() { crate::battle::BattleMusic::Picked } else { crate::battle::BattleMusic::None },
         gate: None,
@@ -1475,9 +1467,11 @@ impl Screen for Practice {
     }
 
     /// Back (before the battle has the keys: in the battle Esc opens the menu) goes back to the editor
-    /// ([`go_back`]).
+    /// ([`go_back`]). (A session another screen started is that screen's to leave.)
     fn back(&mut self, shell: &mut Shell) -> bool {
-        go_back(shell);
+        if shell.practice.session.as_ref().is_none_or(|s| s.from.is_none()) {
+            go_back(shell);
+        }
         true
     }
 
@@ -1606,9 +1600,9 @@ impl Screen for Practice {
             }
         }
         // The session on: gone with its battle, however that went (another battle started in its place); and
-        // one shown in another screen's `Picture` lasts while that screen is shown.
+        // one another screen started lasts while that screen is shown.
         let live = ours(shell) || shell.loading_of(ScreenId::Practice);
-        let left = shell.practice.session.as_ref().is_some_and(|s| !s.full && s.from.is_some_and(|(from, _)| from != shell.screen()));
+        let left = shell.practice.session.as_ref().is_some_and(|s| s.from.is_some_and(|(from, _)| from != shell.screen()));
         if shell.practice.session.is_some() && (!live || left) {
             // (A battle of another's is left alone: `end` ends a practice session's.)
             end(shell);
@@ -1655,6 +1649,7 @@ impl Screen for Practice {
         ai::watch(shell);
         let Some(b) = shell.battle.as_ref().filter(|b| b.owner == ScreenId::Practice) else { return };
         let Some(session) = shell.practice.session.as_mut() else { return };
+        let own = session.from.is_none();
         let battle = b.stage.player.battle();
         // (The round's number is counted as the round opens: before its first tick it is the one before.)
         let round = battle.round.round.max(1);
@@ -1667,7 +1662,8 @@ impl Screen for Practice {
         (session.round, session.held) = (Some(round), held);
         let ui = shell.ui();
         let view = ui.global::<PracticeView>();
-        if new_round {
+        // (The wait's banner has its place.)
+        if new_round && own {
             ui.global::<nettai_ui::Shell>().set_battle_note(view.invoke_round_note(round as i32));
         }
         if pressed {

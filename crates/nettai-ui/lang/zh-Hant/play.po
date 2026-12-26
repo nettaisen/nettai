@@ -104,8 +104,23 @@ msgstr "複製邀請碼"
 msgid "Copy address"
 msgstr "複製位址"
 
-msgid "Stop practice"
-msgstr "停止練習"
+msgid "Invite and match settings"
+msgstr "邀請與對戰設定"
+
+msgid "Waiting"
+msgstr "等待中"
+
+msgid "Your input delay"
+msgstr "自己的輸入延遲"
+
+msgid "Your opponent plays with these. You can change them until you both ready up."
+msgstr "對手也會使用這些設定。雙方都準備完成前可以變更。"
+
+msgid "Opponent joined"
+msgstr "對手已加入"
+
+msgid "Going to the lobby in {}"
+msgstr "{} 秒後進入大廳"
 
 msgid "Cancel invite"
 msgstr "取消邀請"
@@ -118,12 +133,6 @@ msgstr "正在等待對手"
 
 msgid "The lobby opens when they join."
 msgstr "對手加入後將開啟大廳。"
-
-msgid "Practice menu"
-msgstr "練習選單"
-
-msgid "Fight"
-msgstr "戰鬥"
 
 # ---- The lobby ----
 

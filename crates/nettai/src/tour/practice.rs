@@ -526,8 +526,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
 
-    // A session another screen starts, with rows of its own at the menu's top (Play's, beside a waiting invite:
-    // here it fills the window, there being no such screen to show it in).
+    // A session another screen starts, with rows of its own at the menu's top (Play's, while an invite waits).
     add(
         SETTLE,
         Box::new(|_, app, _| {
@@ -537,7 +536,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             let Some((game, ready)) = app.shell.ready() else { return };
             let Some(build) = practice::new_builds(ready.content(), &game).ok().and_then(|b| b.into_iter().next()) else { return };
             let rows = vec!["Stop practice".to_string()];
-            let start = practice::Start { full: true, seed: 7, exit: Some("Cancel invite".into()), ..practice::Start::beside(&game, build, ScreenId::Play, "tour", rows) };
+            let start = practice::Start { seed: 7, exit: Some("Cancel invite".into()), ..practice::Start::beside(&game, build, ScreenId::Play, "tour", rows) };
             let _ = practice::start(&mut app.shell, start);
         }),
     );

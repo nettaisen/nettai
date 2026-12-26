@@ -542,6 +542,35 @@ fn a_partys_switches() {
     }
 }
 
+/// The host's line over the battle is over nothing of the deck, on the custom
+/// screen and in the fight, with a party's switches and without: but for a
+/// description upright, which it gives way to.
+#[test]
+fn the_notice_is_over_nothing() {
+    for room in ROOMS {
+        for party in [false, true] {
+            let more = if party { "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]" } else { "" };
+            let mut p = player("exe5", &[("cannon", "*")], more, room);
+            let clear = |p: &Player| {
+                let notice = room.notice(party);
+                assert!(notice.w >= 160.0 && notice.x >= 0.0 && notice.right() <= room.width, "{room:?}: {notice:?}");
+                for i in p.deck_items().iter().filter(|i| i.kind != Kind::Description) {
+                    let over = i.at.x < notice.right() && notice.x < i.at.right() && i.at.y < notice.bottom() && notice.y < i.at.bottom();
+                    assert!(!over, "{room:?}: the notice is over {i:?}");
+                }
+                let telops = room.places(0).telops;
+                assert!(telops.iter().all(|t| t.right() <= notice.x || t.x >= notice.right() || t.bottom() <= notice.y), "{room:?}: the notice is over a telop");
+            };
+            until(&mut p, "the custom screen", chooses);
+            clear(&p);
+            click(&mut p, Target::Slot(0));
+            click(&mut p, Target::Slot(OK_SLOT));
+            until(&mut p, "the fight", fights);
+            clear(&p);
+        }
+    }
+}
+
 /// No switch is made while the player's own telop is up, so on a phone held
 /// sideways it has the switches' place; they are back as it goes.
 #[test]

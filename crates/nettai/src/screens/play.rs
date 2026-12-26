@@ -116,6 +116,8 @@ const FIRST_TO: std::ops::RangeInclusive<u8> = 1..=nettai_match::MAX_FIRST_TO;
 
 /// The tag this screen hears of its rows in the practice menu by (`Screen::answered`).
 const WAIT_ROWS: &str = "play.wait";
+/// How long the practice battle says that the other player came, before the lobby shows.
+const JOINED_SAYS: Duration = Duration::from_secs(3);
 
 /// The tag of the question Esc in the lobby asks (`Screen::answered`: 1 is LEAVE).
 const LEAVE_LOBBY: &str = "play.leave";
@@ -297,6 +299,12 @@ pub struct Play {
     /// This player's build checked under the settings it holds while it waits (made again when they change): the
     /// settings, the game's rulesets, the problems.
     wait_checked: Option<(Settings, Arc<Rulesets>, Vec<Problem>)>,
+    /// The practice battle goes on once the page is closed (the ruleset's, opened from its menu).
+    resume: bool,
+    /// Since when the other player is waited for.
+    since: Option<Instant>,
+    /// The other player came while the practice battle was on, then: it says so for a moment before the lobby shows.
+    joined: Option<Instant>,
     stage: Stage,
     /// The match agreed last: what the match's panels show.
     agreed: Option<Agreement>,
@@ -337,6 +345,9 @@ impl Default for Play {
             switch: None,
             waiting: None,
             wait_checked: None,
+            resume: false,
+            since: None,
+            joined: None,
             stage: Stage::Idle,
             agreed: None,
             ended: None,
@@ -565,8 +576,8 @@ impl Play {
         // UI's, and the next match opens under it.)
         self.hide_result(shell);
         if self.session.take().is_some() || !matches!(self.stage, Stage::Idle) {
-            if matches!(self.stage, Stage::Waiting) {
-                practice::end(shell);
+            if matches!(self.stage, Stage::Waiting) || self.joined.is_some() {
+                self.end_practice(shell);
             }
             shell.cancel_loading();
             if shell.battle.as_ref().is_some_and(|b| b.owner == ScreenId::Play) {
@@ -578,6 +589,7 @@ impl Play {
         self.switch = None;
         self.agreed = None;
         self.waiting = None;
+        self.resume = false;
         self.wait_checked = None;
         self.live = Live::default();
         self.changing = false;
@@ -631,10 +643,11 @@ impl Play {
 
     /// The other player is waited for, in the lobby: the invite's code (or this machine's address) shows in their
     /// place, copied already (the user: "you should automatically copy the invite code when hosting starts"; COPY
-    /// CODE flashes as though pressed), and a practice session starts in the player's own. (On a phone it starts
-    /// when the player asks: there it fills the window.) The match's settings are the host's to set meanwhile.
+    /// CODE flashes as though pressed), and a practice session starts over it, filling the window (the user: "like how
+    /// overwatch does it"). The match's settings are the host's to set meanwhile.
     fn wait(&mut self, shell: &mut Shell) {
         self.stage = Stage::Waiting;
+        self.since = Some(Instant::now());
         self.direct = None;
         shell.nav.close(Part::Direct);
         // (Not in the screenshot pass: it leaves the player's clipboard alone.)
@@ -644,35 +657,50 @@ impl Play {
         }
         self.show_card(shell);
         self.show(shell);
-        if !shell.scale.handheld() {
-            self.train(shell);
-        }
+        self.train(shell, false);
     }
 
     /// A practice session for the wait (Practice's own: `practice::start`): this player's build against a copy
-    /// of it that stands still, with this screen's rows at the top of the practice menu. It is in the player's
-    /// place in the lobby, the screen's `Picture`. On a phone a battle has its pad only where it fills the window, so
-    /// there it does, and a row of the menu stops it for the invite again.
-    fn train(&mut self, shell: &mut Shell) {
+    /// of it that stands still. It fills the window, the wait's banner over it; the invite and the match's
+    /// settings are beside its menu, or on a phone, which has no room there, a row of the menu's stops it for the
+    /// lobby. `menu`: it opens with its menu.
+    fn train(&mut self, shell: &mut Shell, menu: bool) {
         let (Some(game), Ok(side)) = (shell.game().map(str::to_string), self.side(shell, false)) else { return };
         let name = self.builds.get(self.chosen).map(|b| b.name().to_string()).unwrap_or_default();
         // The menu's way out of the wait is in EXIT's place, CANCEL INVITE (STOP HOSTING), and the code (the
         // address) is the invite's place in the lobby to copy (the user: "the stop hosting button should be in the
-        // place of the exit button on the regular practice menu. get rid of copy code"). Where the session fills the
-        // window and covers the lobby, a phone, one row at the top stops it, back to the lobby.
-        let full = shell.scale.handheld();
+        // place of the exit button on the regular practice menu. get rid of copy code").
         let direct = self.session.as_ref().is_some_and(|s| s.way == Way::Host);
         let view = shell.ui();
         let view = view.global::<PlayView>();
-        let rows = if full { vec![view.get_stop_practice().to_string()] } else { Vec::new() };
+        let rows = if shell.scale.handheld() { vec![view.get_wait_page().to_string()] } else { Vec::new() };
         let mut start = practice::Start::beside(&game, practice::Build { name, side }, ScreenId::Play, WAIT_ROWS, rows);
         start.exit = Some(view.invoke_wait_exit(direct).to_string());
-        start.full = full;
+        start.menu = menu;
         if shell.still {
             start.seed = 7;
         }
         // (Why it can't start is in the log: the wait goes on without it.)
         let _ = practice::start(shell, start);
+    }
+
+    /// The wait's practice session ends, and what was said over it of the other player's coming: the keys were its
+    /// battle's, and the cursor on nothing; it is the screen's again.
+    fn end_practice(&mut self, shell: &mut Shell) {
+        if self.joined.take().is_some() {
+            shell.cover_battle(Part::Wait, None);
+        }
+        shell.ui().global::<PlayView>().set_joined(0);
+        practice::end(shell);
+        let pad = shell.nav.pad();
+        shell.nav.used_keys(pad);
+    }
+
+    /// The ruleset's page closed: the practice battle it was opened from goes on, its menu open as it was.
+    fn resume_practice(&mut self, shell: &mut Shell) {
+        if std::mem::take(&mut self.resume) && matches!(self.stage, Stage::Waiting) {
+            self.train(shell, true);
+        }
     }
 
     // ---- The lobby ---------------------------------------------------------------------------------------
@@ -712,7 +740,8 @@ impl Play {
         shell.save_settings();
     }
 
-    /// The link is open: the lobby over it, the practice battle ended. A host's starts on the settings it set
+    /// The link is open: the lobby over it. The practice battle on says who came for a moment ([`JOINED_SAYS`]),
+    /// and goes. A host's starts on the settings it set
     /// while it waited, which the joiner takes.
     fn enter_lobby(&mut self, shell: &mut Shell) {
         let (Some((_, ready)), Ok(side)) = (shell.ready(), self.side(shell, self.joining())) else {
@@ -727,12 +756,9 @@ impl Play {
         if !made {
             return;
         }
-        // (The wait is over: its practice session ends. The keys were its battle's, and the cursor on nothing:
-        // it is the lobby's again.)
-        if matches!(self.stage, Stage::Waiting) {
-            practice::end(shell);
-            let pad = shell.nav.pad();
-            shell.nav.used_keys(pad);
+        let practicing = matches!(self.stage, Stage::Waiting) && practice::running(shell) && shell.battle.is_some();
+        if matches!(self.stage, Stage::Waiting) && !practicing {
+            self.end_practice(shell);
         }
         self.stage = Stage::Lobby;
         self.direct = None;
@@ -741,6 +767,14 @@ impl Play {
         self.live = Live::default();
         self.show_card(shell);
         self.show(shell);
+        if practicing {
+            shell.close_picker();
+            shell.close_menu();
+            shell.cover_battle(Part::Wait, Some(Key::new(Control::WaitCopy, 0)));
+            shell.sound.play(Cue::Pick);
+            self.joined = Some(Instant::now());
+            shell.ui().global::<PlayView>().set_joined(JOINED_SAYS.as_secs() as i32);
+        }
         // (The player hosting may have gone to another window as they waited: the other player's coming calls
         // them back.)
         if !self.joining() {
@@ -777,7 +811,6 @@ impl Play {
             recorder: None,
             opponent: cards[1].name.clone(),
             cards: Some(cards),
-            full: true,
             // (A match plays its game's own music: the user, "for pvp it should use the game's default for now".)
             music: crate::battle::BattleMusic::Background,
             gate: Some(Box::new(move |mine| {
@@ -975,12 +1008,13 @@ impl Play {
 
     /// EDIT (the host's) or VIEW (the joiner's): the lobby's ruleset's page, over the lobby. The host's own
     /// ruleset can be changed there, and a change is the match's at once; a preset, or the host's ruleset seen by
-    /// the joiner, is read alone. (While the host waits for the other player, the practice battle stops under it,
-    /// as the page takes the keys, and starts again on what its menu was left at as it closes.)
+    /// the joiner, is read alone. (While the host waits for the other player, the practice battle stops for it,
+    /// and starts again on what its menu was left at as it closes.)
     fn open_rules(&mut self, shell: &mut Shell) {
         let host = self.is_host();
         let (Some(kit), Some(ruleset)) = (builds::kit(shell), self.match_settings().map(|s| s.ruleset)) else { return };
         if matches!(self.stage, Stage::Waiting) && practice::running(shell) {
+            self.resume = true;
             practice::stop(shell);
         }
         let shown = match host {
@@ -992,19 +1026,17 @@ impl Play {
         shell.sound.play(Cue::Pick);
         self.rules = RulesPage::open(shell, kit, shown, !host, &back);
         // (A page that didn't open gives the wait its practice battle back.)
-        if self.rules.is_none() && matches!(self.stage, Stage::Waiting) && !shell.scale.handheld() {
-            self.train(shell);
+        if self.rules.is_none() {
+            self.resume_practice(shell);
         }
     }
 
-    /// The ruleset's page closed (Back), or gone with the lobby. (Waiting for the other player on a desktop, the
-    /// practice battle starts again.)
+    /// The ruleset's page closed (Back), or gone with the lobby. (The practice battle it was
+    /// opened from starts again.)
     fn close_rules(&mut self, shell: &mut Shell) {
         if let Some(page) = self.rules.take() {
             page.close(shell);
-            if matches!(self.stage, Stage::Waiting) && !shell.scale.handheld() {
-                self.train(shell);
-            }
+            self.resume_practice(shell);
         }
     }
 
@@ -1026,6 +1058,7 @@ impl Play {
                 if let Some(first) = builds::kit(shell).and_then(|kit| rulesets::pickable(&kit).into_iter().next()) {
                     self.set_ruleset(shell, &first);
                 }
+                self.resume_practice(shell);
             }
         }
         self.show_live(shell);
@@ -1639,6 +1672,8 @@ impl Screen for Play {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
             return self.ruleset_outcome(shell, outcome);
         }
+        // (The practice menu's, while the other player is waited for, are the lobby's.)
+        let (shown, id) = (id, id.off_wait());
         // (A control of a part that isn't shown any more does nothing: a press may come as the part changes.)
         let part = self.part();
         let of_its_part = match id {
@@ -1733,7 +1768,7 @@ impl Screen for Play {
                 self.copy(shell, &invite);
             }
             Control::WaitCancel => self.leave(shell),
-            Control::WaitTrain => self.train(shell),
+            Control::WaitTrain => self.train(shell, false),
             // ---- The lobby.
             Control::LobbyReady => {
                 // (The lobby's answer is the mark: a build the settings can't play isn't made ready, and the line
@@ -1758,8 +1793,8 @@ impl Screen for Play {
                 {
                     let graphics = ready.graphics(shell.i18n.code);
                     let names = Names::of(ready.content(), &graphics);
-                    let shown = picks.iter().map(|p| rulesets::shown_name(&names, &p.ruleset.name)).collect();
-                    shell.pick(Control::LobbyRuleset, 0, shown, at);
+                    let names = picks.iter().map(|p| rulesets::shown_name(&names, &p.ruleset.name)).collect();
+                    shell.pick(shown, 0, names, at);
                 }
             }
             Control::LobbyRules => self.open_rules(shell),
@@ -1816,7 +1851,7 @@ impl Screen for Play {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.step(shell, id, index, by));
             return self.ruleset_outcome(shell, outcome);
         }
-        match id {
+        match id.off_wait() {
             Control::Build => {
                 let count = self.builds.len() as i32;
                 if count > 0 {
@@ -1852,7 +1887,7 @@ impl Screen for Play {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.choose(shell, id, index, choice));
             return self.ruleset_outcome(shell, outcome);
         }
-        match id {
+        match id.off_wait() {
             Control::Build => self.choose_build(shell, choice.max(0) as usize),
             Control::MenuKeysBinding => {
                 self.binding.choose(shell, index, choice);
@@ -2081,7 +2116,7 @@ impl Screen for Play {
         }
         match choice {
             practice::EXIT => self.leave(shell),
-            // (A phone's one row: STOP PRACTICE.)
+            // (A phone's one row: the lobby, with the invite and the match's settings.)
             0 => practice::stop(shell),
             _ => {}
         }
@@ -2181,7 +2216,7 @@ impl Screen for Play {
             Ok(_) => {}
             Err(error) => self.link_failed(shell, &error),
         }
-        // (The keys are the practice battle's beside an invite: the cursor is on none of the panel's buttons.)
+        // (The keys are the practice battle's: the cursor is not on the banner's button.)
         if matches!(self.stage, Stage::Waiting) && shell.battle_has_keys() {
             let pad = shell.nav.pad();
             shell.nav.show_cursor(false, pad);
@@ -2192,6 +2227,19 @@ impl Screen for Play {
     fn frame_end(&mut self, shell: &mut Shell, now: Instant) {
         if matches!(self.stage, Stage::Lobby) {
             self.follow_content(shell);
+        }
+        // The other player came over the practice battle: it counts to the lobby.
+        if let Some(at) = self.joined {
+            let left = JOINED_SAYS.saturating_sub(now.saturating_duration_since(at));
+            match left.is_zero() {
+                true => self.end_practice(shell),
+                false => shell.ui().global::<PlayView>().set_joined(left.as_secs_f32().ceil() as i32),
+            }
+        }
+        if let (Stage::Waiting, Some(since)) = (&self.stage, self.since) {
+            // (The screenshot pass's stands still.)
+            let waited = if shell.still { 0 } else { now.saturating_duration_since(since).as_secs() };
+            shell.ui().global::<PlayView>().set_waited(waited as i32);
         }
         let Some(session) = &mut self.session else { return };
         // This side's loading, said to the other.

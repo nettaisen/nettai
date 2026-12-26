@@ -38,6 +38,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The connection** of an online match shows only when it matters: a warning by the strip (upright at its start, the strip that much shorter) while it is poor and a moment
   after (`LinkHistory::warns`), and while the link is down, how long in the opponent's name's place. A press on the
   opponent's plate opens its panel at any time.
+- **A line of the host's** (the wait for an opponent, docs/design/app-ui.md §2.108) goes under the strip, between the
+  telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
 - **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
 - **EXE6's Crosses** are a list, one under the other as in the game, up from the Cross button with the hand to be seen beside
   it (upright in the chips' place), while that button is on. A press on the one

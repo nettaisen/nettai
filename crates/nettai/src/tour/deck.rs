@@ -68,7 +68,6 @@ fn start(app: &mut App) {
         recorder: None,
         cards: None,
         opponent: "TheOpponentsName".into(),
-        full: true,
         music: BattleMusic::None,
         gate: None,
     });

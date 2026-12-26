@@ -208,10 +208,8 @@ export global Shell {
     in property <int> rush-seq;
     in property <int> jack-in-seq;
 
-    // The battle running, and whether its picture fills the window (else its screen shows it in a `Picture`
-    // of its own). `battle-menu` is nettai's menu over it (Start or Esc).
+    // The battle running, its picture filling the window. `battle-menu` is nettai's menu over it (Start or Esc).
     in property <BattleKind> battle;
-    in property <bool> battle-full;
     in property <bool> battle-menu;
     // What the battle is, in a few words of its owner's (Practice · Round 1): the line beside MENU on a phone.
     in property <string> battle-note;

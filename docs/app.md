@@ -625,9 +625,9 @@ screen may start one beside something of its own (Play, while an invite waits fo
     use crate::screens::practice::{self, Build, Start};
 
     // Start one. `Start::new(game, you, dummy)` is Practice's own (the two cards, the picture filling the
-    // window); `Start::beside(game, build, from, tag, rows)` is one a screen shows in a `Picture` of its own:
+    // window); `Start::beside(game, build, from, tag, rows)` is one a screen starts while the player waits:
     // the dummy a copy of the player's build, standing still, no cards, and `rows` at the top of the practice
-    // menu. The fields are public: `opponent`, `seed`, `full`, `cards`.
+    // menu. The fields are public: `opponent`, `seed`, `cards`, `menu`.
     let rows = vec![copy_invite_code, cancel_invite];           // their texts, in the language shown
     practice::start(shell, Start::beside(&game, Build { name, side }, ScreenId::Play, "invite", rows))?;
 
@@ -642,7 +642,8 @@ screen may start one beside something of its own (Play, while an invite waits fo
 - The session's battle is always Practice's (`ScreenId::Practice` owns it), so Practice's module restarts a set
   that ended, hears the menu (`menu.*`) and the restart key whatever screen is shown, and the starter writes
   none of that. The starter's own controls stay its own: a control is heard by the battle's owner only if it is
-  the battle's (its name begins `menu.`) or the battle fills the window (`App::hearer_of`).
+  not the wait's own (`Shell::hearer_of`, `ControlExt::of_wait`: the banner's, and the practice menu's `menu.wait-*`,
+  each standing for one of the lobby's: `ControlExt::off_wait`).
 - A session started from outside has no EXIT: its starter's rows are the ways out.
   Choosing an added row tells the starter and leaves the menu as it is (the starter closes it with
   `shell.close_menu()` if it wants, or ends the session). Its menu is otherwise the usual one (the user:
@@ -650,12 +651,11 @@ screen may start one beside something of its own (Play, while an invite waits fo
   gives it the game's builds that can be played for the Dummy's build, the dummy on the player's own at first;
   it has no Music (its music is the menus') and no EDIT (the editor would leave the starter's screen, and Play
   gives up its link as it is left: `shown_rows`). What its menu sets is kept for the starter's wait, never for a
-  visit to Practice: `practice::stop` ends the session for a while keeping it (a phone's STOP PRACTICE), the
+  visit to Practice: `practice::stop` ends the session for a while keeping it (a phone's row to the lobby, the ruleset's page), the
   next session the same screen starts begins on it, and `practice::end` (the wait over) forgets it.
-- One shown in the starter's own `Picture` (`full` off) lasts while that screen is shown: it ends by itself if
-  another screen is gone to, and when another battle starts in its place. The keys and a gamepad are the
-  battle's there as anywhere; the phone's pad is drawn by the battle's own screen, which only a battle that
-  fills the window has, so on a phone such a session has no pad unless its screen fills the window with it.
+- It fills the window over the starter's screen, as every battle does, and lasts while that screen is shown: it ends
+  by itself if another screen is gone to, and when another battle starts in its place. What the starter shows over it
+  is components of its own in app.slint (Play's `WaitBanner`, `WaitPanel`, `JoinedNotice`).
 - A dialog asked while it runs (`Shell::ask`) is answered to the battle's owner, as ever: Practice passes the
   answer on to the starter (`answered`, by the dialog's tag).
 
@@ -810,26 +810,32 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
   player's place holding the invite (`WaitCard`: the invite's code, or a direct host's address with "Send this
   address to your opponent." under it, large, in fixed-width type, copied to the clipboard as the wait starts,
   COPY CODE (COPY ADDRESS) flashing as though pressed, not in the screenshot pass; and that the other player is
-  waited for), this player's place a practice session in a `Picture` of the screen's own, the match's settings
-  and the player's own as the lobby has them, and the one button CANCEL INVITE (STOP HOSTING). The match's
-  settings are the host's to set meanwhile (the user: "the host should be able to change settings before the
-  joiner joins"): Play holds them (`Play::waiting`, made as HOST is pressed, a new lobby's as `Play::enter_lobby`
+  waited for), this player's card, the match's settings and the player's own as the lobby has them, and the buttons
+  PRACTICE and CANCEL INVITE (STOP HOSTING). Over all of it, from the start, is a practice session that fills the
+  window (the user: "maybe have the practice view be full screen with ui elements for the lobby wait?", "like how
+  overwatch does it"), so the lobby itself shows only while the battle loads and where the session was stopped.
+  The match's settings are the host's to set meanwhile (the user: "the host should be able to change settings before
+  the joiner joins"): Play holds them (`Play::waiting`, made as HOST is pressed, a new lobby's as `Play::enter_lobby`
   made them before; the build checked under them as the lobby checks it, so the line says already what keeps it
   from being played), and the lobby is made on them when the other player comes, so the joiner takes them. The
   session is Practice's (`practice::start` with `Start::beside`, §2: the player's build against a copy of it that
   stands still; Practice owns its battle, starts its sets over and hears its menu; the usual practice menu but
   for Music and EDIT, its choices lasting for the wait), with CANCEL INVITE (STOP HOSTING for a direct host) in
-  EXIT's place (`Start::exit`, heard as `Screen::answered(tag, practice::EXIT)`) and, on a phone, STOP PRACTICE
-  as the one row at the menu's top (`Start::rows`, heard by its place). The keys are
-  the battle's, so the cursor is on none of the lobby's controls (the pointer clicks them, the settings too),
-  and Esc or Start opens the practice menu. The Ruleset's EDIT stops the session while its page is open (the page
-  takes the keys: `practice::stop`) and starts it again as the page closes, on what its menu was left at. The
-  session ends when the other player comes (`practice::end`) or the wait is given up.
-  *On a phone* a battle has its pad only where it fills the window (§2), and a battle to watch is no practice:
-  so there the session isn't started with the wait. The player's place has their card, and a PRACTICE button is
-  over CANCEL INVITE; the session then fills the window, pad and MENU under the picture as in any battle, and its
-  menu has a third row of Play's, STOP PRACTICE, which goes back to the lobby (`practice::stop`: PRACTICE again
-  starts on what its menu was left at). The other player coming ends it for the lobby as on the desktop.
+  EXIT's place (`Start::exit`, heard as `Screen::answered(tag, practice::EXIT)`). Over it:
+  - *The banner* (`WaitBanner`), while the menu is closed: that the other player is waited for, how long
+    (`PlayView.waited`), the code and COPY (a direct host's COPY ADDRESS alone). On the deck it has the place the deck
+    gives (`Room::notice`: under the strip, upright under the field, after a party battle's switches; a description
+    there takes its place). On the classic screens it is at the foot, left of the corner; upright beside MENU; held
+    sideways under the gauge, away while the custom screen's window is up. What doesn't fit is left out, the words first.
+  - *The panel beside the menu* (`WaitPanel`): the invite, and the match's settings a line each with the input
+    delay. Its controls are the menu's (`menu.wait-*`), so the keys reach them there; Play hears them as the lobby's.
+    A phone has no room beside the menu: one row at its top, INVITE AND MATCH SETTINGS (`Start::rows`), stops the
+    session for the lobby (`practice::stop`), where PRACTICE starts it again on what its menu was left at.
+  - *That they have come* (`JoinedNotice`): the lobby is made at once, so the joiner sees the host, and the battle
+    stays under it for three seconds (`JOINED_SAYS`, `Play::joined`, the battle covered: `Shell::cover_battle`) with
+    their name and the count; then the session ends (`practice::end`) and the lobby shows. A link that drops
+    meanwhile, or the wait given up, ends the session too.
+  The Ruleset's EDIT stops the session while its page is open and starts it again as the page closes, its menu open.
 - **The lobby**, for as long as the two players stay together: the two cards (this player's says their build;
   the other's, sliding into the place the invite had, says their name and whether they are ready, and nothing
   else: the lobby's protocol carries nothing of a build), a row of the match's settings, MATCH SETTINGS
@@ -1015,8 +1021,8 @@ before a link (`words::first_problem`, as `UserError::BuildUnusable`'s reason), 
 
 - an invite made, and joined by its code; a code no match has, refused by the server; a direct host joined at
   its address; the other player's invite joined by its code, typed in small letters;
-- the wait's practice session: started beside the invite (on a phone, by its button, filling the window), its
-  menu's STOP PRACTICE (a phone) chosen, and the session ended by the
+- the wait's practice session: started with the invite, filling the window, its
+  menu's row to the lobby (a phone) chosen, and the session ended by the
   other player coming;
 - the lobby's First to (stepped from 2 to 3, `play-lobby-first-to` and `-3`, a pair, then back to 1 for the
   match played), the host's Ruleset stepped from Masters class to Senior class (`play-lobby-ruleset`, `-senior`) and open
@@ -3652,7 +3658,7 @@ and "change builds" should just be "exit"": CHANGE BUILDS became EXIT, and QUIT 
 is no entry, and EXIT goes to Play. In Japanese EXIT is 終了, as a fighting game's training ends
 ("トレーニング終了"). Esc and the pad's Start and back button close the menu as RESUME does, as before; R, F5 and the pad's north
 button restart. A session another screen started (Play's, beside a waiting invite) has that screen's EXIT, if
-it gives one, worded its way: CANCEL INVITE (hosting directly, STOP HOSTING), and on a phone STOP PRACTICE as
+it gives one, worded its way: CANCEL INVITE (hosting directly, STOP HOSTING), and on a phone INVITE AND MATCH SETTINGS as
 the one row at the top. The
 menu opens on RESUME every time (the user: "when opening the pause menu in training, focus should always default
 to the resume button"). The dummy's setup, the battle's options and the input display are
@@ -3733,8 +3739,7 @@ and 16 above its bottom (on a phone, above the picture's foot); practice has no 
 free. It is over the battle and under the practice menu (beside the menu's panel, the shade fading out before
 it), takes no clicks, and is gone once they are made or the Action isn't Fights. The practice half tells it as
 it changes, after each frame's ticks (`PracticeView.getting-ready`: shown, made, asked; `practice::watch_ai`). It
-shows in a battle that fills the window; a session beside a waiting invite, whose picture is in Play's own
-panel, has none. The user picked its look from mockups (board E).
+shows in a session beside a waiting invite as in any. The user picked its look from mockups (board E).
 
 *Adding a row*: a value of `PracticeOption` and its words in practice.slint (`label`, `value`; a row whose
 values are the content's names has them as its text, as Arena's), its place in `ROWS`, and what it does in

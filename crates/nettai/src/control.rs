@@ -41,6 +41,11 @@ pub trait ControlExt {
     /// The control of the list's row a phone's sheet stands for (`SheetWatch`: `Watch`); itself, if it is no
     /// sheet's.
     fn off_sheet(self) -> Control;
+    /// The lobby's control one of the practice menu's stands for, while the other player is waited for; itself, if
+    /// it stands for none.
+    fn off_wait(self) -> Control;
+    /// Whether it is the wait's own over its practice battle, on the banner or in the menu.
+    fn of_wait(self) -> bool;
 }
 
 impl ControlExt for Control {
@@ -55,7 +60,7 @@ impl ControlExt for Control {
             C::ExportCancel | C::ExportEndHere | C::ExportGo | C::ExportHandle | C::ExportHandleDone | C::ExportPart | C::ExportPath | C::ExportSides | C::ExportSize | C::ExportStartHere | C::ExportView => Part::Export,
             C::LibClose | C::LibDirection | C::LibDown | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
             C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset => Part::Lobby,
-            C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsDummys | C::MenuRowsOption | C::MenuSetPage | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSettings => Part::Menu,
+            C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsDummys | C::MenuRowsOption | C::MenuSetPage | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSettings | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
             C::NameCancel | C::NameConfirm | C::NameName | C::NameSave | C::NameVersion => Part::Name,
             C::PadMenu => Part::Pad,
             C::PickClose | C::PickGrid | C::PickGridCell | C::PickOption => Part::Pick,
@@ -113,6 +118,24 @@ impl ControlExt for Control {
             other => other,
         }
     }
+
+    fn off_wait(self) -> Control {
+        use Control as C;
+        match self {
+            C::MenuWaitCopy => C::WaitCopy,
+            C::MenuWaitCustomTime => C::LobbyCustomTime,
+            C::MenuWaitDelay => C::LobbyDelay,
+            C::MenuWaitFirstTo => C::LobbyFirstTo,
+            C::MenuWaitOpen => C::LobbyOpen,
+            C::MenuWaitRules => C::LobbyRules,
+            C::MenuWaitRuleset => C::LobbyRuleset,
+            other => other,
+        }
+    }
+
+    fn of_wait(self) -> bool {
+        self.off_wait() != self || self.part() == Some(Part::Wait)
+    }
 }
 
 /// The code's boxes, in order.
@@ -124,3 +147,23 @@ pub const CODE_BOXES: [Control; 6] = [
     Control::Boxes4,
     Control::Boxes5,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wait's controls in the practice menu are the menu's to the keys and stand for the lobby's own; they and the
+    /// banner's are the wait's, and the menu's others and the lobby's are not.
+    #[test]
+    fn the_waits_controls() {
+        for id in [Control::MenuWaitCopy, Control::MenuWaitCustomTime, Control::MenuWaitDelay, Control::MenuWaitFirstTo, Control::MenuWaitOpen, Control::MenuWaitRules, Control::MenuWaitRuleset] {
+            assert_eq!(id.part(), Some(Part::Menu), "{id:?}");
+            assert!(matches!(id.off_wait().part(), Some(Part::Lobby | Part::Wait)), "{id:?}");
+            assert!(id.of_wait(), "{id:?}");
+        }
+        assert!(Control::WaitCopy.of_wait());
+        for id in [Control::MenuExit, Control::MenuRows, Control::MenuResume, Control::LobbyReady] {
+            assert!(!id.of_wait() && id.off_wait() == id, "{id:?}");
+        }
+    }
+}

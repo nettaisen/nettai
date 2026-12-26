@@ -268,6 +268,13 @@ impl DeckState {
         view.set_warned(room.warned());
         view.set_menu(room.touch);
         let items = player.deck_items();
+        // (Upright a description has the notice's place.)
+        let described = room.shape == Shape::Upright && items.iter().any(|i| i.kind == Kind::Description);
+        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_))));
+        view.set_notice_x(notice.x);
+        view.set_notice_y(notice.y);
+        view.set_notice_width(notice.w);
+        view.set_notice_height(if described { 0.0 } else { notice.h });
         view.set_paused(items.iter().any(|i| i.kind == Kind::Clock && i.on));
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {

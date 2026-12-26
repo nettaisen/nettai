@@ -103,8 +103,23 @@ msgstr "コードをコピー"
 msgid "Copy address"
 msgstr "アドレスをコピー"
 
-msgid "Stop practice"
-msgstr "練習をやめる"
+msgid "Invite and match settings"
+msgstr "招待と試合の設定"
+
+msgid "Waiting"
+msgstr "待機中"
+
+msgid "Your input delay"
+msgstr "自分の入力遅延"
+
+msgid "Your opponent plays with these. You can change them until you both ready up."
+msgstr "対戦相手にもこの設定が適用されます。お互いが準備完了になるまで変更できます。"
+
+msgid "Opponent joined"
+msgstr "対戦相手が参加しました"
+
+msgid "Going to the lobby in {}"
+msgstr "{}秒後にロビーへ移動します"
 
 msgid "Cancel invite"
 msgstr "招待を取り消す"
@@ -117,12 +132,6 @@ msgstr "対戦相手を待っています"
 
 msgid "The lobby opens when they join."
 msgstr "相手が参加するとロビーが開きます。"
-
-msgid "Practice menu"
-msgstr "練習メニュー"
-
-msgid "Fight"
-msgstr "バトル"
 
 # ---- The lobby ----
 

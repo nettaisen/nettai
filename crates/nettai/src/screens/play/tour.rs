@@ -599,9 +599,9 @@ fn waiting(ui: &AppWindow) -> bool {
     part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_waiting()
 }
 
-/// The app's player and the other are together in the lobby.
+/// The app's player and the other are together in the lobby, and it shows.
 fn together(ui: &AppWindow) -> bool {
-    part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present()
+    part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present() && ui.global::<PlayView>().get_joined() == 0
 }
 
 /// An online match is up.
@@ -701,37 +701,49 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     shot(add, "play-direct-bad-address", Pair::None);
     add(SETTLE, press(Control::DirectCancel));
 
-    // An invite: the lobby with its code in the other player's place, and a practice session in this player's (on
-    // a phone, asked for under it, and filling the window); the practice menu over that, the usual one with
-    // CANCEL INVITE in EXIT's place (on a phone with Stop practice at its top, the way back to the invite).
+    // An invite: a practice battle fills the window, the wait's banner over it; its menu, with the invite and the
+    // match's settings beside it (on a phone, a row of the menu's goes to the lobby, which has them), and CANCEL
+    // INVITE in EXIT's place.
     add(SETTLE, press(Control::Invite));
-    reach(add, |_, ui| waiting(ui));
-    if phone {
-        shot(add, "play-waiting", Pair::None);
-        add(SETTLE, press(Control::WaitTrain));
-    }
-    reach(add, |app, _| practicing(app));
+    reach(add, |app, ui| waiting(ui) && practicing(app));
     add(2500, step(|_| {}));
-    shot(add, if phone { "play-waiting-practice" } else { "play-waiting" }, Pair::None);
+    shot(add, "play-waiting-practice", Pair::None);
     add(SETTLE, step(|app| app.shell.open_menu()));
     shot(add, "play-waiting-menu", Pair::None);
     if phone {
         add(SETTLE, press_at(Control::MenuRowsAdded, 0));
         reach(add, |app, ui| app.shell.battle.is_none() && waiting(ui));
+        shot(add, "play-waiting", Pair::None);
     } else {
-        add(SETTLE, step(|app| app.shell.close_menu()));
-        reach(add, |app, _| practicing(app));
+        add(SETTLE, step(|app| app.shell.nav.show_cursor(true, false)));
+        add(SETTLE, focus(Control::MenuWaitFirstTo, 0));
+        add(SETTLE, act(Action::Confirm));
+        add(SETTLE, act(Action::Right));
+        reach(add, |_, ui| ui.global::<PlayView>().get_first_to() == 3);
+        shot(add, "play-waiting-menu-focus", Pair::None);
+        add(SETTLE, act(Action::Left));
+        reach(add, |_, ui| ui.global::<PlayView>().get_first_to() == 2);
+        add(SETTLE, act(Action::Confirm));
     }
     // The host sets the match's settings before anyone has come: Open setups on (the match the walk plays has
-    // them: both builds show in it). (The pointer's way: on a desktop the keys are the practice battle's.)
+    // them: both builds show in it). 
     add(SETTLE, step(|app| app.with_screen(ScreenId::Play, |s, shell| s.step(shell, Control::LobbyOpen, 0, 1))));
     reach(add, |_, ui| waiting(ui) && ui.global::<PlayView>().get_open());
     shot(add, "play-waiting-open-setups", Pair::None);
 
     // The second player joins by the code: the lobby, on the settings the host set while it waited. The focus a
     // step along; a setting changed under it (the match's, then the player's own).
+    // (On a phone from the practice battle, PRACTICE pressed again: it says that they came, and counts to the lobby.)
+    if phone {
+        add(SETTLE, press(Control::WaitTrain));
+        reach(add, |app, _| practicing(app));
+    }
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::Weak))));
-    reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
+    reach(add, |_, ui| ui.global::<PlayView>().get_joined() > 0 && ui.global::<PlayView>().get_their_present());
+    add(500, step(|_| {}));
+    shot(add, "play-joined", Pair::None);
+    reach(add, |app, ui| app.shell.battle.is_none() && ui.global::<PlayView>().get_joined() == 0);
+    reach(add, |_, ui| together(ui));
     reach(add, |_, ui| ui.global::<PlayView>().get_open() && with_rig(|rig| rig.peer.as_ref().and_then(|p| p.lobby.as_ref()).is_some_and(|l| l.settings().open_setups)) == Some(true));
     add(SETTLE, focus(Control::LobbyReady, 0));
     shot(add, "play-lobby", Pair::First);
@@ -875,7 +887,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     let senior = || nettai_match::ruleset::Name::Preset("senior".into());
     add(SETTLE, focus(Control::LobbyRuleset, 0));
     shot(add, "play-lobby-ruleset", Pair::First);
-    add(SETTLE, act(Action::Right));
+    add(SETTLE, step(|app| app.with_screen(ScreenId::Play, |s, shell| s.step(shell, Control::LobbyRuleset, 0, 1))));
     reach(add, move |_, _| with_rig(|rig| rig.peer.as_ref().and_then(|p| p.lobby.as_ref()).is_some_and(|l| l.settings().ruleset.name == senior())) == Some(true));
     shot(add, "play-lobby-ruleset-senior", Pair::Second);
     add(SETTLE, press(Control::LobbyChange));
@@ -930,24 +942,15 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     reach(add, |_, ui| waiting(ui));
     shot(add, "play-waiting-direct", Pair::None);
     add(SETTLE, step(|app| come(app, Comes::Joining(Brings::New))));
-    reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
+    reach(add, |_, ui| together(ui));
     add(SETTLE, press(Control::LobbyLeave));
     reach(add, |_, ui| part(ui) == PlayPart::Builds);
 
-    // An invite canceled from the lobby while its practice runs (on a phone, its practice stopped from the menu
-    // first, since it covers the lobby): the builds again.
+    // An invite canceled from its practice battle's menu: the builds again.
     add(SETTLE, press(Control::Invite));
-    reach(add, |_, ui| waiting(ui));
-    if phone {
-        add(SETTLE, press(Control::WaitTrain));
-        reach(add, |app, _| practicing(app));
-        add(SETTLE, step(|app| app.shell.open_menu()));
-        add(SETTLE, press_at(Control::MenuRowsAdded, 0));
-        reach(add, |app, ui| app.shell.battle.is_none() && waiting(ui));
-    } else {
-        reach(add, |app, _| practicing(app));
-    }
-    add(SETTLE, press(Control::WaitCancel));
+    reach(add, |app, ui| waiting(ui) && practicing(app));
+    add(SETTLE, step(|app| app.shell.open_menu()));
+    add(SETTLE, press(Control::MenuExit));
     reach(add, |app, ui| app.shell.battle.is_none() && part(ui) == PlayPart::Builds);
 
     // The other player comes with a build that breaks a rule: its own lobby won't make it ready, and this
@@ -973,7 +976,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, step(|app| app.input(crate::shell::NavInput::Edited(peer_code().unwrap_or_default().to_lowercase()))));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, press(Control::Join));
-    reach(add, |_, ui| part(ui) == PlayPart::Lobby && ui.global::<PlayView>().get_their_present());
+    reach(add, |_, ui| together(ui));
     add(SETTLE, focus(Control::LobbyReady, 0));
     shot(add, "play-lobby-joined", Pair::None);
     add(SETTLE, peer(|p| p.wishes.ready = true));

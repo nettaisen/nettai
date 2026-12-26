@@ -825,7 +825,6 @@ impl Replays {
             recorder: None,
             opponent: cards[1].name.clone(),
             cards: Some(cards),
-            full: false,
             music: crate::battle::BattleMusic::Background,
             gate: None,
         });
