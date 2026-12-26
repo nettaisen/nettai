@@ -179,9 +179,9 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Me => Some(0),
             Kind::Foe => Some(1),
             Kind::Switch(k) => Some(2 + k as usize),
-            Kind::Menu => Some(4),
+            Kind::Clock => Some(4),
             Kind::Gauge => Some(5),
-            Kind::Clock => Some(6),
+            Kind::Menu => Some(6),
             Kind::Buster => Some(7),
             // (By its slot, 8 to 11, so one that goes moves no other's.)
             Kind::Chip | Kind::Button(_) if i.beside => i.slot.map(|s| BESIDE + s as usize - 8).filter(|&row| row < FORMS),
