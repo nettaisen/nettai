@@ -589,7 +589,9 @@ impl Deck {
             out.push(Item { keys: Keys::L, ..Item::new(Kind::Custom, places.custom) });
         }
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
-        out.push(Item { value: b.round.turn as i32, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.strip) });
+        // (The count goes up as a custom screen opens: before the first it is
+        // the first turn already.)
+        out.push(Item { value: b.round.turn.max(1) as i32, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.strip) });
         // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.strip));

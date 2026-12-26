@@ -486,6 +486,8 @@ fn the_strip_says_the_turn() {
     let gauge = |p: &Player| item(p, |i| i.kind == Kind::Gauge).unwrap().most;
     let turn = |p: &Player| item(p, |i| i.kind == Kind::Clock).unwrap().value;
     let clock = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.on, i.dim)).unwrap();
+    until(&mut p, "the strip", |p| item(p, |i| i.kind == Kind::Clock).is_some());
+    assert_eq!((p.battle().round.turn, turn(&p)), (0, 1), "before the first custom screen");
     until(&mut p, "the custom screen", chooses);
     assert_eq!((clock(&p), turn(&p), gauge(&p)), ((true, false), 1, 0));
     click(&mut p, Target::Slot(OK_SLOT));
