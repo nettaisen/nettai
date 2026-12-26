@@ -31,7 +31,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 - **The battle stopped** for the custom screen: the field is dark under the deck and the clock says Custom beside
   the seconds left, or Waiting once the player has sent their choice.
-- **The menu** opens from the clock by touch: the whole clock is the button, with the menu's mark at its end.
+- **The menu** opens from the clock by touch: the whole clock is the button, with a gear at its end.
 - **The connection** of an online match shows only when it matters: a warning by the clock while it is poor and a moment
   after (`LinkHistory::warns`), and while the link is down, how long in the opponent's name's place. A press on the
   opponent's plate opens its panel at any time.

@@ -875,7 +875,7 @@ component Gauge inherits Rectangle {
 // The time left to choose, or the turn.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
-    // (What is said is as wide everywhere: the rest, by touch, is the menu's mark.)
+    // (What is said is as wide everywhere: the rest, by touch, is the menu's gear.)
     property <length> said: min(root.width, 126px);
     property <bool> last: root.item.most > 0 && root.item.value <= 10;
     // (Lit at each of the last seconds.)
@@ -944,7 +944,7 @@ component PadPiece inherits Rectangle {
     }
 }
 
-// The menu's button is the clock: its mark at the clock's end, after a line.
+// The menu's button is the clock: a gear at the clock's end, after a line.
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
     Cut {
@@ -965,12 +965,17 @@ component MenuPiece inherits Rectangle {
         background: Theme.line;
     }
 
-    for i in 3: Rectangle {
-        x: parent.width - 23px;
-        y: parent.height / 2 - 1px + (i - 1) * 5px;
-        width: 13px;
-        height: 2px;
-        background: Theme.muted;
+    // (A gear.)
+    Path {
+        x: parent.width - 25px;
+        y: (parent.height - self.height) / 2;
+        width: 17px;
+        height: 17px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: Theme.muted;
+        fill-rule: evenodd;
+        commands: "M 9.8 3.9 L 10.1 0.7 L 13.9 0.7 L 14.2 3.9 L 16.1 4.7 L 18.6 2.6 L 21.4 5.4 L 19.3 7.9 L 20.1 9.8 L 23.3 10.1 L 23.3 13.9 L 20.1 14.2 L 19.3 16.1 L 21.4 18.6 L 18.6 21.4 L 16.1 19.3 L 14.2 20.1 L 13.9 23.3 L 10.1 23.3 L 9.8 20.1 L 7.9 19.3 L 5.4 21.4 L 2.6 18.6 L 4.7 16.1 L 3.9 14.2 L 0.7 13.9 L 0.7 10.1 L 3.9 9.8 L 4.7 7.9 L 2.6 5.4 L 5.4 2.6 L 7.9 4.7 Z M 15.6 13.5 L 13.5 15.6 L 10.5 15.6 L 8.4 13.5 L 8.4 10.5 L 10.5 8.4 L 13.5 8.4 L 15.6 10.5 Z";
     }
 }
 

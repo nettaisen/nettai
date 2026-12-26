@@ -26,7 +26,7 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 /// The slots that are always chips of the hand; the next two are chips of a
 /// larger hand, or the rules' buttons.
 const HAND: usize = 8;
-/// How wide the clock is, whatever it says; what the menu's mark adds to it
+/// How wide the clock is, whatever it says; what the menu's gear adds to it
 /// where a press on it opens the menu; and the gap to the host's warning.
 const CLOCK: f32 = 126.0;
 const CLOCK_MENU: f32 = 30.0;
@@ -585,7 +585,7 @@ impl Deck {
         let (value, most) = left.map_or((b.round.turn as i32, 0), |t| (t.div_ceil(60) as i32, 1));
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
         out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.clock) });
-        // (By touch the clock is the menu's button, with its mark.)
+        // (By touch the clock is the menu's button, with a gear.)
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.clock));
         }
