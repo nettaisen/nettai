@@ -264,6 +264,12 @@ fn a_turn_is_played() {
                 until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
                 apart(&p.deck_items(), room);
                 let custom = item(&p, |i| i.kind == Kind::Custom).unwrap();
+                if room.touch {
+                    // (As a GBA's: R over A, and B left of it and no higher.)
+                    let [next, buster] = [Kind::Next, Kind::Buster].map(|k| item(&p, |i| i.kind == k).unwrap().at);
+                    assert!(custom.at.bottom() < next.y && (custom.at.right() - next.right()).abs() < 0.1, "{label}: Custom is where R is");
+                    assert!(buster.middle().0 < next.middle().0 && buster.middle().1 >= next.middle().1, "{label}: the buster is where B is");
+                }
                 press(&mut p, custom.keys);
                 until(&mut p, "the second custom screen", chooses);
                 assert_eq!(p.battle().round.turn, 2, "{label}");

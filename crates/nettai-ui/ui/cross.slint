@@ -1,0 +1,30 @@
+// The direction pad on the screen, the same one in both battle layouts (the deck's: deck.slint; the classic pads:
+// screens/battle.slint): a solid cross of four keys, each its layout's to place and to press.
+
+import { Theme } from "theme.slint";
+
+// One of the cross's four, by its button's bit: right 4, left 5, up 6, down 7. The middle is drawn with up.
+export component CrossKey inherits Rectangle {
+    in property <int> button;
+    in property <bool> held;
+    in property <bool> hover;
+    // Over a picture that is to be seen through it.
+    in property <bool> faint;
+    property <brush> fill: Theme.raised.with-alpha(root.faint ? 0.35 : 0.85);
+    background: root.held ? Theme.line.with-alpha(root.faint ? 0.75 : 1) : root.hover ? Theme.raised : root.fill;
+    if root.button == 6: Rectangle {
+        y: parent.height;
+        height: parent.height;
+        background: root.fill;
+    }
+
+    Path {
+        width: parent.width * 0.4;
+        height: self.width;
+        viewbox-width: 14;
+        viewbox-height: 14;
+        fill: Theme.text;
+        opacity: root.faint ? 0.8 : 1;
+        commands: root.button == 4 ? "M 13 7 L 2 1 L 2 13 Z" : root.button == 5 ? "M 1 7 L 12 1 L 12 13 Z" : root.button == 6 ? "M 7 1 L 13 12 L 1 12 Z" : "M 7 13 L 13 2 L 1 2 Z";
+    }
+}

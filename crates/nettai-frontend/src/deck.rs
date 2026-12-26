@@ -312,7 +312,7 @@ impl Room {
                     alone: column(138.0, 114.0),
                     ok: at(x + 1032.0, h - 138.0, 120.0, 114.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
-                    buster: at(x + 1052.0, h - 238.0, 80.0, 80.0),
+                    buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(x, 76.0, 104.0, 53.0), at(x + 108.0, 76.0, 104.0, 53.0)],
@@ -340,7 +340,7 @@ impl Room {
                     ok: at(w - m - 108.0, h - 114.0, 108.0, 100.0),
                     // (Bigger than the column: 50 to a direction, a thumb's.)
                     pad: at(m, h - 162.0, 150.0, 150.0),
-                    buster: at(w - m - 94.0, h - 206.0, 80.0, 80.0),
+                    buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
@@ -354,16 +354,16 @@ impl Room {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
                     strip: at(m, 58.0, w - 2.0 * m, 22.0),
-                    // (Under the pad, by the thumb.)
-                    custom: at(m, h - 82.0, 204.0, 62.0),
+                    // (These three the fight's: `Places::in_fight`.)
+                    custom: Place::default(),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
                     rows: 2,
                     column: [at(m, h - 168.0, 168.0, 56.0), at(m, h - 232.0, 168.0, 56.0)],
                     alone: at(m, h - 232.0, 168.0, 120.0),
                     ok: at(w - m - 178.0, h - 232.0, 178.0, 120.0),
-                    pad: at(m, h - 226.0, 168.0, 168.0),
-                    buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
+                    pad: Place::default(),
+                    buster: Place::default(),
                     // (On the strip under the field, away from the buster.)
                     switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
@@ -382,9 +382,14 @@ impl Room {
     }
 
     /// Where the host's own corner (a practice's settings) goes, down the right side
-    /// under the plates and the chip just used.
-    pub fn corner(&self) -> f32 {
-        self.places(0).telops[1].bottom() + 8.0
+    /// under the plates and the chip just used: how far from the right edge,
+    /// and from the top. By touch Custom is there, but upright: it is beside
+    /// that.
+    pub fn corner(&self) -> (f32, f32) {
+        let margin = if self.shape == Shape::Wide { 64.0 } else { 12.0 };
+        let beside = self.touch && self.shape != Shape::Upright;
+        let right = if beside { self.width - self.places(0).in_fight(self).custom.x + 8.0 } else { margin };
+        (right, self.places(0).telops[1].bottom() + 8.0)
     }
 
     /// Where the host's warning of a poor connection goes: before the strip,
@@ -416,25 +421,32 @@ impl Room {
 impl Places {
     /// The fight's: the cards' area is the queue's, beside the pad where there
     /// is one there; upright the pad and what is pressed beside it have the
-    /// room of the cards' second row.
+    /// room of the cards' second row. By touch each is where the host's pad of
+    /// the console's buttons has the button it is, so a thumb finds it on
+    /// either: Custom R's place (the console opens the screen with either
+    /// shoulder), the next chip A's, the buster B's, left of A and no higher.
     fn in_fight(mut self, room: &Room) -> Places {
         let (w, h) = (room.width, room.height);
         match room.shape {
             Shape::Upright => {
                 let m = self.cards.x;
                 self.cards.h = 112.0;
-                self.pad = Place::new(m, h - 296.0, 204.0, 204.0);
-                self.ok = Place::new(w - m - 142.0, h - 296.0, 142.0, 130.0);
-                self.buster = Place::new(w - m - 122.0, h - 150.0, 102.0, 102.0);
+                let cross = (w - 2.0 * m - 12.0 - 100.0).min(210.0);
+                self.pad = Place::new(m, h - 72.0 - cross, cross, cross);
+                let beside = (w - 2.0 * m - cross - 12.0).min(132.0);
+                let x = w - m - beside;
+                self.custom = Place::new(x, h - 314.0, beside, 48.0);
+                self.ok = Place::new(x, h - 256.0, beside, 106.0);
+                self.buster = Place::new(self.pad.right() + 12.0, h - 142.0, 96.0, 96.0);
             }
             _ if room.touch => {
-                // (Custom is beside the pad, at the queue's far end: its place
-                // is kept, so the queue doesn't move as the gauge fills.)
-                let left = self.pad.right() + self.gap + 5.0;
-                let custom = if room.shape == Shape::Wide { 120.0 } else { 96.0 };
-                self.custom = Place::new(left, self.cards.y, custom, self.cards.h);
-                let from = left + custom + self.gap;
-                (self.cards.x, self.cards.w) = (from, self.cards.right() - from);
+                let (custom, across) = if room.shape == Shape::Wide { ((140.0, 48.0), 96.0) } else { ((124.0, 40.0), 88.0) };
+                // (Over the field, under the other player's telop.)
+                let telop = self.telops[1];
+                self.custom = Place::new(telop.right() - custom.0, telop.bottom() + 5.0, custom.0, custom.1);
+                self.buster = Place::new(self.ok.x - 12.0 - across, self.ok.bottom() - across, across, across);
+                let from = self.pad.right() + self.gap + 5.0;
+                (self.cards.x, self.cards.w) = (from, self.buster.x - 12.0 - from);
             }
             // (After Custom.)
             _ => {

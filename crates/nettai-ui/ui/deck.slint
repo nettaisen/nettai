@@ -10,6 +10,7 @@ import { Hint, HintView, PadButton } from "@tayne/hints.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Pulse } from "motion.slint";
+import { CrossKey } from "cross.slint";
 
 export enum DeckKind {
     me,
@@ -94,6 +95,7 @@ export global DeckView {
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
     in property <length> foot;
     in property <length> corner;
+    in property <length> corner-right;
     // The other player's plate: a press on it opens the connection's panel, online.
     in property <length> foe-x;
     in property <length> foe-y;
@@ -967,38 +969,17 @@ component Clock inherits Rectangle {
     }
 }
 
-// A key of the fight's pad: a direction, solid with its neighbors, or the buster.
-component PadPiece inherits Rectangle {
+// The fight's buster, round.
+component Buster inherits Rectangle {
     in property <DeckItem> item;
-    property <bool> buster: root.item.kind == DeckKind.buster;
     background: root.item.held ? Theme.line : root.item.over ? Theme.raised : Theme.raised.with-alpha(0.85);
-    border-width: root.buster ? 1px : 0px;
+    border-width: 1px;
     border-color: Theme.line;
-    border-radius: root.buster ? self.width / 2 : 0px;
-    // (The cross is solid: up has its middle too.)
-    Rectangle {
-        y: parent.height;
-        height: parent.height;
-        visible: root.item.value == 6 && !root.buster;
-        background: Theme.raised.with-alpha(0.85);
-    }
-
+    border-radius: self.width / 2;
     Line {
-        visible: root.buster;
         width: parent.width;
         text: I18n.upper(@tr("Buster"));
         horizontal-alignment: center;
-    }
-
-    Path {
-        visible: !root.buster;
-        width: parent.width * 0.4;
-        height: self.width;
-        viewbox-width: 14;
-        viewbox-height: 14;
-        fill: Theme.text;
-        // (By its button's bit: right, left, up, down.)
-        commands: root.item.value == 4 ? "M 13 7 L 2 1 L 2 13 Z" : root.item.value == 5 ? "M 1 7 L 12 1 L 12 13 Z" : root.item.value == 6 ? "M 7 1 L 13 12 L 1 12 Z" : "M 7 13 L 13 2 L 1 2 Z";
     }
 }
 
@@ -1188,7 +1169,12 @@ export component DeckPiece inherits Rectangle {
     if root.kind == DeckKind.clock: Clock {
         item: root.item;
     }
-    if root.kind == DeckKind.direction || root.kind == DeckKind.buster: PadPiece {
+    if root.kind == DeckKind.direction: CrossKey {
+        button: root.item.value;
+        held: root.item.held;
+        hover: root.item.over;
+    }
+    if root.kind == DeckKind.buster: Buster {
         item: root.item;
     }
     if root.kind == DeckKind.menu: MenuPiece {

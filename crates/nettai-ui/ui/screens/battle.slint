@@ -9,6 +9,7 @@ import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
 import { LinkWarning, DeckView, DeckPiece } from "../deck.slint";
+import { CrossKey } from "../cross.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -177,20 +178,26 @@ component LinkFacts inherits LinkPanel {
 // it is see-through.
 component PadKey inherits Rectangle {
     in property <string> text;
-    // An arrow, as a path in a box of `glyph`, in place of a text.
-    in property <string> shape;
     in property <int> button;
+    // One of the four directions, a part of the cross.
+    property <bool> direction: root.button >= 4 && root.button <= 7;
     in property <bool> round;
     in property <bool> over;
     in property <length> font-size: 16px;
-    in property <length> glyph: 14px;
     property <length> ax: self.absolute-position.x;
     property <length> ay: self.absolute-position.y;
     property <bool> held: Shell.pad-held.length > root.button && Shell.pad-held[root.button];
     function place() {
         Shell.pad-key(root.button, root.ax, root.ay, self.width, self.height);
     }
+    if root.direction: CrossKey {
+        button: root.button;
+        held: root.held;
+        faint: root.over;
+    }
+
     Rectangle {
+        visible: !root.direction;
         background: root.held ? Theme.line : Theme.raised;
         border-width: 1px;
         border-color: Theme.line;
@@ -207,16 +214,6 @@ component PadKey inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         opacity: root.over ? 0.8 : 1;
-    }
-
-    Path {
-        width: root.glyph;
-        height: root.glyph;
-        commands: root.shape;
-        fill: Theme.text;
-        opacity: root.over ? 0.8 : 1;
-        viewbox-width: 14;
-        viewbox-height: 14;
     }
 
     touch := TouchArea {
@@ -522,8 +519,6 @@ component TouchPad inherits Rectangle {
         y: root.square-y;
         width: root.key;
         height: root.key;
-        glyph: 18px * root.scale;
-        shape: "M 7 1 L 13 12 L 1 12 Z";
         button: 6;
     }
 
@@ -532,8 +527,6 @@ component TouchPad inherits Rectangle {
         y: root.square-y + root.key;
         width: root.key;
         height: root.key;
-        glyph: 18px * root.scale;
-        shape: "M 1 7 L 12 1 L 12 13 Z";
         button: 5;
     }
 
@@ -542,8 +535,6 @@ component TouchPad inherits Rectangle {
         y: root.square-y + root.key;
         width: root.key;
         height: root.key;
-        glyph: 18px * root.scale;
-        shape: "M 13 7 L 2 1 L 2 13 Z";
         button: 4;
     }
 
@@ -552,8 +543,6 @@ component TouchPad inherits Rectangle {
         y: root.square-y + 2 * root.key;
         width: root.key;
         height: root.key;
-        glyph: 18px * root.scale;
-        shape: "M 7 13 L 13 2 L 1 2 Z";
         button: 7;
     }
 
@@ -606,12 +595,13 @@ component TouchOverlay inherits Rectangle {
     property <length> u: self.height / 100;
     property <length> margin: 3 * root.u;
     // A direction's key, and the square the four make.
-    property <length> key: 12.5 * root.u;
-    property <length> pad-top: (self.height - 3 * root.key) / 2 + 4 * root.u;
+    // (Where the deck's fight has them, at its size: `Room::places` in nettai-frontend's deck.rs.)
+    property <length> key: Theme.sideways ? 50px : 56px;
+    property <length> pad-x: Theme.sideways ? 12px : (self.width - 1152px) / 2;
+    property <length> pad-top: self.height - (Theme.sideways ? 12px : 24px) - 3 * root.key;
     property <length> face: 17 * root.u;
     property <length> foot-y: self.height - root.margin - 8.5 * root.u;
     property <length> text-size: 4.5 * root.u;
-    property <length> glyph: 4.5 * root.u;
     PadKey {
         x: root.margin;
         y: root.margin;
@@ -637,56 +627,48 @@ component TouchOverlay inherits Rectangle {
     }
 
     PadKey {
-        x: root.margin + root.key;
+        x: root.pad-x + root.key;
         y: root.pad-top;
         width: root.key;
         height: root.key;
         over: true;
-        glyph: root.glyph;
-        shape: "M 7 1 L 13 12 L 1 12 Z";
         button: 6;
         visible: !Shell.pad-gives-way;
     }
 
     PadKey {
-        x: root.margin;
+        x: root.pad-x;
         y: root.pad-top + root.key;
         width: root.key;
         height: root.key;
         over: true;
-        glyph: root.glyph;
-        shape: "M 1 7 L 12 1 L 12 13 Z";
         button: 5;
         visible: !Shell.pad-gives-way;
     }
 
     PadKey {
-        x: root.margin + 2 * root.key;
+        x: root.pad-x + 2 * root.key;
         y: root.pad-top + root.key;
         width: root.key;
         height: root.key;
         over: true;
-        glyph: root.glyph;
-        shape: "M 13 7 L 2 1 L 2 13 Z";
         button: 4;
         visible: !Shell.pad-gives-way;
     }
 
     PadKey {
-        x: root.margin + root.key;
+        x: root.pad-x + root.key;
         y: root.pad-top + 2 * root.key;
         width: root.key;
         height: root.key;
         over: true;
-        glyph: root.glyph;
-        shape: "M 7 13 L 13 2 L 1 2 Z";
         button: 7;
         visible: !Shell.pad-gives-way;
     }
 
     PadKey {
         x: root.width - root.margin - root.face;
-        y: 31 * root.u;
+        y: root.foot-y - 2 * root.u - 2 * root.face - 2 * root.u;
         width: root.face;
         height: root.face;
         over: true;
@@ -698,7 +680,7 @@ component TouchOverlay inherits Rectangle {
 
     PadKey {
         x: root.width - root.margin - root.face - 19 * root.u;
-        y: 50 * root.u;
+        y: root.foot-y - 2 * root.u - root.face;
         width: root.face;
         height: root.face;
         over: true;
@@ -709,7 +691,7 @@ component TouchOverlay inherits Rectangle {
     }
 
     PadKey {
-        x: root.margin;
+        x: root.pad-x + 3 * root.key + 2 * root.u;
         y: root.foot-y;
         width: 21 * root.u;
         height: 8.5 * root.u;

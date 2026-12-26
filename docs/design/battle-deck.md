@@ -25,7 +25,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
-| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
+| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
@@ -79,8 +79,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   clicks; moving and the buster are the keyboard's.
 - **Touch**: the same, and the fight's pad: a solid cross of four directions (there is no diagonal in the games) and
   the buster. The pad takes each finger for itself, and a thumb that slides past the cross keeps its direction.
-  Held sideways the cross is wider than the column, and the queue starts after it; upright the pad, the next chip and
-  the buster have the room of the cards' second row.
+  Held sideways the cross is wider than the column, and the queue starts after it, up to the buster; upright the pad,
+  the next chip and the buster have the room of the cards' second row.
+  The two battle layouts are played alike: each button is where the classic pad has the GBA's button it is. The cross is
+  the same one (`CrossKey`, `ui/cross.slint`), of the same size in the same place; Custom is at R's, the next chip at A's,
+  the buster at B's, left of A and no higher (so sideways it isn't over the field).
 - **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
   they go round it. A chooses, B takes the last pick back, START goes to OK, R describes, L is the no-running
   message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.

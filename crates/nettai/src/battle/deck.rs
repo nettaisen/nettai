@@ -252,7 +252,9 @@ impl DeckState {
             view.set_shown(true);
         }
         view.set_foot(room.foot().0);
-        view.set_corner(room.corner());
+        let (right, top) = room.corner();
+        view.set_corner_right(right);
+        view.set_corner(top);
         let foe = room.foe();
         view.set_foe_x(foe.x);
         view.set_foe_y(foe.y);

@@ -2806,7 +2806,12 @@ of B, but the square's 210 leave them 136 across, so B is as far left as stays 1
 drops under A as far as keeps them apart (a steeper slope than the GBA's). A phone too short for the full size
 (under about 680 units tall, a party battle's under about 755: an iPhone SE's 673 is 98%) has every button but
 SELECT and START smaller in proportion (`scale`, at least half), so none is over another. Held sideways the pad is
-over the picture's edges (`TouchOverlay`), as before.
+over the picture's edges (`TouchOverlay`): L and R at the top corners, the directions low at the left, A and B low at
+the right, SELECT, MENU and START along the foot, SELECT after the directions.
+
+The directions are one solid cross in both battle layouts (`CrossKey`, `ui/cross.slint`), of one size in one place, and
+the deck's own buttons are where this pad has the GBA's they are (docs/design/battle-deck.md §3), so changing the
+layout moves nothing a thumb knows.
 
 ## 12. Errors and the log
 
