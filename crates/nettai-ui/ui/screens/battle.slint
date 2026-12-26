@@ -844,6 +844,7 @@ export component BattleScreen inherits Rectangle {
     if DeckView.shown: Rectangle {
         for item in DeckView.items: DeckPiece {
             item: item;
+            warns: Shell.connection-shown && Shell.connection-warns && Shell.connection-down < 0;
         }
         TouchArea {
             mouse-cursor: DeckView.hand ? MouseCursor.pointer : MouseCursor.default;

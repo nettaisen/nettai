@@ -71,6 +71,8 @@ export struct DeckItem {
     uses: int,
     value: int,
     most: int,
+    // OK's: the seconds left to press it (0: no limit).
+    seconds: int,
     tone: int,
     // The control that does it, where the player has a keyboard or a gamepad.
     hint: Hint,
@@ -97,10 +99,15 @@ export global DeckView {
     in property <length> foe-y;
     in property <length> foe-width;
     in property <length> foe-height;
-    // Where the warning of a poor link goes, a square.
+    // Where the warning of a poor link goes.
     in property <length> warning-x;
     in property <length> warning-y;
-    in property <length> warning-size;
+    in property <length> warning-width;
+    in property <length> warning-height;
+    // How much later the strip at the top starts while the warning is there.
+    in property <length> warned;
+    // The strip is the menu's button, with a gear at its end.
+    in property <bool> menu;
     // The mouse's cursor is a hand: a click takes what is under it.
     in property <bool> hand;
     // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
@@ -457,6 +464,10 @@ component Main inherits Rectangle {
     property <bool> lit: !root.next && !root.waiting && !root.item.dim;
     // (OK says how many chips it sends; with none picked, how many of the last hand stay.)
     property <bool> counts: root.item.kind == DeckKind.ok && (root.item.value > 0 || root.item.most > 0);
+    // (And how long there is to press it, over that; dark and red for the last seconds.)
+    property <bool> timed: root.item.seconds > 0;
+    property <bool> last: root.timed && root.item.seconds <= 10;
+    property <length> head: root.timed ? 27px : 0px;
     property <color> ink: root.lit || root.cuts ? Theme.action-ink : Theme.text;
     // (The next chip comes to its button from the queue: the button stays.)
     property <length> dx: root.next ? root.item.dx : 0px;
@@ -465,9 +476,10 @@ component Main inherits Rectangle {
         cut: 12px;
         background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
         line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? Theme.action : Theme.line;
-        seq: root.item.value;
+        // (Lit at a pick, and at each of the last seconds.)
+        seq: root.item.value + (root.last ? root.item.seconds * 100 : 0);
         over: root.item.over;
-        light: white;
+        light: root.last ? Theme.bad : white;
     }
 
     if (root.custom || root.cuts) && !root.item.held: Breath { }
@@ -487,9 +499,9 @@ component Main inherits Rectangle {
 
     Line {
         x: 6px + root.dx;
-        y: root.next ? parent.height - 41px + root.dy : 0px;
+        y: root.next ? parent.height - 41px + root.dy : root.head;
         width: parent.width - 12px;
-        height: root.next ? 18px : root.counts ? parent.height * 0.62 : parent.height;
+        height: root.next ? 18px : root.counts ? (parent.height - root.head) * 0.62 : parent.height - root.head;
         text: root.next ? root.item.text : root.custom ? I18n.upper(@tr("Custom")) : root.waiting ? @tr("Waiting…") : I18n.upper(@tr("OK"));
         color: root.ink;
         size: root.next ? 13px : root.waiting ? 14px : root.custom ? 18px : 26px;
@@ -500,7 +512,7 @@ component Main inherits Rectangle {
 
     Line {
         x: 6px + root.dx;
-        y: root.next ? parent.height - 23px + root.dy : parent.height * 0.62;
+        y: root.next ? parent.height - 23px + root.dy : root.head + (parent.height - root.head) * 0.62;
         width: parent.width - 12px;
         height: 18px;
         visible: root.next || root.counts;
@@ -515,6 +527,33 @@ component Main inherits Rectangle {
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    if root.timed: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: root.head - 3px;
+        background: root.last ? Theme.inset : transparent;
+        Line {
+            x: 7px;
+            width: parent.width - 14px;
+            height: parent.height;
+            text: floor(root.item.seconds / 60) + ":" + (mod(root.item.seconds, 60) < 10 ? "0" : "") + mod(root.item.seconds, 60);
+            color: root.last ? Theme.bad : root.ink;
+            size: 18px;
+            font-weight: Theme.display-bold;
+            // (The key's name is at the right.)
+            horizontal-alignment: root.item.hint.key != "" ? left : center;
+        }
+        Rectangle {
+            x: 7px;
+            y: parent.height - 1px;
+            width: parent.width - 14px;
+            height: 1px;
+            visible: !root.last;
+            background: root.ink.with-alpha(0.35);
+        }
     }
 
     if root.cuts: Rectangle {
@@ -554,7 +593,7 @@ component Main inherits Rectangle {
         y: 5px;
         visible: root.lit;
         text: !Nav.pad ? root.item.hint.key : root.item.hint.pad == PadButton.start ? "START" : root.item.hint.pad == PadButton.shoulders ? "L" : "";
-        color: root.ink;
+        color: root.last ? Theme.muted : root.ink;
         opacity: 0.75;
         font-family: Theme.mono;
         font-size: 11px;
@@ -798,113 +837,77 @@ component Telop inherits Rectangle {
     }
 }
 
-// The custom gauge, over the cards: named, and lit whole once it is full.
+// The strip at the top: the custom gauge, lit whole once it is full. The turn is written on it (`Clock`).
 component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
     property <bool> ready: root.full >= 1;
     property <color> lit: #7bf58c;
     property <color> deep: #0f8f46;
-    background: root.ready ? root.deep : Theme.shade;
-    border-width: 1px;
-    border-color: root.ready ? root.lit : Theme.line;
-    // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
-    if root.ready: Rectangle {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
+    Ground {
+        cut: 6px;
+        line-now: root.ready ? root.lit : root.item.on ? Theme.cursor : Theme.line;
+    }
+
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        // (Short of the gear, by touch, or of the cut corner.)
+        width: parent.width - (DeckView.menu ? 34px : 9px);
+        height: parent.height - 6px;
         clip: true;
-        Path {
-            x: Theme.motion ? -24px + mod(animation-tick(), 0.6s) / 0.6s * 24px : -24px;
+        background: root.ready ? root.deep : root.item.most > 0 ? Theme.inset : transparent;
+        // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
+        if root.ready: Path {
+            property <length> stripe: parent.height * 1.5;
+            x: Theme.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
             y: 0;
-            // (At its own size, whatever the bar's height: the bar cuts it.)
-            width: 984px;
-            height: 16px;
+            width: self.stripe * 41;
+            height: parent.height;
             viewbox-width: 984;
             viewbox-height: 16;
             fill: root.lit;
             commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z";
         }
-    }
-    if root.ready: Rectangle {
-        x: 0;
-        width: label.width + 14px;
-        background: root.deep;
-        border-width: 1px;
-        border-color: root.lit;
-    }
-    full-now := Pulse {
-        seq: root.ready ? 1 : 0;
-        duration: Theme.set-piece;
-    }
-
-    Rectangle {
-        visible: root.ready && full-now.v > 0;
-        background: white;
-        opacity: full-now.v;
-    }
-
-    label := Text {
-        x: 7px;
-        height: parent.height;
-        text: I18n.upper(@tr("Custom"));
-        color: root.ready ? white : Theme.text;
-        font-family: Theme.display;
-        font-size: parent.height - 3px;
-        font-weight: Theme.display-bold;
-        letter-spacing: 1px;
-        vertical-alignment: center;
-    }
-
-    Rectangle {
-        x: label.x + label.width + 7px;
-        y: 3px;
-        width: parent.width - self.x - 4px;
-        height: parent.height - 6px;
-        background: Theme.inset;
-        visible: !root.ready;
-        Rectangle {
+        // (Clear under the turn.)
+        if root.ready: Rectangle {
+            width: 100px;
+            background: root.deep;
+        }
+        if !root.ready: Rectangle {
             x: 0;
             width: parent.width * root.full;
-            background: Theme.cursor;
+            background: Theme.cursor.mix(Theme.inset, 0.5);
+            Rectangle {
+                x: parent.width - self.width;
+                width: min(2px, parent.width);
+                background: Theme.cursor;
+            }
+        }
+        full-now := Pulse {
+            seq: root.ready ? 1 : 0;
+            duration: Theme.set-piece;
+        }
+
+        Rectangle {
+            visible: root.ready && full-now.v > 0;
+            background: white;
+            opacity: full-now.v;
         }
     }
 }
 
-// The time left to choose, or the turn.
+// The turn, on the gauge; or that the player has chosen and the battle waits.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
-    // (What is said is as wide everywhere: the rest, by touch, is the menu's gear.)
-    property <length> said: min(root.width, 126px);
-    property <bool> last: root.item.most > 0 && root.item.value <= 10;
-    // (Lit at each of the last seconds.)
-    Ground {
-        line-now: root.last ? Theme.bad : root.item.on ? Theme.cursor : Theme.line;
-        seq: root.last ? root.item.value : -1;
-        light: Theme.bad;
-    }
-
-    // (On the custom screen: its name, or once the player has chosen that it waits, and the seconds left where there is a limit.)
-    if root.item.on: Line {
-        x: 10px;
-        width: root.item.most > 0 ? root.said - 54px : root.said - 20px;
-        height: parent.height;
-        text: I18n.upper(root.item.dim ? @tr("Waiting") : @tr("Custom"));
-        color: Theme.cursor;
-        size: 15px;
-        font-weight: Theme.display-bold;
-        horizontal-alignment: root.item.most > 0 ? left : center;
-    }
-
     Line {
-        visible: !root.item.on || root.item.most > 0;
-        x: root.item.on ? root.said - 46px : 4px;
-        text: root.item.most > 0 ? root.item.value : I18n.upper(@tr("Turn {}", root.item.value));
-        width: root.item.on ? 36px : root.said - 8px;
+        x: 6px;
+        width: parent.width - (DeckView.menu ? 40px : 12px);
         height: parent.height;
-        color: root.item.most > 0 && root.item.value <= 10 ? Theme.bad : Theme.text;
-        size: root.item.most > 0 ? 22px : 15px;
+        text: I18n.upper(root.item.dim ? @tr("Waiting") : @tr("Turn {}", root.item.value));
+        color: root.item.on ? Theme.cursor : Theme.text;
+        size: 14px;
+        font-weight: Theme.display-bold;
         horizontal-alignment: center;
     }
 }
@@ -944,11 +947,11 @@ component PadPiece inherits Rectangle {
     }
 }
 
-// The menu's button is the clock: a gear at the clock's end, after a line.
+// The menu's button is the strip at the top: a gear at its end, after a line.
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
     Cut {
-        cut: 9px;
+        cut: 6px;
         background: Theme.text.with-alpha(root.item.down ? 0.2 : 0.12);
         line: Theme.cursor;
         opacity: root.item.over || root.item.down ? 1 : 0;
@@ -967,10 +970,10 @@ component MenuPiece inherits Rectangle {
 
     // (A gear.)
     Path {
-        x: parent.width - 25px;
+        x: parent.width - 23px;
         y: (parent.height - self.height) / 2;
-        width: 17px;
-        height: 17px;
+        width: 15px;
+        height: 15px;
         viewbox-width: 24;
         viewbox-height: 24;
         fill: Theme.muted;
@@ -1066,13 +1069,14 @@ component Description inherits Rectangle {
     }
 }
 
-// The link is poor: four bars, one lit, by the clock. There only then.
+// The link is poor: four bars, one lit, by the strip. There only then.
 export component LinkWarning inherits Rectangle {
     x: DeckView.warning-x;
     y: DeckView.warning-y;
-    width: DeckView.warning-size;
-    height: self.width;
+    width: DeckView.warning-width;
+    height: DeckView.warning-height;
     Ground {
+        cut: min(9px, root.height * 0.27);
         line-now: Theme.bad;
     }
 
@@ -1087,6 +1091,9 @@ export component LinkWarning inherits Rectangle {
 
 export component DeckPiece inherits Rectangle {
     in property <DeckItem> item;
+    // The warning of a poor link is there: the strip starts after it.
+    in property <bool> warns;
+    property <length> after: root.warns && (root.kind == DeckKind.gauge || root.kind == DeckKind.clock || root.kind == DeckKind.menu) ? DeckView.warned : 0px;
     property <DeckKind> kind: root.item.kind;
     // (A dark chip offered in the buttons' column is as wide as they are.)
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
@@ -1097,10 +1104,10 @@ export component DeckPiece inherits Rectangle {
         duration: Theme.quick;
         easing: ease-out;
     }
-    x: root.item.x + (root.kind == DeckKind.next ? 0px : root.item.dx);
+    x: root.item.x + root.after + (root.kind == DeckKind.next ? 0px : root.item.dx);
     y: root.item.y + root.lift + (root.kind == DeckKind.next ? 0px : root.item.dy);
     opacity: root.item.shows;
-    width: root.item.width;
+    width: root.item.width - root.after;
     height: root.item.height;
     if (root.kind == DeckKind.chip || root.kind == DeckKind.blank) && !root.beside: Card {
         item: root.item;

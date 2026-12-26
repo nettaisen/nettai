@@ -12,7 +12,7 @@ use nettai_battle::custom::layer::Target;
 use nettai_content_api::ChipHandle;
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
-use nettai_frontend::deck::{Item, Kind, Room, Shape};
+use nettai_frontend::deck::{Item, Kind, Place, Room, Shape};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::pictures::Image;
@@ -179,8 +179,9 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Me => Some(0),
             Kind::Foe => Some(1),
             Kind::Switch(k) => Some(2 + k as usize),
-            Kind::Clock => Some(4),
-            Kind::Gauge => Some(5),
+            // (The turn over the gauge.)
+            Kind::Gauge => Some(4),
+            Kind::Clock => Some(5),
             Kind::Menu => Some(6),
             Kind::Buster => Some(7),
             // (By its slot, 8 to 11, so one that goes moves no other's.)
@@ -260,7 +261,10 @@ impl DeckState {
         let warning = room.warning();
         view.set_warning_x(warning.x);
         view.set_warning_y(warning.y);
-        view.set_warning_size(warning.h);
+        view.set_warning_width(warning.w);
+        view.set_warning_height(warning.h);
+        view.set_warned(room.warned());
+        view.set_menu(room.touch);
         let items = player.deck_items();
         view.set_paused(items.iter().any(|i| i.kind == Kind::Clock && i.on));
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
@@ -268,7 +272,7 @@ impl DeckState {
             Press::Key(bit) => Some((bit, Rect { x: corner.0 + i.at.x, y: corner.1 + i.at.y, w: i.at.w, h: i.at.h })),
             Press::Menu => None,
         }));
-        let on = |p: Option<(f32, f32)>, i: &Item| p.is_some_and(|(x, y)| i.at.holds(x, y)) && takes(i);
+        let on = |p: Option<(f32, f32)>, i: &Item| p.is_some_and(|(x, y)| reach(i).holds(x, y)) && takes(i);
         view.set_hand(items.iter().any(|i| on(self.over, i)));
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
@@ -341,6 +345,7 @@ impl DeckState {
             uses: i.uses as i32,
             value: i.value,
             most: i.most,
+            seconds: i.seconds as i32,
             tone: i.tone as i32,
             ..Default::default()
         };
@@ -440,7 +445,7 @@ impl DeckState {
     /// the custom screen's to take. True as well for the menu's.
     pub fn point(&mut self, player: &mut Player, touch: &mut TouchPad, kind: PointerKind, button: PointerButton, x: f32, y: f32) -> Option<Press> {
         self.keyed = false;
-        let under = player.deck_items().iter().find(|i| i.at.holds(x, y)).and_then(press_of);
+        let under = player.deck_items().iter().find(|i| reach(i).holds(x, y)).and_then(press_of);
         self.over = (!matches!(kind, PointerKind::Left | PointerKind::Cancel)).then_some((x, y));
         match kind {
             PointerKind::Down => self.down = Some((x, y)),
@@ -466,6 +471,14 @@ impl DeckState {
     /// The keys or a gamepad hold something: they are what is played with.
     pub fn keyed(&mut self, held: Buttons) {
         self.keyed |= !held.is_empty();
+    }
+}
+
+/// Where a press is an item's: its place, and round the menu's slim strip as much as a finger needs.
+fn reach(i: &Item) -> Place {
+    match i.kind {
+        Kind::Menu => Place::new(i.at.x, i.at.y - 9.0, i.at.w, i.at.h + 18.0),
+        _ => i.at,
     }
 }
 

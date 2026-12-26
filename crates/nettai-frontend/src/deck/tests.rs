@@ -464,19 +464,36 @@ fn the_hand_is_in_the_games_cells() {
     }
 }
 
-/// The clock says the custom screen's name while the player chooses, and that
-/// the battle waits from their OK to the fight.
+/// The strip at the top says the turn while the player chooses, and that the
+/// battle waits from their OK to the fight; it is clear of the plates and the
+/// warning's place, and the gauge fills it in the fight alone.
 #[test]
-fn the_clock_waits_once_the_choice_is_sent() {
+fn the_strip_says_the_turn() {
+    for room in [WIDE, SIDEWAYS, UPRIGHT] {
+        let mut p = player("exe6", &PLAIN, "", room);
+        until(&mut p, "the custom screen", chooses);
+        let at = |kind| item(&p, |i| i.kind == kind).unwrap().at;
+        let mut across = vec![at(Kind::Gauge)];
+        if room.shape != Shape::Upright {
+            across.extend([at(Kind::Me), at(Kind::Foe), room.warning()]);
+            across.sort_by(|a, b| a.x.total_cmp(&b.x));
+            assert!(across.windows(2).all(|w| w[0].right() < w[1].x), "{across:?}");
+        } else {
+            assert!(across[0].y > at(Kind::Me).bottom());
+        }
+    }
     let mut p = player("exe6", &PLAIN, "", WIDE);
+    let gauge = |p: &Player| item(p, |i| i.kind == Kind::Gauge).unwrap().most;
+    let turn = |p: &Player| item(p, |i| i.kind == Kind::Clock).unwrap().value;
     let clock = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.on, i.dim)).unwrap();
     until(&mut p, "the custom screen", chooses);
-    assert_eq!(clock(&p), (true, false));
+    assert_eq!((clock(&p), turn(&p), gauge(&p)), ((true, false), 1, 0));
     click(&mut p, Target::Slot(OK_SLOT));
     until(&mut p, "the choice sent", |p| item(p, |i| i.kind == Kind::Waiting).is_some());
     assert_eq!(clock(&p), (true, true));
     until(&mut p, "the fight", fights);
-    assert_eq!(clock(&p), (false, false));
+    assert_eq!((clock(&p), turn(&p)), ((false, false), 1));
+    assert!(gauge(&p) > 0);
 }
 
 /// A party battle's switches are on the deck, on the custom screen and in the

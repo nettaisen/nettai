@@ -26,13 +26,15 @@ netplay and the games' content know nothing of it: two players can each have eit
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
 | By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end, beside the pad by touch, and upright under the pad |
-| Right | OK, with how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
-| Top | The player's emotion window and HP, the opponent's name and HP, the seconds left | The turn |
+| Right | OK, with the time left to press it where the round has a limit, and how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
+| Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
-- **The battle stopped** for the custom screen: the field is dark under the deck and the clock says Custom beside
-  the seconds left, or Waiting once the player has sent their choice.
-- **The menu** opens from the clock by touch: the whole clock is the button, with a gear at its end.
-- **The connection** of an online match shows only when it matters: a warning by the clock while it is poor and a moment
+- **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
+  or upright a row of its own under them. The turn stays there on the custom screen, the gauge empty, until the player has sent their choice: then it says Waiting.
+- **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
+  the turn read as another turn), dark and red for the last ten seconds.
+- **The menu** opens from the strip by touch: all of it is the button, a little past its edges too, with a gear at its end.
+- **The connection** of an online match shows only when it matters: a warning by the strip (upright at its start, the strip that much shorter) while it is poor and a moment
   after (`LinkHistory::warns`), and while the link is down, how long in the opponent's name's place. A press on the
   opponent's plate opens its panel at any time.
 - **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
@@ -62,7 +64,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
 - A new deal's cards, the forms, a description and Custom show in their places, a deal's one after another.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed, and a pick lights its card. The HP bar
-  leaves what was lost a moment. Custom breathes while it waits, and the clock is lit at each of its last ten seconds.
+  leaves what was lost a moment. Custom breathes while it waits, and OK is lit at each of the last ten seconds.
 - Each piece has its own row in the window's list for the whole battle (`rows`), so one that comes or goes (a telop,
   Custom) sets off nothing in the others.
 - None of it holds a press or the battle up, and Reduce motion turns all of it off.

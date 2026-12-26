@@ -26,11 +26,8 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 /// The slots that are always chips of the hand; the next two are chips of a
 /// larger hand, or the rules' buttons.
 const HAND: usize = 8;
-/// How wide the clock is, whatever it says; what the menu's gear adds to it
-/// where a press on it opens the menu; and the gap to the host's warning.
-const CLOCK: f32 = 126.0;
-const CLOCK_MENU: f32 = 30.0;
-const CLOCK_GAP: f32 = 8.0;
+/// The gap between the strip at the top, the plates and the host's warning.
+const STRIP_GAP: f32 = 8.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -102,9 +99,10 @@ pub enum Kind {
     /// `value` of `most`: the ticks left to cut in on it (`most` 0: nobody
     /// can).
     Telop(u8),
-    /// The time left to choose, where the round limits it, else the turn.
+    /// The turn, written on the gauge.
     Clock,
-    /// The custom gauge.
+    /// The custom gauge, the strip at the top (`most` 0: it has nothing to
+    /// fill); `on` while the battle is stopped for the custom screen.
     Gauge,
     /// A place for a card with none in it.
     Blank,
@@ -175,10 +173,11 @@ pub struct Item {
     pub regular: bool,
     /// A button's uses left, where it has more than one.
     pub uses: u8,
-    /// A count, and its most: HP, the gauge, the clock's seconds (its most
-    /// 0 where it is the turn), the picks OK sends.
+    /// A count, and its most: HP, the gauge, the turn, the picks OK sends.
     pub value: i32,
     pub most: i32,
+    /// OK's: the seconds left to press it, 0 where the round has no limit.
+    pub seconds: u16,
     /// The HP's color, as the HP box has it (0 plain, 1 healing, 2 low).
     pub tone: u8,
 }
@@ -212,6 +211,7 @@ impl Item {
             uses: 0,
             value: 0,
             most: 0,
+            seconds: 0,
             tone: 0,
         }
     }
@@ -268,9 +268,9 @@ pub struct Deck {
 struct Places {
     me: Place,
     foe: Place,
-    clock: Place,
+    /// The gauge with the turn on it, between the plates or under them.
+    strip: Place,
     custom: Place,
-    gauge: Place,
     /// The cards' area, their gap and their rows.
     cards: Place,
     gap: f32,
@@ -293,9 +293,6 @@ impl Room {
     fn places(&self, buttons: usize) -> Places {
         let (w, h) = (self.width, self.height);
         let at = Place::new;
-        // (One row, as high as the plates.)
-        let wide = if self.touch { CLOCK + CLOCK_MENU } else { CLOCK };
-        let clock = |y: f32, height: f32| at((w - wide) / 2.0, y, wide, height);
         match self.shape {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
@@ -304,9 +301,8 @@ impl Room {
                 Places {
                     me: at(x, 20.0, 212.0, 48.0),
                     foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
-                    clock: clock(20.0, 48.0),
+                    strip: at((w - 480.0) / 2.0, 32.0, 480.0, 24.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
-                    gauge: at(x + 132.0, h - 156.0, 888.0, 15.0),
                     cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
                     rows: 1,
@@ -327,12 +323,13 @@ impl Room {
                 let end = if buttons > 0 { 100.0 } else { 0.0 };
                 let column = |y: f32, height: f32| at(w - m - 208.0, h - y, 92.0, height);
                 let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
+                // (The warning, as high as the plates, has room at its side.)
+                let strip = (w - 2.0 * (m + 188.0 + 40.0 + 2.0 * STRIP_GAP)).min(340.0);
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
-                    clock: clock(10.0, 40.0),
+                    strip: at((w - strip) / 2.0, 19.0, strip, 22.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
-                    gauge: at(m + 116.0, h - 117.0, w - 2.0 * m - 232.0, 13.0),
                     cards,
                     gap: 5.0,
                     rows: 1,
@@ -354,10 +351,9 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
-                    clock: clock(58.0, 42.0),
+                    strip: at(m, 58.0, w - 2.0 * m, 22.0),
                     // (Under the pad, by the thumb.)
                     custom: at(m, h - 82.0, 204.0, 62.0),
-                    gauge: at(m, h - 452.0, w - 2.0 * m, 15.0),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
                     rows: 2,
@@ -367,8 +363,8 @@ impl Room {
                     pad: at(m, h - 226.0, 168.0, 168.0),
                     buster: at(w - m - 88.0, h - 104.0, 88.0, 88.0),
                     // (On the strip under the field, away from the buster.)
-                    switches: [at(m, h - 487.0, 86.0, 32.0), at(m + 90.0, h - 487.0, 86.0, 32.0)],
-                    telops: [at(m, 112.0, 175.0, 50.0), at(w - m - 175.0, 112.0, 175.0, 50.0)],
+                    switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
+                    telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                 }
             }
@@ -378,7 +374,8 @@ impl Room {
     /// Where the deck starts under the field, and where the field's foot
     /// goes over it.
     pub fn foot(&self) -> (f32, f32) {
-        let top = self.places(0).gauge.y;
+        let places = self.places(0);
+        let top = places.cards.y.min(places.ok.y) - if self.shape == Shape::Upright { 10.0 } else { 3.0 };
         (top, top - if self.shape == Shape::Upright { 36.0 } else { 4.0 })
     }
 
@@ -388,11 +385,20 @@ impl Room {
         self.places(0).telops[1].bottom() + 8.0
     }
 
-    /// Where the host's warning of a poor connection goes: before the
-    /// clock, a square as high.
+    /// Where the host's warning of a poor connection goes: before the strip,
+    /// as high as the plates; upright, where the strip is a row of its own,
+    /// over its start (`Room::warned`).
     pub fn warning(&self) -> Place {
-        let clock = self.places(0).clock;
-        Place::new(clock.x - CLOCK_GAP - clock.h, clock.y, clock.h, clock.h)
+        let Places { strip, me, .. } = self.places(0);
+        match self.shape {
+            Shape::Upright => Place::new(strip.x, strip.y, 28.0, strip.h),
+            _ => Place::new(strip.x - STRIP_GAP - me.h, me.y, me.h, me.h),
+        }
+    }
+
+    /// How much later the strip starts while the warning is there.
+    pub fn warned(&self) -> f32 {
+        if self.shape == Shape::Upright { self.warning().w + 6.0 } else { 0.0 }
     }
 
     /// The other player's plate, a press on which is the host's: their
@@ -427,13 +433,14 @@ impl Places {
                 let left = self.pad.right() + self.gap + 5.0;
                 let custom = if room.shape == Shape::Wide { 120.0 } else { 96.0 };
                 self.custom = Place::new(left, self.cards.y, custom, self.cards.h);
-                for (place, left) in [(&mut self.gauge, left), (&mut self.cards, left + custom + self.gap)] {
-                    place.w = place.right() - left;
-                    place.x = left;
-                }
+                let from = left + custom + self.gap;
+                (self.cards.x, self.cards.w) = (from, self.cards.right() - from);
             }
-            // (The queue is as wide as the gauge, after Custom.)
-            _ => (self.cards.x, self.cards.w) = (self.gauge.x, self.gauge.w),
+            // (After Custom.)
+            _ => {
+                let from = self.custom.right() + if room.shape == Shape::Wide { 12.0 } else { 8.0 };
+                (self.cards.x, self.cards.w) = (from, self.cards.right() - from);
+            }
         }
         self
     }
@@ -574,20 +581,18 @@ impl Deck {
             }
         }
         let gauge = b.gauge_for(side) as i32;
-        if p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge {
-            out.push(Item { value: gauge.min(FULL), most: FULL, ..Item::new(Kind::Gauge, places.gauge) });
-        }
+        let fills = p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge;
+        let (value, most) = if fills { (gauge.min(FULL), FULL) } else { (0, 0) };
+        out.push(Item { value, most, on: p.is_some(), ..Item::new(Kind::Gauge, places.strip) });
         let ready = fighting && b.gauge.enabled && gauge >= FULL;
         if ready {
             out.push(Item { keys: Keys::L, ..Item::new(Kind::Custom, places.custom) });
         }
-        let left = p.as_ref().and_then(|p| p.time_left);
-        let (value, most) = left.map_or((b.round.turn as i32, 0), |t| (t.div_ceil(60) as i32, 1));
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
-        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.clock) });
-        // (By touch the clock is the menu's button, with a gear.)
+        out.push(Item { value: b.round.turn as i32, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.strip) });
+        // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
-            out.push(Item::new(Kind::Menu, places.clock));
+            out.push(Item::new(Kind::Menu, places.strip));
         }
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
@@ -694,7 +699,7 @@ impl Deck {
         out.push(match shows {
             true => {
                 let kept = if screen.selection().is_empty() { b.hands[side as usize & 1].remaining() } else { 0 };
-                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, dim: !takes, ..Item::new(Kind::Ok, places.ok) }
+                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes, ..Item::new(Kind::Ok, places.ok) }
             }
             false => Item::new(Kind::Waiting, places.ok),
         });
