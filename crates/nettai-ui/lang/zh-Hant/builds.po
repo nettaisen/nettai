@@ -26,6 +26,10 @@ msgstr "{}（找不到）"
 msgid "Imported as {} {}"
 msgstr "已匯入為{}{}"
 
+# A build's file imported: the ruleset it names isn't one the player has, then the one it is made for instead.
+msgid "Ruleset {0} not found, using {1}"
+msgstr "找不到規則「{0}」，改用{1}"
+
 # ---- The build overview.
 
 msgid "Stats"

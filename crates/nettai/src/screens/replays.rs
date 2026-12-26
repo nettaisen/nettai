@@ -109,6 +109,13 @@ const UP_NEXT_WIDTH: f32 = 360.0;
 const UP_NEXT_ROWS: usize = 5;
 const UP_NEXT_ROOM: f32 = 96.0;
 
+/// What replays chosen in the system's dialog are for, as the screen hears them (`Screen::chosen`).
+const REPLAY_FILES: &str = "replays";
+
+/// EXPORT REPLAY is apart from SHOW FILE: on the desktop, whose files are the player's to see. (On a phone and in a
+/// browser the one button hands the file over.)
+const SHOWS_FILES: bool = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
+
 /// What a replay's menu (a right click on its row) does, and what a queue entry's does: each in its order, DELETE
 /// and REMOVE last, set apart.
 #[derive(Clone, Copy, PartialEq)]
@@ -118,6 +125,7 @@ enum MenuAction {
     AddToStart,
     Export,
     ShowFile,
+    ExportReplay,
     Delete,
     WatchFromHere,
     MoveUp,
@@ -248,6 +256,12 @@ pub struct Replays {
     search: String,
     /// The replay shown beside the list.
     selected: Option<PathBuf>,
+    /// The replay just imported: selected once the folder is found to hold it; and what was wrong with a file that came
+    /// with it, said once the focus is on it (a dialog open before would have it go back to where it was).
+    imported: Option<PathBuf>,
+    refused: Option<UserError>,
+    /// It was found, and the list is to show it.
+    arrived: bool,
     /// Why each file that isn't played isn't: found (and written to the log) once.
     reasons: HashMap<(PathBuf, Stamp), UserError>,
     still: Still,
@@ -552,14 +566,19 @@ impl Replays {
         self.library.entries = entries;
         self.model.set_vec(rows);
         view.set_rows(ModelRc::from(self.model.clone()));
+        // (One just imported, once it is listed.)
+        let arrived = self.imported.take_if(|path| self.rows.iter().any(|&i| self.library.entries[i].path == *path));
+        let came = arrived.is_some();
+        self.arrived |= came;
+        self.selected = arrived.or(self.selected.take());
         // The selected replay: the one it was, if it is still listed, else the first.
         let chosen = self.selected.as_ref().and_then(|path| self.rows.iter().position(|&i| self.library.entries[i].path == *path)).or((!self.rows.is_empty()).then_some(0));
         self.selected = chosen.map(|at| self.library.entries[self.rows[at]].path.clone());
         view.set_chosen(chosen.map_or(-1, |at| at as i32));
         // (The cursor stays on it, wherever its row went.)
         if let (Some(at), Some(focus)) = (chosen, shell.nav.focused())
-            && focus.id == Control::List
-            && focus.index != at as i32
+            && (came || focus.id == Control::List)
+            && (focus.id, focus.index) != (Control::List, at as i32)
         {
             shell.nav.focus(Control::List, at as i32);
         }
@@ -1018,17 +1037,19 @@ impl Replays {
     }
 
     /// What the menu of the replay shown beside the list offers (a right click on its row): a replay's (WATCH, ADD
-    /// TO QUEUE, PLAY NEXT, EXPORT VIDEO where it plays; SHOW FILE, DELETE), or a queue entry's (WATCH
+    /// TO QUEUE, PLAY NEXT, EXPORT VIDEO where it plays; SHOW FILE, EXPORT REPLAY, DELETE), or a queue entry's (WATCH
     /// FROM HERE where it plays; MOVE UP, MOVE DOWN, REMOVE).
     fn menu_actions(&self, shell: &Shell) -> Vec<MenuAction> {
         use MenuAction::*;
         let plays = shell.ui().global::<ReplaysView>().get_playable();
-        match (self.queue_tab, plays) {
-            (false, true) => vec![Watch, AddToQueue, AddToStart, Export, ShowFile, Delete],
-            (false, false) => vec![ShowFile, Delete],
+        let mut actions = match (self.queue_tab, plays) {
+            (false, true) => vec![Watch, AddToQueue, AddToStart, Export, ShowFile, ExportReplay, Delete],
+            (false, false) => vec![ShowFile, ExportReplay, Delete],
             (true, true) => vec![WatchFromHere, MoveUp, MoveDown, Remove],
             (true, false) => vec![MoveUp, MoveDown, Remove],
-        }
+        };
+        actions.retain(|a| SHOWS_FILES || *a != ExportReplay);
+        actions
     }
 
     /// The menu of the replay shown beside the list, by the row a right click was on (`at`): its choice is heard as
@@ -1048,6 +1069,7 @@ impl Replays {
                 MenuAction::AddToStart => view.get_start_word(),
                 MenuAction::Export => view.get_export_word(),
                 MenuAction::ShowFile => view.get_file_word(),
+                MenuAction::ExportReplay => view.get_replay_word(),
                 MenuAction::Delete => view.get_delete(),
                 MenuAction::WatchFromHere => view.get_from_here_word(),
                 MenuAction::MoveUp => view.get_up_word(),
@@ -1084,6 +1106,7 @@ impl Replays {
             Some(MenuAction::AddToStart) => self.enqueue(shell, true, from),
             Some(MenuAction::Export) => self.act(shell, Control::Export),
             Some(MenuAction::ShowFile) => self.act(shell, Control::File),
+            Some(MenuAction::ExportReplay) => self.act(shell, Control::ReplayExport),
             Some(MenuAction::Delete) => self.act(shell, Control::Delete),
             Some(MenuAction::WatchFromHere) => self.watch_queue(shell, self.queue_chosen),
             Some(MenuAction::MoveUp) => self.move_entry(shell, -1),
@@ -1242,9 +1265,63 @@ impl Replays {
                     crate::errors::log(&format!("showing {}", path.display()), &why);
                 }
             }
+            // (A copy of its file, saved where the player says, to be imported elsewhere.)
+            Control::ReplayExport => match nettai_files::read(&path) {
+                Ok(bytes) => {
+                    let kind = shell.ui().global::<ReplaysView>().get_replay_files().to_string();
+                    shell.save_file(&kind, &[nettai_frontend::replay::EXTENSION], &file_name(&path), bytes);
+                }
+                Err(why) => {
+                    crate::errors::log(&format!("exporting {}", path.display()), &why);
+                    shell.fail(UserError::Other);
+                }
+            },
             Control::Delete => self.ask_delete(shell),
             Control::WatchMore => self.open_watch_menu(shell, self.sheet),
             _ => {}
+        }
+    }
+
+    /// Replays at `paths` kept with the player's own (`crate::replays::import`), the last selected once the folder is
+    /// listed again: in its game, selected for it where it is another's, with nothing searched or left out. A file
+    /// that isn't a replay doesn't stop the others: the first such is said once they are in.
+    fn import(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
+        let folder = crate::replays::folder();
+        let (mut last, mut refused) = (None, None);
+        for path in paths {
+            let doing = format!("importing the replay {}", path.display());
+            let kept = crate::replays::read_bytes(path).and_then(|bytes| crate::replays::import(&bytes, &file_name(path), &folder, &self.library.entries));
+            match kept {
+                Ok(kept) => last = Some(kept),
+                Err(crate::replays::ImportError::Read(why)) => {
+                    refused.get_or_insert(UserError::of_replay_read(&doing, &why));
+                }
+                Err(crate::replays::ImportError::Write(why)) => {
+                    crate::errors::log(&doing, &why);
+                    refused.get_or_insert(UserError::Other);
+                }
+            }
+        }
+        if let Some((path, game)) = last {
+            self.imported = Some(path);
+            self.refused = refused.take();
+            self.online_only = false;
+            self.search.clear();
+            shell.ui().global::<ReplaysView>().set_search(Default::default());
+            self.set_tab(shell, false);
+            self.library.list(&folder);
+            if shell.game() != Some(game.as_str()) {
+                if shell.games.playable().contains(&game) {
+                    shell.select_game(&game);
+                } else {
+                    // (It isn't listed here to come.)
+                    self.refused = None;
+                    refused = Some(UserError::ReplayOtherGame { game: Shell::game_name(&game) });
+                }
+            }
+        }
+        if let Some(error) = refused {
+            shell.fail(error);
         }
     }
 
@@ -1281,9 +1358,18 @@ impl Replays {
 }
 
 impl Screen for Replays {
-    /// Where the export's video goes, as Save as asked; or its file, made as EXPORT asked (in the browser, in the
+    fn dropped(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
+        if self.watching.is_none() && self.opening.is_none() {
+            self.import(shell, paths);
+        }
+    }
+
+    /// Replays chosen to import; where the export's video goes, as Save as asked; or its file, made as EXPORT asked (in the browser, in the
     /// page's storage till it is whole).
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
+        if purpose == REPLAY_FILES {
+            return self.import(shell, paths);
+        }
         let Some(export) = self.export.as_mut() else { return };
         match purpose {
             export::VIDEO_FILE => export.chosen_file(shell),
@@ -1408,6 +1494,10 @@ impl Screen for Replays {
                 }
             }
             Control::Tab => self.set_tab(shell, index == 1),
+            Control::ReplayImport => {
+                let kind = shell.ui().global::<ReplaysView>().get_replay_files().to_string();
+                shell.choose_files(&kind, &[nettai_frontend::replay::EXTENSION], REPLAY_FILES);
+            }
             Control::WatchQueue => self.watch_queue(shell, 0),
             Control::Clear => self.ask_clear(shell),
             // (An entry of the queue: chosen, as a replay of the list is; Enter watches the queue from it.)
@@ -1575,7 +1665,7 @@ impl Screen for Replays {
             return false;
         }
         match list {
-            Some(Control::List) => shell.nav.focus_first(&shell.ui(), &[Control::Watch, Control::WatchMore, Control::Export, Control::File, Control::Delete]),
+            Some(Control::List) => shell.nav.focus_first(&shell.ui(), &[Control::Watch, Control::WatchMore, Control::Export, Control::File, Control::ReplayExport, Control::Delete]),
             Some(Control::Queue) => shell.nav.focus_first(&shell.ui(), &[Control::WatchFrom, Control::MoveUp, Control::MoveDown, Control::Remove]),
             _ => false,
         }
@@ -1835,6 +1925,15 @@ impl Screen for Replays {
             }
             self.follow_viewer(shell, now);
             return;
+        }
+        // (An import's: the replay is listed, and the focus is where it was going.)
+        if self.arrived && shell.nav.going() == shell.nav.focused() {
+            self.arrived = false;
+            let ui = shell.ui();
+            shell.nav.reveal_row(&ui, Control::List, ui.global::<ReplaysView>().get_chosen());
+            if let Some(error) = self.refused.take() {
+                shell.fail(error);
+            }
         }
         // The selected replay's still, where its box is on screen.
         let shown_path = self.shown_path().cloned();

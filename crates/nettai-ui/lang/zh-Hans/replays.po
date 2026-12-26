@@ -52,8 +52,17 @@ msgstr "导出视频"
 msgid "Show file"
 msgstr "显示文件"
 
-msgid "Save replay"
-msgstr "保存录像"
+msgctxt "verb"
+msgid "Export replay"
+msgstr "导出录像"
+
+msgctxt "verb"
+msgid "Import"
+msgstr "导入"
+
+# What the system's file dialogs ask for.
+msgid "Replay files"
+msgstr "录像文件"
 
 msgid "Delete replay?"
 msgstr "删除录像？"

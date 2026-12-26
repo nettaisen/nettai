@@ -1671,7 +1671,7 @@ impl Screen for Play {
             Control::More => self.open_menu(shell, &Key::new(Control::More, 0)),
             Control::NameConfirm => self.confirm(shell),
             Control::NameCancel => self.close_dialog(shell),
-            // (New builds of saves: the system's file dialog, as the dialog closes.)
+            // (New builds of files: the system's file dialog, as the dialog closes.)
             Control::NameSave => {
                 self.close_dialog(shell);
                 self.import_chosen_files(shell);
@@ -2088,16 +2088,16 @@ impl Screen for Play {
     }
 
     /// A save dropped on the builds is made a build.
-    fn dropped(&mut self, shell: &mut Shell, path: &std::path::Path) {
+    fn dropped(&mut self, shell: &mut Shell, paths: &[std::path::PathBuf]) {
         if self.part() == PlayPart::Builds && self.naming.is_none() && self.direct.is_none() && self.boxes.is_none() {
-            self.import(shell, &[path.to_path_buf()]);
+            self.import(shell, paths);
         }
     }
 
-    /// Saves or rulesets chosen in the system's dialog, which FROM A SAVE FILE… or IMPORT opened.
+    /// Builds' files and saves, or rulesets, chosen in the system's dialog, which FROM A FILE… or IMPORT opened.
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
         match purpose {
-            list::SAVE_FILES => self.import(shell, paths),
+            list::BUILD_FILES => self.import(shell, paths),
             rules_page::RULESET_FILES => {
                 if let Some(page) = self.rules.as_mut() {
                     let outcome = page.import_paths(shell, paths);

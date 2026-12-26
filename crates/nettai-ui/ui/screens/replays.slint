@@ -176,8 +176,11 @@ export global ReplaysView {
     out property <string> add-word: I18n.upper(@tr("Add to queue"));
     out property <string> start-word: I18n.upper(@tr("Play next"));
     out property <string> export-word: I18n.upper(@tr("verb" => "Export video"));
-    // (In the browser its files are the page's: the replay is downloaded.)
-    out property <string> file-word: Theme.web || Theme.phone-app ? I18n.upper(@tr("Save replay")) : I18n.upper(@tr("Show file"));
+    // (In the browser its files are the page's: the replay is downloaded; a phone hands it over.)
+    out property <string> file-word: Theme.web || Theme.phone-app ? root.replay-word : I18n.upper(@tr("Show file"));
+    out property <string> replay-word: I18n.upper(@tr("verb" => "Export replay"));
+    // What the system's file dialogs ask for.
+    out property <string> replay-files: @tr("Replay files");
     out property <string> from-here-word: I18n.upper(@tr("Watch from here"));
     out property <string> up-word: I18n.upper(@tr("Move up"));
     out property <string> down-word: I18n.upper(@tr("Move down"));
@@ -515,6 +518,18 @@ component DetailPanel inherits Rectangle {
         enabled: ReplaysView.tab == 0 && ReplaysView.selected;
     }
 
+    // (On the desktop a copy of its file, saved where the player says: at the foot, across from DELETE. Elsewhere SHOW
+    // FILE's button is it; and with the rows of a large UI scale the row's menu has it.)
+    Button {
+        x: root.pad;
+        y: parent.height - 56px;
+        width: self.natural-width;
+        visible: ReplaysView.tab == 0 && !root.beside && !Theme.web && !Theme.phone-app;
+        nav: Control.replay-export;
+        text: ReplaysView.replay-word;
+        enabled: self.visible && ReplaysView.selected;
+    }
+
     // (A queue entry's: WATCH FROM HERE, MOVE UP and MOVE DOWN; apart, REMOVE, which leaves its file be.)
     watch-from := Button {
         x: root.pad;
@@ -700,6 +715,8 @@ component ListPage inherits Page {
     // (The tabs, then the filter at the search's right; on a phone under it.)
     property <length> top: Theme.sideways ? 0px : 52px;
     property <length> filter-room: ReplaysView.kinds && !Theme.phone ? (Theme.sideways ? kind.width + 8px : 232px) : 0px;
+    // (IMPORT, at the search's row's right end.)
+    property <length> import-room: import.width + 8px;
     property <length> list-top: root.top + (ReplaysView.kinds && Theme.phone && !root.queue ? 96px : 52px);
     title: I18n.upper(@tr("Replays"));
     back: I18n.upper(@tr("Menu"));
@@ -731,10 +748,10 @@ component ListPage inherits Page {
             chosen: ReplaysView.tab;
         }
 
-        Field {
+        search := Field {
             x: 0;
             y: root.top;
-            width: root.list-width - root.filter-room;
+            width: root.list-width - root.filter-room - root.import-room;
             visible: !root.queue;
             enabled: !root.queue;
             nav: Control.search;
@@ -744,7 +761,7 @@ component ListPage inherits Page {
 
         // (Hidden, not under an `if`: a small part, docs/app.md §14.)
         kind := Seg {
-            x: Theme.phone ? 0px : root.list-width - self.width;
+            x: Theme.phone ? 0px : root.list-width - root.import-room - self.width;
             y: root.top + (Theme.phone ? 50px : 2px);
             visible: ReplaysView.kinds && !root.queue;
             enabled: ReplaysView.kinds && !root.queue;
@@ -752,6 +769,18 @@ component ListPage inherits Page {
             first: I18n.upper(@tr("All"));
             second: I18n.upper(@tr("Online"));
             chosen: ReplaysView.kind;
+        }
+
+        // A replay's file read in, kept with the player's own.
+        import := Button {
+            x: root.list-width - self.width;
+            y: root.top;
+            width: self.natural-width;
+            height: search.height;
+            visible: !root.queue;
+            enabled: !root.queue;
+            nav: Control.replay-import;
+            text: I18n.upper(@tr("verb" => "Import"));
         }
 
         // The Queue tab's: WATCH, from the first entry that plays; and CLEAR, which asks.

@@ -447,7 +447,8 @@ Each is settled unless the user changes it.
       cursor in it, Enter or a click choosing, Esc or B closing it; a phone's sheet), and which a right click on
       a build's row opens at the row. DELETE is last, under a line, in the error color, and asks once as before
       (Cancel focused); Del on the list still asks it.
-    - *One NEW BUILD.* Over the list only + NEW BUILD. Its dialog has, under its buttons, FROM A SAVE FILE…: the
+    - *One NEW BUILD.* Over the list only + NEW BUILD. Its dialog has, under its buttons, FROM A SAVE FILE… (since
+      2026-12-26 FROM A FILE…, which takes a build's own file too, as the menu's EXPORT writes one): the
       system's file dialog, and a build made of the save as IMPORT SAVE… made one (named for its file, "Imported
       as Dark MegaMan" in the reserved line where that was so). IMPORT SAVE… is gone; a save dropped on the
       window is still made a build.
@@ -1201,7 +1202,7 @@ Each is settled unless the user changes it.
     - *The editor's RULESET select* (and a phone's on the Navi tab) is the build's: picking one there makes the
       build for it, kept at once, and the build is checked and marked under it as before (§2.66, §2.68). EDIT
       opens its page; a copy made there (DUPLICATE) is what the build is made for after.
-    - *A new build* (+ NEW BUILD, FROM A SAVE FILE…, a save dropped on the window) is made for the ruleset the
+    - *A new build* (+ NEW BUILD, FROM A FILE…, a file dropped on the window) is made for the ruleset the
       player last chose in that game (in an editor's select, or as a lobby's host), else the game's first preset;
       DUPLICATE keeps its source's.
     - *Play's list* names each build's ruleset at its row's status line's right end, muted ("MegaMan · ready" at
@@ -1434,7 +1435,7 @@ Each is settled unless the user changes it.
     editor's PRACTICE stays, coming back to the editor). A build that can't be played: the reserved line says why.
 89. **A new build opens in the editor** (2026-10-19). The user: "after creating a new build, it should go directly
     into the editor". NEW BUILD's dialog, confirmed, keeps the build and opens it in Builds' editor, whose Back comes
-    back to Play with it chosen. Builds made of save files (FROM A SAVE FILE…, a save dropped on the window) stay in
+    back to Play with it chosen. Builds made of save files (FROM A FILE…, a file dropped on the window) stay in
     the list as before: several can be made at once, and the list's line says what an import put the save on.
 
 90. **The replay viewer: the picture whole, its controls over it; the play queue and Autoplay next** (2026-10-19).
@@ -1868,7 +1869,7 @@ Each is settled unless the user changes it.
        result (the halves left and right, the word 60 and the score's digits 28), and the two builds held up in a match
        (each half the window).
      - *Dialogs* are centered at the upright phone's width (358). Two whose upright arrangement is taller than the
-       window are the desktop's arrangement and width: a new build's (600 wide, FROM A SAVE FILE… at the buttons' left
+       window are the desktop's arrangement and width: a new build's (600 wide, FROM A FILE… at the buttons' left
        in place of under a line) and a direct connection's. The lobby's CHANGE BUILD shows four rows. *A select's
        choices* open as a sheet from the bottom, at most 480 wide, in the middle.
 104. **Turning a NaviCust piece by touch** (2026-11-01). The user asked whether a piece could be turned on a phone: it
@@ -2195,7 +2196,7 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   has, "No match with that code.". The list and the overview grow down to 16 over the row: both end at 564 (the
   overview's wide sheet is 540 at least).
 - **+ NEW BUILD** opens its dialog: a name and the version, CANCEL and CREATE BUILD, and under them, below a line,
-  FROM A SAVE FILE…, which closes it and opens the system's file dialog for saves, one or more; a build is made of
+  FROM A FILE…, which closes it and opens the system's file dialog for builds' files and saves, one or more; a build is made of
   each and named for its file, the last made chosen (Builds, below).
 - **EDIT** opens the chosen build in Builds' editor, whose Back (‹ PLAY) comes back with the build still chosen.
 - The focus opens on the chosen build in the list (with none, on + NEW BUILD), and Enter there goes to HOST. The
@@ -2314,7 +2315,7 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
 
 ### Builds
 A build's editor, and what any screen shows of a build. The builds themselves are Play's (§2.50, §2.52): + NEW
-BUILD (with FROM A SAVE FILE… in its dialog), the chosen build's overview with EDIT and ⋯, the build's menu of
+BUILD (with FROM A FILE… in its dialog), the chosen build's overview with EDIT and ⋯, the build's menu of
 DUPLICATE and DELETE.
 - **Opened by Play or Practice:** Play's EDIT, and the practice menu's EDIT under Dummy's build, open the build in
   the editor, whose Back (‹ PLAY or ‹ PRACTICE in the header) goes straight back to the screen that opened it
@@ -2335,7 +2336,7 @@ DUPLICATE and DELETE.
   builds over a match, the replay viewer's) is one column, each part a line beside its name, the chips under them.
 - **New build** (Play's + NEW BUILD): a name and the version (two choices, in §2.2's order, their names alone); "Sets the Crosses and
   Giga chips. It can be switched later in the editor." (§2.41, §2.42.) The folder starts as a new save's of that game.
-  There are no random builds anywhere. Under its CANCEL and CREATE BUILD, below a line, FROM A SAVE FILE… (a ghost
+  There are no random builds anywhere. Under its CANCEL and CREATE BUILD, below a line, FROM A FILE… (a ghost
   button) closes it and opens the system's file dialog: the save's build is named for its file, its version and
   everything else the save's (§2.52).
 - **The editor's** header has the build's name, a text field in the title's place that renames it (§2.74: always
@@ -2488,7 +2489,8 @@ DUPLICATE and DELETE.
 - **The list:** All, Online (and Training only if training is ever recorded) and a search by opponent; rows of the
   date, the opponent, the score, the length; beside it the selected replay with WATCH and its arrow (ADD TO QUEUE,
   PLAY NEXT: §2.92), EXPORT VIDEO, SHOW FILE and, apart, DELETE; a right click on a row opens its menu
-  (WATCH, ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, DELETE). No build names (§2.16). A click chooses a replay and doesn't start it (the user: "clicking on a replay
+  (WATCH, ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY, DELETE). IMPORT is at the search's right,
+  and EXPORT REPLAY at the panel's foot (docs/app.md §16, "Replays in and out"). No build names (§2.16). A click chooses a replay and doesn't start it (the user: "clicking on a replay
   shouldn't automatically start it"); WATCH, Enter or the pad's A watches that one replay.
 - **The queue:** the play queue, the selected game's, kept while the app runs and never saved (§2.91): WATCH (from
   its start) and CLEAR over its entries, the list's rows (a missing one says so); beside them the entry chosen with

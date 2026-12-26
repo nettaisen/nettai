@@ -774,12 +774,16 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
   at the reference window). The chosen build is the one under the list's cursor, remembered by game; the
   overview follows it. What is done with the builds is `screens/play/list.rs`: + NEW BUILD opens the
   name's dialog (`NameDialog` in `PlayOverlay`, its scope `name.`), a new build being the game's own
-  (`Builds::new_build`); the new build's dialog's FROM A SAVE FILE… (`name.save`) closes it and makes a build of
-  each save chosen in the system's dialog, one or more (the last made chosen; a save that makes none said once the
-  others are made), as a save dropped on the window does (`builds::import`), saying quietly in the reserved line
+  (`Builds::new_build`); the new build's dialog's FROM A FILE… (`name.save`) closes it and makes a build of
+  each file chosen in the system's dialog, a build's own (`.nettaibuild`) or a save, one or more (the last made
+  chosen; a file that makes none said once the others are made), as those dropped on the window do
+  (`builds::import`; a build's own by `build_of_file`: its name numbered where it is taken, another game's or one that
+  doesn't read refused, and one made for a ruleset the player hasn't made for the one they last chose, which the
+  reserved line says), saying quietly in the reserved line
   what the chosen one's save was put on where that changed it ("Imported as Dark MegaMan"); ⋯ (`more`) and a right
   click on a row (`row-menu`) open the build's menu (`Shell::pick_menu`, its choice heard as `more`'s): PRACTICE (design §2.88: `practice::open`
-  with no editor's tab, whose EXIT comes back here), DUPLICATE (its copy kept, chosen and opened in Builds' editor, as a new build is) and DELETE, or DELETE alone for a build whose file doesn't read; DELETE (and Delete on the list) asks
+  with no editor's tab, whose EXIT comes back here), DUPLICATE (its copy kept, chosen and opened in Builds' editor, as a new build is), EXPORT (its file, `store::text`,
+  saved where the player says: `Shell::save_file`) and DELETE, or DELETE alone for a build whose file doesn't read; DELETE (and Delete on the list) asks
   once, Cancel focused; EDIT opens the build in Builds' editor (`screens::builds::open(shell, ScreenId::Play,
   at)`), whose Back comes back here with it still chosen (renamed there, by its new name: `play::follow_rename`,
   which Practice's visit follows too); the editor's tab bar ends in PRACTICE (a phone's Navi tab has it under the ruleset; design §2.86:
@@ -1683,7 +1687,7 @@ back by `resolve_side`):
   is made for the ruleset the player last chose (`rulesets::chosen_last`), DUPLICATE keeps its source's
   (`Build::made_for`, `named`).
 - **The Builds screen is the editor alone** (docs/design/app-ui.md §2.50): the builds themselves, + NEW BUILD
-  (and its FROM A SAVE FILE…), the overview, the build's menu of DUPLICATE and DELETE, are Play's (§4),
+  (and its FROM A FILE…), the overview, the build's menu of DUPLICATE, EXPORT and DELETE, are Play's (§4),
   and the main menu has no BUILDS.
 - **Opened by another screen** (`screens::builds::open(shell, from, at)`; docs/design/app-ui.md §2.28): Builds is
   shown and told by `Shell::tell` which screen opened it (its tag is `opened-by.` and the screen's name,
@@ -3788,7 +3792,7 @@ game's index doesn't list ("The content this replay was made with isn't availabl
 the library refuses as it is played out (`Refused`) and
 one that plays another battle than it recorded each show their sentence in the row, in the error red, in
 place of the opponent, the score and the length (`UserError::of_replay_read`, `of_refusal`: §12), and beside
-the list with WATCH and EXPORT VIDEO unavailable; SHOW FILE and DELETE stay. Each is written to the log once.
+the list with WATCH and EXPORT VIDEO unavailable; SHOW FILE, EXPORT REPLAY and DELETE stay. Each is written to the log once.
 A file that doesn't read is listed with the replays of the game its head names, where the head reads
 (`nettai_replay::Head::read`: a damaged file), and with every game's
 only where even that doesn't.
@@ -3807,8 +3811,17 @@ under the two from WATCH's left edge (`Shell::pick_split`: `pick_menu`'s list, a
 whichever is more; on a phone the picker's sheet); its choice is heard as `watch-more`'s (index 1 from the sheet).
 The panel has no ⋯: what it would hold is on the panel already. A right click on a row (`row-menu`, whose press
 focused it first; `Shell::pick_menu`, Play's builds' kind, heard as `replay-menu`) opens the replay's menu: WATCH,
-ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE and, apart, DELETE (`MenuAction`); one that doesn't
-play has SHOW FILE and DELETE alone.
+ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE (`MenuAction`); one that doesn't
+play has SHOW FILE, EXPORT REPLAY and DELETE alone.
+
+**Replays in and out.** EXPORT REPLAY (`replay-export`, at the panel's foot, and in the row's menu) saves a copy of the
+replay's file where the player says. It is the desktop's: on a phone and in a browser SHOW FILE's button is EXPORT
+REPLAY, and hands the file over (`given::show`). IMPORT (`replay-import`, at the search's row's right end) reads
+`.nettaireplay` files chosen in the system's dialog, one or more, as do those dropped on the window (`Replays::import`):
+each is copied into the replays folder under its own name, numbered where that is taken (`replays::import`), and one
+the folder has already, by its bytes' digest, isn't copied again. The last is selected once the folder is listed again,
+the search and the filter cleared for it, and its game selected where it is another's. A file that doesn't read as a
+replay isn't kept, and is said once the others are in. Files dropped together are heard together (`App::dropped`).
 
 **The play queue** (`screens/replays/queue.rs`, `Queue`; docs/design/app-ui.md §2.91) is the second tab
 (`ReplaysView.tab`, the editor's `TabBar`, nav `tab`). Each game has one (`Replays::queues`, by the game's id), held

@@ -193,7 +193,7 @@ pub trait Screen {
     fn answered(&mut self, _shell: &mut Shell, _tag: &str, _choice: usize) {}
 
     /// A file was dropped on the window while this screen showed.
-    fn dropped(&mut self, _shell: &mut Shell, _path: &std::path::Path) {}
+    fn dropped(&mut self, _shell: &mut Shell, _paths: &[std::path::PathBuf]) {}
 
     /// Files the player chose for `purpose` in the dialog this screen opened (`Shell::choose_files`), which is
     /// heard after the call that opened it.

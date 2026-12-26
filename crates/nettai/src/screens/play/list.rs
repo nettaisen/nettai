@@ -1,11 +1,11 @@
 //! Play's builds (docs/design/app-ui.md §6, "Play"): what is done with the selected game's builds over the tiles
 //! that practice with one or make a link. + NEW BUILD makes one of the game's own
 //! (`nettai_match::build::Builds::new_build`: its own navi, the forms of the version chosen, the folder a new save starts
-//! with; there are no random builds) and opens it in Builds' editor, or, by its dialog's FROM A SAVE FILE…, one of each save file chosen in the
-//! system's dialog, one or more (as a save dropped on the window makes one: `crate::builds::import`); EDIT opens
+//! with; there are no random builds) and opens it in Builds' editor, or, by its dialog's FROM A FILE…, one of each file chosen in the
+//! system's dialog, one or more, a build's own or a save (as those dropped on the window make: `crate::builds::import`); EDIT opens
 //! the chosen build in Builds' editor (`crate::screens::builds::open`), whose Back comes back here with it still chosen
 //! (its header's PRACTICE goes into a practice battle with it); the
-//! build's menu (⋯, or a right click on its row: `Shell::pick_menu`) has DUPLICATE (whose copy opens in the editor)
+//! build's menu (⋯, or a right click on its row: `Shell::pick_menu`) has DUPLICATE (whose copy opens in the editor), EXPORT (its file, saved where the player says)
 //! and, apart, DELETE (which asks once, Cancel focused). A build is renamed in the editor, its header's name a field (docs/design/app-ui.md §2.74).
 
 use nettai_ui::Control;
@@ -23,11 +23,11 @@ use nettai_ui::{BuildDialog, ButtonKind, DialogButton, PlayView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
 
-/// The save files a build is made of: what the emulators and Tango name them.
-const SAVES: [&str; 4] = ["sav", "sa1", "srm", "raw"];
+/// The files a build is made of: a build's own, and saves, by what the emulators and Tango name them.
+const FILES: [&str; 5] = [store::EXTENSION, "sav", "sa1", "srm", "raw"];
 
-/// What saves chosen in the system's dialog are for, as Play hears them (`Screen::chosen`).
-pub(super) const SAVE_FILES: &str = "saves";
+/// What files chosen in the system's dialog are for, as Play hears them (`Screen::chosen`).
+pub(super) const BUILD_FILES: &str = "builds";
 
 /// The tag of the question DELETE asks (`Screen::answered`: 1 is DELETE).
 pub(super) const DELETE: &str = "play.delete";
@@ -46,6 +46,7 @@ fn keep(kit: &Kit, build: &Build) -> Result<(), UserError> {
 enum MenuAction {
     Practice,
     Duplicate,
+    Export,
     Delete,
 }
 
@@ -68,11 +69,11 @@ impl Play {
         Some((entry.listed.path.as_path(), entry.build.as_ref()?))
     }
 
-    /// What the build's menu offers: for a build that reads, DUPLICATE and DELETE; for one whose file doesn't,
+    /// What the build's menu offers: for a build that reads, PRACTICE, DUPLICATE, EXPORT and DELETE; for one whose file doesn't,
     /// DELETE alone; with none, nothing.
     fn menu_actions(&self) -> &'static [MenuAction] {
         match (self.build(), self.chosen_build()) {
-            (_, Some(_)) => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::Delete],
+            (_, Some(_)) => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::Export, MenuAction::Delete],
             (Some(_), None) => &[MenuAction::Delete],
             (None, None) => &[],
         }
@@ -92,6 +93,7 @@ impl Play {
             .map(|a| match a {
                 MenuAction::Practice => view.get_practice_word(),
                 MenuAction::Duplicate => view.get_duplicate_word(),
+                MenuAction::Export => view.get_export_word(),
                 MenuAction::Delete => view.get_delete_word(),
             })
             .map(|w| w.to_string())
@@ -105,6 +107,7 @@ impl Play {
         match usize::try_from(choice).ok().and_then(|at| self.menu_actions().get(at)) {
             Some(MenuAction::Practice) => self.practice(shell),
             Some(MenuAction::Duplicate) => self.duplicate(shell),
+            Some(MenuAction::Export) => self.export(shell),
             Some(MenuAction::Delete) => self.ask_delete(shell),
             None => {}
         }
@@ -249,25 +252,27 @@ impl Play {
         }
     }
 
-    /// The NEW BUILD dialog's FROM A SAVE FILE…: save files chosen in the system's dialog, one or more, a build
-    /// of each.
+    /// The NEW BUILD dialog's FROM A FILE…: builds' files and saves chosen in the system's dialog, one or more, a
+    /// build of each.
     pub(super) fn import_chosen_files(&mut self, shell: &mut Shell) {
-        let kind = shell.ui().global::<PlayView>().get_save_files().to_string();
+        let kind = shell.ui().global::<PlayView>().get_import_files().to_string();
         // (Heard as `Screen::chosen`.)
-        shell.choose_files(&kind, &SAVES, SAVE_FILES);
+        shell.choose_files(&kind, &FILES, BUILD_FILES);
     }
 
-    /// A build of each save at `paths`, named for its file; the last one made is chosen. A save that makes none
+    /// A build of each file at `paths`, a build's own or a save; the last one made is chosen. A file that makes none
     /// (another game's, or one that doesn't read) doesn't stop the others: the first such is said once they are made.
     pub(super) fn import(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
         let Some(kit) = builds::kit(shell) else { return };
         let mut taken = self.taken();
         let (mut made, mut refused) = (None, None);
         for path in paths {
-            match self.build_of_save(shell, &kit, path, &taken).and_then(|(build, notice)| keep(&kit, &build).map(|()| (build, notice))) {
+            let own = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(store::EXTENSION));
+            let read = if own { self.build_of_file(shell, &kit, path, &taken) } else { self.build_of_save(shell, &kit, path, &taken) };
+            match read.and_then(|(build, notice)| keep(&kit, &build).map(|()| (build, notice))) {
                 Ok((build, notice)) => {
                     taken.push(build.name.clone());
-                    // (What the chosen build's save was put on: the last made's.)
+                    // (What the chosen build's file was changed in: the last made's.)
                     self.notice = notice;
                     made = Some(build.name);
                 }
@@ -282,6 +287,47 @@ impl Play {
         if let Some(error) = refused {
             shell.fail(error);
         }
+    }
+
+    /// The build in the file at `path` (none of `taken` its name), and which ruleset it is made for where the player
+    /// hasn't the one it names ("Ruleset My cup not found, using Unrestricted"; empty where they have).
+    fn build_of_file(&self, shell: &Shell, kit: &Kit, path: &Path, taken: &[String]) -> Result<(Build, String), UserError> {
+        let doing = format!("importing the build {}", path.display());
+        let text = nettai_files::read_to_string(path).map_err(|why| {
+            crate::errors::log(&doing, &why);
+            UserError::BuildUnreadable
+        })?;
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let fields = crate::screens::builds::editor::navi_only_fields(kit.content());
+        let (picks, otherwise) = (crate::rulesets::pickable(kit), made_for_new(shell, kit));
+        let import::FromFile { build, missing } = match import::build_of_file(kit.content(), &kit.builds, &text, &stem, taken, &fields, &picks, otherwise) {
+            Ok(read) => read,
+            Err(import::FileRefused::OtherGame(game)) if shell.games.list.iter().any(|g| g.id == game) => return Err(UserError::BuildOtherGame { game: Shell::game_name(&game) }),
+            Err(import::FileRefused::OtherGame(game)) => {
+                crate::errors::log(&doing, &format_args!("a build of {game:?}, no game of the app's"));
+                return Err(UserError::BuildUnreadable);
+            }
+            Err(import::FileRefused::Unreadable(why)) => {
+                crate::errors::log(&doing, &why);
+                return Err(UserError::BuildUnreadable);
+            }
+        };
+        let notice = missing.zip(build.ruleset.as_ref()).map_or_else(String::new, |(missing, now)| {
+            let graphics = kit.ready.graphics(shell.i18n.code);
+            let names = Names::of(kit.content(), &graphics);
+            let [missing, now] = [&missing, now].map(|name| crate::rulesets::shown_name(&names, name).into());
+            shell.ui().global::<nettai_ui::BuildWords>().invoke_ruleset_replaced(missing, now).into()
+        });
+        Ok((build, notice))
+    }
+
+    /// EXPORT: the chosen build written to a file where the player says, as its own is kept (`store`), to be imported
+    /// elsewhere.
+    fn export(&self, shell: &mut Shell) {
+        let (Some(kit), Some((_, build))) = (builds::kit(shell), self.chosen_build()) else { return };
+        let kind = shell.ui().global::<PlayView>().get_build_files().to_string();
+        let file = format!("{}.{}", store::stem(&build.name), store::EXTENSION);
+        shell.save_file(&kind, &[store::EXTENSION], &file, store::text(kit.content(), &kit.game, build).into_bytes());
     }
 
     /// A build of the save at `path`, named for the file (none of `taken`), and what the save was put on where that

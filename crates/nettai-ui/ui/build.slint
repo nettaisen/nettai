@@ -381,6 +381,10 @@ export global BuildWords {
     public pure function imported-as(preset: string, navi: string) -> string {
         return @tr("Imported as {} {}", preset, navi);
     }
+    // ---- A build's file imported: the ruleset it names isn't one the player has, and the one it is made for instead.
+    public pure function ruleset-replaced(missing: string, now: string) -> string {
+        return @tr("Ruleset {0} not found, using {1}", missing, now);
+    }
 }
 
 // A build's row in a list, 52 tall: its name over its status, the ruleset it is made for at the status's right

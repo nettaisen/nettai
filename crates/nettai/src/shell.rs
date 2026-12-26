@@ -2402,16 +2402,19 @@ impl App {
     /// A file or folder was dropped on the window. While a game's ROMs aren't found, a folder is the collection's, as if chosen in the dialog (its question, if
     /// open, closes: what comes of it is said as for the dialog's). Else the screen shown may want it (a save,
     /// for a build of it).
-    pub fn dropped(&mut self, path: &std::path::Path) {
+    pub fn dropped(&mut self, paths: &[std::path::PathBuf]) {
         if self.shell.battle.is_some() {
             return;
         }
         let asking = self.shell.dialog.as_ref().is_some_and(|d| d.tag == SOURCE);
-        if (asking || self.shell.dialog.is_none()) && self.shell.games.wants_source() && nettai_files::is_dir(path) {
+        if (asking || self.shell.dialog.is_none())
+            && self.shell.games.wants_source()
+            && let Some(folder) = paths.iter().find(|path| nettai_files::is_dir(path))
+        {
             if asking {
                 self.shell.close_dialog();
             }
-            self.source_chosen(path.to_path_buf());
+            self.source_chosen(folder.clone());
             self.settle();
             return;
         }
@@ -2419,7 +2422,7 @@ impl App {
             return;
         }
         let shown = self.shell.screen;
-        self.call(shown, |s, shell| s.dropped(shell, path));
+        self.call(shown, |s, shell| s.dropped(shell, paths));
         self.settle();
     }
 }

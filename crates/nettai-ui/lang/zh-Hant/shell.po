@@ -313,6 +313,25 @@ msgstr "這不是 {} 的存檔。"
 msgid "Not a {} save"
 msgstr "這不是 {} 的存檔"
 
+# A build's file of another game ({} is the game, as the header shows it), and one that doesn't read.
+msgid "This is a {} build. Pick {} to import it."
+msgstr "這是 {} 的配置。請選擇 {} 來匯入。"
+
+msgid "This is a {} build"
+msgstr "這是 {} 的配置"
+
+msgid "Pick {} to import it."
+msgstr "請選擇 {} 來匯入。"
+
+msgid "This build can't be read. It may be from another version of nettai."
+msgstr "無法讀取此配置。它可能來自其他版本的 nettai。"
+
+msgid "This build can't be read"
+msgstr "無法讀取此配置"
+
+msgid "It may be from another version of nettai."
+msgstr "它可能來自其他版本的 nettai。"
+
 # A file chosen to import as a ruleset that isn't one of the game's: {} is the game, as the header shows it.
 msgid "Not a {} ruleset."
 msgstr "這不是 {} 的規則。"

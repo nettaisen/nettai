@@ -221,7 +221,10 @@ export global PlayView {
     // The build's menu (⋯, or a right click on its row), DELETE apart after them.
     out property <string> practice-word: I18n.upper(@tr("Practice"));
     out property <string> duplicate-word: I18n.upper(@tr("Duplicate"));
-    out property <string> save-files: @tr("Save files");
+    out property <string> export-word: I18n.upper(@tr("verb" => "Export"));
+    // What the system's file dialogs ask for: to import (builds' files and saves), and to export.
+    out property <string> import-files: @tr("Builds and save files");
+    out property <string> build-files: @tr("Build files");
     public pure function delete-title(name: string) -> string {
         return @tr("Delete {}?", name);
     }
@@ -1973,11 +1976,11 @@ export component MatchResult inherits Rectangle {
 // ---- Over the screen -------------------------------------------------------------------------------------
 
 // A new build's name and version. Its controls' names begin with `name.`. Under its buttons, below a line, is the
-// other way to start one: FROM A SAVE FILE…, which opens the system's file dialog (the build is made of the save,
-// named for its file). (A build is renamed in the editor, its header's name a field: docs/design/app-ui.md §2.74.)
+// other way to start one: FROM A FILE…, which opens the system's file dialog (a build's own file, or a save the build
+// is made of, named for its file). (A build is renamed in the editor, its header's name a field: docs/design/app-ui.md §2.74.)
 component NameDialog inherits DialogFrame {
     // (Its name, its version and the version's note, each under its label, then the buttons. On a phone held
-    // sideways, too short for FROM A SAVE FILE… under a line, it is a little wider than the desktop's with that at
+    // sideways, too short for FROM A FILE… under a line, it is a little wider than the desktop's with that at
     // the buttons' left.)
     property <length> version-y: 100px;
     property <length> note-y: root.version-y + Theme.control + 8px;
@@ -2058,7 +2061,7 @@ component NameDialog inherits DialogFrame {
         x: 0;
         y: root.buttons-y + (Theme.sideways ? 0px : 80px);
         nav: Control.name-save;
-        text: I18n.upper(@tr("From a save file…"));
+        text: I18n.upper(@tr("From a file…"));
         kind: ButtonKind.ghost;
     }
 }

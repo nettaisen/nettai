@@ -8,12 +8,18 @@
 //! of 100 is the dark preset's), and the facts no build states at the rules' defaults (a save's HP, Regular
 //! memory and deletion times are none of a build's).
 //!
+//! **A build's own file** (`crate::builds::store`; the build's menu's EXPORT writes one) is imported too
+//! ([`build_of_file`]): the build it states, under a name of its own, and made for a ruleset the player has.
+//!
 //! What the readers say of a save in words is for the log alone; what a player is told is typed
 //! ([`Imported`], [`Refused`]).
 
+use super::store::{self, Build};
+use crate::rulesets::Pickable;
 use nettai_battle::content::Content;
 use nettai_match::Side;
 use nettai_match::build::{Builds, Taken};
+use nettai_match::ruleset::Name;
 
 /// A game's compat tables (`<content>/<game>/compat`), as its compat crate reads them: what a save of the game is
 /// imported by, and the numbers its patch cards are printed with.
@@ -53,6 +59,43 @@ pub enum Refused {
     NotThisGames,
     /// It is the game's save, and no build could be made of it: the log says why.
     Failed,
+}
+
+/// Why a build's file gives no build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileRefused {
+    /// It is a build of another game, by its id.
+    OtherGame(String),
+    /// It doesn't read as a build of the game: why, in the log's words.
+    Unreadable(String),
+}
+
+/// A build's file, made one of the player's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FromFile {
+    pub build: Build,
+    /// The ruleset the file names, where the player has none by that name: the build is made for another.
+    pub missing: Option<Name>,
+}
+
+/// The build in the text of a build's file, as the player's own: named as it says (for its file, `stem`, where it
+/// says nothing), numbered past `taken`; settled as every build is, with each of `fields` where its navi takes it
+/// ([`Build::settle`]); and made for the ruleset it names, if that is one of `picks` (what the player can pick), else
+/// for `otherwise`.
+pub fn build_of_file(content: &Content, builds: &Builds, text: &str, stem: &str, taken: &[String], fields: &[String], picks: &[Pickable], otherwise: Option<Name>) -> Result<FromFile, FileRefused> {
+    let (game, _) = store::header(text).map_err(FileRefused::Unreadable)?;
+    if game != builds.game() {
+        return Err(FileRefused::OtherGame(game));
+    }
+    let mut build = store::read(content, &game, text).map_err(FileRefused::Unreadable)?;
+    let named = [build.name.as_str(), stem].map(store::clean_name).into_iter().map(|n| n.trim_end().to_string()).find(|n| !n.is_empty());
+    build.name = store::new_name(&named.unwrap_or_else(|| "build".into()), taken);
+    let missing = build.ruleset.clone().filter(|name| !picks.iter().any(|p| p.ruleset.name == *name));
+    if missing.is_some() {
+        build.ruleset = otherwise;
+    }
+    build.settle(content, builds, fields);
+    Ok(FromFile { build, missing })
 }
 
 /// A side of game `game` from the save in `file` (a .sav's bytes, or a raw save image as Tango's netplay
@@ -143,6 +186,42 @@ pub(crate) mod tests {
     /// `game`'s compat tables, as the repository's content has them.
     pub(crate) fn compat(game: &str) -> Compat {
         Compat::of_content(game, &nettai_content::index::content()).expect("a game with a compat crate").unwrap()
+    }
+
+    /// A build's file is imported as the build it was written from, in each game: under its own name, numbered where
+    /// that is taken, and for its file where it says none. Its ruleset stays where the player has it; one they don't
+    /// have gives way to another, and is told. Another game's file, and one that doesn't read, are refused.
+    #[test]
+    fn a_builds_file_is_imported() {
+        use nettai_match::ruleset::Ruleset;
+        let preset = |id: &str| Name::Preset(id.into());
+        for (content, game, other) in [(exe4_content(), "exe4", "exe5"), (exe5_content(), "exe5", "exe6"), (exe6_content(), "exe6", "exe4")] {
+            let builds = Builds::of(&content, game).unwrap();
+            let picks = [Pickable { ruleset: Ruleset::open(preset("here")), path: None }];
+            let fields = crate::screens::builds::editor::navi_only_fields(&content);
+            let import = |text: &str, taken: &[&str]| {
+                let taken: Vec<String> = taken.iter().map(|t| t.to_string()).collect();
+                build_of_file(&content, &builds, text, "a-file", &taken, &fields, &picks, Some(preset("here")))
+            };
+            let mut build = Build::new(&content, "Rush", builds.new_build(&content, &builds.groups[0].id).unwrap()).made_for(Some(preset("here")));
+            build.settle(&content, &builds, &fields);
+            let text = store::text(&content, game, &build);
+            assert_eq!(import(&text, &[]), Ok(FromFile { build: build.clone(), missing: None }), "{game}");
+            assert_eq!(import(&text, &["rush", "Rush 2"]).unwrap().build, build.named("Rush 3"));
+            assert_eq!(import(&store::text(&content, game, &build.named(" ")), &[]).unwrap().build.name, "a-file");
+
+            let cup = Name::Own("My cup".into());
+            let theirs = store::text(&content, game, &build.clone().made_for(Some(cup.clone())));
+            assert_eq!(import(&theirs, &[]), Ok(FromFile { build: build.clone(), missing: Some(cup) }));
+
+            let elsewhere = text.replacen(&format!("game = \"{game}\""), &format!("game = \"{other}\""), 1);
+            assert_eq!(import(&elsewhere, &[]), Err(FileRefused::OtherGame(other.into())));
+            let chip = text.replacen("chip = \"", "chip = \"no_such_", 1);
+            assert_ne!(chip, text);
+            for bad in [chip.as_str(), "no build at all", ""] {
+                assert!(matches!(import(bad, &[]), Err(FileRefused::Unreadable(_))), "{game}: {bad}");
+            }
+        }
     }
 
     /// A build from each version's group of EXE4 and EXE5 has the six souls that version's save can have (its

@@ -1,4 +1,4 @@
-//! Builds (docs/design/app-ui.md §6): a build's editor. The builds themselves (+ NEW BUILD and its FROM A SAVE
+//! Builds (docs/design/app-ui.md §6): a build's editor. The builds themselves (+ NEW BUILD and its FROM A
 //! FILE…, the chosen one's overview, its menu of DUPLICATE, RENAME and DELETE) are Play's
 //! (`crate::screens::play`); Play's EDIT and Practice's open a build here.
 //!

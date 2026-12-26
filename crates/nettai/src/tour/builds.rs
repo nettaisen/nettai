@@ -168,7 +168,8 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     make(add, NAMES[2], 1);
 
     // The builds: the chosen build's overview beside them (not on a phone); its buttons a focus move apart; its
-    // dialogs.
+    // dialogs. (The last build made is open in the editor.)
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Play)));
     add(SETTLE, choose_first());
     shot(add, "builds-list", Pair::None);
     // A file that is no save of the game, dropped on the list: the typed refusal's dialog.
@@ -179,11 +180,34 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
             let path = folder.join("not-a-save.sav");
             let _ = nettai_files::create_dir_all(&folder);
             let _ = nettai_files::write(&path, b"no save of any game");
-            app.borrow_mut().dropped(&path);
+            app.borrow_mut().dropped(std::slice::from_ref(&path));
         }),
     );
     shot(add, "builds-import-refused", Pair::None);
     add(SETTLE, act(Action::Confirm));
+    // A build's own file and one that doesn't read, dropped together: the first is made, for a ruleset that is here,
+    // and the other said over it; then the reserved line's word of the ruleset.
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let folder = crate::paths::builds();
+            let mut app = app.borrow_mut();
+            let Some(game) = app.shell.game().map(str::to_string) else { return };
+            let Some(listed) = crate::builds::store::list(&game).into_iter().next() else { return };
+            let head = format!("game = \"{game}\"\nname = \"From a friend\"\nruleset = \"own:Friday cup\"\n\n");
+            let theirs = listed.text.find("[side]").map(|at| head + &listed.text[at..]).unwrap_or_default();
+            let files = [("their-build.nettaibuild", theirs), ("not-a-build.nettaibuild", "no build".to_string())];
+            let paths = files.map(|(name, text)| {
+                let path = folder.join(name);
+                let _ = nettai_files::write(&path, text);
+                path
+            });
+            app.dropped(&paths);
+        }),
+    );
+    shot(add, "builds-imported-one-refused", Pair::None);
+    add(SETTLE, act(Action::Confirm));
+    shot(add, "builds-imported", Pair::None);
     add(SETTLE, choose_first());
     add(SETTLE, focus(Control::Edit, 0));
     shot(add, "builds-buttons", Pair::First);

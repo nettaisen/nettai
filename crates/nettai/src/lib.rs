@@ -64,6 +64,8 @@ thread_local! {
     /// What the UI said while the app was busy (a callback that came in the middle of one of the app's own
     /// calls): taken up at the next frame.
     static WAITING: RefCell<Vec<NavInput>> = const { RefCell::new(Vec::new()) };
+    /// The files dropped on the window that the app hasn't been told of yet.
+    static DROPPED: RefCell<Vec<std::path::PathBuf>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Run `f` on the app's state, on the window's thread (from a closure given to
@@ -160,7 +162,7 @@ fn open() -> Result<(), slint::PlatformError> {
                 }
             };
             when(kept, |app, paths| match paths {
-                Ok(paths) => paths.iter().for_each(|path| app.dropped(path)),
+                Ok(paths) => app.dropped(&paths),
                 Err(why) => errors::log("reading what was dropped", &why),
             });
         }
@@ -277,11 +279,22 @@ fn open() -> Result<(), slint::PlatformError> {
                 }
                 EventResult::Propagate
             }
-            // (A file dropped on the window is the screen's: a save, for a build of it.)
+            // (Files dropped on the window are the screen's: builds' and saves, for a build of each, or replays. Each
+            // comes as an event of its own: the screen hears them all at once.)
             WindowEvent::DroppedFile(path) => {
-                let (path, state) = (path.clone(), state.clone());
-                // (After this event: the screen may open one of the system's windows.)
-                slint::Timer::single_shot(Duration::ZERO, move || state.borrow_mut().dropped(&path));
+                let first = DROPPED.with(|d| {
+                    let mut dropped = d.borrow_mut();
+                    dropped.push(path.clone());
+                    dropped.len() == 1
+                });
+                if first {
+                    let state = state.clone();
+                    // (After these events: the screen may open one of the system's windows.)
+                    slint::Timer::single_shot(Duration::ZERO, move || {
+                        let paths = DROPPED.with(|d| std::mem::take(&mut *d.borrow_mut()));
+                        state.borrow_mut().dropped(&paths);
+                    });
+                }
                 EventResult::Propagate
             }
             _ => EventResult::Propagate,

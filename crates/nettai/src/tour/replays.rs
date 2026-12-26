@@ -414,6 +414,28 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 1))));
     shot(add, "replays-online", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 0))));
+    // A replay and a file that is none, dropped together: the replay kept and selected, far down the list by its day
+    // (once: another pass finds it there), and the other said over it.
+    add(
+        SETTLE,
+        Box::new(|_, app, tour| {
+            let from = tour.dir.join("dropped");
+            let (theirs, none) = (from.join("theirs.nettaireplay"), from.join("none.nettaireplay"));
+            let made = nettai_files::create_dir_all(&from).map_err(|e| e.to_string()).and_then(|()| {
+                let mut replay = crate::replays::read(&tour.dir.join("replays/00.nettaireplay")).map_err(|e| e.to_string())?;
+                replay.info = Info { when: october(1, 9, 0), names: ["zed".into(), "moosh".into()], ..replay.info };
+                nettai_files::write(&theirs, written(&replay, &replay.info, None)).and_then(|()| nettai_files::write(&none, b"no replay")).map_err(|e| e.to_string())
+            });
+            match made {
+                Ok(()) => app.borrow_mut().dropped(&[theirs, none]),
+                Err(why) => eprintln!("tour: a replay to drop couldn't be made: {why}"),
+            }
+        }),
+    );
+    add(SETTLE, until(|view| view.get_still()));
+    shot(add, "replays-imported-one-refused", Pair::None, Also::Nothing);
+    add(SETTLE, act(Action::Confirm));
+    shot(add, "replays-imported", Pair::None, Also::Nothing);
     // A file that doesn't read, selected as the screen arrives from the menu: its box is empty, with nothing of
     // the menu's reel in it (the window's picture is the reel's until something else is shown in it).
     add(SETTLE, focus(Control::List, 5));

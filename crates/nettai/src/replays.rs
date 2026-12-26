@@ -334,6 +334,40 @@ fn entry(path: PathBuf, known: &HashMap<PathBuf, Entry>) -> Option<Entry> {
     Some(Entry { path, stamp, when, read, game, digest })
 }
 
+/// Keep the replay in `bytes`, a file of the player's named `name`, in folder `dir`: where it is, and its game. One
+/// that `known` (what the folder was last found to hold) has already is not kept twice; a name taken is numbered. A
+/// file that doesn't read as a replay isn't kept.
+pub fn import(bytes: &[u8], name: &str, dir: &Path, known: &[Entry]) -> Result<(PathBuf, String), ImportError> {
+    let game = Replay::read(bytes).map_err(ImportError::Read)?.head.game;
+    let digest = cache::digest(bytes);
+    if let Some(had) = known.iter().find(|e| e.digest == Some(digest) && nettai_files::exists(&e.path)) {
+        return Ok((had.path.clone(), game));
+    }
+    let extension = nettai_frontend::replay::EXTENSION;
+    let stem = Path::new(name).file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "replay".into());
+    let mut path = dir.join(format!("{stem}.{extension}"));
+    for n in 2.. {
+        if !nettai_files::exists(&path) {
+            break;
+        }
+        path = dir.join(format!("{stem}-{n}.{extension}"));
+    }
+    nettai_files::create_dir_all(dir).and_then(|()| nettai_files::write(&path, bytes)).map_err(|e| ImportError::Write(format!("{}: {e}", path.display())))?;
+    Ok((path, game))
+}
+
+/// The bytes of the player's file at `path`, to be imported. (One that can't be read at all is a damaged one.)
+pub fn read_bytes(path: &Path) -> Result<Vec<u8>, ImportError> {
+    nettai_files::read(path).map_err(|e| ImportError::Read(ReadError::Damaged(format!("{}: {e}", path.display()))))
+}
+
+/// Why a file wasn't kept as a replay: it doesn't read as one, or it couldn't be written.
+#[derive(Debug)]
+pub enum ImportError {
+    Read(ReadError),
+    Write(String),
+}
+
 /// A replay's file, read. (One that can't be read at all is a damaged one.)
 pub fn read(path: &Path) -> Result<Replay, ReadError> {
     let bytes = nettai_files::read(path).map_err(|e| ReadError::Damaged(format!("{}: {e}", path.display())))?;
@@ -436,6 +470,27 @@ mod tests {
     fn replay(when: u64) -> Replay {
         let head = nettai_replay::Head { engine: String::new(), game: "a-game".into(), content: String::new(), start: 0 };
         Replay { head, match_bytes: Vec::new(), info: Info { when, ..Info::of(MatchKind::Online, 0) }, ticks: Vec::new(), end: End::Open }
+    }
+
+    /// A replay imported is kept as it was, under its file's name, numbered where that is taken; one the folder has
+    /// already isn't kept twice; and a file that is no replay isn't kept.
+    #[test]
+    fn a_replay_is_imported_once() {
+        let dir = std::env::temp_dir().join(format!("nettai-replay-import-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bytes = |when| {
+            let replay = replay(when);
+            nettai_replay::Writer::new(Vec::new(), &replay.head, &replay.match_bytes, &replay.info).unwrap().into_inner()
+        };
+        let (first, game) = import(&bytes(1), "set.nettaireplay", &dir, &[]).unwrap();
+        assert_eq!((first.clone(), game.as_str()), (dir.join("set.nettaireplay"), "a-game"));
+        assert_eq!(std::fs::read(&first).unwrap(), bytes(1));
+        let known = list(&dir, &HashMap::new());
+        assert_eq!(import(&bytes(1), "again.nettaireplay", &dir, &known).unwrap().0, first, "the one there");
+        assert_eq!(import(&bytes(2), "set.nettaireplay", &dir, &known).unwrap().0, dir.join("set-2.nettaireplay"));
+        assert!(matches!(import(b"not a replay", "notes.nettaireplay", &dir, &known), Err(ImportError::Read(_))));
+        assert_eq!(list(&dir, &HashMap::new()).len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn given(reel: &mut Reel) -> Option<u64> {

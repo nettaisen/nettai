@@ -52,8 +52,17 @@ msgstr "匯出影片"
 msgid "Show file"
 msgstr "顯示檔案"
 
-msgid "Save replay"
-msgstr "儲存重播"
+msgctxt "verb"
+msgid "Export replay"
+msgstr "匯出重播"
+
+msgctxt "verb"
+msgid "Import"
+msgstr "匯入"
+
+# What the system's file dialogs ask for.
+msgid "Replay files"
+msgstr "重播檔案"
 
 msgid "Delete replay?"
 msgstr "要刪除重播嗎？"

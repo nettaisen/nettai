@@ -52,8 +52,17 @@ msgstr "動画を書き出す"
 msgid "Show file"
 msgstr "ファイルを表示"
 
-msgid "Save replay"
-msgstr "リプレイを保存"
+msgctxt "verb"
+msgid "Export replay"
+msgstr "リプレイを書き出す"
+
+msgctxt "verb"
+msgid "Import"
+msgstr "読み込む"
+
+# What the system's file dialogs ask for.
+msgid "Replay files"
+msgstr "リプレイファイル"
 
 msgid "Delete replay?"
 msgstr "リプレイを削除しますか?"

@@ -69,6 +69,10 @@ pub enum UserError {
     ExportFailed,
     /// A save is another game's: `game` is the game it was to be of, as shown (EXE6).
     WrongGameSave { game: String },
+    /// A build's file is another game's: `game` is its own, as shown.
+    BuildOtherGame { game: String },
+    /// A build's file doesn't read as one. Why is in the log.
+    BuildUnreadable,
     /// A file isn't a ruleset of the game: `game` is the game, as shown. Why is in the log.
     NotARuleset { game: String },
     /// A game couldn't be loaded (its content, or its assets extracted from its ROMs: the archives didn't read, the
@@ -117,6 +121,8 @@ impl UserError {
             UserError::CantWriteVideo => (ErrorKind::CantWriteVideo, ""),
             UserError::ExportFailed => (ErrorKind::ExportFailed, ""),
             UserError::WrongGameSave { game } => (ErrorKind::WrongGameSave, game),
+            UserError::BuildOtherGame { game } => (ErrorKind::BuildOtherGame, game),
+            UserError::BuildUnreadable => (ErrorKind::BuildUnreadable, ""),
             UserError::NotARuleset { game } => (ErrorKind::NotARuleset, game),
             UserError::LoadFailed { game } => (ErrorKind::LoadFailed, game),
             UserError::NoLegacyCollection => (ErrorKind::NoLegacyCollection, ""),

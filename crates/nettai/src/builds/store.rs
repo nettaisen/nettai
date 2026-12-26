@@ -208,7 +208,7 @@ fn list_in(dir: &Path, game: &str) -> Vec<Listed> {
 }
 
 /// A build file's game and name, read before its game's content is.
-fn header(text: &str) -> Result<(String, String), String> {
+pub fn header(text: &str) -> Result<(String, String), String> {
     #[derive(Deserialize)]
     struct Header {
         game: String,
@@ -300,8 +300,9 @@ pub fn renamed_path(game: &str, name: &str, own: &Path) -> PathBuf {
     path_for(game, name, Some(own))
 }
 
-fn path_for(game: &str, name: &str, own: Option<&Path>) -> PathBuf {
-    let mut stem: String = name
+/// A file's name for a build named `name`, without its extension: the name's letters and digits (`falzar-heat`).
+pub fn stem(name: &str) -> String {
+    let stem: String = name
         .chars()
         .map(|c| if c.is_alphanumeric() { c.to_lowercase().next().unwrap_or(c) } else { '-' })
         .collect::<String>()
@@ -309,9 +310,11 @@ fn path_for(game: &str, name: &str, own: Option<&Path>) -> PathBuf {
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    if stem.is_empty() {
-        stem = "build".into();
-    }
+    if stem.is_empty() { "build".into() } else { stem }
+}
+
+fn path_for(game: &str, name: &str, own: Option<&Path>) -> PathBuf {
+    let stem = stem(name);
     let dir = folder(game);
     let mut path = dir.join(format!("{stem}.{EXTENSION}"));
     for n in 2.. {

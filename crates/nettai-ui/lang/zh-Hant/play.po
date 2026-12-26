@@ -26,8 +26,16 @@ msgstr "刪除"
 msgid "Delete {}?"
 msgstr "要刪除「{}」嗎？"
 
-msgid "Save files"
-msgstr "存檔"
+msgctxt "verb"
+msgid "Export"
+msgstr "匯出"
+
+# What the system's file dialogs ask for: to import, and to export.
+msgid "Builds and save files"
+msgstr "配置與存檔"
+
+msgid "Build files"
+msgstr "配置檔案"
 
 # A new build, and a build's new name.
 
@@ -42,9 +50,9 @@ msgstr "{}之後可在編輯器中變更。"
 msgid "Create build"
 msgstr "建立配置"
 
-# The NEW BUILD dialog's other way to start one: a save file chosen in the system's dialog.
-msgid "From a save file…"
-msgstr "從存檔建立…"
+# The NEW BUILD dialog's other way to start one: a build's own file, or a save, chosen in the system's dialog.
+msgid "From a file…"
+msgstr "從檔案建立…"
 
 # The band under the builds: HOST, JOIN's field (an invite's code) and JOIN, and DIRECT CONNECT.
 
