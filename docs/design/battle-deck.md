@@ -30,7 +30,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
 - **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
-  or upright a row of its own under them. The turn stays there on the custom screen, the gauge empty, until the player has sent their choice: then it says Waiting.
+  or upright a row of its own under them. The turn stays there on the custom screen, the gauge
+  empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
 - **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
   the turn read as another turn), dark and red for the last ten seconds.
 - **The menu** opens from the strip by touch: all of it is the button, a little past its edges too, with a gear at its end.

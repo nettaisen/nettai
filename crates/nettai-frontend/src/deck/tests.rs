@@ -464,8 +464,8 @@ fn the_hand_is_in_the_games_cells() {
     }
 }
 
-/// The strip at the top says the turn while the player chooses, and that the
-/// battle waits from their OK to the fight; it is clear of the plates and the
+/// The strip at the top says the turn while the player chooses, and is dim
+/// from their OK to the fight; it is clear of the plates and the
 /// warning's place, and the gauge fills it in the fight alone.
 #[test]
 fn the_strip_says_the_turn() {

@@ -163,8 +163,8 @@ pub struct Item {
     /// It is in the column of buttons beside the cards (a chip there: a dark
     /// chip or the like, offered).
     pub beside: bool,
-    /// It can't be chosen now, or it isn't in the hand; the clock's: the
-    /// player has chosen, and the battle waits.
+    /// It can't be chosen now, or it isn't in the hand; the gauge's and
+    /// the clock's: the player has chosen, and the battle waits.
     pub dim: bool,
     pub focus: bool,
     /// It is open (the form list's tab), or holds a chip (a button); the
@@ -583,12 +583,12 @@ impl Deck {
         let gauge = b.gauge_for(side) as i32;
         let fills = p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge;
         let (value, most) = if fills { (gauge.min(FULL), FULL) } else { (0, 0) };
-        out.push(Item { value, most, on: p.is_some(), ..Item::new(Kind::Gauge, places.strip) });
+        let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
+        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Gauge, places.strip) });
         let ready = fighting && b.gauge.enabled && gauge >= FULL;
         if ready {
             out.push(Item { keys: Keys::L, ..Item::new(Kind::Custom, places.custom) });
         }
-        let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
         // (The count goes up as a custom screen opens: before the first it is
         // the first turn already.)
         out.push(Item { value: b.round.turn.max(1) as i32, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.strip) });
