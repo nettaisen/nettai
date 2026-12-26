@@ -222,6 +222,8 @@ export global Shell {
     // has been down while it is (-1: it is up).
     in property <bool> connection-shown;
     in property <int> connection-level;
+    // It is poor, or was a moment ago: the battle deck, which shows nothing of a link that does, warns.
+    in property <bool> connection-warns;
     in property <int> connection-ping;
     in property <int> connection-down: -1;
     // The link panel over the corner, which a click on the corner opens and a click on it again or anywhere

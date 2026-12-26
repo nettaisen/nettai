@@ -257,6 +257,9 @@ impl DeckState {
         view.set_foe_y(foe.y);
         view.set_foe_width(foe.w);
         view.set_foe_height(foe.h);
+        let (right, middle) = room.warning();
+        view.set_warning_right(right);
+        view.set_warning_middle(middle);
         let items = player.deck_items();
         view.set_paused(items.iter().any(|i| i.kind == Kind::Clock && i.on));
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)

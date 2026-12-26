@@ -12,6 +12,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 use web_time::Instant;
 
+use nettai_frontend::connection::Quality;
 use nettai_frontend::driver::NetStatus;
 use nettai_ui::LinkFigures;
 
@@ -30,9 +31,23 @@ pub struct LinkHistory {
     samples: VecDeque<Option<u64>>,
     /// When the last sample was taken.
     last: Option<Instant>,
+    /// When the link was last poor.
+    poor: Option<Instant>,
 }
 
+/// How long the deck's warning stays once the link is better, so that one that comes and goes doesn't blink.
+const WARNS: Duration = Duration::from_secs(3);
+
 impl LinkHistory {
+    /// Whether the player is to be warned of the link at `now`, its quality `quality`: it is poor, or was a moment ago.
+    /// (Fair is no warning: a match with someone far away is that throughout. Nor is one not measured yet.)
+    pub fn warns(&mut self, now: Instant, quality: Option<Quality>) -> bool {
+        if quality == Some(Quality::Poor) {
+            self.poor = Some(now);
+        }
+        self.poor.is_some_and(|at| now.saturating_duration_since(at) < WARNS)
+    }
+
     /// A history of these samples, oldest first (the screenshot pass's fixed figures): the last ten seconds' of
     /// them.
     #[cfg_attr(not(feature = "tour"), allow(dead_code))]
@@ -41,7 +56,7 @@ impl LinkHistory {
         while samples.len() > KEPT {
             samples.pop_front();
         }
-        LinkHistory { samples, last: None }
+        LinkHistory { samples, ..Default::default() }
     }
 
     /// Take a sample of the round trip if one is due. True when one was: the panel's figures are made again
@@ -125,6 +140,21 @@ mod tests {
 
     fn with_rtt(rtt_ms: Option<u64>) -> NetStatus {
         NetStatus { rtt_ms, ..NetStatus::default() }
+    }
+
+    /// The warning is for a poor link alone, and stays a moment past it.
+    #[test]
+    fn a_poor_link_warns_a_moment() {
+        let (mut link, start) = (LinkHistory::default(), Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        for quality in [None, Some(Quality::Fair), Some(Quality::Good), Some(Quality::Excellent)] {
+            assert!(!link.warns(start, quality), "{quality:?}");
+        }
+        assert!(link.warns(at(100), Some(Quality::Poor)));
+        assert!(link.warns(at(2000), Some(Quality::Fair)), "it doesn't blink");
+        assert!(link.warns(at(2500), Some(Quality::Poor)));
+        assert!(link.warns(at(5400), Some(Quality::Good)));
+        assert!(!link.warns(at(5600), Some(Quality::Good)));
     }
 
     /// A sample a tenth of a second at the most, ten seconds of them kept; the graph's newest at the right edge,

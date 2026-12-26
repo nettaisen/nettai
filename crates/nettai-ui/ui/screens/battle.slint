@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
-import { DeckView, DeckPiece } from "../deck.slint";
+import { LinkWarning, DeckView, DeckPiece } from "../deck.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -925,6 +925,11 @@ export component BattleScreen inherits Rectangle {
         y: root.height - root.picture-bottom >= self.height + 16px || Shell.picture-height <= 0 ? root.height - self.height - 16px : root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2);
         visible: Shell.party.shown && !Theme.phone && !root.overlay && !DeckView.shown;
         party: Shell.party;
+    }
+
+    if Shell.connection-shown && DeckView.shown && Shell.connection-warns && Shell.connection-down < 0: LinkWarning {
+        x: DeckView.warning-right - self.width;
+        y: DeckView.warning-middle - self.height / 2;
     }
 
     if Shell.connection-shown && DeckView.shown: TouchArea {

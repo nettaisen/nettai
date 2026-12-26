@@ -534,6 +534,7 @@ impl Shell {
             // is down, the seconds until it gives up, or those it has been down where it never does.)
             shell.set_connection_shown(true);
             shell.set_connection_level(net.quality.map_or(0, |q| q.bars() as i32));
+            shell.set_connection_warns(b.link.warns(now, net.quality));
             shell.set_connection_ping(net.ping_ms.map_or(-1, |ms| ms.round() as i32));
             shell.set_connection_down(net.reconnecting.map_or(-1, |r| r.gives_up_in.unwrap_or(r.elapsed).as_secs() as i32));
             // The link panel's figures, while it is open, at each sample of the round trip.

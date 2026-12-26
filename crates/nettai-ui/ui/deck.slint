@@ -97,6 +97,9 @@ export global DeckView {
     in property <length> foe-y;
     in property <length> foe-width;
     in property <length> foe-height;
+    // Where the warning of a poor link goes: its right edge, and its middle's height.
+    in property <length> warning-right;
+    in property <length> warning-middle;
     // The mouse's cursor is a hand: a click takes what is under it.
     in property <bool> hand;
     // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
@@ -571,22 +574,10 @@ component Status inherits Rectangle {
         line: root.down ? Theme.bad : root.linked && Shell.connection-open ? Theme.cursor : Theme.line;
     }
 
-    // (Online, the connection to the other player is on their plate: four small bars by the name, gray while it does
-    // well, and how long it has been down in the name's place. A press on the plate opens its panel.)
+    // (Online, a press on the other player's plate opens the connection's panel; while the link is down, how long is in
+    // the name's place.)
     property <bool> linked: !root.mine && Shell.connection-shown;
     property <bool> down: root.linked && Shell.connection-down >= 0;
-    property <color> link: Shell.connection-level <= 1 ? Theme.bad : Shell.connection-level == 2 ? Theme.action : Theme.muted;
-    // (On a phone a long name, the bars and what is set don't all fit: the bars go while they have nothing to say.)
-    property <bool> barred: root.linked && !(root.width < 200px && root.item.on && (root.down || Shell.connection-level > 2));
-    if root.barred: Rectangle {
-        for i in 4: Rectangle {
-            x: 8px + i * 4px;
-            y: (root.height - 5px) / 2 + 6px - self.height;
-            width: 3px;
-            height: 4px + i * 2px;
-            background: !root.down && i < Shell.connection-level ? root.link : Theme.dim.with-alpha(0.5);
-        }
-    }
 
     emotion := Image {
         x: 6px;
@@ -600,7 +591,7 @@ component Status inherits Rectangle {
     }
 
     Line {
-        x: root.barred ? 28px : 8px;
+        x: 8px;
         y: 0;
         width: (root.item.on && !root.down ? mark.x + (root.narrow ? 4px : 0px) : hp.x) - self.x - 8px;
         least: 8px;
@@ -1049,6 +1040,25 @@ component Description inherits Rectangle {
         font-size: 14px;
         wrap: word-wrap;
         overflow: elide;
+    }
+}
+
+// The link is poor: four bars, one lit, by the clock. There only then.
+export component LinkWarning inherits Rectangle {
+    width: 34px;
+    height: 34px;
+    Cut {
+        cut: 9px;
+        background: Theme.shade;
+        line: Theme.bad;
+    }
+
+    for i in 4: Rectangle {
+        x: 7px + i * 5px;
+        y: 24px - self.height;
+        width: 4px;
+        height: 5px + i * 3px;
+        background: i == 0 ? Theme.bad : Theme.dim;
     }
 }
 

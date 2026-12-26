@@ -386,7 +386,15 @@ impl Room {
         self.places(0).telops[1].bottom() + 8.0
     }
 
-    /// The other player's plate, which has the host's connection to them.
+    /// Where the host's warning of a poor connection goes, by the clock (as
+    /// wide as it gets): its right edge, and its middle's height.
+    pub fn warning(&self) -> (f32, f32) {
+        let (x, y) = self.places(0).clock.middle();
+        (x - CLOCK / 2.0 - 8.0, y)
+    }
+
+    /// The other player's plate, a press on which is the host's: their
+    /// connection's.
     pub fn foe(&self) -> Place {
         self.places(0).foe
     }

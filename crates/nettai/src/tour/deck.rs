@@ -147,21 +147,22 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(2500, Box::new(|_, _, _| {}));
     shot(add, "form");
     // (An online match's connection, and its panel; and the link down.)
-    let link = |shown: bool, open: bool, down: i32| -> Step {
+    let link = |shown: bool, open: bool, warns: bool, down: i32| -> Step {
         Box::new(move |ui, _, _| {
             let shell = ui.global::<nettai_ui::Shell>();
             shell.set_connection_shown(shown);
             shell.set_connection_level(3);
             shell.set_connection_ping(42);
             shell.set_connection_down(down);
+            shell.set_connection_warns(warns);
             shell.set_connection_open(open);
         })
     };
-    for (name, open, down) in [("link", false, -1), ("link-open", true, -1), ("link-down", false, 12)] {
-        add(SETTLE, link(true, open, down));
+    for (name, open, warns, down) in [("link", false, false, -1), ("link-poor", false, true, -1), ("link-open", true, false, -1), ("link-down", false, true, 12)] {
+        add(SETTLE, link(true, open, warns, down));
         shot(add, name);
     }
-    add(SETTLE, link(false, false, -1));
+    add(SETTLE, link(false, false, false, -1));
     // (As many as go with them, for the queue.)
     for _ in 0..3 {
         add(SETTLE, click(|i| i.kind == Kind::Chip && !i.beside && i.picked == 0 && !i.dim, 0));
@@ -206,6 +207,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                         shell.set_connection_ping(42);
                         for (name, level, down) in [("well", 4, -1), ("poor", 1, -1), ("down", 0, 12)] {
                             shell.set_connection_level(level);
+                            shell.set_connection_warns(level == 1);
                             shell.set_connection_down(down);
                             drop(write(ui, tour, &format!("deck-trap-{name}-{lang}-{size}")));
                         }
