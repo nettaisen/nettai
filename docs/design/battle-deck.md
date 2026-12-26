@@ -57,7 +57,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
   screen; its art whole under them; its code, element and damage at the foot; its place in the picks at the art's corner.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
-  button in the fight is laid out the same, with its key at the foot.
+  button in the fight is laid out the same, with its key at the top right, as on OK
+  and Custom.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
   pick. They are drawn by the window, for the player alone.
