@@ -97,9 +97,10 @@ export global DeckView {
     in property <length> foe-y;
     in property <length> foe-width;
     in property <length> foe-height;
-    // Where the warning of a poor link goes: its right edge, and its middle's height.
-    in property <length> warning-right;
-    in property <length> warning-middle;
+    // Where the warning of a poor link goes, a square.
+    in property <length> warning-x;
+    in property <length> warning-y;
+    in property <length> warning-size;
     // The mouse's cursor is a hand: a click takes what is under it.
     in property <bool> hand;
     // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
@@ -901,7 +902,7 @@ component Clock inherits Rectangle {
         width: root.item.on ? 36px : parent.width - 8px;
         height: parent.height;
         color: root.item.most > 0 && root.item.value <= 10 ? Theme.bad : Theme.text;
-        size: root.item.most > 0 ? 22px : 14px;
+        size: root.item.most > 0 ? 22px : 15px;
         horizontal-alignment: center;
     }
 }
@@ -1045,17 +1046,17 @@ component Description inherits Rectangle {
 
 // The link is poor: four bars, one lit, by the clock. There only then.
 export component LinkWarning inherits Rectangle {
-    width: 34px;
-    height: 34px;
-    Cut {
-        cut: 9px;
-        background: Theme.shade;
-        line: Theme.bad;
+    x: DeckView.warning-x;
+    y: DeckView.warning-y;
+    width: DeckView.warning-size;
+    height: self.width;
+    Ground {
+        line-now: Theme.bad;
     }
 
     for i in 4: Rectangle {
-        x: 7px + i * 5px;
-        y: 24px - self.height;
+        x: root.width / 2 - 10px + i * 5px;
+        y: root.height / 2 + 7px - self.height;
         width: 4px;
         height: 5px + i * 3px;
         background: i == 0 ? Theme.bad : Theme.dim;

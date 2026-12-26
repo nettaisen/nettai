@@ -927,10 +927,7 @@ export component BattleScreen inherits Rectangle {
         party: Shell.party;
     }
 
-    if Shell.connection-shown && DeckView.shown && Shell.connection-warns && Shell.connection-down < 0: LinkWarning {
-        x: DeckView.warning-right - self.width;
-        y: DeckView.warning-middle - self.height / 2;
-    }
+    if Shell.connection-shown && DeckView.shown && Shell.connection-warns && Shell.connection-down < 0: LinkWarning { }
 
     if Shell.connection-shown && DeckView.shown: TouchArea {
         x: DeckView.foe-x;

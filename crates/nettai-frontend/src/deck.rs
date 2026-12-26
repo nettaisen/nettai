@@ -26,8 +26,10 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 /// The slots that are always chips of the hand; the next two are chips of a
 /// larger hand, or the rules' buttons.
 const HAND: usize = 8;
-/// How wide the clock is on the custom screen.
+/// How wide the clock is, whatever it says, and the gap to the square on
+/// either side of it: the host's warning, and the menu's button.
 const CLOCK: f32 = 126.0;
+const CLOCK_GAP: f32 = 8.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -291,6 +293,9 @@ impl Room {
     fn places(&self, buttons: usize) -> Places {
         let (w, h) = (self.width, self.height);
         let at = Place::new;
+        // (One row, as high as the plates.)
+        let clock = |y: f32, height: f32| at((w - CLOCK) / 2.0, y, CLOCK, height);
+        let menu = |y: f32, height: f32| at((w + CLOCK) / 2.0 + CLOCK_GAP, y, height, height);
         match self.shape {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
@@ -299,9 +304,9 @@ impl Room {
                 Places {
                     me: at(x, 20.0, 212.0, 48.0),
                     foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
-                    clock: at(w / 2.0 - 50.0, 20.0, 100.0, 44.0),
+                    clock: clock(20.0, 48.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
-                    menu: at(w / 2.0 + 90.0, 20.0, 48.0, 48.0),
+                    menu: menu(20.0, 48.0),
                     gauge: at(x + 132.0, h - 156.0, 888.0, 15.0),
                     cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
@@ -326,9 +331,9 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
-                    clock: at(w / 2.0 - 40.0, 10.0, 80.0, 34.0),
+                    clock: clock(10.0, 40.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
-                    menu: at(w / 2.0 + 68.0, 10.0, 44.0, 44.0),
+                    menu: menu(10.0, 40.0),
                     gauge: at(m + 116.0, h - 117.0, w - 2.0 * m - 232.0, 13.0),
                     cards,
                     gap: 5.0,
@@ -351,10 +356,10 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
-                    clock: at(w / 2.0 - 44.0, 58.0, 88.0, 34.0),
+                    clock: clock(58.0, 42.0),
                     // (Under the pad, by the thumb.)
                     custom: at(m, h - 82.0, 204.0, 62.0),
-                    menu: at(w - m - 48.0, 58.0, 48.0, 48.0),
+                    menu: menu(58.0, 42.0),
                     gauge: at(m, h - 452.0, w - 2.0 * m, 15.0),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
                     gap: 6.0,
@@ -386,11 +391,11 @@ impl Room {
         self.places(0).telops[1].bottom() + 8.0
     }
 
-    /// Where the host's warning of a poor connection goes, by the clock (as
-    /// wide as it gets): its right edge, and its middle's height.
-    pub fn warning(&self) -> (f32, f32) {
-        let (x, y) = self.places(0).clock.middle();
-        (x - CLOCK / 2.0 - 8.0, y)
+    /// Where the host's warning of a poor connection goes: across the clock
+    /// from the menu's button, and as big.
+    pub fn warning(&self) -> Place {
+        let clock = self.places(0).clock;
+        Place::new(clock.x - CLOCK_GAP - clock.h, clock.y, clock.h, clock.h)
     }
 
     /// The other player's plate, a press on which is the host's: their
@@ -584,13 +589,8 @@ impl Deck {
         }
         let left = p.as_ref().and_then(|p| p.time_left);
         let (value, most) = left.map_or((b.round.turn as i32, 0), |t| (t.div_ceil(60) as i32, 1));
-        // (On the custom screen it says so: wider, about the same middle.)
-        let mut clock = places.clock;
-        if p.is_some() {
-            clock = Place { x: clock.middle().0 - CLOCK / 2.0, w: CLOCK, ..clock };
-        }
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
-        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, clock) });
+        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.clock) });
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
             None => self.fight(b, side, fighting, &places, &mut out),
