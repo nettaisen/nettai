@@ -4568,6 +4568,10 @@ base64) and `WINDOWS_CERTIFICATE_PASSWORD`; `MACOS_CERTIFICATE` (a Developer ID 
 `MACOS_CERTIFICATE_PASSWORD`, and for notarizing `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (made a notarytool
 profile in the job's keychain).
 
+**The warning before 1.0** (`src/experimental.rs`): the app says as it starts that it is experimental and may change, in
+the shell's dialog, once its update is checked for and before any other notice. It is read once a minor version
+(`experimental` among the settings' `remembered`), so a patch doesn't bring it back; from 1.0 on there is none.
+
 **Updates** (kickup, a crate of its own that Tango uses too: the stages, the same everywhere, in its `lib.rs`, polled
 by the app's loading screen, `Updater::poll`; each system's in `src/platform/`, `desktop`, `android` and `none`, a
 browser's and iOS's; Android's below). kickup says an update is out and the app decides: nettai installs it at once.

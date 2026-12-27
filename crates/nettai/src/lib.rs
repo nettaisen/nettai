@@ -19,6 +19,7 @@ mod builds;
 mod control;
 mod contents;
 mod errors;
+mod experimental;
 mod games;
 mod given;
 mod http;

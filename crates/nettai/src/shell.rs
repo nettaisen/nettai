@@ -1401,6 +1401,7 @@ impl App {
                 self.call(owner, |s, shell| s.answered(shell, asked.tag, choice));
             }
             None if asked.tag == SOURCE && choice == 0 => self.choose_source(),
+            None if asked.tag == crate::experimental::DIALOG => crate::experimental::read(&mut self.shell),
             None => {}
         }
     }
@@ -2227,6 +2228,10 @@ impl App {
             status = self.shell.updates.poll();
         }
         let held = matches!(status, Status::Checking | Status::Downloading { .. } | Status::Installing { .. });
+        // (Not while an update may start the app again; before anything else is said.)
+        if !held && !self.shell.still && self.shell.dialog.is_none() && self.shell.battle.is_none() && !self.shell.loading_battle() && crate::experimental::unread(&self.shell) {
+            crate::experimental::ask(&mut self.shell);
+        }
         self.follow_game_loading(held);
         let ui = self.shell.ui();
         let shell = ui.global::<nettai_ui::Shell>();

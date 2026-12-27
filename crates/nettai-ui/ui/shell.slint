@@ -448,6 +448,14 @@ export global UpdateWords {
     out property <string> failed: @tr("The update couldn't be downloaded. It's tried again next start.");
 }
 
+// What the app says as it starts while it is before version 1.0 (src/experimental.rs).
+export global ExperimentalWords {
+    out property <string> title: @tr("nettai is experimental");
+    out property <string> changes: @tr("nettai isn't at version 1.0 yet, so anything in it can change from one version to the next, including how battles play.");
+    out property <string> breaks: @tr("After an update, saved replays may not play, builds may need changes, and you may not be able to play online with someone on another version.");
+    out property <string> go-on: I18n.upper(@tr("Continue"));
+}
+
 export global Errors {
     // The whole of it on one line: a field's reserved line, a row's end. `detail` is the rule a build breaks
     // (a sentence of the catalogs), or a game's name.

@@ -599,6 +599,11 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     add(SETTLE, focus(Control::List, 0));
     add(SETTLE, act(Action::Back));
 
+    // The warning as the app starts, before version 1.0.
+    add(SETTLE, Box::new(|_, app, _| crate::experimental::ask(&mut app.borrow_mut().shell)));
+    shot(&mut add, "experimental", Pair::None);
+    add(SETTLE, act(Action::Confirm));
+
     // A failure that ends what the player was doing.
     add(SETTLE, go(ScreenId::Play));
     add(

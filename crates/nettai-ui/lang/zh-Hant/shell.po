@@ -451,3 +451,14 @@ msgstr "正在更新至 nettai {}"
 
 msgid "The update couldn't be downloaded. It's tried again next start."
 msgstr "無法下載更新。將在下次啟動時重試。"
+
+# ---- The warning as the app starts, before version 1.0 ----
+
+msgid "nettai is experimental"
+msgstr "nettai 仍在開發中"
+
+msgid "nettai isn't at version 1.0 yet, so anything in it can change from one version to the next, including how battles play."
+msgstr "nettai 尚未達到 1.0 版本，每次更新都可能改變任何內容，包括戰鬥的運作方式。"
+
+msgid "After an update, saved replays may not play, builds may need changes, and you may not be able to play online with someone on another version."
+msgstr "更新後，已儲存的重播可能無法播放，構築可能需要調整，也可能無法與使用其他版本的玩家線上對戰。"
