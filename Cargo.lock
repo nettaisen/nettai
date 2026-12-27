@@ -3778,7 +3778,7 @@ dependencies = [
 
 [[package]]
 name = "nettai"
-version = "0.34.8"
+version = "0.34.9"
 dependencies = [
  "anypad",
  "bitflags 2.13.2",
@@ -3839,7 +3839,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-ai"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "nettai-battle",
  "nettai-content-api",
@@ -3959,7 +3959,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-frontend"
-version = "0.34.8"
+version = "0.34.9"
 dependencies = [
  "log",
  "m4a",
@@ -4121,7 +4121,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.34.8"
+version = "0.34.9"
 dependencies = [
  "nettai-ai",
  "nettai-battle",

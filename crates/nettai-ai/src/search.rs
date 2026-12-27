@@ -422,8 +422,11 @@ fn eval_leaf(
                 ..ObservationExtras::default()
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
-            if let Some([_, _, se_cf, _, _]) = net.eval_state_eval_full(obs) {
+            if let Some([_, _, se_cf, _, lt_fight]) = net.eval_state_eval_full(obs) {
                 v += (knobs.leaf_v_weight * se_cf).clamp(-0.20, 0.20);
+                if net.has_state_eval_lt() {
+                    v += 0.08 * (lt_fight * 0.5).tanh();
+                }
             }
         } else if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
             // Ultra-fast (~25us) HP-masked strategic leaf critic (`fl_out[1] - 2.0`) when present:
@@ -2139,6 +2142,8 @@ pub fn decide_fight_recording(
         }
     }
 
+    let post_threat_v = primary_v;
+
     // Pass 2b: Unified Simultaneous 2-Player Quantal-Minimax Fight Search (`sim_2p_weight > 0`, 100% fair public info):
     // When the visibly observed opponent is idle and can react/reposition/shield, evaluates our top candidates
     // (with exact lazy branch-and-bound and ZERO double-counting with Pass 1b evasion!) against `opp_0 = stationary`,
@@ -2287,6 +2292,8 @@ pub fn decide_fight_recording(
             best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
         }
     }
+
+    let post_2p_v = best_v_per_a;
 
     // 6. Deduplicated shortest-path BFS lookahead over reachable walkable panels (`dist = 1..=3`),
     // discovering exact multi-step chip/charge-shot alignments (and 2-3 step threat escapes when
@@ -2891,54 +2898,156 @@ pub fn decide_fight_recording(
     }
 
     let mut onpolicy_safe_mask = 0u32;
-    // `q_scores` is in HP-fraction units (~0.05-0.25), NOT logit units: scale Q-sampling temperature
-    // so non-greedy RL/GRPO collection never blunders tactical attacks or dodges while still sampling
-    // strictly on-policy from `fight_logits` on neutral frames (`onpolicy_safe_mask != 0`).
-    let q_temp = if knobs.greedy { knobs.temperature } else { (knobs.temperature * 0.015).max(0.005) };
-    let chosen_a = if !knobs.greedy && best_v_only <= stand_v + 0.015 {
-        // Pure neutral on-policy fight exploration (exact ratio=1.0 GRPO, clip < 0.03):
-        // sample directly from `fight_logits` masked to safe non-damaged candidates!
-        let mut safe_logits = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
-        let mut mask = 0u32;
-        for &a in &cands {
-            if q_scores[a].is_finite()
-                && primary_v[a] >= stand_v - 0.01
-                && (a == stand_action || q_scores[a] >= stand_v - 0.015)
-            {
-                safe_logits[a] = fight_logits[a];
-                mask |= 1u32 << a;
+    let mut srl_delta_opt: Option<[f32; spec::FIGHT_ACTIONS]> = None;
+    let chosen_a = if net.has_dual_fight_rl() {
+        use crate::net::{DUAL_FIGHT_SENSOR_DIM, DUAL_FIGHT_SENSOR_FLOATS};
+        let mut sensors = [0.0f32; DUAL_FIGHT_SENSOR_FLOATS];
+        let q_max = q_scores.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
+        let stand_q = if q_scores[stand_action].is_finite() { q_scores[stand_action] } else { q_max };
+        let root_v_s = eval_leaf(&sim, side, names, knobs, log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
+        let stand_pre = if pre_evade_v[stand_action].is_finite() { pre_evade_v[stand_action] } else { root_v_s };
+        let stand_danger = (root_v_s - stand_pre).clamp(-2.0, 2.0);
+        let invuln_flags = nettai_battle::collision::StatusFlags::FLASHING | nettai_battle::collision::StatusFlags::INVULNERABLE;
+        let opp_r_vis = sim
+            .player(other)
+            .filter(|&r| sim.objects.is_allocated(r) && crate::observe::sees_object(&sim, side, r));
+        let opp_invuln = opp_r_vis.is_some_and(|_| sim::navi_status(&sim, other).intersects(invuln_flags));
+        let opp_panel_vis = opp_r_vis.map(|r| sim.objects.get(r).panel);
+        let inv_dim_flag = if next_is_dimming { 1.0 } else if opp_invuln { -1.0 } else { 0.0 };
+        let own_stat_n = (ctx.own_stationary_ticks.min(60) as f32) / 60.0;
+        let opp_stat_n = (ctx.enemy_stationary_ticks.min(60) as f32) / 60.0;
+        let mut valid_mask = 0u32;
+        let mut q_rel_arr = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+        for a in 0..spec::FIGHT_ACTIONS {
+            let b0 = a * DUAL_FIGHT_SENSOR_DIM;
+            if q_scores[a].is_finite() {
+                valid_mask |= 1u32 << a;
+                let h = act::fight_buttons(a as i32);
+                let qr = (q_scores[a] - q_max).clamp(-2.0, 0.0);
+                q_rel_arr[a] = qr;
+                let pe = if pre_evade_v[a].is_finite() { pre_evade_v[a] } else { stand_pre };
+                let pth = if post_threat_v[a].is_finite() { post_threat_v[a] } else { pe };
+                let prth = if pre_threat_v[a].is_finite() { pre_threat_v[a] } else { pe };
+                let p2p = if post_2p_v[a].is_finite() { post_2p_v[a] } else { pth };
+                let bv = if best_v_per_a[a].is_finite() { best_v_per_a[a] } else { p2p };
+                let dir = h & dir_mask;
+                let stepped = if !dir.is_empty() {
+                    cur_panel_now.and_then(|cp| {
+                        sim::stepped_pos(side, cp, dir)
+                            .filter(|&(nx, ny)| sim::walkable_panel(&sim, side, nx, ny, air_shoe_now))
+                    })
+                } else {
+                    None
+                };
+                let walkable = stepped.is_some();
+                let after_xy = stepped.or_else(|| cur_panel_now.map(|cp| (cp.x, cp.y)));
+                let (on_row_after, col_dist_after) = match (after_xy, opp_panel_vis) {
+                    (Some((ax, ay)), Some(op)) => (
+                        if ay == op.y { 1.0 } else { -1.0 },
+                        ((ax as i32 - op.x as i32).abs() as f32 / 5.0).clamp(0.0, 1.5),
+                    ),
+                    _ => (0.0, 0.6),
+                };
+                sensors[b0 + 0] = 1.0;
+                sensors[b0 + 1] = if a == stand_action { 1.0 } else { 0.0 };
+                sensors[b0 + 2] = qr;
+                sensors[b0 + 3] = (q_scores[a] - stand_q).clamp(-2.0, 2.0);
+                sensors[b0 + 4] = (pe - stand_pre).clamp(-2.0, 2.0);
+                sensors[b0 + 5] = evade_delta[a].clamp(-2.0, 2.0);
+                sensors[b0 + 6] = (prth - pth).clamp(-2.0, 2.0);
+                sensors[b0 + 7] = (p2p - pth).clamp(-2.0, 2.0);
+                sensors[b0 + 8] = (bv - p2p).clamp(-2.0, 2.0);
+                sensors[b0 + 9] = stand_danger;
+                sensors[b0 + 10] = (log_pi[a] / 3.5).clamp(-1.0, 0.0);
+                sensors[b0 + 11] = if h.contains(Keys::A) { 1.0 } else { 0.0 };
+                sensors[b0 + 12] = if keep_b.contains(Keys::B) && !h.contains(Keys::B) && b_full { 1.0 } else { 0.0 };
+                sensors[b0 + 13] = if h == (Keys::LEFT | Keys::B) && has_back_sp_now { 1.0 } else { 0.0 };
+                sensors[b0 + 14] = if walkable { 1.0 } else { 0.0 };
+                sensors[b0 + 15] = inv_dim_flag;
+                sensors[b0 + 16] = on_row_after;
+                sensors[b0 + 17] = col_dist_after;
+                sensors[b0 + 18] = own_stat_n;
+                sensors[b0 + 19] = opp_stat_n;
             }
         }
-        if mask.count_ones() >= 2 {
-            onpolicy_safe_mask = mask;
-            choose(&safe_logits, knobs.temperature.max(0.50), 0.0, false, &mut rng).unwrap_or(stand_action)
+        observe::encode_fast_leaf(&sim, side, names, &root_extra, obs);
+        let delta_logits = net.eval_dual_fight_rl(obs, &sensors).unwrap();
+        srl_delta_opt = Some(delta_logits);
+        const RESIDUAL_BETA: f32 = 40.0;
+        let mut final_logits = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+        for a in 0..spec::FIGHT_ACTIONS {
+            if (valid_mask & (1u32 << a)) != 0 {
+                final_logits[a] = RESIDUAL_BETA * q_rel_arr[a] + delta_logits[a];
+            }
+        }
+        let temp = if knobs.greedy { 1.0 } else { knobs.temperature.max(0.35) };
+        let ca = choose(&final_logits, temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action);
+        onpolicy_safe_mask = valid_mask;
+        if let Some(draw_out) = draw
+            && !knobs.greedy && knobs.epsilon == 0.0
+        {
+            let max_l = final_logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let inv = 1.0 / temp;
+            let mut dl = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+            for a in 0..spec::FIGHT_ACTIONS {
+                if final_logits[a].is_finite() {
+                    dl[a] = (final_logits[a] - max_l) * inv;
+                }
+            }
+            *draw_out = FightDraw { action: ca as u8, policy_scale: inv, logits: dl };
+        }
+        ca
+    } else {
+        // `q_scores` is in HP-fraction units (~0.05-0.25), NOT logit units: scale Q-sampling temperature
+        // so non-greedy RL/GRPO collection never blunders tactical attacks or dodges while still sampling
+        // strictly on-policy from `fight_logits` on neutral frames (`onpolicy_safe_mask != 0`).
+        let q_temp = if knobs.greedy { knobs.temperature } else { (knobs.temperature * 0.015).max(0.005) };
+        let ca = if !knobs.greedy && best_v_only <= stand_v + 0.015 {
+            // Pure neutral on-policy fight exploration (exact ratio=1.0 GRPO, clip < 0.03):
+            // sample directly from `fight_logits` masked to safe non-damaged candidates!
+            let mut safe_logits = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+            let mut mask = 0u32;
+            for &a in &cands {
+                if q_scores[a].is_finite()
+                    && primary_v[a] >= stand_v - 0.01
+                    && (a == stand_action || q_scores[a] >= stand_v - 0.015)
+                {
+                    safe_logits[a] = fight_logits[a];
+                    mask |= 1u32 << a;
+                }
+            }
+            if mask.count_ones() >= 2 {
+                onpolicy_safe_mask = mask;
+                choose(&safe_logits, knobs.temperature.max(0.50), 0.0, false, &mut rng).unwrap_or(stand_action)
+            } else {
+                choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
+            }
         } else {
             choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
-        }
-    } else {
-        choose(&q_scores, q_temp, knobs.epsilon, knobs.greedy, &mut rng).unwrap_or(stand_action)
-    };
-    if let Some(draw) = draw
-        && !knobs.greedy && knobs.epsilon == 0.0
-    {
-        let (scores, temp, prior) = if onpolicy_safe_mask != 0 {
-            let scores = std::array::from_fn(|i| {
-                if onpolicy_safe_mask & (1 << i) != 0 { fight_logits[i] } else { f32::NEG_INFINITY }
-            });
-            (scores, knobs.temperature.max(0.50), 1.0)
-        } else {
-            (q_scores, q_temp, knobs.prior)
         };
-        let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        if max.is_finite() && scores[chosen_a].is_finite() {
-            let inv = 1.0 / temp.max(1e-4);
-            *draw = FightDraw {
-                action: chosen_a as u8,
-                policy_scale: prior * inv,
-                logits: scores.map(|v| (v - max) * inv),
+        if let Some(draw) = draw
+            && !knobs.greedy && knobs.epsilon == 0.0
+        {
+            let (scores, temp, prior) = if onpolicy_safe_mask != 0 {
+                let scores = std::array::from_fn(|i| {
+                    if onpolicy_safe_mask & (1 << i) != 0 { fight_logits[i] } else { f32::NEG_INFINITY }
+                });
+                (scores, knobs.temperature.max(0.50), 1.0)
+            } else {
+                (q_scores, q_temp, knobs.prior)
             };
+            let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            if max.is_finite() && scores[ca].is_finite() {
+                let inv = 1.0 / temp.max(1e-4);
+                *draw = FightDraw {
+                    action: ca as u8,
+                    policy_scale: prior * inv,
+                    logits: scores.map(|v| (v - max) * inv),
+                };
+            }
         }
-    }
+        ca
+    };
     let chosen_q = q_scores[chosen_a];
 
     // Soft AlphaZero search policy distribution over searched candidates (`q_scores` in HP-frac units):
@@ -2965,6 +3074,7 @@ pub fn decide_fight_recording(
     // If an exact protocol sequence strictly beats the best base action, execute it!
     if let Some((queue, cmd_v, cmd_a)) = best_cmd
         && cmd_v > chosen_q + 0.01
+        && srl_delta_opt.is_none_or(|dl| dl[cmd_a] > -1.5)
     {
         if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
             publish_fight_viz(
@@ -3027,7 +3137,7 @@ pub fn decide_fight_recording(
             let vd_ac = if v_ac > base_v { base_v + 0.78 * (v_ac - base_v) } else { v_ac };
             let ac_act = act::fight_action(Keys::A) as usize;
             let q_ac = vd_ac + knobs.prior * log_pi[ac_act];
-            if q_ac > chosen_q + 0.03 {
+            if q_ac > chosen_q + 0.03 && srl_delta_opt.is_none_or(|dl| dl[ac_act] > -1.5) {
                 if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
                     publish_fight_viz(
                         sink, &sim, side, knobs, elapsed_us(), VizPhase::Fight, root.value, vd_ac, fl, pa, act,
@@ -3468,9 +3578,9 @@ pub fn enumerate_legal_code_plans(
 /// information, zero chip/form/row heuristics): `side` uses a lightweight 1-ply + 1-step-align
 /// pure-simulator micro-policy while sanitized `other` holds visible B-charge and takes 1-step
 /// defensive dodges. Returns `(end_battle, net_eff_hp_delta)` where delta is clamped to `[-1.5, 1.5]`.
-fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u64, two_step: bool) -> (Battle, f32) {
+fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u64, two_step: bool) -> (Battle, f32, u32) {
     if !sim::fight_runs(end_b) {
-        return (end_b.clone(), 0.0);
+        return (end_b.clone(), 0.0, 0);
     }
     let mut cur = sim::sanitize_battle(end_b, side, crn_seed);
     let me = side as usize;
@@ -4106,9 +4216,27 @@ fn custom_screen_micro_rollout(end_b: &Battle, side: u8, ticks: u32, crn_seed: u
         }
     }
 
-    let inv_bonus = 0.06 * (inv_ticks.min(180) as f32 / 180.0);
-    let delta = (eff_hp_diff_only(&cur, side) + inv_bonus - hp0).clamp(-1.5, 1.5);
-    (cur, delta)
+    let mut b_extra = 0.12 * (inv_ticks.min(180) as f32 / 180.0);
+    let p_diff0 = sim::owned_panel_count(end_b, side) - sim::owned_panel_count(end_b, other);
+    let p_diff1 = sim::owned_panel_count(&cur, side) - sim::owned_panel_count(&cur, other);
+    b_extra += 0.012 * ((p_diff1 - p_diff0) as f32).clamp(-6.0, 6.0);
+    if own_trap_active(&cur, side) && !own_trap_active(end_b, side) {
+        b_extra += 0.08;
+    }
+    let bugs0 = own_bug_count(end_b, side) as i32;
+    let bugs1 = own_bug_count(&cur, side) as i32;
+    b_extra += 0.025 * ((bugs0 - bugs1) as f32).clamp(-6.0, 6.0);
+    let immob = nettai_battle::collision::StatusFlags::PARALYZED
+        | nettai_battle::collision::StatusFlags::FROZEN
+        | nettai_battle::collision::StatusFlags::BUBBLED;
+    if sim::navi_status(&cur, other).intersects(immob) {
+        b_extra += 0.06;
+    }
+    if sim::navi_status(&cur, side).intersects(immob) {
+        b_extra -= 0.06;
+    }
+    let delta = (eff_hp_diff_only(&cur, side) + b_extra - hp0).clamp(-1.5, 1.5);
+    (cur, delta, inv_ticks)
 }
 
 /// Execute one direct custom-screen decision using the network (+ optional complete-hand search).
@@ -4614,6 +4742,17 @@ pub fn decide_custom_screen_with_telemetry(
         }
     }
 
+    // Snapshot static `StateEval` scores before CRN micro-rollout bonus for DualScreenRlHead sensors.
+    let static_se_arr = q_scores;
+    let mut sim_flag_arr = [false; spec::SCREEN_ACTIONS];
+    let mut sim_sv_arr = [0.0f32; spec::SCREEN_ACTIONS];
+    let mut sim_lt_arr = [0.0f32; spec::SCREEN_ACTIONS];
+    let mut sim_inv_arr = [0u32; spec::SCREEN_ACTIONS];
+    let mut sim_term_arr: [Option<Battle>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| None);
+    let mut sim_mean_s = 0.0f32;
+    let mut sim_mean_lt = 0.0f32;
+    let mut sim_lt_cnt = 0u32;
+
     // Optional pure-engine CRN micro-rollout preview over the top-K static candidate hands
     // (100% fair sanitized public state, zero heuristics): captures exact interaction physics
     // (barriers/auras, elemental weaknesses, panel reach, combos) that static snapshots miss.
@@ -4675,7 +4814,7 @@ pub fn decide_custom_screen_with_telemetry(
             // Pre-run `custom_screen_micro_rollout` in parallel across CPU cores when enabled in live play
             // (`extra.parallel_custom_screen_sim`), storing results in exact `chosen_sim` order for
             // bit-for-bit deterministic summation and tie-breaking.
-            let mut par_rollouts: Vec<Option<(Battle, f32)>> = if extra.parallel_custom_screen_sim {
+            let mut par_rollouts: Vec<Option<(Battle, f32, u32)>> = if extra.parallel_custom_screen_sim {
                 let jobs: Vec<Option<Battle>> = chosen_sim.iter().map(|&a| best_end[a].clone()).collect();
                 let n_jobs = jobs.len();
                 let n_threads = std::thread::available_parallelism()
@@ -4684,7 +4823,7 @@ pub fn decide_custom_screen_with_telemetry(
                     .min(8);
                 if n_threads >= 2 {
                     let next_i = std::sync::atomic::AtomicUsize::new(0);
-                    let slots: Vec<std::sync::Mutex<Option<(Battle, f32)>>> = (0..n_jobs).map(|_| std::sync::Mutex::new(None)).collect();
+                    let slots: Vec<std::sync::Mutex<Option<(Battle, f32, u32)>>> = (0..n_jobs).map(|_| std::sync::Mutex::new(None)).collect();
                     let s_2step = knobs.custom_screen_sim_2step;
                     std::thread::scope(|scope| {
                         let jobs_ref = &jobs;
@@ -4716,13 +4855,14 @@ pub fn decide_custom_screen_with_telemetry(
             };
             for (ci, &a) in chosen_sim.iter().enumerate() {
                 if let Some(ref end_b) = best_end[a] {
-                    let (term_b, mut sv) = if ci < par_rollouts.len()
+                    let (term_b, mut sv, inv_t) = if ci < par_rollouts.len()
                         && let Some(res) = par_rollouts[ci].take()
                     {
                         res
                     } else {
                         custom_screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.custom_screen_sim_2step)
                     };
+                    let mut lt_val = 0.0f32;
                     let lt_td_w = if net.has_state_eval_lt() { knobs.custom_screen_sim_lt_weight } else { 0.0 };
                     if lt_td_w > 0.0 {
                         if term_b.round_end().is_some() {
@@ -4733,6 +4873,7 @@ pub fn decide_custom_screen_with_telemetry(
                                 _ => 0.0,
                             };
                             sv += ko;
+                            lt_val = ko * 2.0;
                         } else if sim::fight_runs(&term_b) {
                             // TD-T Bellman decoupled long-term continuation value at tick T (`eval_lt_out[1]`,
                             // seeing remaining reserve Crosses `avail_forms`, `own_bugs`, `own_folder`, `MatchMemory`).
@@ -4746,9 +4887,19 @@ pub fn decide_custom_screen_with_telemetry(
                             };
                             observe::encode_fast_leaf(&term_b, side, names, &term_extra, obs);
                             if let Some([_, _, _, _, lt_fight]) = net.eval_state_eval_full(obs) {
-                                sv += lt_td_w * (lt_fight * 0.5).tanh();
+                                lt_val = (lt_fight * 0.5).tanh();
+                                sv += lt_td_w * lt_val;
                             }
                         }
+                    }
+                    sim_flag_arr[a] = true;
+                    sim_sv_arr[a] = sv;
+                    sim_lt_arr[a] = lt_val;
+                    sim_inv_arr[a] = inv_t;
+                    sim_mean_lt += lt_val;
+                    sim_lt_cnt += 1;
+                    if net.has_dual_screen_rl() {
+                        sim_term_arr[a] = Some(term_b);
                     }
                     sims.push((a, sv));
                     sum_s += sv;
@@ -4756,6 +4907,10 @@ pub fn decide_custom_screen_with_telemetry(
             }
             if !sims.is_empty() {
                 let mean_s = sum_s / sims.len() as f32;
+                sim_mean_s = mean_s;
+                if sim_lt_cnt > 0 {
+                    sim_mean_lt /= sim_lt_cnt as f32;
+                }
                 let mut best_sim_q = f32::NEG_INFINITY;
                 for &(a, sv) in &sims {
                     let bonus = knobs.custom_screen_sim_weight * (sv - mean_s);
@@ -4774,6 +4929,100 @@ pub fn decide_custom_screen_with_telemetry(
                 }
             }
         }
+    }
+
+    if net.has_dual_screen_rl() {
+        use crate::net::{SCREEN_SENSOR_FLOATS, SENSOR_DIM};
+        let me = side as usize;
+        let other = side ^ 1;
+        let own_max_hp = sim::navi_max_hp(b, side).max(1) as f32;
+        let opp_max_hp = sim::navi_max_hp(b, other).max(1) as f32;
+        let own_bar0 = sim::navi_barrier_hp(b, side) as f32;
+        let opp_bar0 = sim::navi_barrier_hp(b, other) as f32;
+        let bugs0 = own_bug_count(b, side) as i32;
+        let panels0 = sim::owned_panel_count(b, side) as i32;
+        let q_max = q_scores.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
+        let static_max = static_se_arr.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
+        let mut scr_sensors = [0.0f32; SCREEN_SENSOR_FLOATS];
+        let mut q_rel_arr = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+        for a in 0..spec::SCREEN_ACTIONS {
+            if !q_scores[a].is_finite() {
+                continue;
+            }
+            let b0 = a * SENSOR_DIM;
+            let qr = (q_scores[a] - q_max).clamp(-5.0, 0.0);
+            q_rel_arr[a] = qr;
+            let sr = if static_se_arr[a].is_finite() { (static_se_arr[a] - static_max).clamp(-5.0, 0.0) } else { 0.0 };
+            let is_redeal = a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal);
+            let is_form_btn = a >= SLOTS
+                || (a < SLOTS && matches!(screen.slots[a].kind, SlotKind::Button { .. }) && !is_redeal);
+            let is_ok = a < SLOTS && matches!(screen.slots[a].kind, SlotKind::Ok);
+            let mut dmg_opp = 0.0f32;
+            let mut heal_own = 0.0f32;
+            let mut own_bar_gain = 0.0f32;
+            let mut opp_bar_broken = 0.0f32;
+            let mut bugs_cleared = 0.0f32;
+            let mut panel_gain = 0.0f32;
+            let mut hand_len_n = (screen.selected as f32) / 5.0;
+            if let Some(ref eb) = best_end[a] {
+                hand_len_n = (eb.hands[me].remaining() as f32) / 5.0;
+                if let Some(ref tb) = sim_term_arr[a] {
+                    let opp_hp0 = sim::navi_hp(eb, other) as f32;
+                    let opp_hp1 = sim::navi_hp(tb, other) as f32;
+                    let own_hp0 = sim::navi_hp(eb, side) as f32;
+                    let own_hp1 = sim::navi_hp(tb, side) as f32;
+                    dmg_opp = ((opp_hp0 - opp_hp1).max(0.0) / opp_max_hp).clamp(0.0, 2.0);
+                    heal_own = ((own_hp1 - own_hp0).max(0.0) / own_max_hp).clamp(0.0, 2.0);
+                    let bar1 = (sim::navi_barrier_hp(tb, side).max(sim::navi_barrier_hp(eb, side))) as f32;
+                    own_bar_gain = ((bar1 - own_bar0) / own_max_hp).clamp(-1.0, 2.0);
+                    opp_bar_broken = ((opp_bar0 - sim::navi_barrier_hp(tb, other) as f32) / opp_max_hp).clamp(-1.0, 2.0);
+                    bugs_cleared = ((bugs0 - own_bug_count(tb, side) as i32) as f32 / 4.0).clamp(-1.0, 2.0);
+                    panel_gain = ((sim::owned_panel_count(tb, side) as i32 - panels0) as f32 / 3.0).clamp(-2.0, 2.0);
+                } else {
+                    let bar1 = sim::navi_barrier_hp(eb, side) as f32;
+                    own_bar_gain = ((bar1 - own_bar0) / own_max_hp).clamp(-1.0, 2.0);
+                    bugs_cleared = ((bugs0 - own_bug_count(eb, side) as i32) as f32 / 4.0).clamp(-1.0, 2.0);
+                }
+            }
+            scr_sensors[b0 + 0] = 1.0;
+            scr_sensors[b0 + 1] = if sim_flag_arr[a] { 1.0 } else { 0.0 };
+            scr_sensors[b0 + 2] = qr;
+            scr_sensors[b0 + 3] = sr;
+            scr_sensors[b0 + 4] = if sim_flag_arr[a] { (sim_sv_arr[a] - sim_mean_s).clamp(-3.0, 3.0) } else { 0.0 };
+            scr_sensors[b0 + 5] = if sim_flag_arr[a] { (sim_lt_arr[a] - sim_mean_lt).clamp(-3.0, 3.0) } else { 0.0 };
+            scr_sensors[b0 + 6] = dmg_opp;
+            scr_sensors[b0 + 7] = heal_own;
+            scr_sensors[b0 + 8] = own_bar_gain;
+            scr_sensors[b0 + 9] = opp_bar_broken;
+            scr_sensors[b0 + 10] = (sim_inv_arr[a].min(180) as f32) / 180.0;
+            scr_sensors[b0 + 11] = bugs_cleared;
+            scr_sensors[b0 + 12] = hand_len_n;
+            scr_sensors[b0 + 13] = if is_form_btn { 1.0 } else if is_redeal { -1.0 } else { 0.0 };
+            scr_sensors[b0 + 14] = if is_ok { 1.0 } else { 0.0 };
+            scr_sensors[b0 + 15] = panel_gain;
+        }
+        observe::encode_fast_leaf(b, side, names, extra, obs);
+        let scr_delta = net.eval_dual_screen_rl(obs, &scr_sensors).unwrap();
+        const SCREEN_RESIDUAL_BETA: f32 = 40.0;
+        let mut final_scr_logits = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+        for a in 0..spec::SCREEN_ACTIONS {
+            if q_scores[a].is_finite() {
+                final_scr_logits[a] = SCREEN_RESIDUAL_BETA * q_rel_arr[a] + scr_delta[a];
+            }
+        }
+        let scr_temp = if knobs.greedy { 1.0 } else { (knobs.temperature * 1.15).clamp(0.35, 0.85) };
+        let chosen_s = choose(&final_scr_logits, scr_temp, knobs.epsilon, knobs.greedy, &mut rng)?;
+        let pi_v = softmax_probs(&final_scr_logits, 1.0);
+        let mut pi = [0.0f32; spec::SCREEN_ACTIONS];
+        pi.copy_from_slice(&pi_v);
+        let v_out = if best_v.is_finite() { best_v } else { out.value };
+        emit_screen_viz(chosen_s, &final_scr_logits, v_out, true);
+        return Some(CustomScreenDecision {
+            action: chosen_s,
+            choice: action_to_custom_screen_choice(chosen_s, screen),
+            pi_search: pi,
+            v_search: v_out,
+        });
     }
 
     let pi_v = softmax_probs(&imp_logits, 1.0);

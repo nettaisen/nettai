@@ -338,6 +338,28 @@ struct StateEvalFilm {
 /// object embeddings, column-major `LeafLinear` residual `512->256->256->3` MLP plus optional
 /// decoupled long-term strategic trunk (`eval_lt_*` -> `[v_lt_screen, v_lt_fight]`)
 /// and optional v3/v4/v5 hand/form/folder FiLM cross-interaction (`eval_film_*`).
+pub const SENSOR_DIM: usize = 16;
+pub const SCREEN_SENSOR_FLOATS: usize = spec::SCREEN_ACTIONS * SENSOR_DIM;
+pub const DUAL_FIGHT_SENSOR_DIM: usize = 20;
+pub const DUAL_FIGHT_SENSOR_FLOATS: usize = spec::FIGHT_ACTIONS * DUAL_FIGHT_SENSOR_DIM;
+
+/// Compact Dual-Branch Residual Sensor-RL head (`dsrl_*` / `dscr_*`):
+///   Branch A (Pure-Physics): act1(64) -> act2(64) -> phys1(64) -> phys2(1)
+///   Branch B (64-dim State Bottleneck): state1(64)+LN -> ctx1(128) -> ctx2(1)
+///   delta[a] = delta_phys[a] + delta_ctx[a]
+struct DualSensorRlHead {
+    s_dim: usize,
+    n_act: usize,
+    act1: Linear,
+    act2: Linear,
+    phys1: Linear,
+    phys2: Linear,
+    state1: Linear,
+    state1_ln: Norm,
+    ctx1: Linear,
+    ctx2: Linear,
+}
+
 struct StateEval {
     names: Vec<f32>,
     panel: LeafLinear<16>,
@@ -379,6 +401,8 @@ pub struct Network {
     fast_leaf: Option<FastLeaf>,
     fast_leaf_v2: Option<FastLeafV2>,
     state_eval: Option<StateEval>,
+    dual_fight_rl: Option<DualSensorRlHead>,
+    dual_screen_rl: Option<DualSensorRlHead>,
     fight1: Linear,
     fight2: Linear,
     opp1: Linear,
@@ -709,6 +733,42 @@ impl Network {
             } else {
                 None
             },
+            dual_fight_rl: if w.0.contains_key("dsrl_act1.weight") {
+                let s1_cols = w.0.get("dsrl_state1.weight").map_or(0, |t| if t.shape.len() == 2 { t.shape[1] } else { 0 });
+                let act_in = DUAL_FIGHT_SENSOR_DIM + spec::FIGHT_ACTIONS;
+                Some(DualSensorRlHead {
+                    s_dim: DUAL_FIGHT_SENSOR_DIM,
+                    n_act: spec::FIGHT_ACTIONS,
+                    act1: w.linear("dsrl_act1", 64, act_in)?,
+                    act2: w.linear("dsrl_act2", 64, 64)?,
+                    phys1: w.linear("dsrl_phys1", 64, 64 * 3)?,
+                    phys2: w.linear("dsrl_phys2", 1, 64)?,
+                    state1: w.linear("dsrl_state1", 64, s1_cols)?,
+                    state1_ln: w.norm("dsrl_state1_ln", 64, 1e-5)?,
+                    ctx1: w.linear("dsrl_ctx1", 128, 64 + 64 * 3)?,
+                    ctx2: w.linear("dsrl_ctx2", 1, 128)?,
+                })
+            } else {
+                None
+            },
+            dual_screen_rl: if w.0.contains_key("dscr_act1.weight") {
+                let s1_cols = w.0.get("dscr_state1.weight").map_or(0, |t| if t.shape.len() == 2 { t.shape[1] } else { 0 });
+                let act_in = SENSOR_DIM + spec::SCREEN_ACTIONS;
+                Some(DualSensorRlHead {
+                    s_dim: SENSOR_DIM,
+                    n_act: spec::SCREEN_ACTIONS,
+                    act1: w.linear("dscr_act1", 64, act_in)?,
+                    act2: w.linear("dscr_act2", 64, 64)?,
+                    phys1: w.linear("dscr_phys1", 64, 64 * 3)?,
+                    phys2: w.linear("dscr_phys2", 1, 64)?,
+                    state1: w.linear("dscr_state1", 64, s1_cols)?,
+                    state1_ln: w.norm("dscr_state1_ln", 64, 1e-5)?,
+                    ctx1: w.linear("dscr_ctx1", 128, 64 + 64 * 3)?,
+                    ctx2: w.linear("dscr_ctx2", 1, 128)?,
+                })
+            } else {
+                None
+            },
             fight1: w.linear("fight1", m.head_hidden, summary)?,
             fight2: w.linear("fight2", spec::FIGHT_ACTIONS, m.head_hidden)?,
             opp1: w.linear("opp1", m.head_hidden, summary)?,
@@ -821,6 +881,30 @@ impl Network {
     /// returns `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
     pub fn eval_state_eval_full(&self, obs: &Observation) -> Option<[f32; 5]> {
         self.state_eval.as_ref().map(|se| eval_state_eval_full(se, obs))
+    }
+
+    pub fn has_dual_fight_rl(&self) -> bool {
+        self.dual_fight_rl.is_some() && self.state_eval.is_some()
+    }
+
+    pub fn eval_dual_fight_rl(&self, obs: &Observation, sensors: &[f32; DUAL_FIGHT_SENSOR_FLOATS]) -> Option<[f32; spec::FIGHT_ACTIONS]> {
+        let se = self.state_eval.as_ref()?;
+        let head = self.dual_fight_rl.as_ref()?;
+        let mut out = [0.0f32; spec::FIGHT_ACTIONS];
+        eval_dual_head(se, head, obs, sensors, &mut out);
+        Some(out)
+    }
+
+    pub fn has_dual_screen_rl(&self) -> bool {
+        self.dual_screen_rl.is_some() && self.state_eval.is_some()
+    }
+
+    pub fn eval_dual_screen_rl(&self, obs: &Observation, sensors: &[f32; SCREEN_SENSOR_FLOATS]) -> Option<[f32; spec::SCREEN_ACTIONS]> {
+        let se = self.state_eval.as_ref()?;
+        let head = self.dual_screen_rl.as_ref()?;
+        let mut out = [0.0f32; spec::SCREEN_ACTIONS];
+        eval_dual_head(se, head, obs, sensors, &mut out);
+        Some(out)
     }
 
     /// Whether `fl_out[1]` / `fl2_out[1]` carries a calibrated fast non-HP fight leaf critic (`2.0 + V_strat`),
@@ -1308,7 +1392,7 @@ fn eval_fast_leaf_v2(fl: &FastLeafV2, obs: &Observation) -> (f32, f32) {
 
 /// Evaluate HP-aware Spatial + 5-chip-order `StateEval` (+ optional decoupled long-term trunk)
 /// -> `[v_custom_screen_cf, v_win_legacy, v_fight_cf, v_lt_screen_logit, v_lt_fight_logit]`.
-fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
+fn eval_state_eval_features(se: &StateEval, obs: &Observation, feat: &mut [f32; 1152]) -> usize {
     let gw = spec::SETS[spec::GENERAL].width;
     let eval_in = gw
         + 320
@@ -1320,8 +1404,8 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
         + if se.has_avail_forms { 24 } else { 0 }
         + if se.has_folder_max { 24 } else { 0 }
         + if se.has_navi_split { 144 } else { 0 };
-    let mut feat = [0.0f32; 1152];
     debug_assert!(eval_in <= feat.len());
+    feat[..eval_in].fill(0.0);
     let mut at = 0usize;
 
     // 1. general (clamped [-5, 5], HP UNMASKED!)
@@ -1758,6 +1842,12 @@ fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
     }
 
     debug_assert_eq!(at, eval_in);
+    at
+}
+
+fn eval_state_eval_full(se: &StateEval, obs: &Observation) -> [f32; 5] {
+    let mut feat = [0.0f32; 1152];
+    let at = eval_state_eval_features(se, obs, &mut feat);
 
     let mut out = [0.0f32; 5];
     macro_rules! run_mlp {
@@ -2267,6 +2357,100 @@ fn layer_norm(n: &Norm, x: &[f32], out: &mut [f32]) {
     let inv = 1.0 / (var + n.eps).sqrt();
     for i in 0..x.len() {
         out[i] = (x[i] - mean) * inv * n.w[i] + n.b[i];
+    }
+}
+
+#[inline]
+fn silu(x: f32) -> f32 {
+    x / (1.0 + (-x).exp())
+}
+
+fn eval_dual_head(
+    se: &StateEval,
+    head: &DualSensorRlHead,
+    obs: &Observation,
+    sensors: &[f32],
+    out: &mut [f32],
+) {
+    let n_act = head.n_act;
+    let s_dim = head.s_dim;
+    let mut feat = [0.0f32; 1152];
+    let at = eval_state_eval_features(se, obs, &mut feat);
+    debug_assert_eq!(at, head.state1.cols);
+
+    // Branch B state bottleneck (64-dim)
+    let mut st_raw = [0.0f32; 64];
+    linear(&head.state1, &feat[..at], &mut st_raw);
+    let mut st_ln = [0.0f32; 64];
+    layer_norm(&head.state1_ln, &st_raw, &mut st_ln);
+    let mut h_state = [0.0f32; 64];
+    for j in 0..64 {
+        h_state[j] = silu(st_ln[j]);
+    }
+
+    // Shared per-action sensor encoder (64-dim)
+    let mut h_act = [[0.0f32; 64]; 24];
+    let mut h_mean = [0.0f32; 64];
+    let mut h_max = [f32::NEG_INFINITY; 64];
+    let mut act_in = [0.0f32; 48];
+    let in_len = s_dim + n_act;
+    let mut a1_raw = [0.0f32; 64];
+    let mut a2_raw = [0.0f32; 64];
+    for a in 0..n_act {
+        act_in[..in_len].fill(0.0);
+        let base = a * s_dim;
+        for k in 0..s_dim {
+            act_in[k] = sensors[base + k].clamp(-5.0, 5.0);
+        }
+        act_in[s_dim + a] = 1.0;
+        linear(&head.act1, &act_in[..in_len], &mut a1_raw);
+        for j in 0..64 {
+            a1_raw[j] = silu(a1_raw[j]);
+        }
+        linear(&head.act2, &a1_raw, &mut a2_raw);
+        for j in 0..64 {
+            let v = silu(a2_raw[j] + a1_raw[j]);
+            h_act[a][j] = v;
+            h_mean[j] += v;
+            if v > h_max[j] {
+                h_max[j] = v;
+            }
+        }
+    }
+    let inv_a = 1.0 / (n_act as f32);
+    for j in 0..64 {
+        h_mean[j] *= inv_a;
+    }
+
+    let mut phys_in = [0.0f32; 64 * 3];
+    phys_in[64..128].copy_from_slice(&h_mean);
+    phys_in[128..192].copy_from_slice(&h_max);
+    let mut phys_h = [0.0f32; 64];
+    let mut phys_o = [0.0f32; 1];
+
+    let mut ctx_in = [0.0f32; 64 + 64 * 3];
+    ctx_in[..64].copy_from_slice(&h_state);
+    ctx_in[128..192].copy_from_slice(&h_mean);
+    ctx_in[192..256].copy_from_slice(&h_max);
+    let mut ctx_h = [0.0f32; 128];
+    let mut ctx_o = [0.0f32; 1];
+
+    for a in 0..n_act {
+        phys_in[..64].copy_from_slice(&h_act[a]);
+        linear(&head.phys1, &phys_in, &mut phys_h);
+        for j in 0..64 {
+            phys_h[j] = silu(phys_h[j]);
+        }
+        linear(&head.phys2, &phys_h, &mut phys_o);
+
+        ctx_in[64..128].copy_from_slice(&h_act[a]);
+        linear(&head.ctx1, &ctx_in, &mut ctx_h);
+        for j in 0..128 {
+            ctx_h[j] = silu(ctx_h[j]);
+        }
+        linear(&head.ctx2, &ctx_h, &mut ctx_o);
+
+        out[a] = phys_o[0] + ctx_o[0];
     }
 }
 
