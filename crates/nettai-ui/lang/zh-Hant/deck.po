@@ -53,4 +53,4 @@ msgid "Waiting…"
 msgstr "等待中…"
 
 msgid "Cut in"
-msgstr "暗轉連鎖"
+msgstr "中斷"
