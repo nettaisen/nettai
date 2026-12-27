@@ -278,8 +278,9 @@ impl Pictures {
     }
 
     /// The collection's art of a navi or a form where its face goes, `width` display pixels wide and half as high; none:
-    /// it has none, or the game's faces are shown (no `width`: `Shell::face_width`).
+    /// it has none, or the game's faces are shown (no `width`: `Shell::face_width`). A form's is its head alone.
     fn small(&self, whose: Whose, width: Option<u32>) -> Option<slint::Image> {
+        let whose = if let Whose::Form(key) = whose { Whose::Face(key) } else { whose };
         width.and_then(|w| self.portrait(whose, Shape { width: w, height: w / 2, ..Default::default() }))
     }
 

@@ -25,6 +25,8 @@ const WIDEST: u32 = 4;
 pub enum Whose<'a> {
     Navi(&'a str),
     Form(&'a str),
+    /// The form's head, for a small place.
+    Face(&'a str),
     Alternate(&'a str),
     Button(&'a str, &'a str),
 }
@@ -47,9 +49,20 @@ struct Entry {
     picture: Numbered,
     #[serde(flatten)]
     shown: Shown,
+    /// The closer part shown where a small face goes.
+    #[serde(default)]
+    face: Option<Head>,
     /// What a list of nothing but forms calls it, by language: without the word they all end in.
     #[serde(default)]
     name: HashMap<String, String>,
+}
+
+/// The middle of a head in its picture, and how many pixels are as tall as its place.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Head {
+    middle: [i32; 2],
+    tall: u32,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +92,7 @@ fn entry(game: &str, whose: Whose) -> Option<&'static Entry> {
     let of = ENTRIES.get(game)?;
     match whose {
         Whose::Navi(key) => of.navis.get(key),
-        Whose::Form(key) => of.forms.get(key),
+        Whose::Form(key) | Whose::Face(key) => of.forms.get(key),
         Whose::Alternate(key) => of.alternates.get(key),
         Whose::Button(name, version) => of.buttons.get(name)?.get(version),
     }
@@ -157,6 +170,7 @@ impl Portraits {
             let Some(entries) = ENTRIES.get(&portraits.game) else { return };
             for form in entries.forms.keys() {
                 portraits.has(Whose::Form(form));
+                portraits.has(Whose::Face(form));
             }
             for form in entries.alternates.keys() {
                 portraits.has(Whose::Alternate(form));
@@ -189,9 +203,14 @@ impl Portraits {
         let Numbered { set, number } = &entry.picture;
         let file = gallery.picture(set, *number)?;
         let image = file.and_then(|f| figures::unpacked(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()?;
+        let head = entry.face.filter(|_| matches!(whose, Whose::Face(_)));
         Some(match entry.shown {
+            Shown::Scene { .. } if let Some(Head { middle: [x, y], tall }) = head => {
+                Source::Scene { image: Arc::new(figures::part(&image, x - tall as i32, y - tall as i32 / 2, 2 * tall, tall)), focus: 0.5 }
+            }
             Shown::Scene { r#box: [l, t, r, b], focus } => Source::Scene { image: Arc::new(figures::part(&image, l as i32, t as i32, r - l, b - t)), focus },
-            Shown::Figure { middle: [x, y], tall, ground, solid } => {
+            Shown::Figure { middle, tall, ground, solid } => {
+                let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
                 let wide = WIDEST * tall;
                 Source::Figure { image: figures::part(&figures::figure(&image, solid), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground }
             }
@@ -207,6 +226,9 @@ mod tests {
     #[test]
     fn every_entry_is_a_part_of_a_picture() {
         for (game, entries) in ENTRIES.iter() {
+            for (key, e) in &entries.forms {
+                assert!(e.face.is_some_and(|f| f.tall > 0 && f.middle.iter().all(|&m| m > 0)), "{game} {key}'s face");
+            }
             for (key, e) in entries.navis.iter().chain(&entries.forms).chain(&entries.alternates).chain(entries.buttons.values().flatten()) {
                 match e.shown {
                     Shown::Scene { r#box: [l, t, r, b], focus } => assert!(l < r && t < b && (0.0..=1.0).contains(&focus), "{game} {key}"),
