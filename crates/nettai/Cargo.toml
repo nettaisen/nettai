@@ -83,8 +83,7 @@ nettai-extract = { path = "../nettai-extract" }
 # The Legacy Collection from a computer nearby, to a device without it (`nearby.rs`; docs/app.md §17).
 nettai-nearby = { path = "../nettai-nearby" }
 
-# The screenshot pass's window that doesn't take the keyboard: the selector's winit hook, which Android's selector
-# hasn't.
+# The screenshot pass's window that is never seen: the selector's winit hooks, which Android's selector hasn't.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["unstable-winit-030"] }
 

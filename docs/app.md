@@ -2854,6 +2854,8 @@ window as each shows to a PNG. `NETTAI_TOUR_LANGS`, `NETTAI_TOUR_SIZES` and `NET
 languages, the sizes and the game, and `NETTAI_TOUR_SCALE` the UI's scale in percent (200 walks the desktop's size in
 the sideways layout, at its tightest). The app is held still for it: nothing moves, there is no sound device, the
 reel is stopped on one picture, the settings are the defaults and are never written, and the pointer is ignored.
+Nothing of it is seen: its window is made and never shown, and the pass draws it off the screen, 60 times a second
+(`tour::start`), each drawing a frame of the app's as the window's own are.
 
 The pictures are for comparing with the mockups by eye. Two things the pass checks itself, writes to
 `report.txt`, and fails on (the process ends with status 1):

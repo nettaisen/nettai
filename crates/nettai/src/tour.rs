@@ -11,6 +11,8 @@
 //!   box (the UI's `Audit`). The pseudo-locale makes every string about 40% longer, so a layout sized for
 //!   English alone shows up there.
 //!
+//! No window is seen: it is made and never shown, and the pass draws it off the screen ([`start`]).
+//!
 //! The app is held still for it: no animation, no sound device, the menu's reel stopped on one picture, the
 //! settings at their defaults and never written. `NETTAI_TOUR_LANGS=en,ja,pseudo` picks the languages,
 //! `NETTAI_TOUR_SIZES=desktop,phone` the sizes, `NETTAI_TOUR_SCALE=<percent>` the UI's scale,
@@ -187,7 +189,24 @@ pub fn ended(terminated: bool) {
 }
 
 /// Walk the screens, writing each to `dir`, then quit.
-pub fn start(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
+///
+/// The window is never shown: what is returned draws it off the screen, at a display's rate, while it is kept, and each
+/// drawing is a frame of the app's (its clock is the window's drawing).
+pub fn start(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) -> Timer {
+    let clock = Timer::default();
+    let window = ui.as_weak();
+    clock.start(slint::TimerMode::Repeated, Duration::from_millis(16), move || {
+        if let Some(ui) = window.upgrade() {
+            // (There is none until the window has been made, as the loop starts.)
+            let _ = ui.window().take_snapshot();
+        }
+    });
+    walk_all(ui, app, dir);
+    clock
+}
+
+/// Arrange the pass's walk.
+fn walk_all(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
     let tour = begin(ui, app, dir);
     let asked = |var: &str| {
         std::env::var(var)

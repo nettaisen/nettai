@@ -92,7 +92,7 @@ pub(crate) fn when<T: 'static>(work: impl Future<Output = T> + 'static, then: im
 /// Cargo.toml), which tells the app when it draws, its clock; Slint's software renderer doesn't, and the window says
 /// so. On iOS femtovg is named: Slint's winit backend builds Skia there too and picks it first, and Skia panics when
 /// the UI drops a component in its rendering notifier, where the app's frame runs. (`tour`: the screenshot pass's
-/// window doesn't take the keyboard.)
+/// window is never on the screen, and on macOS the pass has no icon in the Dock.)
 #[cfg(not(target_os = "android"))]
 fn select_backend(tour: bool) -> Result<(), slint::PlatformError> {
     let mut backend = slint::BackendSelector::new().backend_name("winit".into());
@@ -102,6 +102,13 @@ fn select_backend(tour: bool) -> Result<(), slint::PlatformError> {
     }
     if tour {
         backend = backend.with_winit_window_attributes_hook(|a| a.with_active(false));
+        #[cfg(target_os = "macos")]
+        {
+            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+            let mut events = winit::event_loop::EventLoop::with_user_event();
+            events.with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(false);
+            backend = backend.with_winit_event_loop_builder(events);
+        }
     }
     backend.select()
 }
@@ -321,11 +328,15 @@ fn open() -> Result<(), slint::PlatformError> {
         window_probe(&ui, &probe);
     }
     #[cfg(feature = "tour")]
-    if let Some(dir) = tour {
-        tour::start(&ui, &app, dir);
-    }
+    let pass = tour.map(|dir| tour::start(&ui, &app, dir));
+    #[cfg(not(feature = "tour"))]
+    let pass: Option<slint::Timer> = None;
+    // (The pass draws its window itself, unseen: the loop runs without showing it.)
     #[cfg(not(target_os = "android"))]
-    ui.run()?;
+    match pass {
+        Some(_) => slint::run_event_loop_until_quit()?,
+        None => ui.run()?,
+    }
     #[cfg(target_os = "android")]
     activity::run(&ui)?;
     // (The screenshot pass found something cut or moved, or was ended before its walk was done.)
