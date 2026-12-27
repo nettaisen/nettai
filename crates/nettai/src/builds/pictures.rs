@@ -40,6 +40,8 @@ pub struct Pictures {
     wanted: Cell<bool>,
     placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
+    /// The collection\'s, by how wide.
+    redrawn_elements: RefCell<HashMap<(ChipFamily, u32), slint::Image>>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
     shown: RefCell<HashMap<Face, slint::Image>>,
@@ -80,6 +82,7 @@ impl Pictures {
             redrawn: Default::default(),
             cards: Default::default(),
             elements: Default::default(),
+            redrawn_elements: Default::default(),
             faces: Default::default(),
             navis: Default::default(),
             shown: Default::default(),
@@ -178,20 +181,35 @@ impl Pictures {
     }
 
     /// A chip's element icon: its family's, as the game's chip window shows it. A Program Advance has no element: an
-    /// empty image.
-    pub fn chip_element(&self, chip: ChipHandle) -> slint::Image {
+    /// empty image. `width`: as [`Pictures::element`]'s.
+    pub fn chip_element(&self, chip: ChipHandle, width: Option<u32>) -> slint::Image {
         let record = self.ready.content().chip(chip);
         if record.class == ChipClass::ProgramAdvance {
             return slint::Image::default();
         }
-        self.element(record.family)
+        self.element(record.family, width)
+    }
+
+    /// A chip family's element icon: the collection's, `width` display pixels wide, from the picture of a chip of the
+    /// family; where it has none, or the game's are shown (no `width`: `Shell::face_width`), the game's own.
+    pub fn element(&self, family: ChipFamily, width: Option<u32>) -> slint::Image {
+        let Some(width) = width else { return self.own_element(family) };
+        if let Some(kept) = self.redrawn_elements.borrow().get(&(family, width)) {
+            return kept.clone();
+        }
+        let defs = &self.ready.content().defs;
+        let of_family = defs.chips.iter().enumerate().filter(|(i, _)| self.ready.content().chip(ChipHandle(*i as u16)).family == family);
+        let made = self.graphics.chip_pictures().and_then(|p| of_family.into_iter().find_map(|(_, c)| p.element(&c.key, width as usize)));
+        let i = made.map_or_else(|| self.own_element(family), |i| image(Some(i)));
+        self.redrawn_elements.borrow_mut().insert((family, width), i.clone());
+        i
     }
 
     /// A chip family's 16x16 element icon, as the game's chip window shows it: its frame smooth at any size, drawn
     /// from the game's drawing of it, with the symbol over it as its pixels (`pictures::element_icon_svg`; the user:
     /// "you should draw the element icons in the ui with the smooth frame as well"); the picture where the game's
     /// graphics have no drawing of the frame.
-    pub fn element(&self, family: ChipFamily) -> slint::Image {
+    fn own_element(&self, family: ChipFamily) -> slint::Image {
         if let Some(i) = self.elements.borrow().get(&family) {
             return i.clone();
         }

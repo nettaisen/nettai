@@ -7,9 +7,6 @@ msgstr ""
 msgid "Unite"
 msgstr "共鸣"
 
-msgid "Chaos"
-msgstr "混沌"
-
 msgid "Shuffle"
 msgstr "洗牌"
 

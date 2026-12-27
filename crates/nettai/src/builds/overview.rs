@@ -25,8 +25,9 @@ use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetForm, SheetList, SheetProgr
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// A folder's entry `entry` as a row shows it; `flagged`: the folder's rules have something against it.
-pub fn chip_cell(kit: &Kit, names: &Names, folder: &Folder, entry: usize, flagged: bool) -> ChipCell {
+pub fn chip_cell(words: &Words, folder: &Folder, entry: usize, flagged: bool) -> ChipCell {
     let Some(chip) = folder.chips.get(entry).copied().flatten() else { return ChipCell { flagged, ..Default::default() } };
+    let (kit, names) = (words.kit, words.names);
     let record = kit.content().chip(chip.id);
     ChipCell {
         there: true,
@@ -39,7 +40,7 @@ pub fn chip_cell(kit: &Kit, names: &Names, folder: &Folder, entry: usize, flagge
             Some(build::Mark::Tag2) => ChipMark::Tag2,
             None => ChipMark::None,
         },
-        element: kit.pictures.chip_element(chip.id),
+        element: kit.pictures.chip_element(chip.id, words.element),
         code: chip.code.letter().to_string().into(),
         flagged,
         // (The editor marks a version's own chips: the overview doesn't.)
@@ -108,7 +109,7 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
-    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
+    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) };
     let mut checked = Checked::of(kit.content(), &kit.game, side);
     let (words, names) = (&words, &names);
     // (How wide a face's art is.)
@@ -177,7 +178,7 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
         None => Vec::new(),
     };
     let face = kit.pictures.shown(navi, checked.face().as_ref(), art(64.0));
-    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &folder, i, false)).collect();
+    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(words, &folder, i, false)).collect();
     let one_line = |(name, extent): &(String, String)| if extent.is_empty() { name.clone() } else { format!("{name} {extent}") };
     BuildSheet {
         label: label.into(),

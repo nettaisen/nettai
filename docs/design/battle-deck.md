@@ -25,7 +25,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
-| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, dim till the gauge is full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
+| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom, dim till the gauge is full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
@@ -65,8 +65,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   the gallery hasn't (the dark chips, EXE4's and EXE5's Giga chips), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
   A form's art is the gallery's too (`builds/portraits.toml` says which picture, and the part of it): at the end of its
-  row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. The list calls each Cross by what tells it from the
+  row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
+  its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
+- **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
+  a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
   pick. They are drawn by the window, for the player alone.

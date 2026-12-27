@@ -270,7 +270,7 @@ impl Draft {
         let ui = shell.ui();
         let graphics = self.kit.ready.graphics(shell.i18n.code);
         let names = Names::of(self.kit.content(), &graphics);
-        f(&Words { ui: &ui, kit: &self.kit, names: &names, i18n: &shell.i18n })
+        f(&Words { ui: &ui, kit: &self.kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) })
     }
 }
 

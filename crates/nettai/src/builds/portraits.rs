@@ -19,12 +19,13 @@ const CHIP_FOCUS: f32 = 0.12;
 /// How many times as wide as it is tall a figure's place is at most.
 const WIDEST: u32 = 4;
 
-/// Whose picture: a navi's or a form's, by its key in its game; or a button's of the custom screen, by its name and then
+/// Whose picture: a navi's or a form's, by its key in its game; a form's alternate (EXE5's Chaos Unison); or a button's of the custom screen, by its name and then
 /// the version it is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Whose<'a> {
     Navi(&'a str),
     Form(&'a str),
+    Alternate(&'a str),
     Button(&'a str, &'a str),
 }
 
@@ -35,6 +36,8 @@ struct Entries {
     navis: HashMap<String, Entry>,
     #[serde(default)]
     forms: HashMap<String, Entry>,
+    #[serde(default)]
+    alternates: HashMap<String, Entry>,
     #[serde(default)]
     buttons: HashMap<String, HashMap<String, Entry>>,
 }
@@ -77,6 +80,7 @@ fn entry(game: &str, whose: Whose) -> Option<&'static Entry> {
     match whose {
         Whose::Navi(key) => of.navis.get(key),
         Whose::Form(key) => of.forms.get(key),
+        Whose::Alternate(key) => of.alternates.get(key),
         Whose::Button(name, version) => of.buttons.get(name)?.get(version),
     }
 }
@@ -146,6 +150,9 @@ impl Portraits {
             for form in entries.forms.keys() {
                 portraits.has(Whose::Form(form));
             }
+            for form in entries.alternates.keys() {
+                portraits.has(Whose::Alternate(form));
+            }
             for (button, versions) in &entries.buttons {
                 for version in versions.keys() {
                     portraits.has(Whose::Button(button, version));
@@ -192,7 +199,7 @@ mod tests {
     #[test]
     fn every_entry_is_a_part_of_a_picture() {
         for (game, entries) in ENTRIES.iter() {
-            for (key, e) in entries.navis.iter().chain(&entries.forms).chain(entries.buttons.values().flatten()) {
+            for (key, e) in entries.navis.iter().chain(&entries.forms).chain(&entries.alternates).chain(entries.buttons.values().flatten()) {
                 match e.shown {
                     Shown::Scene { r#box: [l, t, r, b], focus } => assert!(l < r && t < b && (0.0..=1.0).contains(&focus), "{game} {key}"),
                     Shown::Figure { middle, tall, ground, .. } => assert!(middle.iter().all(|&m| m > 0) && tall > 0 && ground <= 0xFF_FFFF, "{game} {key}"),

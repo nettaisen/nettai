@@ -101,14 +101,12 @@ fn about(problem: &Problem, fact: &str, chosen: &[FormHandle], form: FormHandle)
     }
 }
 
-/// The emotion a navi's face is its everyday one in, by the rules' name.
-
 /// What the page calls the art of a navi or a form by, and whose that is.
 fn art_name(whose: Whose) -> String {
     match whose {
         Whose::Navi(key) => format!("navi/{key}"),
         Whose::Form(key) => format!("form/{key}"),
-        Whose::Button(..) => unreachable!("the page has none of the custom screen's buttons"),
+        Whose::Alternate(_) | Whose::Button(..) => unreachable!("the page has none of the custom screen's"),
     }
 }
 
@@ -438,7 +436,7 @@ impl Tab for Navi {
             }
         });
         view.set_face(face);
-        view.set_element(kit.pictures.element(family(&content, content.navi(chosen).element)));
+        view.set_element(kit.pictures.element(family(&content, content.navi(chosen).element), shell.face_width(16.0)));
         // (The focus starts on the build's navi's card: in the grid, or on a phone the one that opens its sheet.)
         let known = [Control::Navi, Control::NaviPick, Control::Form, Control::FormsAll, Control::FormsNone, Control::Choice, Control::Tab, Control::Ruleset, Control::RulesetEdit, Control::Practice];
         if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id) && k.id.part() != Some(SHEET)) || (!phone && k.id == Control::NaviPick)) {

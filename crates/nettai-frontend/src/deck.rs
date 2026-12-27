@@ -677,7 +677,8 @@ impl Deck {
                     target: Some(target),
                     form: list.forms[k],
                     picked: chosen as u8,
-                    dim: list.marked[k] || list.chosen.is_some() && !chosen,
+                    // (The one chosen is marked too, but a press takes it back.)
+                    dim: !chosen && (list.marked[k] || list.chosen.is_some()),
                     focus: focused(target),
                     ..Item::new(Kind::Form, at)
                 });

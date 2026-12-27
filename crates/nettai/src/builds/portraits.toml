@@ -7,7 +7,7 @@
 # paper it is on, and drawn on stripes of `ground`: `middle` is the pixel at the place's middle, and `tall` how many
 # are as tall as the place. Its glow, smoke or water lets the stripes through; a `solid` one has none, but light parts
 # that would. `name` is what a list headed Crosses or Souls calls it. A button of the custom screen
-# (`buttons`) has a picture by the version it is drawn for.
+# (`buttons`) has a picture by the version it is drawn for. `alternates` are the forms as Chaos Unison has them.
 
 [exe4.navis]
 megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
@@ -45,6 +45,21 @@ number_soul = { picture = { set = "bn5", number = 95 }, middle = [996, 269], tal
 tomahawk_soul = { picture = { set = "bn5", number = 91 }, middle = [1083, 310], tall = 206, ground = 0xD66E3C, name = { en = "Tomahawk", ja = "トマホーク", zh-Hans = "战斧", zh-Hant = "戰斧" } }
 knight_soul = { picture = { set = "bn5", number = 84 }, middle = [603, 208], tall = 244, ground = 0x5AA06E, name = { en = "Knight", ja = "ナイト", zh-Hans = "骑士", zh-Hant = "騎士" } }
 toad_soul = { picture = { set = "bn5", number = 97 }, middle = [754, 268], tall = 293, ground = 0xC85A50, name = { en = "Toad", ja = "トード", zh-Hans = "青蛙", zh-Hant = "青蛙" } }
+
+[exe5.alternates]
+# (Chaos Unison: each of these faces the other way.)
+proto_soul = { picture = { set = "bn5", number = 61 }, middle = [742, 306], tall = 350, ground = 0x5A4A82 }
+gyro_soul = { picture = { set = "bn5", number = 67 }, middle = [968, 327], tall = 243, ground = 0xB4783C }
+search_soul = { picture = { set = "bn5", number = 75 }, middle = [794, 263], tall = 257, ground = 0x3C6E82 }
+napalm_soul = { picture = { set = "bn5", number = 71 }, middle = [964, 332], tall = 256, ground = 0xB45A3C }
+magnet_soul = { picture = { set = "bn5", number = 63 }, middle = [1031, 291], tall = 266, ground = 0xA08232 }
+meddy_soul = { picture = { set = "bn5", number = 77 }, middle = [931, 261], tall = 207, ground = 0xB45A82 }
+colonel_soul = { picture = { set = "bn5", number = 81 }, middle = [747, 221], tall = 301, ground = 0xB48C3C }
+shadow_soul = { picture = { set = "bn5", number = 88 }, middle = [633, 290], tall = 290, ground = 0x465A96 }
+number_soul = { picture = { set = "bn5", number = 96 }, middle = [924, 269], tall = 231, ground = 0x3C8C78 }
+tomahawk_soul = { picture = { set = "bn5", number = 92 }, middle = [837, 310], tall = 206, ground = 0x5A78B4 }
+knight_soul = { picture = { set = "bn5", number = 85 }, middle = [1317, 208], tall = 244, ground = 0x4678A0 }
+toad_soul = { picture = { set = "bn5", number = 98 }, middle = [1166, 268], tall = 293, ground = 0xB4823C }
 
 [exe6.buttons]
 # (The head, over the button's name.)

@@ -68,6 +68,8 @@ pub struct Words<'a> {
     pub names: &'a Names<'a>,
     /// The language shown's rules (the shell's).
     pub i18n: &'a crate::lang::I18n,
+    /// How wide an element's icon is (`Pictures::element`).
+    pub element: Option<u32>,
 }
 
 impl Words<'_> {
@@ -221,7 +223,7 @@ pub fn problems(shell: &crate::shell::Shell, game: &str, ready: &std::rc::Rc<cra
     let ui = shell.ui();
     let graphics = ready.graphics(shell.i18n.code);
     let names = Names::of(ready.content(), &graphics);
-    Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n }.summary(problems).unwrap_or_default()
+    Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) }.summary(problems).unwrap_or_default()
 }
 
 /// A kind alone said, where the problem's fact isn't at hand: a kind that is about a part of the build has its
@@ -232,7 +234,7 @@ pub fn wrong(shell: &crate::shell::Shell, game: &str, ready: &std::rc::Rc<crate:
     let ui = shell.ui();
     let graphics = ready.graphics(shell.i18n.code);
     let names = Names::of(ready.content(), &graphics);
-    Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n }.wrong(wrong)
+    Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) }.wrong(wrong)
 }
 
 /// `problems` (a build's of `kit`'s game, as a list checked it: `shelf::Shelved::problems`) as [`Words::summary`] says
@@ -242,7 +244,7 @@ pub fn summary(shell: &crate::shell::Shell, kit: &Kit, problems: &[Problem]) -> 
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
-    Words { ui: &ui, kit, names: &names, i18n: &shell.i18n }.summary(problems)
+    Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) }.summary(problems)
 }
 
 #[cfg(test)]

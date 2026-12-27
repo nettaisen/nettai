@@ -132,7 +132,7 @@ pub fn load(shell: &Shell, kit: &Kit) -> Vec<Shelved> {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
-    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
+    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) };
     let own = Own::of(kit);
     store::list(&kit.game)
         .into_iter()

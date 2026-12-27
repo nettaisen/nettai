@@ -69,6 +69,9 @@ fn form_art(row: f32) -> f32 {
 }
 const FORM_SLANT: f32 = 18.0;
 
+/// How wide a card's element icon is.
+const ELEMENT: f32 = 14.0;
+
 /// A form's art on a button at `place`, at `factor` display pixels a unit: over its name on a tall one (a soul's), and
 /// filling a low one (Beast Out's), its name on a band at its foot (the window's `DeckButton`).
 fn button_shape(place: Place, factor: f32) -> Shape {
@@ -382,7 +385,6 @@ impl DeckState {
             on: i.on,
             held: matches!(press_of(i), Some(Press::Key(bit)) if made.held.contains(Buttons::from_bits_retain(1 << bit))),
             regular: i.regular,
-            alternate: i.alternate,
             uses: i.uses as i32,
             value: i.value,
             most: i.most,
@@ -402,7 +404,7 @@ impl DeckState {
             out.redrawn = redrawn.is_some();
             out.picture = redrawn.unwrap_or_else(|| pictures.art(chip));
             out.icon = pictures.icon(chip);
-            out.element = pictures.chip_element(chip);
+            out.element = pictures.chip_element(chip, made.redrawn.map(|f| (ELEMENT * f).round() as u32));
             out.class = match data.class {
                 _ if data.flags.contains(ChipFlags::DARK) => DeckClass::Dark,
                 ChipClass::Mega => DeckClass::Mega,
@@ -422,7 +424,7 @@ impl DeckState {
                     Kind::Form => Shape { width: at(form_art(i.at.w), f), height: at(i.at.h - 2.0, f), slant: at(FORM_SLANT, f), corner: at(8.0, f), faint: false },
                     _ => button_shape(i.at, f),
                 };
-                pictures.portrait(Whose::Form(key), shape)
+                pictures.portrait(if i.alternate { Whose::Alternate(key) } else { Whose::Form(key) }, shape)
             });
             out.redrawn = art.is_some();
             out.picture = art.unwrap_or_else(|| pictures.face(form, None));

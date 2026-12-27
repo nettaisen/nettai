@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// original's 56 by 48 is, the columns past that left off both sides.
 const ART: [usize; 2] = [504, 432];
 
+/// The element's icon in that bar: its left and top, and how large it is; and how round its frame's corners are.
+const ELEMENT: [usize; 3] = [138, 438, 108];
+const ELEMENT_CORNER: f32 = 13.0;
+
 /// How many are kept: two folders' and more.
 const KEPT: usize = 64;
 
@@ -78,6 +82,12 @@ impl ChipPictures {
         .clone()
     }
 
+    /// The icon of the element of the chip with this key, `width` pixels wide: the gallery's, clear past its frame.
+    pub fn element(&self, key: &str, width: usize) -> Option<Image> {
+        let icon = (self.read)(key)?.and_then(|png| element(&png, width.max(1)));
+        icon.map_err(|why| log::warn!("the element's icon of chip {key}: {why}")).ok()
+    }
+
     /// Unpack the pictures of `keys` on a thread of their own, before they are shown.
     pub fn want(self: &Arc<Self>, keys: Vec<String>) {
         let pictures = self.clone();
@@ -90,6 +100,20 @@ impl ChipPictures {
 /// A gallery's PNG file's art.
 fn unpacked(file: &[u8]) -> Result<Image, String> {
     cut(file, |w, h| (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])))
+}
+
+/// A gallery's PNG file's element's icon.
+fn element(file: &[u8], width: usize) -> Result<Image, String> {
+    let [left, top, size] = ELEMENT;
+    let icon = cut(file, |w, h| (w >= left + size && h >= top + size).then_some((left, top, size, size)))?;
+    let mut out = scaled(&icon, width, width);
+    let (side, corner) = (width as f32, ELEMENT_CORNER * width as f32 / size as f32);
+    for (at, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+        // (How far past the middle of its corner's circle.)
+        let past = |v: usize| (corner - (v as f32 + 0.5).min(side - v as f32 - 0.5)).max(0.0);
+        p[3] = (255.0 * (corner - past(at % width).hypot(past(at / width)) + 0.5).clamp(0.0, 1.0)).round() as u8;
+    }
+    Ok(out)
 }
 
 /// A patch card's PNG file's card, without the black it is in.
@@ -180,6 +204,15 @@ mod tests {
         assert_eq!((p.image.rgba[0], p.image.rgba[p.image.rgba.len() - 3]), (1, 107));
         assert_eq!(pictures.get("cannon"), Some(p));
         assert_eq!(pictures.get("bass"), None);
+    }
+
+    /// An element's icon at its size, clear past its frame's corners and nowhere else.
+    #[test]
+    fn an_elements_icon_is_cut_out() {
+        let icon = ChipPictures::new(|_| Some(Ok(png(512, 551)))).element("cannon", 32).unwrap();
+        let clear = |x: usize, y: usize| icon.rgba[4 * (y * 32 + x) + 3];
+        assert_eq!((icon.width, icon.height), (32, 32));
+        assert_eq!([clear(0, 0), clear(31, 31), clear(16, 0), clear(0, 16), clear(16, 16)], [0, 0, 255, 255, 255]);
     }
 
     /// A card without the black it is in, small and large in one shape.

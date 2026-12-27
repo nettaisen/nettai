@@ -80,7 +80,6 @@ export struct DeckItem {
     on: bool,
     held: bool,
     regular: bool,
-    alternate: bool,
     uses: int,
     value: int,
     most: int,
@@ -142,8 +141,8 @@ export global DeckView {
 
 export global DeckWords {
     // A button of the rules, by its name in the content; one the app has no words for by its name.
-    public pure function button(name: string, plain: string, alternate: bool) -> string {
-        return name == "soul" ? (alternate ? @tr("Chaos") : @tr("Unite"))
+    public pure function button(name: string, plain: string) -> string {
+        return name == "soul" ? @tr("Unite")
             : name == "redeal" ? @tr("Shuffle")
             : name == "scrap" ? @tr("Dust chute")
             : name == "beast_out" ? @tr("Beast Out")
@@ -325,7 +324,7 @@ component Card inherits Rectangle {
         height: self.width;
         visible: !root.blank;
         source: root.item.element;
-        image-rendering: pixelated;
+        image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
     Text {
@@ -371,11 +370,27 @@ component Card inherits Rectangle {
     }
 }
 
-// A form of the list: its face and its name; or its name and its art, at the row's end.
+// A mark in a card's corner's color: a check on what is chosen, or a cross on what a press takes back.
+component Badge inherits Rectangle {
+    in property <bool> back;
+    background: Theme.action;
+    Path {
+        width: 10px;
+        height: 10px;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: Theme.action-ink;
+        stroke-width: 2px;
+        commands: root.back ? "M 1 1 L 9 9 M 9 1 L 1 9" : "M 1 5 L 4 8 L 9 2";
+    }
+}
+
+// A form of the list, the one chosen with what a press of it does, take it back: its face and its name; or its name and its art, at the row's end.
 component FormCard inherits Rectangle {
     in property <DeckItem> item;
-    opacity: root.item.dim ? 0.45 : 1;
-    animate opacity {
+    // (Dim, its ground stays: it may be over the field.)
+    property <float> strength: root.item.dim ? 0.45 : 1;
+    animate strength {
         duration: Theme.quick;
     }
     Ground {
@@ -385,31 +400,43 @@ component FormCard inherits Rectangle {
         over: root.item.over;
     }
 
+    property <length> back: root.item.picked > 0 ? 22px : 0px;
+
     if root.item.redrawn: Image {
         x: parent.width - self.width - 1px;
         y: 1px;
         width: parent.width * 0.58;
         height: parent.height - 2px;
         source: root.item.picture;
+        opacity: root.strength;
     }
 
     Image {
         visible: !root.item.redrawn;
-        x: 6px;
+        x: root.back + 6px;
         y: 3px;
         width: min(64px, parent.height * 1.9);
         height: parent.height - 6px;
         source: root.item.picture;
+        opacity: root.strength;
         image-fit: contain;
         image-rendering: pixelated;
     }
 
     Line {
-        x: root.item.redrawn ? 10px : min(64px, parent.height * 1.9) + 14px;
+        x: root.back + (root.item.redrawn ? 10px : min(64px, parent.height * 1.9) + 14px);
         width: parent.width - self.x - (root.item.redrawn ? parent.width * 0.58 - 14px : 8px);
         height: parent.height;
         text: root.item.text;
         size: 15px;
+        opacity: root.strength;
+    }
+
+    if root.item.picked > 0: Badge {
+        x: 0;
+        width: root.back;
+        height: parent.height;
+        back: true;
     }
 
     Focus {
@@ -422,13 +449,16 @@ component FormCard inherits Rectangle {
 component DeckButton inherits Rectangle {
     in property <DeckItem> item;
     property <bool> tab: root.item.kind == DeckKind.form-tab;
+    // (The Cross button, with one chosen.)
+    property <bool> holds: root.tab && root.item.text != "";
+    property <bool> chosen: root.item.picked > 0 || root.item.on || root.holds;
     property <bool> pictured: root.item.picture.width > 0;
     property <bool> tall: self.height > 80px;
     // (A form's redrawn art fills a low button, its name on a band at the foot.)
     property <bool> filled: root.item.redrawn && !root.tall;
     property <length> band: root.filled ? min(22px, self.height * 0.45) : 0px;
     // (An EXE4 dark chip offered beside the hand is a button's shape with a chip's code and damage.)
-    property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.item.kind == DeckKind.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more, root.item.alternate);
+    property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.item.kind == DeckKind.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more);
     property <bool> named: root.item.kind == DeckKind.chip || (root.tab && root.item.text != "");
     property <string> figures: root.item.uses > 0 ? "×" + root.item.uses : root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
     // (Dim, its ground stays: it may be over the field.)
@@ -437,8 +467,8 @@ component DeckButton inherits Rectangle {
         duration: Theme.quick;
     }
     Ground {
-        background-now: root.item.on || root.item.picked > 0 ? Theme.raised : Theme.shade;
-        line-now: root.item.picked > 0 || root.item.on ? Theme.action : root.item.kind == DeckKind.chip ? Theme.bug : Theme.line;
+        background-now: root.chosen ? Theme.raised : Theme.shade;
+        line-now: root.chosen ? Theme.action : root.item.kind == DeckKind.chip ? Theme.bug : Theme.line;
         seq: root.item.picked + (root.item.on ? 100 : 0);
         over: root.item.over;
     }
@@ -463,7 +493,14 @@ component DeckButton inherits Rectangle {
     if root.filled: Cut {
         cut: 9px;
         background: transparent;
-        line: root.item.picked > 0 || root.item.on ? Theme.action : Theme.line;
+        line: root.chosen ? Theme.action : Theme.line;
+    }
+
+    if root.holds: Badge {
+        x: 0;
+        y: 0;
+        width: 18px;
+        height: 18px;
     }
 
     Image {
@@ -624,7 +661,7 @@ component Main inherits Rectangle {
             width: 14px;
             height: 14px;
             source: root.item.element;
-            image-rendering: pixelated;
+            image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
         }
 
         figures := Text {
@@ -799,7 +836,7 @@ component Status inherits Rectangle {
             width: 100%;
             height: 100%;
             source: root.item.element;
-            image-rendering: pixelated;
+            image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
         }
 
         if !root.mine: Cut {

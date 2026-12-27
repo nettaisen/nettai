@@ -329,6 +329,8 @@ fn exe6s_buttons() {
             assert!(button(&p, "beast_out").unwrap().dim, "{label}: a Cross or the Beast");
             assert_eq!(picks(&p), [0], "{label}");
             open(&mut p);
+            let listed = |k: u8| item(&p, |i| i.target == Some(Target::Form(k))).map(|i| (i.picked, i.dim));
+            assert_eq!([listed(0), listed(1)], [Some((0, true)), Some((1, false))], "{label}: the one chosen can be taken back");
             by.choose(&mut p, Target::Form(1));
             until(&mut p, "the cards", |p| item(p, |i| i.kind == Kind::FormTab).unwrap().form.is_none());
             assert_eq!(picks(&p), [0], "{label}: the pick is kept");

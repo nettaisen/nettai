@@ -7,9 +7,6 @@ msgstr ""
 msgid "Unite"
 msgstr "ユニゾン"
 
-msgid "Chaos"
-msgstr "カオス"
-
 msgid "Shuffle"
 msgstr "シャッフル"
 

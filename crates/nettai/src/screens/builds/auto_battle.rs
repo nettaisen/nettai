@@ -99,7 +99,7 @@ impl AutoBattle {
             icon: draft.kit.pictures.icon(chip),
             name: words.names.chip(chip).into(),
             kind: kind(record.class),
-            element: draft.kit.pictures.chip_element(chip),
+            element: draft.kit.pictures.chip_element(chip, words.element),
             flagged,
             version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
             ..Default::default()
@@ -238,7 +238,7 @@ impl AutoBattle {
                         refused: banned,
                         megabytes: say.invoke_megabytes(record.mb as i32),
                         attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
-                        element: draft.kit.pictures.chip_element(chip),
+                        element: draft.kit.pictures.chip_element(chip, words.element),
                         code: Default::default(),
                         version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
                     }
@@ -300,7 +300,7 @@ impl AutoBattle {
                 name: words.names.chip(chip).into(),
                 kind: kind(record.class),
                 description: description.into(),
-                element: draft.kit.pictures.chip_element(chip),
+                element: draft.kit.pictures.chip_element(chip, words.element),
                 facts: ModelRc::new(VecModel::from(facts)),
                 problem: problem.into(),
                 fault: fault.into(),

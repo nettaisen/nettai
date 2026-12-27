@@ -161,7 +161,7 @@ pub(crate) fn shelved(shell: &Shell, kit: &builds::Kit) -> Vec<shelf::Shelved> {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
-    let words = words::Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
+    let words = words::Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) };
     let own = shelf::Own::of(kit);
     made.into_iter()
         .map(|(name, side)| {
@@ -455,7 +455,7 @@ impl Play {
         let ui = shell.ui();
         let graphics = kit.ready.graphics(shell.i18n.code);
         let names = Names::of(kit.content(), &graphics);
-        let words = words::Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n };
+        let words = words::Words { ui: &ui, kit: &kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) };
         for build in &mut self.builds {
             build.check_under(&words, under);
         }
