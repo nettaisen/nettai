@@ -20,6 +20,7 @@ import { Value, ButtonKind, PanelBack, ArrowDown, ProblemMark, Bars, Button, Fie
 import { MenuOverlay } from "battle.slint";
 import { DeckView } from "../deck.slint";
 import { Cut } from "@tayne/shapes.slint";
+import { Face } from "@tayne-battlenetwork/parts.slint";
 import { BindingRow } from "@tayne/bindings.slint";
 import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
@@ -318,14 +319,13 @@ component BuildCard inherits Rectangle {
     property <string> ruleset: root.build.ruleset == "" ? "" : root.build.ruleset-missing ? @tr("{} (missing)", root.build.ruleset) : root.build.ruleset;
     PanelBack { }
 
-    Image {
+    Face {
         x: root.pad;
         y: root.pad + 2px;
         width: 64px;
         height: 32px;
         visible: root.usable;
         source: root.sheet.face;
-        image-rendering: pixelated;
     }
 
     Value {
@@ -358,13 +358,12 @@ component BuildCard inherits Rectangle {
         width: 32px;
         height: 20px;
         visible: root.usable && self.x + 32px <= root.width - root.pad;
-        Image {
+        Face {
             x: 0;
             y: 0;
             width: 32px;
             height: 16px;
             source: form.face;
-            image-rendering: pixelated;
         }
 
         Rectangle {

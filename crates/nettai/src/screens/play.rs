@@ -319,8 +319,9 @@ pub struct Play {
     ready_seq: i32,
     their_ready_seq: i32,
     copied_seq: i32,
-    /// The build the overview beside the list was made of (its name and side), and in which language.
-    sheet_of: Option<(String, Option<Side>, &'static str)>,
+    /// The build the overview beside the list was made of (its name and side), in which language, and with how wide art
+    /// of its faces.
+    sheet_of: Option<(String, Option<Side>, &'static str, Option<u32>)>,
     /// The screen is shown anew (from another): the focus starts on the chosen build.
     fresh: bool,
     /// The result's sounds.
@@ -469,13 +470,13 @@ impl Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_readable(self.build().is_some_and(|b| b.build.is_some()));
-        let key = self.build().map(|b| (b.name().to_string(), b.side().cloned(), shell.i18n.code));
+        let key = self.build().map(|b| (b.name().to_string(), b.side().cloned(), shell.i18n.code, shell.face_width(64.0)));
         if key == self.sheet_of {
             return;
         }
         self.sheet_of = key;
-        // (The editor's cards have the collection's art, unpacked by the time it opens.)
-        if let Some(kit) = builds::kit(shell).filter(|_| shell.redrawn_chips().is_some() && !shell.scale.handheld()) {
+        // (The editor's cards have the collection's art too, unpacked by the time it opens.)
+        if let Some(kit) = builds::kit(shell).filter(|_| shell.redrawn_chips().is_some()) {
             kit.pictures.want_portraits();
         }
         let sheet = match (builds::kit(shell), self.build().and_then(|b| Some((b.name(), b.side()?)))) {

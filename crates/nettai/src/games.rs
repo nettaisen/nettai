@@ -1134,7 +1134,7 @@ impl<'a> Names<'a> {
         use nettai_content_api::Registry;
         match registry {
             Registry::Chip => self.chip(nettai_content_api::ChipHandle(h)),
-            Registry::Form => self.form(nettai_content_api::FormHandle(h)),
+            Registry::Form => self.form_long(nettai_content_api::FormHandle(h)),
             Registry::Navi => self.navi(nettai_content_api::NaviHandle(h)),
             Registry::Entry => self.entry(nettai_content_api::EntryHandle(h)),
             _ => nettai_match::ids::key_of(self.content, registry, h).map_or_else(|| h.to_string(), |k| nettai_match::ids::local(k).to_string()),

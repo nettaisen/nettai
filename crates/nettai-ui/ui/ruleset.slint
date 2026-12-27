@@ -17,7 +17,7 @@
 // the build editor's are; the row is Version exclusives' control (its two words say it) and the buttons, compact;
 // under it the category's panel the body's width, its search on its header line.
 
-import { AllNone } from "@tayne-battlenetwork/parts.slint";
+import { AllNone, Face } from "@tayne-battlenetwork/parts.slint";
 import { Theme, I18n } from "theme.slint";
 import { Focusable, Control } from "nav.slint";
 import { Stepper, Value, Message, RowTouch, RowBack, Tab, CheckBox, Button, ButtonKind, Field, Label, ListView, PanelBack, ScrollPage, Seg, Select, TabBar, WordButton } from "widgets.slint";
@@ -263,14 +263,12 @@ component ItemRow inherits Rectangle {
         on: root.line.allowed;
     }
 
-    picture := Image {
+    picture := Face {
         x: 32px;
         y: (parent.height - self.height) / 2;
         width: 2 * root.picture-height;
         height: root.picture-height;
         source: root.line.picture;
-        image-rendering: pixelated;
-        image-fit: contain;
         opacity: root.line.allowed ? 1 : 0.45;
     }
 
@@ -318,14 +316,12 @@ component KeyRow inherits Rectangle {
         on: root.line.allowed;
     }
 
-    picture := Image {
+    picture := Face {
         x: 32px;
         y: (parent.height - self.height) / 2;
         width: root.line.all ? 0px : 2 * root.picture-height;
         height: root.picture-height;
         source: root.line.picture;
-        image-rendering: pixelated;
-        image-fit: contain;
         opacity: root.line.allowed ? 1 : 0.45;
     }
 

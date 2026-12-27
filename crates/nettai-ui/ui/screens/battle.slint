@@ -10,6 +10,7 @@ import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
 import { LinkWarning, DeckView, DeckPiece } from "../deck.slint";
 import { CrossKey } from "../cross.slint";
+import { Face } from "@tayne-battlenetwork/parts.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -249,14 +250,13 @@ component MemberCell inherits Rectangle {
     in property <PartyMember> member;
     in property <bool> there: true;
 
-    Image {
+    Face {
         x: 4px;
         y: (parent.height - 16px) / 2 - 2px;
         width: 32px;
         height: 16px;
         visible: root.there;
         source: root.member.face;
-        image-rendering: pixelated;
         opacity: root.member.hp > 0 ? 1 : 0.4;
     }
 
@@ -322,13 +322,12 @@ component SwitchUnit inherits Rectangle {
         hint: root.hint;
     }
 
-    Image {
+    Face {
         x: key.width > 0 ? key.width + 6px : 0px;
         y: (parent.height - self.height) / 2;
         width: 48px;
         height: 24px;
         source: root.member.face;
-        image-rendering: pixelated;
         opacity: root.member.hp > 0 ? 1 : 0.4;
     }
 

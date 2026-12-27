@@ -1724,7 +1724,7 @@ back by `resolve_side`):
   its name in its color, those of none last: the app places each row, `column`, `row` and `heads`), each a row of the editor's
   lists (`Theme.list-row`, 26 tall, a phone's 40; one column, a phone's too, where two cut the names): a check mark where the build has it,
   its face, its name (the locales' `[forms]`: the ROMs' names, EXE6's Beast forms GBeast and FBeast by their
-  NameIDs), and at the right its version's mark (`VersionMark`, in build.slint: `Kit::version_tag_of`). EXE6's Beast
+  NameIDs, "Gregar Beast" and "Falzar Beast" in English), and at the right its version's mark (`VersionMark`, in build.slint: `Kit::version_tag_of`). EXE6's Beast
   form is at the head, one always chosen, for every navi (MstrCros plays its version's Crosses); the lists are the
   game's own navi's alone. What is wrong with a fact is said by its heading, in the error red, where problems are
   about it (`Draft::facts_of`: the one a problem names, and for a mix of versions, which names none, each fact

@@ -21,6 +21,10 @@ use std::sync::Arc;
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
 
+/// The emotion a dark MegaMan starts with, and whose art is his.
+const DARK: &str = "evil";
+pub const DARK_MEGAMAN: Whose = Whose::Navi("dark_megaman");
+
 /// A game's pictures, made as they are asked for.
 pub struct Pictures {
     ready: Rc<Ready>,
@@ -198,13 +202,30 @@ impl Pictures {
         i
     }
 
-    /// A form's 32x16 face.
-    pub fn face(&self, form: FormHandle) -> slint::Image {
+    /// The collection's art of a navi or a form where its face goes, `width` display pixels wide and half as high; none:
+    /// it has none, or the game's faces are shown (no `width`: `Shell::face_width`).
+    fn small(&self, whose: Whose, width: Option<u32>) -> Option<slint::Image> {
+        width.and_then(|w| self.portrait(whose, Shape { width: w, height: w / 2, ..Default::default() }))
+    }
+
+    /// A form's face: the collection's art `width` display pixels wide, else the game's, 32x16.
+    pub fn face(&self, form: FormHandle, width: Option<u32>) -> slint::Image {
+        let key = nettai_content_api::keys::local(&self.ready.content().defs.form(form).key);
+        self.small(Whose::Form(key), width).unwrap_or_else(|| self.own_face(form))
+    }
+
+    fn own_face(&self, form: FormHandle) -> slint::Image {
         kept(&self.faces, form, || pictures::form_face(&self.graphics.view(), self.ready.content(), form))
     }
 
-    /// A navi's 32x16 face: its own, else its starting form's.
-    pub fn navi(&self, navi: NaviHandle) -> slint::Image {
+    /// A navi's face: the collection's art `width` display pixels wide, else the game's, 32x16.
+    pub fn navi(&self, navi: NaviHandle, width: Option<u32>) -> slint::Image {
+        let key = nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key);
+        self.small(Whose::Navi(key), width).unwrap_or_else(|| self.own_navi(navi))
+    }
+
+    /// The game's face of a navi: its own, else its starting form's.
+    fn own_navi(&self, navi: NaviHandle) -> slint::Image {
         let content = self.ready.content();
         kept(&self.navis, navi, || {
             let graphics = self.graphics.view();
@@ -216,11 +237,31 @@ impl Pictures {
         })
     }
 
-    /// The face the emotion window shows as a round starts (`nettai_match::build::Checked::face`): a form's
-    /// for an emotion, or a navi's own.
-    pub fn shown(&self, face: &Face) -> slint::Image {
+    /// Whose art is shown of a build's navi that starts its round with `face`: its form's, where it starts in one that
+    /// has some; a dark MegaMan's; else the navi's.
+    pub fn starts_as(&self, navi: NaviHandle, face: Option<&Face>) -> Whose<'_> {
+        let content = self.ready.content();
+        let local = nettai_content_api::keys::local;
+        let of = Whose::Navi(local(&content.defs.navi(navi).key));
+        let Some(Face::Form(form, emotion, _)) = face else { return of };
+        let form = Whose::Form(local(&content.defs.form(*form).key));
+        match emotion == DARK {
+            _ if self.has_portrait(form) => form,
+            true => DARK_MEGAMAN,
+            false => of,
+        }
+    }
+
+    /// The face of a build's navi that starts its round with `face` (`nettai_match::build::Checked::face`; none: the
+    /// round doesn't start): the collection's art `width` display pixels wide, else what the emotion window shows, a
+    /// form's for an emotion or a navi's own.
+    pub fn shown(&self, navi: NaviHandle, face: Option<&Face>, width: Option<u32>) -> slint::Image {
+        if let Some(art) = width.and_then(|_| self.small(self.starts_as(navi, face), width)) {
+            return art;
+        }
+        let Some(face) = face else { return self.own_navi(navi) };
         match face {
-            Face::Navi(n) => self.navi(*n),
+            Face::Navi(n) => self.own_navi(*n),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
         }
     }

@@ -383,7 +383,7 @@ impl Party {
                 .iter()
                 .map(|&n| PartyRow {
                     name: words.names.navi_long(n).into(),
-                    face: kit.pictures.navi(n),
+                    face: kit.pictures.navi(n, shell.face_width(32.0)),
                     version: kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0)),
                     why: self.navi_refusal(shell, draft, n).unwrap_or_default().into(),
                     ..Default::default()
@@ -536,7 +536,7 @@ impl Party {
                         }
                         PartySlot {
                             kind: PartySlotKind::Head,
-                            face: p.navi.map(|n| kit.pictures.navi(n)).unwrap_or_default(),
+                            face: p.navi.map(|n| kit.pictures.navi(n, shell.face_width(32.0))).unwrap_or_default(),
                             name: p.navi.map(|n| words.names.navi_long(n)).unwrap_or_default().into(),
                             version: p.navi.map(|n| kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0))).unwrap_or_default(),
                             bad: !Party::problems(draft, i, Some(p)).is_empty(),
@@ -641,7 +641,7 @@ impl Party {
                     let i = partners.iter().position(|p| p.navi == Some(n));
                     nettai_ui::PartyDetail {
                         there: true,
-                        face: kit.pictures.navi(n),
+                        face: kit.pictures.navi(n, shell.face_width(84.0)),
                         name: words.names.navi_long(n).into(),
                         version: tag,
                         stats: ModelRc::new(VecModel::from(stats)),

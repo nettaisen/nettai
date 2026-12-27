@@ -9,7 +9,7 @@ import { Shell } from "shell.slint";
 import { Hint, HintView, PadButton } from "@tayne/hints.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cut } from "@tayne/shapes.slint";
-import { CodeText } from "@tayne-battlenetwork/parts.slint";
+import { CodeText, Face } from "@tayne-battlenetwork/parts.slint";
 import { Pulse } from "motion.slint";
 import { CrossKey } from "cross.slint";
 
@@ -930,7 +930,7 @@ component Telop inherits Rectangle {
         width: root.item.picture.width > 0 ? self.height * 8 / 7 : 0px;
         source: root.item.picture;
         image-fit: contain;
-        image-rendering: pixelated;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
     Line {
@@ -1137,13 +1137,12 @@ component SwitchPiece inherits Rectangle {
         over: root.item.over;
     }
 
-    Image {
+    Face {
         x: 6px;
         y: (root.upper - self.height) / 2 + 2px;
         width: 32px;
         height: 16px;
         source: root.item.picture;
-        image-rendering: pixelated;
     }
 
     Text {

@@ -110,12 +110,9 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
     let names = Names::of(kit.content(), &graphics);
     let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
     let mut checked = Checked::of(kit.content(), &kit.game, side);
-    sheet_of(&words, label, name, side, &mut checked)
-}
-
-/// [`sheet`], of a build already checked.
-pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &mut Checked) -> BuildSheet {
-    let (kit, names) = (words.kit, words.names);
+    let (words, names) = (&words, &names);
+    // (How wide a face's art is.)
+    let art = |units: f32| shell.face_width(units);
     let content = kit.content();
     let navi = side.navi(content);
     let folder = side.folder(content);
@@ -143,12 +140,12 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
             .form_choices(content, side)
             .iter()
             .flat_map(|c| kit.builds.chosen_forms(content, side, &c.fact))
-            .map(|f| SheetForm { face: kit.pictures.face(f), version: kit.version_tag_of(names, Registry::Form, &Item::of(f.0)) })
+            .map(|f| SheetForm { face: kit.pictures.face(f, art(32.0)), version: kit.version_tag_of(names, Registry::Form, &Item::of(f.0)) })
             .collect(),
         false => Vec::new(),
     };
     // Its partners (a party battle's: EXE5's), a row each under the forms.
-    let party = crate::builds::party::sheet_rows(kit, names, side);
+    let party = crate::builds::party::sheet_rows(kit, names, side, art(32.0));
     // The presets of its choices, after the navi (EXE4's and EXE5's MegaMan's Light or Dark).
     let presets: Vec<String> = kit.builds.choices_of(content, side).iter().filter_map(|c| kit.builds.preset_of(content, side, &c.id).map(|p| crate::builds::preset_name(names, c, p))).collect();
     // What is the game's own navi's alone (its NaviCust, patch cards and auto battle data: the editor's tabs that are)
@@ -179,7 +176,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         }
         None => Vec::new(),
     };
-    let face = checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(navi));
+    let face = kit.pictures.shown(navi, checked.face().as_ref(), art(64.0));
     let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &folder, i, false)).collect();
     let one_line = |(name, extent): &(String, String)| if extent.is_empty() { name.clone() } else { format!("{name} {extent}") };
     BuildSheet {

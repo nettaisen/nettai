@@ -394,7 +394,11 @@ impl DeckState {
             let data = content.chip(chip);
             out.text = names.chip(chip).into();
             // (Three units in from the card's sides, or the button's.)
-            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 6.0) * factor).round() as u32));
+            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Telop(_))).and_then(|factor| {
+                // (A telop's is as high as the telop is over its bar.)
+                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - 19.0) * 8.0 / 7.0 } else { i.at.w - 6.0 };
+                pictures.redrawn(chip, (wide * factor).round() as u32)
+            });
             out.redrawn = redrawn.is_some();
             out.picture = redrawn.unwrap_or_else(|| pictures.art(chip));
             out.icon = pictures.icon(chip);
@@ -421,7 +425,7 @@ impl DeckState {
                 pictures.portrait(Whose::Form(key), shape)
             });
             out.redrawn = art.is_some();
-            out.picture = art.unwrap_or_else(|| pictures.face(form));
+            out.picture = art.unwrap_or_else(|| pictures.face(form, None));
         }
         out.kind = match i.kind {
             Kind::Me => {

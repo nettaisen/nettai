@@ -49,8 +49,8 @@ use nettai_match::Wrong;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
+use crate::builds::pictures::DARK_MEGAMAN;
 use crate::builds::portraits::{Whose, listed_name};
-use nettai_match::build::Face;
 use nettai_render::figures::Shape;
 use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviView, StatLine};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -102,7 +102,6 @@ fn about(problem: &Problem, fact: &str, chosen: &[FormHandle], form: FormHandle)
 }
 
 /// The emotion a navi's face is its everyday one in, by the rules' name.
-const PLAIN: &str = "normal";
 
 /// What the page calls the art of a navi or a form by, and whose that is.
 fn art_name(whose: Whose) -> String {
@@ -233,8 +232,15 @@ impl Tab for Navi {
         let kit = draft.kit.clone();
         self.cards = Navi::cards(draft);
         let current = Navi::current(draft);
-        // (The collection's art, where it shows: on a phone the cards and rows have no room for it.)
-        let pixels = shell.redrawn_chips().filter(|_| !shell.scale.handheld());
+        // (The collection's art, where it shows: filling the cards and tiles; on a phone, whose rows have no room for that,
+        // where its forms' faces go.)
+        let pixels = shell.redrawn_chips();
+        let fills = !shell.scale.handheld();
+        let filling = |art: String| if fills { art.into() } else { slint::SharedString::default() };
+        let small = |art: &str| {
+            let shape = Shape { width: shell.face_width(64.0)?, height: shell.face_width(32.0)?, ..Default::default() };
+            kit.pictures.portrait(whose(art)?, shape)
+        };
         let art = |whose: Whose| pixels.filter(|_| kit.pictures.has_portrait(whose)).map(|_| art_name(whose)).unwrap_or_default();
         let local = nettai_content_api::keys::local;
         let form_art = |f: FormHandle| art(Whose::Form(local(&content.defs.form(f).key)));
@@ -247,7 +253,11 @@ impl Tab for Navi {
         let chosen = current.navi;
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
-        let face = draft.checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(chosen));
+        // (The art is its card's; but a dark MegaMan's, whose card is MegaMan's, is his own.)
+        let starts = draft.checked.face();
+        let dark = kit.pictures.starts_as(chosen, starts.as_ref()) == DARK_MEGAMAN;
+        let portrait = if dark { art(DARK_MEGAMAN) } else { card_art(draft, current) };
+        let face = small(&portrait).unwrap_or_else(|| kit.pictures.shown(chosen, starts.as_ref(), None));
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();
         let overview = draft.checked.overview(&content, &side);
@@ -265,8 +275,9 @@ impl Tab for Navi {
                 .iter()
                 .map(|&card| {
                     let form = Navi::card_forms(draft, card).first().map(|&(_, f)| f);
-                    let face = form.map_or_else(|| kit.pictures.navi(card.navi), |f| kit.pictures.face(f));
-                    NaviCard { name: card_name(card).into(), face, chosen: card == current, banned: Navi::banned(draft, card), art: card_art(draft, card).into() }
+                    let art = card_art(draft, card);
+                    let face = form.map_or_else(|| kit.pictures.navi(card.navi, None), |f| kit.pictures.face(f, None));
+                    NaviCard { name: card_name(card).into(), face, chosen: card == current, banned: Navi::banned(draft, card), art: art.into() }
                 })
                 .collect();
             view.set_navis(ModelRc::new(VecModel::from(cards)));
@@ -307,7 +318,7 @@ impl Tab for Navi {
         // (One column of rows, a phone's too, upright or sideways: two to a row there cut the names.)
         let (phone, one_column) = (shell.scale.phone, shell.scale.handheld());
         let mut sets: Vec<(String, Vec<FormHandle>)> = Vec::new();
-        let tiles = choices.iter().any(|c| c.forms.iter().any(|&f| !form_art(f).is_empty()));
+        let tiles = fills && choices.iter().any(|c| c.forms.iter().any(|&f| !form_art(f).is_empty()));
         let groups: Vec<NaviFormGroup> = draft.with_words(shell, |words| {
             let mut at = 0;
             choices
@@ -369,7 +380,7 @@ impl Tab for Navi {
                         }
                         rows = rows.max(row + 1);
                         forms.push(NaviForm {
-                            face: kit.pictures.face(f),
+                            face: kit.pictures.face(f, shell.face_width(64.0)),
                             name: listed_name(&kit.game, local(&content.defs.form(f).key), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
                             head: if starts { tag } else { Default::default() },
                             column,
@@ -382,7 +393,7 @@ impl Tab for Navi {
                             span: 1,
                             all,
                             none,
-                            art: form_art(f).into(),
+                            art: filling(form_art(f)),
                         });
                         place += 1;
                     }
@@ -415,12 +426,7 @@ impl Tab for Navi {
         let (ruleset, missing) = draft.ruleset_shown(shell);
         ui.global::<NaviFoot>().set_ruleset(ruleset.into());
         ui.global::<NaviFoot>().set_missing(missing);
-        // (The game's own face where it says more than whose it is: a dark navi's.)
-        let plain = match draft.checked.face() {
-            Some(Face::Form(_, emotion, variant)) => emotion == PLAIN && !variant,
-            _ => true,
-        };
-        view.set_portrait_art(if plain { card_art(draft, current) } else { String::new() }.into());
+        view.set_portrait_art(filling(portrait));
         view.set_pixels(pixels.unwrap_or(1.0));
         view.set_tiles(tiles);
         view.on_portrait({

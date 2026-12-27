@@ -118,8 +118,8 @@ pub fn tones(content: &Content, p: &Partner, budget: Option<&Budget>) -> Vec<sli
 
 /// The build overview's rows of `side`'s partners (none: no party, or a game whose setup takes none): each its face
 /// and name, and its PartyCust programs by name (the user: "there's no need to show the slot gauge or hp for the party
-/// navi").
-pub fn sheet_rows(kit: &crate::builds::Kit, names: &crate::games::Names, side: &nettai_match::Side) -> Vec<nettai_ui::SheetPartner> {
+/// navi"). `art`: how wide the faces' art is (`Shell::face_width`).
+pub fn sheet_rows(kit: &crate::builds::Kit, names: &crate::games::Names, side: &nettai_match::Side, art: Option<u32>) -> Vec<nettai_ui::SheetPartner> {
     let content = kit.content();
     let Some(shape) = Shape::of(content) else { return Vec::new() };
     partners(content, side, &shape)
@@ -127,7 +127,7 @@ pub fn sheet_rows(kit: &crate::builds::Kit, names: &crate::games::Names, side: &
         .filter_map(|p| {
             let navi = p.navi?;
             Some(nettai_ui::SheetPartner {
-                face: kit.pictures.navi(navi),
+                face: kit.pictures.navi(navi, art),
                 name: names.navi_long(navi).into(),
                 version: kit.version_tag_of(names, Registry::Navi, &nettai_match::ruleset::Item::of(navi.0)),
                 programs: crate::builds::overview::items(p.programs.iter().map(|&h| names.entry(h))),

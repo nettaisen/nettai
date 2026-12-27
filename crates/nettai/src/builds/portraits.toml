@@ -11,6 +11,8 @@
 
 [exe4.navis]
 megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
+# (Not a navi of the content: MegaMan where he starts dark.)
+dark_megaman = { picture = { set = "trophies", number = 32 }, box = [66, 80, 446, 446], focus = 0.12 }
 
 [exe4.forms]
 roll_soul = { picture = { set = "bn4", number = 69 }, middle = [947, 344], tall = 254, ground = 0xCE4678, name = { en = "Roll", ja = "ロール", zh-Hans = "萝露", zh-Hant = "蘿露" } }

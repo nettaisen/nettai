@@ -509,7 +509,9 @@ impl Shell {
             pad: self.bindings.pad_face(bit),
             ..Default::default()
         });
-        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();
+        // (As wide as the widest place of one: the classic layout's.)
+        let face = self.face_width(48.0);
+        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n, face)).unwrap_or_default();
         b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, faces, keys);
         match (room, &kit) {
             (Some(room), Some(kit)) => {
@@ -606,6 +608,11 @@ impl Shell {
     /// The chips' pictures shown are the redrawn ones, at this many display pixels a unit; none: the game's.
     pub fn redrawn_chips(&self) -> Option<f32> {
         self.settings.hd_chip_art.then_some(self.scale.os * self.scale.unit)
+    }
+
+    /// How many display pixels wide the collection's art is that a face of `units` shows; none: the game's faces are.
+    pub fn face_width(&self, units: f32) -> Option<u32> {
+        self.redrawn_chips().map(|pixels| (units * pixels).round().max(2.0) as u32)
     }
 
     /// The battle deck's room in a battle of `width` by `height` units, in the window's layout.

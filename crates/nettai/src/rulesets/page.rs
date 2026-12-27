@@ -362,10 +362,11 @@ impl Page {
                     *n - 1
                 });
                 let h = item.def;
+                let art = shell.face_width(64.0);
                 let picture = match category.registry {
                     Registry::Chip => kit.pictures.icon(ChipHandle(h)),
-                    Registry::Navi => kit.pictures.navi(NaviHandle(h)),
-                    Registry::Form => kit.pictures.face(FormHandle(h)),
+                    Registry::Navi => kit.pictures.navi(NaviHandle(h), art),
+                    Registry::Form => kit.pictures.face(FormHandle(h), art),
                     _ => Default::default(),
                 };
                 let group = rulesets.group_of(category.registry, item);
@@ -508,7 +509,7 @@ impl Page {
             let allowed = ruleset.allows_item(&outer.fact, item);
             rows.push(RulesetKey {
                 all: false,
-                picture: if outer.registry == Registry::Navi { kit.pictures.navi(NaviHandle(item.def)) } else { Default::default() },
+                picture: if outer.registry == Registry::Navi { kit.pictures.navi(NaviHandle(item.def), shell.face_width(64.0)) } else { Default::default() },
                 name: key_name(item.def).into(),
                 allowed,
                 note: if allowed { view.invoke_banned_count(own_bans(item.def)) } else { view.get_not_allowed_word() },

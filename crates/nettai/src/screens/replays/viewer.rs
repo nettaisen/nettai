@@ -844,7 +844,8 @@ impl Watching {
         }
         let kit = crate::builds::kit(shell);
         let game = kit.as_ref().map_or_else(String::new, |k| k.game.clone());
-        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();
+        let face = shell.face_width(48.0);
+        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n, face)).unwrap_or_default();
         let battle = self.viewer.battle();
         if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, faces, Default::default()) {
             view.set_party(hud);

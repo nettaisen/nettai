@@ -9,7 +9,7 @@
 import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
 import { Label, PanelBack, ProblemMark, RowTouch, Scrollbar } from "widgets.slint";
-import { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { ChipCell, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
 
 // (Shared with Tango: docs/app.md §2.)
 export { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag }
@@ -626,13 +626,12 @@ export component BuildOverview inherits Rectangle {
     }
 
     // The face, the name over the navi.
-    Image {
+    Face {
         x: root.pad;
         y: root.pad + 12px;
         width: root.narrow ? 0px : 64px;
         height: 32px;
         source: root.build.face;
-        image-rendering: pixelated;
     }
 
     Label {
@@ -689,13 +688,12 @@ export component BuildOverview inherits Rectangle {
                 y: floor(i / root.form-fit) * 22px;
                 width: 32px;
                 height: 20px;
-                Image {
+                Face {
                     x: 0;
                     y: 0;
                     width: 32px;
                     height: 16px;
                     source: form.face;
-                    image-rendering: pixelated;
                 }
 
                 Rectangle {
@@ -716,13 +714,12 @@ export component BuildOverview inherits Rectangle {
                 alignment: start;
                 for partner in root.build.party: Rectangle {
                     height: 22px + (partner.programs.length == 0 ? 0px : max(18px, partner-programs.preferred-height));
-                    Image {
+                    Face {
                         x: 0;
                         y: 0;
                         width: 32px;
                         height: 16px;
                         source: partner.face;
-                        image-rendering: pixelated;
                     }
 
                     Rectangle {
