@@ -7,7 +7,6 @@
 //! before they show ([`ChipPictures::want`]).
 
 use crate::pictures::Image;
-use crate::trophies;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -19,11 +18,30 @@ const ART: [usize; 2] = [504, 432];
 const ELEMENT: [usize; 3] = [138, 438, 108];
 const ELEMENT_CORNER: f32 = 13.0;
 
-/// The PNG file of the picture we have of a chip ourselves; none: we have none. BugCharge's, which EXE4 and EXE5 have the
-/// same of: the Legacy Collection has it only on a trophy of its Vol. 1, and here it is without the frame, as much of it
-/// as the game shows, with the rocks the frame hides.
-pub fn bundled(key: &str) -> Option<&'static [u8]> {
-    (key == "bug_charge").then_some(include_bytes!("../art/bug_charge.png"))
+/// The PNG file of the picture we have ourselves of chip `key` of `game`; none: we have none. They are Giga chips'
+/// official art, which the Legacy Collection hasn't, made as large as its own (`docs/design/battle-deck.md`).
+pub fn bundled(game: &str, key: &str) -> Option<&'static [u8]> {
+    macro_rules! art {
+        ($name:literal) => {
+            include_bytes!(concat!("../art/", $name, ".png"))
+        };
+    }
+    Some(match (game, key) {
+        // (EXE5 has these with the same pictures.)
+        ("exe4" | "exe5", "bug_charge") => art!("bug_charge"),
+        ("exe4" | "exe5", "bug_curse") => art!("bug_curse"),
+        ("exe4" | "exe5", "holy_dream") => art!("holy_dream"),
+        ("exe4", "bass") => art!("bass"),
+        ("exe4", "bass_anomaly") => art!("bass_anomaly"),
+        ("exe4", "black_barrier") => art!("black_barrier"),
+        ("exe4", "blue_moon") => art!("blue_moon"),
+        ("exe4", "duo") => art!("duo"),
+        ("exe4", "prix_power") => art!("prix_power"),
+        ("exe4", "red_sun") => art!("red_sun"),
+        ("exe4", "signal_red") => art!("signal_red"),
+        ("exe5", "chaos_lord") => art!("chaos_lord"),
+        _ => return None,
+    })
 }
 
 /// How many are kept: two folders' and more.
@@ -213,14 +231,9 @@ fn rgb([l, a, b]: [f32; 3]) -> [u8; 3] {
     })
 }
 
-/// A gallery's PNG file's art, a chip's picture's or a trophy's.
+/// A gallery's PNG file's art.
 fn unpacked(file: &[u8]) -> Result<Image, String> {
-    const TROPHY: (usize, usize) = (trophies::SIZE, trophies::SIZE);
-    let art = cut(file, |w, h| match (w, h) {
-        TROPHY => Some((0, 0, w, h)),
-        _ => (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])),
-    })?;
-    Ok(if art.width as usize == ART[0] { art } else { scaled(&trophies::picture(art), ART[0], ART[1]) })
+    cut(file, |w, h| (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])))
 }
 
 /// A gallery's PNG file's element's icon.
@@ -308,12 +321,15 @@ fn shares(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
 mod tests {
     use super::*;
 
-    /// The picture we have ourselves is one of the gallery's size.
+    /// The pictures we have ourselves are of the gallery's size, and are only the game's that has them.
     #[test]
-    fn the_bundled_picture_is_a_chips() {
-        let art = unpacked(bundled("bug_charge").unwrap()).unwrap();
-        assert_eq!([art.width as usize, art.height as usize], ART);
-        assert!(bundled("cannon").is_none());
+    fn the_bundled_pictures_are_chips() {
+        for key in ["bass", "bug_charge", "duo", "red_sun"] {
+            let art = unpacked(bundled("exe4", key).unwrap()).unwrap();
+            assert_eq!([art.width as usize, art.height as usize], ART, "{key}");
+        }
+        assert!(bundled("exe5", "bass").is_none(), "EXE5's is another picture");
+        assert!(bundled("exe4", "cannon").is_none());
     }
 
     fn png(w: u32, h: u32) -> Vec<u8> {

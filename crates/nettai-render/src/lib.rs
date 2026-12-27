@@ -45,7 +45,6 @@ pub mod still;
 pub mod strings;
 pub mod textlayer;
 pub mod numbers;
-mod trophies;
 pub mod vfont;
 
 pub use render::{Enhancements, Frame, Glide, Renderer};

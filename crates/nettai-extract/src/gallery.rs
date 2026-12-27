@@ -2,7 +2,7 @@
 //!
 //! The chips: its launcher's chip gallery has most chips' art redrawn at 512 by
 //! 551, the art in the top 432 rows and the chip's element and damage in a bar under it. The dark chips have none, nor
-//! EXE4's and EXE5's Giga chips; but some of those have the picture of one of EXE6's, or are on a trophy (`ELSEWHERE`).
+//! EXE4's and EXE5's Giga chips; but some of those have the picture of one of EXE6's (`ELSEWHERE`).
 //!
 //! The patch cards: every one as it was printed, in Japanese, at 800 by 450 and at 1920 by 1080, in black.
 //!
@@ -51,10 +51,7 @@ const SETS: [(&str, u32); 4] = [("bn4", 0xd74d_dca2), ("bn5", 0xc036_c8e1), ("bn
 
 /// The chips whose picture isn't among their game's but is elsewhere: the game and the chip's number (as
 /// [`Gallery::chip`] is asked for it), and the hash of the name of picture 000 where it is, and its number there.
-const ELSEWHERE: [((&str, usize), u32, usize); 8] = [
-    // RedSun and BlueMoon, on the trophies.
-    (("exe4", 278), SETS[3].1, 19),
-    (("exe4", 283), SETS[3].1, 21),
+const ELSEWHERE: [((&str, usize), u32, usize); 6] = [
     // DeltaRay, MetrKnuk, BigHook, CrossDiv and WhiCapsl, among EXE6's.
     (("exe4", 276), FIRST[2].1, 303),
     (("exe5", 302), FIRST[2].1, 303),

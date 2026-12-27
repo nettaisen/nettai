@@ -306,14 +306,14 @@ fn gallery(roms: &RomSource) -> Option<Gallery> {
     Gallery::open(install).map_err(|why| log::warn!("the collection's own pictures: {why}")).ok()
 }
 
-/// The chips' pictures `gallery` has, of game `name` with these graphics; and in their colors, those of the chips whose
+/// The chips' pictures we or `gallery` have, of game `name` with these graphics; and in their colors, those of the chips whose
 /// pictures in the game are theirs recolored.
 fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: &Content) -> ChipPictures {
     // (A game's graphics have its chips' pictures in the original's order.)
     let ids: std::collections::HashMap<String, usize> = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| (art.key.clone(), id)).collect();
     let of = {
         let (name, gallery, ids) = (name.to_string(), gallery.clone(), ids.clone());
-        move |key: &str| match nettai_render::chip_pictures::bundled(key) {
+        move |key: &str| match nettai_render::chip_pictures::bundled(&name, key) {
             Some(png) => Some(Ok(png.to_vec())),
             None => gallery.chip(&name, *ids.get(key)?),
         }
@@ -323,7 +323,8 @@ fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: 
     let own = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| {
         let mut picture = art.picture.clone();
         picture.palette = palettes.get(art.key.as_str()).copied().unwrap_or(picture.palette);
-        (art.key.clone(), picture, gallery.has_chip(name, id))
+        let has = nettai_render::chip_pictures::bundled(name, &art.key).is_some() || gallery.has_chip(name, id);
+        (art.key.clone(), picture, has)
     });
     let own: Vec<_> = own.collect();
     let picture = |p: &nettai_assets::custom::Picture| nettai_render::pictures::image(&p.tiles, 7, 6, &p.palette);
