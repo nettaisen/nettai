@@ -86,6 +86,11 @@ impl Gallery {
         self.file(hash(game, number(game, id)?)?)
     }
 
+    /// Whether the gallery has a picture of `game`'s chip `id`.
+    pub fn has_chip(&self, game: &str, id: usize) -> bool {
+        number(game, id).and_then(|n| hash(game, n)).is_some_and(|h| self.files.contains_key(&h))
+    }
+
     /// The PNG file of the picture of `game`'s patch card `number` (as the game numbers it, from 1), `large` or not;
     /// none where the gallery has none.
     pub fn patch_card(&self, game: &str, number: usize, large: bool) -> Option<Result<Vec<u8>, String>> {

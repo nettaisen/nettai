@@ -25,8 +25,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
-| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom, dim till the gauge is full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
-| Right | OK, with the time left to press it where the round has a limit, and how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
+| By OK, at the cards' end (upright at OK's left) | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom: with a keyboard, a gamepad or a mouse a tab that drops from the gauge as it is full; by touch a button, dim till then, where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
+| Right | OK, with the time left to press it where the round has a limit, and how many chips it sends of the five it can, with a mark for each, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
 - **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
@@ -68,6 +68,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
   its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
+  A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, and the
+  navis' own attacks), has the other's in those colors (`chip_pictures::Recolor`).
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
@@ -75,8 +77,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, each with the round's switches left: under the
-  player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
+- **A party battle** has the two switches in the same place on both screens, with the round's switches left, which
+  the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
 

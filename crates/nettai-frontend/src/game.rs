@@ -28,7 +28,7 @@ use nettai_content_api::AssetIndex;
 pub use nettai_extract::RomSource;
 use nettai_extract::gallery::Gallery;
 use nettai_extract::{Extraction, Recipe};
-use nettai_render::chip_pictures::ChipPictures;
+use nettai_render::chip_pictures::{ChipPictures, Recolor};
 use nettai_render::Renderer;
 use nettai_render::graphics::{GameGraphics, OtherBackgrounds, OtherGame};
 pub use nettai_render::textlayer::Enhancements;
@@ -236,7 +236,7 @@ impl ContentLoaded {
         }
         let Extraction { graphics, sound, index, .. } = own;
         let gallery = gallery(roms).map(Arc::new);
-        let chip_pictures = gallery.clone().map(|g| Arc::new(chip_pictures(&name, g, &graphics)));
+        let chip_pictures = gallery.clone().map(|g| Arc::new(chip_pictures(&name, g, &graphics, &content)));
         Ok(Game {
             name,
             content: Arc::new(content),
@@ -306,12 +306,29 @@ fn gallery(roms: &RomSource) -> Option<Gallery> {
     Gallery::open(install).map_err(|why| log::warn!("the collection's own pictures: {why}")).ok()
 }
 
-/// The chips' pictures `gallery` has, of game `name` with these graphics.
-fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle) -> ChipPictures {
+/// The chips' pictures `gallery` has, of game `name` with these graphics; and in their colors, those of the chips whose
+/// pictures in the game are theirs recolored.
+fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: &Content) -> ChipPictures {
     // (A game's graphics have its chips' pictures in the original's order.)
     let ids: std::collections::HashMap<String, usize> = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| (art.key.clone(), id)).collect();
-    let name = name.to_string();
-    ChipPictures::new(move |key| gallery.chip(&name, *ids.get(key)?))
+    let of = {
+        let (name, gallery, ids) = (name.to_string(), gallery.clone(), ids.clone());
+        move |key: &str| gallery.chip(&name, *ids.get(key)?)
+    };
+    // (Each as the game shows it: a chip may have a palette of its own for it.)
+    let palettes: std::collections::HashMap<&str, _> = content.defs.chips.iter().filter_map(|c| Some((nettai_content_api::keys::local(&c.key), c.record.art_palette?))).collect();
+    let own = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| {
+        let mut picture = art.picture.clone();
+        picture.palette = palettes.get(art.key.as_str()).copied().unwrap_or(picture.palette);
+        (art.key.clone(), picture, gallery.has_chip(name, id))
+    });
+    let own: Vec<_> = own.collect();
+    let picture = |p: &nettai_assets::custom::Picture| nettai_render::pictures::image(&p.tiles, 7, 6, &p.palette);
+    ChipPictures::new(of, move |key| {
+        let (_, mine, _) = own.get(*ids.get(key)?)?;
+        let mine = picture(mine)?;
+        own.iter().filter(|(.., has)| *has).find_map(|(other, p, _)| Some((other.clone(), Recolor::between(&picture(p)?, &mine)?)))
+    })
 }
 
 /// A game's graphics, in a language. They are shared: every renderer made of

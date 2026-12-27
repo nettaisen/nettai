@@ -1,5 +1,6 @@
 //! The chips' pictures redrawn at a high resolution, beside a game's graphics: the Legacy Collection's, where its
-//! install is what the game was loaded from (`nettai_extract::gallery`). A chip it has none of keeps the game's own.
+//! install is what the game was loaded from (`nettai_extract::gallery`). A chip it has none of, whose picture in the game is
+//! another's in other colors (a dark chip's), has the other's redrawn in them ([`Recolor`]); else it keeps the game's own.
 //!
 //! A picture is read and unpacked the first time it is asked for, and the last used are kept; a battle's are asked for
 //! before they show ([`ChipPictures::want`]).
@@ -40,11 +41,14 @@ impl std::fmt::Debug for Picture {
 
 /// Reads a chip's picture's PNG file by the chip's key in its game; none: it has none.
 type Read = dyn Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync;
+/// Finds another chip whose picture in the game this one's is but for its colors: its key, and how they differ.
+type Alike = dyn Fn(&str) -> Option<(String, Recolor)> + Send + Sync;
 type Slot = Arc<OnceLock<Option<Picture>>>;
 
 /// A game's chips' pictures.
 pub struct ChipPictures {
     read: Box<Read>,
+    alike: Box<Alike>,
     /// The least recently used first.
     kept: Mutex<VecDeque<(Arc<str>, Slot)>>,
 }
@@ -56,8 +60,11 @@ impl std::fmt::Debug for ChipPictures {
 }
 
 impl ChipPictures {
-    pub fn new(read: impl Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync + 'static) -> ChipPictures {
-        ChipPictures { read: Box::new(read), kept: Default::default() }
+    pub fn new(
+        read: impl Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync + 'static,
+        alike: impl Fn(&str) -> Option<(String, Recolor)> + Send + Sync + 'static,
+    ) -> ChipPictures {
+        ChipPictures { read: Box::new(read), alike: Box::new(alike), kept: Default::default() }
     }
 
     /// The picture of the chip with this key in its game.
@@ -76,7 +83,14 @@ impl ChipPictures {
         };
         // (One asked for on two threads is unpacked on one.)
         slot.get_or_init(|| {
-            let image = (self.read)(&key)?.and_then(|png| unpacked(&png)).map_err(|why| log::warn!("the picture of chip {key}: {why}")).ok()?;
+            let image = match (self.read)(&key) {
+                Some(png) => png.and_then(|png| unpacked(&png)),
+                None => {
+                    let (other, recolor) = (self.alike)(&key)?;
+                    (self.read)(&other)?.and_then(|png| unpacked(&png)).map(|i| recolor.of(i))
+                }
+            };
+            let image = image.map_err(|why| log::warn!("the picture of chip {key}: {why}")).ok()?;
             Some(Picture { key: key.clone(), image: Arc::new(image) })
         })
         .clone()
@@ -95,6 +109,87 @@ impl ChipPictures {
             log::warn!("unpacking the chips' pictures: {why}");
         }
     }
+}
+
+/// The fewest colors two pictures of the game are told alike by: a plain one is like any.
+const COLORS: usize = 6;
+
+/// How a picture of the game's differs from another that is the same but for its colors: what each color is in it.
+pub struct Recolor(Vec<Change>);
+
+struct Change {
+    from: [f32; 3],
+    to: [f32; 3],
+    /// How much of the picture it is.
+    much: f32,
+}
+
+impl Recolor {
+    /// From `one` to `other`; none: they differ in more than their colors.
+    pub fn between(one: &Image, other: &Image) -> Option<Recolor> {
+        let pixels = |i: &Image| -> Vec<[u8; 3]> { i.rgba.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect() };
+        if (one.width, one.height) != (other.width, other.height) {
+            return None;
+        }
+        let mut colors = std::collections::BTreeMap::new();
+        for (from, to) in pixels(one).into_iter().zip(pixels(other)) {
+            let (known, n) = colors.entry(from).or_insert((to, 0));
+            if *known != to {
+                return None;
+            }
+            *n += 1;
+        }
+        let shown: std::collections::BTreeSet<_> = colors.values().map(|(to, _)| to).collect();
+        if shown.len() < COLORS {
+            return None;
+        }
+        Some(Recolor(colors.iter().map(|(from, (to, n))| Change { from: lab(*from), to: lab(*to), much: (*n as f32).powf(0.25) }).collect()))
+    }
+
+    /// A redrawn picture of the one in the other's colors: each pixel between what the colors near its own become, as
+    /// light or as dark past them as it was.
+    fn of(&self, mut i: Image) -> Image {
+        if self.0.iter().all(|c| c.from == c.to) {
+            return i;
+        }
+        for p in i.rgba.chunks_exact_mut(4) {
+            let at = lab([p[0], p[1], p[2]]);
+            let (mut all, mut from, mut to) = (0.0, 0.0, [0.0; 3]);
+            for c in &self.0 {
+                let [l, a, b]: [f32; 3] = std::array::from_fn(|k| (at[k] - c.from[k]).powi(2));
+                let near = c.much / (l + 1.6 * (a + b) + 3e-4).powi(2);
+                all += near;
+                from += near * c.from[0];
+                (0..3).for_each(|k| to[k] += near * c.to[k]);
+            }
+            let [l, a, b] = to.map(|v| v / all);
+            p[..3].copy_from_slice(&rgb([l + 0.75 * (at[0] - from / all), a, b]));
+        }
+        i
+    }
+}
+
+/// A color in Oklab, where how far two are is how different they look.
+fn lab(c: [u8; 3]) -> [f32; 3] {
+    let [r, g, b] = c.map(|v| {
+        let v = f32::from(v) / 255.0;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    });
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s]
+}
+
+/// An Oklab color as a pixel has it.
+fn rgb([l, a, b]: [f32; 3]) -> [u8; 3] {
+    let x = (l + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+    let y = (l - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+    let z = (l - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+    [4.076_741_7 * x - 3.307_711_6 * y + 0.230_969_94 * z, -1.268_438 * x + 2.609_757_4 * y - 0.341_319_4 * z, -0.004_196_086_3 * x - 0.703_418_6 * y + 1.707_614_7 * z].map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        (255.0 * if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }).round() as u8
+    })
 }
 
 /// A gallery's PNG file's art.
@@ -198,7 +293,7 @@ mod tests {
     /// The art without its bar and as wide as the original's, unpacked once, and none for a chip without one.
     #[test]
     fn a_picture_is_its_art_alone() {
-        let pictures = ChipPictures::new(|key| (key == "cannon").then(|| Ok(png(512, 551))));
+        let pictures = ChipPictures::new(|key| (key == "cannon").then(|| Ok(png(512, 551))), |_| None);
         let p = pictures.get("cannon").unwrap();
         assert_eq!((p.image.width, p.image.height), (504, 432));
         assert_eq!((p.image.rgba[0], p.image.rgba[p.image.rgba.len() - 3]), (1, 107));
@@ -206,10 +301,34 @@ mod tests {
         assert_eq!(pictures.get("bass"), None);
     }
 
+    /// A chip without a picture has that of the chip its own in the game is a recolor of, in its colors; a picture that
+    /// differs in more, or a plain one, is no recolor.
+    #[test]
+    fn a_recolor_has_the_others_picture() {
+        let small = |colors: [[u8; 3]; 8]| Image { width: 16, height: 1, rgba: (0..16).flat_map(|i| [colors[i / 2][0], colors[i / 2][1], colors[i / 2][2], 255]).collect() };
+        let bright: [[u8; 3]; 8] = std::array::from_fn(|i| [30 * i as u8, 20 * i as u8, 7]);
+        let (one, other) = (small(bright), small(bright.map(|[r, g, b]| [g, b, r])));
+        assert!(Recolor::between(&one, &small([[9; 3]; 8])).is_none(), "a plain picture");
+        let mut more = other.clone();
+        more.rgba[0] ^= 0xFF;
+        assert!(Recolor::between(&one, &more).is_none(), "a pixel is another");
+        // Each color becomes what it is in the other.
+        let made = Recolor::between(&one, &other).unwrap().of(one.clone());
+        assert!(made.rgba.iter().zip(&other.rgba).all(|(a, b)| a.abs_diff(*b) <= 12), "{:?}", made.rgba);
+        let same = Recolor::between(&one, &one).unwrap().of(one.clone());
+        assert_eq!(same, one);
+        let pictures = ChipPictures::new(
+            |key| (key == "sword").then(|| Ok(png(512, 551))),
+            move |key| (key == "dark_sword").then(|| ("sword".to_string(), Recolor::between(&one, &other).unwrap())),
+        );
+        assert_ne!(pictures.get("dark_sword").unwrap().image, pictures.get("sword").unwrap().image);
+        assert_eq!(pictures.get("bass"), None);
+    }
+
     /// An element's icon at its size, clear past its frame's corners and nowhere else.
     #[test]
     fn an_elements_icon_is_cut_out() {
-        let icon = ChipPictures::new(|_| Some(Ok(png(512, 551)))).element("cannon", 32).unwrap();
+        let icon = ChipPictures::new(|_| Some(Ok(png(512, 551))), |_| None).element("cannon", 32).unwrap();
         let clear = |x: usize, y: usize| icon.rgba[4 * (y * 32 + x) + 3];
         assert_eq!((icon.width, icon.height), (32, 32));
         assert_eq!([clear(0, 0), clear(31, 31), clear(16, 0), clear(0, 16), clear(16, 16)], [0, 0, 255, 255, 255]);
