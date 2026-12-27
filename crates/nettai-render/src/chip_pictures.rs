@@ -19,6 +19,13 @@ const ART: [usize; 2] = [504, 432];
 const ELEMENT: [usize; 3] = [138, 438, 108];
 const ELEMENT_CORNER: f32 = 13.0;
 
+/// The PNG file of the picture we have of a chip ourselves; none: we have none. BugCharge's, which EXE4 and EXE5 have the
+/// same of: the Legacy Collection has it only on a trophy of its Vol. 1, and here it is without the frame, as much of it
+/// as the game shows, with the rocks the frame hides.
+pub fn bundled(key: &str) -> Option<&'static [u8]> {
+    (key == "bug_charge").then_some(include_bytes!("../art/bug_charge.png"))
+}
+
 /// How many are kept: two folders' and more.
 const KEPT: usize = 64;
 
@@ -300,6 +307,14 @@ fn shares(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The picture we have ourselves is one of the gallery's size.
+    #[test]
+    fn the_bundled_picture_is_a_chips() {
+        let art = unpacked(bundled("bug_charge").unwrap()).unwrap();
+        assert_eq!([art.width as usize, art.height as usize], ART);
+        assert!(bundled("cannon").is_none());
+    }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();

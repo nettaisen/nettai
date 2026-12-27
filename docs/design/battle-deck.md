@@ -74,6 +74,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   capsules are from White Capsule's. EXE4's and EXE5's DeltaRay, and EXE5's BigHook, MetrKnuk, CrossDiv and WhiCapsl, have
   the picture EXE6's have, which is the same; RedSun and BlueMoon have theirs from the trophies,
   without the frame (`trophies`).
+  BugCharge's is our own copy (`chip_pictures::bundled`), made from a trophy of the collection's Vol. 1.
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight

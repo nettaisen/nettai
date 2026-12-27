@@ -313,7 +313,10 @@ fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: 
     let ids: std::collections::HashMap<String, usize> = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| (art.key.clone(), id)).collect();
     let of = {
         let (name, gallery, ids) = (name.to_string(), gallery.clone(), ids.clone());
-        move |key: &str| gallery.chip(&name, *ids.get(key)?)
+        move |key: &str| match nettai_render::chip_pictures::bundled(key) {
+            Some(png) => Some(Ok(png.to_vec())),
+            None => gallery.chip(&name, *ids.get(key)?),
+        }
     };
     // (Each as the game shows it: a chip may have a palette of its own for it.)
     let palettes: std::collections::HashMap<&str, _> = content.defs.chips.iter().filter_map(|c| Some((nettai_content_api::keys::local(&c.key), c.record.art_palette?))).collect();
