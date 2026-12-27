@@ -35,6 +35,10 @@ const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
 const FULL: i32 = 0x4000;
+/// The last turn's timer as its time is up, and how long it goes before
+/// (`Battle::late_turns`).
+const TIME_UP: u16 = 59;
+const LAST_TURN: i32 = 600;
 /// How high Custom's tab at the gauge's foot is.
 const TAB: f32 = 26.0;
 
@@ -184,9 +188,14 @@ pub struct Item {
     pub value: i32,
     pub most: i32,
     /// OK's: the seconds left to press it, 0 where the round has no limit.
+    /// The clock's: those left of the last turn's fight.
     pub seconds: u16,
     /// The HP's color, as the HP box has it (0 plain, 1 healing, 2 low).
     pub tone: u8,
+    /// The clock's and the gauge's: it is the battle's last turn. In its
+    /// fight, once it is timed (the clock's `most`), the gauge is the time
+    /// left, and the clock's `seconds` say it.
+    pub last: bool,
 }
 
 impl Item {
@@ -220,6 +229,7 @@ impl Item {
             most: 0,
             seconds: 0,
             tone: 0,
+            last: false,
         }
     }
 }
@@ -623,17 +633,27 @@ impl Deck {
         }
         let gauge = b.gauge_for(side) as i32;
         let fills = p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge;
-        let (value, most) = if fills { (gauge.min(FULL), FULL) } else { (0, 0) };
+        // (The last turn has no custom screen after it: its fight is timed,
+        // and the gauge fills for nothing. The timer is set as it starts.)
+        let last = b.late_turns();
+        let timed = last && p.is_none() && b.fight.turn_timer > 0;
+        let left = i32::from(b.fight.turn_timer.saturating_sub(TIME_UP));
+        let (value, most) = match fills {
+            _ if timed => (left, LAST_TURN),
+            true => (gauge.min(FULL), FULL),
+            false => (0, 0),
+        };
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
-        out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Gauge, places.strip) });
+        out.push(Item { value, most, on: p.is_some(), dim: sent, last, ..Item::new(Kind::Gauge, places.strip) });
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
-        let ready = fighting && b.gauge.enabled && gauge >= FULL;
+        let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
         if p.is_none() && (ready || !self.room.tabbed()) {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
         // (The count goes up as a custom screen opens: before the first it is
         // the first turn already.)
-        out.push(Item { value: b.round.turn.max(1) as i32, on: p.is_some(), dim: sent, ..Item::new(Kind::Clock, places.strip) });
+        let seconds = if timed { b.fight.turn_timer / 60 } else { 0 };
+        out.push(Item { value: b.round.turn.max(1) as i32, on: p.is_some(), dim: sent, last, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
         // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.strip));

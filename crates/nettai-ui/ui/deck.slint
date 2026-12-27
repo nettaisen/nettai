@@ -87,9 +87,11 @@ export struct DeckItem {
     count-ground: color,
     value: int,
     most: int,
-    // OK's: the seconds left to press it (0: no limit).
+    // OK's: the seconds left to press it (0: no limit). The turn's: those left of the last turn's fight.
     seconds: int,
     tone: int,
+    // It is the battle's last turn (the turn's, and the gauge's, which is the time left in its fight).
+    last: bool,
     // The control that does it, where the player has a keyboard or a gamepad.
     hint: Hint,
     // How it is drawn on its way: this far from its place, and this much of it showing.
@@ -268,7 +270,7 @@ component Card inherits Rectangle {
         y: 3px;
         width: root.icon;
         height: root.icon;
-        visible: !root.blank;
+        visible: !root.blank && root.item.picked == 0;
         // (Its tile, without the line round it.)
         source: root.item.icon;
         source-clip-x: 1;
@@ -353,18 +355,19 @@ component Card inherits Rectangle {
         background: Theme.reg;
     }
 
+    // Its place in the picks, once it is picked: in its icon's.
     Rectangle {
-        width: root.narrow ? 16px : 18px;
-        height: self.width;
-        x: root.narrow ? parent.width - self.width : 3px;
-        y: root.narrow ? 2px : root.art-y;
+        x: 3px;
+        y: 3px;
+        width: root.icon;
+        height: root.icon;
         visible: root.item.picked > 0;
         background: Theme.action;
         Text {
             text: root.item.picked;
             color: Theme.action-ink;
             font-family: Theme.mono;
-            font-size: 14px;
+            font-size: root.icon < 20px ? 12px : 16px;
             font-weight: 700;
         }
     }
@@ -389,7 +392,8 @@ component Badge inherits Rectangle {
     }
 }
 
-// A form of the list, the one chosen with what a press of it does, take it back: its face and its name; or its name and its art, at the row's end.
+// A form of the list, the one chosen with what a press of it does, take it back: its face and its name (a redrawn face from
+// edge to edge of the row, as the game's bar has it).
 component FormCard inherits Rectangle {
     in property <DeckItem> item;
     // (Dim, its ground stays: it may be over the field.)
@@ -405,11 +409,12 @@ component FormCard inherits Rectangle {
     }
 
     property <length> back: root.item.picked > 0 ? 22px : 0px;
+    property <length> face: root.item.redrawn ? (root.height - 2px) * 136 / 60 : min(64px, root.height * 1.9) + 6px;
 
     if root.item.redrawn: Image {
-        x: parent.width - self.width - 1px;
+        x: root.back + 1px;
         y: 1px;
-        width: parent.width * 0.58;
+        width: root.face;
         height: parent.height - 2px;
         source: root.item.picture;
         opacity: root.strength;
@@ -428,8 +433,8 @@ component FormCard inherits Rectangle {
     }
 
     Line {
-        x: root.back + (root.item.redrawn ? 10px : min(64px, parent.height * 1.9) + 14px);
-        width: parent.width - self.x - (root.item.redrawn ? parent.width * 0.58 - 14px : 8px);
+        x: root.back + root.face + 8px;
+        width: parent.width - self.x - 8px;
         height: parent.height;
         text: root.item.text;
         size: 15px;
@@ -646,7 +651,8 @@ component Main inherits Rectangle {
     // (What the key takes of the next chip's name's line.)
     property <length> key-room: root.item.hint.key == "" ? 0px : Nav.pad ? 28px : key.preferred-width + 8px;
     Ground {
-        cut: 12px;
+        // (The next chip is a card, as those beside it.)
+        cut: root.next ? 9px : 12px;
         background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
         line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? Theme.action : Theme.line;
         // (Lit at a pick, at each of the last seconds, and as Custom can be pressed.)
@@ -662,9 +668,9 @@ component Main inherits Rectangle {
     // damage.)
     Image {
         x: 3px + root.dx;
-        y: 26px + root.dy;
+        y: 27px + root.dy;
         width: parent.width - 6px;
-        height: parent.height - 51px;
+        height: parent.height - 48px;
         visible: root.next;
         opacity: root.item.dim ? 0.45 : 1;
         source: root.item.picture;
@@ -691,9 +697,9 @@ component Main inherits Rectangle {
         }
 
         Line {
-            x: 25px;
+            x: 24px;
             y: 0;
-            width: parent.width - 28px - root.key-room;
+            width: parent.width - 27px - root.key-room;
             height: 21px;
             text: root.item.text;
             color: root.ink;
@@ -702,7 +708,7 @@ component Main inherits Rectangle {
         }
 
         letter := Text {
-            x: 3px;
+            x: 2px;
             y: parent.height - 18px + CodeText.drop(root.item.code) * self.font-size;
             height: 20px;
             text: root.item.code;
@@ -714,7 +720,7 @@ component Main inherits Rectangle {
         }
 
         Image {
-            x: letter.x + letter.width + (root.item.code != "" ? 4px : 0px);
+            x: letter.x + letter.width + (root.item.code != "" ? 2px : 0px);
             y: parent.height - 15px;
             width: 14px;
             height: 14px;
@@ -724,11 +730,11 @@ component Main inherits Rectangle {
 
         figures := Text {
             // (Clear of the cut corner.)
-            x: parent.width - self.width - 8px;
+            x: parent.width - self.width - 6px;
             y: parent.height - 18px;
             height: 20px;
             text: root.item.damage;
-            color: root.cuts ? root.ink : Theme.code;
+            color: root.ink;
             font-family: Theme.mono;
             font-size: 13px;
             font-weight: 700;
@@ -811,7 +817,7 @@ component Main inherits Rectangle {
 
     if root.cuts: Rectangle {
         x: 3px;
-        y: 26px;
+        y: 27px;
         width: parent.width - 6px;
         height: 22px;
         background: Theme.inset;
@@ -1124,12 +1130,12 @@ component Telop inherits Rectangle {
 component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
-    property <bool> ready: root.full >= 1;
+    property <bool> ready: root.full >= 1 && !root.item.last;
     property <color> lit: #7bf58c;
     property <color> deep: #0f8f46;
     Ground {
         cut: 6px;
-        line-now: root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
+        line-now: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
     }
 
     Rectangle {
@@ -1160,11 +1166,11 @@ component Gauge inherits Rectangle {
         if !root.ready: Rectangle {
             x: 0;
             width: parent.width * root.full;
-            background: Theme.cursor.mix(Theme.inset, 0.5);
+            background: (root.item.last ? Theme.bad : Theme.cursor).mix(Theme.inset, 0.5);
             Rectangle {
                 x: parent.width - self.width;
                 width: min(2px, parent.width);
-                background: Theme.cursor;
+                background: root.item.last ? Theme.bad : Theme.cursor;
             }
         }
         if root.item.on: Rectangle {
@@ -1206,7 +1212,7 @@ component Clock inherits Rectangle {
         x: 6px;
         width: parent.width - (DeckView.menu ? 40px : 12px);
         height: parent.height;
-        text: I18n.upper(@tr("Turn {}", root.item.value));
+        text: I18n.upper(!root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
         color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : Theme.action;
         size: 14px;
         font-weight: Theme.display-bold;

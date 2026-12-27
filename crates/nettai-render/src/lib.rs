@@ -21,6 +21,7 @@ pub mod audit;
 pub mod bundled;
 pub mod chatbox;
 pub mod chip_pictures;
+pub mod form_portraits;
 pub mod figures;
 pub mod compose;
 pub mod custom;

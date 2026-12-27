@@ -403,6 +403,24 @@ fn fixed_action(code: KeyCode, shift: bool) -> Option<Action> {
     })
 }
 
+/// The slot of the custom screen's hand a key of the number row is for, where it is bound to no button: 1 the first, to 0
+/// the tenth.
+pub fn hand_slot(code: KeyCode) -> Option<u8> {
+    const ROW: [KeyCode; 10] = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
+    ];
+    ROW.iter().position(|k| *k == code).map(|s| s as u8)
+}
+
 /// What a key asks of the menus: their fixed keys first ([`fixed_action`]), then the keys bound to L and R
 /// as previous and next. (The keys bound to A and B are nothing to the menus: the user, "actually z and x for
 /// navigation is not very good, enter + esc was fine".) A text field being typed in takes its keys before this

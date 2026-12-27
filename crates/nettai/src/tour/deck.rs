@@ -8,7 +8,9 @@ use super::{SETTLE, Step, write};
 use crate::battle::{BattleMusic, BattleStart, Play};
 use crate::screens::ScreenId;
 use crate::shell::App;
+use i_slint_backend_winit::winit::keyboard::KeyCode;
 use nettai_battle::custom::layer::Target;
+use nettai_battle::input::Keys;
 use nettai_frontend::deck::{Item, Kind};
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ui::{BattleKind, Theme};
@@ -119,6 +121,68 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     add(9000, Box::new(|_, _, _| {}));
+    // (`NETTAI_TOUR_DECK=last`: played on at once to the last turn, its custom screen and its fight.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "last") {
+        let to = |fights: bool| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                let player = &mut b.stage.player;
+                for tick in 0..60_000 {
+                    let has = |player: &nettai_frontend::Player, kind| player.deck_items().iter().any(|i| i.kind == kind && !i.dim);
+                    let choosing = has(player, Kind::Ok);
+                    if player.battle().late_turns() && if fights { player.deck_items().iter().any(|i| i.kind == Kind::Next) } else { choosing } {
+                        break;
+                    }
+                    let key = if choosing { Keys::START } else { Keys::L };
+                    player.tick(if tick % 8 < 2 { key } else { Keys::empty() });
+                }
+            })
+        };
+        add(SETTLE, to(false));
+        shot(add, "last-custom");
+        add(SETTLE, to(true));
+        add(3000, Box::new(|_, _, _| {}));
+        shot(add, "last-fight");
+        add(12_000, Box::new(|_, _, _| {}));
+        shot(add, "last-over");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    // (`NETTAI_TOUR_DECK=classic`: on the game's own screens: chips picked by the number row, and the form list.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "classic") {
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.battle_deck = false));
+        for code in [KeyCode::Digit3, KeyCode::Digit1] {
+            add(SETTLE, Box::new(move |_, app, _| _ = app.borrow_mut().key_of(code, true, None, false)));
+        }
+        shot(add, "classic-picked");
+        let press = |key: Keys| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                for held in [key, key, Keys::empty(), Keys::empty()] {
+                    b.stage.player.tick(held);
+                }
+            })
+        };
+        add(SETTLE, press(Keys::UP));
+        add(1500, Box::new(|_, _, _| {}));
+        shot(add, "classic-forms");
+        add(SETTLE, press(Keys::DOWN));
+        shot(add, "classic-forms-down");
+        add(SETTLE, press(Keys::A));
+        add(3000, Box::new(|_, _, _| {}));
+        shot(add, "classic-form");
+        add(
+            SETTLE,
+            Box::new(|_, app, _| {
+                let mut app = app.borrow_mut();
+                app.shell.settings.battle_deck = true;
+                app.shell.end_battle();
+            }),
+        );
+        return;
+    }
     shot(add, "custom");
     add(SETTLE, click(slot(0), 0));
     // (EXE4's and EXE5's soul button, lit by the chip just picked.)

@@ -90,6 +90,14 @@ pub fn listed_name(game: &str, key: &str, lang: &str) -> Option<&'static str> {
     entry(game, Whose::Form(key))?.name.get(lang).map(String::as_str)
 }
 
+/// The color form `key`'s figure is on.
+pub fn ground(game: &str, key: &str) -> Option<u32> {
+    match entry(game, Whose::Form(key))?.shown {
+        Shown::Figure { ground, .. } => Some(ground),
+        Shown::Scene { .. } => None,
+    }
+}
+
 /// A picture's part that is shown, before it is cut to a place.
 enum Source {
     Scene { image: Arc<Image>, focus: f32 },

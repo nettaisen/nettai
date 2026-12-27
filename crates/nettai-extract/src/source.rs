@@ -372,7 +372,7 @@ fn file_code(path: &Path) -> Result<Option<String>, String> {
     Ok(crate::header_code(&header).map(str::to_string))
 }
 
-fn open(archive: &Path) -> Result<zip::ZipArchive<nettai_files::File>, String> {
+pub(crate) fn open(archive: &Path) -> Result<zip::ZipArchive<nettai_files::File>, String> {
     let file = nettai_files::File::open(archive).map_err(|e| e.to_string())?;
     zip::ZipArchive::new(file).map_err(|e| e.to_string())
 }

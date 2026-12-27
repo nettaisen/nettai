@@ -1871,6 +1871,14 @@ impl App {
                     self.scroll_kept(action);
                 }
             } else if self.shell.bindings.of_key(code).is_empty() && !repeat {
+                // (The number row picks the hand's chips.)
+                if let Some(slot) = crate::input::hand_slot(code)
+                    && let Some(b) = &mut self.shell.battle
+                    && b.stage.player.press_slot(slot)
+                {
+                    self.shell.keys.pressed.push(now);
+                    return true;
+                }
                 let hearer = self.hearer();
                 self.call(hearer, |s, shell| s.key(shell, &press));
                 self.settle();

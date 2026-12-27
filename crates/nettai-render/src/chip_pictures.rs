@@ -82,6 +82,8 @@ type Slot = Arc<OnceLock<Option<Picture>>>;
 pub struct ChipPictures {
     read: Box<Read>,
     alike: Box<Alike>,
+    /// The elements' icons, by element: each one's chips, whose pictures have it, and it.
+    elements: BTreeMap<u8, (Vec<String>, Slot)>,
     /// The least recently used first.
     kept: Mutex<VecDeque<(Arc<str>, Slot)>>,
 }
@@ -93,11 +95,14 @@ impl std::fmt::Debug for ChipPictures {
 }
 
 impl ChipPictures {
+    /// `elements`: the chips of each element, by their keys.
     pub fn new(
+        elements: BTreeMap<u8, Vec<String>>,
         read: impl Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync + 'static,
         alike: impl Fn(&str) -> Option<(String, Recolor)> + Send + Sync + 'static,
     ) -> ChipPictures {
-        ChipPictures { read: Box::new(read), alike: Box::new(alike), kept: Default::default() }
+        let elements = elements.into_iter().map(|(element, keys)| (element, (keys, Slot::default()))).collect();
+        ChipPictures { read: Box::new(read), alike: Box::new(alike), elements, kept: Default::default() }
     }
 
     /// The picture of the chip with this key in its game.
@@ -130,16 +135,24 @@ impl ChipPictures {
         .clone()
     }
 
-    /// The icon of the element of the chip with this key, `width` pixels wide: the gallery's, clear past its frame.
-    pub fn element(&self, key: &str, width: usize) -> Option<Image> {
-        let icon = (self.read)(key)?.and_then(|png| element(&png, width.max(1)));
-        icon.map_err(|why| log::warn!("the element's icon of chip {key}: {why}")).ok()
+    /// An element's icon, square: the gallery's, clear past its frame; none: it has no picture of a chip of that element.
+    pub fn element(&self, element: u8) -> Option<Picture> {
+        let (keys, slot) = self.elements.get(&element)?;
+        slot.get_or_init(|| {
+            // (Those we have ourselves are without the bar it is in.)
+            let icon = keys.iter().find_map(|key| icon(&(self.read)(key)?.ok()?).ok())?;
+            Some(Picture { key: format!("element {element}").into(), image: Arc::new(icon) })
+        })
+        .clone()
     }
 
-    /// Unpack the pictures of `keys` on a thread of their own, before they are shown.
+    /// Unpack the pictures of `keys` and the elements' icons on a thread of their own, before they are shown.
     pub fn want(self: &Arc<Self>, keys: Vec<String>) {
         let pictures = self.clone();
-        if let Err(why) = nettai_threads::spawn("chip pictures", move || keys.iter().for_each(|k| drop(pictures.get(k)))) {
+        if let Err(why) = nettai_threads::spawn("chip pictures", move || {
+            keys.iter().for_each(|k| drop(pictures.get(k)));
+            pictures.elements.keys().for_each(|&e| drop(pictures.element(e)));
+        }) {
             log::warn!("unpacking the chips' pictures: {why}");
         }
     }
@@ -243,15 +256,14 @@ fn unpacked(file: &[u8]) -> Result<Image, String> {
 }
 
 /// A gallery's PNG file's element's icon.
-fn element(file: &[u8], width: usize) -> Result<Image, String> {
+fn icon(file: &[u8]) -> Result<Image, String> {
     let [left, top, size] = ELEMENT;
-    let icon = cut(file, |w, h| (w >= left + size && h >= top + size).then_some((left, top, size, size)))?;
-    let mut out = scaled(&icon, width, width);
-    let (side, corner) = (width as f32, ELEMENT_CORNER * width as f32 / size as f32);
+    let mut out = cut(file, |w, h| (w >= left + size && h >= top + size).then_some((left, top, size, size)))?;
+    let (side, corner) = (size as f32, ELEMENT_CORNER);
     for (at, p) in out.rgba.chunks_exact_mut(4).enumerate() {
         // (How far past the middle of its corner's circle.)
         let past = |v: usize| (corner - (v as f32 + 0.5).min(side - v as f32 - 0.5)).max(0.0);
-        p[3] = (255.0 * (corner - past(at % width).hypot(past(at / width)) + 0.5).clamp(0.0, 1.0)).round() as u8;
+        p[3] = (255.0 * (corner - past(at % size).hypot(past(at / size)) + 0.5).clamp(0.0, 1.0)).round() as u8;
     }
     Ok(out)
 }
@@ -283,24 +295,27 @@ pub(crate) fn cut(file: &[u8], part: impl Fn(usize, usize) -> Option<(usize, usi
     Ok(Image { width: width as u32, height: height as u32, rgba })
 }
 
-/// An opaque picture at `width` by `height`, each pixel the mean of what it covers: a large picture drawn small by its
+/// A picture at `width` by `height`, each pixel the mean of what it covers (what is clear of it with no color): a large picture drawn small by its
 /// nearest pixels, or the four about each, would shimmer.
 pub fn scaled(i: &Image, width: usize, height: usize) -> Image {
     let (w, h) = (i.width as usize, i.height as usize);
     let across = shares(w, width);
     // Each row narrowed, then the rows brought together.
-    let narrow: Vec<[f32; 3]> = (0..h)
+    let narrow: Vec<[f32; 4]> = (0..h)
         .flat_map(|y| {
             let row = &i.rgba[4 * y * w..][..4 * w];
-            across.iter().map(move |s| s.iter().fold([0.0; 3], |sum, &(x, k)| std::array::from_fn(|c| sum[c] + k * f32::from(row[4 * x + c]))))
+            across.iter().map(move |s| s.iter().fold([0.0; 4], |sum, &(x, k)| {
+                    let a = k * f32::from(row[4 * x + 3]) / 255.0;
+                    std::array::from_fn(|c| sum[c] + if c == 3 { a } else { a * f32::from(row[4 * x + c]) })
+                }))
         })
         .collect();
     let mut rgba = Vec::with_capacity(4 * width * height);
     for s in shares(h, height) {
         for x in 0..width {
-            let sum: [f32; 3] = s.iter().fold([0.0; 3], |sum, &(y, k)| std::array::from_fn(|c| sum[c] + k * narrow[y * width + x][c]));
-            rgba.extend(sum.map(|v| v.round() as u8));
-            rgba.push(0xFF);
+            let sum: [f32; 4] = s.iter().fold([0.0; 4], |sum, &(y, k)| std::array::from_fn(|c| sum[c] + k * narrow[y * width + x][c]));
+            let a = sum[3];
+            rgba.extend([0, 1, 2, 3].map(|c| if c == 3 { a * 255.0 } else { sum[c] / a.max(1.0 / 512.0) }.round() as u8));
         }
     }
     Image { width: width as u32, height: height as u32, rgba }
@@ -349,7 +364,7 @@ mod tests {
     /// The art without its bar and as wide as the original's, unpacked once, and none for a chip without one.
     #[test]
     fn a_picture_is_its_art_alone() {
-        let pictures = ChipPictures::new(|key| (key == "cannon").then(|| Ok(png(512, 551))), |_| None);
+        let pictures = ChipPictures::new(Default::default(), |key| (key == "cannon").then(|| Ok(png(512, 551))), |_| None);
         let p = pictures.get("cannon").unwrap();
         assert_eq!((p.image.width, p.image.height), (504, 432));
         assert_eq!((p.image.rgba[0], p.image.rgba[p.image.rgba.len() - 3]), (1, 107));
@@ -375,6 +390,7 @@ mod tests {
         let same = Recolor::between(&one, &one).unwrap().of(one.clone());
         assert_eq!(same, one);
         let pictures = ChipPictures::new(
+            Default::default(),
             |key| (key == "sword").then(|| Ok(png(512, 551))),
             move |key| (key == "dark_sword").then(|| ("sword".to_string(), Recolor::between(&one, &other).unwrap())),
         );
@@ -385,7 +401,12 @@ mod tests {
     /// An element's icon at its size, clear past its frame's corners and nowhere else.
     #[test]
     fn an_elements_icon_is_cut_out() {
-        let icon = ChipPictures::new(|_| Some(Ok(png(512, 551))), |_| None).element("cannon", 32).unwrap();
+        let icon = {
+            let elements = BTreeMap::from([(3, vec!["ours".to_string(), "cannon".to_string()])]);
+            let pictures = ChipPictures::new(elements, |key| Some(Ok(png(512, if key == "ours" { 432 } else { 551 }))), |_| None);
+            assert!(pictures.element(4).is_none());
+            scaled(&pictures.element(3).unwrap().image, 32, 32)
+        };
         let clear = |x: usize, y: usize| icon.rgba[4 * (y * 32 + x) + 3];
         assert_eq!((icon.width, icon.height), (32, 32));
         assert_eq!([clear(0, 0), clear(31, 31), clear(16, 0), clear(0, 16), clear(16, 16)], [0, 0, 255, 255, 255]);
@@ -408,5 +429,7 @@ mod tests {
         }
         let four = Image { width: 2, height: 2, rgba: [0u8, 100, 40, 60].iter().flat_map(|&v| [v, v, v, 255]).collect() };
         assert_eq!(scaled(&four, 1, 1).rgba, [50, 50, 50, 255]);
+        let edge = Image { width: 2, height: 1, rgba: vec![200, 100, 40, 255, 9, 9, 9, 0] };
+        assert_eq!(scaled(&edge, 1, 1).rgba, [200, 100, 40, 128], "the clear one's color isn't in it");
     }
 }

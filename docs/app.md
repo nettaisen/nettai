@@ -55,7 +55,7 @@ variables are for development:
 | `NETTAI_PHYSICAL_PIXELS` | Presents the picture at the display's density. |
 | `NETTAI_CATALOG=<url>` | The catalog of games the content is downloaded by (§20), instead of `https://nettai.n1gp.net/catalog.json`: a site of indexes and bundles served from elsewhere, to test with. |
 | `NETTAI_AI_WEIGHTS=<file>` | In a build with the `ai` feature, the practice dummy that fights plays these weights (a `nettai_ai.export` file) instead of downloading the nettai-ai repository's ("The dummy that fights"). |
-| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
+| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party, `classic` the game's own screens, `last` a match's last turn). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
 
 ## 1. The battle in a Slint window
 

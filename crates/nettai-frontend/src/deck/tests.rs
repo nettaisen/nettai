@@ -506,6 +506,95 @@ fn the_strip_says_the_turn() {
     assert!(gauge(&p) > 0);
 }
 
+/// OK, from wherever the cursor is.
+fn sends(p: &mut Player) {
+    press(p, Keys::START);
+    press(p, Keys::A);
+}
+
+/// The last turn's strip says so, and in its fight the time left, which it
+/// empties by; no custom screen is offered, however long the gauge fills.
+#[test]
+fn the_last_turn_is_timed() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &PLAIN, "", WIDE);
+        let strip = |p: &Player| (item(p, |i| i.kind == Kind::Clock).unwrap(), item(p, |i| i.kind == Kind::Gauge).unwrap());
+        for n in 0.. {
+            if p.battle().late_turns() && chooses(&p) {
+                break;
+            }
+            assert!(n < 40_000, "{game}: turn {} never ended", p.battle().round.turn);
+            assert!(!p.battle().late_turns() || !fights(&p), "{game}: its custom screen first");
+            if let Some(clock) = item(&p, |i| i.kind == Kind::Clock) {
+                assert_eq!(clock.last, p.battle().late_turns(), "{game}");
+            }
+            if chooses(&p) {
+                sends(&mut p);
+            } else if item(&p, |i| i.kind == Kind::Custom).is_some() {
+                press(&mut p, Keys::L);
+            } else {
+                assert!(p.tick(Keys::empty()), "{game}");
+            }
+        }
+        let (clock, gauge) = strip(&p);
+        assert_eq!((clock.last, clock.on, clock.seconds, gauge.most), (true, true, 0, 0), "{game}");
+        sends(&mut p);
+        // (Not timed till it starts.)
+        until(&mut p, "the fight", |p| {
+            let (clock, _) = strip(p);
+            assert!(clock.most > 0 || clock.seconds == 0, "{game}");
+            fights(p) && clock.most > 0
+        });
+        let (mut said, mut left) = (Vec::new(), i32::MAX);
+        while fights(&p) {
+            let (clock, gauge) = strip(&p);
+            assert!(clock.last && gauge.value <= left, "{game}");
+            left = gauge.value;
+            if said.last() != Some(&clock.seconds) {
+                said.push(clock.seconds);
+            }
+            assert!(item(&p, |i| i.kind == Kind::Custom).is_none(), "{game}");
+            p.tick(Keys::empty());
+        }
+        assert_eq!((said, left), ((0..=10).rev().collect(), 0), "{game}");
+    }
+}
+
+/// The number row's slots: each picks its chip and takes it back, on the
+/// deck and on the game's own screen; nothing past the hand, over a
+/// description or in the fight.
+#[test]
+fn a_slot_is_pressed_by_its_number() {
+    for room in [Some(WIDE), None] {
+        let mut p = player("exe6", &PLAIN, "", WIDE);
+        p.set_deck(room);
+        assert!(!p.press_slot(0), "before the custom screen");
+        until(&mut p, "the custom screen", chooses);
+        let mut slot = |s: u8| {
+            let took = p.press_slot(s);
+            for _ in 0..4 {
+                p.tick(Keys::empty());
+            }
+            (took, picks(&p))
+        };
+        assert_eq!(slot(2), (true, vec![2]), "{room:?}");
+        assert_eq!(slot(0), (true, vec![2, 0]));
+        assert_eq!(slot(2).1.contains(&2), false, "taken back");
+        let before = slot(9);
+        assert_eq!(slot(9), before, "no chip there");
+        press(&mut p, Keys::R);
+        assert!(!p.press_slot(1), "a description is read");
+        for _ in 0..40 {
+            p.tick(Keys::empty());
+        }
+        press(&mut p, Keys::B);
+        until(&mut p, "the chips again", chooses);
+        sends(&mut p);
+        until(&mut p, "the fight", fights);
+        assert!(!p.press_slot(1), "in the fight");
+    }
+}
+
 /// A party battle's switches are on the deck, on the custom screen and in the
 /// fight, over nothing else of it.
 #[test]

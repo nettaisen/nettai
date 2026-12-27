@@ -38,6 +38,7 @@ use crate::game::{Enhancements, Graphics, Loaded, VectorFont};
 use crate::preload::Late;
 use crate::session::Session;
 use nettai_audio::BattleAudio;
+use nettai_battle::custom::layer::{Gesture, Target};
 use nettai_battle::input::Keys;
 use nettai_battle::{Battle, BattleResult};
 use nettai_render::vfont::TextRenderer;
@@ -341,6 +342,26 @@ impl Player {
         if let (Some(g), Some(layer)) = (gesture, self.session.driver.layer_mut(side)) {
             layer.point(g);
         }
+    }
+
+    /// The chip in slot `s` of the local player's custom screen (from 0, as
+    /// the hand is laid) picked, or taken back if it was, or the button there
+    /// pressed, as a click on it does, on the deck or on the picture. False
+    /// where the screen isn't at its chips.
+    pub fn press_slot(&mut self, s: u8) -> bool {
+        let side = self.session.battle.setup.local_side;
+        let Some(p) = self.session.battle.presented(side) else { return false };
+        let slot = p.screen.button_slot(s).unwrap_or(s);
+        let picked = p.screen.selection().iter().position(|&t| t == slot);
+        let choosing = p.screen.phase == nettai_battle::custom::screen::Phase::Choosing && !p.screen.slots[slot as usize].kind.is_absent();
+        let Some(layer) = self.session.driver.layer_mut(side).filter(|l| choosing && !l.is_up()) else { return false };
+        let target = picked.map_or(Target::Slot(slot), |k| Target::Pick(k as u8));
+        let click = Gesture::Click(Some(target));
+        match &mut self.deck {
+            Some(deck) => deck.gesture(click, layer),
+            None => layer.point(click),
+        }
+        true
     }
 
     /// Whether the pointer is over a target of the local player's custom

@@ -1605,7 +1605,7 @@ impl TextRenderer {
 fn painted_picture(picture: &crate::pictures::Image, rect: Rect, s: f32) -> crate::rasters::Image {
     let [w, h] = [rect.w, rect.h].map(|n| (n as f32 * s).round().max(1.0) as usize);
     let scaled = crate::chip_pictures::scaled(picture, w, h);
-    let px = scaled.rgba.chunks_exact(4).map(|p| (u32::from_be_bytes([0, p[0], p[1], p[2]]), 0xFF)).collect();
+    let px = scaled.rgba.chunks_exact(4).map(|p| (u32::from_be_bytes([0, p[0], p[1], p[2]]), p[3])).collect();
     crate::rasters::Image { x: 0, y: 0, w, h, px }
 }
 

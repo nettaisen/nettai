@@ -3,13 +3,14 @@
 //! icon, a form's face (a Cross's, a soul's), a navi's, and the face a round starts a navi with. Each is made
 //! the first time it is asked for, and kept.
 
-use super::portraits::{Portraits, Whose};
+use super::portraits::{self, Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
 use nettai_render::chip_pictures;
-use nettai_render::figures::Shape;
+use nettai_render::figures::{self, Shape};
+use nettai_render::form_portraits::Look;
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -39,6 +40,8 @@ pub struct Pictures {
     portraits: Arc<Portraits>,
     wanted: Cell<bool>,
     placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
+    /// The forms' faces of the custom screen, by how high.
+    listed: RefCell<HashMap<(FormHandle, bool, u32), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     /// The collection\'s, by how wide.
     redrawn_elements: RefCell<HashMap<(ChipFamily, u32), slint::Image>>,
@@ -75,6 +78,7 @@ impl Pictures {
             portraits,
             wanted: Default::default(),
             placed: Default::default(),
+            listed: Default::default(),
             ready,
             graphics,
             icons: Default::default(),
@@ -180,6 +184,62 @@ impl Pictures {
         made
     }
 
+    fn form_portrait(&self, navi: NaviHandle, form: FormHandle, look: Look) -> Option<Arc<Image>> {
+        let content = self.ready.content();
+        let view = self.graphics.view();
+        let version = content.form(form).version.as_deref()?;
+        let (_, number) = nettai_render::custom::form_name_picture(content, &view.bundle().custom, navi, form)?;
+        view.form_portrait(version, number, look).map(|p| p.image)
+    }
+
+    /// Whether the collection's custom screen has a face of `navi`'s form.
+    pub fn is_listed(&self, navi: NaviHandle, form: FormHandle) -> bool {
+        self.form_portrait(navi, form, Look::Chosen).is_some()
+    }
+
+    /// That face in a place of this shape, on stripes of the form's color: its slanted side a little in from the place's
+    /// left, as the longest name reaches there.
+    pub fn listed_on_stripes(&self, navi: NaviHandle, form: FormHandle, shape: Shape) -> Option<slint::Image> {
+        let key = (format!("{form:?}"), shape);
+        if let Some(kept) = self.placed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let ground = portraits::ground(&self.ready.loaded.game.name, nettai_content_api::keys::local(&self.ready.content().defs.form(form).key))?;
+        let made = self.form_portrait(navi, form, Look::Chosen).map(|face| {
+            let left = shape.slant * 3 / 4;
+            let inner = Shape { width: shape.width.saturating_sub(left).max(1), ..shape };
+            let width = (face.height * inner.width / inner.height.max(1)).max(1);
+            let shown = figures::part(&face, 0, 0, width, face.height);
+            image(Some(figures::part(&figures::shaped(&figures::on_stripes(&shown, ground), inner), -(left as i32), 0, shape.width, shape.height)))
+        });
+        let mut kept = self.placed.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert(key, made.clone());
+        made
+    }
+
+    /// The face the collection's custom screen has of `navi`'s form, clear about it, `height` display pixels high; in gray:
+    /// it is used. None: it has none.
+    pub fn listed(&self, navi: NaviHandle, form: FormHandle, used: bool, height: u32) -> Option<slint::Image> {
+        let key = (form, used, height);
+        if let Some(kept) = self.listed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let look = if used { Look::Used } else { Look::Chosen };
+        let made = self.form_portrait(navi, form, look).map(|face| {
+            let (h, w) = (height.max(1), (height * face.width).div_ceil(face.height).max(1));
+            image(Some(chip_pictures::scaled(&face, w as usize, h as usize)))
+        });
+        let mut kept = self.listed.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert(key, made.clone());
+        made
+    }
+
     /// A chip's element icon: its family's, as the game's chip window shows it. A Program Advance has no element: an
     /// empty image. `width`: as [`Pictures::element`]'s.
     pub fn chip_element(&self, chip: ChipHandle, width: Option<u32>) -> slint::Image {
@@ -190,17 +250,14 @@ impl Pictures {
         self.element(record.family, width)
     }
 
-    /// A chip family's element icon: the collection's, `width` display pixels wide, from the picture of a chip of the
-    /// family; where it has none, or the game's are shown (no `width`: `Shell::face_width`), the game's own.
+    /// A chip family's element icon: the collection's, `width` display pixels wide; where it has none, or the game's are shown (no `width`: `Shell::face_width`), the game's own.
     pub fn element(&self, family: ChipFamily, width: Option<u32>) -> slint::Image {
         let Some(width) = width else { return self.own_element(family) };
         if let Some(kept) = self.redrawn_elements.borrow().get(&(family, width)) {
             return kept.clone();
         }
-        let defs = &self.ready.content().defs;
-        let of_family = defs.chips.iter().enumerate().filter(|(i, _)| self.ready.content().chip(ChipHandle(*i as u16)).family == family);
-        let made = self.graphics.chip_pictures().and_then(|p| of_family.into_iter().find_map(|(_, c)| p.element(&c.key, width as usize)));
-        let i = made.map_or_else(|| self.own_element(family), |i| image(Some(i)));
+        let made = self.graphics.view().element_picture(family);
+        let i = made.map_or_else(|| self.own_element(family), |p| image(Some(chip_pictures::scaled(&p.image, width as usize, width as usize))));
         self.redrawn_elements.borrow_mut().insert((family, width), i.clone());
         i
     }

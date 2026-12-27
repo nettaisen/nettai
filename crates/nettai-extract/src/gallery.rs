@@ -9,7 +9,10 @@
 //! The illustrations: its art gallery's, at 1920 by 1080, most on white and all in black. The trophies: 512 by 512, a
 //! picture in a frame.
 //!
-//! They are PNG files in the launcher's archive (`<install>/launcher/data/vol2.dat`): a u32 count, then per file its
+//! The faces of EXE6's Crosses, of its Cross window: not the launcher's but the games' own, which draw the window's bars
+//! over the ROM's, four times as large ([`Gallery::form_portraits`]).
+//!
+//! The others are PNG files in the launcher's archive (`<install>/launcher/data/vol2.dat`): a u32 count, then per file its
 //! name's CRC-32, its offset and its length (u32 each), then the files. The archive has no names, so a file can only be
 //! asked for by its name's hash, and we don't know the names. But the names of one game's chips, or of one set of
 //! patch cards, differ only in the picture's number (three digits, before an extension of four), and CRC-32 is linear:
@@ -64,9 +67,43 @@ const ELSEWHERE: [((&str, usize), u32, usize); 6] = [
 /// What follows the number in a name: the extension.
 const AFTER_NUMBER: usize = 4;
 
+/// The sheets of the forms' bars: the game, the version its forms are of, and the archive in `exe/data`, which is also
+/// the folder in it.
+const FORM_BARS: [(&str, &str, &str); 2] = [("exe6", "gregar", "exe6"), ("exe6", "falzar", "exe6f")];
+/// A sheet is a square of BGRA, this wide, at its file's end; its bars are a row this far under the last, and its second
+/// column is here.
+const SHEET: usize = 640;
+const BAR_ROW: usize = 70;
+const BAR_COLUMN: usize = 330;
+/// How many forms a sheet has.
+const FORMS: usize = 5;
+/// A bar's face: from this far in its left (past its frame) and its top, as far as any name starts.
+const FACE_LEFT: usize = 4;
+const FACE: [usize; 2] = [136, 60];
+/// A bar's two colors, in RGB.
+const BAR: [[f32; 3]; 2] = [[208.0, 128.0, 0.0], [248.0, 184.0, 16.0]];
+
+/// A form's face as its window's bar has it, in RGBA, clear about it: [`FormPortrait::SIZE`] pixels, four to the
+/// window's one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormPortrait {
+    /// Under the cursor; so once the form is used, in gray; and off the cursor, in one color.
+    pub chosen: Vec<u8>,
+    pub used: Vec<u8>,
+    pub other: Vec<u8>,
+}
+
+impl FormPortrait {
+    /// Its width and height, and how far in the bar's left it is.
+    pub const SIZE: [usize; 2] = FACE;
+    pub const LEFT: usize = FACE_LEFT;
+}
+
 /// The chip pictures of a collection installed.
 #[derive(Debug)]
 pub struct Gallery {
+    /// The folder of the games' archives.
+    data: PathBuf,
     archive: PathBuf,
     /// Each file's offset and length, by its name's hash.
     files: HashMap<u32, (u32, u32)>,
@@ -90,7 +127,7 @@ impl Gallery {
         }
         let word = |b: &[u8]| u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
         let files = table.chunks_exact(12).map(|e| (word(e), (word(&e[4..]), word(&e[8..])))).collect();
-        Ok(Gallery { archive, files })
+        Ok(Gallery { data: install.data.clone(), archive, files })
     }
 
     /// The PNG file of the picture of `game`'s chip `id` (its place among the game's chips' pictures, which is its
@@ -117,6 +154,22 @@ impl Gallery {
         self.file(numbered(SETS.iter().find(|(s, _)| *s == set)?.1, number)?)
     }
 
+    /// The faces of the forms of `game`'s version `version`, in the order the version lists them; none where the
+    /// collection has none.
+    pub fn form_portraits(&self, game: &str, version: &str) -> Option<Result<Vec<FormPortrait>, String>> {
+        let &(.., name) = FORM_BARS.iter().find(|(g, v, _)| (*g, *v) == (game, version))?;
+        let archive = self.data.join(format!("{name}.dat"));
+        let read = || {
+            let mut zip = crate::source::open(&archive)?;
+            // (Each language's sheet has the same faces.)
+            let mut file = zip.by_name(&format!("{name}/data/ui/cross_en.pak")).map_err(|e| e.to_string())?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            form_portraits(&bytes)
+        };
+        Some(read().map_err(|why| format!("{}: {why}", archive.display())))
+    }
+
     /// The file whose name has this hash.
     fn file(&self, hash: u32) -> Option<Result<Vec<u8>, String>> {
         let &(offset, length) = self.files.get(&hash)?;
@@ -129,6 +182,71 @@ impl Gallery {
         };
         Some(read().map_err(|e: std::io::Error| format!("{}: {e}", self.archive.display())))
     }
+}
+
+/// The faces on a sheet: down its first column the forms' as chosen, then their others', whose last is under the used
+/// ones, which are down the second.
+///
+/// They are cut off the bar by the used ones: those are gray, so what orange there is in one's pixel is the bar's, and
+/// says how much of the bar shows through there, in the other two as well.
+fn form_portraits(file: &[u8]) -> Result<Vec<FormPortrait>, String> {
+    let sheet = file.len().checked_sub(4 * SHEET * SHEET).map(|at| &file[at..]).ok_or("its sheet of forms is cut short")?;
+    let [w, h] = FACE;
+    let face = |column: usize, row: usize| -> Vec<[f32; 3]> {
+        let lines = (BAR_ROW * row..).take(h);
+        let pixels = lines.flat_map(|y| sheet[4 * (y * SHEET + column + FACE_LEFT)..][..4 * w].chunks_exact(4));
+        pixels.map(|p| [p[2], p[1], p[0]].map(f32::from)).collect()
+    };
+    // (The first column has room for nine.)
+    let other = |k: usize| if k + FORMS < 9 { face(0, k + FORMS) } else { face(BAR_COLUMN, k + FORMS - 4) };
+    let used: Vec<_> = (0..FORMS).map(|k| face(BAR_COLUMN, k)).collect();
+    // The bar under them all: where one shows it, it is there; under every face it is its darker color.
+    let bar: Vec<[f32; 3]> = (0..w * h).map(|at| used.iter().map(|f| f[at]).find(|&p| of_the_bar(p)).unwrap_or(BAR[0])).collect();
+    let cut = |k: usize| {
+        let shows: Vec<f32> = used[k]
+            .iter()
+            .zip(&bar)
+            .map(|(p, b)| match 1.0 - (p[0] - p[2]) / (b[0] - b[2]) {
+                clear if clear < 0.03 => 0.0,
+                whole if whole > 0.97 => 1.0,
+                part => part,
+            })
+            .collect();
+        let joined = joined(&shows);
+        let of = |pixels: Vec<[f32; 3]>| -> Vec<u8> {
+            let pixels = pixels.iter().zip(&bar).zip(shows.iter().zip(&joined));
+            pixels
+                .flat_map(|((p, b), (&a, &face))| match face {
+                    true => [0, 1, 2, 3].map(|c| if c == 3 { a * 255.0 } else { (p[c] - (1.0 - a) * b[c]) / a }.round() as u8),
+                    false => [0; 4],
+                })
+                .collect()
+        };
+        FormPortrait { chosen: of(face(0, k)), used: of(used[k].clone()), other: of(other(k)) }
+    };
+    Ok((0..FORMS).map(cut).collect())
+}
+
+/// Whether a color is the bar's: one of its two, or between them.
+fn of_the_bar(p: [f32; 3]) -> bool {
+    let [dark, light] = BAR;
+    let t = ((p[0] - dark[0]) / (light[0] - dark[0])).clamp(0.0, 1.0);
+    (0..3).all(|c| (p[c] - dark[c] - t * (light[c] - dark[c])).abs() <= 4.0)
+}
+
+/// Which of a face's pixels are the face: those that show and are joined to its left edge (not the bar's name).
+fn joined(shows: &[f32]) -> Vec<bool> {
+    let [w, h] = FACE;
+    let mut face = vec![false; w * h];
+    let mut next: Vec<usize> = (0..h).map(|y| y * w).collect();
+    while let Some(at) = next.pop() {
+        if shows[at] == 0.0 || std::mem::replace(&mut face[at], true) {
+            continue;
+        }
+        let (x, y) = (at % w, at / w);
+        next.extend([(x > 0).then(|| at - 1), (x + 1 < w).then_some(at + 1), (y > 0).then(|| at - w), (y + 1 < h).then_some(at + w)].into_iter().flatten());
+    }
+    face
 }
 
 /// The hash of the name of the picture of `game`'s chip `id`.
@@ -181,6 +299,42 @@ mod tests {
         assert_eq!(crc(b"123456789"), 0xCBF4_3926);
         let from = |n: [u8; 3]| n.iter().enumerate().fold(crc(b"a/chip6_000.png"), |h, (i, &d)| h ^ changed(d, AFTER_NUMBER + 2 - i));
         assert_eq!(from([2, 7, 9]), crc(b"a/chip6_279.png"));
+    }
+
+    /// A form's face is cut off its bar, soft edges and all, in each of its looks, and without the bar's name.
+    #[test]
+    fn a_forms_face_is_cut_off_its_bar() {
+        // Each bar: a face 40 wide, a column half through, the bar, and a name past it.
+        let looks = |column: usize, row: usize| match (column, row) {
+            (0, 0..5) => [248.0, 0.0, 0.0],
+            (1, 0..5) => [96.0; 3],
+            _ => [0.0, 248.0, 0.0],
+        };
+        let mut file = vec![9; 16];
+        for i in 0..SHEET * SHEET {
+            let (x, y) = (i % SHEET, i / SHEET);
+            let column = usize::from(x >= BAR_COLUMN);
+            let (x, face) = ((x - BAR_COLUMN * column).saturating_sub(FACE_LEFT), looks(column, y / BAR_ROW));
+            let p = match x {
+                0..40 => face,
+                40 => std::array::from_fn(|c| (face[c] + BAR[0][c]) / 2.0),
+                100..120 => [144.0, 160.0, 168.0],
+                _ => BAR[0],
+            };
+            file.extend([p[2], p[1], p[0], 255.0].map(|v| v as u8));
+        }
+        let faces = form_portraits(&file).unwrap();
+        assert_eq!(faces.len(), FORMS);
+        for face in &faces {
+            for (look, color) in [(&face.chosen, [248, 0, 0]), (&face.used, [96; 3]), (&face.other, [0, 248, 0])] {
+                assert_eq!(look.len(), 4 * FACE[0] * FACE[1]);
+                let at = |x: usize| &look[4 * (FACE[0] * 30 + x)..][..4];
+                assert_eq!(at(10), [color[0], color[1], color[2], 255]);
+                assert!((0..3).all(|c| at(40)[c].abs_diff(color[c]) <= 2) && at(40)[3].abs_diff(128) <= 1, "{:?}", at(40));
+                assert_eq!((at(60), at(110)), (&[0; 4][..], &[0; 4][..]), "the bar, and its name");
+            }
+        }
+        assert!(form_portraits(&file[17 + 16..]).is_err());
     }
 
     /// A gallery's picture by its chip's number, and none for a chip it has none of.

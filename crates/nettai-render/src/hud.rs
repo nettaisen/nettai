@@ -1083,7 +1083,8 @@ pub fn draw<'a>(
         };
         (line, m.ticks == nettai_battle::hud::MessageLine::SHOWN_TICKS - 1)
     });
-    if late && timed && seat.draws_shared() {
+    // (A bare frame's host says it.)
+    if late && timed && seat.draws_shared() && pieces.own {
         let line = match message {
             Some((line, true)) if one_line => line,
             _ => timer_line,

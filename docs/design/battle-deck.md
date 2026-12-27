@@ -3,7 +3,8 @@
 A battle's controls round its picture, always there: the custom screen's chips and buttons, OK, the custom gauge, each
 side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out. The user chose it from
 mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Controls →
-Battle layout (`battle_deck`) has the game's own screens in its place, as they were.
+Battle layout (`battle_deck`) calls it Modern, and Classic has the game's own screens in its place, as they were (with
+Mouse and touch, a setting of theirs alone: the deck always takes both).
 
 ## 1. What it is, and isn't
 
@@ -32,6 +33,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
   or upright a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
+  A match's last turn is Final turn, in red: the strip is then the time left in its fight, with the seconds on it, and
+  empties to Time up. The fight has no Custom, as the game's gauge opens nothing there.
 - **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
   the turn read as another turn), dark and red for the last ten seconds.
 - **The menu** opens from the strip by touch: all of it is the button, a little past its edges too, with a gear at its end.
@@ -55,7 +58,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them; its code, element and damage at the foot; its place in the picks at the art's corner.
+  screen; its art whole under them; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
@@ -64,9 +67,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
-  A form's art is the gallery's too (`builds/portraits.toml` says which picture, and the part of it): at the end of its
-  row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
-  its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture. The list calls each Cross by what tells it from the
+  In the list of Crosses each has its face of the collection's own Cross window (`Gallery::form_portraits`: cut off its
+  bar, by the gray one that says how much of the bar shows through), in gray once it is used; the game's own window shows
+  them on its bars, under our lettering, and the build editor on its tiles.
+  A form's other art is the gallery's (`builds/portraits.toml` says which picture, and the part of it): on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
+  its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture, in the game's own window too. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
   A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, and the
   navis' own attacks), has the other's in those colors (`chip_pictures::Recolor`).
@@ -110,6 +115,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 - **Mouse**: a click is a click on the picture's own targets. In the fight Custom, the next chip and the switches take
   clicks; moving and the buster are the keyboard's.
+- **The number row**: 1 to 9 and 0 pick the hand's first ten, and take them back, in either layout
+  (`Player::press_slot`), where the player has bound the key to nothing.
 - **Touch**: the same, and the fight's pad: a solid cross of four directions (there is no diagonal in the games) and
   the buster. The pad takes each finger for itself, and a thumb that slides past the cross keeps its direction.
   Held sideways the cross is wider than the column, and the queue starts after it, up to the buster; upright the pad,

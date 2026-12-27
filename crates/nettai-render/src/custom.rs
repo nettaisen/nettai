@@ -46,6 +46,8 @@ const PICTURE_TILES: u16 = CustomScreen::PICTURE_TILES as u16;
 /// The forms' names in the form list's window (9x2 each, EXE6's Cross
 /// window's, `byte_8029DF8`, from the layout's `form_names`).
 pub(crate) const FORM_NAME_TILES: usize = CustomScreen::FORM_NAME_TILES;
+/// Where a form's face redrawn is on its name's bar: past its frame, over its lower edge.
+const FORM_PORTRAIT: Rect = Rect { x: 1, y: 0, w: 34, h: 15 };
 /// The form list window's maps: three opening steps, then the window with
 /// one to five forms (EXE6's Cross window's).
 const FORM_LIST_OPENING_MAPS: usize = CustomScreen::FORM_LIST_OPENING_MAPS;
@@ -780,7 +782,7 @@ struct Window {
     codes: Vec<(u16, u16, char, bool, usize)>,
     /// The form list's names it shows: each one's first tile, its form and
     /// the look of its name it shows (`letter_form_names`).
-    form_name_tiles: Vec<(u16, FormHandle, usize)>,
+    form_name_tiles: Vec<(u16, FormHandle, usize, Option<crate::chip_pictures::Picture>)>,
     /// Where the blocks go among the layer's tile numbers (the game's).
     layout: nettai_assets::CustomLayout,
     /// With the sharp HUD, the frames drawn as shapes (`shape_frames`):
@@ -806,6 +808,10 @@ struct Window {
     /// The element whose icon was laid without its frame (its family), for
     /// the sharp HUD to draw the frame under it as a shape.
     element_framed: Option<usize>,
+    /// Its icon redrawn, over its cells (`TextSink::draws_chip_pictures`).
+    element_picture: Option<crate::chip_pictures::Picture>,
+    /// Their faces redrawn, over their bars: each one's block's first column and row and its picture (`TextSink::draws_chip_pictures`).
+    form_portraits: Vec<(usize, usize, crate::chip_pictures::Picture)>,
     /// The form list window's map it lays (`form_list_map`), if it lays one.
     form_list: Option<usize>,
 }
@@ -978,6 +984,7 @@ impl Window {
             palettes: [[0; 16]; 16],
             picture_known: None,
             chip_picture: None,
+            form_portraits: Vec::new(),
             picture_mark: None,
             record_mark: None,
             name: None,
@@ -996,6 +1003,7 @@ impl Window {
             buttons_laid: Vec::new(),
             buttons: Vec::new(),
             element_framed: None,
+            element_picture: None,
             form_list,
         };
         // sub_8026840: the window's map, with the form list's tab (EXE6's
@@ -1038,7 +1046,7 @@ impl Window {
         w.slots(v, problems);
         w.column(v, problems);
         if form_list.is_some_and(|i| i >= FORM_LIST_OPENING_MAPS) {
-            w.form_names(v, problems);
+            w.form_names(v, text, problems);
         }
         if window_look(v.layer).turn_limit {
             // sub_8029D34: "FINAL TURN", 7x2 at column 15, row 4 (past the
@@ -1270,12 +1278,13 @@ impl Window {
     /// words drawn in their look (their face's colors, a rim in the outline's
     /// color) over their span, in one font for both languages
     /// (`CROSS_NAME_FONT`, `CROSS_NAME_WEIGHT`), as wide and as tall as the
-    /// picture's letters. The Cross's face stays the picture's.
+    /// picture's letters. The Cross's face stays the picture's, or is the
+    /// collection's (`form_portraits`) where that is drawn.
     fn letter_form_names(&mut self, v: &View, text: &TextSink, problems: &mut Problems) {
         if !text.draws_numbers() {
             return;
         }
-        for (first, form, look) in std::mem::take(&mut self.form_name_tiles) {
+        for (first, form, look, portrait) in std::mem::take(&mut self.form_name_tiles) {
             let key = format!("crosses.{}", nettai_content_api::keys::local(&v.b.content.defs.form(form).key));
             let Some(words) = text.strings.lettering(&v.b.content, &key) else { continue };
             let Some(own) = v.b.content.form(form).version.as_deref().map(|version| v.assets.letters.pictures.versioned.get(version)) else { continue };
@@ -1311,11 +1320,12 @@ impl Window {
             self.tiles.put_part(first, &own.form_names_blank, FORM_NAME_TILES * look, FORM_NAME_TILES);
             self.labels.push((block.col, block.row, block.w, item));
             // (The bar drawn as shapes where the game's graphics have its drawing, kept
-            // off its portrait's pixels, which stay the picture's.)
+            // off its portrait's pixels, which stay the picture's, unless it is redrawn over
+            // the bar.)
             if let Some(d) = v.assets.shapes.form_name_bar.as_ref().filter(|d| text.draws_shapes() && [8 * block.w, 8 * block.h] == [d.size[0] as usize, d.size[1] as usize]) {
                 let (w, h) = (8 * block.w, 8 * block.h);
                 let tiles = own.form_name_portraits.pixels.get(FORM_NAME_TILES * look * 64..FORM_NAME_TILES * (look + 1) * 64);
-                let off = tiles.map(|t| {
+                let off = tiles.filter(|_| portrait.is_none()).map(|t| {
                     let mut off = vec![false; w * h];
                     for (i, &p) in t.iter().enumerate() {
                         let (k, j) = (i / 64, i % 64);
@@ -1330,6 +1340,7 @@ impl Window {
                 drawn.off = off;
                 // (Its cells' tiles drawn still, for the portrait.)
                 self.shapes.push((block.col, block.row, block.w, crate::shapes::item(drawn, (0, 0), (w as i32, h as i32))));
+                self.form_portraits.extend(portrait.map(|p| (block.col, block.row, p)));
             }
         }
     }
@@ -1507,7 +1518,7 @@ impl Window {
     /// under the cursor in its own look) over the form list window's map,
     /// and palette 10 the form under the cursor's (`sub_8029EAC`: a used
     /// one's darker).
-    fn form_names(&mut self, v: &View, problems: &mut Problems) {
+    fn form_names(&mut self, v: &View, text: &TextSink, problems: &mut Problems) {
         let Some(w) = v.b.form_list(v.side) else { return };
         // (The entry under the list's cursor: the layer's.)
         let cursor = v.layer.map_or(0, |l| l.list_cursor) as usize;
@@ -1521,7 +1532,15 @@ impl Window {
             let at = self.layout.form_names + (FORM_NAME_TILES * slot) as u16;
             self.tiles.put_part(at, &own.form_names, FORM_NAME_TILES * name, FORM_NAME_TILES);
             if let Some(form) = w.forms[slot] {
-                self.form_name_tiles.push((at, form, name));
+                use crate::form_portraits::Look;
+                let look = match slot == cursor {
+                    true if w.marked[slot] => Look::Used,
+                    true => Look::Chosen,
+                    false => Look::Other,
+                };
+                let version = v.b.content.form(form).version.as_deref().filter(|_| text.draws_chip_pictures());
+                let portrait = version.and_then(|version| v.graphics.form_portrait(version, number, look));
+                self.form_name_tiles.push((at, form, name, portrait));
             }
             let [x0, y0] = self.layout.form_names_at.map(usize::from);
             for i in 0..FORM_NAME_TILES {
@@ -1667,13 +1686,17 @@ impl Window {
             // the frame's ground, the frame's drawing over it but for the
             // symbol: `shape_frames`. The ground fills the square round the
             // ring, as the window's own panel round it.)
-            let framed = text.draws_shapes() && a.shapes.element_frame.is_some() && !a.element_frame.is_empty();
-            if let Some(symbol) = framed.then(|| element_symbol(a, family)).flatten() {
+            // (Redrawn, it has a frame of its own, on the ground.)
+            let redrawn = Some(data.family).filter(|_| text.draws_chip_pictures()).and_then(|f| v.graphics.element_picture(f));
+            let ground = redrawn.as_ref().and_then(|_| a.element_outside()).map(|(ground, _)| Tiles { pixels: vec![ground; 4 * Tiles::TILE] });
+            let framed = redrawn.is_none() && text.draws_shapes() && a.shapes.element_frame.is_some() && !a.element_frame.is_empty();
+            if let Some(symbol) = ground.or_else(|| framed.then(|| element_symbol(a, family)).flatten()) {
                 self.tiles.put(self.layout.element, &symbol);
             } else if let Some(icon) = a.element_icon(family) {
                 self.tiles.put(self.layout.element, &icon);
             }
             self.element_framed = framed.then_some(family);
+            self.element_picture = redrawn;
         }
         let digits: Vec<usize> = match chip_damage(v.b, c, v.side) {
             ShownDamage::None => Vec::new(),
@@ -2296,6 +2319,24 @@ impl Window {
         text.push(Plane::Hud, TextItem { picture: Some(picture), past_ranged, clip: clip.intersect(rect), ..TextItem::new("", Role::Cell, rect, 0, None) });
     }
 
+    /// The chip's element's icon redrawn where the window shows its own.
+    fn element_item(&self, text: &mut TextSink, place: Placement) {
+        let Some(picture) = self.element_picture.clone() else { return };
+        let Some(block) = self.block(self.layout.element..self.layout.element + 4) else { return };
+        let Some((x, clip)) = self.columns_at(block.col, block.w, place) else { return };
+        let rect = Rect::new(x, 8 * block.row as i32, 8 * block.w as i32, 8 * block.h as i32);
+        text.push(Plane::Hud, TextItem { picture: Some(picture), clip: clip.intersect(rect), ..TextItem::new("", Role::Cell, rect, 0, None) });
+    }
+
+    /// The forms' faces redrawn on their bars, within the bars' frames.
+    fn form_portrait_items(&self, text: &mut TextSink, place: Placement) {
+        for (col, row, picture) in &self.form_portraits {
+            let Some((x, clip)) = self.columns_at(*col, FORM_PORTRAIT.w as usize / 8 + 1, place) else { continue };
+            let rect = FORM_PORTRAIT.offset(x, 8 * *row as i32);
+            text.push(Plane::Hud, TextItem { picture: Some(picture.clone()), clip: clip.intersect(rect), ..TextItem::new("", Role::Cell, rect, 0, None) });
+        }
+    }
+
     /// The help picture's lines (`letter_help`) where the window shows them.
     fn help_items(&self, text: &mut TextSink, place: Placement) {
         if self.help_lines.is_empty() {
@@ -2825,10 +2866,18 @@ fn element_part<'a>(v: &View, a: &'a CustomScreen, place: Placement) -> Option<S
 /// the frame with the icon in front of it, as the game's sprite; in the
 /// sharp HUD, where the game's graphics draw the frame, the icon alone with the
 /// frame drawn over it as a shape as deep as it, kept off the symbol's
-/// pixels inside its ring, the window's panel showing round the ring.
-fn framed_element<'a>(part: SpritePart<'a>, a: &'a CustomScreen, text: &mut TextSink, tags: &mut Vec<Option<u32>>, at: usize) -> Vec<SpritePart<'a>> {
+/// pixels inside its ring, the window's panel showing round the ring; or the
+/// icon redrawn over it all.
+fn framed_element<'a>(part: SpritePart<'a>, v: &View, a: &'a CustomScreen, text: &mut TextSink, tags: &mut Vec<Option<u32>>, at: usize) -> Vec<SpritePart<'a>> {
     tags.resize(at, None);
     let family = part.first_tile / 4;
+    let redrawn = text.draws_chip_pictures().then(|| v.graphics.element_picture(nettai_battle::content::ChipFamily(family as u8))).flatten();
+    if let Some(picture) = redrawn {
+        let tag = text.tag();
+        tags.push(Some(tag));
+        text.push(Plane::Sprite(tag), TextItem { picture: Some(picture), ..TextItem::new("", Role::Cell, Rect::new(part.x, part.y, 16, 16), 0, None) });
+        return vec![part];
+    }
     let frame = a.shapes.element_frame.as_ref().filter(|d| text.draws_shapes() && d.size == [16, 16] && !a.element_frame.is_empty());
     let Some(d) = frame else {
         let under = (!a.element_frame.is_empty()).then(|| SpritePart { tiles: &a.element_frame, first_tile: 0, ..part.clone() });
@@ -3018,6 +3067,8 @@ pub fn draw<'a>(
     let items = text.mark();
     w.picture_item(text, place);
     w.shape_items(text, place);
+    w.element_item(text, place);
+    w.form_portrait_items(text, place);
     w.name_item(text, place);
     w.help_items(text, place);
     w.damage_item(&v, text, place);
@@ -3032,6 +3083,8 @@ pub fn draw<'a>(
         let items = text.mark();
         p.picture_item(text, place);
         p.shape_items(text, place);
+        p.element_item(text, place);
+        p.form_portrait_items(text, place);
         p.name_item(text, place);
         p.help_items(text, place);
         p.damage_item(&v, text, place);
@@ -3142,7 +3195,7 @@ pub fn draw<'a>(
     // (Not once the rising form list panel reaches it.)
     let covered = |p: &SpritePart| rise.is_some_and(|r| !Rect::new(p.x, p.y, p.width as i32, p.height as i32).intersect(r.rect).is_empty());
     if let Some(part) = element_part(&v, a, place).filter(|p| !covered(p)) {
-        let parts = framed_element(part, a, text, &mut tags, queue.len());
+        let parts = framed_element(part, &v, a, text, &mut tags, queue.len());
         queue.extend(parts);
         sprite_ends(&queue);
     }

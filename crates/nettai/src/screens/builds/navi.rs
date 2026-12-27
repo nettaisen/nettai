@@ -110,6 +110,9 @@ fn art_name(whose: Whose) -> String {
     }
 }
 
+/// What it calls a form's face of the custom screen by: this and the form's number.
+const LISTED: &str = "listed/";
+
 fn whose(art: &str) -> Option<Whose<'_>> {
     match art.split_once('/')? {
         ("navi", key) => Some(Whose::Navi(key)),
@@ -377,6 +380,8 @@ impl Tab for Navi {
                             heads = 1;
                         }
                         rows = rows.max(row + 1);
+                        // (A Cross has its face of the custom screen, by its number.)
+                        let listed = fills && pixels.is_some() && kit.pictures.is_listed(current.navi, f);
                         forms.push(NaviForm {
                             face: kit.pictures.face(f, shell.face_width(64.0)),
                             name: listed_name(&kit.game, local(&content.defs.form(f).key), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
@@ -391,7 +396,7 @@ impl Tab for Navi {
                             span: 1,
                             all,
                             none,
-                            art: filling(form_art(f)),
+                            art: filling(if listed { format!("{LISTED}{}", f.0) } else { form_art(f) }),
                         });
                         place += 1;
                     }
@@ -432,7 +437,12 @@ impl Tab for Navi {
             move |art, width, height, slant, corner, faint, pixels| {
                 let at = |units: f32| (units * pixels).round().max(0.0) as u32;
                 let shape = Shape { width: at(width), height: at(height), slant: at(slant), corner: at(corner), faint };
-                whose(&art).and_then(|w| kit.pictures.portrait(w, shape)).unwrap_or_default()
+                let listed = art.strip_prefix(LISTED).and_then(|n| n.parse().ok());
+                match listed {
+                    Some(n) => kit.pictures.listed_on_stripes(current.navi, FormHandle(n), shape),
+                    None => whose(&art).and_then(|w| kit.pictures.portrait(w, shape)),
+                }
+                .unwrap_or_default()
             }
         });
         view.set_face(face);

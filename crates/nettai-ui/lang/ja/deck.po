@@ -31,6 +31,15 @@ msgstr "バスター"
 msgid "Turn {}"
 msgstr "ターン{}"
 
+msgid "Final turn"
+msgstr "ファイナルターン"
+
+msgid "Final turn: {}"
+msgstr "ファイナルターン：{}"
+
+msgid "Time up"
+msgstr "タイムアップ"
+
 msgid "{} / {} chips"
 msgstr "{} / {}枚"
 

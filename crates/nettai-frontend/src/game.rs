@@ -26,9 +26,10 @@ use nettai_content::locale::{self, Strings};
 pub use nettai_content::report::Report;
 use nettai_content_api::AssetIndex;
 pub use nettai_extract::RomSource;
-use nettai_extract::gallery::Gallery;
+use nettai_extract::gallery::{FormPortrait, Gallery};
 use nettai_extract::{Extraction, Recipe};
 use nettai_render::chip_pictures::{ChipPictures, Recolor};
+use nettai_render::form_portraits::FormPortraits;
 use nettai_render::Renderer;
 use nettai_render::graphics::{GameGraphics, OtherBackgrounds, OtherGame};
 pub use nettai_render::textlayer::Enhancements;
@@ -291,7 +292,8 @@ impl Game {
             };
         }
         let bundle = Arc::new((*self.graphics).clone().for_language(lang));
-        Ok(Graphics { bundle, strings, others: self.others.clone(), numbers: self.numbers.clone(), chip_pictures: self.chip_pictures.clone(), report })
+        let form_portraits = self.gallery.clone().map(|gallery| Arc::new(form_portraits(&self.name, gallery, &self.content)));
+        Ok(Graphics { bundle, strings, form_portraits, others: self.others.clone(), numbers: self.numbers.clone(), chip_pictures: self.chip_pictures.clone(), report })
     }
 
     /// The game's sound: its bank, and the content's songs.
@@ -304,6 +306,18 @@ impl Game {
 fn gallery(roms: &RomSource) -> Option<Gallery> {
     let RomSource::Collection(install) = roms else { return None };
     Gallery::open(install).map_err(|why| log::warn!("the collection's own pictures: {why}")).ok()
+}
+
+/// The faces `gallery` has of the forms of game `name`'s versions.
+fn form_portraits(name: &str, gallery: Arc<Gallery>, content: &Content) -> FormPortraits {
+    let versions: std::collections::BTreeSet<String> = content.defs.forms.iter().filter_map(|f| f.record.version.clone()).collect();
+    let name = name.to_string();
+    FormPortraits::new(versions, move |version| {
+        let faces = gallery.form_portraits(&name, version)?;
+        let [width, height] = FormPortrait::SIZE.map(|n| n as u32);
+        let image = |rgba| nettai_render::pictures::Image { width, height, rgba };
+        Some(faces.map(|faces| faces.into_iter().map(|n| [n.chosen, n.used, n.other].map(image)).collect()))
+    })
 }
 
 /// The chips' pictures we or `gallery` have, of game `name` with these graphics; and in their colors, those of the chips whose
@@ -328,7 +342,11 @@ fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: 
     });
     let own: Vec<_> = own.collect();
     let picture = |p: &nettai_assets::custom::Picture| nettai_render::pictures::image(&p.tiles, 7, 6, &p.palette);
-    ChipPictures::new(of, move |key| {
+    let mut elements = std::collections::BTreeMap::<u8, Vec<String>>::new();
+    for chip in &content.defs.chips {
+        elements.entry(chip.record.family.0).or_default().push(nettai_content_api::keys::local(&chip.key).to_string());
+    }
+    ChipPictures::new(elements, of, move |key| {
         let (_, mine, _) = own.get(*ids.get(key)?)?;
         let mine = picture(mine)?;
         if let Some(like) = nettai_render::likenesses::source(key) {
@@ -349,6 +367,8 @@ pub struct Graphics {
     pub others: Arc<OtherBackgrounds>,
     /// The chips' pictures redrawn, where the game was loaded from the Legacy Collection installed.
     pub chip_pictures: Option<Arc<ChipPictures>>,
+    /// The forms' names redrawn, in the language, where the game was loaded from the Legacy Collection installed.
+    pub form_portraits: Option<Arc<FormPortraits>>,
     /// The content's strings in the language (none: the content's own).
     pub strings: Option<Arc<Strings>>,
     /// What the game's assets hold of the content's.
@@ -359,7 +379,7 @@ pub struct Graphics {
 impl Graphics {
     /// The graphics, as a renderer holds them.
     pub fn game_graphics(&self) -> GameGraphics {
-        GameGraphics::new(self.bundle.clone()).with_others(self.others.clone()).with_numbers(self.numbers.clone()).with_chip_pictures(self.chip_pictures.clone())
+        GameGraphics::new(self.bundle.clone()).with_others(self.others.clone()).with_numbers(self.numbers.clone()).with_chip_pictures(self.chip_pictures.clone()).with_form_portraits(self.form_portraits.clone())
     }
 
     /// A renderer of these graphics, drawing with `enhancements` (`font`:

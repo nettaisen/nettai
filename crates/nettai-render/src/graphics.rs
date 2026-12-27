@@ -9,6 +9,7 @@
 //! [`OtherBackgrounds`], beside the game's graphics.
 
 use crate::chip_pictures::ChipPictures;
+use crate::form_portraits::FormPortraits;
 use nettai_assets::{Background, Bundle, Hud, SpriteSheet};
 use nettai_battle::content::{AssetNumbers, BackgroundId, BannerId, Content, MugshotId, SpriteId};
 use nettai_battle::setup::BattleSettings;
@@ -157,12 +158,13 @@ pub struct GameGraphics {
     others: Arc<OtherBackgrounds>,
     numbers: Arc<AssetNumbers>,
     chip_pictures: Option<Arc<ChipPictures>>,
+    form_portraits: Option<Arc<FormPortraits>>,
 }
 
 impl GameGraphics {
     /// The game's graphics `bundle`: every asset is its.
     pub fn new(bundle: Arc<Bundle>) -> GameGraphics {
-        GameGraphics { bundle, others: Default::default(), numbers: Default::default(), chip_pictures: None }
+        GameGraphics { bundle, others: Default::default(), numbers: Default::default(), chip_pictures: None, form_portraits: None }
     }
 
     /// The drawings (`Bundle::drawings`), each once; the chatbox's
@@ -192,6 +194,11 @@ impl GameGraphics {
     /// These graphics, with the chips' pictures redrawn beside them (none: there are none).
     pub fn with_chip_pictures(self, chip_pictures: Option<Arc<ChipPictures>>) -> GameGraphics {
         GameGraphics { chip_pictures, ..self }
+    }
+
+    /// These graphics, with the forms' faces redrawn beside them (none: there are none).
+    pub fn with_form_portraits(self, form_portraits: Option<Arc<FormPortraits>>) -> GameGraphics {
+        GameGraphics { form_portraits, ..self }
     }
 
     /// The chips' pictures redrawn, if they are there.
@@ -235,7 +242,7 @@ impl GameGraphics {
 
     /// What a frame draws from.
     pub fn view(&self) -> Graphics<'_> {
-        Graphics { bundle: &self.bundle, others: &self.others, numbers: &self.numbers, chip_pictures: self.chip_pictures.as_deref(), version: None }
+        Graphics { bundle: &self.bundle, others: &self.others, numbers: &self.numbers, chip_pictures: self.chip_pictures.as_deref(), form_portraits: self.form_portraits.as_deref(), version: None }
     }
 }
 
@@ -258,6 +265,8 @@ pub struct Graphics<'a> {
     numbers: &'a AssetNumbers,
     /// The chips' pictures redrawn, if they are there.
     chip_pictures: Option<&'a ChipPictures>,
+    /// The forms' faces redrawn, if they are there.
+    form_portraits: Option<&'a FormPortraits>,
     /// The console's version (`Renderer::console_version`): a chip of
     /// another version's shows that version's ROM's art, which this console
     /// draws otherwise (`ChipArt::version`).
@@ -267,7 +276,7 @@ pub struct Graphics<'a> {
 impl<'a> Graphics<'a> {
     /// The graphics `bundle`: every asset is its.
     pub fn of(bundle: &'a Bundle) -> Graphics<'a> {
-        Graphics { bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, chip_pictures: None, version: None }
+        Graphics { bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, chip_pictures: None, form_portraits: None, version: None }
     }
 
     /// These graphics, with other games' backgrounds beside them.
@@ -311,6 +320,16 @@ impl<'a> Graphics<'a> {
     /// A chip's picture redrawn, by its key; none: it has none.
     pub fn chip_picture(&self, key: &str) -> Option<crate::chip_pictures::Picture> {
         self.chip_pictures?.get(nettai_content_api::keys::local(key))
+    }
+
+    /// An element's icon redrawn; none: it has none.
+    pub fn element_picture(&self, element: nettai_battle::content::ChipFamily) -> Option<crate::chip_pictures::Picture> {
+        self.chip_pictures?.element(element.0)
+    }
+
+    /// The face redrawn of form `number` of a version's; none: it has none.
+    pub fn form_portrait(&self, version: &str, number: usize, look: crate::form_portraits::Look) -> Option<crate::chip_pictures::Picture> {
+        self.form_portraits?.get(version, number, look)
     }
 
     /// A chip's picture, under its key in the game's graphics.

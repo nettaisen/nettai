@@ -258,6 +258,9 @@ impl Shell {
                     if let Some(kit) = crate::builds::kit_of(&loading.start.game, &ready) {
                         kit.pictures.want_portraits();
                     }
+                    if let Some(portraits) = &graphics.form_portraits {
+                        portraits.want();
+                    }
                     pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
                 }
                 // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else

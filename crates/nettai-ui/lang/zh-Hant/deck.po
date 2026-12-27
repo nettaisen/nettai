@@ -31,6 +31,15 @@ msgstr "砲擊"
 msgid "Turn {}"
 msgstr "第{}回合"
 
+msgid "Final turn"
+msgstr "最終回合"
+
+msgid "Final turn: {}"
+msgstr "最終回合：{}"
+
+msgid "Time up"
+msgstr "時間到"
+
 msgid "{} / {} chips"
 msgstr "{} / {}枚"
 

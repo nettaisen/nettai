@@ -63,12 +63,6 @@ pub struct Made<'a> {
     pub redrawn: Option<f32>,
 }
 
-/// How wide a form's art is on its row of this width, and how far in its left side slants.
-fn form_art(row: f32) -> f32 {
-    row * 0.58
-}
-const FORM_SLANT: f32 = 18.0;
-
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
 
@@ -391,6 +385,7 @@ impl DeckState {
             most: i.most,
             seconds: i.seconds as i32,
             tone: i.tone as i32,
+            last: i.last,
             ..Default::default()
         };
         if let Some(chip) = i.chip {
@@ -415,17 +410,13 @@ impl DeckState {
         }
         if let Some(form) = i.form {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
-            // (In the list, what tells it from the others; and the collection's art, where there is some: at the end of
-            // its row, or a button's picture.)
+            // (In the list, what tells it from the others; and the collection's art, where there is some: in the
+            // list its custom screen's face, on a button the navi's picture.)
             let listed = (i.kind == Kind::Form).then(|| portraits::listed_name(&made.kit.game, key, made.lang)).flatten();
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
-            let at = |units: f32, factor: f32| (units * factor).round().max(1.0) as u32;
-            let art = made.redrawn.and_then(|f| {
-                let shape = match i.kind {
-                    Kind::Form => Shape { width: at(form_art(i.at.w), f), height: at(i.at.h - 2.0, f), slant: at(FORM_SLANT, f), corner: at(8.0, f), faint: false },
-                    _ => button_shape(i.at, f),
-                };
-                pictures.portrait(if i.alternate { Whose::Alternate(key) } else { Whose::Form(key) }, shape)
+            let art = made.redrawn.and_then(|f| match i.kind {
+                Kind::Form => pictures.listed(b.stats[side as usize].navi, form, i.dim, ((i.at.h - 2.0) * f).round().max(1.0) as u32),
+                _ => pictures.portrait(if i.alternate { Whose::Alternate(key) } else { Whose::Form(key) }, button_shape(i.at, f)),
             });
             out.redrawn = art.is_some();
             out.picture = art.unwrap_or_else(|| pictures.face(form, None));

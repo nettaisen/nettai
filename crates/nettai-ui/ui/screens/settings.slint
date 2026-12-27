@@ -503,7 +503,7 @@ component SettingsPage inherits Page {
                     height: row22.height;
                     row22 := SettingLabel {
                         label: @tr("Battle layout");
-                        note: @tr("Deck: chips and buttons always around the battle. Classic: the game's own screens.");
+                        note: @tr("Modern: chips and buttons always around the battle. Classic: the game's own screens.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -512,13 +512,14 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 6px;
                         nav: Control.set-deck;
-                        first: I18n.upper(@tr("Deck"));
+                        first: I18n.upper(@tr("Modern"));
                         second: I18n.upper(@tr("Classic"));
                         chosen: SettingsView.battle-deck ? 0 : 1;
                     }
                 }
 
-                Rectangle {
+                // (The modern layout is always played by them.)
+                if !SettingsView.battle-deck: Rectangle {
                     height: row21.height;
                     row21 := SettingLabel {
                         label: @tr("Mouse and touch");
