@@ -1,14 +1,14 @@
 // The Patch cards tab of a build's editor (docs/design/app-ui.md §6, "Patch cards"; §2 items 19, 20 and 63): the page is
 // the one nettai shares with Tango (`@tayne-battlenetwork/patch-cards.slint`), in nettai's colors and words
 // (`tayne/battlenetwork.slint`). Here is what is nettai's alone: what the keys do, in its footer, and the words its Rust
-// half (src/screens/builds/patch_cards.rs) asks for. No pictures (cards have none), and no on and off.
+// half (src/screens/builds/patch_cards.rs) asks for. No on and off.
 
 import { I18n } from "../../theme.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Words } from "../../tayne/battlenetwork.slint";
-import { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView } from "@tayne-battlenetwork/patch-cards.slint";
+import { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardLarge, PatchCardsView } from "@tayne-battlenetwork/patch-cards.slint";
 
-export { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardsView }
+export { PatchCardLine, PatchCardRow, PatchCardDetail, PatchCardCounts, PatchCardLarge, PatchCardsView }
 
 export global PatchCardsWords {
     out property <[Hint]> hints: PatchCardsView.counts.slotted ? self.slot-hints : self.list-hints;

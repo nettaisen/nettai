@@ -89,21 +89,34 @@ impl ChipPictures {
 
 /// A gallery's PNG file's art.
 fn unpacked(file: &[u8]) -> Result<Image, String> {
+    cut(file, |w, h| (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])))
+}
+
+/// A patch card's PNG file's card, without the black it is in.
+pub fn patch_card(file: &[u8]) -> Result<Image, String> {
+    cut(file, |w, h| {
+        let (left, top) = (w * 39 / 400, h * 3 / 50);
+        Some((left, top, w - 2 * left, h - 2 * top))
+    })
+}
+
+/// What `part` says of a PNG file's picture (its left, top, width and height, of the picture's width and height; none:
+/// it isn't one of these).
+fn cut(file: &[u8], part: impl Fn(usize, usize) -> Option<(usize, usize, usize, usize)>) -> Result<Image, String> {
     let mut decoder = png::Decoder::new(file);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
     let mut bytes = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
     let (w, h, samples) = (info.width as usize, info.height as usize, info.color_type.samples());
-    if w < ART[0] || h < ART[1] || samples < 3 {
-        return Err(format!("{w} by {h} in {:?} isn't a chip's picture", info.color_type));
-    }
-    let left = (w - ART[0]) / 2;
-    let rgba = (0..ART[1])
-        .flat_map(|y| bytes[y * info.line_size + left * samples..][..ART[0] * samples].chunks_exact(samples))
+    let Some((left, top, width, height)) = part(w, h).filter(|_| samples >= 3) else {
+        return Err(format!("{w} by {h} in {:?} isn't a picture of the gallery's", info.color_type));
+    };
+    let rgba = (top..top + height)
+        .flat_map(|y| bytes[y * info.line_size + left * samples..][..width * samples].chunks_exact(samples))
         .flat_map(|p| [p[0], p[1], p[2], 0xFF])
         .collect();
-    Ok(Image { width: ART[0] as u32, height: ART[1] as u32, rgba })
+    Ok(Image { width: width as u32, height: height as u32, rgba })
 }
 
 /// An opaque picture at `width` by `height`, each pixel the mean of what it covers: a large picture drawn small by its
@@ -167,6 +180,14 @@ mod tests {
         assert_eq!((p.image.rgba[0], p.image.rgba[p.image.rgba.len() - 3]), (1, 107));
         assert_eq!(pictures.get("cannon"), Some(p));
         assert_eq!(pictures.get("bass"), None);
+    }
+
+    /// A card without the black it is in, small and large in one shape.
+    #[test]
+    fn a_patch_card_is_cut_out() {
+        let [small, large] = [(800, 450), (1920, 1080)].map(|(w, h)| patch_card(&png(w, h)).unwrap());
+        assert_eq!((small.width, small.height), (644, 396));
+        assert!((small.width * large.height).abs_diff(large.width * small.height) < 2 * large.width);
     }
 
     /// Made smaller or larger, a flat picture stays flat, and half as large each pixel is the mean of its four.

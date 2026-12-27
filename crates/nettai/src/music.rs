@@ -247,6 +247,7 @@ mod tests {
                 numbers: Arc::new(assets),
                 index: Arc::new(index),
                 others: Default::default(),
+                gallery: None,
                 chip_pictures: None,
                 report: Default::default(),
             },

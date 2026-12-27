@@ -26,6 +26,7 @@ use nettai_content::locale::{self, Strings};
 pub use nettai_content::report::Report;
 use nettai_content_api::AssetIndex;
 pub use nettai_extract::RomSource;
+use nettai_extract::gallery::Gallery;
 use nettai_extract::{Extraction, Recipe};
 use nettai_render::chip_pictures::ChipPictures;
 use nettai_render::Renderer;
@@ -98,6 +99,8 @@ pub struct Game {
     /// the game's own, extracted with it, and each other game's, extracted
     /// from its own ROMs the first time one of them is wanted ([`others`]).
     pub others: Arc<OtherBackgrounds>,
+    /// The Legacy Collection's own pictures, where the game was loaded from it installed.
+    pub gallery: Option<Arc<Gallery>>,
     /// The chips' pictures redrawn, where the game was loaded from the Legacy Collection installed.
     pub chip_pictures: Option<Arc<ChipPictures>>,
     pub report: Report,
@@ -232,7 +235,8 @@ impl ContentLoaded {
             }
         }
         let Extraction { graphics, sound, index, .. } = own;
-        let chip_pictures = chip_pictures(&name, roms, &graphics).map(Arc::new);
+        let gallery = gallery(roms).map(Arc::new);
+        let chip_pictures = gallery.clone().map(|g| Arc::new(chip_pictures(&name, g, &graphics)));
         Ok(Game {
             name,
             content: Arc::new(content),
@@ -242,6 +246,7 @@ impl ContentLoaded {
             numbers: Arc::new(numbers),
             index: Arc::new(index),
             others: Arc::new(others),
+            gallery,
             chip_pictures,
             report,
         })
@@ -295,15 +300,18 @@ impl Game {
     }
 }
 
-/// The chips' pictures the Legacy Collection has redrawn, of game `name` with these graphics; none where its ROMs aren't
-/// read from the collection installed.
-fn chip_pictures(name: &str, roms: &RomSource, graphics: &Bundle) -> Option<ChipPictures> {
+/// The Legacy Collection's own pictures; none where the ROMs aren't read from the collection installed.
+fn gallery(roms: &RomSource) -> Option<Gallery> {
     let RomSource::Collection(install) = roms else { return None };
-    let gallery = nettai_extract::gallery::Gallery::open(install).map_err(|why| log::warn!("the collection's chip pictures: {why}")).ok()?;
+    Gallery::open(install).map_err(|why| log::warn!("the collection's own pictures: {why}")).ok()
+}
+
+/// The chips' pictures `gallery` has, of game `name` with these graphics.
+fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle) -> ChipPictures {
     // (A game's graphics have its chips' pictures in the original's order.)
     let ids: std::collections::HashMap<String, usize> = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| (art.key.clone(), id)).collect();
     let name = name.to_string();
-    Some(ChipPictures::new(move |key| gallery.chip(&name, *ids.get(key)?)))
+    ChipPictures::new(move |key| gallery.chip(&name, *ids.get(key)?))
 }
 
 /// A game's graphics, in a language. They are shared: every renderer made of

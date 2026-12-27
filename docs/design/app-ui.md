@@ -87,7 +87,7 @@ Each is settled unless the user changes it.
     one; Closed builds stays the lobby's own setting, since §2.81 as Open setups, off at first.)
 18. **Connection quality is shown during play.** Clicking the corner opens the link panel (2026-10-14: "you should
     allow clicking the ping indicator in pvp to bring up a tango-style link quality panel thing").
-19. **Patch cards are shown comprehensively**, have no image area ("patch cards don't have images"), have no on/off
+19. **Patch cards are shown comprehensively**, have no image area ("patch cards don't have images") (until 2026-12-26: §6, "Patch cards"), have no on/off
     switch ("nettai doesn't support turning them off"), and a card that doesn't fit says so in the error red
     ("Needs 24 MB"), "like how errors in the folder editor get surfaced".
 20. **EXE4's patch card slots are named 0A to 0F**, and not every card fits every slot: each card states the one
@@ -2465,7 +2465,9 @@ DUPLICATE and DELETE.
   installed card a problem is about (a version's variant in a build that mixes versions, one held back) has its name
   in the error red, and what the build's problems have against it (the mix, the cards' MB past the list's, MB in the
   error red) is said, where nothing was refused, in the strip, under the facts of the card it describes (a phone's after
-  the counts). The strip is the card's name, facts and problem in one column, then the two groups,
+  the counts). Where the game is loaded from the Legacy Collection installed, the strip starts with
+  the card as it was printed (in Japanese, the collection's scan; no setting), and a click on it shows it large over the
+  window until a click, a key or a button. The strip is the card's name, facts and problem in one column, then the two groups,
   so a group's lines never run under it. EXE4:
   six slots
   named 0A to 0F, each with its card or Empty. A card belongs in one slot, which its library row names, and Enter

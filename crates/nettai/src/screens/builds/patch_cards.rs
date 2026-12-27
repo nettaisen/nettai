@@ -31,6 +31,10 @@
 //! name isn't very visible on the patch cards view"); while the pointer is on a row, the strip describes that one, and
 //! the focused one again once it has left (docs/design/app-ui.md §2.64).
 //!
+//! **A card's picture** is in the strip where the game was loaded from the Legacy Collection installed, which has every
+//! card as it was printed (`Pictures::patch_card`): a click on it shows it large over the window (`PatchCardLarge`), and a
+//! click, a key or a button shuts that.
+//!
 //! **A card with variants** (one each version's ROM gives effects of its own: Bass-Cross MegaMan, docs/design/versions.md
 //! §2.1) is in the library once for each, as a NaviCust program is once for each of its colors: its name with the
 //! variant's (the group's), its lines that variant's. Putting one in chooses it for the card; the card is in the
@@ -84,6 +88,16 @@ fn with_variant(content: &Content, side: &mut nettai_match::Side, h: EntryHandle
 /// Card `card` as a ruleset holds it back.
 fn item((h, variant): &Card) -> nettai_match::ruleset::Item {
     nettai_match::ruleset::Item { def: h.0, variant: variant.clone() }
+}
+
+/// How wide a card's picture is in the strip and large, in units (`patch-cards.slint`).
+const STRIP_PICTURE: f32 = 138.0;
+const LARGE_PICTURE: f32 = 860.0;
+
+/// Card `h` as it was printed, `width` display pixels wide (none: an empty image).
+fn picture(kit: &crate::builds::Kit, content: &Content, h: EntryHandle, width: f32) -> slint::Image {
+    let number = kit.card_number(content.defs.entry(h).id());
+    number.and_then(|n| kit.pictures.patch_card(n, width.round() as u32)).unwrap_or_default()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -392,6 +406,7 @@ impl PatchCards {
             .filter(|&i| installed.get(i).is_some_and(Option::is_some))
             .map(|i| draft.line(shell, PatchCards::problems(draft, &installed, i).into_iter().chain(PatchCards::unplaced(draft, &installed))))
             .unwrap_or_default();
+        let factor = shell.scale.os * shell.scale.unit;
         let detail = draft.with_words(shell, |words| {
             // Why a library's card can't go in, the strip's refusal, said before what is against it.
             let problem = match (&card, at) {
@@ -430,6 +445,7 @@ impl PatchCards {
             let facts: Vec<String> = [budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32).to_string()), own.map(|n| ui.global::<PatchCardsWords>().invoke_slot_word(n.into()).to_string())].into_iter().flatten().collect();
             PatchCardDetail {
                 there: true,
+                picture: picture(words.kit, content, h, STRIP_PICTURE * factor),
                 number: self.number(draft, h).into(),
                 name: PatchCards::name_of(shell, words, &card),
                 facts: facts.join(" · ").into(),
@@ -693,6 +709,29 @@ impl PatchCards {
         shell.nav.focus(Control::Card, self.slot as i32);
     }
 
+    /// The card the strip describes, large over the window.
+    fn enlarge(&self, shell: &Shell, draft: &Draft) {
+        let card = match self.hovered.or(self.described) {
+            Some(Described::Installed(i)) => PatchCards::installed(draft).get(i).cloned().flatten(),
+            Some(Described::Row(r)) => self.rows.get(r).cloned(),
+            None => None,
+        };
+        let Some((h, _)) = card else { return };
+        let large = picture(&draft.kit, draft.content(), h, LARGE_PICTURE * shell.scale.os * shell.scale.unit);
+        shell.ui().global::<PatchCardsView>().set_large(large);
+    }
+
+    /// Shut the large card: whether one was shown.
+    fn shut_large(shell: &Shell) -> bool {
+        let ui = shell.ui();
+        let view = ui.global::<PatchCardsView>();
+        let shown = view.get_large().size().width > 0;
+        if shown {
+            view.set_large(Default::default());
+        }
+        shown
+    }
+
     /// The build's row the cursor is on, if it is on one.
     fn focused_card(shell: &Shell) -> Option<usize> {
         shell.nav.focused().filter(|k| k.id == Control::Card).map(|k| k.index.max(0) as usize)
@@ -731,6 +770,7 @@ impl Tab for PatchCards {
     fn hide(&mut self, shell: &mut Shell, _draft: &mut Draft) {
         self.notice = None;
         self.hovered = None;
+        PatchCards::shut_large(shell);
         if editor::sheet_open(shell, EditorTab::PatchCards) {
             editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
@@ -755,6 +795,8 @@ impl Tab for PatchCards {
                     shell.nav.focus(to.id, to.index);
                 }
             }
+            Control::CardLarge if index == 1 => self.enlarge(shell, draft),
+            Control::CardLarge => drop(PatchCards::shut_large(shell)),
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
             Control::LibSort => {
                 let options = ui.global::<PatchCardsWords>().get_sorts().iter().map(|s| s.to_string()).collect();
@@ -880,8 +922,11 @@ impl Tab for PatchCards {
         }
     }
 
-    /// `[` and `]` on one of the build's cards move it; X, CLEAR.
+    /// `[` and `]` on one of the build's cards move it; X, CLEAR. Any key shuts the large card.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
+        if PatchCards::shut_large(shell) {
+            return true;
+        }
         if editor::clear_key(shell, key) {
             self.activate(shell, draft, Control::Clear, 0);
             return true;
@@ -896,6 +941,10 @@ impl Tab for PatchCards {
             return true;
         }
         false
+    }
+
+    fn button(&mut self, shell: &mut Shell, _draft: &mut Draft, _button: anypad::Button) -> bool {
+        PatchCards::shut_large(shell)
     }
 
     /// Delete takes the card out; the pad's north button moves it up.

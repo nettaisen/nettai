@@ -7,6 +7,7 @@ use crate::games::Ready;
 use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
+use nettai_render::chip_pictures;
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -25,6 +26,8 @@ pub struct Pictures {
     art: RefCell<HashMap<ChipHandle, slint::Image>>,
     /// The redrawn pictures by chip and width; the chips without one too.
     redrawn: RefCell<HashMap<(ChipHandle, u32), Option<slint::Image>>>,
+    /// The patch cards by number and width; those without a picture too.
+    cards: RefCell<HashMap<(u8, u32), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
@@ -59,6 +62,7 @@ impl Pictures {
             icons: Default::default(),
             art: Default::default(),
             redrawn: Default::default(),
+            cards: Default::default(),
             elements: Default::default(),
             faces: Default::default(),
             navis: Default::default(),
@@ -95,13 +99,35 @@ impl Pictures {
         let view = self.graphics.view();
         let made = view.chip_picture(&self.ready.content().defs.chip(chip).key).map(|p| {
             let (w, h) = (width.max(1) as usize, (width as usize * 6 / 7).max(1));
-            image(Some(nettai_render::chip_pictures::scaled(&p.image, w, h)))
+            image(Some(chip_pictures::scaled(&p.image, w, h)))
         });
         let mut kept = self.redrawn.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();
         }
         kept.insert((chip, width), made.clone());
+        made
+    }
+
+    /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the
+    /// game wasn't loaded from the Legacy Collection installed, which has them.
+    pub fn patch_card(&self, number: u8, width: u32) -> Option<slint::Image> {
+        if let Some(kept) = self.cards.borrow().get(&(number, width)) {
+            return kept.clone();
+        }
+        let game = &self.ready.loaded.game;
+        // (The small one is 644 wide.)
+        let file = game.gallery.as_ref().and_then(|g| g.patch_card(&game.name, number.into(), width > 644));
+        let made = file.and_then(|f| {
+            let card = f.and_then(|f| chip_pictures::patch_card(&f)).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
+            let w = width.clamp(1, card.width);
+            Some(image(Some(chip_pictures::scaled(&card, w as usize, (w * card.height).div_ceil(card.width) as usize))))
+        });
+        let mut kept = self.cards.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert((number, width), made.clone());
         made
     }
 

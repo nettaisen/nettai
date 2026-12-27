@@ -17,7 +17,7 @@ import { VersionTag } from "../build.slint";
 import { NaviView, NaviWords, NaviFoot, NaviTab } from "builds/navi.slint";
 import { FolderView, FolderWords } from "builds/folder.slint";
 import { NavicustView, NavicustWords } from "builds/navicust.slint";
-import { PatchCardsView, PatchCardsWords } from "builds/patch_cards.slint";
+import { PatchCardLarge, PatchCardsView, PatchCardsWords } from "builds/patch_cards.slint";
 import { AutoBattleView, AutoBattleWords } from "builds/auto_battle.slint";
 import { PartyView, PartyWords } from "builds/party.slint";
 import { BuildSheet, BuildTab, EditorTab, SheetView } from "@tayne-battlenetwork/editor.slint";
@@ -191,6 +191,10 @@ export component BuildsScreen inherits Page {
 // takes no clicks.
 export component BuildsOverlay inherits Rectangle {
     if BuildsView.shown == SheetView.open: BuildSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    // A patch card large.
+    if PatchCardsView.large.width > 0: PatchCardLarge {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }

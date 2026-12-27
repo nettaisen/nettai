@@ -1,12 +1,17 @@
-//! The Legacy Collection's own pictures of the chips: its launcher's chip gallery has most chips' art redrawn at 512 by
+//! The Legacy Collection's own pictures of the chips and the patch cards.
+//!
+//! The chips: its launcher's chip gallery has most chips' art redrawn at 512 by
 //! 551, the art in the top 432 rows and the chip's element and damage in a bar under it. The dark chips have none, nor
 //! EXE4's and EXE5's Giga chips.
 //!
+//! The patch cards: every one as it was printed, in Japanese, at 800 by 450 and at 1920 by 1080, in black.
+//!
 //! They are PNG files in the launcher's archive (`<install>/launcher/data/vol2.dat`): a u32 count, then per file its
-//! name's CRC-32, its offset and its length (u32 each), then the files. The names are not known, but where each game's
-//! differ is: their last eight bytes are the game's number, a separator, the picture's number in three digits and an
-//! extension of four. CRC-32 being linear, the hash of any of a game's follows from the hash of its first (000, the
-//! picture of no data) and the digits, so a picture is found by its number with no table of them.
+//! name's CRC-32, its offset and its length (u32 each), then the files. The archive has no names, so a file can only be
+//! asked for by its name's hash, and we don't know the names. But the names of one game's chips, or of one set of
+//! patch cards, differ only in the picture's number (three digits, before an extension of four), and CRC-32 is linear:
+//! from the hash of one name, the hash of the same name with another number can be worked out. So one hash is kept for
+//! each such group, that of its number 000 (whether or not there is one), and not one for each of the pictures.
 
 use crate::source::Install;
 use std::collections::HashMap;
@@ -16,8 +21,26 @@ use std::path::PathBuf;
 /// The archive, from the collection's folder.
 const ARCHIVE: [&str; 3] = ["launcher", "data", "vol2.dat"];
 
-/// The hash of each game's picture 000.
+/// The hash of the name of each game's chip picture 000.
 const FIRST: [(&str, u32); 3] = [("exe4", 0x95e9_bce6), ("exe5", 0x8292_a8a5), ("exe6", 0xbb1f_9460)];
+
+/// The sets each game's patch cards were sold in, whose pictures are numbered from 1 in each: the number in the game of
+/// the set's first card, and the hash of the name of the set's picture 000, small and large.
+const CARD_SETS: [(&str, &[(usize, u32, u32)]); 3] = [
+    (
+        "exe4",
+        &[
+            (1, 0x39f1_9117, 0xcd81_0379),
+            (31, 0x007c_add2, 0xf40c_3fbc),
+            (61, 0x1707_b991, 0xe377_2bff),
+            (91, 0x7366_d458, 0x8716_4636),
+            (121, 0x4b64_3835, 0xbf14_aa5b),
+            (133, 0xb226_a2ea, 0x18d8_9e27),
+        ],
+    ),
+    ("exe5", &[(1, 0xf87f_4ed7, 0x0c0f_dcb9), (51, 0xc1f2_7212, 0x3582_e07c), (101, 0x2983_ee85, 0x837d_d248)]),
+    ("exe6", &[(1, 0x619d_28d6, 0x95ed_bab8), (54, 0x5810_1413, 0xac60_867d), (107, 0x5e1d_3c75, 0xf4e3_00b8)]),
+];
 
 /// What follows the number in a name: the extension.
 const AFTER_NUMBER: usize = 4;
@@ -53,7 +76,20 @@ impl Gallery {
 
     /// The PNG file of the picture of `game`'s chip `id` (its number in the original); none where the gallery has none.
     pub fn chip(&self, game: &str, id: usize) -> Option<Result<Vec<u8>, String>> {
-        let &(offset, length) = self.files.get(&hash(game, number(game, id)?)?)?;
+        self.file(hash(game, number(game, id)?)?)
+    }
+
+    /// The PNG file of the picture of `game`'s patch card `number` (as the game numbers it, from 1), `large` or not;
+    /// none where the gallery has none.
+    pub fn patch_card(&self, game: &str, number: usize, large: bool) -> Option<Result<Vec<u8>, String>> {
+        let sets = CARD_SETS.iter().find(|(g, _)| *g == game)?.1;
+        let &(from, small, big) = sets.iter().rev().find(|(from, ..)| *from <= number)?;
+        self.file(numbered(if large { big } else { small }, number - from + 1)?)
+    }
+
+    /// The file whose name has this hash.
+    fn file(&self, hash: u32) -> Option<Result<Vec<u8>, String>> {
+        let &(offset, length) = self.files.get(&hash)?;
         let read = || {
             let mut file = nettai_files::File::open(&self.archive)?;
             file.seek(SeekFrom::Start(offset.into()))?;
@@ -78,7 +114,11 @@ fn number(game: &str, id: usize) -> Option<usize> {
 
 /// The hash of the name of `game`'s picture `number`.
 fn hash(game: &str, number: usize) -> Option<u32> {
-    let first = FIRST.iter().find(|(g, _)| *g == game)?.1;
+    numbered(FIRST.iter().find(|(g, _)| *g == game)?.1, number)
+}
+
+/// The hash of the name with `number` where the one whose hash is `first` has 000.
+fn numbered(first: u32, number: usize) -> Option<u32> {
     let digits = [number / 100, number / 10 % 10, number % 10];
     (number < 1000).then(|| digits.iter().enumerate().fold(first, |h, (i, &d)| h ^ changed(d as u8, AFTER_NUMBER + 2 - i)))
 }
@@ -112,7 +152,13 @@ mod tests {
         let (data, launcher) = (dir.path().join("exe/data"), dir.path().join("launcher/data"));
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&launcher).unwrap();
-        let files: [(u32, &[u8]); 2] = [(hash("exe6", 1).unwrap(), b"cannon"), (hash("exe4", 201).unwrap(), b"aura")];
+        let files: [(u32, &[u8]); 4] = [
+            (hash("exe6", 1).unwrap(), b"cannon"),
+            (hash("exe4", 201).unwrap(), b"aura"),
+            // (The archive's own hashes of EXE4's cards 32 and, large, 1.)
+            (0x7abc_feb2, b"card"),
+            (0xf0e1_2ac9, b"large card"),
+        ];
         let mut out = (files.len() as u32).to_le_bytes().to_vec();
         let mut at = 4 + 12 * files.len() as u32;
         for (h, bytes) in files {
@@ -124,6 +170,9 @@ mod tests {
         let gallery = Gallery::open(&Install { data, archives: Vec::new() }).unwrap();
         assert_eq!(gallery.chip("exe6", 1), Some(Ok(b"cannon".to_vec())));
         assert_eq!(gallery.chip("exe4", 195), Some(Ok(b"aura".to_vec())));
+        assert_eq!(gallery.patch_card("exe4", 32, false), Some(Ok(b"card".to_vec())));
+        assert_eq!(gallery.patch_card("exe4", 1, true), Some(Ok(b"large card".to_vec())));
+        assert_eq!((gallery.patch_card("exe4", 0, false), gallery.patch_card("exe4", 2, false), gallery.patch_card("exe5", 1, false)), (None, None, None));
         assert_eq!((gallery.chip("exe4", 187), gallery.chip("exe5", 1), gallery.chip("exe6", 2)), (None, None, None));
     }
 }

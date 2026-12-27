@@ -1226,6 +1226,15 @@ fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, hover(Control::Card, 0));
     shot(add, "tabs-hover-installed", Pair::None);
     add(SETTLE, pointer_gone());
+    // (A card's picture, where the collection is what the games are loaded from: large at a click, shut at a key.)
+    add(SETTLE, focus(Control::Card, 0));
+    add(SETTLE, Box::new(|ui, _, tour| if !tour.passing.get() { ui.global::<nettai_ui::Nav>().invoke_activate(Control::CardLarge, 1) }));
+    shot(add, "tabs-card-large", Pair::None);
+    add(SETTLE, press_key(KeyCode::ArrowDown, ""));
+    add(SETTLE, expect(|ui, app| {
+        let large = ui.global::<PatchCardsView>().get_large().size().width;
+        focus_on(app, Control::Card, 0).or_else(|| (large > 0).then(|| "a key left the large card up".into()))
+    }));
 }
 
 /// A key pressed and let go as the window has it (`App::key_of`, the window's hook).
