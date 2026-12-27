@@ -32,6 +32,7 @@ pub struct Pictures {
     graphics: GameGraphics,
     icons: RefCell<HashMap<ChipHandle, slint::Image>>,
     art: RefCell<HashMap<ChipHandle, slint::Image>>,
+    pictured: RefCell<HashMap<ChipHandle, Option<ChipHandle>>>,
     /// The redrawn pictures by chip and width; the chips without one too.
     redrawn: RefCell<HashMap<(ChipHandle, u32), Option<slint::Image>>>,
     /// The patch cards by number and width; those without a picture too.
@@ -83,6 +84,7 @@ impl Pictures {
             graphics,
             icons: Default::default(),
             art: Default::default(),
+            pictured: Default::default(),
             redrawn: Default::default(),
             cards: Default::default(),
             elements: Default::default(),
@@ -98,13 +100,14 @@ impl Pictures {
         kept(&self.icons, chip, || pictures::chip_icon(&self.graphics.view(), self.ready.content(), chip))
     }
 
-    /// A chip's 56x48 picture. A Program Advance has none (what its game's graphics hold in the place of one is no
-    /// picture of it): an empty image.
+    /// The chip whose picture is shown of `chip` (`pictures::chip_pictured`).
+    fn pictured(&self, chip: ChipHandle) -> Option<ChipHandle> {
+        *self.pictured.borrow_mut().entry(chip).or_insert_with(|| pictures::chip_pictured(&self.graphics.view(), self.ready.content(), chip))
+    }
+
+    /// A chip's 56x48 picture; an empty image where it has none (a Program Advance).
     pub fn art(&self, chip: ChipHandle) -> slint::Image {
-        if self.ready.content().chip(chip).class == ChipClass::ProgramAdvance {
-            return slint::Image::default();
-        }
-        kept(&self.art, chip, || pictures::chip_art(&self.graphics.view(), self.ready.content(), chip))
+        kept(&self.art, chip, || pictures::chip_art(&self.graphics.view(), self.ready.content(), self.pictured(chip)?))
     }
 
     /// A chip's picture in the build editor's strip, 84 units wide: redrawn at `factor` display pixels a unit where it
@@ -124,7 +127,8 @@ impl Pictures {
         let (w, h) = (width.max(1), (width * 6 / 7).max(1));
         // (The chip that changes the navi into a soul goes by the soul's name, and is its picture.)
         let of_its_form = || self.portrait(Whose::Form(nettai_content_api::keys::local(key)), Shape { width: w, height: h, ..Default::default() });
-        let made = view.chip_picture(key).map(|p| image(Some(chip_pictures::scaled(&p.image, w as usize, h as usize)))).or_else(of_its_form);
+        let drawn = self.pictured(chip).and_then(|c| view.chip_picture(&self.ready.content().defs.chip(c).key));
+        let made = drawn.map(|p| image(Some(chip_pictures::scaled(&p.image, w as usize, h as usize)))).or_else(of_its_form);
         let mut kept = self.redrawn.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();

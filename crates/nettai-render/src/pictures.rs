@@ -9,7 +9,9 @@ use crate::compose::to_rgb;
 use crate::graphics::Graphics;
 use nettai_assets::{Palette, Tiles};
 use nettai_battle::Content;
+use nettai_battle::content::ChipClass;
 use nettai_content_api::ChipHandle;
+use nettai_content_api::keys::local;
 
 /// An RGBA image, row by row; index 0 of a palette is see-through.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +71,32 @@ pub fn chip_icon(graphics: &Graphics, c: &Content, chip: ChipHandle) -> Option<I
 pub fn chip_art(graphics: &Graphics, c: &Content, chip: ChipHandle) -> Option<Image> {
     let art = crate::lookups::chip_art(graphics, c, chip, &mut Problems::default())?;
     image(&art.picture.tiles, 7, 6, &c.chip(chip).art_palette.unwrap_or(art.picture.palette))
+}
+
+/// The chip whose picture is shown of `chip`: its own; of an attack that a
+/// chip's object answers with, which only a telop names, that chip's
+/// (Punisher: Guardian's). None: it has no picture. A Program Advance and
+/// most of the chips no folder takes have a stand-in for one in the game's
+/// graphics, one color or a folder chip's picture, which the game never
+/// shows.
+pub fn chip_pictured(graphics: &Graphics, c: &Content, chip: ChipHandle) -> Option<ChipHandle> {
+    match c.chip(chip).class {
+        ChipClass::ProgramAdvance => return None,
+        ChipClass::Special => {}
+        _ => return Some(chip),
+    }
+    let of = match local(&c.defs.chip(chip).key) {
+        "punisher" => "guardian",
+        "curse" => "voodoo_doll",
+        _ => {
+            let own = chip_art(graphics, c, chip)?;
+            let blank = own.rgba.chunks(4).all(|p| p == &own.rgba[..4]);
+            let mut folders = (0..c.defs.chips.len() as u16).map(ChipHandle).filter(|&o| c.chip(o).class != ChipClass::Special);
+            let anothers = blank || folders.any(|o| chip_art(graphics, c, o).is_some_and(|art| art.rgba == own.rgba));
+            return (!anothers).then_some(chip);
+        }
+    };
+    c.defs.chips.iter().position(|d| local(&d.key) == of).map(|i| ChipHandle(i as u16))
 }
 
 /// The palette a chip family's element icon is drawn in: the icons' with
