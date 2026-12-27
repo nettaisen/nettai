@@ -1,0 +1,69 @@
+# The Legacy Collection's art of the navis and their forms, drawn on the build editor's cards and in the battle deck
+# (`crate::builds::portraits`), and what the app's lists of forms call each. By game, then by navi, form or preset.
+#
+# A navi without an entry has its chip's picture. An entry is one of the collection's pictures (`Gallery::picture`): its
+# set and its number there. A scene is drawn as it is: `box` is the part shown (left, top, right, bottom), of which as
+# much is cut as the place shown in is too wide or too tall for, `focus` of it from the top. A figure is cut out of the
+# paper it is on, and drawn on stripes of `ground`: `middle` is the pixel at the place's middle, and `tall` how many
+# are as tall as the place. Its glow, smoke or water lets the stripes through; a `solid` one has none, but light parts
+# that would. `name` is what a list headed Crosses or Souls calls it. A button of the custom screen
+# (`buttons`) has a picture by the version it is drawn for.
+
+[exe4.navis]
+megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
+
+[exe4.forms]
+roll_soul = { picture = { set = "bn4", number = 69 }, middle = [947, 344], tall = 254, ground = 0xCE4678, name = { en = "Roll", ja = "ロール", zh-Hans = "萝露", zh-Hant = "蘿露" } }
+guts_soul = { picture = { set = "bn4", number = 63 }, middle = [950, 278], tall = 260, ground = 0xBE462C, name = { en = "Guts", ja = "ガッツ", zh-Hans = "气力", zh-Hant = "氣力" } }
+wind_soul = { picture = { set = "bn4", number = 72 }, middle = [976, 221], tall = 217, ground = 0x545CBE, name = { en = "Wind", ja = "ウインド", zh-Hans = "风", zh-Hant = "風" } }
+search_soul = { picture = { set = "bn4", number = 75 }, middle = [974, 343], tall = 240, ground = 0x46966E, name = { en = "Search", ja = "サーチ", zh-Hans = "侦察", zh-Hant = "偵察" } }
+fire_soul = { picture = { set = "bn4", number = 66 }, middle = [915, 344], tall = 270, ground = 0x78303C, name = { en = "Fire", ja = "ファイア", zh-Hans = "火焰", zh-Hant = "火焰" } }
+thunder_soul = { picture = { set = "bn4", number = 78 }, middle = [950, 467], tall = 121, ground = 0x7850AA, name = { en = "Thunder", ja = "サンダー", zh-Hans = "闪电", zh-Hant = "閃電" } }
+proto_soul = { picture = { set = "bn4", number = 99 }, middle = [868, 219], tall = 224, ground = 0xD6823C, name = { en = "Proto", ja = "ブルース", zh-Hans = "布鲁斯", zh-Hant = "布魯斯" } }
+number_soul = { picture = { set = "bn4", number = 85 }, middle = [965, 261], tall = 244, ground = 0x3C8296, name = { en = "Number", ja = "ナンバー", zh-Hans = "数字", zh-Hant = "數字" } }
+metal_soul = { picture = { set = "bn4", number = 88 }, middle = [1018, 270], tall = 252, ground = 0x963C96, solid = true, name = { en = "Metal", ja = "メタル", zh-Hans = "金属", zh-Hant = "金屬" } }
+junk_soul = { picture = { set = "bn4", number = 96 }, middle = [977, 303], tall = 215, ground = 0x328C8C, name = { en = "Junk", ja = "ジャンク", zh-Hans = "废铁", zh-Hant = "廢鐵" } }
+aqua_soul = { picture = { set = "bn4", number = 82 }, middle = [1072, 248], tall = 251, ground = 0x6EB4E6, name = { en = "Aqua", ja = "アクア", zh-Hans = "水", zh-Hant = "水" } }
+wood_soul = { picture = { set = "bn4", number = 92 }, middle = [952, 287], tall = 226, ground = 0xD8A03C, name = { en = "Wood", ja = "ウッド", zh-Hans = "木", zh-Hant = "木" } }
+
+[exe5.navis]
+megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
+dark_megaman = { picture = { set = "trophies", number = 32 }, box = [66, 80, 446, 446], focus = 0.12 }
+
+[exe5.forms]
+proto_soul = { picture = { set = "bn5", number = 60 }, middle = [1178, 306], tall = 350, ground = 0x3C8296, name = { en = "Proto", ja = "ブルース", zh-Hans = "布鲁斯", zh-Hant = "布魯斯" } }
+gyro_soul = { picture = { set = "bn5", number = 66 }, middle = [952, 327], tall = 243, ground = 0x4664BE, name = { en = "Gyro", ja = "ジャイロ", zh-Hans = "旋翼", zh-Hant = "旋翼" } }
+search_soul = { picture = { set = "bn5", number = 74 }, middle = [1126, 263], tall = 257, ground = 0xC8783C, name = { en = "Search", ja = "サーチ", zh-Hans = "侦察", zh-Hant = "偵察" } }
+napalm_soul = { picture = { set = "bn5", number = 70 }, middle = [956, 332], tall = 256, ground = 0xD26E32, name = { en = "Napalm", ja = "ナパーム", zh-Hans = "烧夷弹", zh-Hant = "燒夷彈" } }
+magnet_soul = { picture = { set = "bn5", number = 62 }, middle = [889, 291], tall = 266, ground = 0x46965A, name = { en = "Magnet", ja = "マグネット", zh-Hans = "磁铁", zh-Hant = "磁鐵" } }
+meddy_soul = { picture = { set = "bn5", number = 76 }, middle = [989, 261], tall = 207, ground = 0xC86EAA, name = { en = "Meddy", ja = "メディ", zh-Hans = "梅蒂", zh-Hant = "梅蒂" } }
+colonel_soul = { picture = { set = "bn5", number = 80 }, middle = [1173, 221], tall = 301, ground = 0x785AB4, name = { en = "Colonel", ja = "カーネル", zh-Hans = "卡尼尔", zh-Hant = "卡尼爾" } }
+shadow_soul = { picture = { set = "bn5", number = 87 }, middle = [1287, 290], tall = 290, ground = 0xBE5050, name = { en = "Shadow", ja = "シャドー", zh-Hans = "阴影", zh-Hant = "陰影" } }
+number_soul = { picture = { set = "bn5", number = 95 }, middle = [996, 269], tall = 231, ground = 0xD28C3C, name = { en = "Number", ja = "ナンバー", zh-Hans = "数字", zh-Hant = "數字" } }
+tomahawk_soul = { picture = { set = "bn5", number = 91 }, middle = [1083, 310], tall = 206, ground = 0xD66E3C, name = { en = "Tomahawk", ja = "トマホーク", zh-Hans = "战斧", zh-Hant = "戰斧" } }
+knight_soul = { picture = { set = "bn5", number = 84 }, middle = [603, 208], tall = 244, ground = 0x5AA06E, name = { en = "Knight", ja = "ナイト", zh-Hans = "骑士", zh-Hant = "騎士" } }
+toad_soul = { picture = { set = "bn5", number = 97 }, middle = [754, 268], tall = 293, ground = 0xC85A50, name = { en = "Toad", ja = "トード", zh-Hans = "青蛙", zh-Hant = "青蛙" } }
+
+[exe6.buttons]
+# (The head, over the button's name.)
+beast_out.gregar = { picture = { set = "bn6", number = 117 }, box = [737, 413, 1157, 599], focus = 0.0 }
+beast_out.falzar = { picture = { set = "bn6", number = 123 }, box = [861, 503, 1281, 689], focus = 0.0 }
+
+[exe6.navis]
+megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
+# (Not a navi of the content, but a preset of MegaMan's shown as one.)
+link_navi = { picture = { set = "trophies", number = 33 }, box = [66, 80, 446, 446], focus = 0.12 }
+
+[exe6.forms]
+gregar_beast = { picture = { set = "bn6", number = 117 }, box = [650, 385, 1330, 858], focus = 0.2 }
+falzar_beast = { picture = { set = "bn6", number = 123 }, box = [640, 270, 1420, 813], focus = 0.7 }
+heat_cross = { picture = { set = "bn6", number = 64 }, middle = [952, 302], tall = 295, ground = 0xC44028, name = { en = "Heat", ja = "ヒート", zh-Hans = "高热", zh-Hant = "高熱" } }
+elec_cross = { picture = { set = "bn6", number = 74 }, middle = [968, 415], tall = 234, ground = 0x3C7860, name = { en = "Elec", ja = "エレキ", zh-Hans = "电力", zh-Hant = "電氣" } }
+slash_cross = { picture = { set = "bn6", number = 69 }, middle = [780, 371], tall = 457, ground = 0x6C3C96, solid = true, name = { en = "Slash", ja = "スラッシュ", zh-Hans = "利爪", zh-Hant = "利爪" } }
+erase_cross = { picture = { set = "bn6", number = 80 }, middle = [966, 257], tall = 277, ground = 0x703C8C, solid = true, name = { en = "Erase", ja = "キラー", zh-Hans = "杀手", zh-Hant = "殺手" } }
+charge_cross = { picture = { set = "bn6", number = 87 }, middle = [899, 470], tall = 358, ground = 0xD6823C, name = { en = "Charge", ja = "チャージ", zh-Hans = "冲锋", zh-Hant = "衝鋒" } }
+aqua_cross = { picture = { set = "bn6", number = 91 }, middle = [1031, 268], tall = 340, ground = 0x468CD6, name = { en = "Aqua", ja = "アクア", zh-Hans = "水", zh-Hant = "水" } }
+tomahawk_cross = { picture = { set = "bn6", number = 103 }, middle = [947, 389], tall = 271, ground = 0xD65C3C, name = { en = "Tomahawk", ja = "トマホーク", zh-Hans = "战斧", zh-Hant = "戰斧" } }
+tengu_cross = { picture = { set = "bn6", number = 97 }, middle = [954, 324], tall = 473, ground = 0x70AA3C, name = { en = "Tengu", ja = "テング", zh-Hans = "天狗", zh-Hant = "天狗" } }
+ground_cross = { picture = { set = "bn6", number = 108 }, middle = [972, 321], tall = 340, ground = 0x965828, name = { en = "Ground", ja = "グランド", zh-Hans = "地面", zh-Hant = "地面" } }
+dust_cross = { picture = { set = "bn6", number = 113 }, middle = [922, 262], tall = 407, ground = 0x3C826E, name = { en = "Dust", ja = "ダスト", zh-Hans = "尘埃", zh-Hant = "塵埃" } }

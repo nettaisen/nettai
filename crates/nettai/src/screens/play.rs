@@ -474,6 +474,10 @@ impl Play {
             return;
         }
         self.sheet_of = key;
+        // (The editor's cards have the collection's art, unpacked by the time it opens.)
+        if let Some(kit) = builds::kit(shell).filter(|_| shell.redrawn_chips().is_some() && !shell.scale.handheld()) {
+            kit.pictures.want_portraits();
+        }
         let sheet = match (builds::kit(shell), self.build().and_then(|b| Some((b.name(), b.side()?)))) {
             (Some(kit), Some((name, side))) => overview::sheet(shell, &kit, "", name, side),
             _ => BuildSheet::default(),

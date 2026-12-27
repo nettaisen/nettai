@@ -3,17 +3,20 @@
 //! icon, a form's face (a Cross's, a soul's), a navi's, and the face a round starts a navi with. Each is made
 //! the first time it is asked for, and kept.
 
+use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
 use nettai_render::chip_pictures;
+use nettai_render::figures::Shape;
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
@@ -28,6 +31,10 @@ pub struct Pictures {
     redrawn: RefCell<HashMap<(ChipHandle, u32), Option<slint::Image>>>,
     /// The patch cards by number and width; those without a picture too.
     cards: RefCell<HashMap<(u8, u32), Option<slint::Image>>>,
+    /// The collection's art of the navis and their forms, and what was made of it, by place.
+    portraits: Arc<Portraits>,
+    wanted: Cell<bool>,
+    placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
@@ -56,7 +63,12 @@ fn kept<K: std::hash::Hash + Eq>(map: &RefCell<HashMap<K, slint::Image>>, key: K
 impl Pictures {
     pub fn new(ready: Rc<Ready>) -> Pictures {
         let graphics = ready.loaded.graphics.game_graphics();
+        let game = &ready.loaded.game;
+        let portraits = Arc::new(Portraits::new(&game.name, game.gallery.clone(), game.chip_pictures.clone()));
         Pictures {
+            portraits,
+            wanted: Default::default(),
+            placed: Default::default(),
             ready,
             graphics,
             icons: Default::default(),
@@ -128,6 +140,36 @@ impl Pictures {
             kept.clear();
         }
         kept.insert((number, width), made.clone());
+        made
+    }
+
+    /// The collection's art of the game's navis and forms (`Pictures::portrait`), unpacked before it is shown.
+    pub fn want_portraits(&self) {
+        if self.wanted.replace(true) {
+            return;
+        }
+        let content = self.ready.content();
+        let navis = nettai_match::navis(content, &self.ready.loaded.game.name).into_iter();
+        self.portraits.want(navis.map(|n| nettai_content_api::keys::local(&content.defs.navi(n).key).to_string()).collect());
+    }
+
+    /// Whether the collection has art of a navi or a form.
+    pub fn has_portrait(&self, whose: Whose) -> bool {
+        self.portraits.has(whose)
+    }
+
+    /// The collection's art of a navi or a form in a place of this shape; none: it has none.
+    pub fn portrait(&self, whose: Whose, shape: Shape) -> Option<slint::Image> {
+        let key = (format!("{whose:?}"), shape);
+        if let Some(kept) = self.placed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let made = self.portraits.get(whose, shape).map(|i| image(Some(i)));
+        let mut kept = self.placed.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert(key, made.clone());
         made
     }
 

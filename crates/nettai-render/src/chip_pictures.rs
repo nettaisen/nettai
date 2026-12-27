@@ -102,7 +102,7 @@ pub fn patch_card(file: &[u8]) -> Result<Image, String> {
 
 /// What `part` says of a PNG file's picture (its left, top, width and height, of the picture's width and height; none:
 /// it isn't one of these).
-fn cut(file: &[u8], part: impl Fn(usize, usize) -> Option<(usize, usize, usize, usize)>) -> Result<Image, String> {
+pub(crate) fn cut(file: &[u8], part: impl Fn(usize, usize) -> Option<(usize, usize, usize, usize)>) -> Result<Image, String> {
     let mut decoder = png::Decoder::new(file);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;

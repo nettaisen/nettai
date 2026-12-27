@@ -1,0 +1,211 @@
+//! The Legacy Collection's art of the navis and their forms (`portraits.toml` says which picture is whose), at the size
+//! and in the shape a place shows it. Where the game wasn't loaded from the collection installed there is none, and the
+//! game's own faces are shown.
+//!
+//! A picture is unpacked the first time it is asked for, on a thread of its own where it is known before
+//! ([`Portraits::want`]), and what its places show of it is kept.
+
+use nettai_extract::gallery::Gallery;
+use nettai_render::chip_pictures::ChipPictures;
+use nettai_render::figures::{self, Shape};
+use nettai_render::pictures::Image;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+
+/// How far from its top a chip's picture is cut where its place is wider.
+const CHIP_FOCUS: f32 = 0.12;
+
+/// How many times as wide as it is tall a figure's place is at most.
+const WIDEST: u32 = 4;
+
+/// Whose picture: a navi's or a form's, by its key in its game; or a button's of the custom screen, by its name and then
+/// the version it is drawn for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Whose<'a> {
+    Navi(&'a str),
+    Form(&'a str),
+    Button(&'a str, &'a str),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entries {
+    #[serde(default)]
+    navis: HashMap<String, Entry>,
+    #[serde(default)]
+    forms: HashMap<String, Entry>,
+    #[serde(default)]
+    buttons: HashMap<String, HashMap<String, Entry>>,
+}
+
+#[derive(Deserialize)]
+struct Entry {
+    picture: Numbered,
+    #[serde(flatten)]
+    shown: Shown,
+    /// What a list of nothing but forms calls it, by language: without the word they all end in.
+    #[serde(default)]
+    name: HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Numbered {
+    set: String,
+    number: usize,
+}
+
+/// How much of a picture is shown, and on what.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum Shown {
+    Scene { r#box: [u32; 4], focus: f32 },
+    Figure {
+        middle: [i32; 2],
+        tall: u32,
+        ground: u32,
+        #[serde(default)]
+        solid: bool,
+    },
+}
+
+static ENTRIES: LazyLock<HashMap<String, Entries>> = LazyLock::new(|| toml::from_str(include_str!("portraits.toml")).expect("the portraits' table"));
+
+fn entry(game: &str, whose: Whose) -> Option<&'static Entry> {
+    let of = ENTRIES.get(game)?;
+    match whose {
+        Whose::Navi(key) => of.navis.get(key),
+        Whose::Form(key) => of.forms.get(key),
+        Whose::Button(name, version) => of.buttons.get(name)?.get(version),
+    }
+}
+
+/// What a list of forms under its own heading (Crosses, Souls) calls form `key` in language `lang`; none: its name.
+pub fn listed_name(game: &str, key: &str, lang: &str) -> Option<&'static str> {
+    entry(game, Whose::Form(key))?.name.get(lang).map(String::as_str)
+}
+
+/// A picture's part that is shown, before it is cut to a place.
+enum Source {
+    Scene { image: Arc<Image>, focus: f32 },
+    /// As tall as its place, and its middle its place's.
+    Figure { image: Image, ground: u32 },
+}
+
+type Slot = Arc<OnceLock<Option<Source>>>;
+
+/// A game's portraits.
+pub struct Portraits {
+    game: String,
+    gallery: Option<Arc<Gallery>>,
+    chips: Option<Arc<ChipPictures>>,
+    sources: Mutex<HashMap<String, Slot>>,
+}
+
+impl Portraits {
+    pub fn new(game: &str, gallery: Option<Arc<Gallery>>, chips: Option<Arc<ChipPictures>>) -> Portraits {
+        Portraits { game: game.to_string(), gallery, chips, sources: Default::default() }
+    }
+
+    /// Whether there is one.
+    pub fn has(&self, whose: Whose) -> bool {
+        self.with(whose, |_| ()).is_some()
+    }
+
+    /// The picture in a place of this shape.
+    pub fn get(&self, whose: Whose, shape: Shape) -> Option<Image> {
+        let (w, h) = (shape.width.max(1), shape.height.max(1));
+        self.with(whose, |source| match source {
+            Source::Scene { image, focus } => {
+                // (As much of it as is the place's shape.)
+                let wide = u64::from(image.width) * u64::from(h) > u64::from(image.height) * u64::from(w);
+                let (pw, ph) = if wide { ((image.height * w / h).max(1), image.height) } else { (image.width, (image.width * h / w).max(1)) };
+                let top = (image.height - ph) as f32 * focus;
+                figures::shaped(&figures::part(image, (image.width - pw) as i32 / 2, top as i32, pw, ph), shape)
+            }
+            Source::Figure { image, ground } => {
+                let pw = (image.height * w / h).clamp(1, image.width);
+                let shown = figures::part(image, (image.width - pw) as i32 / 2, 0, pw, image.height);
+                figures::shaped(&figures::on_stripes(&shown, *ground), shape)
+            }
+        })
+    }
+
+    /// Unpack every form's and button's picture and those of `navis` on a thread of their own, before they are shown.
+    pub fn want(self: &Arc<Self>, navis: Vec<String>) {
+        if self.gallery.is_none() {
+            return;
+        }
+        let portraits = self.clone();
+        let unpack = move || {
+            for navi in &navis {
+                portraits.has(Whose::Navi(navi));
+            }
+            let Some(entries) = ENTRIES.get(&portraits.game) else { return };
+            for form in entries.forms.keys() {
+                portraits.has(Whose::Form(form));
+            }
+            for (button, versions) in &entries.buttons {
+                for version in versions.keys() {
+                    portraits.has(Whose::Button(button, version));
+                }
+            }
+        };
+        if let Err(why) = nettai_threads::spawn("portraits", unpack) {
+            log::warn!("unpacking the portraits: {why}");
+        }
+    }
+
+    fn with<T>(&self, whose: Whose, then: impl FnOnce(&Source) -> T) -> Option<T> {
+        let gallery = self.gallery.as_ref()?;
+        let slot = {
+            let mut sources = nettai_threads::lock(&self.sources).unwrap_or_else(|e| e.into_inner());
+            sources.entry(format!("{whose:?}")).or_default().clone()
+        };
+        slot.get_or_init(|| self.source(gallery, whose)).as_ref().map(then)
+    }
+
+    fn source(&self, gallery: &Gallery, whose: Whose) -> Option<Source> {
+        let Some(entry) = entry(&self.game, whose) else {
+            let Whose::Navi(key) = whose else { return None };
+            return Some(Source::Scene { image: self.chips.as_ref()?.get(key)?.image, focus: CHIP_FOCUS });
+        };
+        let Numbered { set, number } = &entry.picture;
+        let file = gallery.picture(set, *number)?;
+        let image = file.and_then(|f| figures::unpacked(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()?;
+        Some(match entry.shown {
+            Shown::Scene { r#box: [l, t, r, b], focus } => Source::Scene { image: Arc::new(figures::part(&image, l as i32, t as i32, r - l, b - t)), focus },
+            Shown::Figure { middle: [x, y], tall, ground, solid } => {
+                let wide = WIDEST * tall;
+                Source::Figure { image: figures::part(&figures::figure(&image, solid), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground }
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table reads, and what it says of a picture can be cut out.
+    #[test]
+    fn every_entry_is_a_part_of_a_picture() {
+        for (game, entries) in ENTRIES.iter() {
+            for (key, e) in entries.navis.iter().chain(&entries.forms).chain(entries.buttons.values().flatten()) {
+                match e.shown {
+                    Shown::Scene { r#box: [l, t, r, b], focus } => assert!(l < r && t < b && (0.0..=1.0).contains(&focus), "{game} {key}"),
+                    Shown::Figure { middle, tall, ground, .. } => assert!(middle.iter().all(|&m| m > 0) && tall > 0 && ground <= 0xFF_FFFF, "{game} {key}"),
+                }
+            }
+        }
+    }
+
+    /// A form is called by its list's name in a language that has one, and nothing where the table has none.
+    #[test]
+    fn a_listed_form_goes_by_its_short_name() {
+        assert_eq!(listed_name("exe6", "tomahawk_cross", "en"), Some("Tomahawk"));
+        assert_eq!(listed_name("exe5", "tomahawk_soul", "ja"), Some("トマホーク"));
+        assert_eq!(listed_name("exe6", "gregar_beast", "en"), None);
+    }
+}

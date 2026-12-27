@@ -3,6 +3,7 @@
 //! mouse's and a finger's presses on it; and the places of the keys of the fight's pad for the fingers.
 
 use crate::builds::Kit;
+use crate::builds::portraits::{self, Whose};
 use crate::games::Names;
 use crate::input::{Bindings, Buttons, TouchPad};
 use crate::nav::Rect;
@@ -12,7 +13,8 @@ use nettai_battle::custom::layer::Target;
 use nettai_content_api::ChipHandle;
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
-use nettai_frontend::deck::{Item, Kind, Place, Room, Shape};
+use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
+use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::pictures::Image;
@@ -59,6 +61,22 @@ pub struct Made<'a> {
     pub motion: bool,
     /// The chips' pictures are the redrawn ones, at this many display pixels a unit; none: the game's.
     pub redrawn: Option<f32>,
+}
+
+/// How wide a form's art is on its row of this width, and how far in its left side slants.
+fn form_art(row: f32) -> f32 {
+    row * 0.58
+}
+const FORM_SLANT: f32 = 18.0;
+
+/// A form's art on a button at `place`, at `factor` display pixels a unit: over its name on a tall one (a soul's), and
+/// filling a low one (Beast Out's), its name on a band at its foot (the window's `DeckButton`).
+fn button_shape(place: Place, factor: f32) -> Shape {
+    let at = |units: f32| (units * factor).round().max(1.0) as u32;
+    match place.h > 80.0 {
+        true => Shape { width: at(place.w - 8.0), height: at(place.h - 40.0), ..Default::default() },
+        false => Shape { width: at(place.w - 2.0), height: at(place.h - 2.0), corner: at(8.0), ..Default::default() },
+    }
 }
 
 /// How an item is drawn away from its place now, and how much of it shows; and the pointer on it.
@@ -228,11 +246,11 @@ fn press_of(item: &Item) -> Option<Press> {
 /// `touch`: a phone's, whose fight has its pad there.
 pub fn room(width: f32, height: f32, phone: bool, sideways: bool, touch: bool) -> Room {
     let shape = if phone {
-        Shape::Upright
+        Outline::Upright
     } else if sideways {
-        Shape::Sideways
+        Outline::Sideways
     } else {
-        Shape::Wide
+        Outline::Wide
     };
     Room { shape, width, height, touch: phone || touch }
 }
@@ -274,7 +292,7 @@ impl DeckState {
         view.set_menu(room.touch);
         let items = player.deck_items();
         // (Upright a description has the notice's place.)
-        let described = room.shape == Shape::Upright && items.iter().any(|i| i.kind == Kind::Description);
+        let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
         let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_))));
         view.set_notice_x(notice.x);
         view.set_notice_y(notice.y);
@@ -389,8 +407,21 @@ impl DeckState {
             };
         }
         if let Some(form) = i.form {
-            out.text = names.form(form).into();
-            out.picture = pictures.face(form);
+            let key = nettai_content_api::keys::local(&content.defs.form(form).key);
+            // (In the list, what tells it from the others; and the collection's art, where there is some: at the end of
+            // its row, or a button's picture.)
+            let listed = (i.kind == Kind::Form).then(|| portraits::listed_name(&made.kit.game, key, made.lang)).flatten();
+            out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
+            let at = |units: f32, factor: f32| (units * factor).round().max(1.0) as u32;
+            let art = made.redrawn.and_then(|f| {
+                let shape = match i.kind {
+                    Kind::Form => Shape { width: at(form_art(i.at.w), f), height: at(i.at.h - 2.0, f), slant: at(FORM_SLANT, f), corner: at(8.0, f), faint: false },
+                    _ => button_shape(i.at, f),
+                };
+                pictures.portrait(Whose::Form(key), shape)
+            });
+            out.redrawn = art.is_some();
+            out.picture = art.unwrap_or_else(|| pictures.face(form));
         }
         out.kind = match i.kind {
             Kind::Me => {
@@ -417,7 +448,10 @@ impl DeckState {
                 let name = &content.defs.button(button).name;
                 (out.text, out.more) = (name.as_str().into(), name.replace('_', " ").into());
                 if i.form.is_none() && i.chip.is_none() {
-                    out.picture = self.buttons.entry(button).or_insert_with(|| crate::builds::pictures::image(nettai_render::pictures::button(&made.graphics.game_graphics().view(), b, side, button))).clone();
+                    let version = nettai_render::custom::button_version(b, side);
+                    let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
+                    out.redrawn = art.is_some();
+                    out.picture = art.unwrap_or_else(|| self.buttons.entry(button).or_insert_with(|| crate::builds::pictures::image(nettai_render::pictures::button(&made.graphics.game_graphics().view(), b, side, button))).clone());
                 }
                 DeckKind::Button
             }
@@ -542,7 +576,7 @@ mod tests {
         assert_eq!(press_of(&item(Kind::Ok, Keys::empty())), None);
     }
 
-    const ROOM: Room = Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false };
+    const ROOM: Room = Room { shape: Outline::Wide, width: 1280.0, height: 800.0, touch: false };
 
     fn chip(kind: Kind, slot: u8, x: f32) -> Item {
         Item { slot: Some(slot), at: nettai_frontend::deck::Place::new(x, 600.0, 100.0, 100.0), ..Item::of(kind) }

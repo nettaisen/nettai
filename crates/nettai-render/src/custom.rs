@@ -691,7 +691,7 @@ fn button_letters<'a>(b: &Battle, a: &'a CustomScreen, side: u8) -> &'a VersionL
 
 /// The version whose pictures a side's buttons draw (`button_pictures`):
 /// none, the base's.
-fn button_version(b: &Battle, side: u8) -> Option<&str> {
+pub fn button_version(b: &Battle, side: u8) -> Option<&str> {
     let side = side & 1;
     let form = b.content.form(b.stats[side as usize].form);
     match form.version.as_deref() {

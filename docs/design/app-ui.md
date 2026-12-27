@@ -907,6 +907,10 @@ Each is settled unless the user changes it.
       under nothing; now it sits right under the navi's facts.)
     (§6 Builds.)
 
+    - *With the Legacy Collection's art* (2026-12-26; the HD chip art setting, on a desktop's layout): a navi's card is
+      filled with its art, its name on a band at the foot, and the forms are tiles with theirs at the right, the two
+      versions side by side, in color where the build has them. Which pictures: `builds/portraits.toml`. A Cross or a
+      soul is called by what tells it from the others, as its list's heading says the rest.
 64. **The editor's rows: names first, details on hover, a program once** (2026-10-15). The user, of the Patch cards
     tab: "the name isn't very visible on the patch cards view. i think you should get rid of the effects list inline
     with the list in the patch cards view. then also show chip/patch card/ncp details on list item hover"; then

@@ -370,7 +370,7 @@ component Card inherits Rectangle {
     }
 }
 
-// A form of the list: its face over its name.
+// A form of the list: its face and its name; or its name and its art, at the row's end.
 component FormCard inherits Rectangle {
     in property <DeckItem> item;
     opacity: root.item.dim ? 0.45 : 1;
@@ -384,7 +384,16 @@ component FormCard inherits Rectangle {
         over: root.item.over;
     }
 
+    if root.item.redrawn: Image {
+        x: parent.width - self.width - 1px;
+        y: 1px;
+        width: parent.width * 0.58;
+        height: parent.height - 2px;
+        source: root.item.picture;
+    }
+
     Image {
+        visible: !root.item.redrawn;
         x: 6px;
         y: 3px;
         width: min(64px, parent.height * 1.9);
@@ -395,8 +404,8 @@ component FormCard inherits Rectangle {
     }
 
     Line {
-        x: min(64px, parent.height * 1.9) + 14px;
-        width: parent.width - self.x - 8px;
+        x: root.item.redrawn ? 10px : min(64px, parent.height * 1.9) + 14px;
+        width: parent.width - self.x - (root.item.redrawn ? parent.width * 0.58 - 14px : 8px);
         height: parent.height;
         text: root.item.text;
         size: 15px;
@@ -414,6 +423,9 @@ component DeckButton inherits Rectangle {
     property <bool> tab: root.item.kind == DeckKind.form-tab;
     property <bool> pictured: root.item.picture.width > 0;
     property <bool> tall: self.height > 80px;
+    // (A form's redrawn art fills a low button, its name on a band at the foot.)
+    property <bool> filled: root.item.redrawn && !root.tall;
+    property <length> band: root.filled ? min(22px, self.height * 0.45) : 0px;
     // (An EXE4 dark chip offered beside the hand is a button's shape with a chip's code and damage.)
     property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.item.kind == DeckKind.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more, root.item.alternate);
     property <bool> named: root.item.kind == DeckKind.chip || (root.tab && root.item.text != "");
@@ -430,31 +442,54 @@ component DeckButton inherits Rectangle {
         over: root.item.over;
     }
 
+    if root.filled: Image {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        opacity: root.strength;
+        source: root.item.picture;
+    }
+
+    if root.filled: Cut {
+        y: parent.height - self.height;
+        height: root.band;
+        cut: 9px;
+        background: Theme.shade;
+        line: transparent;
+    }
+
+    if root.filled: Cut {
+        cut: 9px;
+        background: transparent;
+        line: root.item.picked > 0 || root.item.on ? Theme.action : Theme.line;
+    }
+
     Image {
         x: 4px;
         y: 4px;
         width: root.tall ? parent.width - 8px : root.pictured ? root.side : 0px;
         height: root.tall ? parent.height - 40px : parent.height - 8px;
-        visible: root.pictured;
+        visible: root.pictured && !root.filled;
         opacity: root.strength;
         source: root.item.picture;
-        image-fit: contain;
-        image-rendering: pixelated;
+        image-fit: root.item.redrawn ? cover : contain;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
-    property <length> text-x: root.tall || !root.pictured ? 6px : 8px + root.side;
+    property <length> text-x: root.tall || root.filled || !root.pictured ? 6px : 8px + root.side;
     property <length> side: min(48px, root.width * 0.33, (root.height - 8px) * 7 / 6);
     property <bool> two: root.figures != "" && !root.tall;
     Line {
         x: root.text-x;
-        y: root.tall ? (root.pictured ? parent.height - 34px : 0px) : root.two ? parent.height / 2 - 18px : 0px;
+        y: root.filled ? parent.height - root.band : root.tall ? (root.pictured ? parent.height - 34px : 0px) : root.two ? parent.height / 2 - 18px : 0px;
         width: parent.width - self.x - 5px;
-        height: root.tall ? (root.pictured ? 28px : parent.height) : root.two ? 18px : parent.height;
+        height: root.filled ? root.band : root.tall ? (root.pictured ? 28px : parent.height) : root.two ? 18px : parent.height;
         // (A form's and a chip's names as the game has them; the app's own words in capitals.)
         text: root.named ? root.word : I18n.upper(root.word);
         opacity: root.strength;
         size: root.width < 130px ? 12px : 13px;
-        horizontal-alignment: root.tall || !root.pictured ? center : left;
+        horizontal-alignment: root.tall || root.filled || !root.pictured ? center : left;
     }
 
     Text {

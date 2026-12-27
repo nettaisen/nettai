@@ -64,6 +64,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (the dark chips, EXE4's and EXE5's Giga chips), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
+  A form's art is the gallery's too (`builds/portraits.toml` says which picture, and the part of it): at the end of its
+  row in the list of Crosses, on Beast Out's button and on a soul's. The list calls each Cross by what tells it from the
+  others ("Tomahawk"), whatever the setting.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
   pick. They are drawn by the window, for the player alone.

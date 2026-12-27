@@ -43,6 +43,7 @@ pub mod order;
 pub mod overview;
 pub mod party;
 pub mod pictures;
+pub mod portraits;
 pub mod shelf;
 pub mod store;
 pub mod words;

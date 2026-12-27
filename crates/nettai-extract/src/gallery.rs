@@ -1,10 +1,13 @@
-//! The Legacy Collection's own pictures of the chips and the patch cards.
+//! The Legacy Collection's own pictures: the chips, the patch cards, the illustrations and the trophies.
 //!
 //! The chips: its launcher's chip gallery has most chips' art redrawn at 512 by
 //! 551, the art in the top 432 rows and the chip's element and damage in a bar under it. The dark chips have none, nor
 //! EXE4's and EXE5's Giga chips.
 //!
 //! The patch cards: every one as it was printed, in Japanese, at 800 by 450 and at 1920 by 1080, in black.
+//!
+//! The illustrations: its art gallery's, at 1920 by 1080, most on white and all in black. The trophies: 512 by 512, a
+//! picture in a frame.
 //!
 //! They are PNG files in the launcher's archive (`<install>/launcher/data/vol2.dat`): a u32 count, then per file its
 //! name's CRC-32, its offset and its length (u32 each), then the files. The archive has no names, so a file can only be
@@ -41,6 +44,10 @@ const CARD_SETS: [(&str, &[(usize, u32, u32)]); 3] = [
     ("exe5", &[(1, 0xf87f_4ed7, 0x0c0f_dcb9), (51, 0xc1f2_7212, 0x3582_e07c), (101, 0x2983_ee85, 0x837d_d248)]),
     ("exe6", &[(1, 0x619d_28d6, 0x95ed_bab8), (54, 0x5810_1413, 0xac60_867d), (107, 0x5e1d_3c75, 0xf4e3_00b8)]),
 ];
+
+/// The other groups of pictures, by the names we call them: the illustrations of each game, and the trophies as they are
+/// once won. The hash of the name of each one's picture 000.
+const SETS: [(&str, u32); 4] = [("bn4", 0xd74d_dca2), ("bn5", 0xc036_c8e1), ("bn6", 0xf9bb_f424), ("trophies", 0x52e3_ce15)];
 
 /// What follows the number in a name: the extension.
 const AFTER_NUMBER: usize = 4;
@@ -85,6 +92,11 @@ impl Gallery {
         let sets = CARD_SETS.iter().find(|(g, _)| *g == game)?.1;
         let &(from, small, big) = sets.iter().rev().find(|(from, ..)| *from <= number)?;
         self.file(numbered(if large { big } else { small }, number - from + 1)?)
+    }
+
+    /// The PNG file of picture `number` of the illustrations or trophies `set` (`SETS`); none where the gallery has none.
+    pub fn picture(&self, set: &str, number: usize) -> Option<Result<Vec<u8>, String>> {
+        self.file(numbered(SETS.iter().find(|(s, _)| *s == set)?.1, number)?)
     }
 
     /// The file whose name has this hash.
