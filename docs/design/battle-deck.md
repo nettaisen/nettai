@@ -91,7 +91,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, with the round's switches left, which
+- **A party battle** has the two switches in the same place on both screens, each with its navi's face, HP and HP bar, with the round's switches left, which
   the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).

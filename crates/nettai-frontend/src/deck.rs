@@ -331,8 +331,8 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(x, 76.0, 104.0, 53.0), at(x + 108.0, 76.0, 104.0, 53.0)],
-                    switches_left: at(x + 216.0, 76.0, 16.0, 53.0),
+                    switches: [at(x, 76.0, 104.0, 34.0), at(x + 108.0, 76.0, 104.0, 34.0)],
+                    switches_left: at(x + 216.0, 76.0, 16.0, 34.0),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
