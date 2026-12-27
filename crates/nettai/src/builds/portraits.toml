@@ -12,7 +12,7 @@
 [exe4.navis]
 megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
 # (Not a navi of the content: MegaMan where he starts dark.)
-dark_megaman = { picture = { set = "trophies", number = 32 }, box = [66, 80, 446, 446], focus = 0.12 }
+dark_megaman = { picture = { set = "bn4", number = 62 }, middle = [946, 332], tall = 216, ground = 0x40286E }
 
 [exe4.forms]
 roll_soul = { picture = { set = "bn4", number = 69 }, middle = [947, 344], tall = 254, ground = 0xCE4678, name = { en = "Roll", ja = "ロール", zh-Hans = "萝露", zh-Hant = "蘿露" } }
@@ -30,7 +30,7 @@ wood_soul = { picture = { set = "bn4", number = 92 }, middle = [952, 287], tall 
 
 [exe5.navis]
 megaman = { picture = { set = "trophies", number = 6 }, box = [66, 80, 446, 446], focus = 0.12 }
-dark_megaman = { picture = { set = "trophies", number = 32 }, box = [66, 80, 446, 446], focus = 0.12 }
+dark_megaman = { picture = { set = "bn4", number = 62 }, middle = [946, 332], tall = 216, ground = 0x40286E }
 
 [exe5.forms]
 proto_soul = { picture = { set = "bn5", number = 60 }, middle = [1178, 306], tall = 350, ground = 0x3C8296, name = { en = "Proto", ja = "ブルース", zh-Hans = "布鲁斯", zh-Hant = "布魯斯" } }

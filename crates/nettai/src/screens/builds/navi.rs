@@ -253,7 +253,7 @@ impl Tab for Navi {
         let chosen = current.navi;
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
-        // (The art is its card's; but a dark MegaMan's, whose card is MegaMan's, is his own.)
+        // (The art is its card's; a dark MegaMan's, on his card as well, is his own.)
         let starts = draft.checked.face();
         let dark = kit.pictures.starts_as(chosen, starts.as_ref()) == DARK_MEGAMAN;
         let portrait = if dark { art(DARK_MEGAMAN) } else { card_art(draft, current) };
@@ -275,7 +275,7 @@ impl Tab for Navi {
                 .iter()
                 .map(|&card| {
                     let form = Navi::card_forms(draft, card).first().map(|&(_, f)| f);
-                    let art = card_art(draft, card);
+                    let art = if card == current { portrait.clone() } else { card_art(draft, card) };
                     let face = form.map_or_else(|| kit.pictures.navi(card.navi, None), |f| kit.pictures.face(f, None));
                     NaviCard { name: card_name(card).into(), face, chosen: card == current, banned: Navi::banned(draft, card), art: art.into() }
                 })
