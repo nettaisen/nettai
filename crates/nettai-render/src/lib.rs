@@ -27,6 +27,7 @@ pub mod custom;
 pub mod fonts;
 pub mod hud;
 pub mod lettering;
+pub mod likenesses;
 pub mod lookups;
 pub mod objects;
 pub mod graphics;
@@ -44,6 +45,7 @@ pub mod still;
 pub mod strings;
 pub mod textlayer;
 pub mod numbers;
+mod trophies;
 pub mod vfont;
 
 pub use render::{Enhancements, Frame, Glide, Renderer};

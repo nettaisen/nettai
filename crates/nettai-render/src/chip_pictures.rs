@@ -1,12 +1,14 @@
 //! The chips' pictures redrawn at a high resolution, beside a game's graphics: the Legacy Collection's, where its
 //! install is what the game was loaded from (`nettai_extract::gallery`). A chip it has none of, whose picture in the game is
-//! another's in other colors (a dark chip's), has the other's redrawn in them ([`Recolor`]); else it keeps the game's own.
+//! another's in other colors (a dark chip's), has the other's redrawn in them ([`Recolor`]), and those whose are not
+//! quite have theirs made (`crate::likenesses`); else it keeps the game's own.
 //!
 //! A picture is read and unpacked the first time it is asked for, and the last used are kept; a battle's are asked for
 //! before they show ([`ChipPictures::want`]).
 
 use crate::pictures::Image;
-use std::collections::VecDeque;
+use crate::trophies;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// How much of a gallery's picture is the art: its bar of the chip's element and damage is under it. As wide as the
@@ -41,7 +43,7 @@ impl std::fmt::Debug for Picture {
 
 /// Reads a chip's picture's PNG file by the chip's key in its game; none: it has none.
 type Read = dyn Fn(&str) -> Option<Result<Vec<u8>, String>> + Send + Sync;
-/// Finds another chip whose picture in the game this one's is but for its colors: its key, and how they differ.
+/// Finds another chip whose picture in the game this one's is, or nearly, but for its colors: its key, and how they differ.
 type Alike = dyn Fn(&str) -> Option<(String, Recolor)> + Send + Sync;
 type Slot = Arc<OnceLock<Option<Picture>>>;
 
@@ -87,7 +89,8 @@ impl ChipPictures {
                 Some(png) => png.and_then(|png| unpacked(&png)),
                 None => {
                     let (other, recolor) = (self.alike)(&key)?;
-                    (self.read)(&other)?.and_then(|png| unpacked(&png)).map(|i| recolor.of(i))
+                    let art = |key: &str| (self.read)(key)?.and_then(|png| unpacked(&png)).map_err(|why| log::warn!("the picture of chip {key}: {why}")).ok();
+                    Ok(recolor.of(crate::likenesses::drawn(&key, art(&other)?, art)?))
                 }
             };
             let image = image.map_err(|why| log::warn!("the picture of chip {key}: {why}")).ok()?;
@@ -127,18 +130,29 @@ struct Change {
 impl Recolor {
     /// From `one` to `other`; none: they differ in more than their colors.
     pub fn between(one: &Image, other: &Image) -> Option<Recolor> {
+        Recolor::made(one, other, true)
+    }
+
+    /// From `one` to `other`, a picture like it: each color what it is most often there.
+    pub fn mostly(one: &Image, other: &Image) -> Option<Recolor> {
+        Recolor::made(one, other, false)
+    }
+
+    fn made(one: &Image, other: &Image, exact: bool) -> Option<Recolor> {
         let pixels = |i: &Image| -> Vec<[u8; 3]> { i.rgba.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect() };
         if (one.width, one.height) != (other.width, other.height) {
             return None;
         }
-        let mut colors = std::collections::BTreeMap::new();
+        let mut seen: BTreeMap<[u8; 3], BTreeMap<[u8; 3], usize>> = BTreeMap::new();
         for (from, to) in pixels(one).into_iter().zip(pixels(other)) {
-            let (known, n) = colors.entry(from).or_insert((to, 0));
-            if *known != to {
+            let becomes = seen.entry(from).or_default();
+            *becomes.entry(to).or_default() += 1;
+            if exact && becomes.len() > 1 {
                 return None;
             }
-            *n += 1;
         }
+        let colors: BTreeMap<[u8; 3], ([u8; 3], usize)> =
+            seen.into_iter().filter_map(|(from, becomes)| Some((from, (*becomes.iter().max_by_key(|(_, n)| **n)?.0, becomes.values().sum())))).collect();
         let shown: std::collections::BTreeSet<_> = colors.values().map(|(to, _)| to).collect();
         if shown.len() < COLORS {
             return None;
@@ -192,9 +206,14 @@ fn rgb([l, a, b]: [f32; 3]) -> [u8; 3] {
     })
 }
 
-/// A gallery's PNG file's art.
+/// A gallery's PNG file's art, a chip's picture's or a trophy's.
 fn unpacked(file: &[u8]) -> Result<Image, String> {
-    cut(file, |w, h| (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])))
+    const TROPHY: (usize, usize) = (trophies::SIZE, trophies::SIZE);
+    let art = cut(file, |w, h| match (w, h) {
+        TROPHY => Some((0, 0, w, h)),
+        _ => (w >= ART[0] && h >= ART[1]).then(|| ((w - ART[0]) / 2, 0, ART[0], ART[1])),
+    })?;
+    Ok(if art.width as usize == ART[0] { art } else { scaled(&trophies::picture(art), ART[0], ART[1]) })
 }
 
 /// A gallery's PNG file's element's icon.
@@ -312,6 +331,7 @@ mod tests {
         let mut more = other.clone();
         more.rgba[0] ^= 0xFF;
         assert!(Recolor::between(&one, &more).is_none(), "a pixel is another");
+        assert!(Recolor::mostly(&one, &more).is_some(), "but most are not");
         // Each color becomes what it is in the other.
         let made = Recolor::between(&one, &other).unwrap().of(one.clone());
         assert!(made.rgba.iter().zip(&other.rgba).all(|(a, b)| a.abs_diff(*b) <= 12), "{:?}", made.rgba);

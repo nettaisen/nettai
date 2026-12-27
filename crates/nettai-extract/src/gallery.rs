@@ -2,7 +2,7 @@
 //!
 //! The chips: its launcher's chip gallery has most chips' art redrawn at 512 by
 //! 551, the art in the top 432 rows and the chip's element and damage in a bar under it. The dark chips have none, nor
-//! EXE4's and EXE5's Giga chips.
+//! EXE4's and EXE5's Giga chips; but some of those have the picture of one of EXE6's, or are on a trophy (`ELSEWHERE`).
 //!
 //! The patch cards: every one as it was printed, in Japanese, at 800 by 450 and at 1920 by 1080, in black.
 //!
@@ -49,6 +49,21 @@ const CARD_SETS: [(&str, &[(usize, u32, u32)]); 3] = [
 /// once won. The hash of the name of each one's picture 000.
 const SETS: [(&str, u32); 4] = [("bn4", 0xd74d_dca2), ("bn5", 0xc036_c8e1), ("bn6", 0xf9bb_f424), ("trophies", 0x52e3_ce15)];
 
+/// The chips whose picture isn't among their game's but is elsewhere: the game and the chip's number (as
+/// [`Gallery::chip`] is asked for it), and the hash of the name of picture 000 where it is, and its number there.
+const ELSEWHERE: [((&str, usize), u32, usize); 8] = [
+    // RedSun and BlueMoon, on the trophies.
+    (("exe4", 278), SETS[3].1, 19),
+    (("exe4", 283), SETS[3].1, 21),
+    // DeltaRay, MetrKnuk, BigHook, CrossDiv and WhiCapsl, among EXE6's.
+    (("exe4", 276), FIRST[2].1, 303),
+    (("exe5", 302), FIRST[2].1, 303),
+    (("exe5", 304), FIRST[2].1, 307),
+    (("exe5", 308), FIRST[2].1, 302),
+    (("exe5", 309), FIRST[2].1, 308),
+    (("exe5", 380), FIRST[2].1, 184),
+];
+
 /// What follows the number in a name: the extension.
 const AFTER_NUMBER: usize = 4;
 
@@ -81,14 +96,15 @@ impl Gallery {
         Ok(Gallery { archive, files })
     }
 
-    /// The PNG file of the picture of `game`'s chip `id` (its number in the original); none where the gallery has none.
+    /// The PNG file of the picture of `game`'s chip `id` (its place among the game's chips' pictures, which is its
+    /// number in the original but where that leaves numbers out); none where the gallery has none.
     pub fn chip(&self, game: &str, id: usize) -> Option<Result<Vec<u8>, String>> {
-        self.file(hash(game, number(game, id)?)?)
+        self.file(chip(game, id)?)
     }
 
     /// Whether the gallery has a picture of `game`'s chip `id`.
     pub fn has_chip(&self, game: &str, id: usize) -> bool {
-        number(game, id).and_then(|n| hash(game, n)).is_some_and(|h| self.files.contains_key(&h))
+        chip(game, id).is_some_and(|h| self.files.contains_key(&h))
     }
 
     /// The PNG file of the picture of `game`'s patch card `number` (as the game numbers it, from 1), `large` or not;
@@ -115,6 +131,14 @@ impl Gallery {
             Ok(out)
         };
         Some(read().map_err(|e: std::io::Error| format!("{}: {e}", self.archive.display())))
+    }
+}
+
+/// The hash of the name of the picture of `game`'s chip `id`.
+fn chip(game: &str, id: usize) -> Option<u32> {
+    match ELSEWHERE.iter().find(|(of, ..)| *of == (game, id)) {
+        Some(&(_, first, n)) => numbered(first, n),
+        None => hash(game, number(game, id)?),
     }
 }
 
@@ -169,9 +193,10 @@ mod tests {
         let (data, launcher) = (dir.path().join("exe/data"), dir.path().join("launcher/data"));
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&launcher).unwrap();
-        let files: [(u32, &[u8]); 4] = [
+        let files: [(u32, &[u8]); 5] = [
             (hash("exe6", 1).unwrap(), b"cannon"),
             (hash("exe4", 201).unwrap(), b"aura"),
+            (hash("exe6", 302).unwrap(), b"hook"),
             // (The archive's own hashes of EXE4's cards 32 and, large, 1.)
             (0x7abc_feb2, b"card"),
             (0xf0e1_2ac9, b"large card"),
@@ -187,6 +212,7 @@ mod tests {
         let gallery = Gallery::open(&Install { data, archives: Vec::new() }).unwrap();
         assert_eq!(gallery.chip("exe6", 1), Some(Ok(b"cannon".to_vec())));
         assert_eq!(gallery.chip("exe4", 195), Some(Ok(b"aura".to_vec())));
+        assert_eq!((gallery.chip("exe5", 308), gallery.has_chip("exe5", 308)), (Some(Ok(b"hook".to_vec())), true), "another game's, the same");
         assert_eq!(gallery.patch_card("exe4", 32, false), Some(Ok(b"card".to_vec())));
         assert_eq!(gallery.patch_card("exe4", 1, true), Some(Ok(b"large card".to_vec())));
         assert_eq!((gallery.patch_card("exe4", 0, false), gallery.patch_card("exe4", 2, false), gallery.patch_card("exe5", 1, false)), (None, None, None));

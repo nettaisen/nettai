@@ -327,6 +327,10 @@ fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: 
     ChipPictures::new(of, move |key| {
         let (_, mine, _) = own.get(*ids.get(key)?)?;
         let mine = picture(mine)?;
+        if let Some(like) = nettai_render::likenesses::source(key) {
+            let (_, theirs, _) = own.get(*ids.get(like)?).filter(|(.., has)| *has)?;
+            return Some((like.to_string(), Recolor::mostly(&picture(theirs)?, &mine)?));
+        }
         own.iter().filter(|(.., has)| *has).find_map(|(other, p, _)| Some((other.clone(), Recolor::between(&picture(p)?, &mine)?)))
     })
 }

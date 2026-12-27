@@ -62,7 +62,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **HD chip art** (Settings, Video, Graphics enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
   redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`), read from the install and scaled to the size
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
-  the gallery hasn't (the dark chips, EXE4's and EXE5's Giga chips), and every chip where the game's ROMs aren't read
+  the gallery hasn't (most of EXE4's and EXE5's Giga chips, BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
   A form's art is the gallery's too (`builds/portraits.toml` says which picture, and the part of it): at the end of its
   row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
@@ -70,6 +70,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   others ("Tomahawk"), whatever the setting.
   A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, and the
   navis' own attacks), has the other's in those colors (`chip_pictures::Recolor`).
+  Dark Bomb, Dark Plus and Dark Recovery, which say or show something else, are made from theirs (`likenesses`), as the
+  capsules are from White Capsule's. EXE4's and EXE5's DeltaRay, and EXE5's BigHook, MetrKnuk, CrossDiv and WhiCapsl, have
+  the picture EXE6's have, which is the same; RedSun and BlueMoon have theirs from the trophies,
+  without the frame (`trophies`).
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
