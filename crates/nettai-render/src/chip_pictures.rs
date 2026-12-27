@@ -40,6 +40,7 @@ pub fn bundled(game: &str, key: &str) -> Option<&'static [u8]> {
         ("exe4", "red_sun") => art!("red_sun"),
         ("exe4", "signal_red") => art!("signal_red"),
         ("exe5", "chaos_lord") => art!("chaos_lord"),
+        ("exe5", "leader_raid") => art!("leader_raid"),
         _ => return None,
     })
 }

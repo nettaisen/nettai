@@ -75,8 +75,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   the picture EXE6's have, which is the same.
   EXE4's other Giga chips, and EXE5's with the same pictures (BugCharge, BugCurse, HolyDrem), are our own copies
   (`chip_pictures::bundled`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
-  on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd is our own copy too, from the item card
-  that gives it, without the card's caption.
+  on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd and LeadRaid are our own copies too,
+  from the item cards that give them (the collection has the cards), without the cards' captions.
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
