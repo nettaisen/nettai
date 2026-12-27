@@ -10,7 +10,7 @@
 //! a battle runs, the menus' sounds are ticked with its ticks and added to its samples; with none running they run
 //! on their own clock at the same rate (docs/app.md §1, "The sound").
 
-use nettai_audio::{BattleAudio, Output, SoundCue};
+use nettai_audio::{BankRemixes, BattleAudio, Output, SoundCue};
 use nettai_battle::content::{MusicRole, SoundRole};
 use nettai_frontend::game::Loaded;
 use nettai_frontend::player::FRAME_RATE;
@@ -134,8 +134,16 @@ impl Sound {
         if most <= 0.0 { (0.0, 0.0) } else { (self.music / most, self.effects / most) }
     }
 
-    /// The menus' sounds and music from `game` (its id), if they aren't its already.
-    pub fn use_game(&mut self, id: &str, game: &Loaded) {
+    /// Play the title music as `remixes` has it, where it does, from now on.
+    pub fn set_remixes(&mut self, remixes: Vec<BankRemixes>) {
+        if let Some(m) = &mut self.menu {
+            m.music.set_remixes(remixes);
+        }
+    }
+
+    /// The menus' sounds and music from `game` (its id), if they aren't its already; its music as `remixes` has it,
+    /// where it does.
+    pub fn use_game(&mut self, id: &str, game: &Loaded, remixes: Vec<BankRemixes>) {
         if self.game.as_deref() == Some(id) {
             return;
         }
@@ -148,6 +156,8 @@ impl Sound {
             self.leaving = Some((old.music, self.fade));
         }
         self.fade = 0.0;
+        let mut music = BattleAudio::new(sound.bank.clone(), sound.songs.clone());
+        music.set_remixes(remixes);
         let title = roles.try_music(MusicRole::TitleScreen).map(SoundCue::Music);
         self.menu = Some(Menu {
             effects: BattleAudio::new(sound.bank.clone(), sound.songs.clone()),
@@ -156,7 +166,7 @@ impl Sound {
             back: cue(SoundRole::CustomBack),
             refused: cue(SoundRole::Refused),
             jack_in: cue(SoundRole::Encounter),
-            music: BattleAudio::new(sound.bank.clone(), sound.songs.clone()),
+            music,
             title,
             playing: false,
         });

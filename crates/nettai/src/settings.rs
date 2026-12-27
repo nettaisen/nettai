@@ -63,6 +63,9 @@ pub struct Settings {
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
+    /// 5DS-style music: the games' music on Rockman EXE 5 DS's instruments, from the player's ROM of it
+    /// (`crate::remix`).
+    pub ds_music: bool,
     /// What presses each of the battle's buttons, by the button's name; left out while they are the usual ones.
     #[serde(skip_serializing_if = "Bindings::are_usual")]
     pub bindings: Bindings,
@@ -92,6 +95,7 @@ impl Default for Settings {
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
             battle_deck: true,
             custom_pointer: false,
+            ds_music: false,
             bindings: Bindings::default(),
             legacy_collection: None,
             remembered: BTreeMap::new(),
@@ -190,6 +194,7 @@ mod tests {
             music: 30,
             full_screen: true,
             input_delay: 2,
+            ds_music: true,
             legacy_collection: Some("Steam Library/Legacy Collection Vol. 2".into()),
             ..Settings::default()
         };

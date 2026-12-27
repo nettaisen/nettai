@@ -284,6 +284,17 @@ going on and its scenery moving as the game's pause moves it (§15).
   unchanged to the sample. Measured in a practice battle of each game: with Music at 0 the stream is silent
   once the opening effects end; at 50 the music's peak is half (0.30 to 0.39 against 0.6 to 0.7).
 
+**5DS-style music** (`remix.rs`; Settings' Audio, off at first) plays the games' battle, result and title music
+arranged for the instruments of Rockman EXE 5 DS (`crates/nettai-remix`, on `crates/nitro`, which reads and plays the
+DS's sound archives). The player gives the instruments: the first time it is turned on, the system's file dialog asks
+for their ROM of that game (Japan's or the US's), and the ROM's sound archive, 4.5 MB of its 32, is kept in the data
+folder as `exe5ds-sound.sdat`, on every system alike; the ROM isn't needed again. Closing the dialog leaves the setting
+off; another file gets a dialog that says so and offers to choose again. With the archive gone the music is the games'
+own, the setting shows Off, and turning it on asks again. Each game's songs are arranged as they are first wanted (some
+2 ms a game) and given to whatever makes sound from its bank (`BattleAudio::set_remixes`): battles, the replay viewer
+and its index, exported videos, the title music. A song with no arrangement, and every sound effect, is the game's own.
+In Settings the title music changes at once, from its beginning.
+
 **A party battle's party** (`battle/party.rs`, nettai-frontend's `party`; EXE5 DS's bottom screen, its party panel:
 docs/design/exe5ds-map.md §4.2). Where the player's side has partners, the window shows the party beside the battle, in
 the app's layer and never in the battle's picture (which shows only what the original's top screen draws): on a
@@ -2426,7 +2437,7 @@ app starts: the player's name (their account's on this machine until they choose
 last used, the picture's size (the largest that fits, or at most 1 to 8 times), the UI's scale, full screen, Reduce motion (as
 the system asks until the player says), the graphics enhancements (`sharp_text`, `sharp_hud`, `smooth_motion`,
 `fill_window`, each on at first: docs/frontend.md §3), the levels of the music and the
-sound effects, the input delay (4), whether battles are played on the battle deck (`battle_deck`, on at first: docs/design/battle-deck.md), whether the game's own custom screen takes the mouse and touch (`custom_pointer`, off at first), the folder the player chose the Legacy Collection in (`legacy_collection`,
+sound effects, the input delay (4), whether battles are played on the battle deck (`battle_deck`, on at first: docs/design/battle-deck.md), whether the game's own custom screen takes the mouse and touch (`custom_pointer`, off at first), 5DS-style music (`ds_music`, off at first: §1, "5DS-style music"), the folder the player chose the Legacy Collection in (`legacy_collection`,
 where Steam doesn't list it: §17), the keys and the pad's buttons bound (those that differ from the defaults),
 and what screens remember by their own keys (`remembered`: what a screen chose last, such as Practice's builds and
 its dummy's setup and options, §15, Play's build and First to, Builds' tab, a video's folder). A setting the file leaves out is the app's default. The battle's

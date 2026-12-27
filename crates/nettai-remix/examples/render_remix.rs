@@ -35,7 +35,7 @@ fn main() {
         toml::from_str(&std::fs::read_to_string(args.remove(i)).expect("the recipe reads")).expect("a recipe")
     });
     let n = (seconds * RATE as f64) as usize;
-    let remixer = nettai_remix::Remixer::new(&std::fs::read(&args[0]).expect("the DS ROM reads")).expect("a DS ROM with its music");
+    let remixer = nettai_remix::sound_archive(&std::fs::read(&args[0]).expect("the DS ROM reads")).and_then(nettai_remix::Remixer::new).expect("a DS ROM with its music");
     let roms = nettai_extract::RomSource::from_env().expect("the games' ROMs");
     let mut games = std::collections::BTreeMap::<&str, Vec<u16>>::new();
     for a in &args[2..] {

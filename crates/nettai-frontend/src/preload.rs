@@ -148,6 +148,8 @@ pub struct Preload {
     sound: Option<SoundParts>,
     /// The music by the rounds' backgrounds ([`Preload::round_music`]).
     round_music: Option<Arc<nettai_audio::RoundMusic>>,
+    /// The banks' remixes ([`Preload::remixes`]).
+    remixes: Vec<nettai_audio::BankRemixes>,
     audio: Option<BattleAudio>,
     /// The round's first battle, once made, as the viewer's console shows
     /// it.
@@ -209,7 +211,7 @@ impl Preload {
         if sound.is_some() {
             steps.push(Step { part: Part::Match, share: 2, work: Work::Sound, done: false });
         }
-        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, audio: None, battle: None, steps, stopped: None }
+        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, remixes: Vec::new(), audio: None, battle: None, steps, stopped: None }
     }
 
     /// Run the next step. True while a step is left after it.
@@ -272,10 +274,18 @@ impl Preload {
         self
     }
 
+    /// Play the music as `remixes` has it, where it does
+    /// ([`BattleAudio::set_remixes`]).
+    pub fn remixes(mut self, remixes: Vec<nettai_audio::BankRemixes>) -> Preload {
+        self.remixes = remixes;
+        self
+    }
+
     /// The battle's sound from its parts, with the music by background.
     fn audio_of(&mut self, (banks, songs): SoundParts) -> BattleAudio {
         let mut audio = BattleAudio::with_banks(banks, songs);
         audio.set_round_music(self.round_music.clone());
+        audio.set_remixes(std::mem::take(&mut self.remixes));
         audio
     }
 

@@ -89,6 +89,8 @@ pub enum UserError {
     /// A game's content couldn't be downloaded, and the app has none of it (docs/design/content-deployment.md
     /// §5): `game` is the game, as shown.
     DownloadFailed { game: String },
+    /// A file isn't a ROM of Rockman EXE 5 DS (`crate::remix`). Its dialog offers to choose another.
+    NotDsRom,
     /// Anything else: the details are in the log.
     Other,
 }
@@ -128,6 +130,7 @@ impl UserError {
             UserError::NoLegacyCollection => (ErrorKind::NoLegacyCollection, ""),
             UserError::IncompleteCollection { game } => (ErrorKind::IncompleteLegacyCollection, game),
             UserError::DownloadFailed { game } => (ErrorKind::DownloadFailed, game),
+            UserError::NotDsRom => (ErrorKind::NotDsRom, ""),
             UserError::Other => (ErrorKind::Other, ""),
         }
     }

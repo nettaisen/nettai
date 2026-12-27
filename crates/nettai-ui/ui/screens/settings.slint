@@ -36,6 +36,11 @@ export global SettingsView {
     in property <bool> perspective;
     in property <int> music;
     in property <int> effects;
+    // The games' music on Rockman EXE 5 DS's instruments; whether there is what they are read from.
+    in property <bool> ds-music;
+    in property <bool> ds-rom-known;
+    // What the system's dialog calls the file it asks for.
+    out property <string> ds-rom: @tr("Double Team DS ROM");
     in property <int> input-delay;
     // The custom screen takes the mouse and touch.
     in property <bool> battle-deck;
@@ -490,6 +495,25 @@ component SettingsPage inherits Page {
                         width: root.control-width;
                         nav: Control.set-effects;
                         value: SettingsView.effects;
+                    }
+                }
+
+                Rectangle {
+                    height: row-ds-music.height;
+                    row-ds-music := SettingLabel {
+                        label: @tr("5DS-style music");
+                        note: SettingsView.ds-rom-known ? @tr("Battle and title music on the instruments of Double Team DS.") : @tr("Battle and title music on the instruments of Double Team DS. Needs your ROM of that game.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: Control.set-ds-music;
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.ds-music ? 1 : 0;
                     }
                 }
 

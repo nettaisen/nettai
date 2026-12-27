@@ -367,6 +367,8 @@ export enum ErrorKind {
     build-unreadable,
     // A file that isn't a ruleset of the game (it doesn't read, is another game's, or names what the game hasn't).
     not-a-ruleset,
+    // A file that isn't a ROM of Rockman EXE 5 DS.
+    not-ds-rom,
     // A game couldn't be loaded: its content, or its assets extracted from its ROMs.
     load-failed,
     // No Legacy Collection to read the games' ROMs from.
@@ -547,6 +549,9 @@ export global Errors {
         if kind == ErrorKind.load-failed {
             return @tr("{}'s data couldn't be loaded. Details are in the log file.", detail);
         }
+        if kind == ErrorKind.not-ds-rom {
+            return @tr("Not a Double Team DS ROM");
+        }
         if kind == ErrorKind.no-legacy-collection {
             // (How to drag its folder in from Steam, which shows where it is installed: the install's `exe` folder,
             // the first thing in it. A browser has no Steam to install from, and is a page. A phone has no Steam and
@@ -663,6 +668,9 @@ export global Errors {
         if kind == ErrorKind.load-failed {
             return @tr("{}'s data couldn't be loaded", detail);
         }
+        if kind == ErrorKind.not-ds-rom {
+            return @tr("Not a Double Team DS ROM");
+        }
         if kind == ErrorKind.no-legacy-collection {
             return @tr("nettai needs Battle Network Legacy Collection Vol. 2");
         }
@@ -759,6 +767,9 @@ export global Errors {
         if kind == ErrorKind.not-a-ruleset {
             return "";
         }
+        if kind == ErrorKind.not-ds-rom {
+            return @tr("The 5DS-style music needs a ROM of Mega Man Battle Network 5: Double Team DS or Rockman EXE 5 DS: Twin Leaders.");
+        }
         if kind == ErrorKind.no-legacy-collection {
             if Theme.phone-app {
                 return @tr("On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here.");
@@ -783,6 +794,10 @@ export global Errors {
     // What opens the system's folder dialog, to choose the Legacy Collection's folder.
     public pure function choose-folder() -> string {
         return I18n.upper(@tr("Choose folder"));
+    }
+    // What opens the system's file dialog, to choose another file than the one refused.
+    public pure function choose-file() -> string {
+        return I18n.upper(@tr("Choose file"));
     }
 }
 

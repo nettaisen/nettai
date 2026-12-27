@@ -108,6 +108,18 @@ msgstr "BGM"
 msgid "Sound effects"
 msgstr "効果音"
 
+msgid "5DS-style music"
+msgstr "5DS風BGM"
+
+msgid "Battle and title music on the instruments of Double Team DS."
+msgstr "バトルとタイトルのBGMを「ツインリーダーズ」の音源で演奏します。"
+
+msgid "Battle and title music on the instruments of Double Team DS. Needs your ROM of that game."
+msgstr "バトルとタイトルのBGMを「ツインリーダーズ」の音源で演奏します。「ツインリーダーズ」のROMが必要です。"
+
+msgid "Double Team DS ROM"
+msgstr "ツインリーダーズのROM"
+
 msgid "Input delay"
 msgstr "入力遅延"
 

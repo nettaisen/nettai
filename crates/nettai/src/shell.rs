@@ -236,6 +236,8 @@ pub struct Shell {
     pub games: Games,
     pub settings: Settings,
     pub sound: Sound,
+    /// The 5DS-style music (`crate::remix`).
+    pub remixing: crate::remix::Remixing,
     clipboard: tayne::clipboard::Clipboard,
     pub nav: Nav,
     pub keys: Keys,
@@ -1163,12 +1165,17 @@ impl App {
         let bindings = settings.bindings.clone();
         // (The screenshot pass leaves the player's data folder as it is.)
         let games = Games::find(settings.legacy_collection.as_deref(), !still);
+        let mut remixing = crate::remix::Remixing::default();
+        if settings.ds_music {
+            remixing.read();
+        }
         let looks = crate::look::Looks::new(ui, games.list.iter().map(|g| g.id.as_str()));
         let shell = Shell {
             ui: ui.as_weak(),
             games,
             settings,
             sound,
+            remixing,
             clipboard: Default::default(),
             nav: Nav::new(),
             keys: Keys::default(),
@@ -1410,6 +1417,7 @@ impl App {
                 self.call(owner, |s, shell| s.answered(shell, asked.tag, choice));
             }
             None if asked.tag == SOURCE && choice == 0 => self.choose_source(),
+            None if asked.tag == crate::remix::DIALOG => crate::remix::answered(&self.shell, choice),
             None if asked.tag == crate::experimental::DIALOG => crate::experimental::read(&mut self.shell),
             None => {}
         }
@@ -2352,7 +2360,8 @@ impl App {
                 if self.shell.announced.as_deref() != Some(id.as_str()) {
                     let ready = ready.clone();
                     self.shell.announced = Some(id.clone());
-                    self.shell.sound.use_game(&id, &ready.loaded);
+                    let remixes = crate::remix::remixes(&self.shell, &ready);
+                    self.shell.sound.use_game(&id, &ready.loaded, remixes);
                     // In the look of the content it plays: content downloaded after the game was shown, or a newer
                     // revision of it, may state another (the same look changes nothing).
                     self.shell.looks.show(&ui, Some(&id), 0);

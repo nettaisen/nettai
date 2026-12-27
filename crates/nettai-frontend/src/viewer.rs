@@ -71,7 +71,7 @@ use crate::game::{Graphics, Loaded};
 use crate::player::{Clock, MOST_SAMPLES, tick_at, time_of};
 use crate::replay::{End, Info, Refused, Replay, ReplayPlayer};
 use crate::session::Session;
-use nettai_audio::{BattleAudio, RoundMusic, SoundCue};
+use nettai_audio::{BankRemixes, BattleAudio, RoundMusic, SoundCue};
 use nettai_battle::content::{BackgroundId, Content};
 use nettai_battle::custom::Layer;
 use nettai_battle::{Battle, BattleResult, PlayerTick, RoundEnd, Snapshot};
@@ -244,13 +244,14 @@ impl ConsoleSound {
     /// `game` has them ([`Viewer::open`]); none where the game's sound isn't
     /// loaded.
     pub fn of(game: &Loaded) -> Option<[ConsoleSound; SOUNDS]> {
-        ConsoleSound::of_with(game, None)
+        ConsoleSound::of_with(game, None, Vec::new())
     }
 
-    /// The same, the music by the rounds' backgrounds (`music`), as a viewer
-    /// opened with it has it ([`Viewer::open_with`]).
-    pub fn of_with(game: &Loaded, music: Option<Arc<RoundMusic>>) -> Option<[ConsoleSound; SOUNDS]> {
-        sound_of(game, music).map(ConsoleSound::all)
+    /// The same, the music by the rounds' backgrounds (`music`) and as
+    /// `remixes` has it, as a viewer opened with them has it
+    /// ([`Viewer::open_with`]).
+    pub fn of_with(game: &Loaded, music: Option<Arc<RoundMusic>>, remixes: Vec<BankRemixes>) -> Option<[ConsoleSound; SOUNDS]> {
+        sound_of(game, music, remixes).map(ConsoleSound::all)
     }
 
     /// Each of a viewer's sounds at a replay's start, as a viewer given
@@ -423,13 +424,14 @@ impl Viewer {
     /// replay: one of another game, of another version of nettai, or whose
     /// match doesn't read.
     pub fn open(game: &Loaded, replay: &Replay, view: Option<u8>) -> Result<Viewer, Refused> {
-        Viewer::open_with(game, replay, view, None)
+        Viewer::open_with(game, replay, view, None, Vec::new())
     }
 
     /// The same, its music by its rounds' backgrounds (`music`; none: the
-    /// game's own songs: [`BattleAudio::set_round_music`]).
-    pub fn open_with(game: &Loaded, replay: &Replay, view: Option<u8>, music: Option<Arc<RoundMusic>>) -> Result<Viewer, Refused> {
-        Viewer::with(&game.game.content, replay, view, game.renderer(), game.font.clone().map(TextRenderer::new), sound_of(game, music))
+    /// game's own songs: [`BattleAudio::set_round_music`]) and as `remixes`
+    /// has it ([`BattleAudio::set_remixes`]).
+    pub fn open_with(game: &Loaded, replay: &Replay, view: Option<u8>, music: Option<Arc<RoundMusic>>, remixes: Vec<BankRemixes>) -> Result<Viewer, Refused> {
+        Viewer::with(&game.game.content, replay, view, game.renderer(), game.font.clone().map(TextRenderer::new), sound_of(game, music, remixes))
     }
 
     /// A viewer from its parts: the content the replay plays on, the
@@ -1108,10 +1110,11 @@ impl Viewer {
 
 /// A viewer's sound as it opens on `game` (none: the game's sound isn't
 /// loaded): one console's, copied for the other.
-fn sound_of(game: &Loaded, music: Option<Arc<RoundMusic>>) -> Option<BattleAudio> {
+fn sound_of(game: &Loaded, music: Option<Arc<RoundMusic>>, remixes: Vec<BankRemixes>) -> Option<BattleAudio> {
     game.sound.as_ref().map(|s| {
         let mut audio = BattleAudio::new(s.bank.clone(), s.songs.clone());
         audio.set_round_music(music);
+        audio.set_remixes(remixes);
         audio
     })
 }

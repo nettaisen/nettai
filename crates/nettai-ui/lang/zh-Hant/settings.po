@@ -109,6 +109,18 @@ msgstr "音樂"
 msgid "Sound effects"
 msgstr "音效"
 
+msgid "5DS-style music"
+msgstr "5DS風格音樂"
+
+msgid "Battle and title music on the instruments of Double Team DS."
+msgstr "用《洛克人EXE 5 DS》的音色演奏戰鬥和標題音樂。"
+
+msgid "Battle and title music on the instruments of Double Team DS. Needs your ROM of that game."
+msgstr "用《洛克人EXE 5 DS》的音色演奏戰鬥和標題音樂。需要你自己的該遊戲ROM。"
+
+msgid "Double Team DS ROM"
+msgstr "《洛克人EXE 5 DS》ROM"
+
 msgid "Input delay"
 msgstr "輸入延遲"
 

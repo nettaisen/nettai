@@ -33,8 +33,19 @@ use std::sync::Arc;
 
 /// Where the DS game keeps its sound.
 const ARCHIVE: &str = "data/rom/ds/sound_data.sdat";
+/// Its game code, less the letter of its region.
+const CODE: &[u8] = b"A5T";
 /// Its virus battle theme: the sequence whose bank its battle music plays on.
 const VIRUS_BATTLE: u16 = 21;
+
+/// The sound archive of Rockman EXE 5 DS's ROM (Japan's or the US's): all of it
+/// that [`Remixer::new`] reads.
+pub fn sound_archive(rom: &[u8]) -> Result<&[u8], Error> {
+    if rom.get(0xC..0xF) != Some(CODE) {
+        return Err(Error("not a ROM of Rockman EXE 5 DS"));
+    }
+    ds_file(rom, ARCHIVE)
+}
 
 /// The DS game's battle music's instruments.
 pub struct Remixer {
@@ -50,9 +61,9 @@ pub struct Remixes {
 }
 
 impl Remixer {
-    /// From Rockman EXE 5 DS's ROM (Japan's or the US's).
-    pub fn new(rom: &[u8]) -> Result<Remixer, Error> {
-        let archive = Archive::new(ds_file(rom, ARCHIVE)?)?;
+    /// From the DS game's sound archive ([`sound_archive`]).
+    pub fn new(archive: &[u8]) -> Result<Remixer, Error> {
+        let archive = Archive::new(archive)?;
         let bank = archive.bank(archive.seq_info(VIRUS_BATTLE)?.bank)?;
         Ok(Remixer { bank: Arc::new(bank) })
     }

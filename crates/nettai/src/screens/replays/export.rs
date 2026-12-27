@@ -513,6 +513,7 @@ impl Export {
         // What the thread plays from: the game as the window shows it, shared.
         let game = game_for_thread(shell, &ready, true);
         let music = crate::music::round_music(&shell.games, &ready, &crate::music::Music::Background);
+        let remixes = crate::remix::remixes(shell, &ready);
         let sides = SIDES[self.sides];
         // The chapters ("Round 1"...) and the sound's tracks (each side's player) in the words the window shows.
         let titles = {
@@ -536,7 +537,7 @@ impl Export {
             };
             // (Whole: the file kept, its head first. Canceled or failed: let go, nothing of it left.)
             // (`nettai_frontend::video::export`, its viewer with the backgrounds' music.)
-            let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music)
+            let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music, remixes)
                 .map_err(nettai_frontend::video::Error::Replay)
                 .and_then(|mut viewer| nettai_frontend::video::write_mp4(&mut viewer, &options, to, &mut progress))
                 .and_then(|made| made.body.finish(made.head).map_err(nettai_frontend::video::Error::Disk));

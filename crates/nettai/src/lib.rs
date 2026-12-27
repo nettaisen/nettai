@@ -35,6 +35,7 @@ mod nearby;
 mod page;
 mod paths;
 mod quit;
+mod remix;
 mod replays;
 mod rulesets;
 mod screens;

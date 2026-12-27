@@ -508,3 +508,26 @@ fn a_remix_goes_on_the_same_from_a_snapshot() {
     assert!(loudest(&went) > 0.0);
     assert_eq!(heard(&mut kept).0, went);
 }
+
+#[test]
+fn remixes_given_or_taken_are_heard_at_once() {
+    let bank = bank();
+    let mut audio = BattleAudio::new(bank.clone(), Songs::numbers(bank.songs.len()));
+    // (Nothing plays: nothing starts.)
+    audio.set_remixes(vec![(bank.clone(), remixes(VIRUS_BATTLE))]);
+    assert!(loudest(&heard(&mut audio).0) < SILENCE);
+    audio.set_remixes(Vec::new());
+    audio.handle(&[SoundCue::Music(VIRUS_BATTLE)]);
+    heard(&mut audio);
+    audio.set_remixes(vec![(bank.clone(), remixes(VIRUS_BATTLE))]);
+    heard(&mut audio);
+    assert!(audio.banks[0].remixed.is_some());
+    audio.set_remixes(Vec::new());
+    heard(&mut audio);
+    assert!(audio.banks[0].remixed.is_none());
+    assert!(loudest(&heard(&mut audio).0) > 0.0, "the game's own again");
+    audio.handle(&[SoundCue::StopMusic]);
+    heard(&mut audio);
+    audio.set_remixes(vec![(bank.clone(), remixes(VIRUS_BATTLE))]);
+    assert!(loudest(&heard(&mut audio).0) < SILENCE, "stopped music stays stopped");
+}

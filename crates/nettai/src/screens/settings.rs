@@ -38,7 +38,7 @@ fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
         Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => 1,
-        Control::SetMusic | Control::SetEffects => 2,
+        Control::SetMusic | Control::SetEffects | Control::SetDsMusic => 2,
         Control::SetDelay => 3,
         Control::SetDeck | Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
         Control::SetFolder | Control::SetAbout => 5,
@@ -101,6 +101,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_effects(s.effects as i32);
     view.set_battle_deck(s.battle_deck);
     view.set_custom_pointer(s.custom_pointer);
+    crate::remix::show(shell);
     view.set_input_delay(s.input_delay as i32);
     view.set_data_folder(crate::paths::data().display().to_string().into());
     binding.show(shell);
@@ -369,6 +370,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, !shell.reduces_motion()),
             Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
+            Control::SetDsMusic => crate::remix::toggle(shell),
             Control::SetDeck => self.set_battle_deck(shell, !shell.settings.battle_deck),
             Control::SetPointer => self.set_custom_pointer(shell, !shell.settings.custom_pointer),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, None),
@@ -397,6 +399,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, by > 0),
             Control::SetUpdates => self.set_check_updates(shell, by > 0),
+            Control::SetDsMusic => crate::remix::set(shell, by > 0),
             Control::SetDeck => self.set_battle_deck(shell, by < 0),
             Control::SetPointer => self.set_custom_pointer(shell, by > 0),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(by > 0)),
@@ -432,6 +435,7 @@ impl Screen for Settings {
             }
             Control::SetMotion => self.set_reduce_motion(shell, choice == 1),
             Control::SetUpdates => self.set_check_updates(shell, choice == 1),
+            Control::SetDsMusic => crate::remix::set(shell, choice == 1),
             Control::SetDeck => self.set_battle_deck(shell, choice == 0),
             Control::SetPointer => self.set_custom_pointer(shell, choice == 1),
             Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(choice == 1)),

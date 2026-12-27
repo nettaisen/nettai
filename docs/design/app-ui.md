@@ -2601,7 +2601,8 @@ The mockups show no screen for this; it is decided here.
 ### Settings
 One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language),
 Video (Picture size, UI scale, Full screen, Reduce motion, then under a smaller title, Graphics enhancements: Sharp text, Sharp
-HUD, Smooth motion, Fill the window, each Off / On, all on at first), Audio (Music, Sound effects), Online (Input
+HUD, Smooth motion, Fill the window, each Off / On, all on at first), Audio (Music, Sound effects, 5DS-style music:
+Off / On, off at first; the first On opens the file dialog for the DS game's ROM, docs/app.md §1), Online (Input
 delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with all that presses
 it, keys and a pad's inputs, to add to and take from as in Tango), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).
 

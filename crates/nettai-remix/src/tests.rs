@@ -115,3 +115,16 @@ fn a_recipe_gives_a_part_its_instrument_and_volume() {
     let commands = &sequence.tracks[0].commands;
     assert!(commands.contains(&Ds::Program(7)) && commands.contains(&Ds::Volume(33)));
 }
+
+/// Only the DS game's ROM is taken: another's, or a file that is no ROM, is refused.
+#[test]
+fn another_file_is_not_the_ds_games() {
+    let mut rom = vec![0; 0x200];
+    assert!(sound_archive(&rom).is_err() && sound_archive(&[]).is_err());
+    rom[0xC..0x10].copy_from_slice(b"BR6E");
+    assert!(sound_archive(&rom).is_err());
+    // (Its code, but nothing in it.)
+    rom[0xC..0x10].copy_from_slice(b"A5TE");
+    assert!(sound_archive(&rom).is_err());
+    assert!(Remixer::new(&rom).is_err());
+}

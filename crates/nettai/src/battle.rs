@@ -269,7 +269,7 @@ impl Shell {
                 let sound = crate::music::sound(&self.games, &ready, &music);
                 let rounds = crate::music::round_music(&self.games, &ready, &music);
                 loading.preload = Some(
-                    Preload::with(renderer, font.map(TextRenderer::new), sound, &loading.start.set, loading.start.viewer, size).round_music(rounds),
+                    Preload::with(renderer, font.map(TextRenderer::new), sound, &loading.start.set, loading.start.viewer, size).round_music(rounds).remixes(crate::remix::remixes(self, &ready)),
                 );
             }
             Some(preload) => {

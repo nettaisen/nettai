@@ -367,6 +367,13 @@ msgid "nettai needs Battle Network Legacy Collection Vol. 2. On a computer, righ
 msgstr "nettai にはロックマンエグゼ アドバンスドコレクション Vol.2 が必要です。パソコンの Steam のライブラリで右クリックして「管理」→「ローカルファイルを閲覧」を選び、exe フォルダをこの端末にコピーしてから、ここでそのフォルダを選んでください。"
 msgid "On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here."
 msgstr "パソコンの Steam のライブラリで右クリックして「管理」→「ローカルファイルを閲覧」を選び、exe フォルダをこの端末にコピーしてから、ここでそのフォルダを選んでください。"
+# A file chosen for the 5DS-style music (Settings) that isn't the DS game's ROM.
+msgid "Not a Double Team DS ROM"
+msgstr "「ツインリーダーズ」のROMではありません"
+msgid "The 5DS-style music needs a ROM of Mega Man Battle Network 5: Double Team DS or Rockman EXE 5 DS: Twin Leaders."
+msgstr "5DS風BGMには「ロックマンエグゼ5DS ツインリーダーズ」（海外版も可）のROMが必要です。"
+msgid "Choose file"
+msgstr "ファイルを選ぶ"
 msgid "Choose folder"
 msgstr "フォルダを選ぶ"
 # The Legacy Collection found lacks some of a game's ROMs: {} is the game, as the header

@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 pub use nettai_battle::cues::CueAction;
 pub use nettai_battle::sound::{SoundCue, SoundId};
-pub use nettai_remix::Remixes;
+pub use nettai_remix::{Remixer, Remixes, sound_archive};
 
 /// The game's "no music" song: `PlayMusic` of it stops the music (its
 /// battle settings name it for a battle without music). A song, not a
@@ -593,14 +593,27 @@ impl BattleAudio {
         }
     }
 
-    /// Play the music of `remixes`' banks as remixed there, each song from its
-    /// next start on; a song without a remix, or a bank not among them, plays
-    /// as the game has it. The sound effects are always the game's.
+    /// Play the music of `remixes`' banks as remixed there; a song without a
+    /// remix, or a bank not among them, plays as the game has it. The sound
+    /// effects are always the game's. The music playing now, where this changes
+    /// it, starts again from its beginning (the low-HP switch kept on).
     pub fn set_remixes(&mut self, remixes: Vec<BankRemixes>) {
         for p in &mut self.banks {
             p.remixes = remixes.iter().find(|(b, _)| Arc::ptr_eq(b, p.driver.bank())).map(|(_, r)| r.clone());
         }
         self.remixes = remixes;
+        let Some(at) = self.music else { return };
+        let p = &self.banks[at];
+        let song = p.calls.music;
+        let remixed = p.remixes.as_ref().is_some_and(|r| r.songs.contains_key(&song));
+        if song == NO_INDICATOR || song == NO_MUSIC.0 || remixed == p.remixed.is_some() {
+            return;
+        }
+        let mut again = vec![Request::Start(SongId(song))];
+        if self.pinch {
+            self.banks[at].calls.requests(SoundCue::Pinch(true), &mut again);
+        }
+        self.queue(at, again);
     }
 
     /// Mix every bank's Direct Sound as `mixer` says from the next frame on
