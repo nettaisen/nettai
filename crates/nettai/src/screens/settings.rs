@@ -37,7 +37,7 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips => 1,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => 1,
         Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
         Control::SetDeck | Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
@@ -54,6 +54,7 @@ fn enhancement(e: &mut Enhancements, id: Control) -> Option<&mut bool> {
         Control::SetSmooth | Control::MenuSetSmooth => &mut e.motion,
         Control::SetFill | Control::MenuSetFill => &mut e.fill,
         Control::SetChips | Control::MenuSetChips => &mut e.chips,
+        Control::SetPerspective | Control::MenuSetPerspective => &mut e.perspective,
         _ => return None,
     })
 }
@@ -95,6 +96,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_smooth_motion(s.smooth_motion);
     view.set_fill_window(s.fill_window);
     view.set_hd_chip_art(s.hd_chip_art);
+    view.set_perspective(s.perspective);
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
     view.set_battle_deck(s.battle_deck);
@@ -369,7 +371,7 @@ impl Screen for Settings {
             Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
             Control::SetDeck => self.set_battle_deck(shell, !shell.settings.battle_deck),
             Control::SetPointer => self.set_custom_pointer(shell, !shell.settings.custom_pointer),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips => self.set_enhancement(shell, id, None),
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, None),
             Control::SetBinding => pick_binding(shell, id, index),
             Control::SetReset => self.binding.reset(shell),
             Control::SetFolder => show_folder(&crate::paths::data()),
@@ -397,7 +399,7 @@ impl Screen for Settings {
             Control::SetUpdates => self.set_check_updates(shell, by > 0),
             Control::SetDeck => self.set_battle_deck(shell, by < 0),
             Control::SetPointer => self.set_custom_pointer(shell, by > 0),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips => self.set_enhancement(shell, id, Some(by > 0)),
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(by > 0)),
             Control::SetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => {
                 self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32);
@@ -432,7 +434,7 @@ impl Screen for Settings {
             Control::SetUpdates => self.set_check_updates(shell, choice == 1),
             Control::SetDeck => self.set_battle_deck(shell, choice == 0),
             Control::SetPointer => self.set_custom_pointer(shell, choice == 1),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips => self.set_enhancement(shell, id, Some(choice == 1)),
+            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(choice == 1)),
             Control::SetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             Control::SetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
             _ => {}

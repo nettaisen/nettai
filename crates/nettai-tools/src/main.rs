@@ -206,7 +206,9 @@ usage: nettai-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sc
                    the frames redrawn at the output's resolution), motion
                    (the background's glide, the gauge's smooth fill, the
                    banners' squash and the custom screen's slide between
-                   whole pixels), fill (--width and --height)
+                   whole pixels), fill (--width and --height), perspective
+                   (the field seen in depth, which enhanced leaves out:
+                   enhanced,perspective)
   --font PATH      the sharp text's font (a TrueType or OpenType file) instead
                    of the bundled one (Noto Sans CJK, its cut of the language)
   --lang LANG      the language of the battle's text: en (default, the

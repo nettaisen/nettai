@@ -97,6 +97,12 @@ msgstr "高清芯片图"
 msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
 msgstr "使用经典合集图鉴中的芯片图（如有）。"
 
+msgid "Perspective view"
+msgstr "透视视角"
+
+msgid "The battlefield seen in depth, not from the game's flat view."
+msgstr "以有纵深感的视角显示战场，而非原作的平面视角。"
+
 msgid "Music"
 msgstr "音乐"
 

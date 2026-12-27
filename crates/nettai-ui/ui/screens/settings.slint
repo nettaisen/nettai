@@ -33,6 +33,7 @@ export global SettingsView {
     in property <bool> smooth-motion;
     in property <bool> fill-window;
     in property <bool> hd-chip-art;
+    in property <bool> perspective;
     in property <int> music;
     in property <int> effects;
     in property <int> input-delay;
@@ -431,6 +432,26 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.hd-chip-art ? 1 : 0;
+                    }
+                }
+
+                // (Not measured on a phone or in a browser yet.)
+                if Theme.has-perspective: Rectangle {
+                    height: row-perspective.height;
+                    row-perspective := SettingLabel {
+                        label: @tr("Perspective view");
+                        note: @tr("The battlefield seen in depth, not from the game's flat view.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: Control.set-perspective;
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.perspective ? 1 : 0;
                     }
                 }
 

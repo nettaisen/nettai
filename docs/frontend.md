@@ -1316,6 +1316,20 @@ nothing moved that the game holds still. With all of them
 - **Fill the window** (`fill`) draws the frame as large as
   `Renderer::size` asks ("Larger than the original").
 
+**The perspective view** (`Enhancements::perspective`, `arena`) is another
+look, not a finer one, so it isn't among `ALL`. The field is a board seen from
+over its front edge, and the battle's objects stand on it as flat cards that
+face the camera, their shadows on the board. It is drawn on the CPU at the
+output's resolution, between the frame's background and its HUD, whose depth
+keys say where they are in front. The camera looks straight along the board, so
+an output row shows it at one distance and reads its pixels at even steps;
+which pixel each output pixel shows is kept from frame to frame, until the
+picture's size, the panels or the camera change. `Renderer::camera` puts the
+camera part of the way there: the app moves it over in 0.36 s when the setting
+is changed. The setting is a desktop's alone (`Theme.has-perspective`): a GPU
+version of this view was too slow on a phone, and this one isn't timed on one
+yet.
+
 The smooth motion smooths only motion the original has, over the same frames,
 and adds none: nothing comes in with an animation the game doesn't have.
 (The HUD's intro, which brought the HUD's pieces in at each round's start,

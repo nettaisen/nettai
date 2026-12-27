@@ -82,6 +82,8 @@ const SLIDE: u32 = 0x78;
 /// (`sub_8026B04`: the camera's Y, 16.16).
 const CAMERA_STEP: i32 = 0x18000;
 const SLIDE_TICKS: i32 = 10;
+/// How far the whole slide moves the field down, in pixels.
+pub(crate) const CAMERA_TRAVEL: i32 = CAMERA_STEP * SLIDE_TICKS >> 16;
 /// The sprite layer and bucket the screen's sprites go into (the raw OAM
 /// list `sub_8009FF8` fills: layer 1, bucket 0).
 const SPRITE_LAYER: usize = 1;

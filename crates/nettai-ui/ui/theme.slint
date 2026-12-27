@@ -161,6 +161,8 @@ export global Theme {
     // The app is a phone's (iOS, Android), whatever its window's shape: no Steam, nothing dragged onto it, the
     // system's own pickers and share sheet. (`phone`, below, is the upright layout.)
     in property <bool> phone-app;
+    // The perspective view is offered: on a desktop's app alone, until it is measured on the others.
+    out property <bool> has-perspective: !root.phone-app && !root.web;
 
     // Metrics. `phone` is the upright-phone layout (the app sets it when the window is taller than wide): one
     // column, no footer, what is tapped 44 by 44 at least (a control drawn smaller takes a tap past its box:

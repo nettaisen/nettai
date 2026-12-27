@@ -470,6 +470,16 @@ pub struct SpritePart<'a> {
 }
 
 impl SpritePart<'_> {
+    /// Its color at column `x` and row `y` of its box, flipped as it is:
+    /// `CLEAR` where it is clear, none where it has no tile.
+    pub(crate) fn texel(&self, x: i32, y: i32) -> Option<u16> {
+        let tx = if self.hflip { self.width as i32 - 1 - x } else { x } as usize;
+        let ty = if self.vflip { self.height as i32 - 1 - y } else { y } as usize;
+        let tile = self.tiles.get(self.first_tile + (ty / 8) * (self.width / 8) as usize + tx / 8)?;
+        let index = tile[(ty % 8) * 8 + tx % 8];
+        Some(if index == 0 { CLEAR } else { self.palette[index as usize] & 0x7FFF })
+    }
+
     /// The frame columns it is drawn in, in a frame of `size` (the first,
     /// one past the last), and the frame's column and row of the original's
     /// top left for it.
@@ -696,7 +706,6 @@ fn draw_part(p: &SpritePart, size: Size, k: u16, obj: &mut SpriteBuffers) {
         return;
     }
     let (w, h) = (p.width as i32, p.height as i32);
-    let tiles_per_row = (p.width / 8) as usize;
     let mosaic = p.mosaic.map(|m| m as i32 + 1).filter(|&n| n > 1);
     let ([c0, c1], (origin, top)) = p.placed(size);
     for row in 0..h {
@@ -742,16 +751,11 @@ fn draw_part(p: &SpritePart, size: Size, k: u16, obj: &mut SpriteBuffers) {
                 Some(n) => (col - sx.rem_euclid(n)).clamp(0, w - 1),
                 None => col,
             };
-            let tx = if p.hflip { w - 1 - col } else { col } as usize;
-            let ty = if p.vflip { h - 1 - row } else { row } as usize;
-            let t = p.first_tile + (ty / 8) * tiles_per_row + tx / 8;
-            let Some(tile) = p.tiles.get(t) else { continue };
-            let index = tile[(ty % 8) * 8 + tx % 8];
-            if index == 0 {
-                obj.raise(i, p.priority);
-                continue;
+            match p.texel(col, row) {
+                Some(CLEAR) => obj.raise(i, p.priority),
+                Some(color) => obj.set(i, p, k, color),
+                None => {}
             }
-            obj.set(i, p, k, p.palette[index as usize] & 0x7FFF);
         }
     }
 }
@@ -828,9 +832,14 @@ fn pack(ch: [u16; 3]) -> u16 {
 /// added to the panel in full, four nearly clear, then opaque.)
 pub fn blend(a: u16, b: u16, alpha: u8) -> u16 {
     let (a, b) = (channels(a), channels(b));
-    let weight = |byte: u8| (byte & 0x1F).min(16) as u16;
-    let (ea, eb) = (weight(alpha), weight(16u8.wrapping_sub(alpha)));
+    let (ea, eb) = blend_weights(alpha);
     pack(std::array::from_fn(|k| ((a[k] * ea + b[k] * eb) >> 4).min(31)))
+}
+
+/// The sixteenths of the sprite and of what is behind it that [`blend`] adds.
+pub(crate) fn blend_weights(alpha: u8) -> (u16, u16) {
+    let weight = |byte: u8| (byte & 0x1F).min(16) as u16;
+    (weight(alpha), weight(16u8.wrapping_sub(alpha)))
 }
 
 pub fn apply_fade(c: u16, fade: Fade) -> u16 {

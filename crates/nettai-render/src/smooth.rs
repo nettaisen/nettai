@@ -250,6 +250,9 @@ pub(crate) fn draw_overlays_covering(overlays: &[Overlay], depth: &[u32], nudge:
                     continue;
                 }
                 let at = (place.y + dy) as usize * w + (place.x + dx) as usize;
+                if cover.as_deref().is_some_and(|c| c[at] < o.depth) {
+                    continue;
+                }
                 out[at] = to_rgb(color);
                 if let Some(c) = cover.as_deref_mut().and_then(|c| c.get_mut(at)) {
                     *c = (*c).min(o.depth);

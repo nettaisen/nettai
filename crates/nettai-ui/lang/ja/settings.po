@@ -96,6 +96,12 @@ msgstr "HDチップ画像"
 msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
 msgstr "レガシーコレクションのギャラリーにあるチップの画像を使います。"
 
+msgid "Perspective view"
+msgstr "立体視点"
+
+msgid "The battlefield seen in depth, not from the game's flat view."
+msgstr "原作の平らな視点ではなく、奥行きのある視点で戦場を表示します。"
+
 msgid "Music"
 msgstr "BGM"
 

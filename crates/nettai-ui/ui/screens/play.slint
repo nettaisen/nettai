@@ -1768,7 +1768,10 @@ export component MatchMenu inherits MenuOverlay {
         y: 0;
         width: root.inner-width;
         height: root.inner-height;
-        property <length> pitch: Theme.phone ? 66px : 48px;
+        // (Closer together where that has them all in view.)
+        property <length> pitch: Theme.phone ? 66px : clamp((root.inner-height - 52px) / (11 + self.more), 44px, 48px);
+        // The rows Perspective view adds, before Music.
+        property <int> more: Theme.has-perspective ? 1 : 0;
         // Where a row's control is, under its label on a phone.
         property <length> below: Theme.phone ? 20px : 0px;
         property <length> control-x: Theme.phone ? 0px : root.inner-width - 232px;
@@ -1782,10 +1785,26 @@ export component MatchMenu inherits MenuOverlay {
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
             nav: Control.menu-set-page;
-            content-height: 11 * settings-page.pitch;
-            for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art"), @tr("Music"), @tr("Sound effects"), @tr("Input delay")]: Value {
+            content-height: (11 + settings-page.more) * settings-page.pitch;
+            for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art")]: Value {
                 x: 0;
                 y: i * settings-page.pitch;
+                width: settings-page.label-width;
+                height: settings-page.label-height;
+                text: label;
+            }
+
+            if Theme.has-perspective: Value {
+                x: 0;
+                y: 8 * settings-page.pitch;
+                width: settings-page.label-width;
+                height: settings-page.label-height;
+                text: @tr("Perspective view");
+            }
+
+            for label[i] in [@tr("Music"), @tr("Sound effects"), @tr("Input delay")]: Value {
+                x: 0;
+                y: (8 + settings-page.more + i) * settings-page.pitch;
                 width: settings-page.label-width;
                 height: settings-page.label-height;
                 text: label;
@@ -1861,9 +1880,18 @@ export component MatchMenu inherits MenuOverlay {
                 chosen: SettingsView.hd-chip-art ? 1 : 0;
             }
 
+            if Theme.has-perspective: Seg {
+                x: settings-page.control-x;
+                y: 8 * settings-page.pitch + settings-page.below + 4px;
+                nav: Control.menu-set-perspective;
+                first: I18n.upper(@tr("Off"));
+                second: I18n.upper(@tr("On"));
+                chosen: SettingsView.perspective ? 1 : 0;
+            }
+
             Slider {
                 x: settings-page.control-x;
-                y: 8 * settings-page.pitch + settings-page.below + 2px;
+                y: (8 + settings-page.more) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: Control.menu-set-music;
                 value: PlayView.music;
@@ -1871,7 +1899,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Slider {
                 x: settings-page.control-x;
-                y: 9 * settings-page.pitch + settings-page.below + 2px;
+                y: (9 + settings-page.more) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: Control.menu-set-effects;
                 value: PlayView.effects;
@@ -1879,7 +1907,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Stepper {
                 x: Theme.phone ? 0px : root.inner-width - self.width;
-                y: 10 * settings-page.pitch + settings-page.below + 4px;
+                y: (10 + settings-page.more) * settings-page.pitch + settings-page.below + 4px;
                 nav: Control.menu-set-delay;
                 value: PlayView.input-delay;
                 value-width: 48px;

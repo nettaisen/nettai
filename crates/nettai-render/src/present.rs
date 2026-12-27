@@ -63,8 +63,13 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
     // layer's items behind them: an emblem spinning over a window drawn as
     // shapes.)
     let mut cover: Vec<u32> = Vec::new();
-    if !frame.overlays.is_empty() {
+    if !frame.overlays.is_empty() || frame.arena.is_some() {
         cover = vec![u32::MAX; out.len()];
+    }
+    if let Some(arena) = &frame.arena {
+        arena.draw(&place, |row, keys| front_keys(frame, &place, row, keys), out, &mut cover, w);
+    }
+    if !frame.overlays.is_empty() {
         crate::smooth::draw_overlays_covering(&frame.overlays, &frame.depth, frame.nudge.as_ref(), frame.lift.as_ref(), &place, out, w, Some(&mut cover));
     }
     if let Some(t) = text
@@ -78,6 +83,18 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
         t.draw_over(&frame.text, &frame.depth, (!cover.is_empty()).then_some(&cover[..]), &place, out, w);
     }
     place
+}
+
+/// The depth keys a frame row shows, by output column (the nudged frame's
+/// on the columns that show it).
+fn front_keys(frame: &Frame, place: &Placement, row: usize, keys: &mut [u32]) {
+    let at = |dx: usize| row * frame.width() + (dx as i32 * place.columns / place.width) as usize;
+    for (dx, key) in keys.iter_mut().enumerate() {
+        *key = match &frame.nudge {
+            Some(n) if crate::smooth::nudged_column(n, dx as i32, place) => n.depth[at(dx)],
+            _ => frame.depth[at(dx)],
+        };
+    }
 }
 
 /// Black in `out` (`w` by `h` pixels) around the picture's place, which

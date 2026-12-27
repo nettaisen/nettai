@@ -20,7 +20,7 @@ use nettai_battle::object::{Object, ObjectFlags, ObjectRef, Pool};
 
 /// Where the camera looks and whether the field is shown mirrored (the
 /// right-hand player sees their side on the left).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
     /// 16.16 camera offset (shakes move it).
     pub camera: (i32, i32, i32),
@@ -29,6 +29,15 @@ pub struct View {
     /// A fade of the objects' palettes (the custom screen's Beast Out
     /// darkens sprite palettes 0-10, the battle's objects).
     pub fade: crate::compose::Fade,
+    /// How far the camera is from the original's flat view (0) to the
+    /// perspective view (1): past 0 the field and the battle's objects are
+    /// the arena's (`crate::arena`).
+    pub perspective: f32,
+    /// The frame's size, which the perspective view fits the field in.
+    pub size: crate::compose::Size,
+    /// Whether the perspective view has things between whole pixels (the
+    /// smooth motion).
+    pub smooth: bool,
 }
 
 impl View {
@@ -45,11 +54,18 @@ pub const MAX_PARTS: usize = 128;
 /// Bucket counts per layer (`byte_802FD90`, the battle's sprite layers).
 const BUCKETS: [usize; 4] = [8, 4, 0xE0, 4];
 
+/// The tag of an arena's card's place in the list, over its number (the text
+/// layer's tags count up from 0).
+const CARD: u32 = 1 << 31;
+
 /// Where parts are ordered: four layers of depth buckets. A part may carry
 /// a tag (the text layer's: `TextSink::tag`), so that what it stands for
 /// can be found in the hardware order afterwards.
 pub struct SpriteList<'a> {
     layers: [Vec<Bucket<'a>>; 4],
+    /// The parts that stand in the arena, which it draws: each has its place
+    /// in the hardware order kept by an empty part.
+    cards: Vec<crate::arena::Card<'a>>,
     count: usize,
     /// The columns the parts queued are kept to, while set
     /// (`SpritePart::clip`: a console's part of a screen of both).
@@ -63,6 +79,10 @@ pub struct SpriteList<'a> {
 /// A depth bucket's parts, each with its tag and its fine offset.
 type Bucket<'a> = Vec<(SpritePart<'a>, Option<u32>, Fine)>;
 
+/// A sprite list in hardware order, front first: its parts, their tags,
+/// their [`Fine`] offsets, and the arena's cards.
+pub(crate) type Placed<'a> = (Vec<SpritePart<'a>>, Vec<Option<u32>>, Vec<Fine>, Vec<crate::arena::Card<'a>>);
+
 /// How far a part's true place is from where the frame draws it, in
 /// 16.16 pixels right and down: the part of a pixel the battle projection
 /// rounds off (`project`), which the smooth motion draws
@@ -71,7 +91,7 @@ pub type Fine = (i32, i32);
 
 impl Default for SpriteList<'_> {
     fn default() -> Self {
-        SpriteList { layers: BUCKETS.map(|n| vec![Vec::new(); n]), count: 0, clip: None, anchor: crate::compose::Anchor::CENTER }
+        SpriteList { layers: BUCKETS.map(|n| vec![Vec::new(); n]), cards: Vec::new(), count: 0, clip: None, anchor: crate::compose::Anchor::CENTER }
     }
 }
 
@@ -96,6 +116,21 @@ impl<'a> SpriteList<'a> {
             }
             let part = self.clipped(part);
             self.layers[layer][bucket as usize].push((part, None, fine));
+            self.count += 1;
+        }
+    }
+
+    /// [`insert_placed_group`](Self::insert_placed_group) for a sprite that
+    /// stands in the arena at `stand`: each part queued is an empty one,
+    /// tagged with its card.
+    fn insert_cards(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>, stand: crate::arena::Stand) {
+        if self.count + group.len() >= MAX_PARTS {
+            return;
+        }
+        for (layer, bucket, part, _) in group {
+            let Some(b) = usize::try_from(bucket).ok().and_then(|k| self.layers[layer].get_mut(k)) else { return };
+            b.push((SpritePart { height: 0, ..part.clone() }, Some(CARD | self.cards.len() as u32), (0, 0)));
+            self.cards.push(crate::arena::Card::new(part, stand, layer == 3));
             self.count += 1;
         }
     }
@@ -152,19 +187,31 @@ impl<'a> SpriteList<'a> {
     /// Parts in hardware order (front first), each part's tag, and each
     /// part's [`Fine`] offset.
     pub fn into_placed_parts(self) -> (Vec<SpritePart<'a>>, Vec<Option<u32>>, Vec<Fine>) {
+        let (parts, tags, fines, _) = self.into_scene();
+        (parts, tags, fines)
+    }
+
+    /// [`into_placed_parts`](Self::into_placed_parts), and the arena's cards,
+    /// each with its place in that order.
+    pub(crate) fn into_scene(mut self) -> Placed<'a> {
         let mut out = Vec::with_capacity(self.count);
         let mut tags = Vec::with_capacity(self.count);
         let mut fines = Vec::with_capacity(self.count);
         for layer in self.layers {
             for bucket in layer.into_iter().rev() {
                 for (part, tag, fine) in bucket.into_iter().rev() {
+                    let card = tag.filter(|t| t & CARD != 0);
+                    if let Some(t) = card {
+                        self.cards[(t & !CARD) as usize].order = out.len();
+                    }
+                    let tag = if card.is_some() { None } else { tag };
                     out.push(part);
                     tags.push(tag);
                     fines.push(fine);
                 }
             }
         }
-        (out, tags, fines)
+        (out, tags, fines, self.cards)
     }
 }
 
@@ -323,7 +370,7 @@ pub fn project_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
 /// What [`project_hud`] rounds off `pos`: on the right-hand player's
 /// console the camera's X goes the other way.
 pub fn project_hud_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
-    let f = project_fine(pos, view);
+    let f = if view.perspective > 0.0 { crate::arena::project(pos, view).1 } else { project_fine(pos, view) };
     FineProjected { x: if view.mirror { f.x + 2 * sub(view.camera.0) } else { f.x }, ..f }
 }
 
@@ -332,7 +379,7 @@ pub fn project_hud_fine(pos: (i32, i32, i32), view: &View) -> FineProjected {
 /// right-hand player's console mirrors after the camera, so a shake moves
 /// these the other way there.
 pub fn project_hud(pos: (i32, i32, i32), view: &View) -> Projected {
-    let p = project(pos, view);
+    let p = if view.perspective > 0.0 { crate::arena::project(pos, view).0 } else { project(pos, view) };
     let cx = view.camera.0 >> 16;
     Projected { x: if view.mirror { p.x + 2 * cx } else { p.x }, ..p }
 }
@@ -651,6 +698,17 @@ pub fn queue_objects<'a>(
                         problems.mark(object_box(&p, &group), what);
                     }
                 }
+            }
+            if view.perspective > 0.0 {
+                // (What is fixed to a navi, its weapon or a barrier over it,
+                // stands where the navi does, so it keeps its place on it.)
+                let owner = b.player(o.alliance & 1).filter(|&owner| {
+                    look.attach.is_some_and(|(parent, _)| parent == owner)
+                        || (o.related[0] == Some(owner) && look.shadow == Shadow::WithSprite && (r.pool == Pool::Actor || is(b, o, EngineKind::ChargeGlow)))
+                });
+                let at = owner.map_or(pos, |owner| b.objects.get(owner).pos);
+                list.insert_cards(group, crate::arena::Stand::at((at.x, at.y, at.z), view));
+                continue;
             }
             list.insert_placed_group(group);
         }

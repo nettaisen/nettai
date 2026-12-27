@@ -561,8 +561,17 @@ impl Shell {
     /// frame (its text by the game's font, or the frames' own), its picture fitted again (its size and density
     /// are theirs: `stage::fit`); one being made ready is made with them.
     pub fn set_enhancements(&mut self, enhancements: Enhancements) {
+        let before = self.settings.enhancements();
         self.settings.set_enhancements(enhancements);
         self.save_settings();
+        // (Only the view: its text and font are as they are, and the camera moves over.)
+        if before != enhancements && before == (Enhancements { perspective: before.perspective, ..enhancements }) {
+            let moves = !self.reduces_motion();
+            if let Some(b) = &mut self.battle {
+                b.stage.set_perspective(enhancements.perspective, moves);
+            }
+            return;
+        }
         if let Some(b) = &mut self.battle
             && let Some(ready) = self.games.ready(&b.game)
         {

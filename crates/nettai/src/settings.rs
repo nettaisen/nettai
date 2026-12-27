@@ -47,6 +47,8 @@ pub struct Settings {
     pub fill_window: bool,
     /// HD chip art: the chips' pictures as the Legacy Collection has them redrawn, where it does.
     pub hd_chip_art: bool,
+    /// Perspective view: the field seen from over its front edge, not from the game's flat view.
+    pub perspective: bool,
     /// 0 to 100.
     pub music: u32,
     pub effects: u32,
@@ -84,6 +86,7 @@ impl Default for Settings {
             smooth_motion: true,
             fill_window: true,
             hd_chip_art: true,
+            perspective: false,
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
@@ -104,11 +107,11 @@ impl Settings {
 
     /// The graphics enhancements battles are drawn with.
     pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
-        nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window, chips: self.hd_chip_art }
+        nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window, chips: self.hd_chip_art, perspective: self.perspective }
     }
 
     pub fn set_enhancements(&mut self, e: nettai_frontend::game::Enhancements) {
-        (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.hd_chip_art) = (e.text, e.hud, e.motion, e.fill, e.chips);
+        (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.hd_chip_art, self.perspective) = (e.text, e.hud, e.motion, e.fill, e.chips, e.perspective);
     }
 }
 

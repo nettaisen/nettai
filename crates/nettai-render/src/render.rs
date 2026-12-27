@@ -48,21 +48,25 @@ pub struct Enhancements {
     /// HD chip art: the chips' pictures as the Legacy Collection has them redrawn (`chip_pictures`), at the output's
     /// resolution; a chip it has none of, or every one where the game wasn't loaded from it, as the game draws it.
     pub chips: bool,
+    /// The perspective view (`arena`): the field as a board seen from over
+    /// its front edge. Another look, not a finer one: not one of
+    /// [`Enhancements::ALL`].
+    pub perspective: bool,
 }
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, chips: false };
-    /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, chips: true };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, chips: false, perspective: false };
+    /// Every enhancement, in the original's flat view.
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, chips: true, perspective: false };
     /// The enhancements by name, as `FromStr` reads them.
-    pub const NAMES: [&str; 5] = ["text", "hud", "motion", "fill", "chips"];
+    pub const NAMES: [&str; 6] = ["text", "hud", "motion", "fill", "chips", "perspective"];
 
     /// Whether the frame has anything finer than its own pixels to draw
-    /// (text, shapes, motion between them), so is worth presenting at more
+    /// (text, shapes, motion between them, the perspective view), so is worth presenting at more
     /// than one output pixel a frame pixel.
     pub fn fine(self) -> bool {
-        self.text || self.hud || self.motion || self.chips
+        self.text || self.hud || self.motion || self.chips || self.perspective
     }
 
     /// Whether the vector font is wanted: for the text, and for the HUD's
@@ -78,7 +82,7 @@ impl std::str::FromStr for Enhancements {
 
     /// "original" (none), "enhanced" (all; "font" too: the tools' `--text`
     /// named it so first), or some of `NAMES` joined by commas
-    /// ("text,hud").
+    /// ("text,hud"; "enhanced,perspective").
     fn from_str(s: &str) -> Result<Enhancements, String> {
         match s {
             "original" | "none" => return Ok(Enhancements::NONE),
@@ -93,6 +97,8 @@ impl std::str::FromStr for Enhancements {
                 "motion" => e.motion = true,
                 "fill" => e.fill = true,
                 "chips" => e.chips = true,
+                "perspective" => e.perspective = true,
+                "enhanced" => e = Enhancements { perspective: e.perspective, ..Enhancements::ALL },
                 _ => return Err(format!("no graphics enhancement {name:?} (original, enhanced, or some of {} joined by commas)", Enhancements::NAMES.join(", "))),
             }
         }
@@ -125,6 +131,9 @@ pub struct Frame {
     /// The squashed and turned sprites the smooth motion draws at
     /// the output's resolution (left out of `pixels`), front first.
     pub overlays: Vec<crate::smooth::Overlay>,
+    /// The field and the battle's objects in the perspective view, which
+    /// `present` draws at the output's resolution (left out of `pixels`).
+    pub arena: Option<Arc<crate::arena::Scene>>,
     /// The drawings (`Bundle::drawings`), for the text layer to have
     /// them rasterized before it draws the first of them (`present`).
     pub drawings: Option<Arc<Vec<nettai_assets::shapes::Drawing>>>,
@@ -174,6 +183,10 @@ pub struct Renderer {
     graphics: GameGraphics,
     background: Layer,
     field: Layer,
+    /// The perspective view's: how deep the print of the field's art lies,
+    /// made when it is first drawn, and what its pictures keep.
+    relief: Option<Vec<crate::arena::Relief>>,
+    board: crate::arena::Board,
     hud: Layer,
     /// BG0, in front of everything: the custom screen's enemy names.
     names: Layer,
@@ -253,6 +266,10 @@ pub struct Renderer {
     /// (the navis' chips, HP numbers, telops, banners, the Program
     /// Advance's names) and the screen's fades stay.
     pub bare: bool,
+    /// How far the camera is from the flat view (0) to the perspective one
+    /// (1), while a host moves it from one to the other: none, where the
+    /// enhancements have it.
+    pub camera: Option<f32>,
     /// The drawings, gathered as they are set.
     drawings: Arc<Vec<nettai_assets::shapes::Drawing>>,
     /// How large the frames are with the window filled (the original's 240
@@ -277,6 +294,8 @@ impl Renderer {
             // game's `hud_priority`, set each frame).
             background: Layer::new(3, 1),
             field: Layer::new(2, 2),
+            relief: None,
+            board: crate::arena::Board::default(),
             hud: Layer { palettes: Palettes::Hud, ..Layer::new(1, 3) },
             names: Layer { palettes: Palettes::Hud, ..Layer::new(0, 0) },
             hud_right: Layer { palettes: Palettes::OtherHud, ..Layer::new(1, 3) },
@@ -300,6 +319,7 @@ impl Renderer {
             scenery: StageClock::default(),
             custom_gauge: true,
             bare: false,
+            camera: None,
             size: compose::Size::ORIGINAL,
         }
     }
@@ -342,6 +362,12 @@ impl Renderer {
         self.stand_in = None;
     }
 
+    /// Draw in the perspective view or the flat one from now on, with the
+    /// other enhancements as they are.
+    pub fn set_perspective(&mut self, on: bool) {
+        self.enhancements.perspective = on;
+    }
+
     pub fn enhancements(&self) -> Enhancements {
         self.enhancements
     }
@@ -379,6 +405,7 @@ impl Renderer {
     pub fn set_graphics(&mut self, graphics: GameGraphics) {
         self.drawings = graphics.drawings();
         self.graphics = graphics;
+        self.relief = None;
         self.problems.recheck();
     }
 
@@ -433,7 +460,7 @@ impl Renderer {
         let x = if field == local { x } else { -x };
         let layer = layers[field as usize];
         let fade = crate::custom::object_fade(b, layer, field).unwrap_or_default();
-        View { camera: (x, y + crate::custom::camera_y(b, layer, field), 0), mirror: local == 1, fade }
+        View { camera: (x, y + crate::custom::camera_y(b, layer, field), 0), mirror: local == 1, fade, ..View::default() }
     }
 
     /// The part of a pixel (16.16) the camera's Y is past its whole
@@ -462,7 +489,8 @@ impl Renderer {
     /// ([`Renderer::view_for`]), the camera left where the fight has it in a
     /// bare frame.
     fn seen(&self, b: &Battle, layers: Layers) -> View {
-        let mut view = Self::view_for(b, self.consoles, layers);
+        let perspective = self.camera.unwrap_or(if self.enhancements.perspective { 1.0 } else { 0.0 });
+        let mut view = View { perspective, size: self.frame_size(), smooth: self.motion(), ..Self::view_for(b, self.consoles, layers) };
         if self.bare {
             let field = crate::seat::field_side(self.consoles, b);
             view.camera.1 -= crate::custom::camera_y(b, layers[field as usize & 1], field);
@@ -514,7 +542,8 @@ impl Renderer {
         }
         let (problems, drawn) = (self.problems.clone(), self.sprite_drawn.clone());
         let camera = self.camera_sub(b, layers);
-        if camera != 0 {
+        // (The arena's camera is between whole pixels itself.)
+        if camera != 0 && frame.arena.is_none() {
             let again = self.draw(b, layers, Smooth { on, lifted: true, ..Smooth::default() });
             frame.lift = Some(Lift { pixels: again.pixels, depth: again.depth, sub: camera });
         }
@@ -596,8 +625,10 @@ impl Renderer {
                 self.background.clear();
                 stage.draw_background(&mut self.background);
                 self.field.clear();
-                // (The lifted drawing's field a pixel up: `Lift`.)
+                // (The lifted drawing's field a pixel up: `Lift`; the
+                // arena's where it stands, its camera moving over it.)
                 let field_view = match smooth.lifted {
+                    _ if view.perspective > 0.0 => View { camera: (0, 0, 0), ..view },
                     true => View { camera: (view.camera.0, view.camera.1 + 0x10000, view.camera.2), ..view },
                     false => view,
                 };
@@ -743,7 +774,7 @@ impl Renderer {
         // numbers' priority 1 where the custom screen is.)
         self.hud.priority = own_game.hud.layout.hud_priority;
         self.hud_right.priority = own_game.hud.layout.hud_priority;
-        let (parts, tags, fines) = list.into_placed_parts();
+        let (parts, tags, fines, cards) = list.into_scene();
         let backdrop = stage.palettes[0][0];
         let scene = &stage;
         // The transformation's fade takes every background palette, a
@@ -799,10 +830,19 @@ impl Renderer {
         // transformation's, and the custom screen's white.)
         let dialogue = if transform != Fade::None { transform } else { crate::custom::sprite_fade(b, field_layer, field).unwrap_or_default() };
         let fades = Fades { stage, hud, hud_past_ranged, other_hud, other_hud_past_ranged, dialogue, sprites, screen: screen_fade(b) };
-        let layers: Vec<&Layer> = match both {
+        let arena = (view.perspective > 0.0).then(|| {
+            let art = &own_game.field;
+            let relief = self.relief.get_or_insert_with(|| crate::arena::Relief::all(art));
+            let panels = crate::arena::Relief::layout(relief, art, b);
+            Arc::new(crate::arena::Scene::new(&view, &self.field, &panels, cards, &fades, self.board.clone()))
+        });
+        let mut layers: Vec<&Layer> = match both {
             true => vec![&self.dialogue, &self.names, &self.names_right, &self.hud, &self.hud_right, &self.field, &self.background],
             false => vec![&self.dialogue, &self.names, &self.hud, &self.field, &self.background],
         };
+        if arena.is_some() {
+            layers.retain(|l| !std::ptr::eq(*l, &self.field));
+        }
         // (The squashed and turned sprites, and those whose true places
         // are between the frame's pixels, at the output's resolution, in
         // the smooth motion: left out of the frame, their places
@@ -869,7 +909,7 @@ impl Renderer {
             Glide { pixels, width, sub: scene.background_sub(), depth: compose::layer_depth(&self.background) }
         });
         let drawings = (!Vec::is_empty(&text)).then(|| self.drawings.clone());
-        let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, drawings };
+        let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, arena, drawings };
         if let Some(p) = self.stand_in.as_ref().filter(|_| stand_in) {
             p.borrow_mut().draw(&mut frame);
         }

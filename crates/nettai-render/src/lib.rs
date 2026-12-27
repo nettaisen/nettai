@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod arena;
 pub mod audit;
 pub mod bundled;
 pub mod chatbox;
