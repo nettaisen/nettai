@@ -131,10 +131,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   the buster at B's, left of A and no higher (so sideways it isn't over the field).
 - **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
   they go round it. A chooses, B or SELECT (Backspace) takes the last pick back, START presses OK from
-  anywhere (it closes the form list first; a keyboard's, Enter, presses what is in focus, and OK while nothing is), R describes, L is the no-running
+  anywhere (it closes the form list first; a keyboard's, Enter, goes from a card in focus to OK, and chooses in the form list), R describes, L is the no-running
   message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.
-- **The focus with a keyboard** shows once a direction or A asks for it, and goes when the mouse is used; with a gamepad
-  it always shows. The number row's keys pick without moving it or showing it.
+- **The focus with a keyboard** shows once a direction or A asks for it, and goes when the mouse or the number row is
+  used; with a gamepad it always shows. The number row's keys leave it where it was.
 - **A key held as the screen changes** is nobody's until it is let go, so a direction held in the fight doesn't move
   the focus as the custom screen opens.
 

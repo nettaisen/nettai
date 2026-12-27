@@ -491,7 +491,6 @@ impl Shell {
         b.stage.player.set_deck(room);
         b.deck.keyed(self.keys.held, self.pad.held(&self.bindings));
         b.stage.player.hide_deck_focus(!b.deck.padded());
-        let held = b.deck.entered(held, self.keys.held, &b.stage.player);
         // (A party battle's switches are asked of the player; the battle's buttons alone go on.)
         let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, held);
         let ran = b.stage.advance(now, buttons.keys(), &mut self.keys.pressed);

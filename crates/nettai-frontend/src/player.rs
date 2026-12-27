@@ -370,13 +370,17 @@ impl Player {
             None => return false,
         };
         let Some(layer) = self.session.driver.layer_mut(side).filter(|l| !l.is_up() || (over_list && l.list_stage().is_some())) else { return false };
+        if let Some(deck) = &mut self.deck {
+            deck.moved = false;
+        }
         layer.point(Gesture::Press(target));
         true
     }
 
     /// With `hides`, the deck has nothing in focus on the custom screen until
-    /// a key asks for it (a direction, A), and again once the pointer was
-    /// used: a keyboard's, whose chips have keys of their own.
+    /// a key asks for it (a direction, A), and again once the pointer or the
+    /// number row was used: a keyboard's, whose chips have keys of their own.
+    /// START then goes from what is in focus to OK before it presses it.
     pub fn hide_deck_focus(&mut self, hides: bool) {
         if let Some(deck) = &mut self.deck {
             deck.hides = hides;

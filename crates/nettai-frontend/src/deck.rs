@@ -285,9 +285,9 @@ pub struct Deck {
     on_tab: bool,
     /// Nothing is in focus among the cards until the keys ask for it
     /// (`Player::hide_deck_focus`), and they have, since the screen opened
-    /// and the pointer was last used.
+    /// and the pointer or the number row was last used.
     pub hides: bool,
-    moved: bool,
+    pub moved: bool,
 }
 
 /// Where the deck's parts are.
@@ -975,13 +975,16 @@ impl Deck {
         match mode {
             Mode::Battle => {}
             Mode::Cards => {
-                // (OK says its key, which sends the picks at once: it doesn't
-                // take the cursor there first, as the game's own screen does.)
+                let focus = self.focus(&p, layer);
+                // (OK says its key, which sends the picks at once; from a
+                // card a keyboard is on, it goes to OK first, as the game's
+                // own screen has it.)
                 if pressed.contains(Keys::START) {
-                    self.send(Gesture::Click(Some(Target::Slot(OK_SLOT))), layer);
+                    let ok = Target::Slot(OK_SLOT);
+                    let goes = self.hides && focus.is_some_and(|f| f != ok);
+                    self.send(if goes { Gesture::Over(ok) } else { Gesture::Click(Some(ok)) }, layer);
                     return Keys::empty();
                 }
-                let focus = self.focus(&p, layer);
                 out -= DIRECTIONS | Keys::START;
                 let direction = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT].into_iter().find(|&k| repeat.contains(k));
                 let Some(focus) = focus else {
@@ -1021,12 +1024,14 @@ impl Deck {
                 } else if free.intersects(Keys::DOWN | Keys::RIGHT) {
                     out |= Keys::DOWN;
                 }
-                if pressed.contains(Keys::A)
+                // (A keyboard's Enter chooses in it as A does.)
+                let chooses = if self.hides { Keys::A | Keys::START } else { Keys::A };
+                if pressed.intersects(chooses)
                     && let Some(focus) = self.focus(&p, layer)
                 {
                     layer.point(Gesture::Click(Some(focus)));
                 }
-                out -= Keys::A;
+                out -= chooses;
             }
             Mode::Reading => {
                 // (The whole text shows at once: the box is through it as

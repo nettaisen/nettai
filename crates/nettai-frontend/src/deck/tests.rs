@@ -645,7 +645,8 @@ fn the_buttons_beside_the_hand_have_keys() {
 }
 
 /// Where the focus hides, a direction or A shows it where it was before
-/// anything goes by it, and the number row leaves it as it is, shown or not.
+/// anything goes by it, and the number row and the pointer hide it again.
+/// START goes from a card to OK, and from OK or nothing sends the picks.
 #[test]
 fn the_focus_hides_until_a_key_asks() {
     for game in ["exe4", "exe5", "exe6"] {
@@ -663,13 +664,36 @@ fn the_focus_hides_until_a_key_asks() {
         assert_eq!(at(&p), Some(Target::Slot(1)), "{game}");
         p.press_key(2);
         press(&mut p, Keys::empty());
-        assert_eq!((at(&p), picks(&p).len()), (Some(Target::Slot(1)), 0), "{game}");
+        assert_eq!((at(&p), picks(&p).len()), (None, 0), "{game}");
+        press(&mut p, Keys::LEFT);
+        assert_eq!(at(&p), Some(Target::Slot(1)), "{game}");
         click(&mut p, Target::Slot(0));
         assert_eq!((at(&p), picks(&p).len()), (None, 1), "{game}");
         press(&mut p, Keys::A);
         assert_eq!(picks(&p).len(), 1, "{game}");
         assert!(at(&p).is_some(), "{game}");
+        press(&mut p, Keys::START);
+        assert_eq!(at(&p), Some(Target::Slot(nettai_battle::custom::screen::OK_SLOT)), "{game}");
+        assert!(chooses(&p), "{game}");
+        press(&mut p, Keys::START);
+        assert!(!chooses(&p), "{game}");
     }
+}
+
+/// A keyboard's START chooses in the form list, once its key has opened it.
+#[test]
+fn start_chooses_a_form() {
+    let mut p = player("exe6", &PLAIN, "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]", WIDE);
+    p.hide_deck_focus(true);
+    until(&mut p, "the custom screen", chooses);
+    p.press_key(10);
+    until(&mut p, "the list", |p| focus(p).is_some_and(|i| matches!(i.target, Some(Target::Form(_)))));
+    for _ in 0..40 {
+        p.tick(Keys::empty());
+    }
+    press(&mut p, Keys::START);
+    until(&mut p, "the form", |p| item(p, |i| i.kind == Kind::FormTab).is_some_and(|i| i.form.is_some()));
+    until(&mut p, "the cards again", chooses);
 }
 
 /// SELECT takes the last pick back, one a press.

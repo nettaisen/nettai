@@ -30,7 +30,7 @@ use web_time::Instant;
 pub struct DeckState {
     /// The items as the window has them, and what they were made of.
     shown: Rc<VecModel<DeckItem>>,
-    made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool, bool)>,
+    made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool)>,
     glides: Glides,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
@@ -44,8 +44,6 @@ pub struct DeckState {
     keyed: bool,
     /// A gamepad was used since the keyboard last was.
     padded: bool,
-    /// The keyboard's START is held: whether as A ([`DeckState::entered`]).
-    enters: Option<bool>,
     /// The picks' icons over the navi, as the window has them (`Player::picked_icons`).
     stack: Vec<(ChipHandle, i32, i32)>,
 }
@@ -320,15 +318,13 @@ impl DeckState {
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
         let focus = !room.touch || self.keyed;
-        // (Enter presses what is in focus: OK says it is its key while nothing is.)
-        let elsewhere = focus && !self.padded && items.iter().any(|i| i.focus && i.kind != Kind::Ok);
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
             .iter()
             .zip(moved)
             .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) })
             .collect();
-        let of = (items, moved, made.held, made.lang, focus, elsewhere);
+        let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
         if self.made_of.as_ref() == Some(&of) && !emotion && !party {
             return;
@@ -340,9 +336,6 @@ impl DeckState {
             let mut item = self.item(b, side, item, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
-            if elsewhere && item.kind == DeckKind::Ok {
-                item.hint = Default::default();
-            }
             now[row] = item;
         }
         for (row, item) in now.into_iter().enumerate() {
@@ -561,20 +554,6 @@ impl DeckState {
     /// A gamepad is what is played with: the focus always shows, as it is all a gamepad has.
     pub fn padded(&self) -> bool {
         self.padded
-    }
-
-    /// The buttons held, the keyboard's START (Enter) as A while something is in focus: it presses that, and OK
-    /// where nothing does. What it was as it went down it is until it is let go.
-    pub fn entered(&mut self, held: Buttons, keys: Buttons, player: &Player) -> Buttons {
-        if !keys.contains(Buttons::START) {
-            self.enters = None;
-            return held;
-        }
-        let picks = player.deck_items().iter().any(|i| i.focus);
-        match *self.enters.get_or_insert(picks) {
-            true => (held - Buttons::START) | Buttons::A,
-            false => held,
-        }
     }
 }
 

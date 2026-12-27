@@ -363,37 +363,38 @@ component Card inherits Rectangle {
         vertical-alignment: center;
     }
 
-    // Regular: the game's tag, a tab on the card's top edge, its corner cut as the card's is (off it by no more than the
-    // rows are apart).
+    // Regular: the game's tag, a tab down the card's left edge from its top, its corner cut as the card's is (off it by
+    // no more than the cards are apart).
     Rectangle {
-        x: 0;
-        y: -8px;
-        width: 30px;
-        height: 9px;
+        x: -8px;
+        y: 0;
+        width: 9px;
+        height: 36px;
         visible: root.item.regular;
         Path {
             width: 100%;
             height: 100%;
-            viewbox-width: 30;
-            viewbox-height: 9;
+            viewbox-width: 9;
+            viewbox-height: 36;
             fill: Theme.reg;
             MoveTo { x: 0; y: 0; }
-            LineTo { x: 25; y: 0; }
-            LineTo { x: 30; y: 5; }
-            LineTo { x: 30; y: 9; }
-            LineTo { x: 0; y: 9; }
+            LineTo { x: 9; y: 0; }
+            LineTo { x: 9; y: 36; }
+            LineTo { x: 5; y: 36; }
+            LineTo { x: 0; y: 31; }
             Close { }
         }
-        Text {
-            x: 4px;
-            y: 0;
-            height: parent.height;
-            text: "REG";
+        for letter[k] in ["R", "E", "G"]: Text {
+            x: 0;
+            y: 1px + k * 10px;
+            width: parent.width;
+            height: 10px;
+            text: letter;
             color: white;
             font-family: Theme.mono;
-            font-size: 9px;
+            font-size: 10px;
             font-weight: 700;
-            letter-spacing: 0.5px;
+            horizontal-alignment: center;
             vertical-alignment: center;
         }
     }
