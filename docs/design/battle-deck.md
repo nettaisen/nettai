@@ -62,7 +62,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **HD chip art** (Settings, Video, Graphics enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
   redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`), read from the install and scaled to the size
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
-  the gallery hasn't (some of EXE5's Giga chips, BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
+  the gallery hasn't (EXE5's OmegaRkt, BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
   A form's art is the gallery's too (`builds/portraits.toml` says which picture, and the part of it): at the end of its
   row in the list of Crosses, on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
@@ -76,7 +76,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   EXE4's other Giga chips, and EXE5's with the same pictures (BugCharge, BugCurse, HolyDrem), are our own copies
   (`chip_pictures::bundled`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
   on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd and LeadRaid are our own copies too,
-  from the item cards that give them (the collection has the cards), without the cards' captions.
+  from the item cards that give them (the collection has the cards), without the cards' captions. Its BassAnly, Phoenix and DethPhnx are
+  known only as printed in a guide: the print's dots are taken off by networks taught on the gallery's pictures printed so,
+  its lines drawn over, and the colors made the game's. Its Bass is BassAnly's in Bass's colors.
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight

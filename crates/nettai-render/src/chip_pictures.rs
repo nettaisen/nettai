@@ -39,8 +39,12 @@ pub fn bundled(game: &str, key: &str) -> Option<&'static [u8]> {
         ("exe4", "prix_power") => art!("prix_power"),
         ("exe4", "red_sun") => art!("red_sun"),
         ("exe4", "signal_red") => art!("signal_red"),
+        ("exe5", "bass") => art!("exe5_bass"),
+        ("exe5", "bass_anomaly") => art!("exe5_bass_anomaly"),
         ("exe5", "chaos_lord") => art!("chaos_lord"),
+        ("exe5", "death_phoenix") => art!("death_phoenix"),
         ("exe5", "leader_raid") => art!("leader_raid"),
+        ("exe5", "phoenix") => art!("phoenix"),
         _ => return None,
     })
 }
@@ -329,7 +333,7 @@ mod tests {
             let art = unpacked(bundled("exe4", key).unwrap()).unwrap();
             assert_eq!([art.width as usize, art.height as usize], ART, "{key}");
         }
-        assert!(bundled("exe5", "bass").is_none(), "EXE5's is another picture");
+        assert_ne!(bundled("exe5", "bass"), bundled("exe4", "bass"), "EXE5's is another picture");
         assert!(bundled("exe4", "cannon").is_none());
     }
 
