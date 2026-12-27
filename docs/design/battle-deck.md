@@ -77,10 +77,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   (`chip_pictures::bundled`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
   on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd and LeadRaid are our own copies too,
   from the item cards that give them (the collection has the cards), without the cards' captions. Its BassAnly, Phoenix and DethPhnx are
-  known only as printed in a guide: the print's dots are taken off by networks taught on the gallery's pictures printed so,
-  its lines drawn over, and the colors made the game's. Its Bass is BassAnly's in Bass's colors.
-  Its OmegaRkt too is known only from a small scan of a guide's page: it is restored from the scan, and laid
-  over it to match.
+  known only as printed in a guide, and OmegaRkt only from a small scan of a guide's page: they are restored from the
+  scans, laid over them to match, and the first three given the game's colors. Its Bass is BassAnly's in Bass's colors.
 - **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
   a press takes it back.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
