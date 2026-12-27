@@ -239,6 +239,21 @@ component Focus inherits Rectangle {
     border-color: Theme.cursor;
 }
 
+// The number row's key that presses a card or a button, centered under it. (None with a gamepad, which has no such keys.)
+component KeyUnder inherits Text {
+    in property <string> key;
+    height: 14px;
+    visible: root.key != "" && !Nav.pad;
+    text: root.key;
+    color: Theme.text;
+    opacity: 0.75;
+    font-family: Theme.mono;
+    font-size: 12px;
+    font-weight: 700;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
 // A chip's card: the icon the game's own screen has for it by its name, to go along the hand by; its art whole under
 // them; its code, element and damage at the foot. Its place in the picks is at the art's corner. A narrow card (a phone's
 // held sideways) has the code by the icon and the name under the art.
@@ -246,6 +261,8 @@ component Card inherits Rectangle {
     in property <DeckItem> item;
     property <color> class: root.item.class == DeckClass.mega ? Theme.mega : root.item.class == DeckClass.giga ? Theme.giga : root.item.class == DeckClass.dark ? Theme.bug : Theme.line;
     property <bool> blank: root.item.kind == DeckKind.blank;
+    // (Picked, it is wholly in the picks' color.)
+    property <bool> chosen: root.item.picked > 0;
     property <bool> narrow: self.width < 56px;
     property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
     property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
@@ -259,8 +276,8 @@ component Card inherits Rectangle {
         duration: Theme.quick;
     }
     Ground {
-        background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.item.picked > 0 ? Theme.raised : Theme.shade;
-        line-now: root.blank ? Theme.line.with-alpha(0.4) : root.item.picked > 0 ? Theme.action : root.class;
+        background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.chosen ? Theme.action : Theme.shade;
+        line-now: root.blank ? Theme.line.with-alpha(0.4) : root.chosen ? Theme.action : root.class;
         seq: root.item.picked;
         over: root.item.over;
     }
@@ -307,6 +324,7 @@ component Card inherits Rectangle {
         width: parent.width - self.x - (root.narrow ? 1px : 3px);
         height: root.narrow ? 13px : root.icon;
         text: root.item.text;
+        color: root.chosen ? Theme.action-ink : Theme.text;
         size: parent.width < 70px ? 11px : 12px;
         horizontal-alignment: root.narrow ? center : left;
     }
@@ -316,7 +334,7 @@ component Card inherits Rectangle {
         y: (root.narrow ? 3px : parent.height - root.foot - 2px) + CodeText.drop(root.item.code) * self.font-size;
         height: root.narrow ? root.icon : root.foot;
         text: root.item.code;
-        color: Theme.code;
+        color: root.chosen ? Theme.action-ink : Theme.code;
         font-family: Theme.mono;
         font-size: root.narrow ? 12px : parent.width < 70px ? 11px : 13px;
         font-weight: 700;
@@ -338,7 +356,7 @@ component Card inherits Rectangle {
         y: parent.height - root.foot - 2px;
         height: root.foot;
         text: root.item.damage;
-        color: Theme.text;
+        color: root.chosen ? Theme.action-ink : Theme.text;
         font-family: Theme.mono;
         font-size: root.narrow ? 10px : code.font-size;
         font-weight: 700;
@@ -355,17 +373,24 @@ component Card inherits Rectangle {
         background: Theme.reg;
     }
 
+    KeyUnder {
+        x: 0;
+        y: parent.height + 3px;
+        width: parent.width;
+        key: root.blank ? "" : root.item.hint.key;
+    }
+
     // Its place in the picks, once it is picked: in its icon's.
     Rectangle {
         x: 3px;
         y: 3px;
         width: root.icon;
         height: root.icon;
-        visible: root.item.picked > 0;
-        background: Theme.action;
+        visible: root.chosen;
+        background: Theme.action-ink;
         Text {
             text: root.item.picked;
-            color: Theme.action-ink;
+            color: Theme.action;
             font-family: Theme.mono;
             font-size: root.icon < 20px ? 12px : 16px;
             font-weight: 700;
@@ -461,6 +486,9 @@ component DeckButton inherits Rectangle {
     // (The Cross button, with one chosen.)
     property <bool> holds: root.tab && root.item.text != "";
     property <bool> chosen: root.item.picked > 0 || root.item.on || root.holds;
+    // (A pick, as a card's is: wholly in its color.)
+    property <bool> picked: root.item.picked > 0;
+    property <color> ink: root.picked ? Theme.action-ink : Theme.text;
     property <bool> pictured: root.item.picture.width > 0;
     property <bool> tall: self.height > 80px;
     // (A form's redrawn art fills a low button, its name on a band at the foot.)
@@ -476,7 +504,7 @@ component DeckButton inherits Rectangle {
         duration: Theme.quick;
     }
     Ground {
-        background-now: root.chosen ? Theme.raised : Theme.shade;
+        background-now: root.picked ? Theme.action : root.chosen ? Theme.raised : Theme.shade;
         line-now: root.chosen ? Theme.action : root.item.kind == DeckKind.chip ? Theme.bug : Theme.line;
         seq: root.item.picked + (root.item.on ? 100 : 0);
         over: root.item.over;
@@ -527,13 +555,15 @@ component DeckButton inherits Rectangle {
     property <length> text-x: root.tall || root.filled || !root.pictured ? 6px : 8px + root.side;
     property <length> side: min(48px, root.width * 0.33, (root.height - 8px) * 7 / 6);
     property <bool> two: root.figures != "" && !root.tall;
+    property <bool> keyed: root.item.hint.key != "" && !Nav.pad;
     Line {
         x: root.text-x;
         y: root.filled ? parent.height - root.band : root.tall ? (root.pictured ? parent.height - 34px : 0px) : root.two ? parent.height / 2 - 18px : 0px;
-        width: parent.width - self.x - 5px;
+        width: parent.width - self.x - (root.keyed && root.pictured && !root.tall && !root.filled ? 20px : 5px);
         height: root.filled ? root.band : root.tall ? (root.pictured ? 28px : parent.height) : root.two ? 18px : parent.height;
         // (A form's and a chip's names as the game has them; the app's own words in capitals.)
         text: root.named ? root.word : I18n.upper(root.word);
+        color: root.filled ? Theme.text : root.ink;
         opacity: root.strength;
         size: root.width < 130px ? 12px : 13px;
         horizontal-alignment: root.tall || root.filled || !root.pictured ? center : left;
@@ -547,11 +577,35 @@ component DeckButton inherits Rectangle {
         horizontal-alignment: root.tall ? right : root.pictured ? left : center;
         text: root.figures;
         opacity: root.strength;
-        color: Theme.code;
+        color: root.picked ? Theme.action-ink : Theme.code;
         font-family: Theme.mono;
         font-size: 13px;
         font-weight: 700;
         vertical-alignment: center;
+    }
+
+    if root.tall: KeyUnder {
+        x: 0;
+        y: parent.height + 3px;
+        width: parent.width;
+        key: root.item.hint.key;
+    }
+
+    // (One over another has it in its corner, on its art's own ground.)
+    if root.keyed && !root.tall: Rectangle {
+        x: parent.width - self.width - 4px;
+        y: 4px;
+        width: 14px;
+        height: 14px;
+        background: root.filled ? Theme.shade : transparent;
+        Text {
+            text: root.item.hint.key;
+            color: root.ink;
+            opacity: 0.75;
+            font-family: Theme.mono;
+            font-size: 12px;
+            font-weight: 700;
+        }
     }
 
     Rectangle {
@@ -559,11 +613,11 @@ component DeckButton inherits Rectangle {
         y: 0;
         width: 18px;
         height: 18px;
-        visible: root.item.picked > 0;
-        background: Theme.action;
+        visible: root.picked;
+        background: Theme.action-ink;
         Text {
             text: root.item.picked;
-            color: Theme.action-ink;
+            color: Theme.action;
             font-family: Theme.mono;
             font-size: 13px;
             font-weight: 700;

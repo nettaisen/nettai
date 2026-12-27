@@ -25,7 +25,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 | Item | On the custom screen | In the fight |
 |---|---|---|
-| Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
+| Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and looking as it did there. The chips not picked are gone |
 | By OK, at the cards' end (upright at OK's left) | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom: with a keyboard, a gamepad or a mouse a tab that drops from the gauge as it is full; by touch a button, dim till then, where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends of the five it can, with a mark for each, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
@@ -115,8 +115,12 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 - **Mouse**: a click is a click on the picture's own targets. In the fight Custom, the next chip and the switches take
   clicks; moving and the buster are the keyboard's.
-- **The number row**: 1 to 9 and 0 pick the hand's first ten, and take them back, in either layout
-  (`Player::press_slot`), where the player has bound the key to nothing.
+- **The number row**: 1 to 9 and 0 pick the chips and press the buttons in the hand's ten cells, and take them back; - and
+  = press the buttons beside them (the Cross list's, which opens and closes it, and Beast Out's; Unite's by -, with no
+  list in its games), in either layout (`Player::press_key`), where the player has bound the key to nothing. In a window
+  each has its key under it, or in its corner where one is over another; none with a gamepad.
+- **A chip picked** is wholly in the action's color, its place in the picks in its icon's; in the fight's queue
+  it is a card as any.
 - **Touch**: the same, and the fight's pad: a solid cross of four directions (there is no diagonal in the games) and
   the buster. The pad takes each finger for itself, and a thumb that slides past the cross keeps its direction.
   Held sideways the cross is wider than the column, and the queue starts after it, up to the buster; upright the pad,
@@ -125,7 +129,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   the same one (`CrossKey`, `ui/cross.slint`), of the same size in the same place; Custom is at R's, the next chip at A's,
   the buster at B's, left of A and no higher (so sideways it isn't over the field).
 - **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
-  they go round it. A chooses, B takes the last pick back, START goes to OK, R describes, L is the no-running
+  they go round it. A chooses, B takes the last pick back, START presses OK from
+  anywhere (it closes the form list first), R describes, L is the no-running
   message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.
 - **A key held as the screen changes** is nobody's until it is let go, so a direction held in the fight doesn't move
   the focus as the custom screen opens.

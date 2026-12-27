@@ -254,7 +254,7 @@ fn a_turn_is_played() {
                 let items = p.deck_items();
                 apart(&items, room);
                 let shown: Vec<(u8, bool)> = items.iter().filter(|i| i.kind == Kind::Chip).map(|i| (i.picked, i.dim)).collect();
-                assert_eq!(shown, [(2, false)], "{label}: the queue is the chip after the next one");
+                assert_eq!(shown, [(0, false)], "{label}: the queue is the chip after the next one");
                 let next = item(&p, |i| i.kind == Kind::Next).unwrap();
                 assert!(next.chip.is_some() && !next.dim && next.keys == Keys::A, "{label}: {next:?}");
                 assert_eq!(items.iter().any(|i| i.kind == Kind::Buster), room.touch, "{label}: the pad is touch's");
@@ -506,10 +506,30 @@ fn the_strip_says_the_turn() {
     assert!(gauge(&p) > 0);
 }
 
-/// OK, from wherever the cursor is.
+/// Sends the hand: START alone on the deck; on the game's own screen it goes
+/// to OK, which A presses.
 fn sends(p: &mut Player) {
+    let deck = !p.deck_items().is_empty();
     press(p, Keys::START);
-    press(p, Keys::A);
+    if !deck {
+        press(p, Keys::A);
+    }
+}
+
+/// START sends the picks from wherever the focus is.
+#[test]
+fn start_sends_the_picks() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &PLAIN, "", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        assert!(p.press_key(0) && !focus(&p).is_some_and(|i| i.kind == Kind::Ok), "{game}");
+        press(&mut p, Keys::empty());
+        let picked = picks(&p);
+        press(&mut p, Keys::START);
+        assert!(!p.battle().presented(0).is_some_and(|s| s.screen.phase == Phase::Choosing), "{game}");
+        until(&mut p, "the fight", fights);
+        assert_eq!((picked.len(), item(&p, |i| i.kind == Kind::Next).unwrap().chip.is_some()), (1, true), "{game}");
+    }
 }
 
 /// The last turn's strip says so, and in its fight the time left, which it
@@ -560,18 +580,18 @@ fn the_last_turn_is_timed() {
     }
 }
 
-/// The number row's slots: each picks its chip and takes it back, on the
+/// The number row's keys: each picks its chip and takes it back, on the
 /// deck and on the game's own screen; nothing past the hand, over a
 /// description or in the fight.
 #[test]
-fn a_slot_is_pressed_by_its_number() {
+fn a_chip_is_picked_by_its_number() {
     for room in [Some(WIDE), None] {
         let mut p = player("exe6", &PLAIN, "", WIDE);
         p.set_deck(room);
-        assert!(!p.press_slot(0), "before the custom screen");
+        assert!(!p.press_key(0), "before the custom screen");
         until(&mut p, "the custom screen", chooses);
         let mut slot = |s: u8| {
-            let took = p.press_slot(s);
+            let took = p.press_key(s);
             for _ in 0..4 {
                 p.tick(Keys::empty());
             }
@@ -583,7 +603,7 @@ fn a_slot_is_pressed_by_its_number() {
         let before = slot(9);
         assert_eq!(slot(9), before, "no chip there");
         press(&mut p, Keys::R);
-        assert!(!p.press_slot(1), "a description is read");
+        assert!(!p.press_key(1), "a description is read");
         for _ in 0..40 {
             p.tick(Keys::empty());
         }
@@ -591,8 +611,39 @@ fn a_slot_is_pressed_by_its_number() {
         until(&mut p, "the chips again", chooses);
         sends(&mut p);
         until(&mut p, "the fight", fights);
-        assert!(!p.press_slot(1), "in the fight");
+        assert!(!p.press_key(1), "in the fight");
     }
+}
+
+/// The two keys after the number row's ten press the buttons beside the hand,
+/// each the one that says so: EXE6's Cross list, which its key closes again,
+/// and Beast Out; in a game with no form list, the only one.
+#[test]
+fn the_buttons_beside_the_hand_have_keys() {
+    let keys = |p: &Player| p.deck_items().iter().filter(|i| i.key.is_some_and(|k| k >= 10)).map(|i| (i.kind == Kind::FormTab, i.key.unwrap())).collect::<Vec<_>>();
+    let crosses = "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]";
+    for room in [Some(WIDE), None] {
+        let mut p = player("exe6", &PLAIN, crosses, WIDE);
+        p.set_deck(room);
+        until(&mut p, "the custom screen", chooses);
+        if room.is_some() {
+            let mut found = keys(&p);
+            found.sort_by_key(|k| k.1);
+            assert_eq!(found, [(true, 10), (false, 11)]);
+        }
+        let up = |p: &Player| p.session().driver.layers()[0].is_some_and(|l| l.list_stage().is_some());
+        for open in [true, false] {
+            assert!(p.press_key(10), "{room:?}");
+            for _ in 0..40 {
+                p.tick(Keys::empty());
+            }
+            assert_eq!(up(&p), open, "{room:?}");
+        }
+        assert!(!p.press_key(12), "{room:?}");
+    }
+    let mut p = player("exe5", &PLAIN, "", WIDE);
+    until(&mut p, "the custom screen", chooses);
+    assert_eq!(keys(&p), [(false, 10)]);
 }
 
 /// A party battle's switches are on the deck, on the custom screen and in the
@@ -835,8 +886,6 @@ fn a_key_held_over_waits_to_be_let_go() {
         p.tick(Keys::RIGHT);
     }
     assert_ne!(focus(&p).unwrap().target, Some(Target::Slot(1)));
-    press(&mut p, Keys::START);
-    assert_eq!(focus(&p).unwrap().target, Some(Target::Slot(OK_SLOT)));
 }
 
 /// The chips picked are over the player's navi while the custom screen is

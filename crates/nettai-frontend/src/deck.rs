@@ -158,6 +158,9 @@ pub struct Item {
     /// The slot of the custom screen a chip was dealt in, in the fight too: a
     /// host can follow a chip from place to place by it.
     pub slot: Option<u8>,
+    /// The key of the number row that presses it (`Player::press_key`), on
+    /// the custom screen.
+    pub key: Option<u8>,
     pub code: Option<char>,
     pub damage: ShownDamage,
     /// What the navi adds to the next chip's damage, and whether it doubles
@@ -167,7 +170,8 @@ pub struct Item {
     pub form: Option<FormHandle>,
     /// The form's alternate (EXE5's Chaos Unison).
     pub alternate: bool,
-    /// Its place among the picks, from 1; a chosen form's is 1.
+    /// Its place among the picks on the custom screen, from 1; a chosen
+    /// form's is 1.
     pub picked: u8,
     /// It is in the column of buttons beside the cards (a chip there: a dark
     /// chip or the like, offered).
@@ -212,6 +216,7 @@ impl Item {
             keys: Keys::empty(),
             chip: None,
             slot: None,
+            key: None,
             code: None,
             damage: ShownDamage::None,
             bonus: 0,
@@ -567,10 +572,10 @@ impl Deck {
     }
 
     /// The hand in the fight, by the slot each chip left was picked from: the
-    /// slot, the chip's place in the hand and its place from the next (1).
+    /// slot and the chip's place in the hand, the next one first.
     /// (A chip the hand made of others, a Program Advance, is in the place of
     /// the first of them.)
-    fn hand(&self, b: &Battle, side: u8) -> Vec<(u8, usize, u8)> {
+    fn hand(&self, b: &Battle, side: u8) -> Vec<(u8, usize)> {
         let hand = &b.hands[side as usize & 1];
         let left = b.player(side).map_or(0, |r| b.objects.get(r).chips_held as usize);
         let (dealt, picks) = &self.hand_of;
@@ -585,9 +590,9 @@ impl Deck {
                 // (More chips than picks, or picks that were no cards: the
                 // first place none of the hand's is in.)
                 let slot = picks.get(j).copied().filter(|&s| (s as usize) < dealt.len());
-                let taken = |s: u8| out.iter().any(|&(t, _, _)| t == s);
+                let taken = |s: u8| out.iter().any(|&(t, _)| t == s);
                 if let Some(slot) = slot.filter(|&s| !taken(s)).or_else(|| (0..HAND as u8).find(|&s| !taken(s) && !picks.contains(&s))) {
-                    out.push((slot, k, (k - hand.cursor as usize + 1) as u8));
+                    out.push((slot, k));
                 }
             }
         }
@@ -768,6 +773,15 @@ impl Deck {
             }
             false => Item::new(Kind::Waiting, places.ok),
         });
+        // The keys that press them.
+        let keyed = |i: &Item| match i.kind {
+            Kind::FormTab => pressed_by(p, Pressed::FormTab),
+            Kind::Chip | Kind::Button(_) => pressed_by(p, Pressed::Slot(i.slot?)),
+            _ => None,
+        };
+        for item in out.iter_mut().filter(|_| takes) {
+            item.key = keyed(item);
+        }
         // What is being read, over the field's foot.
         match layer.sub {
             Sub::Description { chip, form, chatbox, .. } if chatbox.is_open() => out.push(Item { chip, form, ..Item::new(Kind::Description, places.description) }),
@@ -851,21 +865,21 @@ impl Deck {
         // Pick `k` of the hand, dealt in slot `s`, as the card at `at`.
         let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
         let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
-        let card = |s: usize, k: usize, place: u8, at: Place| {
+        let card = |s: usize, k: usize, at: Place| {
             let regular = own(s, k).is_some() && self.hand_of.0[s].regular;
-            Item { slot: Some(s as u8), picked: place, regular, code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), regular, code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
         let count = left.len().saturating_sub(1).max(1) as f32;
         let cell = self.room.places(self.ended).split(HAND + 2, places.rows).next().unwrap_or(places.cards);
         let queued = cell.w.min((places.cards.w - places.gap * (count - 1.0)) / count);
-        for (j, &(s, k, place)) in left.iter().skip(1).enumerate() {
+        for (j, &(s, k)) in left.iter().skip(1).enumerate() {
             let x = places.cards.right() - (queued + places.gap) * (j + 1) as f32 + places.gap;
-            out.push(card(s as usize, k, place, Place::new(x, places.cards.y, queued, cell.h)));
+            out.push(card(s as usize, k, Place::new(x, places.cards.y, queued, cell.h)));
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
-        if let (Some(&(s, k, _)), Some(r)) = (left.first(), b.player(side)) {
+        if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
             next = Item { slot: Some(s), code: code(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
@@ -945,14 +959,17 @@ impl Deck {
         let (pressed, repeat) = (self.joypad.pressed, self.joypad.repeat);
         // (Nothing of the deck's hides: SELECT has nothing to do.)
         let mut out = free - Keys::SELECT;
-        if pressed.contains(Keys::START) {
-            self.on_tab = false;
-        }
         match mode {
             Mode::Battle => {}
             Mode::Cards => {
+                // (OK says its key, which sends the picks at once: it doesn't
+                // take the cursor there first, as the game's own screen does.)
+                if pressed.contains(Keys::START) {
+                    self.gesture(Gesture::Click(Some(Target::Slot(OK_SLOT))), layer);
+                    return Keys::empty();
+                }
                 let focus = self.focus(&p, layer);
-                out -= DIRECTIONS;
+                out -= DIRECTIONS | Keys::START;
                 let direction = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT].into_iter().find(|&k| repeat.contains(k));
                 let Some(focus) = focus else {
                     // (Off everything: back to where the keys were.)
@@ -1001,6 +1018,29 @@ impl Deck {
         }
         out
     }
+}
+
+/// What a key of the number row presses on the custom screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pressed {
+    Slot(u8),
+    FormTab,
+}
+
+/// What key `k` of the number row presses: 1 to 0 the ten cells, and the two
+/// after them (- and =) the buttons at their end, the form list's first where
+/// the game has one.
+pub(crate) fn pressed(p: &Presented, k: u8) -> Option<Pressed> {
+    let ends = [has_list(p).then_some(Pressed::FormTab), Some(Pressed::Slot(SPECIAL_SLOT))];
+    match k as usize {
+        cell if cell < HAND + 2 => Some(Pressed::Slot(k)),
+        end => ends.into_iter().flatten().nth(end - (HAND + 2)),
+    }
+}
+
+/// The key that presses `what`.
+fn pressed_by(p: &Presented, what: Pressed) -> Option<u8> {
+    (0..=SPECIAL_SLOT).find(|&k| pressed(p, k) == Some(what))
 }
 
 /// Whether the side's screen has a form list (EXE6's Crosses).

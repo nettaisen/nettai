@@ -1871,10 +1871,10 @@ impl App {
                     self.scroll_kept(action);
                 }
             } else if self.shell.bindings.of_key(code).is_empty() && !repeat {
-                // (The number row picks the hand's chips.)
-                if let Some(slot) = crate::input::hand_slot(code)
+                // (The number row picks the hand's chips, and presses the buttons beside them.)
+                if let Some(place) = crate::input::row_place(code)
                     && let Some(b) = &mut self.shell.battle
-                    && b.stage.player.press_slot(slot)
+                    && b.stage.player.press_key(place)
                 {
                     self.shell.keys.pressed.push(now);
                     return true;

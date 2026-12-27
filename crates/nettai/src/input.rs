@@ -231,6 +231,12 @@ impl Bindings {
         key.unwrap_or_default()
     }
 
+    /// The cap of the key at a place of the number row ([`row_place`]); empty where the player has bound it to a button.
+    pub fn row_cap(&self, place: u8) -> String {
+        let key = NUMBER_ROW.get(place as usize).filter(|&&key| self.of_key(key).is_empty());
+        key.map(|&key| tayne::input::key_cap(&key_name(key))).unwrap_or_default()
+    }
+
     /// How the hints draw the first of a pad's inputs that presses a button.
     pub fn pad_face(&self, bit: Buttons) -> nettai_ui::PadButton {
         self.of(bit).iter().find(|input| !input.is_key()).map_or(nettai_ui::PadButton::None, input_face)
@@ -403,22 +409,26 @@ fn fixed_action(code: KeyCode, shift: bool) -> Option<Action> {
     })
 }
 
-/// The slot of the custom screen's hand a key of the number row is for, where it is bound to no button: 1 the first, to 0
-/// the tenth.
-pub fn hand_slot(code: KeyCode) -> Option<u8> {
-    const ROW: [KeyCode; 10] = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-        KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-        KeyCode::Digit0,
-    ];
-    ROW.iter().position(|k| *k == code).map(|s| s as u8)
+/// The number row's keys as the custom screen takes them (`Player::press_key`): 1 to 0 for the hand's ten cells, then two
+/// for the buttons beside it.
+const NUMBER_ROW: [KeyCode; 12] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Digit0,
+    KeyCode::Minus,
+    KeyCode::Equal,
+];
+
+/// A key's place in the number row; none: it isn't one of its.
+pub fn row_place(code: KeyCode) -> Option<u8> {
+    NUMBER_ROW.iter().position(|k| *k == code).map(|s| s as u8)
 }
 
 /// What a key asks of the menus: their fixed keys first ([`fixed_action`]), then the keys bound to L and R

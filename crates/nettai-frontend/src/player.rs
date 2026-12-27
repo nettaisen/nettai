@@ -344,18 +344,32 @@ impl Player {
         }
     }
 
-    /// The chip in slot `s` of the local player's custom screen (from 0, as
-    /// the hand is laid) picked, or taken back if it was, or the button there
-    /// pressed, as a click on it does, on the deck or on the picture. False
-    /// where the screen isn't at its chips.
-    pub fn press_slot(&mut self, s: u8) -> bool {
+    /// Key `k` of the number row (from 0: 1 to 0, then - and =) pressed on the
+    /// local player's custom screen, as a click on what it is for, on the deck
+    /// or on the picture: the chip or the button in that cell of the hand,
+    /// picked, or taken back if it was, then the buttons beside it (the form
+    /// list's, which opens and closes it, and the special one). False where it
+    /// is for nothing now.
+    pub fn press_key(&mut self, k: u8) -> bool {
+        use crate::deck::Pressed;
         let side = self.session.battle.setup.local_side;
         let Some(p) = self.session.battle.presented(side) else { return false };
-        let slot = p.screen.button_slot(s).unwrap_or(s);
-        let picked = p.screen.selection().iter().position(|&t| t == slot);
-        let choosing = p.screen.phase == nettai_battle::custom::screen::Phase::Choosing && !p.screen.slots[slot as usize].kind.is_absent();
-        let Some(layer) = self.session.driver.layer_mut(side).filter(|l| choosing && !l.is_up()) else { return false };
-        let target = picked.map_or(Target::Slot(slot), |k| Target::Pick(k as u8));
+        if p.screen.phase != nettai_battle::custom::screen::Phase::Choosing {
+            return false;
+        }
+        let (target, over_list) = match crate::deck::pressed(&p, k) {
+            Some(Pressed::Slot(s)) => {
+                let slot = p.screen.button_slot(s).unwrap_or(s);
+                if p.screen.slots[slot as usize].kind.is_absent() {
+                    return false;
+                }
+                let picked = p.screen.selection().iter().position(|&t| t == slot);
+                (picked.map_or(Target::Slot(slot), |k| Target::Pick(k as u8)), false)
+            }
+            Some(Pressed::FormTab) => (Target::FormTab, true),
+            None => return false,
+        };
+        let Some(layer) = self.session.driver.layer_mut(side).filter(|l| !l.is_up() || (over_list && l.list_stage().is_some())) else { return false };
         let click = Gesture::Click(Some(target));
         match &mut self.deck {
             Some(deck) => deck.gesture(click, layer),

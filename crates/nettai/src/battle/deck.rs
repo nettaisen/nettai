@@ -421,6 +421,10 @@ impl DeckState {
             out.redrawn = art.is_some();
             out.picture = art.unwrap_or_else(|| pictures.face(form, None));
         }
+        // (Its key of the number row, in a window.)
+        if let (Outline::Wide, false, Some(place)) = (room.shape, room.touch, i.key) {
+            out.hint.key = made.bindings.row_cap(place).into();
+        }
         out.kind = match i.kind {
             Kind::Me => {
                 if let Some((window, shown)) = &self.emotion {
@@ -452,7 +456,9 @@ impl DeckState {
                 // (Its name, as the words go by; what it holds or would unite with is its picture.)
                 let name = &content.defs.button(button).name;
                 (out.text, out.more) = (name.as_str().into(), name.replace('_', " ").into());
-                if i.form.is_none() && i.chip.is_none() {
+                // (With nothing to unite with, its word alone.)
+                let nothing = name == "soul" && i.form.is_none();
+                if !nothing && i.form.is_none() && i.chip.is_none() {
                     let version = nettai_render::custom::button_version(b, side);
                     let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
                     out.redrawn = art.is_some();
