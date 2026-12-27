@@ -489,7 +489,7 @@ impl Renderer {
     /// (its face and the box beside it, 48x16), on its own: for a host that
     /// shows it in its own place ([`Renderer::bare`]). None while the HUD
     /// has none.
-    pub fn emotion_window(&self, b: &Battle, layers: Layers, side: u8) -> Option<crate::pictures::Image> {
+    pub fn emotion_window(&self, b: &Battle, layers: Layers, side: u8) -> Option<crate::hud::EmotionWindow> {
         let mut graphics = self.graphics.view();
         graphics.set_version(self.console_version);
         let state = if side & 1 == b.setup.local_side & 1 { &self.hud_state } else { &self.other_hud };

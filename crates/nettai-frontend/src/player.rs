@@ -409,7 +409,7 @@ impl Player {
 
     /// The emotion window of side `side` as its frames have it, for the deck's
     /// plate.
-    pub fn emotion_window(&mut self, side: u8) -> Option<nettai_render::pictures::Image> {
+    pub fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {
         self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
     }
 

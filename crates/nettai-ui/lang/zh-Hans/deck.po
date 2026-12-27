@@ -31,11 +31,8 @@ msgstr "炮击"
 msgid "Turn {}"
 msgstr "第{}回合"
 
-msgid "1 chip"
-msgstr "1枚"
-
-msgid "{} chips"
-msgstr "{}枚"
+msgid "{} / {} chips"
+msgstr "{} / {}枚"
 
 msgid "Keep 1 chip"
 msgstr "保留1枚"

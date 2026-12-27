@@ -522,7 +522,7 @@ fn a_partys_switches() {
         apart(&p.deck_items(), room);
         // (A telop's place is the same in every battle, and clear of them.)
         let places = room.places(0);
-        for s in places.switches {
+        for s in places.switches.into_iter().chain([places.switches_left]) {
             for (k, t) in places.telops.into_iter().enumerate() {
                 // (But upright the player's own has their place while it is up.)
                 if room.shape != Shape::Upright && k == 0 {

@@ -14,6 +14,7 @@
 use nettai_battle::battle::mode;
 use nettai_battle::content::ButtonHandle;
 use nettai_battle::custom::layer::{Gesture, Layer, Presented, Sub, Target};
+use nettai_battle::custom::screen::MAX_SELECTIONS;
 use nettai_battle::custom::{ButtonCell, FolderChip, Phase, SlotKind, SlotState};
 use nettai_battle::input::{Joypad, Keys};
 use nettai_battle::Battle;
@@ -34,6 +35,8 @@ const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
 const FULL: i32 = 0x4000;
+/// How high Custom's tab at the gauge's foot is.
+const TAB: f32 = 26.0;
 
 /// A box in the host's units, from the room's top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -117,7 +120,7 @@ pub enum Kind {
     FormTab,
     /// A form of the list.
     Form,
-    /// Sends the picks (`value`); with none picked, the chips left of the last
+    /// Sends the picks (`value`, of as many as `uses`); with none picked, the chips left of the last
     /// hand stay (`most`).
     Ok,
     /// OK's place once it was pressed, until the fight goes on.
@@ -131,6 +134,8 @@ pub enum Kind {
     Direction,
     /// One of a party battle's two switches (0 the left, 1 the right).
     Switch(u8),
+    /// The round's switches left, the two's together, at their end.
+    SwitchesLeft,
     Menu,
     /// What R says of a chip or a form, or L's message (neither).
     Description,
@@ -285,6 +290,7 @@ struct Places {
     pad: Place,
     buster: Place,
     switches: [Place; 2],
+    switches_left: Place,
     /// The chip just used, under each plate.
     telops: [Place; 2],
     description: Place,
@@ -316,6 +322,7 @@ impl Room {
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(x, 76.0, 104.0, 53.0), at(x + 108.0, 76.0, 104.0, 53.0)],
+                    switches_left: at(x + 216.0, 76.0, 16.0, 53.0),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                 }
@@ -344,6 +351,7 @@ impl Room {
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
+                    switches_left: at(m + 192.0, 56.0, 16.0, 44.0),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                 }
@@ -366,11 +374,17 @@ impl Room {
                     buster: Place::default(),
                     // (On the strip under the field, away from the buster.)
                     switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
+                    switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                 }
             }
         }
+    }
+
+    /// Whether Custom is a tab of the gauge's, not a button: with a keyboard, a gamepad or a mouse.
+    fn tabbed(&self) -> bool {
+        !self.touch && self.shape != Shape::Upright
     }
 
     /// Where the deck starts under the field, and where the field's foot
@@ -408,12 +422,14 @@ impl Room {
         let strip = places.strip;
         if self.shape == Shape::Upright {
             let switches = places.switches;
-            let x = if party { switches[1].right() + 8.0 } else { strip.x };
+            let x = if party { places.switches_left.right() + 6.0 } else { strip.x };
             return Place::new(x, switches[0].y - 1.0, strip.right() - x, 34.0);
         }
         let clear = self.width - 2.0 * (places.telops[0].right() + 6.0);
         let w = clear.min(440.0);
-        Place::new((self.width - w) / 2.0, strip.bottom() + 8.0, w, 30.0)
+        // (Under Custom's tab.)
+        let tab = if self.tabbed() { TAB } else { 0.0 };
+        Place::new((self.width - w) / 2.0, strip.bottom() + tab + 8.0, w, 30.0)
     }
 
     /// How much later the strip starts while the warning is there.
@@ -463,11 +479,8 @@ impl Places {
                 let from = self.pad.right() + self.gap + 5.0;
                 (self.cards.x, self.cards.w) = (from, self.buster.x - 12.0 - from);
             }
-            // (After Custom.)
-            _ => {
-                let from = self.custom.right() + if room.shape == Shape::Wide { 12.0 } else { 8.0 };
-                (self.cards.x, self.cards.w) = (from, self.cards.right() - from);
-            }
+            // (A tab at the gauge's foot.)
+            _ => self.custom = Place::new(self.strip.middle().0 - 70.0, self.strip.bottom() + 1.0, 140.0, TAB),
         }
         self
     }
@@ -606,15 +619,16 @@ impl Deck {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
+            out.push(Item::new(Kind::SwitchesLeft, places.switches_left));
         }
         let gauge = b.gauge_for(side) as i32;
         let fills = p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge;
         let (value, most) = if fills { (gauge.min(FULL), FULL) } else { (0, 0) };
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
         out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Gauge, places.strip) });
-        // (There all through the fight, and dim till the gauge is full.)
-        if p.is_none() {
-            let ready = fighting && b.gauge.enabled && gauge >= FULL;
+        // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
+        let ready = fighting && b.gauge.enabled && gauge >= FULL;
+        if p.is_none() && (ready || !self.room.tabbed()) {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
         // (The count goes up as a custom screen opens: before the first it is
@@ -730,7 +744,7 @@ impl Deck {
         out.push(match shows {
             true => {
                 let kept = if screen.selection().is_empty() { b.hands[side as usize & 1].remaining() } else { 0 };
-                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes, ..Item::new(Kind::Ok, places.ok) }
+                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, uses: MAX_SELECTIONS as u8, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes, ..Item::new(Kind::Ok, places.ok) }
             }
             false => Item::new(Kind::Waiting, places.ok),
         });

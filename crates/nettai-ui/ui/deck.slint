@@ -30,6 +30,7 @@ export enum DeckKind {
     buster,
     direction,
     switch,
+    switches-left,
     menu,
     description,
     telop,
@@ -81,6 +82,9 @@ export struct DeckItem {
     held: bool,
     regular: bool,
     uses: int,
+    // The colors of the emotion window's count (its number is `code`).
+    count-frame: color,
+    count-ground: color,
     value: int,
     most: int,
     // OK's: the seconds left to press it (0: no limit).
@@ -566,6 +570,59 @@ component DeckButton inherits Rectangle {
     }
 }
 
+// The custom screen's button where the player has keys: a tab that drops from the full gauge.
+component CustomTab inherits Rectangle {
+    in property <DeckItem> item;
+    clip: true;
+    Rectangle {
+        property <float> down: 0;
+        init => {
+            self.down = 1;
+        }
+        y: Theme.motion ? (self.down - 1) * parent.height : 0px;
+        width: parent.width;
+        height: parent.height;
+        animate down {
+            duration: Theme.quick;
+            easing: ease-out;
+        }
+        Ground {
+            cut: 8px;
+            background-now: root.item.held ? Theme.line : Theme.action;
+            line-now: Theme.action;
+            seq: 0;
+            over: root.item.over;
+        }
+
+        if !root.item.held: Breath {
+            cut: 8px;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Text {
+                text: I18n.upper(@tr("Custom"));
+                color: Theme.action-ink;
+                font-family: Theme.display;
+                font-size: 16px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: !Nav.pad ? root.item.hint.key : root.item.hint.pad == PadButton.shoulders ? "L" : "";
+                color: Theme.action-ink;
+                opacity: 0.75;
+                font-family: Theme.mono;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
 // OK, the fight's next chip in its place, and the custom screen's button: what is pressed most.
 component Main inherits Rectangle {
     in property <DeckItem> item;
@@ -575,8 +632,9 @@ component Main inherits Rectangle {
     // (The next chip can cut in on the other player's now: its button is lit, and says what a press does.)
     property <bool> cuts: root.next && root.item.on;
     property <bool> lit: !root.next && !root.waiting && !root.item.dim;
-    // (OK says how many chips it sends; with none picked, how many of the last hand stay.)
-    property <bool> counts: root.item.kind == DeckKind.ok && (root.item.value > 0 || root.item.most > 0);
+    // (OK says how many chips it sends of as many as can be picked, a mark for each; with none picked, how many of
+    // the last hand stay.)
+    property <bool> counts: root.item.kind == DeckKind.ok;
     // (And how long there is to press it, over that; dark and red for the last seconds.)
     property <bool> timed: root.item.seconds > 0;
     property <bool> last: root.timed && root.item.seconds <= 10;
@@ -682,23 +740,22 @@ component Main inherits Rectangle {
         x: 6px;
         y: root.head;
         width: parent.width - 12px;
-        height: root.counts ? (parent.height - root.head) * 0.62 : parent.height - root.head;
+        height: root.counts ? parent.height - root.head - 33px : parent.height - root.head;
         text: root.custom ? I18n.upper(@tr("Custom")) : root.waiting ? @tr("Waiting…") : I18n.upper(@tr("OK"));
         color: root.ink;
         opacity: root.item.dim ? 0.45 : 1;
         size: root.waiting ? 14px : root.custom ? 18px : 26px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
-        vertical-alignment: root.counts ? bottom : center;
+        vertical-alignment: center;
     }
 
     if root.counts: Line {
         x: 6px;
-        y: root.head + (parent.height - root.head) * 0.62;
+        y: parent.height - 35px;
         width: parent.width - 12px;
         height: 18px;
-        text: root.item.value == 1 ? @tr("1 chip")
-            : root.item.value > 0 ? @tr("{} chips", root.item.value)
+        text: root.item.value > 0 || root.item.most == 0 ? @tr("{} / {} chips", root.item.value, root.item.uses)
             : root.item.most == 1 ? @tr("Keep 1 chip")
             : @tr("Keep {} chips", root.item.most);
         color: root.ink;
@@ -706,6 +763,23 @@ component Main inherits Rectangle {
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    // (Clear of the cut corner.)
+    if root.counts: Rectangle {
+        property <length> each: min(20px, (parent.width - 32px) / max(root.item.uses, 1));
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 15px;
+        width: self.each * root.item.uses;
+        height: 6px;
+        for i in root.item.uses: Rectangle {
+            x: i * parent.each + 1.5px;
+            width: parent.each - 3px;
+            height: 100%;
+            border-width: 1px;
+            border-color: root.ink;
+            background: i < root.item.value ? root.ink : transparent;
+        }
     }
 
     if root.timed: Rectangle {
@@ -801,9 +875,9 @@ component Status inherits Rectangle {
     emotion := Image {
         x: 6px;
         y: (parent.height - 5px - self.height) / 2;
-        // (The emotion window is 48 by 16: twice it.)
-        width: root.item.picture.width > 0 ? min(96px, (root.height - 13px) * 3) : 0px;
-        height: self.width / 3;
+        // (The emotion window is 48 by 16, narrower without a count's box: twice it.)
+        width: root.item.picture.width > 0 ? self.height * self.source.width / self.source.height : 0px;
+        height: min(32px, root.height - 13px);
         source: root.item.picture;
         image-fit: contain;
         image-rendering: pixelated;
@@ -823,10 +897,39 @@ component Status inherits Rectangle {
         size: 14px;
     }
 
+    // (The turns left in a form, in the game's colors for them.)
+    count := Rectangle {
+        property <bool> shown: root.mine && root.item.code != "";
+        x: emotion.x + emotion.width + 3px;
+        y: emotion.y;
+        width: self.shown ? emotion.height * 0.75 : 0px;
+        height: emotion.height;
+        visible: self.shown;
+        Cut {
+            cut: emotion.height / 5;
+            background: root.item.count-ground;
+            line: root.item.count-frame;
+            stroke-width: emotion.height / 16;
+        }
+
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.item.code;
+            color: root.item.count-frame;
+            font-family: Theme.mono;
+            font-size: emotion.height * 0.72;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
     // (A trap or the like that is set: the player's own by its icon, the other player's as the game has it, unnamed.)
     mark := Rectangle {
-        property <length> room: hp.x - emotion.x - emotion.width - 6px;
-        x: root.mine ? emotion.x + emotion.width + (self.room + 6px - self.width) / 2 : hp.x - self.width - (root.narrow ? 5px : 7px);
+        property <length> after: count.shown ? count.x + count.width : emotion.x + emotion.width;
+        property <length> room: hp.x - self.after - 6px;
+        x: root.mine ? self.after + (self.room + 6px - self.width) / 2 : hp.x - self.width - (root.narrow ? 5px : 7px);
         y: (parent.height - 5px - self.height) / 2;
         width: !root.mine ? (root.narrow ? 16px : 20px) : self.room >= 32px ? 32px : 16px;
         height: self.width;
@@ -1160,8 +1263,7 @@ component MenuPiece inherits Rectangle {
     }
 }
 
-// One of a party battle's switches: the member it names, and its HP; under them its key, and the round's switches (those
-// left lit).
+// One of a party battle's switches: the member it names, and its HP; under them its key.
 component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
     // (As high as a card's half, or a strip's.)
@@ -1202,15 +1304,26 @@ component SwitchPiece inherits Rectangle {
         visible: root.tall;
         hint: root.item.hint;
     }
+}
+
+// The round's switches, the two members' together: those left lit, from the bottom up.
+component SwitchesLeft inherits Rectangle {
+    in property <DeckItem> item;
+    property <length> step: min(12px, (self.height - 6px) / max(root.item.uses, 1));
+    Cut {
+        cut: 5px;
+        background: Theme.shade;
+        line: Theme.line;
+    }
 
     for i in root.item.uses: Rectangle {
-        x: root.width - (root.item.uses - i) * 10px - 6px;
-        y: root.tall ? root.upper + 6px : root.height - 9px;
-        width: root.tall ? 7px : 6px;
-        height: self.width;
+        y: (root.height - root.item.uses * root.step) / 2 + i * root.step + 1px;
+        x: (root.width - self.width) / 2;
+        width: 7px;
+        height: min(7px, root.step - 2px);
         border-width: i < root.item.picked ? 1px : 0px;
         border-color: Theme.dim;
-        background: i < root.item.picked ? transparent : Theme.cursor;
+        background: i < root.item.picked ? Theme.shade : Theme.cursor;
     }
 }
 
@@ -1274,8 +1387,10 @@ export component DeckPiece inherits Rectangle {
     property <DeckKind> kind: root.item.kind;
     // (A dark chip offered in the buttons' column is as wide as they are.)
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
+    // (Custom, lower than any button is.)
+    property <bool> tab: root.item.height < 30px;
     // (The custom screen's pieces rise a little to the mouse or the focus, and go down as they are pressed.)
-    property <bool> rises: root.item.focus || (root.item.over && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.switch);
+    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.switch);
     property <length> lift: root.item.down && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : root.rises ? -4px : 0px;
     animate lift {
         duration: Theme.quick;
@@ -1295,7 +1410,7 @@ export component DeckPiece inherits Rectangle {
     if root.beside: DeckButton {
         item: root.item;
     }
-    if root.kind == DeckKind.ok || root.kind == DeckKind.waiting || root.kind == DeckKind.custom || root.kind == DeckKind.next: Main {
+    if root.kind == DeckKind.ok || root.kind == DeckKind.waiting || (root.kind == DeckKind.custom && !root.tab) || root.kind == DeckKind.next: Main {
         item: root.item;
     }
     if root.kind == DeckKind.me || root.kind == DeckKind.foe: Status {
@@ -1322,6 +1437,12 @@ export component DeckPiece inherits Rectangle {
         item: root.item;
     }
     if root.kind == DeckKind.switch: SwitchPiece {
+        item: root.item;
+    }
+    if root.kind == DeckKind.custom && root.tab: CustomTab {
+        item: root.item;
+    }
+    if root.kind == DeckKind.switches-left: SwitchesLeft {
         item: root.item;
     }
     if root.kind == DeckKind.description: Description {

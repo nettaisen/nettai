@@ -17,7 +17,7 @@ use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
 use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
-use nettai_render::pictures::Image;
+use nettai_render::hud::EmotionWindow;
 use nettai_ui::{DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
@@ -34,7 +34,7 @@ pub struct DeckState {
     glides: Glides,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
-    emotion: Option<(Image, slint::Image)>,
+    emotion: Option<(EmotionWindow, slint::Image)>,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -222,6 +222,7 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Next => Some(REST + 3),
             Kind::Telop(k) => Some(REST + 4 + k as usize),
             Kind::Description => Some(REST + 6),
+            Kind::SwitchesLeft => Some(REST + 7),
         })
         .collect()
 }
@@ -357,7 +358,7 @@ impl DeckState {
         if self.emotion.as_ref().is_some_and(|(was, _)| *was == now) {
             return false;
         }
-        let shown = crate::builds::pictures::image(Some(now.clone()));
+        let shown = crate::builds::pictures::image(Some(now.picture.clone()));
         self.emotion = Some((now, shown));
         true
     }
@@ -431,7 +432,14 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
-                out.picture = self.emotion.as_ref().map(|(_, shown)| shown.clone()).unwrap_or_default();
+                if let Some((window, shown)) = &self.emotion {
+                    out.picture = shown.clone();
+                    if let Some(count) = window.count {
+                        let color = |[r, g, b]: [u8; 3]| slint::Color::from_rgb_u8(r, g, b);
+                        out.code = slint::format!("{}", count.n);
+                        (out.count_frame, out.count_ground) = (color(count.frame), color(count.ground));
+                    }
+                }
                 out.element = i.chip.map(|c| pictures.icon(c)).unwrap_or_default();
                 DeckKind::Me
             }
@@ -487,11 +495,14 @@ impl DeckState {
                     Some(m) => (out.picture, out.value, out.most) = (m.face, m.hp, m.max_hp),
                     None => out.dim = true,
                 }
-                (out.picked, out.uses) = (made.party.switches, made.party.limit);
                 if !room.touch {
                     out.hint = if k == 0 { made.party.left_key.clone() } else { made.party.right_key.clone() };
                 }
                 DeckKind::Switch
+            }
+            Kind::SwitchesLeft => {
+                (out.picked, out.uses) = (made.party.switches, made.party.limit);
+                DeckKind::SwitchesLeft
             }
             Kind::Menu => DeckKind::Menu,
             Kind::Description => {
@@ -620,7 +631,7 @@ mod tests {
         more.insert(4, Item::of(Kind::Custom));
         let of = |items: &[Item]| items.iter().map(|i| i.kind).zip(rows(items)).filter(|(k, _)| !matches!(k, Kind::Telop(_) | Kind::Custom)).collect::<Vec<_>>();
         assert_eq!(of(&fight), of(&more));
-        let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::Switch(0)), Item::of(Kind::Switch(1)), Item::of(Kind::Menu), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
+        let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::Switch(0)), Item::of(Kind::Switch(1)), Item::of(Kind::SwitchesLeft), Item::of(Kind::Menu), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
         all.extend(more);
         all.extend([Item::of(Kind::Direction); 4]);
         all.extend([Item::of(Kind::Form); 5]);

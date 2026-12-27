@@ -1250,7 +1250,7 @@ pub fn draw<'a>(
     if let Some(r) = player.filter(|_| pieces.own && !over && !hidden && !hide_mugshot && !matches!(flicker, 5 | 6)) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
-        let mut items = mugshot_parts(b, hud, graphics, state, r, (shift, seat, screen_layer), (shared, text), &mut group, problems);
+        let (mut items, _) = mugshot_parts(b, hud, graphics, state, r, (shift, seat, screen_layer), (shared, text), &mut group, problems);
         if window.flickers != 0 && (flicker + 1) & 2 != 0 {
             for part in &mut group {
                 part.palette = [0; 16];
@@ -1818,7 +1818,7 @@ fn mugshot_parts<'a>(
     (shared, text): (&'a SharedGlyphs, &TextSink),
     out: &mut Vec<SpritePart<'a>>,
     problems: &mut Problems,
-) -> Vec<TextItem> {
+) -> (Vec<TextItem>, Option<u8>) {
     let mut items = Vec::new();
     let side = b.objects.get(r).alliance as usize;
     // (The navi the window shows, `NaviFace`: the side's window navi, else
@@ -1837,14 +1837,14 @@ fn mugshot_parts<'a>(
     // changes form, is his form's): in its second palette in Full Synchro.
     let navi = b.content.navi(stats.navi);
     if !navi.changes_form() {
-        let Some((tiles, palettes, number)) = crate::lookups::navi_face(graphics, &b.content, stats.navi, problems) else { return items };
+        let Some((tiles, palettes, number)) = crate::lookups::navi_face(graphics, &b.content, stats.navi, problems) else { return (items, None) };
         let full_synchro = live && emotion_role(b, side as u8) == Some(EmotionRole::FullSynchro);
         let pal = window_faded(b, screen_layer, side as u8, palettes.get(full_synchro as usize).or(palettes.first()).copied().unwrap_or_default());
         let tiles = face_with_ring(hud, number, tiles, &pal, (at.0, flip), text, &mut items);
         out.push(SpritePart { hflip: flip, ..block(tiles, 32, 16, pal, at.0, EMOTION_WINDOW_Y) });
         out.push(box_part(hud.shapes.navi_box.as_ref(), &hud.navi_box, &pal, (at.1, flip), text, &mut items));
         note_true_face(b, graphics, side, navi.version.as_deref(), seat.x(x, 48), problems);
-        return items;
+        return (items, None);
     }
     let mut face = if live { state.mood.map(|m| m.shown()).unwrap_or_else(|| Face::of(b, r)) } else { Face::in_form(b, r, stats.form) };
     // A form chosen on the custom screen shows in the window until the
@@ -1859,7 +1859,7 @@ fn mugshot_parts<'a>(
         face.emotion,
         face.base_variant || nettai_battle::kinds::player::face_variant_any_form(b, side as u8),
         problems,
-    ) else { return items };
+    ) else { return (items, None) };
     // (The white of a change to Full Synchro: `byte_801CD80`.)
     let pal = if state.mood.is_some_and(|m| m.white) { [0x7FFF; 16] } else { palettes.first().copied().unwrap_or_default() };
     let pal = window_faded(b, screen_layer, side as u8, pal);
@@ -1920,7 +1920,23 @@ fn mugshot_parts<'a>(
     }
     note_true_face(b, graphics, side, b.content.form(face.form).version.as_deref(), seat.x(x, 48), problems);
     items.extend(number);
-    items
+    (items, count.map(|(_, n)| n as u8))
+}
+
+/// The emotion window by itself: its picture, and the count in the box beside the face where it has one, which the
+/// picture is without (it ends with the frame between them).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EmotionWindow {
+    pub picture: crate::pictures::Image,
+    pub count: Option<WindowCount>,
+}
+
+/// An emotion window's count: the turns left in the navi's form; and its box's colors.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct WindowCount {
+    pub n: u8,
+    pub frame: [u8; 3],
+    pub ground: [u8; 3],
 }
 
 /// The emotion window of side `side`'s console on its own, 48x16
@@ -1933,16 +1949,17 @@ pub(crate) fn emotion_window(
     state: &HudState,
     layer: Option<&nettai_battle::custom::Layer>,
     side: u8,
-) -> Option<crate::pictures::Image> {
+) -> Option<EmotionWindow> {
     let window = b.consoles[side as usize & 1].emotion_window;
     let r = b.player(side).filter(|_| !b.hud_hidden.emotion_window && !(state.was_over && !window.running))?;
     let shared = SharedGlyphs::default();
     let text = TextSink::new(crate::Enhancements::NONE, None);
     let mut parts = Vec::new();
     let seat = Seat::alone(side);
-    mugshot_parts(b, &assets.hud, graphics, state, r, (0, seat, layer), (&shared, &text), &mut parts, &mut Problems::default());
+    let (_, count) = mugshot_parts(b, &assets.hud, graphics, state, r, (0, seat, layer), (&shared, &text), &mut parts, &mut Problems::default());
     const W: usize = 48;
     const H: usize = 16;
+    const BOX: usize = 32;
     let mut rgba = vec![0u8; W * H * 4];
     // (The parts are drawn front first.)
     for p in parts.iter().rev() {
@@ -1959,7 +1976,15 @@ pub(crate) fn emotion_window(
             }
         }
     }
-    parts.iter().any(|p| p.width > 0).then_some(crate::pictures::Image { width: W as u32, height: H as u32, rgba })
+    if !parts.iter().any(|p| p.width > 0) {
+        return None;
+    }
+    let color = |x: usize, y: usize| -> [u8; 3] { std::array::from_fn(|k| rgba[4 * (y * W + x) + k]) };
+    // (The count's box is the window's last 16 columns: its frame is a pixel wide, and what is in it is plain past that.)
+    let count = count.map(|n| WindowCount { n, frame: color(BOX + 8, 0), ground: color(BOX + 1, 1) });
+    let width = if count.is_some() { BOX + 1 } else { W };
+    let rgba = rgba.chunks_exact(4 * W).flat_map(|row| &row[..4 * width]).copied().collect();
+    Some(EmotionWindow { picture: crate::pictures::Image { width: width as u32, height: H as u32, rgba }, count })
 }
 
 impl HudState {
