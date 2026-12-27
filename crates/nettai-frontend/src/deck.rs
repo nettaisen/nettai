@@ -283,6 +283,11 @@ pub struct Deck {
     /// The focus is on the form list's tab, which is no slot of the
     /// layer's.
     on_tab: bool,
+    /// Nothing is in focus among the cards until the keys ask for it
+    /// (`Player::hide_deck_focus`), and they have, since the screen opened
+    /// and the pointer was last used.
+    pub hides: bool,
+    moved: bool,
 }
 
 /// Where the deck's parts are.
@@ -525,7 +530,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false }
+        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false }
     }
 
     /// Another round: nothing dealt.
@@ -896,6 +901,9 @@ impl Deck {
         if layer.list_stage().is_some() {
             return Some(Target::Form(layer.list_cursor));
         }
+        if self.hides && !self.moved {
+            return None;
+        }
         if self.on_tab {
             return Some(Target::FormTab);
         }
@@ -911,8 +919,13 @@ impl Deck {
         Some(p.screen.selection().iter().position(|&t| t == s).map_or(Target::Slot(s), |k| Target::Pick(k as u8)))
     }
 
-    /// The gesture goes to the player's layer.
+    /// The pointer's gesture goes to the player's layer.
     pub fn gesture(&mut self, g: Gesture, layer: &mut Layer) {
+        self.moved = false;
+        self.send(g, layer);
+    }
+
+    fn send(&mut self, g: Gesture, layer: &mut Layer) {
         match g {
             Gesture::Over(t) | Gesture::Click(Some(t)) => self.on_tab = t == Target::FormTab,
             Gesture::Away => self.on_tab = false,
@@ -940,6 +953,7 @@ impl Deck {
             _ => Mode::Reading,
         };
         if mode != self.mode {
+            self.moved &= self.mode != Mode::Battle;
             self.mode = mode;
             self.latched = self.last;
         }
@@ -964,34 +978,36 @@ impl Deck {
                 // (OK says its key, which sends the picks at once: it doesn't
                 // take the cursor there first, as the game's own screen does.)
                 if pressed.contains(Keys::START) {
-                    self.gesture(Gesture::Click(Some(Target::Slot(OK_SLOT))), layer);
+                    self.send(Gesture::Click(Some(Target::Slot(OK_SLOT))), layer);
                     return Keys::empty();
                 }
                 let focus = self.focus(&p, layer);
                 out -= DIRECTIONS | Keys::START;
                 let direction = [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT].into_iter().find(|&k| repeat.contains(k));
                 let Some(focus) = focus else {
-                    // (Off everything: back to where the keys were.)
+                    // (Nothing in focus: what the keys were on is.)
                     if direction.is_some() || pressed.contains(Keys::A) {
-                        self.gesture(Gesture::Over(Target::Slot(layer.cursor)), layer);
+                        self.moved = true;
+                        self.send(Gesture::Over(Target::Slot(layer.cursor)), layer);
                     }
                     return out - Keys::A;
                 };
+                self.moved |= direction.is_some();
                 if let Some(direction) = direction {
                     match toward(items, focus, direction) {
-                        Some(t) => self.gesture(Gesture::Over(t), layer),
+                        Some(t) => self.send(Gesture::Over(t), layer),
                         // (To the button alone where a press of it takes
                         // the form chosen back.)
                         None if direction == Keys::UP
                             && let Some(tab) = items.iter().find(|i| i.kind == Kind::FormTab && !i.dim) =>
                         {
                             let to = if tab.form.is_some() { Gesture::Over(Target::FormTab) } else { Gesture::Click(Some(Target::FormTab)) };
-                            self.gesture(to, layer);
+                            self.send(to, layer);
                         }
                         None => {}
                     }
                 } else if pressed.contains(Keys::A) {
-                    self.gesture(Gesture::Click(Some(focus)), layer);
+                    self.send(Gesture::Click(Some(focus)), layer);
                 } else if pressed.contains(Keys::R) {
                     layer.point(Gesture::Describe(focus));
                 }

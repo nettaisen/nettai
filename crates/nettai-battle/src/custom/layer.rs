@@ -145,6 +145,9 @@ pub enum Gesture {
     /// none, which closes a description or brings the hidden window back as
     /// a key does, and closes the form list as B does).
     Click(Option<Target>),
+    /// A key of the target's own (the number row's): a click on it, but the
+    /// cursor stays where it is.
+    Press(Target),
     /// Right-click, a long press: R on the target.
     Describe(Target),
 }
@@ -811,6 +814,20 @@ impl Layer {
                 Pointed::Nothing
             }
             Gesture::Away => Pointed::Nothing,
+            Gesture::Press(target) => {
+                let was = (self.cursor, self.pick_cursor, self.away);
+                if let Target::Slot(s) = target {
+                    (self.cursor, self.pick_cursor, self.away) = (s, None, false);
+                }
+                self.gesture = Some(Gesture::Click(Some(target)));
+                let did = self.point_on_chips(p, layout);
+                (self.cursor, self.pick_cursor, self.away) = was;
+                if matches!(did, Pointed::Choice(CustomScreenChoice::Unpick(_))) {
+                    // (The picks close up: the cursor on one is on its slot.)
+                    self.pick_cursor = None;
+                }
+                did
+            }
             Gesture::Click(Some(Target::Slot(s))) => {
                 if !self.point_cursor(s, screen) {
                     return Pointed::Nothing;
@@ -896,7 +913,7 @@ impl Layer {
             }
             // (The tab again, the exit label, or a click off the window,
             // the entries spanning it: as B.)
-            Gesture::Click(Some(Target::FormTab | Target::FormExit | Target::Slot(_) | Target::Pick(_)) | None) => {
+            Gesture::Click(Some(Target::FormTab | Target::FormExit | Target::Slot(_) | Target::Pick(_)) | None) | Gesture::Press(_) => {
                 self.sub = Sub::List(ListStage::Closing(0));
                 Some(None)
             }

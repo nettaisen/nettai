@@ -345,8 +345,8 @@ impl Player {
     }
 
     /// Key `k` of the number row (from 0: 1 to 0, then - and =) pressed on the
-    /// local player's custom screen, as a click on what it is for, on the deck
-    /// or on the picture: the chip or the button in that cell of the hand,
+    /// local player's custom screen, as a click on what it is for but for the
+    /// cursor, which stays, on the deck or on the picture: the chip or the button in that cell of the hand,
     /// picked, or taken back if it was, then the buttons beside it (the form
     /// list's, which opens and closes it, and the special one). False where it
     /// is for nothing now.
@@ -370,12 +370,17 @@ impl Player {
             None => return false,
         };
         let Some(layer) = self.session.driver.layer_mut(side).filter(|l| !l.is_up() || (over_list && l.list_stage().is_some())) else { return false };
-        let click = Gesture::Click(Some(target));
-        match &mut self.deck {
-            Some(deck) => deck.gesture(click, layer),
-            None => layer.point(click),
-        }
+        layer.point(Gesture::Press(target));
         true
+    }
+
+    /// With `hides`, the deck has nothing in focus on the custom screen until
+    /// a key asks for it (a direction, A), and again once the pointer was
+    /// used: a keyboard's, whose chips have keys of their own.
+    pub fn hide_deck_focus(&mut self, hides: bool) {
+        if let Some(deck) = &mut self.deck {
+            deck.hides = hides;
+        }
     }
 
     /// Whether the pointer is over a target of the local player's custom

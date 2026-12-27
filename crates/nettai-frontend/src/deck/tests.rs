@@ -644,6 +644,34 @@ fn the_buttons_beside_the_hand_have_keys() {
     assert_eq!(keys(&p), [(false, 10)]);
 }
 
+/// Where the focus hides, a direction or A shows it where it was before
+/// anything goes by it, and the number row leaves it as it is, shown or not.
+#[test]
+fn the_focus_hides_until_a_key_asks() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &PLAIN, "", WIDE);
+        p.hide_deck_focus(true);
+        until(&mut p, "the custom screen", chooses);
+        let at = |p: &Player| focus(p).and_then(|i| i.target);
+        assert_eq!(at(&p), None, "{game}");
+        p.press_key(2);
+        press(&mut p, Keys::empty());
+        assert_eq!((at(&p), picks(&p).len()), (None, 1), "{game}");
+        press(&mut p, Keys::RIGHT);
+        assert_eq!((at(&p), picks(&p).len()), (Some(Target::Slot(0)), 1), "{game}");
+        press(&mut p, Keys::RIGHT);
+        assert_eq!(at(&p), Some(Target::Slot(1)), "{game}");
+        p.press_key(2);
+        press(&mut p, Keys::empty());
+        assert_eq!((at(&p), picks(&p).len()), (Some(Target::Slot(1)), 0), "{game}");
+        click(&mut p, Target::Slot(0));
+        assert_eq!((at(&p), picks(&p).len()), (None, 1), "{game}");
+        press(&mut p, Keys::A);
+        assert_eq!(picks(&p).len(), 1, "{game}");
+        assert!(at(&p).is_some(), "{game}");
+    }
+}
+
 /// SELECT takes the last pick back, one a press.
 #[test]
 fn select_takes_the_last_pick_back() {
