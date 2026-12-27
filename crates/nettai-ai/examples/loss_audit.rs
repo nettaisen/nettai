@@ -7,7 +7,8 @@
 //! 4) Custom screen winner vs loser hand size & form usage.
 
 use nettai_ai::act;
-use nettai_ai::net::{Network, SearchConfig};
+use nettai_ai::net::Network;
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
@@ -52,7 +53,7 @@ struct NeuralSeat {
 
 impl NeuralSeat {
     fn new(net: Arc<Network>, seed: u64) -> Self {
-        let knobs = net.level("hard").unwrap().clone();
+        let knobs = SearchConfig::from_network(&net, "hard").unwrap();
         Self {
             ring: FightHistory::new(knobs.delay, knobs.k),
             net,
@@ -286,7 +287,10 @@ fn main() {
     let path_b = std::env::var("NETTAI_AI_WEIGHTS_B").unwrap_or_else(|_| path_a.clone());
     let net_a = Arc::new(Network::from_safetensors(&std::fs::read(&path_a).unwrap()).unwrap());
     let net_b = Arc::new(Network::from_safetensors(&std::fs::read(&path_b).unwrap()).unwrap());
-    let hp_scale = net_a.pure_hp_value_scale().unwrap_or(2.5);
+    let hp_scale = SearchConfig::from_network(&net_a, "hard")
+        .ok()
+        .and_then(|k| k.pure_hp_value_scale)
+        .unwrap_or(2.5);
 
     let mut win_all = SideStats::default();
     let mut lose_all = SideStats::default();
@@ -448,7 +452,7 @@ fn main() {
                                         seats[s].button_effects = probe_custom_screen_buttons(&b, su);
                                         seats[s].buttons_probed = true;
                                     }
-                                    let only_ok = seats[s].screen_decisions >= seats[s].net.screen_decisions();
+                                    let only_ok = seats[s].screen_decisions >= seats[s].knobs.screen_decisions;
                                     let extra = ObservationExtras {
                                         delay: seats[s].knobs.delay,
                                         log: attack_log,

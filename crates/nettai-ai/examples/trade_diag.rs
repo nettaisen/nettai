@@ -6,7 +6,8 @@
 //! normal HP (`hit - cost > other - safe`, `cost > safe`, `hit > other`) AND immediate fire is lethal at
 //! 30 HP while a survivable dodge exists (`cost >= 30 && safe < 30`).
 
-use nettai_ai::net::{Network, SearchConfig};
+use nettai_ai::net::Network;
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, legal_custom_screen_actions};
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
@@ -190,7 +191,7 @@ fn main() {
     let label = std::env::var("DIAG_LABEL").unwrap_or_else(|_| path.clone());
     let n_deals: usize = std::env::var("DIAG_DEALS").ok().and_then(|s| s.parse().ok()).unwrap_or(500);
     let net = Arc::new(Network::from_safetensors(&std::fs::read(&path).unwrap()).unwrap());
-    let knobs = net.level("hard").unwrap().clone();
+    let knobs = SearchConfig::from_network(&net, "hard").unwrap();
     let content = nettai_match::testing::exe6_content();
     let names = Arc::new(Names::of(&content));
 

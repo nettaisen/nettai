@@ -24,6 +24,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub mod act;
 #[cfg(feature = "live")]
 pub mod ai;
+pub mod dag;
 pub mod names;
 pub mod net;
 pub mod observe;

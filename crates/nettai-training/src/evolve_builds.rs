@@ -17,7 +17,8 @@
 
 use crate::builds::{Combos, Holdout, Maker};
 use crate::heuristic;
-use nettai_ai::net::{Network, Scratch, SearchConfig};
+use nettai_ai::net::{Network, Scratch};
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
 use nettai_ai::probe;
 use nettai_ai::protocol::ButtonEffect;
@@ -510,12 +511,12 @@ impl BuildEvaluator {
         for path in &cfg.neural_weights {
             let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
             let net = Arc::new(Network::from_safetensors(&bytes)?);
-            let mut k = net
-                .level("hard")
-                .cloned()
-                .ok_or_else(|| format!("missing 'hard' level in {}", path.display()))?;
+            let mut k = SearchConfig::from_network(&net, "hard")
+                .map_err(|e| format!("{}: {e}", path.display()))?;
             k.delay = 8;
-            k.leaf_v_weight = if net.has_state_eval_v4() { 0.30 } else { 0.50 };
+            if k.leaf_v_weight <= 0.0 {
+                k.leaf_v_weight = 0.30;
+            }
             k.evade_weight = 0.25;
             k.threat_weight = 0.65;
             k.custom_screen_sim_2step = false;

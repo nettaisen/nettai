@@ -30,7 +30,7 @@ fn report(name: &str, times: &mut [u32]) {
 fn main() {
     let path = std::env::var_os("NETTAI_AI_WEIGHTS").expect("set NETTAI_AI_WEIGHTS");
     let net = Arc::new(Network::from_safetensors(&std::fs::read(path).unwrap()).unwrap());
-    let level = net.level("hard").unwrap();
+    let level = nettai_ai::search::SearchConfig::from_network(&net, "hard").unwrap();
     println!(
         "Hard, delay={} ticks, cadence={} ticks",
         level.delay, level.k

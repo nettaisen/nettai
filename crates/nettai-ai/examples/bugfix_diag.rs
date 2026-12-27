@@ -34,7 +34,7 @@ fn eval_one(
     names: &Names,
     seed: u64,
 ) -> (bool, bool, bool) {
-    let knobs = net.level("hard").unwrap().clone();
+    let knobs = nettai_ai::search::SearchConfig::from_network(net, "hard").unwrap();
     let mut obs = Observation::new();
     let mut sc = net.scratch();
     let mut rng = SplitMix64::new(seed ^ 0xB06F_1001);
@@ -96,7 +96,7 @@ fn eval_one(
                     refused_slots,
                     refused_forms,
                     screen_decisions,
-                    only_ok: screen_decisions >= net.screen_decisions(),
+                    only_ok: screen_decisions >= knobs.screen_decisions,
                     button_effects,
                     memory: mem,
                     ..ObservationExtras::default()

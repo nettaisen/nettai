@@ -236,6 +236,13 @@ pub struct SeenOppChip {
     pub present: bool,
 }
 
+/// Number of recent public fight frames stored in [`MatchMemory`] (`4` ticks apart: `t-0, t-4, t-8, t-12` relative to delayed snapshot).
+pub const TEMPORAL_FRAMES: usize = 4;
+/// Public features per temporal history frame.
+pub const TEMPORAL_FEAT: usize = 24;
+/// Flattened `[TEMPORAL_FRAMES, TEMPORAL_FEAT]` public temporal tensor length.
+pub const TEMPORAL_FLOATS: usize = TEMPORAL_FRAMES * TEMPORAL_FEAT;
+
 /// Strictly fair per-round public match memory and short temporal fight history.
 ///
 /// Tracks only information visible on the viewer's console:
@@ -270,6 +277,9 @@ pub struct MatchMemory {
     hp_sample_counter: u8,
     last_own_hp: f32,
     last_opp_hp: f32,
+    hist_ring: [[f32; TEMPORAL_FEAT]; TEMPORAL_FRAMES],
+    hist_ring_idx: u8,
+    hist_ring_len: u8,
 }
 
 impl Default for MatchMemory {
@@ -300,6 +310,9 @@ impl Default for MatchMemory {
             hp_sample_counter: 0,
             last_own_hp: 1.0,
             last_opp_hp: 1.0,
+            hist_ring: [[0.0; TEMPORAL_FEAT]; TEMPORAL_FRAMES],
+            hist_ring_idx: 0,
+            hist_ring_len: 0,
         }
     }
 }
@@ -320,6 +333,9 @@ impl MatchMemory {
         self.hp_ring_idx = 0;
         self.hp_ring_len = 0;
         self.hp_sample_counter = 0;
+        self.hist_ring = [[0.0; TEMPORAL_FEAT]; TEMPORAL_FRAMES];
+        self.hist_ring_idx = 0;
+        self.hist_ring_len = 0;
     }
 
     /// Advance match memory by one tick using strictly public console state for `viewer`.
@@ -446,6 +462,71 @@ impl MatchMemory {
                 if self.hp_ring_len < 16 {
                     self.hp_ring_len += 1;
                 }
+                // Record strictly public 4-tick-cadence temporal history frame for DAG temporal/delay encoders.
+                let mut fr = [0.0f32; TEMPORAL_FEAT];
+                if let Some((ox, oy)) = self.own_panel {
+                    fr[0] = ox as f32 / 6.0;
+                    fr[1] = oy as f32 / 3.0;
+                }
+                fr[2] = own_frac;
+                if let Some(own_r) = b.player(me).filter(|&r| b.objects.is_allocated(r)) {
+                    let o = b.objects.get(own_r);
+                    if let Some(aid) = o.actor {
+                        let a = b.actors.get(aid);
+                        match a.navi_action {
+                            NaviAction::Idle => fr[3] = 1.0,
+                            NaviAction::Engine(nettai_battle::kinds::player::EngineAction::Move) => fr[4] = 1.0,
+                            _ => fr[5] = 1.0,
+                        }
+                        fr[6] = (a.charge_level.min(2) as f32) * 0.5;
+                        fr[7] = if a.charge_source == 2 { 1.0 } else { 0.0 };
+                    }
+                    let st = sim::navi_status(b, me);
+                    fr[8] = if st.contains(StatusFlags::INVISIBLE) { 1.0 } else { 0.0 };
+                    fr[9] = if st.intersects(StatusFlags::PARALYZED | StatusFlags::FROZEN | StatusFlags::BUBBLED) { 1.0 } else { 0.0 };
+                    fr[10] = if st.intersects(StatusFlags::FLASHING | StatusFlags::INVULNERABLE) { 1.0 } else { 0.0 };
+                }
+                if let Some(r) = other {
+                    let o = b.objects.get(r);
+                    fr[11] = 1.0;
+                    fr[12] = mirror_x(o.panel.x) as f32 / 6.0;
+                    fr[13] = o.panel.y as f32 / 3.0;
+                    fr[14] = opp_frac;
+                    if let Some(aid) = o.actor {
+                        let a = b.actors.get(aid);
+                        match a.navi_action {
+                            NaviAction::Idle => fr[15] = 1.0,
+                            NaviAction::Engine(nettai_battle::kinds::player::EngineAction::Move) => fr[16] = 1.0,
+                            _ => fr[17] = 1.0,
+                        }
+                        if a.charge_source == 2 && a.charge_shot.is_some() && sim::charge_glow_visible_to(b, r, me) {
+                            fr[18] = (a.charge_level.min(2) as f32) * 0.5;
+                        }
+                    }
+                    let mut opp_atks = 0u8;
+                    for slot in 0..nettai_battle::object::SLOTS as u8 {
+                        let ar = ObjectRef { pool: Pool::Attack, slot };
+                        if b.objects.is_allocated(ar)
+                            && b.objects.get(ar).alliance == them
+                            && seen(b, me, ar)
+                        {
+                            opp_atks = opp_atks.saturating_add(1);
+                        }
+                    }
+                    fr[19] = (opp_atks.min(4) as f32) * 0.25;
+                    let ost = sim::navi_status(b, them);
+                    fr[20] = if ost.contains(StatusFlags::INVISIBLE) { 1.0 } else { 0.0 };
+                    fr[21] = if ost.intersects(StatusFlags::PARALYZED | StatusFlags::FROZEN | StatusFlags::BUBBLED) { 1.0 } else { 0.0 };
+                    fr[22] = if ost.intersects(StatusFlags::FLASHING | StatusFlags::INVULNERABLE) { 1.0 } else { 0.0 };
+                    let o_max = o.max_hp.max(1) as f32;
+                    fr[23] = ((sim::navi_barrier_hp(b, them) as f32) / o_max).clamp(0.0, 1.0);
+                }
+                let hidx = (self.hist_ring_idx as usize) % TEMPORAL_FRAMES;
+                self.hist_ring[hidx] = fr;
+                self.hist_ring_idx = ((hidx + 1) % TEMPORAL_FRAMES) as u8;
+                if self.hist_ring_len < TEMPORAL_FRAMES as u8 {
+                    self.hist_ring_len += 1;
+                }
             }
             self.hp_sample_counter = (self.hp_sample_counter + 1) & 3;
         }
@@ -493,6 +574,18 @@ impl MatchMemory {
 
     pub fn unique_seen_count(&self) -> usize {
         self.seen.iter().filter(|e| e.present).count()
+    }
+
+    /// Return the `[TEMPORAL_FRAMES, TEMPORAL_FEAT]` public temporal history newest-first
+    /// (zero-padded for older frames before they have been observed).
+    pub fn temporal_flat(&self) -> [f32; TEMPORAL_FLOATS] {
+        let mut out = [0.0f32; TEMPORAL_FLOATS];
+        let n = (self.hist_ring_len as usize).min(TEMPORAL_FRAMES);
+        for k in 0..n {
+            let idx = (self.hist_ring_idx as usize + TEMPORAL_FRAMES - 1 - k) % TEMPORAL_FRAMES;
+            out[k * TEMPORAL_FEAT..(k + 1) * TEMPORAL_FEAT].copy_from_slice(&self.hist_ring[idx]);
+        }
+        out
     }
 }
 

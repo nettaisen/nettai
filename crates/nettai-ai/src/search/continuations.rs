@@ -52,15 +52,31 @@ struct Key {
     view: Vec<(bool, Sight, Option<TelopChip>)>,
     state: State,
 }
+/// Lightweight pure-engine metrics extracted from a fight rollout leaf so cached
+/// continuations return identical sensor values to uncached rollouts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct RolloutMetrics {
+    pub own_dmg: f32,
+    pub opp_dmg: f32,
+    pub own_heal: f32,
+    pub opp_bar_dmg: f32,
+    pub own_bar_gain: f32,
+    pub leaf_lt_v: f32,
+    pub leaf_se_cf: f32,
+    pub own_busy_frac: f32,
+    pub own_immob: f32,
+    pub opp_immob: f32,
+}
+
 #[derive(Default)]
 pub(super) struct Continuations {
-    entries: Vec<(Key, f32)>,
+    entries: Vec<(Key, f32, RolloutMetrics)>,
     pending: Option<Key>,
     spare: State,
 }
 impl Continuations {
-    // Each hit returns only a value. A caller that needs the actual leaf must simulate it.
-    pub(super) fn probe(&mut self, b: &Battle, after: Keys, log: AttackHistory) -> Option<f32> {
+    // Each hit returns the cached value and rollout metrics. A caller that needs the actual leaf must simulate it.
+    pub(super) fn probe(&mut self, b: &Battle, after: Keys, log: AttackHistory) -> Option<(f32, RolloutMetrics)> {
         debug_assert!(self.pending.is_none());
         self.spare.0.clear();
         self.spare.0.reserve(16384);
@@ -81,16 +97,16 @@ impl Continuations {
                 .collect(),
             state: std::mem::take(&mut self.spare),
         };
-        if let Some((_, v)) = self.entries.iter().find(|(k, _)| *k == key) {
+        if let Some((_, v, m)) = self.entries.iter().find(|(k, _, _)| *k == key) {
             self.spare = key.state;
-            return Some(*v);
+            return Some((*v, *m));
         }
         self.pending = Some(key);
         None
     }
-    pub(super) fn save(&mut self, v: f32) {
+    pub(super) fn save(&mut self, v: f32, metrics: RolloutMetrics) {
         if let Some(key) = self.pending.take() {
-            self.entries.push((key, v));
+            self.entries.push((key, v, metrics));
         }
     }
 }
@@ -102,7 +118,7 @@ mod tests {
     fn saved(b: &Battle) -> Continuations {
         let mut cache = Continuations::default();
         assert_eq!(cache.probe(b, Keys::empty(), AttackHistory::default()), None);
-        cache.save(0.25);
+        cache.save(0.25, RolloutMetrics::default());
         cache
     }
 
@@ -119,11 +135,11 @@ mod tests {
         }
         let log = AttackHistory::default();
         let mut cache = saved(&b);
-        assert_eq!(cache.probe(&b.clone(), Keys::empty(), log), Some(0.25));
+        assert_eq!(cache.probe(&b.clone(), Keys::empty(), log), Some((0.25, RolloutMetrics::default())));
         assert_eq!(cache.probe(&b, Keys::B, log), None);
-        cache.save(0.5);
-        assert_eq!(cache.probe(&b, Keys::B, log), Some(0.5));
-        assert_eq!(cache.probe(&b, Keys::empty(), log), Some(0.25));
+        cache.save(0.5, RolloutMetrics::default());
+        assert_eq!(cache.probe(&b, Keys::B, log), Some((0.5, RolloutMetrics::default())));
+        assert_eq!(cache.probe(&b, Keys::empty(), log), Some((0.25, RolloutMetrics::default())));
         let mut other = b.clone();
         other.inputs[0].held.toggle(Keys::UP);
         assert_ne!(b.digest(), other.digest());

@@ -10,7 +10,8 @@ use crate::bots::{Bot, BotKind};
 use crate::builds::{Combos, Holdout, Maker};
 use crate::heuristic;
 use nettai_ai::act;
-use nettai_ai::net::{Heads, Network, Scratch, SearchConfig};
+use nettai_ai::net::{Heads, Network, Scratch};
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::{self, AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_custom_screen_actions, probe_custom_screen_buttons};
 use nettai_ai::protocol::ButtonEffect;
 use nettai_ai::search::{self, FightContext, ProtocolCache, opener_wait, custom_screen_choice_to_action};
@@ -1105,7 +1106,7 @@ fn collect_screen_rankings_worker(
                         ..ObservationExtras::default()
                     };
                     observe::encode(&b, s_u8, &game.names, &root_extra, &mut obs);
-                    let out = net.forward(&obs, Heads::Screen, &mut scratch);
+                    let out = net.forward(&obs, Heads::CustomScreen, &mut scratch);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1230,7 +1231,7 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.evade_weight = knobs.evade_weight.min(0.35);
             fk.threat_weight = 0.0;
             fk.sim_2p_weight = 0.0;
-            fk.custom_screen_lookahead = if net.has_fast_leaf() { knobs.custom_screen_lookahead } else { 0 };
+            fk.custom_screen_lookahead = if net.has_leaf_eval() { knobs.custom_screen_lookahead } else { 0 };
             fk.custom_screen_sim_k = 0;
             fk.greedy = true;
             fk.epsilon = 0.0;
@@ -1276,7 +1277,7 @@ fn complete_cf_screen_pair(
     let mut btn_eff0 = [ButtonEffect::None; SLOTS];
     let mut probed0 = false;
     let mut last_sent0: Option<(CustomScreenChoice, u8, Option<nettai_content_api::FormHandle>, bool, u16)> = None;
-    let max_dec = net.screen_decisions();
+    let max_dec = SearchConfig::screen_decisions_of(net);
 
     for _ in 0..320u32 {
         if b.round.mode != mode::CUSTOM {
@@ -1333,7 +1334,7 @@ fn complete_cf_screen_pair(
                 Some(a)
             } else {
                 observe::encode(b, 0, &game.names, &extra, obs);
-                let out = net.forward(obs, Heads::Screen, scratch0);
+                let out = net.forward(obs, Heads::CustomScreen, scratch0);
                 let mut logits = out.screen.unwrap();
                 for i in 0..spec::SCREEN_ACTIONS {
                     if !legal[i] {
@@ -1428,7 +1429,7 @@ fn complete_cf_screen_pair(
                         *button_effects = probe_custom_screen_buttons(b, 1);
                         *buttons_probed = true;
                     }
-                    let only_ok = *screen_decisions >= onet.screen_decisions();
+                    let only_ok = *screen_decisions >= SearchConfig::screen_decisions_of(onet);
                     let extra = ObservationExtras {
                         delay: oknobs.delay,
                         log: attack_log,
@@ -1578,7 +1579,7 @@ fn collect_custom_screen_cf_worker(
                     };
                     let mut root_obs = Observation::new();
                     observe::encode(&b, 0, &game.names, &root_extra, &mut root_obs);
-                    let out = net.forward(&root_obs, Heads::Screen, &mut scratch0);
+                    let out = net.forward(&root_obs, Heads::CustomScreen, &mut scratch0);
                     let mut logits = out.screen.unwrap();
                     for i in 0..spec::SCREEN_ACTIONS {
                         if !legal[i] {
@@ -1996,7 +1997,7 @@ fn collect_custom_screen_cf_worker(
                                     *button_effects = probe_custom_screen_buttons(&b, s_u8);
                                     *buttons_probed = true;
                                 }
-                                let only_ok = *screen_decisions >= snet.screen_decisions();
+                                let only_ok = *screen_decisions >= SearchConfig::screen_decisions_of(snet);
                                 let extra = ObservationExtras {
                                     delay: sknobs.delay,
                                     log: attack_log,
@@ -2833,7 +2834,7 @@ fn collect_live_fight_cf_worker(
                                     *button_effects = probe_custom_screen_buttons(&b, s_u8);
                                     *buttons_probed = true;
                                 }
-                                let only_ok = *screen_decisions >= snet.screen_decisions();
+                                let only_ok = *screen_decisions >= SearchConfig::screen_decisions_of(snet);
                                 let extra = ObservationExtras {
                                     delay: sknobs.delay,
                                     log: attack_log,
@@ -3678,7 +3679,7 @@ fn play_round_with_memories(
                                 *button_effects = probe_custom_screen_buttons(b, s_u8);
                                 *buttons_probed = true;
                             }
-                            let only_ok = *screen_decisions >= net.screen_decisions();
+                            let only_ok = *screen_decisions >= SearchConfig::screen_decisions_of(net);
                             let extra = ObservationExtras {
                                 delay: knobs.delay,
                                 log: attack_log,

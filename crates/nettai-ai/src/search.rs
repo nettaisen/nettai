@@ -9,7 +9,7 @@
 //!   (`probe_held_a_commands`) use exact protocol discovery, scored by `V(leaf)`.
 
 use crate::act;
-use crate::net::{Heads, Network, Scratch, SearchConfig, choose};
+use crate::net::{Heads, Network, Scratch, choose};
 use crate::observe::{self, MatchMemory, Names, Observation, ObservationExtras, legal_custom_screen_actions, probe_custom_screen_buttons};
 use crate::spec;
 use crate::viz::{Telemetry, TelemetrySnapshot, TOP_ACTIONS, VizAction, VizPhase};
@@ -25,6 +25,104 @@ use nettai_battle::input::{Keys, CustomScreenChoice};
 use nettai_battle::{Battle, PlayerTick};
 use nettai_content_api::ChipHandle;
 use nettai_netplay::rng::SplitMix64;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Per-difficulty search configuration embedded in weights metadata (`levels`).
+///
+/// Strongly typed for the parameters `search.rs` actually reads, while omitting
+/// `deny_unknown_fields` so newer weights can add metadata keys without breaking older clients.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct SearchConfig {
+    pub name: String,
+    pub delay: u16,
+    pub k: u32,
+    pub temperature: f32,
+    pub epsilon: f32,
+    pub greedy: bool,
+    /// Top-K fight candidates rolled out (`0` = pure policy, no lookahead).
+    pub candidates: usize,
+    /// Undimmed ticks per rollout.
+    pub horizon: u32,
+    /// Hard total tick cap per rollout (allows dimming sequences to complete).
+    pub cap: u32,
+    /// Weight of `log pi(a)` added to leaf `V(leaf)` when scoring candidates.
+    pub prior: f32,
+    /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
+    pub two_ply: bool,
+    /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
+    pub custom_screen_lookahead: usize,
+    /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
+    #[serde(default)]
+    pub evade_weight: f32,
+    /// Weight on `leaf_eval` strategic leaf residual (`0` = off).
+    #[serde(default)]
+    pub leaf_v_weight: f32,
+    /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent B-charge / held-buster threat (`0` = off).
+    #[serde(default)]
+    pub threat_weight: f32,
+    /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
+    #[serde(default)]
+    pub custom_screen_sim_k: usize,
+    /// Undimmed fight ticks for each custom-screen micro-rollout preview (default `160` when `custom_screen_sim_k > 0`).
+    #[serde(default)]
+    pub custom_screen_sim_ticks: u32,
+    /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
+    #[serde(default)]
+    pub custom_screen_sim_weight: f32,
+    /// Enable pure-simulator 2-step align inside `custom_screen_micro_rollout` when 0/1-step align finds no hit.
+    #[serde(default)]
+    pub custom_screen_sim_2step: bool,
+    /// Bellman TD-T long-term continuation weight at the end of `custom_screen_micro_rollout`.
+    #[serde(default)]
+    pub custom_screen_sim_lt_weight: f32,
+    /// Weight on lean simultaneous 2-player quantal-minimax fight search (`0` = off).
+    #[serde(default)]
+    pub sim_2p_weight: f32,
+    /// Maximum custom-screen decisions per turn before forcing OK.
+    #[serde(default = "default_screen_decisions")]
+    pub screen_decisions: u16,
+    /// Optional pure-HP leaf scale (`Some(s)` uses linear HP + `leaf_eval` on rollout leaves).
+    #[serde(default)]
+    pub pure_hp_value_scale: Option<f32>,
+}
+
+fn default_screen_decisions() -> u16 {
+    24
+}
+
+impl SearchConfig {
+    /// Load a difficulty level's search config from weights metadata (`levels`).
+    pub fn from_network(net: &Network, level: &str) -> Result<SearchConfig, String> {
+        let raw = net
+            .meta("levels")
+            .ok_or_else(|| "the weights have no metadata levels".to_string())?;
+        let map: HashMap<String, SearchConfig> =
+            serde_json::from_str(raw).map_err(|e| format!("levels JSON: {e}"))?;
+        let mut cfg = map
+            .get(level)
+            .or_else(|| map.values().find(|c| c.name == level))
+            .cloned()
+            .ok_or_else(|| format!("weights have no level {level}"))?;
+        if let Some(sd) = net.meta("screen_decisions").and_then(|s| s.parse::<u16>().ok()) {
+            cfg.screen_decisions = sd;
+        }
+        if cfg.pure_hp_value_scale.is_none() {
+            cfg.pure_hp_value_scale = net
+                .meta("pure_hp_value_scale")
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0);
+        }
+        Ok(cfg)
+    }
+
+    /// Screen decision cap embedded in weights metadata (default `24`).
+    pub fn screen_decisions_of(net: &Network) -> u16 {
+        net.meta("screen_decisions")
+            .and_then(|s| s.parse::<u16>().ok())
+            .unwrap_or(24)
+    }
+}
 
 /// Randomized delay (0..600 ticks, quadratic) before opening the custom screen once full.
 pub fn opener_wait(draw: u64) -> u32 {
@@ -323,7 +421,12 @@ fn eval_leaf(
     obs: &mut Observation,
     scratch: &mut Scratch,
 ) -> f32 {
-    let term_v = net.pure_hp_value_scale().map_or(1.0, |s| s + 1.0);
+    let hp_scale_opt = knobs.pure_hp_value_scale.or_else(|| {
+        net.meta("pure_hp_value_scale")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+    });
+    let term_v = hp_scale_opt.map_or(1.0, |s| s + 1.0);
     // Exact terminal outcomes take precedence over non-terminal HP evaluation.
     if leaf.round.mode == mode::FIGHTING {
         let local = leaf.round.local_side & 1;
@@ -334,7 +437,7 @@ fn eval_leaf(
             _ => {}
         }
     }
-    if let Some(hp_scale) = net.pure_hp_value_scale() {
+    if let Some(hp_scale) = hp_scale_opt {
         let me = side & 1;
         let them = me ^ 1;
         let (own_hp, own_frac) = leaf.player(me).filter(|&r| leaf.objects.is_allocated(r)).map_or((0u16, 0.0), |r| {
@@ -413,35 +516,23 @@ fn eval_leaf(
         if oth_st.intersects(disorient) {
             v += 0.04;
         }
-        if net.has_state_eval() && knobs.leaf_v_weight > 0.0 {
+        let leaf_v_w = knobs.leaf_v_weight;
+        if net.has_leaf_eval() && leaf_v_w > 0.0 {
+            let mem = memory.copied().unwrap_or_default();
             let extra = ObservationExtras {
                 delay: knobs.delay,
                 log,
                 enemy_stationary_ticks,
-                memory: memory.copied().unwrap_or_default(),
+                memory: mem,
                 ..ObservationExtras::default()
             };
             observe::encode_fast_leaf(leaf, side, names, &extra, obs);
-            if let Some([_, _, se_cf, _, lt_fight]) = net.eval_state_eval_full(obs) {
-                v += (knobs.leaf_v_weight * se_cf).clamp(-0.20, 0.20);
-                if net.has_state_eval_lt() {
-                    v += 0.08 * (lt_fight * 0.5).tanh();
+            let temporal = mem.temporal_flat();
+            if let Some(lo) = net.eval_leaf(obs, &temporal) {
+                v += (leaf_v_w * lo.fight).clamp(-0.20, 0.20);
+                if lo.has_lt {
+                    v += 0.08 * (lo.lt_fight * 0.5).tanh();
                 }
-            }
-        } else if knobs.leaf_v_weight > 0.0 && net.has_fast_leaf_fight() {
-            // Ultra-fast (~25us) HP-masked strategic leaf critic (`fl_out[1] - 2.0`) when present:
-            // scores chip conservation, AreaGrab/panel control, buffs/barriers, and positioning
-            // symmetrically across every rollout leaf (Pass 1 moves/attacks, Evasion, Pass 2, BFS, combos).
-            let extra = ObservationExtras {
-                delay: knobs.delay,
-                log,
-                enemy_stationary_ticks,
-                memory: memory.copied().unwrap_or_default(),
-                ..ObservationExtras::default()
-            };
-            observe::encode_fast_leaf(leaf, side, names, &extra, obs);
-            if let Some((_, fl_s)) = net.eval_fast_leaf(obs) {
-                v += (knobs.leaf_v_weight * (fl_s - 2.0)).clamp(-0.20, 0.20);
             }
         }
         return v;
@@ -492,7 +583,67 @@ fn chip_action_active(b: &Battle, side: u8) -> bool {
 
 mod continuations;
 use std::ops::ControlFlow;
-use continuations::Continuations;
+use continuations::{Continuations, RolloutMetrics};
+
+/// Extract pure-engine rollout metrics comparing `leaf` against root `sim` (strictly public info).
+fn extract_rollout_metrics(
+    sim: &Battle,
+    leaf: &Battle,
+    side: u8,
+    busy_ticks: u32,
+    total_undimmed: u32,
+    leaf_se_cf: f32,
+    leaf_lt_v: f32,
+) -> RolloutMetrics {
+    let me = side & 1;
+    let them = me ^ 1;
+    let own_max = sim::navi_max_hp(sim, me).max(1) as f32;
+    let own_hp0 = sim::navi_hp(sim, me) as f32;
+    let own_hp1 = sim::navi_hp(leaf, me) as f32;
+    let own_dmg = ((own_hp0 - own_hp1).max(0.0) / own_max).clamp(0.0, 2.0);
+    let own_heal = ((own_hp1 - own_hp0).max(0.0) / own_max).clamp(0.0, 2.0);
+    let own_bar0 = sim::navi_barrier_hp(sim, me) as f32;
+    let own_bar1 = sim::navi_barrier_hp(leaf, me) as f32;
+    let own_bar_gain = ((own_bar1 - own_bar0) / own_max).clamp(-1.0, 2.0);
+
+    let opp_vis0 = sim.player(them).is_some_and(|r| sim.objects.is_allocated(r) && crate::observe::sees_object(sim, me, r));
+    let opp_vis1 = leaf.player(them).is_some_and(|r| leaf.objects.is_allocated(r) && crate::observe::sees_object(leaf, me, r));
+    let (opp_dmg, opp_bar_dmg, opp_immob) = if opp_vis0 && opp_vis1 {
+        let opp_max = sim::navi_max_hp(sim, them).max(1) as f32;
+        let oh0 = sim::navi_hp(sim, them) as f32;
+        let oh1 = sim::navi_hp(leaf, them) as f32;
+        let ob0 = sim::navi_barrier_hp(sim, them) as f32;
+        let ob1 = sim::navi_barrier_hp(leaf, them) as f32;
+        let immob = nettai_battle::collision::StatusFlags::PARALYZED
+            | nettai_battle::collision::StatusFlags::FROZEN
+            | nettai_battle::collision::StatusFlags::BUBBLED;
+        let oim = if sim::navi_status(leaf, them).intersects(immob) { 1.0 } else { 0.0 };
+        (((oh0 - oh1).max(0.0) / opp_max).clamp(0.0, 2.0), ((ob0 - ob1) / opp_max).clamp(-1.0, 2.0), oim)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+    let immob = nettai_battle::collision::StatusFlags::PARALYZED
+        | nettai_battle::collision::StatusFlags::FROZEN
+        | nettai_battle::collision::StatusFlags::BUBBLED;
+    let own_immob = if sim::navi_status(leaf, me).intersects(immob) { 1.0 } else { 0.0 };
+    let own_busy_frac = if total_undimmed > 0 {
+        (busy_ticks as f32 / total_undimmed as f32).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    RolloutMetrics {
+        own_dmg,
+        opp_dmg,
+        own_heal,
+        opp_bar_dmg,
+        own_bar_gain,
+        leaf_lt_v,
+        leaf_se_cf,
+        own_busy_frac,
+        own_immob,
+        opp_immob,
+    }
+}
 
 /// Roll out `(first, first_ticks, after)` for `side` against `opp_keys` (held for `k` ticks then idle)
 /// for `horizon` undimmed ticks (capped at `cap` total ticks), with pure quiescence extension when
@@ -510,8 +661,9 @@ fn rollout_battle_delayed(
     cap: u32,
     log: AttackHistory,
 ) -> (Battle, AttackHistory) {
-    rollout_with_reuse(sim, side, first, first_ticks, after, opp_keys, opp_delay, k, horizon, cap, log, None)
-        .continue_value().expect("no stored result without a cache")
+    let (b, lg, _, _) = rollout_with_reuse(sim, side, first, first_ticks, after, opp_keys, opp_delay, k, horizon, cap, log, None)
+        .continue_value().expect("no stored result without a cache");
+    (b, lg)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -528,7 +680,7 @@ fn rollout_with_reuse(
     cap: u32,
     mut log: AttackHistory,
     mut reuse: Option<&mut Continuations>,
-) -> ControlFlow<f32, (Battle, AttackHistory)> {
+) -> ControlFlow<(f32, RolloutMetrics), (Battle, AttackHistory, u32, u32)> {
     let mut c = sim.clone();
     let other = (side ^ 1) as usize;
     let me = side as usize;
@@ -538,6 +690,7 @@ fn rollout_with_reuse(
     let mut a_charge_wait = 0u32;
     let mut target_horizon = horizon;
     let mut undimmed = 0u32;
+    let mut busy_ticks = 0u32;
     let mut t = 0u32;
     while undimmed < target_horizon && t < cap {
         let mut press = [Keys::empty(); 2];
@@ -550,6 +703,9 @@ fn rollout_with_reuse(
         t += 1;
         if !c.is_dimmed() {
             undimmed += 1;
+            if !sim::navi_idle(&c, side) {
+                busy_ticks += 1;
+            }
         }
         if c.round_end().is_some() || !sim::fight_runs(&c) {
             break;
@@ -559,8 +715,8 @@ fn rollout_with_reuse(
         if t == k.saturating_add(2) && undimmed == t
             && let Some(cache) = reuse.as_deref_mut()
             && sim::navi_panel(&c, side) == sim::navi_panel(sim, side)
-            && let Some(v) = cache.probe(&c, cur_after, log) {
-            return ControlFlow::Break(v);
+            && let Some(hit) = cache.probe(&c, cur_after, log) {
+            return ControlFlow::Break(hit);
         }
         // Pure-simulator A-charge resolution: when a branch intentionally holds `Keys::A` to
         // charge an A-chargeable chip, release `Keys::A` as soon as the engine reports `a_full`
@@ -623,7 +779,7 @@ fn rollout_with_reuse(
             }
         }
     }
-    ControlFlow::Continue((c, log))
+    ControlFlow::Continue((c, log, busy_ticks, undimmed))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -665,17 +821,47 @@ fn rollout_and_eval_attack_delayed_leaf(
     scratch: &mut Scratch,
     out_leaf: Option<&mut Option<(Battle, AttackHistory)>>,
     mut reuse: Option<&mut Continuations>,
+    out_metrics: Option<&mut RolloutMetrics>,
 ) -> f32 {
     if !first.contains(Keys::A) || after.contains(Keys::A) || sim.is_dimmed() || knobs.candidates < 4 {
-        let (leaf, llog) = match rollout_with_reuse(
+        let (leaf, llog, busy_t, total_u) = match rollout_with_reuse(
             sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs.k, horizon, knobs.cap, log, reuse.as_deref_mut(),
         ) {
             ControlFlow::Continue(leaf) => leaf,
-            ControlFlow::Break(score) => return score,
+            ControlFlow::Break((score, m)) => {
+                if let Some(dst) = out_metrics {
+                    *dst = m;
+                }
+                return score;
+            }
         };
         let v = eval_leaf(&leaf, side, names, knobs, llog, enemy_stat, Some(memory), net, obs, scratch);
+        let need_m = reuse.is_some() || out_metrics.is_some();
+        let m = if need_m {
+            let (se_cf, lt_v) = if net.has_leaf_eval() && out_metrics.is_some() {
+                let extra = ObservationExtras {
+                    delay: knobs.delay,
+                    log: llog,
+                    enemy_stationary_ticks: enemy_stat,
+                    memory: *memory,
+                    ..ObservationExtras::default()
+                };
+                observe::encode_fast_leaf(&leaf, side, names, &extra, obs);
+                let temporal = memory.temporal_flat();
+                net.eval_leaf(obs, &temporal)
+                    .map_or((0.0, 0.0), |lo| (lo.fight.clamp(-2.0, 2.0), (lo.lt_fight * 0.5).tanh()))
+            } else {
+                (0.0, 0.0)
+            };
+            extract_rollout_metrics(sim, &leaf, side, busy_t, total_u, se_cf, lt_v)
+        } else {
+            RolloutMetrics::default()
+        };
         if let Some(cache) = reuse {
-            cache.save(v);
+            cache.save(v, m);
+        }
+        if let Some(dst) = out_metrics {
+            *dst = m;
         }
         if let Some(slot) = out_leaf {
             *slot = Some((leaf, llog));
@@ -690,6 +876,7 @@ fn rollout_and_eval_attack_delayed_leaf(
     let attacks0 = count_side_attacks(&c, side);
     let mut llog = log;
     let mut undimmed = 0u32;
+    let mut busy_ticks = 0u32;
     let mut t = 0u32;
     // Allow long dimming chips (e.g. GroundMan off-row rockfall, Gregar/Falzar) to finish cleanly
     // without relaxing `knobs.cap` for undimmed rollouts.
@@ -708,6 +895,9 @@ fn rollout_and_eval_attack_delayed_leaf(
             ever_dimmed = true;
         } else {
             undimmed += 1;
+            if !sim::navi_idle(&c, side) {
+                busy_ticks += 1;
+            }
             if !ever_dimmed && t >= knobs.cap {
                 break;
             }
@@ -745,6 +935,9 @@ fn rollout_and_eval_attack_delayed_leaf(
                     best_leaf = leaf;
                     best_log = lg;
                 }
+            }
+            if let Some(dst) = out_metrics {
+                *dst = extract_rollout_metrics(sim, &best_leaf, side, busy_ticks, undimmed, 0.0, 0.0);
             }
             if let Some(slot) = out_leaf {
                 *slot = Some((best_leaf, best_log));
@@ -805,6 +998,24 @@ fn rollout_and_eval_attack_delayed_leaf(
         }
     }
     let v = eval_leaf(&c, side, names, knobs, llog, enemy_stat, Some(memory), net, obs, scratch);
+    if let Some(dst) = out_metrics {
+        let (se_cf, lt_v) = if net.has_leaf_eval() {
+            let extra = ObservationExtras {
+                delay: knobs.delay,
+                log: llog,
+                enemy_stationary_ticks: enemy_stat,
+                memory: *memory,
+                ..ObservationExtras::default()
+            };
+            observe::encode_fast_leaf(&c, side, names, &extra, obs);
+            let temporal = memory.temporal_flat();
+            net.eval_leaf(obs, &temporal)
+                .map_or((0.0, 0.0), |lo| (lo.fight.clamp(-2.0, 2.0), (lo.lt_fight * 0.5).tanh()))
+        } else {
+            (0.0, 0.0)
+        };
+        *dst = extract_rollout_metrics(sim, &c, side, busy_ticks, undimmed, se_cf, lt_v);
+    }
     if let Some(slot) = out_leaf {
         *slot = Some((c, llog));
     }
@@ -832,7 +1043,7 @@ fn rollout_and_eval_attack_delayed(
 ) -> f32 {
     rollout_and_eval_attack_delayed_leaf(
         sim, side, first, first_ticks, after, opp_keys, opp_delay, knobs, horizon, log, enemy_stat, memory, names, net, obs, scratch, None,
-        None,
+        None, None,
     )
 }
 
@@ -1639,19 +1850,20 @@ pub fn decide_fight_recording(
         };
     }
 
-    // 3. Normal fight: root NN pass -> (V_root, fight prior, opponent action predictor).
+    // 3. Normal fight: opaque root evaluation -> (V_root, fight prior, opponent predictor).
     let root_obs = record.unwrap_or(&mut *obs);
     observe::encode(&sim, side, names, &root_extra, root_obs);
-    let root = net.forward(root_obs, Heads::FightRoot, scratch);
-    let fight_logits = root.fight.unwrap();
-    let opp_logits = root.opp.unwrap();
+    let temporal_now = ctx.memory.temporal_flat();
+    let root = net.fight_root(root_obs, &temporal_now, scratch);
+    let fight_logits = root.fight;
+    let opp_logits = root.opp;
+    let evade_weight = knobs.evade_weight;
+    let leaf_v_weight = knobs.leaf_v_weight;
+    let threat_weight = knobs.threat_weight;
+    let sim_2p_weight = knobs.sim_2p_weight;
     let viz_root = viz_sink.map(|_| {
         let (pa, act) = net.extract_viz(root_obs, side, scratch);
-        let fl = if net.has_fast_leaf() {
-            net.eval_fast_leaf(root_obs).map(|(fh, wl)| fh + 0.15 * wl.tanh())
-        } else {
-            None
-        };
+        let fl = net.eval_leaf(root_obs, &temporal_now).map(|lo| lo.fight + 0.15 * lo.fight_win.tanh());
         (pa, act, fl)
     });
 
@@ -1750,13 +1962,15 @@ pub fn decide_fight_recording(
     let mut q_scores = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
     let mut best_v_per_a = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
     let mut primary_v = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
+    let mut primary_metrics = [RolloutMetrics::default(); spec::FIGHT_ACTIONS];
+    let want_ext_metrics = net.has_graph("fight_rerank");
     let mut best_v_only = f32::NEG_INFINITY;
 
     // Pass 1: evaluate all K candidates against primary opponent branch (caching leaves for stand +
     // pure state-changing actions so §6c does zero duplicate rollouts!).
     const HP_ALPHA: f32 = 0.60;
     const HP_CLAMP: f32 = 0.035;
-    let fast_leaf_fight = knobs.leaf_v_weight > 0.0 && (net.has_state_eval() || net.has_fast_leaf_fight());
+    let fast_leaf_fight = leaf_v_weight > 0.0 && net.has_leaf_eval();
     let mut cached_leaves: [Option<(Battle, AttackHistory)>; spec::FIGHT_ACTIONS] = std::array::from_fn(|_| None);
     let action_plan = |a: usize| -> (Keys, u32, Keys) {
         let h = act::fight_buttons(a as i32);
@@ -1807,6 +2021,7 @@ pub fn decide_fight_recording(
                 if !walkable && (held & !dir_mask) == keep_hold && primary_v[stand_action].is_finite() {
                     let v0 = primary_v[stand_action];
                     primary_v[a] = v0;
+                    primary_metrics[a] = primary_metrics[stand_action];
                     best_v_per_a[a] = v0;
                     q_scores[a] = v0 + knobs.prior * log_pi[a];
                     continue;
@@ -1844,6 +2059,7 @@ pub fn decide_fight_recording(
             } else {
                 None
             },
+            if want_ext_metrics { Some(&mut primary_metrics[a]) } else { None },
         );
         primary_v[a] = v0;
         best_v_per_a[a] = v0;
@@ -1860,10 +2076,10 @@ pub fn decide_fight_recording(
     let next_is_dimming = sim.hands[side as usize]
         .next_chip()
         .is_some_and(|c| sim.content.chip(c).flags.contains(ChipFlags::DIMMING));
-    let chip_evade_w = knobs.evade_weight;
-    let b_evade_w = knobs.evade_weight.min(0.35);
+    let chip_evade_w = evade_weight;
+    let b_evade_w = evade_weight.min(0.35);
     let mut evade_delta = [0.0f32; spec::FIGHT_ACTIONS];
-    if knobs.evade_weight > 0.0 && primary_v[stand_action].is_finite() {
+    if evade_weight > 0.0 && primary_v[stand_action].is_finite() {
         let base_s = primary_v[stand_action];
         for &a in &cands {
             let (held, fticks, after) = action_plan(a);
@@ -1905,7 +2121,7 @@ pub fn decide_fight_recording(
     // `leaf_v_weight > 0.0` AND `fl_out[1]` fast strategic leaf critic is not already active inside
     // `eval_leaf`: evaluates non-HP strategic value delta across cached state-changing actions
     // BEFORE §6 BFS so Pass-1 and §6 BFS (`step -> fire_a`) stay 100% consistent with zero dance loops!
-    let strat_active = !fast_leaf_fight && knobs.candidates >= 6 && knobs.leaf_v_weight > 0.0 && cached_leaves[stand_action].is_some();
+    let strat_active = !fast_leaf_fight && knobs.candidates >= 6 && leaf_v_weight > 0.0 && cached_leaves[stand_action].is_some();
     let strat_clamp = 0.20f32;
     let mut stand_strat_hd: Option<f32> = None;
     if strat_active {
@@ -1919,7 +2135,7 @@ pub fn decide_fight_recording(
             }
             let Some((ref aleaf, alog)) = cached_leaves[a] else { continue };
             let ahd = eval_hp_delta(aleaf, side, names, knobs.delay, alog, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
-            let bonus = (knobs.leaf_v_weight * (ahd - shd)).clamp(-strat_clamp, strat_clamp);
+            let bonus = (leaf_v_weight * (ahd - shd)).clamp(-strat_clamp, strat_clamp);
             primary_v[a] += bonus;
             best_v_per_a[a] += bonus;
             q_scores[a] += bonus;
@@ -1936,9 +2152,9 @@ pub fn decide_fight_recording(
     let mut threat_back_sp_cmd: Option<(Vec<(Keys, u8)>, f32, usize)> = None;
     let threat_b_active = opp_vis_b_charge_full || opp_vis_b_charging;
     let threat_w = if !opp_vis_b_charge_full && opp_vis_b_charging {
-        0.65 * knobs.threat_weight
+        0.65 * threat_weight
     } else {
-        knobs.threat_weight
+        threat_weight
     };
     let opp_is_moving = sim::navi_ref(&sim, other)
         .and_then(|r| sim.objects.get(r).actor)
@@ -2023,6 +2239,7 @@ pub fn decide_fight_recording(
                         } else {
                             None
                         },
+                        None,
                     )
                 });
                 let is_atk_a = held.contains(Keys::A) || (keep_b.contains(Keys::B) && !held.contains(Keys::B) && b_full);
@@ -2152,7 +2369,7 @@ pub fn decide_fight_recording(
     // (`w_i ∝ p_i * exp(-3.0 * (V(a, o_i) - v_min))`). Penalizes whiffable attacks into moving/shielding opponents
     // while rewarding pre-fire reads and frame-traps against predicted opponent movement!
     let mut top_opp_move_for_bfs: Option<(Keys, f32, f32)> = None;
-    if knobs.sim_2p_weight > 0.0
+    if sim_2p_weight > 0.0
         && knobs.candidates >= 6
         && sim::navi_idle(&sim, other)
         && sim::navi_ref(&sim, other).is_some_and(|r| sim::seen_to(&sim, r, side))
@@ -2208,7 +2425,7 @@ pub fn decide_fight_recording(
                 top_opp_move_for_bfs = Some((o_dir, o_p, p_stat));
             }
             let sim_h = knobs.horizon.min(40);
-            let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
+            let w2p = sim_2p_weight.clamp(0.0, 1.0);
             let mut evaluated = [false; spec::FIGHT_ACTIONS];
             let mut stand_qre = f32::NEG_INFINITY;
             let eval_2p = |a: usize,
@@ -2432,7 +2649,7 @@ pub fn decide_fight_recording(
                     // Simultaneous predicted-opponent step (`dist == 0`, when `sim_2p_weight > 0`) so BFS
                     // both pre-aims into predicted opponent movement and discounts chasing a moving opponent.
                     let mid_2p_opt: Option<(Battle, AttackHistory, f32, f32)> = if dist == 0
-                        && knobs.sim_2p_weight > 0.0
+                        && sim_2p_weight > 0.0
                         && let Some((o_dir, o_p, p_stat_o)) = top_opp_move_for_bfs
                     {
                         let mut m2 = cur.clone();
@@ -2489,6 +2706,7 @@ pub fn decide_fight_recording(
                             scratch,
                             if want_strat { Some(&mut fleaf_slot) } else { None },
                             None,
+                            None,
                         );
                         let is_follow_chip = follow_keys.contains(Keys::A) && !next_is_dimming;
                         let is_follow_b = (keep_b.contains(Keys::B) && !follow_keys.contains(Keys::B) && mid_b_full)
@@ -2506,7 +2724,7 @@ pub fn decide_fight_recording(
                         };
                         let q_upper = vd_upper + knobs.prior * log_pi[move_a];
                         let mut v_step = if is_follow_atk
-                            && knobs.evade_weight > 0.0
+                            && evade_weight > 0.0
                             && q_upper > q_scores[move_a]
                         {
                             let ew = if is_follow_chip { chip_evade_w } else { b_evade_w };
@@ -2555,12 +2773,13 @@ pub fn decide_fight_recording(
                                 scratch,
                                 None,
                                 None,
+                                None,
                             );
                             let vmin = v_raw.min(v_m2);
                             let w0 = p_stat_o * (-3.0 * (v_raw - vmin)).clamp(-12.0, 0.0).exp();
                             let w1 = o_p * (-3.0 * (v_m2 - vmin)).clamp(-12.0, 0.0).exp();
                             let v_qre = if w0 + w1 > 1e-6 { (w0 * v_raw + w1 * v_m2) / (w0 + w1) } else { v_raw };
-                            let w2p = knobs.sim_2p_weight.clamp(0.0, 1.0);
+                            let w2p = sim_2p_weight.clamp(0.0, 1.0);
                             v_step = (1.0 - w2p) * v_step + w2p * v_qre;
                         }
                         // Keep 2-ply `step -> fire_a` strictly consistent with Pass-1c 6-layer Transformer
@@ -2570,7 +2789,7 @@ pub fn decide_fight_recording(
                             && let (Some((fl_b, fl_log)), Some(shd)) = (fleaf_slot.as_ref(), stand_strat_hd)
                         {
                             let fhd = eval_hp_delta(fl_b, side, names, knobs.delay, *fl_log, ctx.enemy_stationary_ticks, &ctx.memory, net, obs, scratch);
-                            v_step += (knobs.leaf_v_weight * (fhd - shd)).clamp(-strat_clamp, strat_clamp);
+                            v_step += (leaf_v_weight * (fhd - shd)).clamp(-strat_clamp, strat_clamp);
                         }
                         let tpen = if pre_threat_v[move_a].is_finite() && primary_v[move_a].is_finite() {
                             (pre_threat_v[move_a] - primary_v[move_a]).max(0.0)
@@ -2899,9 +3118,9 @@ pub fn decide_fight_recording(
 
     let mut onpolicy_safe_mask = 0u32;
     let mut srl_delta_opt: Option<[f32; spec::FIGHT_ACTIONS]> = None;
-    let chosen_a = if net.has_dual_fight_rl() {
-        use crate::net::{DUAL_FIGHT_SENSOR_DIM, DUAL_FIGHT_SENSOR_FLOATS};
-        let mut sensors = [0.0f32; DUAL_FIGHT_SENSOR_FLOATS];
+    let chosen_a = if net.has_fight_rerank() {
+        use crate::net::{EXT_FIGHT_SENSOR_DIM, EXT_FIGHT_SENSOR_FLOATS};
+        let mut sensors = [0.0f32; EXT_FIGHT_SENSOR_FLOATS];
         let q_max = q_scores.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
         let stand_q = if q_scores[stand_action].is_finite() { q_scores[stand_action] } else { q_max };
         let root_v_s = eval_leaf(&sim, side, names, knobs, log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
@@ -2919,7 +3138,7 @@ pub fn decide_fight_recording(
         let mut valid_mask = 0u32;
         let mut q_rel_arr = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
         for a in 0..spec::FIGHT_ACTIONS {
-            let b0 = a * DUAL_FIGHT_SENSOR_DIM;
+            let b0 = a * EXT_FIGHT_SENSOR_DIM;
             if q_scores[a].is_finite() {
                 valid_mask |= 1u32 << a;
                 let h = act::fight_buttons(a as i32);
@@ -2948,6 +3167,27 @@ pub fn decide_fight_recording(
                     ),
                     _ => (0.0, 0.6),
                 };
+                let mut escape_deg = 0.0f32;
+                let mut hazard = 0.0f32;
+                if let Some((ax, ay)) = after_xy {
+                    let ap = nettai_content_api::PanelPos { x: ax, y: ay };
+                    let mut deg = 0u8;
+                    for d in [Keys::UP, Keys::DOWN, Keys::LEFT, Keys::RIGHT] {
+                        if let Some((nx, ny)) = sim::stepped_pos(side, ap, d)
+                            && sim::walkable_panel(&sim, side, nx, ny, air_shoe_now)
+                        {
+                            deg += 1;
+                        }
+                    }
+                    escape_deg = deg as f32 * 0.25;
+                    if let Some(panel) = sim.field.panel(ax, ay)
+                        && (!panel.flags.contains(nettai_battle::field::PanelFlags::SOLID)
+                            || panel.flags.contains(nettai_battle::field::PanelFlags::CRACKED))
+                    {
+                        hazard = 1.0;
+                    }
+                }
+                let m = primary_metrics[a];
                 sensors[b0 + 0] = 1.0;
                 sensors[b0 + 1] = if a == stand_action { 1.0 } else { 0.0 };
                 sensors[b0 + 2] = qr;
@@ -2968,10 +3208,25 @@ pub fn decide_fight_recording(
                 sensors[b0 + 17] = col_dist_after;
                 sensors[b0 + 18] = own_stat_n;
                 sensors[b0 + 19] = opp_stat_n;
+                // Extended pure-engine sensors (cols 20..32) exposed to DAG `fight_rerank`
+                sensors[b0 + 20] = m.own_dmg;
+                sensors[b0 + 21] = m.opp_dmg;
+                sensors[b0 + 22] = m.own_heal;
+                sensors[b0 + 23] = m.opp_bar_dmg;
+                sensors[b0 + 24] = m.own_bar_gain;
+                sensors[b0 + 25] = m.leaf_lt_v;
+                sensors[b0 + 26] = m.leaf_se_cf;
+                sensors[b0 + 27] = m.own_busy_frac;
+                sensors[b0 + 28] = m.own_immob;
+                sensors[b0 + 29] = m.opp_immob;
+                sensors[b0 + 30] = escape_deg;
+                sensors[b0 + 31] = hazard;
             }
         }
         observe::encode_fast_leaf(&sim, side, names, &root_extra, obs);
-        let delta_logits = net.eval_dual_fight_rl(obs, &sensors).unwrap();
+        let delta_logits = net
+            .rerank_fight(obs, &temporal_now, &sensors, valid_mask, scratch)
+            .unwrap();
         srl_delta_opt = Some(delta_logits);
         const RESIDUAL_BETA: f32 = 40.0;
         let mut final_logits = [f32::NEG_INFINITY; spec::FIGHT_ACTIONS];
@@ -3163,7 +3418,7 @@ pub fn decide_fight_recording(
     }
 
     if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
-        let tag = if knobs.evade_weight > 0.0 {
+        let tag = if evade_weight > 0.0 {
             "EVADE+2P"
         } else if knobs.two_ply {
             "2-PLY"
@@ -3262,7 +3517,7 @@ pub fn complete_custom_screen_to_fight(
     obs: &mut Observation,
     scratch: &mut Scratch,
 ) -> Battle {
-    let max_dec = net.screen_decisions();
+    let max_dec = SearchConfig::screen_decisions_of(net);
     let mut ref_s = extra.refused_slots;
     let mut ref_f = extra.refused_forms;
     let mut dec_count = extra.screen_decisions + 1;
@@ -3292,7 +3547,7 @@ pub fn complete_custom_screen_to_fight(
             parallel_custom_screen_sim: false,
         };
         observe::encode(&cur, side, names, &cur_extra, obs);
-        let step_out = net.forward(obs, Heads::Screen, scratch);
+        let step_out = net.forward(obs, Heads::CustomScreen, scratch);
         let mut step_logits = step_out.screen.unwrap();
         for i in 0..spec::SCREEN_ACTIONS {
             if !cur_legal[i] {
@@ -4292,8 +4547,9 @@ pub fn decide_custom_screen_with_telemetry(
     };
 
     observe::encode(b, side, names, extra, obs);
-    let out = net.forward(obs, Heads::Screen, scratch);
-    let mut logits = out.screen.unwrap();
+    let scr_temporal = extra.memory.temporal_flat();
+    let out = net.custom_screen_root(obs, &scr_temporal, scratch);
+    let mut logits = out.screen;
     for i in 0..spec::SCREEN_ACTIONS {
         if !legal[i] {
             logits[i] = f32::NEG_INFINITY;
@@ -4493,20 +4749,10 @@ pub fn decide_custom_screen_with_telemetry(
             memory: extra.memory,
             ..ObservationExtras::default()
         };
-        if net.has_state_eval() {
+        if net.has_leaf_eval() {
             observe::encode_fast_leaf(end_b, side, names, &end_extra, obs);
-            if let Some([se_screen, _, _, _, _]) = net.eval_state_eval_full(obs) {
-                return se_screen;
-            }
-        }
-        // Use dedicated CRN `fl_*` hand critic (`eval_fast_leaf` channel 0 when channel 1 flag > 0.5):
-        // 100% disjoint from Fight Transformer, direct access to all 6 hand chips & forms, 20x faster!
-        if net.has_fast_leaf() {
-            observe::encode_fast_leaf(end_b, side, names, &end_extra, obs);
-            if let Some((fl_vh, fl_flag)) = net.eval_fast_leaf(obs)
-                && fl_flag > 0.5
-            {
-                return fl_vh;
+            if let Some(lo) = net.eval_leaf(obs, &scr_temporal) {
+                return lo.screen;
             }
         }
         observe::encode(end_b, side, names, &end_extra, obs);
@@ -4514,7 +4760,7 @@ pub fn decide_custom_screen_with_telemetry(
         out_after.v_hand.or(out_after.hp_delta).unwrap_or(out_after.value)
     };
 
-    let max_dec = net.screen_decisions();
+    let max_dec = SearchConfig::screen_decisions_of(net);
     let code_plans = enumerate_legal_code_plans(b, side, &legal, &logits);
     let pa_seqs = observe::find_legal_pa_sequences(b, side);
     let run_plan_to_fight = |mut cur: Battle, plan: &[usize], rng: &mut SplitMix64| -> Battle {
@@ -4548,8 +4794,13 @@ pub fn decide_custom_screen_with_telemetry(
     let has_form_btn_now = top_m
         .iter()
         .any(|&a| a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Form(_)));
-    let want_screen_sim = knobs.custom_screen_sim_k > 0
-        && knobs.custom_screen_sim_weight > 0.0
+    let screen_sim_k = knobs.custom_screen_sim_k;
+    let screen_sim_ticks = knobs.custom_screen_sim_ticks;
+    let screen_sim_weight = knobs.custom_screen_sim_weight;
+    let screen_sim_2step = knobs.custom_screen_sim_2step;
+    let screen_sim_lt_weight = knobs.custom_screen_sim_lt_weight;
+    let want_screen_sim = screen_sim_k > 0
+        && screen_sim_weight > 0.0
         && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now));
     let mut best_end: [Option<Battle>; spec::SCREEN_ACTIONS] = std::array::from_fn(|_| None);
     let mut q_scores = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
@@ -4761,13 +5012,13 @@ pub fn decide_custom_screen_with_telemetry(
             .filter(|&a| q_scores[a].is_finite() && best_end[a].is_some())
             .collect();
         sim_cands.sort_by(|&a, &bi| q_scores[bi].total_cmp(&q_scores[a]).then(a.cmp(&bi)));
-        let mut chosen_sim: Vec<usize> = Vec::with_capacity(knobs.custom_screen_sim_k + 6);
-        let mut seen_sigs = Vec::with_capacity(knobs.custom_screen_sim_k + 6);
+        let mut chosen_sim: Vec<usize> = Vec::with_capacity(screen_sim_k + 6);
+        let mut seen_sigs = Vec::with_capacity(screen_sim_k + 6);
         let hand_sig = |eb: &Battle| {
             let h = &eb.hands[side as usize];
             (h.ids, h.damage, eb.stats[side as usize].form)
         };
-        let k_limit = if knobs.custom_screen_sim_k > 0 { knobs.custom_screen_sim_k } else { 8 };
+        let k_limit = if screen_sim_k > 0 { screen_sim_k } else { 8 };
         let is_form_action = |a: usize| {
             a >= SLOTS
                 || (a < SLOTS
@@ -4807,7 +5058,7 @@ pub fn decide_custom_screen_with_telemetry(
             }
         }
         if chosen_sim.len() >= 2 {
-            let sim_ticks = if knobs.custom_screen_sim_ticks > 0 { knobs.custom_screen_sim_ticks } else { 160 };
+            let sim_ticks = if screen_sim_ticks > 0 { screen_sim_ticks } else { 160 };
             let crn_seed = rng.next_u64();
             let mut sims: Vec<(usize, f32)> = Vec::with_capacity(chosen_sim.len());
             let mut sum_s = 0.0f32;
@@ -4824,7 +5075,7 @@ pub fn decide_custom_screen_with_telemetry(
                 if n_threads >= 2 {
                     let next_i = std::sync::atomic::AtomicUsize::new(0);
                     let slots: Vec<std::sync::Mutex<Option<(Battle, f32, u32)>>> = (0..n_jobs).map(|_| std::sync::Mutex::new(None)).collect();
-                    let s_2step = knobs.custom_screen_sim_2step;
+                    let s_2step = screen_sim_2step;
                     std::thread::scope(|scope| {
                         let jobs_ref = &jobs;
                         let next_ref = &next_i;
@@ -4860,10 +5111,10 @@ pub fn decide_custom_screen_with_telemetry(
                     {
                         res
                     } else {
-                        custom_screen_micro_rollout(end_b, side, sim_ticks, crn_seed, knobs.custom_screen_sim_2step)
+                        custom_screen_micro_rollout(end_b, side, sim_ticks, crn_seed, screen_sim_2step)
                     };
                     let mut lt_val = 0.0f32;
-                    let lt_td_w = if net.has_state_eval_lt() { knobs.custom_screen_sim_lt_weight } else { 0.0 };
+                    let lt_td_w = if net.has_leaf_eval() { screen_sim_lt_weight } else { 0.0 };
                     if lt_td_w > 0.0 {
                         if term_b.round_end().is_some() {
                             let local = term_b.round.local_side & 1;
@@ -4886,8 +5137,10 @@ pub fn decide_custom_screen_with_telemetry(
                                 ..ObservationExtras::default()
                             };
                             observe::encode_fast_leaf(&term_b, side, names, &term_extra, obs);
-                            if let Some([_, _, _, _, lt_fight]) = net.eval_state_eval_full(obs) {
-                                lt_val = (lt_fight * 0.5).tanh();
+                            if let Some(lo) = net.eval_leaf(obs, &scr_temporal)
+                                && lo.has_lt
+                            {
+                                lt_val = (lo.lt_fight * 0.5).tanh();
                                 sv += lt_td_w * lt_val;
                             }
                         }
@@ -4898,7 +5151,7 @@ pub fn decide_custom_screen_with_telemetry(
                     sim_inv_arr[a] = inv_t;
                     sim_mean_lt += lt_val;
                     sim_lt_cnt += 1;
-                    if net.has_dual_screen_rl() {
+                    if net.has_screen_rerank() {
                         sim_term_arr[a] = Some(term_b);
                     }
                     sims.push((a, sv));
@@ -4913,7 +5166,7 @@ pub fn decide_custom_screen_with_telemetry(
                 }
                 let mut best_sim_q = f32::NEG_INFINITY;
                 for &(a, sv) in &sims {
-                    let bonus = knobs.custom_screen_sim_weight * (sv - mean_s);
+                    let bonus = screen_sim_weight * (sv - mean_s);
                     q_scores[a] += bonus;
                     imp_logits[a] += bonus / screen_beta;
                     best_sim_q = best_sim_q.max(q_scores[a]);
@@ -4931,41 +5184,56 @@ pub fn decide_custom_screen_with_telemetry(
         }
     }
 
-    if net.has_dual_screen_rl() {
-        use crate::net::{SCREEN_SENSOR_FLOATS, SENSOR_DIM};
+    if net.has_screen_rerank() {
+        use crate::net::{EXT_SCREEN_SENSOR_DIM, EXT_SCREEN_SENSOR_FLOATS};
         let me = side as usize;
         let other = side ^ 1;
         let own_max_hp = sim::navi_max_hp(b, side).max(1) as f32;
         let opp_max_hp = sim::navi_max_hp(b, other).max(1) as f32;
+        let own_hp_frac_now = (sim::navi_hp(b, side) as f32 / own_max_hp).clamp(0.0, 1.5);
         let own_bar0 = sim::navi_barrier_hp(b, side) as f32;
         let opp_bar0 = sim::navi_barrier_hp(b, other) as f32;
+        let opp_aura_now = if sim::navi_barrier_threshold(b, other) > 0 { 1.0 } else { 0.0 };
         let bugs0 = own_bug_count(b, side) as i32;
         let panels0 = sim::owned_panel_count(b, side) as i32;
         let q_max = q_scores.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
         let static_max = static_se_arr.iter().copied().filter(|v| v.is_finite()).fold(f32::NEG_INFINITY, f32::max);
-        let mut scr_sensors = [0.0f32; SCREEN_SENSOR_FLOATS];
+        let mut scr_sensors = [0.0f32; EXT_SCREEN_SENSOR_FLOATS];
         let mut q_rel_arr = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
+        let mut valid_mask = 0u32;
+        let immob = nettai_battle::collision::StatusFlags::PARALYZED
+            | nettai_battle::collision::StatusFlags::FROZEN
+            | nettai_battle::collision::StatusFlags::BUBBLED;
         for a in 0..spec::SCREEN_ACTIONS {
             if !q_scores[a].is_finite() {
                 continue;
             }
-            let b0 = a * SENSOR_DIM;
+            valid_mask |= 1u32 << a;
+            let b0 = a * EXT_SCREEN_SENSOR_DIM;
             let qr = (q_scores[a] - q_max).clamp(-5.0, 0.0);
             q_rel_arr[a] = qr;
             let sr = if static_se_arr[a].is_finite() { (static_se_arr[a] - static_max).clamp(-5.0, 0.0) } else { 0.0 };
             let is_redeal = a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Redeal);
             let is_form_btn = a >= SLOTS
                 || (a < SLOTS && matches!(screen.slots[a].kind, SlotKind::Button { .. }) && !is_redeal);
+            let is_soul_btn = a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Form(_));
             let is_ok = a < SLOTS && matches!(screen.slots[a].kind, SlotKind::Ok);
+            let is_pa_slot = pa_seqs.iter().any(|seq| seq.first().copied() == Some(a));
             let mut dmg_opp = 0.0f32;
             let mut heal_own = 0.0f32;
+            let mut own_dmg_sim = 0.0f32;
             let mut own_bar_gain = 0.0f32;
             let mut opp_bar_broken = 0.0f32;
             let mut bugs_cleared = 0.0f32;
             let mut panel_gain = 0.0f32;
             let mut hand_len_n = (screen.selected as f32) / 5.0;
+            let mut chips_fired_n = 0.0f32;
+            let mut chips_rem_n = hand_len_n;
+            let mut opp_immob_sim = 0.0f32;
             if let Some(ref eb) = best_end[a] {
-                hand_len_n = (eb.hands[me].remaining() as f32) / 5.0;
+                let start_rem = eb.hands[me].remaining();
+                hand_len_n = (start_rem as f32) / 5.0;
+                chips_rem_n = hand_len_n;
                 if let Some(ref tb) = sim_term_arr[a] {
                     let opp_hp0 = sim::navi_hp(eb, other) as f32;
                     let opp_hp1 = sim::navi_hp(tb, other) as f32;
@@ -4973,11 +5241,18 @@ pub fn decide_custom_screen_with_telemetry(
                     let own_hp1 = sim::navi_hp(tb, side) as f32;
                     dmg_opp = ((opp_hp0 - opp_hp1).max(0.0) / opp_max_hp).clamp(0.0, 2.0);
                     heal_own = ((own_hp1 - own_hp0).max(0.0) / own_max_hp).clamp(0.0, 2.0);
+                    own_dmg_sim = ((own_hp0 - own_hp1).max(0.0) / own_max_hp).clamp(0.0, 2.0);
                     let bar1 = (sim::navi_barrier_hp(tb, side).max(sim::navi_barrier_hp(eb, side))) as f32;
                     own_bar_gain = ((bar1 - own_bar0) / own_max_hp).clamp(-1.0, 2.0);
                     opp_bar_broken = ((opp_bar0 - sim::navi_barrier_hp(tb, other) as f32) / opp_max_hp).clamp(-1.0, 2.0);
                     bugs_cleared = ((bugs0 - own_bug_count(tb, side) as i32) as f32 / 4.0).clamp(-1.0, 2.0);
                     panel_gain = ((sim::owned_panel_count(tb, side) as i32 - panels0) as f32 / 3.0).clamp(-2.0, 2.0);
+                    let end_rem = tb.hands[me].remaining();
+                    chips_fired_n = (start_rem.saturating_sub(end_rem) as f32) / 5.0;
+                    chips_rem_n = (end_rem as f32) / 5.0;
+                    if sim::navi_status(tb, other).intersects(immob) {
+                        opp_immob_sim = 1.0;
+                    }
                 } else {
                     let bar1 = sim::navi_barrier_hp(eb, side) as f32;
                     own_bar_gain = ((bar1 - own_bar0) / own_max_hp).clamp(-1.0, 2.0);
@@ -5000,9 +5275,18 @@ pub fn decide_custom_screen_with_telemetry(
             scr_sensors[b0 + 13] = if is_form_btn { 1.0 } else if is_redeal { -1.0 } else { 0.0 };
             scr_sensors[b0 + 14] = if is_ok { 1.0 } else { 0.0 };
             scr_sensors[b0 + 15] = panel_gain;
+            // Extended pure-engine sensors (cols 16..24) exposed to DAG `screen_rerank`
+            scr_sensors[b0 + 16] = chips_fired_n;
+            scr_sensors[b0 + 17] = chips_rem_n;
+            scr_sensors[b0 + 18] = own_dmg_sim;
+            scr_sensors[b0 + 19] = opp_immob_sim;
+            scr_sensors[b0 + 20] = if is_pa_slot { 1.0 } else { 0.0 };
+            scr_sensors[b0 + 21] = if is_soul_btn { 1.0 } else { 0.0 };
+            scr_sensors[b0 + 22] = opp_aura_now;
+            scr_sensors[b0 + 23] = own_hp_frac_now;
         }
         observe::encode_fast_leaf(b, side, names, extra, obs);
-        let scr_delta = net.eval_dual_screen_rl(obs, &scr_sensors).unwrap();
+        let scr_delta = net.rerank_custom_screen(obs, &scr_temporal, &scr_sensors, valid_mask).unwrap();
         const SCREEN_RESIDUAL_BETA: f32 = 40.0;
         let mut final_scr_logits = [f32::NEG_INFINITY; spec::SCREEN_ACTIONS];
         for a in 0..spec::SCREEN_ACTIONS {
@@ -5074,4 +5358,32 @@ pub fn decide_custom_screen_with_telemetry(
         pi_search: pi,
         v_search: v_out,
     })
+}
+
+#[cfg(test)]
+mod search_config_tests {
+    use super::*;
+
+    #[test]
+    fn search_config_ignores_unknown_future_fields() {
+        let json = r#"{
+            "name": "hard",
+            "delay": 8,
+            "k": 4,
+            "temperature": 0.01,
+            "epsilon": 0.0,
+            "greedy": true,
+            "candidates": 8,
+            "horizon": 52,
+            "cap": 540,
+            "prior": 0.01,
+            "two_ply": true,
+            "custom_screen_lookahead": 6,
+            "evade_weight": 0.25,
+            "future_unseen_flag": true
+        }"#;
+        let cfg: SearchConfig = serde_json::from_str(json).expect("forward-compatible SearchConfig parse");
+        assert!((cfg.evade_weight - 0.25).abs() < 1e-6);
+        assert_eq!(cfg.screen_decisions, 24);
+    }
 }

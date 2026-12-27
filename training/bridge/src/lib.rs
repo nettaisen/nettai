@@ -4,14 +4,15 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use nettai_ai::names;
-use nettai_ai::net::{Heads, Network, SearchConfig};
+use nettai_ai::net::{Heads, Network};
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::Observation;
 use nettai_ai::spec as hspec;
 use nettai_training::collector::{
     CollectOpts, CollectedBatch, Collector, CollectorConfig, CustomScreenCfOpts, FightCfOpts, GameDuelStats, HeuristicLevel, PairedSelfPlayOpts, SeatAgent,
 };
 use numpy::ndarray::{Array1, Array2};
-use numpy::{IntoPyArray, PyReadonlyArrayDyn};
+use numpy::{IntoPyArray, PyReadonlyArrayDyn, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -132,10 +133,8 @@ impl PyPool {
                     .transpose()?
                     .unwrap_or(0.15);
                 let net = self.load_net(&path)?;
-                let mut knobs: SearchConfig = net
-                    .level(&lvl)
-                    .ok_or_else(|| PyValueError::new_err(format!("weights {path} have no level {lvl:?}")))?
-                    .clone();
+                let mut knobs: SearchConfig = SearchConfig::from_network(&net, &lvl)
+                    .map_err(|e| PyValueError::new_err(format!("{path}: {e}")))?;
                 if let Some(ov) = spec.get_item("overrides")? {
                     let ov = ov.cast::<PyDict>()?;
                     if let Some(v) = ov.get_item("delay")? { knobs.delay = v.extract()?; }
@@ -158,6 +157,7 @@ impl PyPool {
                     if let Some(v) = ov.get_item("custom_screen_sim_2step")? { knobs.custom_screen_sim_2step = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_lt_weight")? { knobs.custom_screen_sim_lt_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("sim_2p_weight")? { knobs.sim_2p_weight = v.extract()?; }
+                    if let Some(v) = ov.get_item("screen_decisions")? { knobs.screen_decisions = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };
@@ -544,11 +544,88 @@ fn hybrid_rust_forward<'py>(
     Ok(res)
 }
 
+/// Run a named DAG graph directly from a `format_version=2` safetensors file on explicit
+/// float and integer-ID numpy inputs (for exact PyTorch <-> Rust DAG parity tests).
+#[pyfunction]
+#[pyo3(signature = (weights_path, graph_name, inputs, id_inputs=None))]
+fn dag_rust_eval<'py>(
+    py: Python<'py>,
+    weights_path: &str,
+    graph_name: &str,
+    inputs: &Bound<'py, PyDict>,
+    id_inputs: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyList>> {
+    use nettai_ai::dag::{DagScratch, GraphBundle, IdView, TensorView};
+    let bytes = std::fs::read(weights_path).map_err(|e| PyValueError::new_err(format!("{weights_path}: {e}")))?;
+    let bundle = GraphBundle::from_safetensors_bytes(&bytes).map_err(PyValueError::new_err)?;
+    let g = bundle
+        .get(graph_name)
+        .ok_or_else(|| PyValueError::new_err(format!("no graph named {graph_name:?}")))?;
+
+    let mut f_owned: Vec<(String, usize, usize, Vec<f32>)> = Vec::new();
+    for (k, v) in inputs.iter() {
+        let name: String = k.extract()?;
+        let arr: PyReadonlyArrayDyn<'_, f32> = v.extract()?;
+        let shape = arr.shape();
+        let (rows, cols) = match shape {
+            [c] => (1, *c),
+            [r, c] => (*r, *c),
+            _ => return Err(PyValueError::new_err(format!("input {name:?}: expected 1D or 2D array, got {shape:?}"))),
+        };
+        let data: Vec<f32> = arr.as_array().iter().copied().collect();
+        f_owned.push((name, rows, cols, data));
+    }
+    let mut id_owned: Vec<(String, usize, usize, Vec<i32>)> = Vec::new();
+    if let Some(idd) = id_inputs {
+        for (k, v) in idd.iter() {
+            let name: String = k.extract()?;
+            let arr: PyReadonlyArrayDyn<'_, i32> = v.extract()?;
+            let shape = arr.shape();
+            let (rows, cols) = match shape {
+                [c] => (1, *c),
+                [r, c] => (*r, *c),
+                _ => return Err(PyValueError::new_err(format!("id input {name:?}: expected 1D or 2D array, got {shape:?}"))),
+            };
+            let data: Vec<i32> = arr.as_array().iter().copied().collect();
+            id_owned.push((name, rows, cols, data));
+        }
+    }
+
+    let mut scratch = DagScratch::default();
+    g.run(
+        |name| {
+            f_owned
+                .iter()
+                .find(|(n, _, _, _)| n == name)
+                .map(|(_, r, c, d)| TensorView::new(*r, *c, d))
+        },
+        |name| {
+            id_owned
+                .iter()
+                .find(|(n, _, _, _)| n == name)
+                .map(|(_, r, c, d)| IdView::new(*r, *c, d))
+        },
+        &mut scratch,
+    )
+    .map_err(PyRuntimeError::new_err)?;
+
+    let out = PyList::empty(py);
+    for oi in 0..g.num_outputs() {
+        let tb = g.output(&scratch, oi);
+        let arr = Array2::from_shape_vec((tb.rows, tb.cols), tb.as_slice().to_vec())
+            .map_err(|e| err(e.to_string()))?
+            .into_pyarray(py);
+        out.append(arr)?;
+    }
+    Ok(out)
+}
+
 #[pymodule]
 fn nettai_gym(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyPool>()?;
     m.add_function(wrap_pyfunction!(hybrid_spec, m)?)?;
     m.add_function(wrap_pyfunction!(hybrid_rust_forward, m)?)?;
+    m.add_function(wrap_pyfunction!(dag_rust_eval, m)?)?;
     m.add_function(wrap_pyfunction!(name_ids, m)?)?;
     m.add_function(wrap_pyfunction!(holdout_unit, m)?)?;
     Ok(())

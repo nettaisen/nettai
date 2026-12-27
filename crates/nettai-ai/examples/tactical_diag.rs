@@ -7,7 +7,8 @@
 //! 4. SlashCross extra-column middle-row positioning: moving from edge (4,1)/(4,3) -> middle (4,2) & hitting
 //!    stationary targets, plus hitting moving targets starting from middle (4,2).
 
-use nettai_ai::net::{Network, SearchConfig};
+use nettai_ai::net::Network;
+use nettai_ai::search::SearchConfig;
 use nettai_ai::observe::{AttackHistory, MatchMemory, Names, Observation, ObservationExtras, legal_custom_screen_actions, probe_custom_screen_buttons};
 use nettai_ai::search::{self, FightContext, FightHistory, ProtocolCache};
 use nettai_ai::sim;
@@ -250,7 +251,8 @@ fn run_aura_episode(
     let mut refused_slots = 0u16;
     let mut refused_forms = 0u8;
     let mut last_sent: Option<(CustomScreenChoice, u8, Option<FormHandle>, bool, u16)> = None;
-    for n in 0..=net.screen_decisions() {
+    let max_sd = SearchConfig::screen_decisions_of(net);
+    for n in 0..=max_sd {
         let Some(scr) = b.custom.sides[0].screen.filter(|s| s.phase == Phase::Choosing) else {
             break;
         };
@@ -276,7 +278,7 @@ fn run_aura_episode(
             refused_slots,
             refused_forms,
             screen_decisions: n,
-            only_ok: n >= net.screen_decisions(),
+            only_ok: n >= max_sd,
             button_effects: probe_custom_screen_buttons(&b, 0),
             ..ObservationExtras::default()
         };
@@ -657,7 +659,7 @@ fn main() {
     let label = std::env::var("DIAG_LABEL").unwrap_or_else(|_| path.clone());
     let n_deals: usize = std::env::var("DIAG_DEALS").ok().and_then(|s| s.parse().ok()).unwrap_or(600);
     let net = Arc::new(Network::from_safetensors(&std::fs::read(&path).unwrap()).unwrap());
-    let knobs = net.level("hard").unwrap().clone();
+    let knobs = SearchConfig::from_network(&net, "hard").unwrap();
     let content = nettai_match::testing::exe6_content();
     let names = Arc::new(Names::of(&content));
 

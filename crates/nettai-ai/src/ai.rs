@@ -3,9 +3,9 @@
 //! ([`PendingWeights`] / [`WaitingController`]) so practice mode waits cleanly
 //! while downloadable weights arrive.
 
-use crate::net::{Network, Scratch, SearchConfig};
+use crate::net::{Network, Scratch};
 use crate::observe::{MatchMemory, Names, Observation, ObservationExtras, probe_custom_screen_buttons};
-use crate::search::{self, FightContext, FightDecision, ProtocolCache};
+use crate::search::{self, FightContext, FightDecision, ProtocolCache, SearchConfig};
 use crate::viz::Telemetry;
 use crate::observe::AttackHistory;
 use crate::protocol::ButtonEffect;
@@ -341,10 +341,7 @@ pub struct AiController {
 
 impl AiController {
     pub fn of(net: Arc<Network>, level: Difficulty, seed: u64) -> Result<AiController, String> {
-        let knobs = net
-            .level(level.name())
-            .ok_or_else(|| format!("weights have no level {}", level.name()))?
-            .clone();
+        let knobs = SearchConfig::from_network(&net, level.name())?;
         let worker = Worker::start(net.clone()).ok();
         let scratch = net.scratch();
         Ok(AiController {
@@ -365,10 +362,7 @@ impl AiController {
     }
 
     pub fn inline(net: Arc<Network>, level: Difficulty, seed: u64) -> Result<AiController, String> {
-        let knobs = net
-            .level(level.name())
-            .ok_or_else(|| format!("weights have no level {}", level.name()))?
-            .clone();
+        let knobs = SearchConfig::from_network(&net, level.name())?;
         let scratch = net.scratch();
         Ok(AiController {
             net,
@@ -549,7 +543,7 @@ impl AiController {
             r.buttons_probed = false;
         }
 
-        let only_ok = r.screen_decisions >= self.net.screen_decisions();
+        let only_ok = r.screen_decisions >= self.knobs.screen_decisions;
         let extra = ObservationExtras {
             delay: self.knobs.delay,
             log: r.attack_log,
