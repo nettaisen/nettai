@@ -120,10 +120,11 @@ impl Pictures {
             return kept.clone();
         }
         let view = self.graphics.view();
-        let made = view.chip_picture(&self.ready.content().defs.chip(chip).key).map(|p| {
-            let (w, h) = (width.max(1) as usize, (width as usize * 6 / 7).max(1));
-            image(Some(chip_pictures::scaled(&p.image, w, h)))
-        });
+        let key = &self.ready.content().defs.chip(chip).key;
+        let (w, h) = (width.max(1), (width * 6 / 7).max(1));
+        // (The chip that changes the navi into a soul goes by the soul's name, and is its picture.)
+        let of_its_form = || self.portrait(Whose::Form(nettai_content_api::keys::local(key)), Shape { width: w, height: h, ..Default::default() });
+        let made = view.chip_picture(key).map(|p| image(Some(chip_pictures::scaled(&p.image, w as usize, h as usize)))).or_else(of_its_form);
         let mut kept = self.redrawn.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();
