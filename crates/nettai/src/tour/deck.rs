@@ -29,6 +29,10 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     if game == "exe5" && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "chaos") {
         return ("", &[("recovery_30", "*"), ("dark_sword", "Z"), ("dark_circle", "R"), ("dark_thunder", "M")]);
     }
+    // (`NETTAI_TOUR_DECK=soul`: an EXE4 MegaMan who isn't dark, so that he can unite.)
+    if game == "exe4" && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "soul") {
+        return ("", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]);
+    }
     match game {
         // (The Regular chip, which starts the hand, isn't one a soul takes.)
         "exe4" => ("karma = 0\n", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]),
@@ -51,7 +55,7 @@ fn start(app: &mut App) {
         "exe5" if full => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
         _ => "",
     };
-    let side = format!("navi = \"megaman\"\n{lines}{more}folder = [{folder}]\n");
+    let side = format!("navi = \"megaman\"\n{lines}{more}regular_chip = 0\nfolder = [{folder}]\n");
     // (`NETTAI_TOUR_DECK=foe`: an opponent of traps alone, which uses them.)
     let foe = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe");
     let trap = if game.to_string() == "exe4" { "anti_sword" } else { "anti_damage" };
@@ -213,13 +217,12 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, click(|i| matches!(i.kind, Kind::Button(_)) && i.form.is_some() && !i.dim, 0));
     add(2500, Box::new(|_, _, _| {}));
     shot(add, "form");
-    // (The list with one chosen; it taken back, and chosen again.)
+    // (The Cross taken back by its button, and chosen again.)
     add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
-    add(SETTLE * 2, Box::new(|_, _, _| {}));
-    shot(add, "chosen");
-    add(SETTLE, click(|i| i.target == Some(Target::Form(4)), 0));
     add(SETTLE * 4, Box::new(|_, _, _| {}));
     shot(add, "unchosen");
+    add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
+    add(SETTLE * 4, Box::new(|_, _, _| {}));
     add(SETTLE, click(|i| i.target == Some(Target::Form(4)), 0));
     add(2500, Box::new(|_, _, _| {}));
     // (An online match's connection, and its panel; and the link down.)

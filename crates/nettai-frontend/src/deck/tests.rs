@@ -328,19 +328,17 @@ fn exe6s_buttons() {
             assert_eq!(item(&p, |i| i.kind == Kind::FormTab).unwrap().form, forms[1].form, "{label}");
             assert!(button(&p, "beast_out").unwrap().dim, "{label}: a Cross or the Beast");
             assert_eq!(picks(&p), [0], "{label}");
-            open(&mut p);
-            let listed = |k: u8| item(&p, |i| i.target == Some(Target::Form(k))).map(|i| (i.picked, i.dim));
-            assert_eq!([listed(0), listed(1)], [Some((0, true)), Some((1, false))], "{label}: the one chosen can be taken back");
-            by.choose(&mut p, Target::Form(1));
-            until(&mut p, "the cards", |p| item(p, |i| i.kind == Kind::FormTab).unwrap().form.is_none());
-            assert_eq!(picks(&p), [0], "{label}: the pick is kept");
-            if !chooses(&p) {
-                match by {
-                    By::Keys => press(&mut p, Keys::B),
-                    By::Pointer => click(&mut p, Target::FormTab),
-                }
+            // (Its button takes it back, with no list; UP goes to the button
+            // alone.)
+            if let By::Keys = by {
+                go(&mut p, Target::Slot(1));
+                press(&mut p, Keys::UP);
+                assert!(item(&p, |i| i.kind == Kind::FormTab).unwrap().form.is_some(), "{label}: UP takes nothing back");
             }
-            until(&mut p, "the cards", chooses);
+            by.choose(&mut p, Target::FormTab);
+            assert!(item(&p, |i| i.kind == Kind::Form).is_none(), "{label}: no list");
+            until(&mut p, "the cards", |p| chooses(p) && item(p, |i| i.kind == Kind::FormTab).unwrap().form.is_none());
+            assert_eq!(picks(&p), [0], "{label}: the pick is kept");
             open(&mut p);
             by.choose(&mut p, Target::Form(1));
             until(&mut p, "the Cross", chooses);
@@ -644,6 +642,23 @@ fn the_buttons_beside_the_hand_have_keys() {
     let mut p = player("exe5", &PLAIN, "", WIDE);
     until(&mut p, "the custom screen", chooses);
     assert_eq!(keys(&p), [(false, 10)]);
+}
+
+/// SELECT takes the last pick back, one a press.
+#[test]
+fn select_takes_the_last_pick_back() {
+    let mut p = player("exe6", &PLAIN, "", WIDE);
+    until(&mut p, "the custom screen", chooses);
+    for k in [0, 1] {
+        p.press_key(k);
+        press(&mut p, Keys::empty());
+    }
+    let both = picks(&p);
+    assert_eq!(both.len(), 2);
+    for left in [1, 0, 0] {
+        press(&mut p, Keys::SELECT);
+        assert_eq!(picks(&p), both[..left]);
+    }
 }
 
 /// A party battle's switches are on the deck, on the custom screen and in the

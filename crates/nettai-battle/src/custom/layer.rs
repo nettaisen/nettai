@@ -120,7 +120,7 @@ pub enum Target {
     /// An entry of the rules' form list, while its window is up.
     Form(u8),
     /// The form list's tab (EXE6's CROSSSELECT label), which opens and
-    /// closes it.
+    /// closes it, or takes back the form chosen.
     FormTab,
     /// The form list's exit label, while its window is up (EXE6's B:EXIT),
     /// which closes it as B does.
@@ -833,9 +833,12 @@ impl Layer {
                 self.put_cursor(slot);
                 Pointed::Choice(CustomScreenChoice::Unpick(k))
             }
-            // (The tab opens the list as UP does, from anywhere.)
+            // (The tab opens the list as UP does, from anywhere; with a form
+            // chosen it takes it back, the picks kept.)
             Gesture::Click(Some(Target::FormTab)) => {
-                if self.list_offered(p, layout) {
+                if p.form_list.is_some_and(|l| l.chosen.is_some()) {
+                    Pointed::Choice(CustomScreenChoice::Unchoose)
+                } else if self.list_offered(p, layout) {
                     self.sub = Sub::List(ListStage::Opening(0));
                     Pointed::Took
                 } else {

@@ -120,7 +120,7 @@ pub enum Kind {
     /// A button of the rules.
     Button(ButtonHandle),
     /// Opens the form list (EXE6's Crosses) in the cards' place, and closes
-    /// it.
+    /// it; with a `form` chosen, takes it back.
     FormTab,
     /// A form of the list.
     Form,
@@ -170,8 +170,7 @@ pub struct Item {
     pub form: Option<FormHandle>,
     /// The form's alternate (EXE5's Chaos Unison).
     pub alternate: bool,
-    /// Its place among the picks on the custom screen, from 1; a chosen
-    /// form's is 1.
+    /// Its place among the picks on the custom screen, from 1.
     pub picked: u8,
     /// It is in the column of buttons beside the cards (a chip there: a dark
     /// chip or the like, offered).
@@ -711,13 +710,10 @@ impl Deck {
         if let Some(list) = list {
             for (k, at) in places.list(list.count as usize).enumerate() {
                 let target = Target::Form(k as u8);
-                let chosen = list.chosen == Some(k as u8);
                 out.push(Item {
                     target: Some(target),
                     form: list.forms[k],
-                    picked: chosen as u8,
-                    // (The one chosen is marked too, but a press takes it back.)
-                    dim: !chosen && (list.marked[k] || list.chosen.is_some()),
+                    dim: list.marked[k],
                     focus: focused(target),
                     ..Item::new(Kind::Form, at)
                 });
@@ -898,8 +894,7 @@ impl Deck {
     /// What the keys and the pointer are on, on the custom screen.
     fn focus(&self, p: &Presented, layer: &Layer) -> Option<Target> {
         if layer.list_stage().is_some() {
-            let chosen = p.form_list.and_then(|l| l.chosen);
-            return Some(Target::Form(chosen.unwrap_or(layer.list_cursor)));
+            return Some(Target::Form(layer.list_cursor));
         }
         if self.on_tab {
             return Some(Target::FormTab);
@@ -957,8 +952,12 @@ impl Deck {
         };
         self.joypad.update(free);
         let (pressed, repeat) = (self.joypad.pressed, self.joypad.repeat);
-        // (Nothing of the deck's hides: SELECT has nothing to do.)
+        // (Nothing of the deck's hides: SELECT, Backspace at first, takes the
+        // last pick back as B does.)
         let mut out = free - Keys::SELECT;
+        if mode == Mode::Cards && free.contains(Keys::SELECT) {
+            out |= Keys::B;
+        }
         match mode {
             Mode::Battle => {}
             Mode::Cards => {
@@ -981,8 +980,13 @@ impl Deck {
                 if let Some(direction) = direction {
                     match toward(items, focus, direction) {
                         Some(t) => self.gesture(Gesture::Over(t), layer),
-                        None if direction == Keys::UP && items.iter().any(|i| i.kind == Kind::FormTab && !i.dim) => {
-                            self.gesture(Gesture::Click(Some(Target::FormTab)), layer);
+                        // (To the button alone where a press of it takes
+                        // the form chosen back.)
+                        None if direction == Keys::UP
+                            && let Some(tab) = items.iter().find(|i| i.kind == Kind::FormTab && !i.dim) =>
+                        {
+                            let to = if tab.form.is_some() { Gesture::Over(Target::FormTab) } else { Gesture::Click(Some(Target::FormTab)) };
+                            self.gesture(to, layer);
                         }
                         None => {}
                     }

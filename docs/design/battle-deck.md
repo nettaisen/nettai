@@ -45,8 +45,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
 - **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
 - **EXE6's Crosses** are a list, one under the other as in the game, up from the Cross button with the hand to be seen beside
-  it (upright in the chips' place), while that button is on. A press on the one
-  chosen un-chooses it, the picks kept.
+  it (upright in the chips' place), while that button is on. With one
+  chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.
 - **A Program Advance** made of the hand is in the queue for its chips.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
@@ -84,8 +84,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   from the item cards that give them (the collection has the cards), without the cards' captions. Its BassAnly, Phoenix and DethPhnx are
   known only as printed in a guide, and OmegaRkt only from a small scan of a guide's page: they are restored from the
   scans, laid over them to match, and the first three given the game's colors. Its Bass is BassAnly's in Bass's colors.
-- **The Cross chosen**: its button has it with a check, and the list has it lit with a cross at its left, the others dim:
-  a press takes it back.
+- **The Cross chosen**: its button has it, lit as a pick is, with a cross in its corner: a press takes it back.
+- **The Regular chip** has a REG tag on its card's top edge.
+- **A soul's chip** (EXE4's, first in the hand of who unites) has the soul's own art, there being no other of it.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
   pick. They are drawn by the window, for the player alone.
@@ -129,7 +130,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   the same one (`CrossKey`, `ui/cross.slint`), of the same size in the same place; Custom is at R's, the next chip at A's,
   the buster at B's, left of A and no higher (so sideways it isn't over the field).
 - **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
-  they go round it. A chooses, B takes the last pick back, START presses OK from
+  they go round it. A chooses, B or SELECT (Backspace) takes the last pick back, START presses OK from
   anywhere (it closes the form list first), R describes, L is the no-running
   message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.
 - **A key held as the screen changes** is nobody's until it is let go, so a direction held in the fight doesn't move
