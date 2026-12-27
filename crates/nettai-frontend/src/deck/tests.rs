@@ -261,9 +261,9 @@ fn a_turn_is_played() {
                 assert_eq!(items.iter().filter(|i| i.kind == Kind::Direction).count(), if room.touch { 4 } else { 0 });
                 press(&mut p, Keys::A);
                 until(&mut p, "the chip's use", |p| item(p, |i| i.kind == Kind::Chip).is_none() && item(p, |i| i.kind == Kind::Next && i.chip.is_some()).is_some());
-                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom && !i.dim).is_some());
                 apart(&p.deck_items(), room);
-                let custom = item(&p, |i| i.kind == Kind::Custom).unwrap();
+                let custom = item(&p, |i| i.kind == Kind::Custom && !i.dim).unwrap();
                 if room.touch {
                     // (As a GBA's: R over A, and B left of it and no higher.)
                     let [next, buster] = [Kind::Next, Kind::Buster].map(|k| item(&p, |i| i.kind == k).unwrap().at);
@@ -343,7 +343,7 @@ fn exe6s_buttons() {
             by.choose(&mut p, Target::Form(1));
             until(&mut p, "the Cross", chooses);
             by.choose(&mut p, Target::Slot(OK_SLOT));
-            until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+            until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom && !i.dim).is_some());
             press(&mut p, Keys::L);
             until(&mut p, "the second custom screen", chooses);
             // The chute: a chip picked and scrapped.
@@ -397,7 +397,7 @@ fn the_souls_buttons() {
                 let soul = button(&p, "soul").unwrap();
                 assert!(soul.picked == 1 && soul.form.is_some(), "{label}: {soul:?}");
                 by.choose(&mut p, Target::Slot(OK_SLOT));
-                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+                until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom && !i.dim).is_some());
                 press(&mut p, Keys::L);
                 until(&mut p, "the second custom screen", chooses);
                 apart(&p.deck_items(), room);
@@ -616,7 +616,7 @@ fn a_hand_is_kept_where_none_is_picked() {
         until(&mut p, "the fight", fights);
         let was = hand(&p);
         assert!(was.len() == 2 && was.iter().all(|c| c.1.is_some() && (c.0 == Kind::Next || c.2 == Some('*'))), "{game}: {was:?}");
-        until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom).is_some());
+        until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom && !i.dim).is_some());
         press(&mut p, Keys::L);
         until(&mut p, "the second custom screen", chooses);
         assert_eq!((ok(&p).value, ok(&p).most), (0, 2), "{game}: both are kept");

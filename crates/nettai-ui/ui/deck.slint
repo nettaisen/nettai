@@ -9,6 +9,7 @@ import { Shell } from "shell.slint";
 import { Hint, HintView, PadButton } from "@tayne/hints.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cut } from "@tayne/shapes.slint";
+import { CodeText } from "@tayne-battlenetwork/parts.slint";
 import { Pulse } from "motion.slint";
 import { CrossKey } from "cross.slint";
 
@@ -307,7 +308,7 @@ component Card inherits Rectangle {
 
     code := Text {
         x: root.narrow ? 3px + root.icon + 3px : 5px;
-        y: root.narrow ? 3px : parent.height - root.foot - 2px;
+        y: (root.narrow ? 3px : parent.height - root.foot - 2px) + CodeText.drop(root.item.code) * self.font-size;
         height: root.narrow ? root.icon : root.foot;
         text: root.item.code;
         color: Theme.code;
@@ -553,13 +554,13 @@ component Main inherits Rectangle {
         cut: 12px;
         background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
         line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? Theme.action : Theme.line;
-        // (Lit at a pick, and at each of the last seconds.)
-        seq: root.item.value + (root.last ? root.item.seconds * 100 : 0);
+        // (Lit at a pick, at each of the last seconds, and as Custom can be pressed.)
+        seq: root.item.value + (root.custom && root.lit ? 1 : 0) + (root.last ? root.item.seconds * 100 : 0);
         over: root.item.over;
         light: root.last ? Theme.bad : white;
     }
 
-    if (root.custom || root.cuts) && !root.item.held: Breath { }
+    if ((root.custom && root.lit) || root.cuts) && !root.item.held: Breath { }
 
     // (The chip to use: its art, as far from the sides as from the top, under its icon and
     // its name as on a card, over its code, its element and its
@@ -607,7 +608,7 @@ component Main inherits Rectangle {
 
         letter := Text {
             x: 3px;
-            y: parent.height - 18px;
+            y: parent.height - 18px + CodeText.drop(root.item.code) * self.font-size;
             height: 20px;
             text: root.item.code;
             color: root.cuts ? root.ink : Theme.code;
@@ -647,6 +648,7 @@ component Main inherits Rectangle {
         height: root.counts ? (parent.height - root.head) * 0.62 : parent.height - root.head;
         text: root.custom ? I18n.upper(@tr("Custom")) : root.waiting ? @tr("Waiting…") : I18n.upper(@tr("OK"));
         color: root.ink;
+        opacity: root.item.dim ? 0.45 : 1;
         size: root.waiting ? 14px : root.custom ? 18px : 26px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;

@@ -612,9 +612,10 @@ impl Deck {
         let (value, most) = if fills { (gauge.min(FULL), FULL) } else { (0, 0) };
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
         out.push(Item { value, most, on: p.is_some(), dim: sent, ..Item::new(Kind::Gauge, places.strip) });
-        let ready = fighting && b.gauge.enabled && gauge >= FULL;
-        if ready {
-            out.push(Item { keys: Keys::L, ..Item::new(Kind::Custom, places.custom) });
+        // (There all through the fight, and dim till the gauge is full.)
+        if p.is_none() {
+            let ready = fighting && b.gauge.enabled && gauge >= FULL;
+            out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
         // (The count goes up as a custom screen opens: before the first it is
         // the first turn already.)

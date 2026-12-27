@@ -25,7 +25,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and with its number. The chips not picked are gone |
-| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, with the gauge full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
+| By OK, at the cards' end (upright at OK's left); Custom at the left | What the game has by OK: Beast Out, Unite and Chaos; and EXE6's Cross | Custom, dim till the gauge is full: at the queue's far end; by touch where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
 | Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
 
@@ -81,11 +81,12 @@ netplay and the games' content know nothing of it: two players can each have eit
 
 - A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
   as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
-- A new deal's cards, the forms, a description and Custom show in their places, a deal's one after another.
+- A new deal's cards, the forms and a description show in their places, a deal's one after another.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed, and a pick lights its card. The HP bar
-  leaves what was lost a moment. Custom breathes while it waits, and OK is lit at each of the last ten seconds.
-- Each piece has its own row in the window's list for the whole battle (`rows`), so one that comes or goes (a telop,
-  Custom) sets off nothing in the others.
+  leaves what was lost a moment. Custom is lit as the gauge fills and breathes while it waits, and OK is lit at each of
+  the last ten seconds.
+- Each piece has its own row in the window's list for the whole battle (`rows`), so one that comes or goes (a telop)
+  sets off nothing in the others.
 - None of it holds a press or the battle up, and Reduce motion turns all of it off.
 - The mouse's cursor is a hand over what a click takes now.
 - A name too long for its place is drawn smaller, not cut. A description runs on as its language does, without the
