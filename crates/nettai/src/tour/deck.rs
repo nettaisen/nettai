@@ -208,7 +208,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     shot(add, "over");
     add(SETTLE, click(slot(2), 1));
     shot(add, "description");
-    add(SETTLE, click(slot(2), 0));
+    add(SETTLE, click(slot(2), 1));
     add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
     shot(add, "forms");
     add(SETTLE, click(|i| i.target == Some(Target::Form(4)), 0));

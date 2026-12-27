@@ -119,7 +119,7 @@ fn item(p: &Player, is: impl Fn(&Item) -> bool) -> Option<Item> {
 }
 
 /// A choice made with what the test plays by.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum By {
     Keys,
     Pointer,
@@ -217,7 +217,8 @@ fn a_turn_is_played() {
                 assert_eq!(picks(&p).len(), 2, "{label}");
                 by.choose(&mut p, Target::Pick(0));
                 assert_eq!(second, Target::Slot(picks(&p)[0]), "{label}: the first taken back alone");
-                // Described, by R or a right-click, and closed by one press.
+                // Described, by R or a right-click: still there as the cursor moves, of what it is on, and closed
+                // by one press, which does no more.
                 match by {
                     By::Keys => press(&mut p, Keys::R),
                     By::Pointer => {
@@ -233,9 +234,15 @@ fn a_turn_is_played() {
                 for _ in 0..40 {
                     p.tick(Keys::empty());
                 }
-                assert!(item(&p, |i| i.kind == Kind::Description).is_some(), "{label}: it stays until a press");
+                assert!(item(&p, |i| i.kind == Kind::Description).is_some(), "{label}: it stays until it is closed");
+                if by == By::Keys {
+                    press(&mut p, Keys::RIGHT);
+                    let (read, on) = (item(&p, |i| i.kind == Kind::Description), focus(&p).unwrap());
+                    assert_eq!(read.expect("still open").chip, on.chip, "{label}: it follows the cursor");
+                    press(&mut p, Keys::LEFT);
+                }
                 match by {
-                    By::Keys => press(&mut p, Keys::A),
+                    By::Keys => press(&mut p, Keys::B),
                     By::Pointer => {
                         point(&mut p, PointerKind::Down, PointerButton::Primary, (1.0, 1.0));
                         point(&mut p, PointerKind::Up, PointerButton::Primary, (1.0, 1.0));
@@ -244,7 +251,7 @@ fn a_turn_is_played() {
                 for _ in 0..12 {
                     p.tick(Keys::empty());
                 }
-                assert!(chooses(&p), "{label}: one press closes the description");
+                assert!(chooses(&p) && item(&p, |i| i.kind == Kind::Description).is_none(), "{label}: one press closes the description");
                 assert_eq!(picks(&p).len(), 1, "{label}: and chooses nothing");
                 by.choose(&mut p, Target::Slot(0));
                 let picked = picks(&p);
@@ -579,8 +586,8 @@ fn the_last_turn_is_timed() {
 }
 
 /// The number row's keys: each picks its chip and takes it back, on the
-/// deck and on the game's own screen; nothing past the hand, over a
-/// description or in the fight.
+/// deck and on the game's own screen; nothing past the hand or in the fight,
+/// nor over the game's description, which the deck's isn't in the way of.
 #[test]
 fn a_chip_is_picked_by_its_number() {
     for room in [Some(WIDE), None] {
@@ -601,7 +608,7 @@ fn a_chip_is_picked_by_its_number() {
         let before = slot(9);
         assert_eq!(slot(9), before, "no chip there");
         press(&mut p, Keys::R);
-        assert!(!p.press_key(1), "a description is read");
+        assert_eq!(p.press_key(1), room.is_some(), "a description is read");
         for _ in 0..40 {
             p.tick(Keys::empty());
         }

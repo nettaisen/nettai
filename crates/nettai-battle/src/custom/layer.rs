@@ -150,6 +150,9 @@ pub enum Gesture {
     Press(Target),
     /// Right-click, a long press: R on the target.
     Describe(Target),
+    /// A host's own description of what the cursor is on opened, or closed:
+    /// its sound alone.
+    Read(bool),
 }
 
 /// The most gestures a layer keeps for its next ticks.
@@ -437,6 +440,9 @@ impl Layer {
         self.gesture = self.gestures[0];
         self.gestures.rotate_left(1);
         self.gestures[GESTURES - 1] = None;
+        if let Some(Gesture::Read(open)) = self.gesture.take_if(|g| matches!(g, Gesture::Read(_))) {
+            self.play(if open { ScreenSound::Description } else { ScreenSound::DescriptionClose });
+        }
         // (Off the targets, whatever is up or open: the cursor on nothing.)
         if self.gesture == Some(Gesture::Away) {
             self.go_away();
@@ -813,7 +819,7 @@ impl Layer {
                 self.go_away();
                 Pointed::Nothing
             }
-            Gesture::Away => Pointed::Nothing,
+            Gesture::Away | Gesture::Read(_) => Pointed::Nothing,
             Gesture::Press(target) => {
                 let was = (self.cursor, self.pick_cursor, self.away);
                 if let Target::Slot(s) = target {

@@ -464,7 +464,7 @@ impl Player {
         let side = self.session.battle.setup.local_side;
         let gesture = self.pointer.event(e, |x, y| crate::deck::Deck::target_at(&items, x, y));
         if let (Some(g), Some(deck), Some(layer)) = (gesture, &mut self.deck, self.session.driver.layer_mut(side)) {
-            deck.gesture(g, layer);
+            deck.gesture(g, &self.session.battle, layer, side);
         }
     }
 
@@ -513,7 +513,10 @@ impl Player {
             // (A finger held long on the custom screen describes what it is on.)
             let side = self.session.battle.setup.local_side;
             if let (Some(g), Some(layer)) = (self.pointer.tick(), self.session.driver.layer_mut(side)) {
-                layer.point(g);
+                match (g, &mut self.deck) {
+                    (nettai_battle::custom::layer::Gesture::Describe(t), Some(deck)) => deck.describe(t, &self.session.battle, layer, side),
+                    _ => layer.point(g),
+                }
             }
         }
         if self.session.new_round {

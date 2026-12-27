@@ -48,7 +48,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   it (upright in the chips' place), while that button is on. With one
   chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.
 - **A Program Advance** made of the hand is in the queue for its chips.
-- **A description** (R, a right-click, a finger held) shows whole over the field's foot; one key or click closes it.
+- **A description** (R, a right-click, a finger held) shows whole over the field's foot, and stays: it follows
+  the cursor from card to card and into the form list, and chips are picked under it. R again, B, a right-click or a click
+  on nothing closes it, and sending the hand does.
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
   no more, as the game tells it. `Deck::items` never gives the opponent's chip.
 - **A telop** is under the plate of whoever used the chip, with its art, its whole name and its damage; "????" where the
@@ -131,7 +133,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   the buster at B's, left of A and no higher (so sideways it isn't over the field).
 - **Keyboard and gamepad**: the directions go to the nearest item that way, by where the items are; past the end of a row
   they go round it. A chooses, B or SELECT (Backspace) takes the last pick back, START presses OK from
-  anywhere (it closes the form list first; a keyboard's, Enter, goes from a card in focus to OK, and chooses in the form list), R describes, L is the no-running
+  anywhere (it closes the form list first; a keyboard's, Enter, goes from a card in focus to OK, and chooses in the form list), R opens the description, L is the no-running
   message. UP from the top row opens the form list, as in EXE6; B closes it. The fight's keys are as they were.
 - **The focus with a keyboard** shows once a direction or A asks for it, and goes when the mouse or the number row is
   used; with a gamepad it always shows. The number row's keys leave it where it was.

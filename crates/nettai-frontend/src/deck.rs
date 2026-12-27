@@ -254,7 +254,7 @@ enum Mode {
     Battle,
     Cards,
     List,
-    /// A description or a message.
+    /// The no-running message.
     Reading,
 }
 
@@ -288,6 +288,17 @@ pub struct Deck {
     /// and the pointer or the number row was last used.
     pub hides: bool,
     pub moved: bool,
+    /// The description is open: of what the cursor is on, or of the last thing
+    /// it was on that has one. It stays as the cursor moves and chips are
+    /// picked, until it is closed or the hand is sent.
+    reads: Option<Read>,
+}
+
+/// What the description is of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Read {
+    Chip(ChipHandle),
+    Form(FormHandle),
 }
 
 /// Where the deck's parts are.
@@ -530,7 +541,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false }
+        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None }
     }
 
     /// Another round: nothing dealt.
@@ -548,6 +559,7 @@ impl Deck {
             _ => Some((next, b.next_chip_cuts_in(side))),
         };
         let Some(p) = b.presented(side) else {
+            self.reads = None;
             // (Sent: the hand is these picks', or with none the one it was.)
             if self.picks[0].is_some() {
                 self.hand_of = (self.dealt, self.picks);
@@ -556,6 +568,7 @@ impl Deck {
             return;
         };
         if !(matches!(p.screen.phase, Phase::Opening { .. }) || p.screen.phase.chooses()) {
+            self.reads = None;
             return;
         }
         self.ended = at_the_end(&p);
@@ -708,7 +721,7 @@ impl Deck {
         let takes = screen.phase == Phase::Choosing;
         let shows = still_chooses(p);
         let list = layer.list_stage().filter(|_| takes).and(p.form_list);
-        let reading = matches!(layer.sub, Sub::Description { .. } | Sub::RunMessage { .. });
+        let reading = matches!(layer.sub, Sub::RunMessage { .. });
         let focused = |t: Target| takes && !reading && self.focus(p, layer) == Some(t);
         // The form list, one under the other as the game has it: up from its
         // button, or upright in the cards' place.
@@ -785,9 +798,16 @@ impl Deck {
         }
         // What is being read, over the field's foot.
         match layer.sub {
-            Sub::Description { chip, form, chatbox, .. } if chatbox.is_open() => out.push(Item { chip, form, ..Item::new(Kind::Description, places.description) }),
             Sub::RunMessage { chatbox: Some(chatbox) } if chatbox.is_open() => out.push(Item::new(Kind::Description, places.description)),
-            _ => {}
+            _ => {
+                if let Some(read) = self.reads {
+                    let item = Item::new(Kind::Description, places.description);
+                    out.push(match self.on(p, layer).and_then(|t| described(p, t)).unwrap_or(read) {
+                        Read::Chip(chip) => Item { chip: Some(chip), ..item },
+                        Read::Form(form) => Item { form: Some(form), ..item },
+                    });
+                }
+            }
         }
     }
 
@@ -896,13 +916,17 @@ impl Deck {
         }
     }
 
-    /// What the keys and the pointer are on, on the custom screen.
+    /// What shows as in focus on the custom screen: what the cursor is on,
+    /// where the deck shows it.
     fn focus(&self, p: &Presented, layer: &Layer) -> Option<Target> {
+        let shows = layer.list_stage().is_some() || !self.hides || self.moved;
+        self.on(p, layer).filter(|_| shows)
+    }
+
+    /// What the keys and the pointer are on, on the custom screen.
+    fn on(&self, p: &Presented, layer: &Layer) -> Option<Target> {
         if layer.list_stage().is_some() {
             return Some(Target::Form(layer.list_cursor));
-        }
-        if self.hides && !self.moved {
-            return None;
         }
         if self.on_tab {
             return Some(Target::FormTab);
@@ -919,10 +943,31 @@ impl Deck {
         Some(p.screen.selection().iter().position(|&t| t == s).map_or(Target::Slot(s), |k| Target::Pick(k as u8)))
     }
 
-    /// The pointer's gesture goes to the player's layer.
-    pub fn gesture(&mut self, g: Gesture, layer: &mut Layer) {
+    /// The pointer's gesture goes to the player's layer, but what is the
+    /// description's: a right-click or a finger held opens it on its target, a
+    /// right-click closes it again, and so does a click on nothing.
+    pub fn gesture(&mut self, g: Gesture, b: &Battle, layer: &mut Layer, side: u8) {
         self.moved = false;
-        self.send(g, layer);
+        match g {
+            Gesture::Describe(_) | Gesture::Click(None) if self.reads.is_some() => self.close(layer),
+            Gesture::Describe(t) => self.describe(t, b, layer, side),
+            g => self.send(g, layer),
+        }
+    }
+
+    /// Open the description on `t`, if it has one, and put the cursor there.
+    pub fn describe(&mut self, t: Target, b: &Battle, layer: &mut Layer, side: u8) {
+        let Some(p) = b.presented(side).filter(|p| p.screen.phase == Phase::Choosing) else { return };
+        let Some(read) = described(&p, t) else { return };
+        if self.reads.replace(read).is_none() {
+            layer.point(Gesture::Read(true));
+        }
+        self.send(Gesture::Over(t), layer);
+    }
+
+    fn close(&mut self, layer: &mut Layer) {
+        self.reads = None;
+        layer.point(Gesture::Read(false));
     }
 
     fn send(&mut self, g: Gesture, layer: &mut Layer) {
@@ -941,8 +986,8 @@ impl Deck {
 
     /// The buttons held this tick as the battle and the layer get them:
     /// in the fight as they are; on the custom screen the directions go from
-    /// item to item by where they are, A clicks the one in focus, R
-    /// describes it, and UP from the top opens the form list, as gestures;
+    /// item to item by where they are, A clicks the one in focus, R opens
+    /// the description and R or B closes it, and UP from the top opens the form list, as gestures;
     /// the other keys do what the game has them do.
     pub fn keys(&mut self, held: Keys, b: &Battle, layer: &mut Layer, side: u8, items: &[Item]) -> Keys {
         let p = b.presented(side).filter(|p| p.screen.phase == Phase::Choosing);
@@ -966,9 +1011,26 @@ impl Deck {
         };
         self.joypad.update(free);
         let (pressed, repeat) = (self.joypad.pressed, self.joypad.repeat);
+        if matches!(mode, Mode::Cards | Mode::List) {
+            let on = self.on(&p, layer);
+            if self.reads.is_some() {
+                self.reads = on.and_then(|t| described(&p, t)).or(self.reads);
+                if pressed.intersects(Keys::R | Keys::B) {
+                    // (The press is the description's until it is let go.)
+                    self.latched |= pressed & (Keys::R | Keys::B);
+                    self.close(layer);
+                    return Keys::empty();
+                }
+            } else if pressed.contains(Keys::R) {
+                self.moved = true;
+                let on = if layer.away && mode == Mode::Cards { Target::Slot(layer.cursor) } else { on.unwrap_or(Target::Slot(layer.cursor)) };
+                self.describe(on, b, layer, side);
+                return Keys::empty();
+            }
+        }
         // (Nothing of the deck's hides: SELECT, Backspace at first, takes the
         // last pick back as B does.)
-        let mut out = free - Keys::SELECT;
+        let mut out = free - Keys::SELECT - if mode == Mode::Reading { Keys::empty() } else { Keys::R };
         if mode == Mode::Cards && free.contains(Keys::SELECT) {
             out |= Keys::B;
         }
@@ -1011,10 +1073,8 @@ impl Deck {
                     }
                 } else if pressed.contains(Keys::A) {
                     self.send(Gesture::Click(Some(focus)), layer);
-                } else if pressed.contains(Keys::R) {
-                    layer.point(Gesture::Describe(focus));
                 }
-                out -= Keys::A | Keys::R;
+                out -= Keys::A;
             }
             Mode::List => {
                 // (The list's own cursor goes up and down it.)
@@ -1043,6 +1103,19 @@ impl Deck {
         }
         out
     }
+}
+
+/// What the description says of a target: the chip in it, as the screen checks
+/// it, or the one its button shows; or the form.
+fn described(p: &Presented, t: Target) -> Option<Read> {
+    let slot = match t {
+        Target::Slot(s) => s,
+        Target::Pick(k) => *p.screen.selection().get(k as usize)?,
+        Target::Form(k) => return p.form_list.and_then(|l| l.forms.get(k as usize).copied().flatten()).map(Read::Form),
+        Target::FormTab | Target::FormExit => return None,
+    };
+    let chip = p.screen.chip_in(slot, p.folder).map(|c| nettai_battle::custom::screen::checked(c, &p.view).id);
+    chip.or(p.screen.slots.get(slot as usize)?.face).map(Read::Chip)
 }
 
 /// What a key of the number row presses on the custom screen.
