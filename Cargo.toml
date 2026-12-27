@@ -19,6 +19,7 @@ license = "MPL-2.0"
 
 [workspace.dependencies]
 m4a = { path = "crates/m4a" }
+nitro = { path = "crates/nitro" }
 nettai-battle = { path = "crates/nettai-battle" }
 # Rollback netcode core (Tango's); Cargo.lock pins the revision.
 getgud = { git = "https://github.com/tangobattle/getgud" }

@@ -3868,6 +3868,8 @@ dependencies = [
  "nettai-battle",
  "nettai-content",
  "nettai-extract",
+ "nettai-remix",
+ "nitro",
 ]
 
 [[package]]
@@ -4040,6 +4042,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nettai-remix"
+version = "0.1.0"
+dependencies = [
+ "m4a",
+ "nettai-content",
+ "nettai-extract",
+ "nitro",
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "nettai-render"
 version = "0.1.0"
 dependencies = [
@@ -4141,6 +4155,10 @@ dependencies = [
  "slint-build",
  "tayne-build",
 ]
+
+[[package]]
+name = "nitro"
+version = "0.1.0"
 
 [[package]]
 name = "nix"

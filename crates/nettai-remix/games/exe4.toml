@@ -1,0 +1,91 @@
+# EXE4's battle music on Rockman EXE 5 DS's instruments. A sample's instrument is the one with its partials (each
+# played at key 60 and compared), `shift` the keys between them. A square goes an octave down to the DS game's lead, a
+# wave an octave up to its bass, as there.
+[voices]
+wave_0 = { program = 58, shift = 12, role = "bass" }
+wave_1 = { program = 58, shift = 12, role = "bass" }
+wave_3 = { program = 58, shift = 12, role = "bass" }
+square_0 = { program = 60, shift = -12, role = "lead" }
+square_1 = { program = 60, shift = -12, role = "lead" }
+square_2 = { program = 60, shift = -12, role = "lead" }
+square_3 = { program = 60, shift = -12, role = "lead" }
+sample_29 = { program = 56 }
+sample_30 = { program = 69, shift = -16 }
+sample_33 = { program = 53, shift = -3 }
+sample_36 = { program = 6 }
+sample_39 = { program = 27, shift = -2 }
+sample_43 = { program = 71 }
+sample_44 = { program = 68, shift = 5 }
+sample_47 = { program = 53, shift = -3 }
+sample_48 = { program = 60, shift = 9 }
+sample_49 = { program = 56, shift = 10 }
+sample_50 = { program = 71, shift = 10 }
+
+[kit]
+38 = "kick"
+42 = "hat"
+43 = 76
+44 = 78
+46 = "open_hat"
+47 = 87
+49 = 49
+50 = 71
+51 = 72
+56 = "snare"
+60 = "kick"
+63 = "snare"
+64 = 93
+65 = 91
+66 = 89
+69 = "kick"
+70 = "kick"
+71 = "snare"
+72 = "snare"
+
+# Virus battle: the first square leads, the second plays figures.
+[songs.20]
+floor = true
+pad = true
+levels = { t2v2 = 78, t3v3 = 124, t4v5 = 121, t4v8 = 127, t5v1 = 61, t5v6 = 59, t6v4 = 67, t7v7 = 85, drums = 91, pad = 43 }
+parts.t5 = { program = 71, shift = -12 }
+parts.t7 = { program = 75, shift = -12 }
+
+# The title screen's. The second square is the first's echo, the game's own.
+[songs.0]
+levels = { t2v1 = 89, t3v2 = 73, t4v3 = 77, t5v4 = 97, t5v5 = 104, t6v6 = 60, t6v7 = 67, drums = 88 }
+parts.t6 = { program = 60, shift = -12, role = "echo" }
+
+# Boss battle: two squares, the melody and its harmony.
+[songs.21]
+pad = true
+levels = { t2v1 = 78, t2v9 = 107, t3v2 = 102, t3v7 = 104, t4v3 = 51, t4v8 = 89, t5v4 = 118, t6v5 = 64, t6v6 = 60, t7v5 = 63, t7v6 = 70, drums = 81, pad = 42 }
+parts.t4 = { program = 71, shift = -12, role = "backing" }
+parts.t7v5 = { program = 60, shift = 9, role = "echo" }
+parts.t7v6 = { program = 60, shift = -12, role = "echo" }
+
+# Final battle.
+[songs.22]
+levels = { t2v1 = 88, t2v9 = 83, t3v2 = 61, t3v3 = 70, t5v5 = 94, t5v6 = 95, t6v7 = 55, t6v8 = 56, drums = 80 }
+parts.t6 = { program = 60, shift = -12, role = "echo" }
+
+# Tournament battle.
+[songs.23]
+levels = { t2v1 = 79, t3v2 = 63, t4v3 = 63, t5v4 = 90, t5v5 = 93, t6v6 = 50, t6v7 = 60, drums = 98 }
+parts.t6 = { program = 60, shift = -12, role = "echo" }
+
+# Winner, special.
+[songs.24]
+lead_in = 0
+levels = { t1v1 = 73, t2v2 = 69, t2v8 = 70, t3v3 = 104, t3v5 = 127, t4v4 = 68, t4v6 = 65, t5v7 = 124, drums = 93 }
+parts.t4 = { program = 71, shift = -12 }
+
+# Loser: two squares a fourth apart.
+[songs.25]
+levels = { t2v1 = 76, t3v2 = 85, t4v3 = 67, t5v4 = 107, t6v5 = 72, drums = 90 }
+parts.t4 = { program = 60, shift = -12, role = "backing" }
+
+# Winner.
+[songs.30]
+lead_in = 0
+levels = { t1v1 = 74, t2v2 = 64, t3v3 = 102, t4v4 = 61, t5v7 = 124, drums = 72 }
+parts.t4 = { program = 71, shift = -12 }

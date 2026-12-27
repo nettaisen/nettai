@@ -1,0 +1,96 @@
+# EXE5's battle music on Rockman EXE 5 DS's instruments. That game has these songs itself: each voice's instrument is
+# the one it gave the same notes, where it kept them (exe4.toml says how the others are chosen).
+[voices]
+wave_1 = { program = 58, shift = 12, role = "bass" }
+wave_3 = { program = 58, shift = 12, role = "bass" }
+wave_4 = { program = 58, shift = 12, role = "bass" }
+square_0 = { program = 60, shift = -12, role = "lead" }
+square_1 = { program = 60, shift = -12, role = "lead" }
+square_2 = { program = 60, shift = -12, role = "lead" }
+square_3 = { program = 60, shift = -12, role = "lead" }
+sample_66 = { program = 67 }
+sample_67 = { program = 71, shift = 7 } # it sounds a fifth over its key
+sample_68 = { program = 27 }
+sample_71 = { program = 68, shift = -5 } # a fifth, both
+sample_72 = { program = 71, shift = -12 }
+sample_73 = { program = 17 }
+sample_74 = { program = 57, shift = -5 }
+sample_75 = { program = 53, shift = -12 }
+sample_76 = { program = 22 }
+sample_77 = { program = 23 }
+sample_78 = { program = 28 }
+sample_80 = { program = 36, shift = -7 }
+sample_81 = { program = 43 }
+sample_82 = { program = 71, shift = 7 }
+sample_84 = { program = 73 }
+sample_85 = { program = 80 }
+
+[kit]
+36 = "kick"
+37 = "kick"
+38 = "kick"
+39 = "snare"
+40 = "snare"
+42 = "hat"
+43 = 89
+44 = 87
+45 = 93
+46 = "open_hat"
+47 = 91
+48 = 93
+49 = 49
+50 = 57
+51 = 57
+55 = 66
+56 = 66
+57 = 66
+58 = 58
+59 = 58
+66 = 89
+
+# The title screen's.
+[songs.1]
+levels = { t0v5 = 107, t0v6 = 92, t0v20 = 103, t0v22 = 89, t1v2 = 118, t1v4 = 102, t2v5 = 105, t2v22 = 97, t2v23 = 111, t2v28 = 118, t2v36 = 81, t2v43 = 87, t2v44 = 127, t3v3 = 97, t3v17 = 105, t3v49 = 106, t5v1 = 66, t5v26 = 65, drums = 89 }
+parts.t5 = { program = 71, shift = -12 }
+parts.t3 = { program = 65, role = "bass" }
+
+# Virus battle.
+[songs.21]
+floor = true
+pad = true
+levels = { t0v7 = 109, t0v10 = 125, t0v19 = 76, t0v20 = 84, t0v22 = 111, t0v23 = 116, t0v28 = 117, t0v30 = 127, t1v2 = 112, t1v4 = 117, t1v24 = 105, t3v16 = 94, t3v17 = 73, t4v1 = 64, t4v26 = 118, drums = 85, pad = 43 }
+parts.t4v1 = { program = 27, shift = -24 }
+parts.t4v26 = { program = 53, shift = -12 }
+
+# Boss battle.
+[songs.22]
+pad = true
+levels = { t1v4 = 101, t1v12 = 116, t1v24 = 92, t2v5 = 106, t2v6 = 85, t2v23 = 111, t2v27 = 127, t2v28 = 119, t3v3 = 73, t3v16 = 74, t4v1 = 58, t4v26 = 65, t5v21 = 127, t5v22 = 94, t5v27 = 127, drums = 87, pad = 42 }
+parts.t4 = { program = 6, shift = -12 }
+
+# Final battle.
+[songs.23]
+pad = true
+levels = { t1v5 = 108, t1v10 = 83, t1v19 = 73, t1v22 = 89, t1v23 = 112, t1v28 = 117, t1v52 = 84, t1v53 = 105, t2v4 = 108, t2v24 = 108, t3v5 = 111, t4v17 = 77, t5v1 = 55, t5v26 = 66, drums = 94, pad = 44 }
+parts.t5 = { program = 6, shift = -12 }
+parts.t1v22 = { program = 19, shift = -12 }
+
+# Winner, special.
+[songs.25]
+levels = { t0v5 = 108, t0v27 = 85, t2v2 = 105, t2v4 = 104, t3v16 = 74, t3v17 = 75, t4v6 = 81, t4v11 = 117, t5v1 = 62, drums = 89 }
+parts.t0v27 = { program = 6, shift = -12 }
+parts.t5 = { program = 71, shift = -12 }
+
+# Loser: two squares, a line each.
+[songs.26]
+levels = { t1v3 = 96, t1v17 = 73, t2v2 = 101, t3v1 = 68, t4v5 = 106, t4v21 = 95, t4v30 = 97, t5v23 = 127, t5v28 = 127, t5v52 = 99, drums = 88 }
+parts.t1v3 = { program = 65, role = "bass" }
+parts.t3 = { program = 60, shift = -12, role = "backing" }
+parts.t4v21 = { program = 21 }
+parts.t4v30 = { program = 20, shift = -7 }
+
+# Winner.
+[songs.31]
+levels = { t0v27 = 88, t1v2 = 106, t1v4 = 119, t2v6 = 81, t3v17 = 75, t5v1 = 81, drums = 81 }
+parts.t0 = { program = 6, shift = -12 }
+parts.t5 = { program = 71, shift = -12 }

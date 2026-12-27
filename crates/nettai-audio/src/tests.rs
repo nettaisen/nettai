@@ -419,3 +419,92 @@ fn each_round_plays_its_backgrounds_music() {
     assert!(a.banks.iter().all(|p| p.queue.is_empty()));
     assert_eq!(a.songs.song(VIRUS_BATTLE), VIRUS_BATTLE);
 }
+
+/// A remix of `song`: a held square of the DS's.
+fn remixes(song: SoundId) -> Arc<Remixes> {
+    use nitro::seq::Command as Ds;
+    let envelope = nitro::bank::Envelope { attack: 127, decay: 127, sustain: 127, release: 127 };
+    let region = nitro::bank::Region { source: nitro::bank::Source::Square { duty: 3 }, base_key: 60, envelope, pan: 64 };
+    let square = nitro::bank::Instrument { low: 0, regions: vec![(127, region)] };
+    let track = nitro::Track {
+        commands: vec![Ds::Tempo(120), Ds::LoopStart(0), Ds::Note { key: 60, velocity: 127, length: 96 }, Ds::LoopEnd],
+    };
+    let bank = nitro::Bank { instruments: vec![Some(square)], waves: vec![] };
+    let sequence = nitro::Sequence { volume: 127, tracks: vec![track] };
+    Arc::new(Remixes { bank: Arc::new(bank), songs: [(song.0, Arc::new(sequence))].into() })
+}
+
+/// Half a second of `audio`, and its zero crossings a second (twice a tone's pitch).
+fn heard(audio: &mut BattleAudio) -> (Vec<[f32; 2]>, usize) {
+    let mut out = Vec::new();
+    (0..30).for_each(|_| audio.tick(&mut out));
+    let crossings = out.windows(2).filter(|w| (w[0][0] > 0.0) != (w[1][0] > 0.0)).count();
+    (out, crossings * 2)
+}
+
+/// Under this is silence: 24-bit sound's smallest step.
+const SILENCE: f32 = 1e-7;
+
+fn loudest(out: &[[f32; 2]]) -> f32 {
+    out.iter().flatten().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+fn remixed(bank: &Arc<SoundBank>) -> BattleAudio {
+    let mut audio = BattleAudio::new(bank.clone(), Songs::numbers(bank.songs.len()));
+    audio.set_remixes(vec![(bank.clone(), remixes(VIRUS_BATTLE))]);
+    audio
+}
+
+#[test]
+fn a_remix_plays_in_place_of_its_song_alone() {
+    let bank = bank();
+    let (mut own, mut audio) = (BattleAudio::new(bank.clone(), Songs::numbers(bank.songs.len())), remixed(&bank));
+    let play = |a: &mut BattleAudio, cue| {
+        a.handle(&[cue]);
+        heard(a)
+    };
+    assert_ne!(play(&mut own, SoundCue::Music(VIRUS_BATTLE)).0, play(&mut audio, SoundCue::Music(VIRUS_BATTLE)).0);
+    // The game's own song is silent under it: without the host's music, so is all.
+    audio.set_levels(0.0, 1.0);
+    heard(&mut audio);
+    assert!(loudest(&heard(&mut audio).0) < SILENCE);
+    audio.set_levels(1.0, 1.0);
+    // A song without a remix is the game's, and the remix is over. (Both have run as long.)
+    (0..2).for_each(|_| drop(heard(&mut own)));
+    play(&mut own, SoundCue::Music(WINNER));
+    play(&mut audio, SoundCue::Music(WINNER));
+    assert!(audio.banks[0].remixed.is_none());
+    assert_eq!(heard(&mut own).0, heard(&mut audio).0);
+}
+
+#[test]
+fn a_remix_follows_the_games_calls() {
+    let bank = bank();
+    let mut audio = remixed(&bank);
+    audio.handle(&[SoundCue::Music(VIRUS_BATTLE)]);
+    heard(&mut audio);
+    let (_, before) = heard(&mut audio);
+    audio.handle(&[SoundCue::Pinch(true)]);
+    heard(&mut audio);
+    let (_, pinched) = heard(&mut audio);
+    let semitone = pinched as f32 / before as f32;
+    assert!((1.03..1.09).contains(&semitone), "low HP plays it a semitone up: {semitone}");
+    audio.handle(&[SoundCue::Volume { player: MUSIC_PLAYER.0, volume: 0 }]);
+    heard(&mut audio);
+    assert!(loudest(&heard(&mut audio).0) < SILENCE, "the music's volume is the remix's");
+    audio.handle(&[SoundCue::Volume { player: MUSIC_PLAYER.0, volume: 0x100 }, SoundCue::StopMusic]);
+    heard(&mut audio);
+    assert!(loudest(&heard(&mut audio).0) < SILENCE, "stopped with the music");
+}
+
+#[test]
+fn a_remix_goes_on_the_same_from_a_snapshot() {
+    let bank = bank();
+    let mut audio = remixed(&bank);
+    audio.handle(&[SoundCue::Music(VIRUS_BATTLE)]);
+    heard(&mut audio);
+    let mut kept = audio.clone();
+    let went = heard(&mut audio).0;
+    assert!(loudest(&went) > 0.0);
+    assert_eq!(heard(&mut kept).0, went);
+}
