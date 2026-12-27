@@ -90,6 +90,12 @@ msgstr "ウィンドウいっぱいに表示"
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "ステージをウィンドウの端まで広げ、HUDも端に寄せます。"
 
+msgid "HD chip art"
+msgstr "HDチップ画像"
+
+msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
+msgstr "レガシーコレクションのギャラリーにあるチップの画像を使います。"
+
 msgid "Music"
 msgstr "BGM"
 

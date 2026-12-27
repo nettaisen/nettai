@@ -32,6 +32,7 @@ export global SettingsView {
     in property <bool> sharp-hud;
     in property <bool> smooth-motion;
     in property <bool> fill-window;
+    in property <bool> hd-chip-art;
     in property <int> music;
     in property <int> effects;
     in property <int> input-delay;
@@ -411,6 +412,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.fill-window ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: row-chips.height;
+                    row-chips := SettingLabel {
+                        label: @tr("HD chip art");
+                        note: @tr("Chip pictures from the Legacy Collection's gallery, where it has them.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: Control.set-chips;
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.hd-chip-art ? 1 : 0;
                     }
                 }
 

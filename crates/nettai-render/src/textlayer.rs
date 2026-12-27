@@ -114,6 +114,8 @@ pub struct TextItem {
     /// game's shapes: `crate::shapes`), filled at the output's resolution
     /// in its box: a banner's bar, a box, a window's frame.
     pub drawn: Option<Drawn>,
+    /// A picture filling its box at the output's resolution (a chip's redrawn: `chip_pictures`).
+    pub picture: Option<crate::chip_pictures::Picture>,
     /// How far past its box the item truly is, 16.16 frame pixels right and
     /// down: a sprite's true place between the frame's pixels
     /// (`objects::Fine`, the smooth motion).
@@ -133,7 +135,7 @@ impl TextItem {
     /// Whether it is a string in a font's glyphs (a name, a line), not the
     /// sharp HUD's: a lettering, a number in the numbers' font or a drawing.
     pub fn is_string(&self) -> bool {
-        !matches!(self.role, Role::Lettering(_)) && self.drawn.is_none() && self.fitted.is_none()
+        !matches!(self.role, Role::Lettering(_)) && self.drawn.is_none() && self.fitted.is_none() && self.picture.is_none()
     }
 
     pub fn new(text: impl Into<String>, role: Role, rect: Rect, face: u16, shadow: Option<u16>) -> TextItem {
@@ -152,6 +154,7 @@ impl TextItem {
             shown: None,
             ink: None,
             drawn: None,
+            picture: None,
             fine: (0, 0),
             fitted: None,
             slant: 0,
@@ -261,6 +264,8 @@ pub struct TextSink<'f> {
     /// The game-style lettering goes to the text layer too (the sharp
     /// HUD's: [`TextSink::takes_lettering`]).
     lettering: bool,
+    /// The chips' pictures are the redrawn ones, where there are some.
+    chip_pictures: bool,
     /// Where the items pushed keep to in a frame larger than the original's
     /// (`TextItem::anchor`).
     pub anchor: Anchor,
@@ -271,7 +276,7 @@ impl<'f> TextSink<'f> {
     /// the sharp HUD's, where there is a font.
     pub fn new(enhancements: Enhancements, font: Option<&'f VectorFont>) -> TextSink<'f> {
         let (sharp, lettering) = (enhancements.text && font.is_some(), enhancements.hud && font.is_some());
-        TextSink { sharp, font, measure: None, pixels: None, items: Vec::new(), next_tag: 0, strings: Default::default(), lettering, anchor: Anchor::CENTER }
+        TextSink { sharp, font, measure: None, pixels: None, items: Vec::new(), next_tag: 0, strings: Default::default(), lettering, chip_pictures: enhancements.chips && font.is_some(), anchor: Anchor::CENTER }
     }
 
     /// Whether the strings are laid out for the text layer (the sharp text,
@@ -344,6 +349,11 @@ impl<'f> TextSink<'f> {
     /// sharp HUD's: `shapes`).
     pub fn draws_shapes(&self) -> bool {
         self.lettering
+    }
+
+    /// Whether a chip's picture is its redrawn one, where it has one (`chip_pictures`).
+    pub fn draws_chip_pictures(&self) -> bool {
+        self.chip_pictures
     }
 
     /// With a language's strings table (none: the content's own strings).

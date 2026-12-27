@@ -19,6 +19,7 @@ nettai-content = { path = "../nettai-content" }
 # The handles the engine names content by (a chip in a hand).
 nettai-content-api = { path = "../nettai-content-api" }
 # A frame as a PNG file (`present::write_png`).
+log = "0.4"
 png = "0.17"
 # The text layer's vector font: shaping with kerning, outlines rasterized with
 # antialiasing (docs/design/text-rendering.md).

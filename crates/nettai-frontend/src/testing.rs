@@ -87,6 +87,7 @@ pub fn graphics(content: &Content, color: u16) -> Graphics {
         others: Default::default(),
         strings: None,
         numbers: Arc::new(numbered_by_handle(content)),
+        chip_pictures: None,
         report: Default::default(),
     }
 }

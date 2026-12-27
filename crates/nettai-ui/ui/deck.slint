@@ -65,6 +65,8 @@ export struct DeckItem {
     code: string,
     damage: string,
     picture: image,
+    // The picture is a redrawn one, as large as it is shown, not the game's pixels.
+    redrawn: bool,
     // A chip's icon.
     icon: image,
     // It is in the column of buttons (a chip there: one offered, EXE4's dark chips).
@@ -280,7 +282,7 @@ component Card inherits Rectangle {
         visible: !root.blank;
         source: root.item.picture;
         image-fit: cover;
-        image-rendering: pixelated;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
     // (The class's edge along the art's foot.)
@@ -536,7 +538,7 @@ component Main inherits Rectangle {
         opacity: root.item.dim ? 0.45 : 1;
         source: root.item.picture;
         image-fit: cover;
-        image-rendering: pixelated;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
     if root.next: Rectangle {

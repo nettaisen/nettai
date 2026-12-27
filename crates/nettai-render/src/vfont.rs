@@ -1081,12 +1081,12 @@ impl TextRenderer {
     }
 
     fn draw_item(&mut self, item: &TextItem, depth: &[u32], place: &Placement, frame: &FrameMap, out: &mut [u32], out_w: usize) {
-        let layout = if item.fitted.is_some() { Layout::default() } else { self.layout(&item.text, item.role, item.rect.w).clone() };
+        let layout = if item.fitted.is_some() || item.picture.is_some() { Layout::default() } else { self.layout(&item.text, item.role, item.rect.w).clone() };
         if let Some(d) = &item.drawn {
             self.draw_drawn(item, d, depth, place, frame, out, out_w);
             return;
         }
-        if layout.glyphs.is_empty() && item.fitted.is_none() {
+        if layout.glyphs.is_empty() && item.fitted.is_none() && item.picture.is_none() {
             return;
         }
         let s = place.scale;
@@ -1109,15 +1109,18 @@ impl TextRenderer {
         let ox = (place.x as f32 + s * (item.rect.x as f32 + fine_x)).round() as i32;
         let oy = (place.y as f32 + s * (item.rect.y as f32 + fine_y)).round() as i32;
         let key = crate::rasters::ImageKey::Text(format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
-            item.text, item.role, (item.rect.w, item.rect.h), item.align, item.face, item.shadow, item.vscale, item.shown, item.ink, item.fitted, item.slant, s
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
+            item.picture, item.text, item.role, (item.rect.w, item.rect.h), item.align, item.face, item.shadow, item.vscale, item.shown, item.ink, item.fitted, item.slant, s
         ));
         let image = match self.images.get(&key) {
             Some(i) => i,
             None => {
                 let local = TextItem { rect: Rect::new(0, 0, item.rect.w, item.rect.h), fine: (0, 0), clip: Rect::new(0, 0, item.rect.w, item.rect.h), ..item.clone() };
                 let lp = Placement { x: 0, y: 0, width: place.width, height: place.height, scale: s, columns: place.columns, rows: place.rows };
-                let i = std::sync::Arc::new(self.paint_text(&local, &layout, &lp).map(crate::rasters::Image::from).unwrap_or_default());
+                let i = std::sync::Arc::new(match &item.picture {
+                    Some(p) => painted_picture(&p.image, item.rect, s),
+                    None => self.paint_text(&local, &layout, &lp).map(crate::rasters::Image::from).unwrap_or_default(),
+                });
                 self.images.put(key, i.clone());
                 i
             }
@@ -1596,6 +1599,14 @@ impl TextRenderer {
             }
         }
     }
+}
+
+/// A picture filling a box of `rect`'s size at `s` output pixels a frame pixel.
+fn painted_picture(picture: &crate::pictures::Image, rect: Rect, s: f32) -> crate::rasters::Image {
+    let [w, h] = [rect.w, rect.h].map(|n| (n as f32 * s).round().max(1.0) as usize);
+    let scaled = crate::chip_pictures::scaled(picture, w, h);
+    let px = scaled.rgba.chunks_exact(4).map(|p| (u32::from_be_bytes([0, p[0], p[1], p[2]]), 0xFF)).collect();
+    crate::rasters::Image { x: 0, y: 0, w, h, px }
 }
 
 /// Where a layout is drawn: its left and its baseline in frame pixels (the

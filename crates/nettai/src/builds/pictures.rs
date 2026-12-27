@@ -14,12 +14,17 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// How many redrawn pictures are kept, at the sizes they are shown.
+const REDRAWN_KEPT: usize = 128;
+
 /// A game's pictures, made as they are asked for.
 pub struct Pictures {
     ready: Rc<Ready>,
     graphics: GameGraphics,
     icons: RefCell<HashMap<ChipHandle, slint::Image>>,
     art: RefCell<HashMap<ChipHandle, slint::Image>>,
+    /// The redrawn pictures by chip and width; the chips without one too.
+    redrawn: RefCell<HashMap<(ChipHandle, u32), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
@@ -53,6 +58,7 @@ impl Pictures {
             graphics,
             icons: Default::default(),
             art: Default::default(),
+            redrawn: Default::default(),
             elements: Default::default(),
             faces: Default::default(),
             navis: Default::default(),
@@ -72,6 +78,31 @@ impl Pictures {
             return slint::Image::default();
         }
         kept(&self.art, chip, || pictures::chip_art(&self.graphics.view(), self.ready.content(), chip))
+    }
+
+    /// A chip's picture in the build editor's strip, 84 units wide: redrawn at `factor` display pixels a unit where it
+    /// is given and the chip has one, else the game's.
+    pub fn strip_art(&self, chip: ChipHandle, factor: Option<f32>) -> slint::Image {
+        factor.and_then(|f| self.redrawn(chip, (84.0 * f).round() as u32)).unwrap_or_else(|| self.art(chip))
+    }
+
+    /// A chip's picture redrawn (`nettai_render::chip_pictures`), `width` display pixels wide and as high as the game's
+    /// would be; none: it has none.
+    pub fn redrawn(&self, chip: ChipHandle, width: u32) -> Option<slint::Image> {
+        if let Some(kept) = self.redrawn.borrow().get(&(chip, width)) {
+            return kept.clone();
+        }
+        let view = self.graphics.view();
+        let made = view.chip_picture(&self.ready.content().defs.chip(chip).key).map(|p| {
+            let (w, h) = (width.max(1) as usize, (width as usize * 6 / 7).max(1));
+            image(Some(nettai_render::chip_pictures::scaled(&p.image, w, h)))
+        });
+        let mut kept = self.redrawn.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert((chip, width), made.clone());
+        made
     }
 
     /// A chip's element icon: its family's, as the game's chip window shows it. A Program Advance has no element: an

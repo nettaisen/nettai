@@ -91,6 +91,12 @@ msgstr "填滿視窗"
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "舞台延伸到視窗邊緣，HUD 也隨之靠邊。"
 
+msgid "HD chip art"
+msgstr "高畫質晶片圖"
+
+msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
+msgstr "使用經典合集圖鑑中的晶片圖（如有）。"
+
 msgid "Music"
 msgstr "音樂"
 

@@ -251,6 +251,12 @@ impl Shell {
                 let graphics = ready.graphics(self.i18n.code);
                 let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
                 let renderer = graphics.renderer(enhancements, font.clone());
+                // (The chips' pictures redrawn, unpacked before the first custom screen shows them.)
+                if let Some(pictures) = graphics.chip_pictures.as_ref().filter(|_| enhancements.chips) {
+                    let content = ready.content();
+                    let chips = loading.start.set.folders()[loading.start.viewer as usize & 1].chips.iter();
+                    pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
+                }
                 // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else
                 // the backgrounds': `crate::music`.)
                 let music = if loading.start.music == BattleMusic::Picked { self.battle_music() } else { crate::music::Music::Background };
@@ -505,7 +511,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion() };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips() };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),
@@ -592,6 +598,11 @@ impl Shell {
         if pressed == Some(deck::Press::Menu) {
             self.open_menu();
         }
+    }
+
+    /// The chips' pictures shown are the redrawn ones, at this many display pixels a unit; none: the game's.
+    pub fn redrawn_chips(&self) -> Option<f32> {
+        self.settings.hd_chip_art.then_some(self.scale.os * self.scale.unit)
     }
 
     /// The battle deck's room in a battle of `width` by `height` units, in the window's layout.

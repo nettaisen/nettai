@@ -1833,7 +1833,7 @@ impl Screen for Play {
             Control::MenuSetLanguage => settings::pick_language(shell, id),
             Control::MenuSetPicture => settings::pick_picture_size(shell, id),
             Control::MenuSetFullscreen => self.set_full_screen(shell, !shell.settings.full_screen),
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, None),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips => self.set_enhancement(shell, id, None),
             Control::MenuKeysBinding => settings::pick_binding(shell, id, index),
             Control::MenuReset => {
                 self.binding.reset(shell);
@@ -1876,7 +1876,7 @@ impl Screen for Play {
             }
             Control::MenuSetFullscreen => self.set_full_screen(shell, by > 0),
             // (Enhanced is the first of the two.)
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(by > 0)),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips => self.set_enhancement(shell, id, Some(by > 0)),
             Control::NameVersion => self.step_version(shell, by),
             _ => {}
         }
@@ -1907,7 +1907,7 @@ impl Screen for Play {
                 self.show_match(shell);
             }
             Control::MenuSetFullscreen => self.set_full_screen(shell, choice == 1),
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill => self.set_enhancement(shell, id, Some(choice == 1)),
+            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips => self.set_enhancement(shell, id, Some(choice == 1)),
             _ => {}
         }
     }

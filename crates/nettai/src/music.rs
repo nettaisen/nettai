@@ -247,6 +247,7 @@ mod tests {
                 numbers: Arc::new(assets),
                 index: Arc::new(index),
                 others: Default::default(),
+                chip_pictures: None,
                 report: Default::default(),
             },
             graphics: nettai_frontend::testing::graphics(&content, 0x7FFF),

@@ -745,6 +745,8 @@ struct Window {
     /// Why the chip window's picture isn't the one the console shows, if
     /// it isn't: a known difference (`known_picture`).
     picture_known: Option<&'static str>,
+    /// The chip window's picture redrawn, over its own (`TextSink::draws_chip_pictures`).
+    chip_picture: Option<crate::chip_pictures::Picture>,
     /// The chip window's picture's mark, where the caller names its chip
     /// (`chip:KEY`, or a button's `button:NAME`: `Problems::marking`).
     picture_mark: Option<String>,
@@ -975,6 +977,7 @@ impl Window {
             tiles: LayerTiles::new(),
             palettes: [[0; 16]; 16],
             picture_known: None,
+            chip_picture: None,
             picture_mark: None,
             record_mark: None,
             name: None,
@@ -1742,6 +1745,7 @@ impl Window {
                 _ => None,
             };
             let what = format!("chip:{}", nettai_content_api::keys::local(&v.b.content.defs.chip(c).key));
+            self.chip_picture = art.filter(|_| text.draws_chip_pictures()).and_then(|_| v.graphics.chip_picture(&v.b.content.defs.chip(c).key));
             if art.is_some() && problems.wants(&what) {
                 self.picture_mark = Some(what);
             }
@@ -2277,6 +2281,19 @@ impl Window {
                 TextItem { align: Align::Center, ..TextItem::new(words, Role::Lettering(lettering), rect, color, None) }
             })
             .collect();
+    }
+
+    /// The chip's picture redrawn where the window shows its own, whole.
+    fn picture_item(&self, text: &mut TextSink, place: Placement) {
+        let Some(picture) = self.chip_picture.clone().filter(|_| self.advance_names.is_empty()) else { return };
+        let Some(block) = self.block(self.layout.art..self.layout.art + PICTURE_TILES) else { return };
+        let Some((x, clip)) = self.columns_at(block.col, block.w, place) else { return };
+        let rect = Rect::new(x, 8 * block.row as i32, 8 * block.w as i32, 8 * block.h as i32);
+        if [rect.w, rect.h] != [56, 48] {
+            return;
+        }
+        let past_ranged = block.palette & 15 >= 14;
+        text.push(Plane::Hud, TextItem { picture: Some(picture), past_ranged, clip: clip.intersect(rect), ..TextItem::new("", Role::Cell, rect, 0, None) });
     }
 
     /// The help picture's lines (`letter_help`) where the window shows them.
@@ -2999,6 +3016,7 @@ pub fn draw<'a>(
     w.known_icons(&v, place, problems);
     w.mark_icons(&v, place, problems);
     let items = text.mark();
+    w.picture_item(text, place);
     w.shape_items(text, place);
     w.name_item(text, place);
     w.help_items(text, place);
@@ -3012,6 +3030,7 @@ pub fn draw<'a>(
             _ => vec![item],
         });
         let items = text.mark();
+        p.picture_item(text, place);
         p.shape_items(text, place);
         p.name_item(text, place);
         p.help_items(text, place);

@@ -20,6 +20,7 @@
 pub mod audit;
 pub mod bundled;
 pub mod chatbox;
+pub mod chip_pictures;
 pub mod compose;
 pub mod custom;
 pub mod fonts;

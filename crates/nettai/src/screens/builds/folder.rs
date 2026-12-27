@@ -307,6 +307,7 @@ impl Folder {
             }
             _ => String::new(),
         };
+        let redrawn = shell.redrawn_chips();
         let detail = draft.with_words(shell, |words| {
             // (Why the last mark asked of the entry wasn't made: the strip's refusal, said before what is against it.)
             let problem = notice.unwrap_or_default();
@@ -323,7 +324,7 @@ impl Folder {
             }
             ChipDetail {
                 there: true,
-                art: kit.pictures.art(chip.id),
+                art: kit.pictures.strip_art(chip.id, redrawn),
                 name: words.names.chip(chip.id).into(),
                 kind: kind(record.class),
                 code: chip.code.letter().to_string().into(),

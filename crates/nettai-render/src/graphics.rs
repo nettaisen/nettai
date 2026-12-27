@@ -8,6 +8,7 @@
 //! §1, "The battle's background"), extracted from that game's ROMs: those are
 //! [`OtherBackgrounds`], beside the game's graphics.
 
+use crate::chip_pictures::ChipPictures;
 use nettai_assets::{Background, Bundle, Hud, SpriteSheet};
 use nettai_battle::content::{AssetNumbers, BackgroundId, BannerId, Content, MugshotId, SpriteId};
 use nettai_battle::setup::BattleSettings;
@@ -155,12 +156,13 @@ pub struct GameGraphics {
     bundle: Arc<Bundle>,
     others: Arc<OtherBackgrounds>,
     numbers: Arc<AssetNumbers>,
+    chip_pictures: Option<Arc<ChipPictures>>,
 }
 
 impl GameGraphics {
     /// The game's graphics `bundle`: every asset is its.
     pub fn new(bundle: Arc<Bundle>) -> GameGraphics {
-        GameGraphics { bundle, others: Default::default(), numbers: Default::default() }
+        GameGraphics { bundle, others: Default::default(), numbers: Default::default(), chip_pictures: None }
     }
 
     /// The drawings (`Bundle::drawings`), each once; the chatbox's
@@ -185,6 +187,16 @@ impl GameGraphics {
     /// number them (`nettai_content::load::asset_numbers`).
     pub fn with_numbers(self, numbers: Arc<AssetNumbers>) -> GameGraphics {
         GameGraphics { numbers, ..self }
+    }
+
+    /// These graphics, with the chips' pictures redrawn beside them (none: there are none).
+    pub fn with_chip_pictures(self, chip_pictures: Option<Arc<ChipPictures>>) -> GameGraphics {
+        GameGraphics { chip_pictures, ..self }
+    }
+
+    /// The chips' pictures redrawn, if they are there.
+    pub fn chip_pictures(&self) -> Option<&Arc<ChipPictures>> {
+        self.chip_pictures.as_ref()
     }
 
     /// The game's numbers for the content's assets.
@@ -223,7 +235,7 @@ impl GameGraphics {
 
     /// What a frame draws from.
     pub fn view(&self) -> Graphics<'_> {
-        Graphics { bundle: &self.bundle, others: &self.others, numbers: &self.numbers, version: None }
+        Graphics { bundle: &self.bundle, others: &self.others, numbers: &self.numbers, chip_pictures: self.chip_pictures.as_deref(), version: None }
     }
 }
 
@@ -244,6 +256,8 @@ pub struct Graphics<'a> {
     others: &'a OtherBackgrounds,
     /// The game's numbers for the content's assets.
     numbers: &'a AssetNumbers,
+    /// The chips' pictures redrawn, if they are there.
+    chip_pictures: Option<&'a ChipPictures>,
     /// The console's version (`Renderer::console_version`): a chip of
     /// another version's shows that version's ROM's art, which this console
     /// draws otherwise (`ChipArt::version`).
@@ -253,7 +267,7 @@ pub struct Graphics<'a> {
 impl<'a> Graphics<'a> {
     /// The graphics `bundle`: every asset is its.
     pub fn of(bundle: &'a Bundle) -> Graphics<'a> {
-        Graphics { bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, version: None }
+        Graphics { bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, chip_pictures: None, version: None }
     }
 
     /// These graphics, with other games' backgrounds beside them.
@@ -292,6 +306,11 @@ impl<'a> Graphics<'a> {
     /// A chip's icon, under its key in the game's graphics.
     pub fn chip_icon(&self, key: &str) -> Option<&'a nettai_assets::Tiles> {
         self.bundle.hud.chip_icon(nettai_content_api::keys::local(key))
+    }
+
+    /// A chip's picture redrawn, by its key; none: it has none.
+    pub fn chip_picture(&self, key: &str) -> Option<crate::chip_pictures::Picture> {
+        self.chip_pictures?.get(nettai_content_api::keys::local(key))
     }
 
     /// A chip's picture, under its key in the game's graphics.

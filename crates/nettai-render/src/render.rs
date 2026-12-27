@@ -45,27 +45,31 @@ pub struct Enhancements {
     /// Fill the window: the frame as large as `Renderer::size` asks, the
     /// HUD's pieces kept to its edges; off, the original's 240 by 160.
     pub fill: bool,
+    /// HD chip art: the chips' pictures as the Legacy Collection has them redrawn (`chip_pictures`), at the output's
+    /// resolution; a chip it has none of, or every one where the game wasn't loaded from it, as the game draws it.
+    pub chips: bool,
 }
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, chips: false };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, chips: true };
     /// The enhancements by name, as `FromStr` reads them.
-    pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
+    pub const NAMES: [&str; 5] = ["text", "hud", "motion", "fill", "chips"];
 
     /// Whether the frame has anything finer than its own pixels to draw
     /// (text, shapes, motion between them), so is worth presenting at more
     /// than one output pixel a frame pixel.
     pub fn fine(self) -> bool {
-        self.text || self.hud || self.motion
+        self.text || self.hud || self.motion || self.chips
     }
 
     /// Whether the vector font is wanted: for the text, and for the HUD's
-    /// lettering (its fonts are the text font's cut's).
+    /// lettering (its fonts are the text font's cut's); and for the chips'
+    /// pictures, drawn on the layer it draws.
     pub fn wants_font(self) -> bool {
-        self.text || self.hud
+        self.text || self.hud || self.chips
     }
 }
 
@@ -88,6 +92,7 @@ impl std::str::FromStr for Enhancements {
                 "hud" => e.hud = true,
                 "motion" => e.motion = true,
                 "fill" => e.fill = true,
+                "chips" => e.chips = true,
                 _ => return Err(format!("no graphics enhancement {name:?} (original, enhanced, or some of {} joined by commas)", Enhancements::NAMES.join(", "))),
             }
         }

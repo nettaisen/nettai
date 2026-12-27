@@ -4043,6 +4043,7 @@ dependencies = [
 name = "nettai-render"
 version = "0.1.0"
 dependencies = [
+ "log",
  "nettai-assets",
  "nettai-battle",
  "nettai-content",

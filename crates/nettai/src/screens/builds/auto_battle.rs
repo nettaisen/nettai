@@ -280,6 +280,7 @@ impl AutoBattle {
         };
         let ui = shell.ui();
         let say = ui.global::<BuildWords>();
+        let redrawn = shell.redrawn_chips();
         let detail = draft.with_words(shell, |words| {
             // (Why what was asked of the place wasn't done: the strip's refusal, said before what is against it.)
             let problem = notice.unwrap_or_default();
@@ -295,7 +296,7 @@ impl AutoBattle {
             let description = words.names.strings.and_then(get).or_else(|| get(&content.strings)).map(|d| crate::games::one_line(&d)).unwrap_or_default();
             ChipDetail {
                 there: true,
-                art: draft.kit.pictures.art(chip),
+                art: draft.kit.pictures.strip_art(chip, redrawn),
                 name: words.names.chip(chip).into(),
                 kind: kind(record.class),
                 description: description.into(),

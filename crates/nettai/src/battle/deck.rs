@@ -57,6 +57,8 @@ pub struct Made<'a> {
     pub now: Instant,
     /// Things move (the player's Reduce motion is off).
     pub motion: bool,
+    /// The chips' pictures are the redrawn ones, at this many display pixels a unit; none: the game's.
+    pub redrawn: Option<f32>,
 }
 
 /// How an item is drawn away from its place now, and how much of it shows; and the pointer on it.
@@ -373,7 +375,10 @@ impl DeckState {
         if let Some(chip) = i.chip {
             let data = content.chip(chip);
             out.text = names.chip(chip).into();
-            out.picture = pictures.art(chip);
+            // (Three units in from the card's sides, or the button's.)
+            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 6.0) * factor).round() as u32));
+            out.redrawn = redrawn.is_some();
+            out.picture = redrawn.unwrap_or_else(|| pictures.art(chip));
             out.icon = pictures.icon(chip);
             out.element = pictures.chip_element(chip);
             out.class = match data.class {

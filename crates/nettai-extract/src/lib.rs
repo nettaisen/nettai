@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod elements;
+pub mod gallery;
 mod gfx;
 pub mod letters;
 mod names;
