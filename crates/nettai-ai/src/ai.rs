@@ -543,7 +543,7 @@ impl AiController {
             r.buttons_probed = false;
         }
 
-        let only_ok = r.screen_decisions >= self.knobs.screen_decisions;
+        let only_ok = r.screen_decisions >= SearchConfig::screen_decisions_of(&self.net);
         let extra = ObservationExtras {
             delay: self.knobs.delay,
             log: r.attack_log,

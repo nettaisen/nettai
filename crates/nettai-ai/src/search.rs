@@ -28,12 +28,24 @@ use nettai_netplay::rng::SplitMix64;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Per-difficulty search configuration embedded in weights metadata (`levels`).
+/// Fixed internal rollout-scoring constants (scoring/blending lives in the DAG weights rather than
+/// `SearchConfig`, which only carries the per-difficulty rollout budget and sampling parameters).
+const FIGHT_PRIOR_WEIGHT: f32 = 0.01;
+const LEAF_V_WEIGHT: f32 = 0.30;
+const EVADE_WEIGHT: f32 = 0.25;
+const THREAT_WEIGHT: f32 = 0.65;
+const SIM_2P_WEIGHT: f32 = 0.40;
+const CUSTOM_SCREEN_SIM_WEIGHT: f32 = 1.80;
+const CUSTOM_SCREEN_SIM_LT_WEIGHT: f32 = 0.12;
+
+/// Minimal per-difficulty rollout budget and sampling config embedded in weights metadata (`levels`).
 ///
-/// Strongly typed for the parameters `search.rs` actually reads, while omitting
-/// `deny_unknown_fields` so newer weights can add metadata keys without breaking older clients.
+/// Strongly typed for only the simulation-budget and sampling parameters `search.rs` needs to know
+/// *how much* engine lookahead to run for Easy / Normal / Hard, while omitting `deny_unknown_fields`
+/// so weights files can carry extra metadata without breaking clients.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct SearchConfig {
+    #[serde(default)]
     pub name: String,
     pub delay: u16,
     pub k: u32,
@@ -46,53 +58,18 @@ pub struct SearchConfig {
     pub horizon: u32,
     /// Hard total tick cap per rollout (allows dimming sequences to complete).
     pub cap: u32,
-    /// Weight of `log pi(a)` added to leaf `V(leaf)` when scoring candidates.
-    pub prior: f32,
-    /// Whether to run 2-ply follow-up checks on top pure-movement candidates.
-    pub two_ply: bool,
     /// Top-M legal custom-screen choices to evaluate with 1-step lookahead (`0` = pure screen head).
     pub custom_screen_lookahead: usize,
-    /// Adversarial evasion-check weight in `[0, 1]` (`0` = stationary-opponent rollouts only).
-    #[serde(default)]
-    pub evade_weight: f32,
-    /// Weight on `leaf_eval` strategic leaf residual (`0` = off).
-    #[serde(default)]
-    pub leaf_v_weight: f32,
-    /// Defensive threat minimax weight in `[0, 1]` on publicly visible opponent B-charge / held-buster threat (`0` = off).
-    #[serde(default)]
-    pub threat_weight: f32,
-    /// Number of top static custom-screen candidate hands to preview with a pure-engine micro-rollout (`0` = off).
+    /// Top-K static custom-screen candidate hands to preview with a micro-rollout (`0` = off).
     #[serde(default)]
     pub custom_screen_sim_k: usize,
     /// Undimmed fight ticks for each custom-screen micro-rollout preview (default `160` when `custom_screen_sim_k > 0`).
     #[serde(default)]
     pub custom_screen_sim_ticks: u32,
-    /// Blend weight on custom-screen micro-rollout net HP/KO return added to static hand value (`0` = off).
-    #[serde(default)]
-    pub custom_screen_sim_weight: f32,
-    /// Enable pure-simulator 2-step align inside `custom_screen_micro_rollout` when 0/1-step align finds no hit.
-    #[serde(default)]
-    pub custom_screen_sim_2step: bool,
-    /// Bellman TD-T long-term continuation weight at the end of `custom_screen_micro_rollout`.
-    #[serde(default)]
-    pub custom_screen_sim_lt_weight: f32,
-    /// Weight on lean simultaneous 2-player quantal-minimax fight search (`0` = off).
-    #[serde(default)]
-    pub sim_2p_weight: f32,
-    /// Maximum custom-screen decisions per turn before forcing OK.
-    #[serde(default = "default_screen_decisions")]
-    pub screen_decisions: u16,
-    /// Optional pure-HP leaf scale (`Some(s)` uses linear HP + `leaf_eval` on rollout leaves).
-    #[serde(default)]
-    pub pure_hp_value_scale: Option<f32>,
-}
-
-fn default_screen_decisions() -> u16 {
-    24
 }
 
 impl SearchConfig {
-    /// Load a difficulty level's search config from weights metadata (`levels`).
+    /// Load a difficulty level's rollout-budget config from weights metadata (`levels`).
     pub fn from_network(net: &Network, level: &str) -> Result<SearchConfig, String> {
         let raw = net
             .meta("levels")
@@ -101,17 +78,10 @@ impl SearchConfig {
             serde_json::from_str(raw).map_err(|e| format!("levels JSON: {e}"))?;
         let mut cfg = map
             .get(level)
-            .or_else(|| map.values().find(|c| c.name == level))
             .cloned()
             .ok_or_else(|| format!("weights have no level {level}"))?;
-        if let Some(sd) = net.meta("screen_decisions").and_then(|s| s.parse::<u16>().ok()) {
-            cfg.screen_decisions = sd;
-        }
-        if cfg.pure_hp_value_scale.is_none() {
-            cfg.pure_hp_value_scale = net
-                .meta("pure_hp_value_scale")
-                .and_then(|v| v.parse::<f32>().ok())
-                .filter(|v| v.is_finite() && *v > 0.0);
+        if cfg.name.is_empty() {
+            cfg.name = level.to_string();
         }
         Ok(cfg)
     }
@@ -421,11 +391,10 @@ fn eval_leaf(
     obs: &mut Observation,
     scratch: &mut Scratch,
 ) -> f32 {
-    let hp_scale_opt = knobs.pure_hp_value_scale.or_else(|| {
-        net.meta("pure_hp_value_scale")
-            .and_then(|s| s.parse::<f32>().ok())
-            .filter(|v| v.is_finite() && *v > 0.0)
-    });
+    let hp_scale_opt = net
+        .meta("pure_hp_value_scale")
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
     let term_v = hp_scale_opt.map_or(1.0, |s| s + 1.0);
     // Exact terminal outcomes take precedence over non-terminal HP evaluation.
     if leaf.round.mode == mode::FIGHTING {
@@ -516,7 +485,7 @@ fn eval_leaf(
         if oth_st.intersects(disorient) {
             v += 0.04;
         }
-        let leaf_v_w = knobs.leaf_v_weight;
+        let leaf_v_w = LEAF_V_WEIGHT;
         if net.has_leaf_eval() && leaf_v_w > 0.0 {
             let mem = memory.copied().unwrap_or_default();
             let extra = ObservationExtras {
@@ -1857,10 +1826,10 @@ pub fn decide_fight_recording(
     let root = net.fight_root(root_obs, &temporal_now, scratch);
     let fight_logits = root.fight;
     let opp_logits = root.opp;
-    let evade_weight = knobs.evade_weight;
-    let leaf_v_weight = knobs.leaf_v_weight;
-    let threat_weight = knobs.threat_weight;
-    let sim_2p_weight = knobs.sim_2p_weight;
+    let evade_weight = if knobs.candidates >= 4 { EVADE_WEIGHT } else { 0.0 };
+    let leaf_v_weight = LEAF_V_WEIGHT;
+    let threat_weight = if knobs.candidates >= 4 { THREAT_WEIGHT } else { 0.0 };
+    let sim_2p_weight = if knobs.candidates >= 8 { SIM_2P_WEIGHT } else { 0.0 };
     let viz_root = viz_sink.map(|_| {
         let (pa, act) = net.extract_viz(root_obs, side, scratch);
         let fl = net.eval_leaf(root_obs, &temporal_now).map(|lo| lo.fight + 0.15 * lo.fight_win.tanh());
@@ -2023,7 +1992,7 @@ pub fn decide_fight_recording(
                     primary_v[a] = v0;
                     primary_metrics[a] = primary_metrics[stand_action];
                     best_v_per_a[a] = v0;
-                    q_scores[a] = v0 + knobs.prior * log_pi[a];
+                    q_scores[a] = v0 + FIGHT_PRIOR_WEIGHT * log_pi[a];
                     continue;
                 }
             }
@@ -2063,7 +2032,7 @@ pub fn decide_fight_recording(
         );
         primary_v[a] = v0;
         best_v_per_a[a] = v0;
-        q_scores[a] = v0 + knobs.prior * log_pi[a];
+        q_scores[a] = v0 + FIGHT_PRIOR_WEIGHT * log_pi[a];
         best_v_only = best_v_only.max(v0);
     }
 
@@ -2112,7 +2081,7 @@ pub fn decide_fight_recording(
             evade_delta[a] = pre_evade_v[a] - ve;
             primary_v[a] = ve;
             best_v_per_a[a] = ve;
-            q_scores[a] = ve + knobs.prior * log_pi[a];
+            q_scores[a] = ve + FIGHT_PRIOR_WEIGHT * log_pi[a];
         }
         best_v_only = cands.iter().map(|&a| best_v_per_a[a]).fold(f32::NEG_INFINITY, f32::max);
     }
@@ -2327,7 +2296,7 @@ pub fn decide_fight_recording(
                     let vd = (1.0 - tw_eff) * primary_v[a] + tw_eff * vt;
                     primary_v[a] = vd;
                     best_v_per_a[a] = vd;
-                    q_scores[a] = vd + knobs.prior * log_pi[a];
+                    q_scores[a] = vd + FIGHT_PRIOR_WEIGHT * log_pi[a];
                 }
             }
             drop(threat_reuse);
@@ -2350,7 +2319,7 @@ pub fn decide_fight_recording(
                 let (t_leaf, t_log) = rollout_sequence(&threat_sim, side, &queue, keep_b, threat_opp_keys, knobs.k, threat_h, knobs.cap, log);
                 let v_thr_bs = eval_leaf(&t_leaf, side, names, knobs, t_log, ctx.enemy_stationary_ticks, Some(&ctx.memory), net, obs, scratch);
                 let v_bs = (1.0 - threat_w) * v_base_bs + threat_w * v_thr_bs;
-                let q_bs = v_bs + knobs.prior * log_pi[act_idx];
+                let q_bs = v_bs + FIGHT_PRIOR_WEIGHT * log_pi[act_idx];
                 if v_bs > primary_v[stand_action] + 0.02 {
                     threat_back_sp_cmd = Some((queue, q_bs, act_idx));
                 }
@@ -2447,7 +2416,7 @@ pub fn decide_fight_recording(
                         if !walkable && (held & !dir_mask) == keep_hold {
                             let ev = (1.0 - w2p) * v_base + w2p * *stand_qre;
                             best_v_per_a[a] = ev;
-                            q_scores[a] = ev + knobs.prior * log_pi[a];
+                            q_scores[a] = ev + FIGHT_PRIOR_WEIGHT * log_pi[a];
                             evaluated[a] = true;
                             return;
                         }
@@ -2481,7 +2450,7 @@ pub fn decide_fight_recording(
                 }
                 let ev = (1.0 - w2p) * v_base + w2p * v_qre;
                 best_v_per_a[a] = ev;
-                q_scores[a] = ev + knobs.prior * log_pi[a];
+                q_scores[a] = ev + FIGHT_PRIOR_WEIGHT * log_pi[a];
                 evaluated[a] = true;
             };
             if primary_v[stand_action].is_finite() {
@@ -2515,7 +2484,7 @@ pub fn decide_fight_recording(
     // 6. Deduplicated shortest-path BFS lookahead over reachable walkable panels (`dist = 1..=3`),
     // discovering exact multi-step chip/charge-shot alignments (and 2-3 step threat escapes when
     // every 1-ply action takes damage) purely via V(leaf) with temporal discounting (`0.96`, `0.92`, `0.88`).
-    if knobs.two_ply
+    if (knobs.candidates >= 4)
         && sim::navi_idle(&sim, side)
         && let Some(start_panel) = sim::navi_panel(&sim, side)
     {
@@ -2722,7 +2691,7 @@ pub fn decide_fight_recording(
                         } else {
                             v_upper
                         };
-                        let q_upper = vd_upper + knobs.prior * log_pi[move_a];
+                        let q_upper = vd_upper + FIGHT_PRIOR_WEIGHT * log_pi[move_a];
                         let mut v_step = if is_follow_atk
                             && evade_weight > 0.0
                             && q_upper > q_scores[move_a]
@@ -2802,7 +2771,7 @@ pub fn decide_fight_recording(
                         } else {
                             v_step_eff
                         };
-                        let qd = vd + knobs.prior * log_pi[move_a];
+                        let qd = vd + FIGHT_PRIOR_WEIGHT * log_pi[move_a];
                         if qd > q_scores[move_a] {
                             best_v_per_a[move_a] = vd;
                             q_scores[move_a] = qd;
@@ -2823,7 +2792,7 @@ pub fn decide_fight_recording(
     // until recovery finishes and test chip #2 immediately or after 1 forward step into any
     // newly walkable panel. Scored purely by V(leaf) with temporal discount (`0.85`), zero heuristics.
     if knobs.candidates >= 6
-        && knobs.two_ply
+        && (knobs.candidates >= 4)
         && !charging_a
         && sim::navi_idle(&sim, side)
         && sim.hands[side as usize].remaining() >= 2
@@ -2913,7 +2882,7 @@ pub fn decide_fight_recording(
                 let ref_v = if primary_v[fire_a] > base_v + 0.02 { primary_v[fire_a] } else { base_v };
                 if best_c2 > ref_v + 0.06 {
                     let vd = ref_v + 0.85 * (best_c2 - ref_v);
-                    let qd = vd + knobs.prior * log_pi[fire_a];
+                    let qd = vd + FIGHT_PRIOR_WEIGHT * log_pi[fire_a];
                     if qd > q_scores[fire_a] {
                         best_v_per_a[fire_a] = vd;
                         q_scores[fire_a] = qd;
@@ -3289,7 +3258,7 @@ pub fn decide_fight_recording(
                 });
                 (scores, knobs.temperature.max(0.50), 1.0)
             } else {
-                (q_scores, q_temp, knobs.prior)
+                (q_scores, q_temp, FIGHT_PRIOR_WEIGHT)
             };
             let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
             if max.is_finite() && scores[ca].is_finite() {
@@ -3391,7 +3360,7 @@ pub fn decide_fight_recording(
             };
             let vd_ac = if v_ac > base_v { base_v + 0.78 * (v_ac - base_v) } else { v_ac };
             let ac_act = act::fight_action(Keys::A) as usize;
-            let q_ac = vd_ac + knobs.prior * log_pi[ac_act];
+            let q_ac = vd_ac + FIGHT_PRIOR_WEIGHT * log_pi[ac_act];
             if q_ac > chosen_q + 0.03 && srl_delta_opt.is_none_or(|dl| dl[ac_act] > -1.5) {
                 if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
                     publish_fight_viz(
@@ -3420,7 +3389,7 @@ pub fn decide_fight_recording(
     if let (Some(sink), Some((pa, act, fl))) = (viz_sink, viz_root) {
         let tag = if evade_weight > 0.0 {
             "EVADE+2P"
-        } else if knobs.two_ply {
+        } else if knobs.candidates >= 4 {
             "2-PLY"
         } else {
             "1-PLY"
@@ -4796,9 +4765,9 @@ pub fn decide_custom_screen_with_telemetry(
         .any(|&a| a < SLOTS && matches!(extra.button_effects[a], protocol::ButtonEffect::Form(_)));
     let screen_sim_k = knobs.custom_screen_sim_k;
     let screen_sim_ticks = knobs.custom_screen_sim_ticks;
-    let screen_sim_weight = knobs.custom_screen_sim_weight;
-    let screen_sim_2step = knobs.custom_screen_sim_2step;
-    let screen_sim_lt_weight = knobs.custom_screen_sim_lt_weight;
+    let screen_sim_weight = CUSTOM_SCREEN_SIM_WEIGHT;
+    let screen_sim_2step = false;
+    let screen_sim_lt_weight = CUSTOM_SCREEN_SIM_LT_WEIGHT;
     let want_screen_sim = screen_sim_k > 0
         && screen_sim_weight > 0.0
         && (screen.selected == 0 || (screen.selected == 1 && has_form_btn_now));
@@ -5383,7 +5352,9 @@ mod search_config_tests {
             "future_unseen_flag": true
         }"#;
         let cfg: SearchConfig = serde_json::from_str(json).expect("forward-compatible SearchConfig parse");
-        assert!((cfg.evade_weight - 0.25).abs() < 1e-6);
-        assert_eq!(cfg.screen_decisions, 24);
+        assert_eq!(cfg.delay, 8);
+        assert_eq!(cfg.candidates, 8);
+        assert_eq!(cfg.custom_screen_lookahead, 6);
+        assert_eq!(cfg.custom_screen_sim_k, 0);
     }
 }

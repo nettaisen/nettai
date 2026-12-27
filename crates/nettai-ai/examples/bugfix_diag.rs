@@ -96,7 +96,7 @@ fn eval_one(
                     refused_slots,
                     refused_forms,
                     screen_decisions,
-                    only_ok: screen_decisions >= knobs.screen_decisions,
+                    only_ok: screen_decisions >= nettai_ai::search::SearchConfig::screen_decisions_of(net),
                     button_effects,
                     memory: mem,
                     ..ObservationExtras::default()

@@ -287,9 +287,10 @@ fn main() {
     let path_b = std::env::var("NETTAI_AI_WEIGHTS_B").unwrap_or_else(|_| path_a.clone());
     let net_a = Arc::new(Network::from_safetensors(&std::fs::read(&path_a).unwrap()).unwrap());
     let net_b = Arc::new(Network::from_safetensors(&std::fs::read(&path_b).unwrap()).unwrap());
-    let hp_scale = SearchConfig::from_network(&net_a, "hard")
-        .ok()
-        .and_then(|k| k.pure_hp_value_scale)
+    let hp_scale = net_a
+        .meta("pure_hp_value_scale")
+        .and_then(|s| s.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or(2.5);
 
     let mut win_all = SideStats::default();
@@ -452,7 +453,7 @@ fn main() {
                                         seats[s].button_effects = probe_custom_screen_buttons(&b, su);
                                         seats[s].buttons_probed = true;
                                     }
-                                    let only_ok = seats[s].screen_decisions >= seats[s].knobs.screen_decisions;
+                                    let only_ok = seats[s].screen_decisions >= SearchConfig::screen_decisions_of(&seats[s].net);
                                     let extra = ObservationExtras {
                                         delay: seats[s].knobs.delay,
                                         log: attack_log,

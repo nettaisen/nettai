@@ -145,19 +145,9 @@ impl PyPool {
                     if let Some(v) = ov.get_item("candidates")? { knobs.candidates = v.extract()?; }
                     if let Some(v) = ov.get_item("horizon")? { knobs.horizon = v.extract()?; }
                     if let Some(v) = ov.get_item("cap")? { knobs.cap = v.extract()?; }
-                    if let Some(v) = ov.get_item("prior")? { knobs.prior = v.extract()?; }
-                    if let Some(v) = ov.get_item("two_ply")? { knobs.two_ply = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_lookahead")? { knobs.custom_screen_lookahead = v.extract()?; }
-                    if let Some(v) = ov.get_item("evade_weight")? { knobs.evade_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("leaf_v_weight")? { knobs.leaf_v_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("threat_weight")? { knobs.threat_weight = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_k")? { knobs.custom_screen_sim_k = v.extract()?; }
                     if let Some(v) = ov.get_item("custom_screen_sim_ticks")? { knobs.custom_screen_sim_ticks = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_sim_weight")? { knobs.custom_screen_sim_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_sim_2step")? { knobs.custom_screen_sim_2step = v.extract()?; }
-                    if let Some(v) = ov.get_item("custom_screen_sim_lt_weight")? { knobs.custom_screen_sim_lt_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("sim_2p_weight")? { knobs.sim_2p_weight = v.extract()?; }
-                    if let Some(v) = ov.get_item("screen_decisions")? { knobs.screen_decisions = v.extract()?; }
                 }
                 let parse_h = |key: &str| -> PyResult<Option<HeuristicLevel>> {
                     let Some(v) = spec.get_item(key)? else { return Ok(None) };

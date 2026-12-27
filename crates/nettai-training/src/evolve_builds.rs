@@ -514,25 +514,15 @@ impl BuildEvaluator {
             let mut k = SearchConfig::from_network(&net, "hard")
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             k.delay = 8;
-            if k.leaf_v_weight <= 0.0 {
-                k.leaf_v_weight = 0.30;
-            }
-            k.evade_weight = 0.25;
-            k.threat_weight = 0.65;
-            k.custom_screen_sim_2step = false;
-            k.custom_screen_sim_weight = 1.80;
-            k.custom_screen_sim_lt_weight = 0.12;
             if cfg.neural_full {
-                k.candidates = k.candidates.max(6);
+                k.candidates = k.candidates.max(8);
                 k.horizon = 52;
-                k.sim_2p_weight = 0.40;
                 k.custom_screen_sim_k = 10;
                 k.custom_screen_sim_ticks = 280;
             } else {
                 // Fast neural build-eval mode: full Transformer + StateEval v4 Custom Screen + fast search.
                 k.candidates = 2;
                 k.horizon = 36;
-                k.sim_2p_weight = 0.0;
                 k.custom_screen_sim_k = 4;
                 k.custom_screen_sim_ticks = 180;
             }

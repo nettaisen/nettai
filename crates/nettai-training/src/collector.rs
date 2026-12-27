@@ -1227,10 +1227,6 @@ fn fast_rollout_agent(spec: &SeatAgent) -> SeatAgent {
             fk.candidates = fk.candidates.min(4);
             fk.horizon = fk.horizon.min(32);
             fk.cap = fk.cap.min(240);
-            fk.two_ply = true;
-            fk.evade_weight = knobs.evade_weight.min(0.35);
-            fk.threat_weight = 0.0;
-            fk.sim_2p_weight = 0.0;
             fk.custom_screen_lookahead = if net.has_leaf_eval() { knobs.custom_screen_lookahead } else { 0 };
             fk.custom_screen_sim_k = 0;
             fk.greedy = true;
