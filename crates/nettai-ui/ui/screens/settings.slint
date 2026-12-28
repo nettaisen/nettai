@@ -5,7 +5,7 @@
 
 import { Theme, Audit, I18n } from "../theme.slint";
 import { Control } from "../nav.slint";
-import { Binding, Bindings } from "../bindings.slint";
+import { Binding, BindingGroup, Bindings } from "@tayne/bindings.slint";
 import { Shell, Page, PadButton } from "../shell.slint";
 import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
@@ -43,6 +43,13 @@ export global SettingsView {
         @tr("Use chip"), @tr("Buster"), @tr("Open custom screen"), @tr("Open menu"),
         @tr("Choose"), @tr("Take back"), "OK", @tr("Chip details"), @tr("Cross list"), @tr("Beast Out or Unite"), @tr("Chips by number"),
     ];
+    out property <[BindingGroup]> act-groups: [
+        { title: I18n.upper(@tr("Any time")), first: 0, count: 4 },
+        { title: I18n.upper(@tr("In the fight")), first: 4, count: 4 },
+        { title: I18n.upper(@tr("Custom screen")), first: 8, count: 7 },
+    ];
+    out property <string> keyboard: I18n.upper(@tr("Keyboard"));
+    out property <string> controller: I18n.upper(@tr("Controller"));
     in property <[Binding]> bindings;
     // The cell a key or a pad's button is being asked for, or -1, and which way of Move's it is for, or -1.
     in property <int> asking: -1;
@@ -551,6 +558,9 @@ component SettingsPage inherits Page {
                     bindings: SettingsView.bindings;
                     asking: SettingsView.asking;
                     ask: SettingsView.ask;
+                    groups: SettingsView.act-groups;
+                    keyboard: SettingsView.keyboard;
+                    controller: SettingsView.controller;
                     // (What a cell shows is 8 in from its side.)
                     column: root.control-x - 8px;
                 }

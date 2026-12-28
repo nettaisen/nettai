@@ -21,7 +21,7 @@ import { MenuOverlay } from "battle.slint";
 import { DeckView } from "../deck.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { Bindings } from "../bindings.slint";
+import { Bindings } from "@tayne/bindings.slint";
 import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
@@ -1744,6 +1744,9 @@ export component MatchMenu inherits MenuOverlay {
                 bindings: SettingsView.bindings;
                 asking: SettingsView.asking;
                 ask: SettingsView.ask;
+                groups: SettingsView.act-groups;
+                keyboard: SettingsView.keyboard;
+                controller: SettingsView.controller;
                 column: 200px;
             }
         }

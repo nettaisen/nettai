@@ -10,14 +10,15 @@ mod about;
 
 use nettai_ui::Control;
 use crate::input::{Action, Acts, Bindings, KeyPress, Scroll, input_name, key_name, pad_input};
-use crate::nav::{Direction, Key};
+use crate::nav::Key;
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{MAX_INPUT_DELAY, UI_SCALES, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_frontend::game::Enhancements;
-use anypad::{Axis, Button};
+use anypad::Button;
 use nettai_ui::{PadInput, SettingsView};
+use tayne::controls::{self, Answer, Asking, Shown, Whole};
 use tayne::input::Input;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -163,7 +164,7 @@ pub fn set_full_screen(shell: &mut Shell, on: bool) {
     shell.ui().window().set_fullscreen(on);
 }
 
-/// The controls' rows (bindings.slint's groups, `SettingsView.acts`' names): what each binds. The hand's chips by number,
+/// The controls' rows (`SettingsView.acts`' names, in its groups): what each binds. The hand's chips by number,
 /// last, are the number row's and bind nothing.
 const ROWS: [Acts; 15] = [
     Acts::WAYS,
@@ -183,9 +184,6 @@ const ROWS: [Acts; 15] = [
     Acts::empty(),
 ];
 
-/// The ways Move asks for, one after another.
-const WAYS: [(Acts, Direction); 4] = [(Acts::UP, Direction::Up), (Acts::DOWN, Direction::Down), (Acts::LEFT, Direction::Left), (Acts::RIGHT, Direction::Right)];
-
 /// Which half of a controls' row a cell is: its keys, then a pad's inputs.
 fn is_pads(cell: i32) -> bool {
     cell % 2 == 1
@@ -196,63 +194,19 @@ fn asked(cell: i32) -> Acts {
     ROWS[(cell / 2).clamp(0, ROWS.len() as i32 - 1) as usize]
 }
 
-/// One thing a cell shows, and takes away as one: an input and what it does; or all four ways of a D-pad or a stick.
-struct Shown {
-    inputs: Vec<(Acts, Input)>,
-}
-
-/// The D-pad's four ways, and each stick's.
-fn wholes() -> [Vec<(Acts, Input)>; 3] {
-    use tayne::input::{Dir, direction};
-    let pads = [Button::DPadUp, Button::DPadDown, Button::DPadLeft, Button::DPadRight];
-    let of = |dir| WAYS.into_iter().find(|(_, way)| *way == dir).map(|(act, _)| act).unwrap_or_default();
-    let right = |act| match act {
-        Acts::UP => (Axis::RightY, Dir::Negative),
-        Acts::DOWN => (Axis::RightY, Dir::Positive),
-        Acts::LEFT => (Axis::RightX, Dir::Negative),
-        _ => (Axis::RightX, Dir::Positive),
-    };
-    [
-        pads.into_iter().filter_map(|button| Some((of(direction(button)?), Input::Button(button)))).collect(),
-        WAYS.into_iter().map(|(act, dir)| (act, Input::left_stick(dir))).collect(),
-        WAYS.into_iter().map(|(act, _)| (act, right(act))).map(|(act, (axis, dir))| (act, Input::Axis { axis, dir })).collect(),
-    ]
-}
-
 /// What a cell shows, in order.
-fn bound(bindings: &Bindings, cell: i32) -> Vec<Shown> {
-    let mut inputs: Vec<(Acts, Input)> = Vec::new();
-    for act in asked(cell).iter() {
-        inputs.extend(bindings.of(act).iter().filter(|input| input.is_key() != is_pads(cell)).map(|input| (act, input.clone())));
-    }
-    let mut out = Vec::new();
-    if asked(cell) == Acts::WAYS {
-        for whole in wholes() {
-            if whole.iter().all(|one| inputs.contains(one)) {
-                inputs.retain(|one| !whole.contains(one));
-                out.push(Shown { inputs: whole });
-            }
-        }
-    }
-    out.extend(inputs.into_iter().map(|one| Shown { inputs: vec![one] }));
-    out
+fn bound(bindings: &Bindings, cell: i32) -> Vec<Shown<Acts>> {
+    let acts: Vec<Acts> = asked(cell).iter().collect();
+    controls::shown(bindings, &acts, is_pads(cell))
 }
 
-impl Shown {
-    /// How a pad's is drawn: a whole one without a way.
-    fn drawn(&self) -> PadInput {
-        let one = pad_input(&self.inputs[0].1);
-        if self.inputs.len() > 1 { PadInput { way: -1, ..one } } else { one }
-    }
-
-    fn name(&self, ui: &nettai_ui::AppWindow) -> String {
-        let view = ui.global::<SettingsView>();
-        match &self.inputs[..] {
-            [(_, input)] => input_name(ui, input),
-            [(_, Input::Button(_)), ..] => view.invoke_dpad("".into()).trim().into(),
-            [(_, input), ..] if *input == Input::left_stick(Direction::Up) => view.invoke_left_stick("".into()).trim().into(),
-            _ => view.invoke_right_stick("".into()).trim().into(),
-        }
+fn name(one: &Shown<Acts>, ui: &nettai_ui::AppWindow) -> String {
+    let view = ui.global::<SettingsView>();
+    match one.whole {
+        None => input_name(ui, one.input()),
+        Some(Whole::Dpad) => view.invoke_dpad("".into()).trim().into(),
+        Some(Whole::LeftStick) => view.invoke_left_stick("".into()).trim().into(),
+        Some(Whole::RightStick) => view.invoke_right_stick("".into()).trim().into(),
     }
 }
 
@@ -266,7 +220,7 @@ pub fn pick_binding(shell: &mut Shell, id: Control, index: i32) {
     let view = ui.global::<SettingsView>();
     let add = if is_pads(index) { view.get_add_button() } else { view.get_add_key() };
     let mut options = vec![add.to_string()];
-    options.extend(bound(&shell.bindings, index).iter().map(|one| view.invoke_remove_binding(one.name(&ui).into()).to_string()));
+    options.extend(bound(&shell.bindings, index).iter().map(|one| view.invoke_remove_binding(name(one, &ui).into()).to_string()));
     let apart = (options.len() > 1).then_some(1);
     shell.pick_menu(id, index, &Key::new(id, index), options, apart);
 }
@@ -277,24 +231,18 @@ pub fn pick_binding(shell: &mut Shell, id: Control, index: i32) {
 #[derive(Default)]
 pub struct Binding {
     /// The cell that asks.
-    asking: Option<i32>,
-    /// What Move's ways asked for so far are.
-    ways: Vec<Input>,
+    asking: Option<(i32, Asking<Acts>)>,
 }
 
 impl Binding {
     /// The choice from a cell's list: ask for the one to add, or take one away.
     pub fn choose(&mut self, shell: &mut Shell, index: i32, choice: i32) {
-        self.ways.clear();
         if choice <= 0 {
-            self.asking = Some(index);
+            let acts: Vec<Acts> = asked(index).iter().collect();
+            self.asking = Some((index, Asking::new(&acts, is_pads(index))));
         } else if let Some(one) = bound(&shell.bindings, index).get(choice as usize - 1) {
             let mut bindings = shell.bindings.clone();
-            for (act, input) in &one.inputs {
-                if let Some(at) = bindings.of(*act).iter().position(|of| of == input) {
-                    bindings.remove(*act, at);
-                }
-            }
+            one.remove(&mut bindings);
             shell.set_bindings(bindings);
         }
         self.show(shell);
@@ -302,7 +250,6 @@ impl Binding {
 
     /// Ask no more.
     pub fn stop(&mut self, shell: &Shell) {
-        self.ways.clear();
         if self.asking.take().is_some() {
             self.show(shell);
         }
@@ -310,7 +257,7 @@ impl Binding {
 
     /// The focus is on a control: another than the cell that asks, and it asks no more.
     pub fn focused(&mut self, shell: &Shell, id: Control, index: i32) {
-        if !matches!(id, Control::SetBinding | Control::MenuKeysBinding) || self.asking != Some(index) {
+        if !matches!(id, Control::SetBinding | Control::MenuKeysBinding) || self.asking.as_ref().is_none_or(|(cell, _)| *cell != index) {
             self.stop(shell);
         }
     }
@@ -318,7 +265,6 @@ impl Binding {
     /// The bindings back to their defaults.
     pub fn reset(&mut self, shell: &mut Shell) {
         self.asking = None;
-        self.ways.clear();
         shell.set_bindings(Bindings::default());
         self.show(shell);
     }
@@ -328,18 +274,20 @@ impl Binding {
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
         show_bindings(shell, [shell.keys.held, shell.pad.held(&shell.bindings)]);
-        view.set_asking(self.asking.unwrap_or(-1));
-        view.set_asking_way(if self.asking.is_some_and(|cell| asked(cell) == Acts::WAYS) { self.ways.len() as i32 } else { -1 });
+        view.set_asking(self.asking.as_ref().map_or(-1, |(cell, _)| *cell));
+        view.set_asking_way(self.asking.as_ref().and_then(|(_, asking)| asking.way()).map_or(-1, |way| way as i32));
     }
 
     /// A key pressed while asking: bound, or, Esc or where a pad's is asked for, the asking given up. False: it isn't
     /// asking.
     pub fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        let Some(cell) = self.asking else { return false };
-        if key.code == KeyCode::Escape || is_pads(cell) && !key.repeat {
-            self.stop(shell);
-        } else if !key.repeat {
-            self.add(shell, cell, Input::Key(key_name(key.code)));
+        if self.asking.is_none() {
+            return false;
+        }
+        match key.code {
+            _ if key.repeat => {}
+            KeyCode::Escape => self.stop(shell),
+            code => self.answer(shell, Input::Key(key_name(code))),
         }
         true
     }
@@ -347,41 +295,31 @@ impl Binding {
     /// What a pad did while asking: the first of `meant` is bound, or, where a key is asked for, the asking given up.
     /// (The guide button isn't: it is nettai's menu.) False: it isn't asking.
     pub fn pad(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
-        let Some(cell) = self.asking else { return false };
+        if self.asking.is_none() {
+            return false;
+        }
         if let Some(input) = meant.iter().find(|input| **input != Input::Button(Button::Guide)) {
-            match is_pads(cell) {
-                true => self.add(shell, cell, input.clone()),
-                false => self.stop(shell),
-            }
+            self.answer(shell, input.clone());
         }
         true
     }
 
-    fn add(&mut self, shell: &mut Shell, cell: i32, input: Input) {
-        let mut added = vec![(asked(cell), input.clone())];
-        if asked(cell) == Acts::WAYS {
-            let whole = wholes().into_iter().find(|whole| self.ways.is_empty() && whole.iter().any(|(_, of)| *of == input));
-            if let Some(whole) = whole {
-                added = whole;
-            } else {
-                // (A stick or a D-pad held on from the way before isn't the next one.)
-                if !self.ways.contains(&input) {
-                    self.ways.push(input);
-                    shell.sound.play(Cue::Cursor);
+    fn answer(&mut self, shell: &mut Shell, input: Input) {
+        let Some((_, asking)) = &mut self.asking else { return };
+        match asking.answer(input) {
+            Answer::Stop => return self.stop(shell),
+            Answer::Same => {}
+            Answer::Next => shell.sound.play(Cue::Cursor),
+            Answer::Bind(added) => {
+                self.asking = None;
+                let mut bindings = shell.bindings.clone();
+                for (act, input) in added {
+                    bindings.add(act, input);
                 }
-                if self.ways.len() < WAYS.len() {
-                    return self.show(shell);
-                }
-                added = WAYS.into_iter().map(|(act, _)| act).zip(self.ways.drain(..)).collect();
+                shell.set_bindings(bindings);
+                shell.sound.play(Cue::Pick);
             }
         }
-        self.asking = None;
-        let mut bindings = shell.bindings.clone();
-        for (act, input) in added {
-            bindings.add(act, input);
-        }
-        shell.set_bindings(bindings);
-        shell.sound.play(Cue::Pick);
         self.show(shell);
     }
 }
@@ -391,14 +329,14 @@ impl Binding {
 pub fn show_bindings(shell: &Shell, held: [Acts; 2]) {
     let rows = (0..ROWS.len() as i32).map(|row| {
         let act = asked(2 * row);
-        let mut keys: Vec<slint::SharedString> = bound(&shell.bindings, 2 * row).iter().map(|one| input_name(&shell.ui(), &one.inputs[0].1).into()).collect();
+        let mut keys: Vec<slint::SharedString> = bound(&shell.bindings, 2 * row).iter().map(|one| input_name(&shell.ui(), one.input()).into()).collect();
         if act == Acts::MENU {
             // (Whatever is bound.)
             keys.insert(0, "Esc".into());
         } else if act.is_empty() {
             keys.push("1–0".into());
         }
-        let pads: Vec<PadInput> = bound(&shell.bindings, 2 * row + 1).iter().map(Shown::drawn).collect();
+        let pads: Vec<PadInput> = bound(&shell.bindings, 2 * row + 1).iter().map(|one| pad_input(one.drawn())).collect();
         nettai_ui::Binding {
             keys: ModelRc::new(VecModel::from(keys)),
             pads: ModelRc::new(VecModel::from(pads)),

@@ -400,7 +400,7 @@ impl Bindings {
     /// How the controls draw the first of a pad's inputs that does `act`, and none of `others`; none: it has none.
     pub fn pad_drawn(&self, act: Acts, others: &[Acts]) -> nettai_ui::PadInput {
         let taken = |input: &Input| others.iter().any(|&other| self.of(other).contains(input));
-        self.of(act).iter().find(|input| !input.is_key() && !taken(input)).map(pad_input).unwrap_or_default()
+        pad_input(self.of(act).iter().find(|input| !input.is_key() && !taken(input)).and_then(tayne::controls::drawn))
     }
 
     /// The pad's button that confirms in the menus: the first bound to the custom screen's Choose, and to nothing else there, that isn't a direction of the D-pad (the
@@ -505,49 +505,24 @@ pub fn pad_face(button: Button) -> nettai_ui::PadButton {
     }
 }
 
-/// How the controls draw a pad's input.
-pub fn pad_input(input: &Input) -> nettai_ui::PadInput {
-    use nettai_ui::{PadIcon, PadInput};
-    let of = |icon, way, text: &str| PadInput { icon, way, text: text.into() };
-    let side = |left| if left { "L" } else { "R" };
-    match input {
-        Input::Key(_) => PadInput::default(),
-        Input::Button(button) => match button {
-            Button::North => of(PadIcon::Face, 0, ""),
-            Button::East => of(PadIcon::Face, 1, ""),
-            Button::South => of(PadIcon::Face, 2, ""),
-            Button::West => of(PadIcon::Face, 3, ""),
-            Button::DPadUp => of(PadIcon::Dpad, 0, ""),
-            Button::DPadRight => of(PadIcon::Dpad, 1, ""),
-            Button::DPadDown => of(PadIcon::Dpad, 2, ""),
-            Button::DPadLeft => of(PadIcon::Dpad, 3, ""),
-            Button::LeftShoulder | Button::RightShoulder => of(PadIcon::Shoulder, -1, side(*button == Button::LeftShoulder)),
-            Button::LeftStick | Button::RightStick => of(PadIcon::StickPress, -1, side(*button == Button::LeftStick)),
-            Button::Start => of(PadIcon::Start, -1, ""),
-            Button::Back => of(PadIcon::Select, -1, ""),
-            Button::Guide => of(PadIcon::Home, -1, ""),
-            Button::LeftPaddle1 => of(PadIcon::Other, -1, "P1"),
-            Button::RightPaddle1 => of(PadIcon::Other, -1, "P2"),
-            Button::LeftPaddle2 => of(PadIcon::Other, -1, "P3"),
-            Button::RightPaddle2 => of(PadIcon::Other, -1, "P4"),
-            Button::Misc1 => of(PadIcon::Other, -1, "M1"),
-            Button::Misc2 => of(PadIcon::Other, -1, "M2"),
-            Button::Misc3 => of(PadIcon::Other, -1, "M3"),
-            Button::Misc4 => of(PadIcon::Other, -1, "M4"),
-            Button::Misc5 => of(PadIcon::Other, -1, "M5"),
-            Button::Misc6 => of(PadIcon::Other, -1, "M6"),
-            Button::Touchpad => of(PadIcon::Other, -1, "TP"),
-        },
-        Input::Axis { axis, dir } => {
-            let plus = *dir == Dir::Positive;
-            match axis {
-                Axis::LeftX | Axis::RightX => of(PadIcon::Stick, if plus { 1 } else { 3 }, side(*axis == Axis::LeftX)),
-                Axis::LeftY | Axis::RightY => of(PadIcon::Stick, if plus { 2 } else { 0 }, side(*axis == Axis::LeftY)),
-                Axis::LeftTrigger => of(PadIcon::Trigger, -1, "L2"),
-                Axis::RightTrigger => of(PadIcon::Trigger, -1, "R2"),
-            }
-        }
-    }
+/// How the window draws a pad's input; none: nothing.
+pub fn pad_input(input: Option<tayne::controls::Drawn>) -> nettai_ui::PadInput {
+    use nettai_ui::PadIcon;
+    use tayne::controls::Icon;
+    let Some(drawn) = input else { return nettai_ui::PadInput::default() };
+    let icon = match drawn.icon {
+        Icon::Face => PadIcon::Face,
+        Icon::Dpad => PadIcon::Dpad,
+        Icon::Stick => PadIcon::Stick,
+        Icon::StickPress => PadIcon::StickPress,
+        Icon::Shoulder => PadIcon::Shoulder,
+        Icon::Trigger => PadIcon::Trigger,
+        Icon::Start => PadIcon::Start,
+        Icon::Select => PadIcon::Select,
+        Icon::Home => PadIcon::Home,
+        Icon::Other => PadIcon::Other,
+    };
+    nettai_ui::PadInput { icon, way: drawn.way, text: drawn.text.into() }
 }
 
 /// An input by its name, as the UI has it (`SettingsView`'s words, for what isn't a key's or a button's own cap).
