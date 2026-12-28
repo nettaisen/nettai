@@ -42,8 +42,9 @@ pub enum Whose<'a> {
 /// A picture's part that is shown, before it is cut to a place.
 enum Source {
     Scene { image: Arc<Image>, focus: f32 },
-    /// As tall as its place, and its middle its place's.
-    Figure { image: Image, ground: u32 },
+    /// As tall as its place, and its middle its place's; in a place taller than it is wide, which has no room for all of
+    /// it, its face is, `face` pixels right of the middle.
+    Figure { image: Image, ground: u32, face: i32 },
 }
 
 type Slot = Arc<OnceLock<Option<Source>>>;
@@ -135,9 +136,10 @@ impl Portraits {
                 let top = edge as f32 + (ih - ph) as f32 * focus.unwrap_or(*own);
                 figures::shaped(&figures::part(image, (image.width - pw) as i32 / 2, top as i32, pw, ph), shape)
             }
-            Source::Figure { image, ground } => {
+            Source::Figure { image, ground, face } => {
                 let pw = (image.height * w / h).clamp(1, image.width);
-                let shown = figures::part(image, (image.width - pw) as i32 / 2, 0, pw, image.height);
+                let aside = if h > w { *face } else { 0 };
+                let shown = figures::part(image, (image.width - pw) as i32 / 2 + aside, 0, pw, image.height);
                 figures::shaped(&figures::on_stripes(&shown, *ground), shape)
             }
         })
@@ -208,9 +210,10 @@ impl Portraits {
             }
             Shown::Scene { r#box: [l, t, r, b], focus } => Source::Scene { image: Arc::new(figures::part(&image, l as i32, t as i32, r - l, b - t)), focus },
             Shown::Figure { middle, tall, ground, solid } => {
+                let face = entry.face.filter(|_| head.is_none()).map_or(0, |face| face.middle[0] - middle[0]);
                 let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
                 let wide = WIDEST * tall;
-                Source::Figure { image: figures::part(&figures::figure(&image, solid), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground }
+                Source::Figure { image: figures::part(&figures::figure(&image, solid), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
             }
         })
     }
