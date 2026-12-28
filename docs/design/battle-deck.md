@@ -137,6 +137,7 @@ that is played into another's dimming.
   greater part, the chip it cut in on the rest, in its colors still (it attacks after).
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two. The one that waited attacks last, with no telop of its own, as in the game.
+- **It sweeps out** as a turn's banner does, the way its newer chip came in (120 ms), as the attack starts.
 - The part of a chip's picture shown is `[dimming]`'s in the game's `portraits.toml`: how far down it, by chip.
 - Held sideways, a phone has no room over the field: there the band is low, over the field's first row.
 - With **Reduce motion** it is there and gone at once.

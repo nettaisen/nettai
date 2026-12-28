@@ -57,7 +57,7 @@ pub struct Shown {
     pub newer: u8,
     /// How far in each side's mark of a cut-in taken is, of the width.
     pub wedges: [f32; 2],
-    /// How far its parts are out again, each to its side.
+    /// How far it is swept out again, the way the newer came in.
     pub gone: f32,
 }
 

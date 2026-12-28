@@ -193,7 +193,7 @@ export global DeckView {
     in property <length> band-y;
     in property <length> band-height;
     // The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
-    // newer, how far its parts are out again, and where it goes.
+    // newer, how far it is swept out again, and where it goes.
     in property <bool> dimming;
     in property <DimmingSide> dimming-mine;
     in property <DimmingSide> dimming-theirs;
@@ -1816,6 +1816,22 @@ component Slant inherits Path {
     Close { }
 }
 
+// The white line of a slanted edge whose middle is `at`.
+component SlantLine inherits Path {
+    in property <length> at;
+    in property <length> slant;
+    x: root.at - root.slant / 2 - 3px;
+    width: root.slant + 6px;
+    viewbox-width: root.width / 1px;
+    viewbox-height: root.height / 1px;
+    fill: white;
+    MoveTo { x: root.slant / 1px; y: 0; }
+    LineTo { x: root.slant / 1px + 6; y: 0; }
+    LineTo { x: 6; y: root.height / 1px; }
+    LineTo { x: 0; y: root.height / 1px; }
+    Close { }
+}
+
 // A side's chip on the dimming band, across the whole band; what shows of it is its caller's.
 component DimmingChip inherits Rectangle {
     in property <DimmingSide> side;
@@ -1911,7 +1927,9 @@ component DimmingChip inherits Rectangle {
         background: BandColors.lit(root.tone);
     }
 
-    if root.side.flash > 0: Rectangle {
+    // (There all the time: one made as the light comes is a frame late.)
+    Rectangle {
+        visible: root.side.flash > 0;
         background: BandColors.light(root.tone);
         opacity: root.side.flash * 0.85;
     }
@@ -1919,19 +1937,17 @@ component DimmingChip inherits Rectangle {
 
 // The band of the chips that dim the battle. The newer chip is over the one that waits, its inner end slanted: in its ground's color, which its art is
 // gone into there.
-export component DimmingBand inherits Rectangle {
+component DimmingParts inherits Rectangle {
     property <length> slant: root.height * 0.45;
     // (The edge's middle: past the window's side where one has it all.)
     property <length> edge: DeckView.dimming-edge * (root.width + root.slant) - root.slant / 2;
     property <bool> both: DeckView.dimming-mine.shown && DeckView.dimming-theirs.shown;
-    clip: true;
     for over in [false, true]: Rectangle {
         property <bool> mine: DeckView.dimming-mine-newer == over;
         property <DimmingSide> side: self.mine ? DeckView.dimming-mine : DeckView.dimming-theirs;
         // (Whole to the slant's near end, or under the other's to its far one.)
         property <length> end: root.edge + (self.mine == over ? -root.slant / 2 : root.slant / 2);
         visible: self.side.shown;
-        x: DeckView.dimming-gone * (self.mine ? -root.width : root.width);
         width: root.width;
         part := Rectangle {
             property <bool> mine: parent.mine;
@@ -1986,18 +2002,11 @@ export component DimmingBand inherits Rectangle {
         }
     }
 
-    if DeckView.dimming-gone == 0 && root.edge > 1px - root.slant / 2 && root.edge < root.width + root.slant / 2 - 1px: Path {
-        x: root.edge - root.slant / 2 - 3px;
-        width: root.slant + 6px;
+    SlantLine {
+        visible: root.edge > 1px - root.slant / 2 && root.edge < root.width + root.slant / 2 - 1px;
+        at: root.edge;
+        slant: root.slant;
         height: root.height;
-        viewbox-width: self.width / 1px;
-        viewbox-height: self.height / 1px;
-        fill: white;
-        MoveTo { x: root.slant / 1px; y: 0; }
-        LineTo { x: root.slant / 1px + 6; y: 0; }
-        LineTo { x: 6; y: root.height / 1px; }
-        LineTo { x: 0; y: root.height / 1px; }
-        Close { }
     }
 
     // (A cut-in is taken: its user's mark, till its telop comes.)
@@ -2030,6 +2039,44 @@ export component DimmingBand inherits Rectangle {
             vertical-alignment: center;
             overflow: clip;
         }
+    }
+}
+
+// The dimming band: it sweeps out the way its newer chip came in, as a turn's banner does, behind a slanted edge.
+export component DimmingBand inherits Rectangle {
+    property <length> slant: root.height * 0.45;
+    property <bool> rightward: DeckView.dimming-mine-newer;
+    property <bool> goes: DeckView.dimming-gone > 0;
+    // (The edge's middle.)
+    property <length> end: (root.rightward ? DeckView.dimming-gone : 1 - DeckView.dimming-gone) * (root.width + root.slant) - root.slant / 2;
+    // (Of whichever side the edge is over.)
+    property <BandTone> tone: root.end < DeckView.dimming-edge * (root.width + root.slant) - root.slant / 2 ? BandTone.mine : BandTone.theirs;
+    clip: true;
+    Rectangle {
+        x: root.goes && root.rightward ? clamp(root.end + root.slant / 2, 0px, root.width) : 0px;
+        width: !root.goes ? root.width : root.rightward ? root.width - self.x : clamp(root.end - root.slant / 2, 0px, root.width);
+        clip: true;
+        DimmingParts {
+            x: -parent.x;
+            width: root.width;
+            height: root.height;
+        }
+    }
+
+    Slant {
+        visible: root.goes;
+        x: root.end - root.slant / 2;
+        width: root.slant;
+        height: root.height;
+        falls: !root.rightward;
+        fill: BandColors.ground(root.tone).with-alpha(1);
+    }
+
+    SlantLine {
+        visible: root.goes;
+        at: root.end;
+        slant: root.slant;
+        height: root.height;
     }
 }
 
