@@ -1911,18 +1911,6 @@ component DimmingChip inherits Rectangle {
         background: BandColors.lit(root.tone);
     }
 
-    // (The time left to cut in on it, from its user's side.)
-    if root.side.open: Rectangle {
-        y: root.height - 6px;
-        height: 6px;
-        background: Theme.inset;
-        Rectangle {
-            x: root.mine ? 0px : root.width - self.width;
-            width: root.side.left * root.side.share * root.width;
-            background: BandColors.lit(root.tone);
-        }
-    }
-
     if root.side.flash > 0: Rectangle {
         background: BandColors.light(root.tone);
         opacity: root.side.flash * 0.85;
@@ -1977,6 +1965,24 @@ export component DimmingBand inherits Rectangle {
             width: root.slant;
             height: 3px;
             background: BandColors.lit(BandTone.mine);
+        }
+
+        // The time left to cut in on it, from its user's side: all of it is the side's whole foot, to the slanted edge's.
+        if over: Rectangle {
+            property <bool> mine: DeckView.dimming-mine-newer;
+            property <DimmingSide> side: self.mine ? DeckView.dimming-mine : DeckView.dimming-theirs;
+            property <length> foot: clamp(root.edge - root.slant / 2, 0px, root.width);
+            visible: self.side.open;
+            x: self.mine ? 0px : self.foot;
+            y: root.height - 6px;
+            width: self.mine ? self.foot : root.width - self.foot;
+            height: 6px;
+            background: Theme.inset;
+            Rectangle {
+                x: parent.mine ? 0px : parent.width - self.width;
+                width: parent.side.left * parent.width;
+                background: BandColors.lit(parent.mine ? BandTone.mine : BandTone.theirs);
+            }
         }
     }
 
