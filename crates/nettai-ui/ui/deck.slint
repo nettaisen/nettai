@@ -1273,16 +1273,17 @@ component Gauge inherits Rectangle {
     property <bool> ready: root.full >= 1 && !root.item.last;
     property <color> lit: #7bf58c;
     property <color> deep: #0f8f46;
+    // (A bar: its corners are square, its ends being what it counts between.)
     Ground {
-        cut: 6px;
+        cut: 0px;
         line-now: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
     }
 
     Rectangle {
         x: 3px;
         y: 3px;
-        // (Short of the gear, by touch, or of the cut corner.)
-        width: parent.width - (DeckView.menu ? 34px : 9px);
+        // (Short of the gear, by touch.)
+        width: parent.width - (DeckView.menu ? 34px : 6px);
         height: parent.height - 6px;
         clip: true;
         background: root.ready ? root.deep : root.item.most > 0 ? Theme.inset : transparent;
@@ -1395,12 +1396,12 @@ component Buster inherits Rectangle {
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
     if root.item.alone: Cut {
-        cut: 6px;
+        cut: 0px;
         background: Theme.shade;
         line: Theme.line;
     }
     Cut {
-        cut: 6px;
+        cut: 0px;
         background: Theme.text.with-alpha(root.item.down ? 0.2 : 0.12);
         line: Theme.cursor;
         opacity: root.item.over || root.item.down ? 1 : 0;

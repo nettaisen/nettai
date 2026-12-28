@@ -689,7 +689,8 @@ impl Deck {
         let timed = last && p.is_none() && b.fight.turn_timer > 0;
         let left = i32::from(b.fight.turn_timer.saturating_sub(TIME_UP));
         let (value, most) = match fills {
-            _ if timed => (left, LAST_TURN),
+            // (Up, as the gauge goes, to Time up.)
+            _ if timed => (LAST_TURN - left, LAST_TURN),
             true => (gauge.min(FULL), FULL),
             false => (0, 0),
         };
@@ -697,8 +698,12 @@ impl Deck {
         // (A turn begins with its banner: till then the strip says how many
         // are left with it.)
         let turn = b.round.turn.max(1);
+        // (The first tick after the custom screen the fight is still the last
+        // turn's, and the banner is up a tick after its state is; as the
+        // custom screen opens, the turn is still the one played.)
         let begun = match b.round.mode {
-            mode::FIGHTING => b.fight.state != fight::SETUP,
+            mode::FIGHTING => b.round.init != 0 && b.fight.state != fight::SETUP && (b.fight.state != fight::START_BANNER || b.fight.init != 0),
+            mode::CUSTOM => b.round.turn > 0,
             m => m == mode::FADE_OUT,
         };
         let turns_left = if begun && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };

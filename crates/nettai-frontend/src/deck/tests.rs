@@ -592,8 +592,8 @@ fn start_sends_the_picks() {
     }
 }
 
-/// The last turn's strip says so, and in its fight the time left, which it
-/// empties by; no custom screen is offered, however long the gauge fills.
+/// The last turn's strip says so, and in its fight the time left, filling
+/// as it goes; no custom screen is offered, however long the gauge fills.
 #[test]
 fn the_last_turn_is_timed() {
     for game in ["exe4", "exe5", "exe6"] {
@@ -626,18 +626,18 @@ fn the_last_turn_is_timed() {
             assert!(clock.most > 0 || clock.seconds == 0, "{game}");
             fights(p) && clock.most > 0
         });
-        let (mut said, mut left) = (Vec::new(), i32::MAX);
+        let (mut said, mut filled) = (Vec::new(), 0);
         while fights(&p) {
             let (clock, gauge) = strip(&p);
-            assert!(clock.last && gauge.value <= left, "{game}");
-            left = gauge.value;
+            assert!(clock.last && gauge.value >= filled, "{game}");
+            filled = gauge.value;
             if said.last() != Some(&clock.seconds) {
                 said.push(clock.seconds);
             }
             assert!(item(&p, |i| i.kind == Kind::Custom).is_none(), "{game}");
             p.tick(Keys::empty());
         }
-        assert_eq!((said, left), ((0..=10).rev().collect(), 0), "{game}");
+        assert_eq!((said, filled), ((0..=10).rev().collect(), LAST_TURN), "{game}");
         // The time up, the judge as its numbers roll and as they stand, and the ruling: one after another, with nothing
         // between them, and the strip gone.
         let mut told: Vec<Announcement> = Vec::new();
@@ -1060,5 +1060,32 @@ fn the_picks_are_over_the_navi() {
         click(&mut p, Target::Slot(OK_SLOT));
         until(&mut p, "the fight", fights);
         assert!(p.picked_icons().is_empty(), "{game}");
+    }
+}
+
+/// What the strip says from turn to turn: the turns left up to the turn's
+/// banner, then its number, and neither a tick early or late.
+#[test]
+fn the_strip_changes_with_the_banner() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &PLAIN, "", WIDE);
+        let mut said: Vec<(i32, u8, bool)> = Vec::new();
+        while p.battle().round.turn < 4 {
+            if let Some(clock) = item(&p, |i| i.kind == Kind::Clock) {
+                let now = (if clock.turns_left > 0 { 0 } else { clock.value }, clock.turns_left, clock.hidden);
+                if said.last() != Some(&now) {
+                    said.push(now);
+                }
+            }
+            if chooses(&p) {
+                sends(&mut p);
+            } else if item(&p, |i| i.kind == Kind::Custom).is_some() {
+                press(&mut p, Keys::L);
+            } else {
+                assert!(p.tick(Keys::empty()), "{game}");
+            }
+        }
+        let turn = |n: i32| [(0, 16 - n as u8, false), (n, 0, true), (n, 0, false)];
+        assert_eq!(said, [turn(1), turn(2), turn(3)].concat(), "{game}");
     }
 }
