@@ -1371,7 +1371,7 @@ component Clock inherits Rectangle {
         width: parent.width - (DeckView.menu ? 40px : 12px);
         height: parent.height;
         text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : Theme.action;
+        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : (root.item.last ? Theme.bad : Theme.action);
         size: 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
