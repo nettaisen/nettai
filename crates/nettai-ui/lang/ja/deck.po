@@ -55,6 +55,9 @@ msgstr "待機中…"
 msgid "Cut in"
 msgstr "カットイン"
 
+msgid "Next"
+msgstr "次"
+
 msgid "1 turn left"
 msgstr "あと1ターン"
 

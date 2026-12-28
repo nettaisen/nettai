@@ -1204,6 +1204,20 @@ component Status inherits Rectangle {
     }
 }
 
+// A slanted end, leaning right: `falls` its left part (a side's own at its right), else its right.
+component Slant inherits Path {
+    in property <bool> falls;
+    property <float> wide: root.width / 1px;
+    property <float> high: root.height / 1px;
+    // (A path keeps its view box's proportions: this one has its place's.)
+    viewbox-width: root.wide;
+    viewbox-height: root.high;
+    MoveTo { x: root.falls ? 0 : root.wide; y: 0; }
+    LineTo { x: root.wide; y: root.falls ? 0 : root.high; }
+    LineTo { x: 0; y: root.high; }
+    Close { }
+}
+
 // The chip just used, under its user's plate: its art, its name and its damage, and at the foot the time left to cut in
 // on it (the next chip's button says when the player can).
 component Telop inherits Rectangle {
@@ -1296,6 +1310,33 @@ component Telop inherits Rectangle {
         font-size: root.height * 0.28;
         font-weight: 700;
         vertical-alignment: center;
+    }
+
+    // (One that waits says so, on a flag that hangs from it.)
+    if root.waits: Rectangle {
+        x: 0;
+        y: root.height - 1px;
+        width: next.preferred-width + 18px;
+        height: 18px;
+        background: root.side;
+        Slant {
+            x: parent.width;
+            width: 8px;
+            height: parent.height;
+            falls: true;
+            fill: root.side;
+        }
+
+        next := Text {
+            x: 10px;
+            height: parent.height;
+            text: I18n.upper(@tr("Next"));
+            color: white;
+            font-family: Theme.display;
+            font-size: 13px;
+            font-weight: Theme.display-bold;
+            vertical-alignment: center;
+        }
     }
 
     // (White, then its side's color, off it.)
@@ -1829,20 +1870,6 @@ export component DeckBands inherits Rectangle {
         right: edge.right;
         tone: BandColors.lit(edge.tone);
     }
-}
-
-// A slanted end, leaning right: `falls` its left part (a side's own at its right), else its right.
-component Slant inherits Path {
-    in property <bool> falls;
-    property <float> wide: root.width / 1px;
-    property <float> high: root.height / 1px;
-    // (A path keeps its view box's proportions: this one has its place's.)
-    viewbox-width: root.wide;
-    viewbox-height: root.high;
-    MoveTo { x: root.falls ? 0 : root.wide; y: 0; }
-    LineTo { x: root.wide; y: root.falls ? 0 : root.high; }
-    LineTo { x: 0; y: root.high; }
-    Close { }
 }
 
 // A side's chip on the dimming band, across the whole band; what shows of it is its caller's.

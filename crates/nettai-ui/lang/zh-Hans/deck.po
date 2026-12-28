@@ -55,6 +55,9 @@ msgstr "等待中…"
 msgid "Cut in"
 msgstr "打断"
 
+msgid "Next"
+msgstr "接下来"
+
 msgid "1 turn left"
 msgstr "剩余1回合"
 
