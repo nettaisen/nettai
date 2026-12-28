@@ -365,10 +365,19 @@ pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
     striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
 }
 
+/// Where a head is, of a picture's width and of its height, and how tall, of the lesser.
+pub type Spot = ([f32; 2], f32);
+
+/// A navi's in its player's half of the window (the lobby's, and a match's result).
+pub const HALF: Spot = ([0.56, 0.37], 0.34);
+/// Those behind it there, at the left and, or alone, at the right; and in a picture that is all there is.
+const HALF_BEHIND: [Spot; 2] = [([0.27, 0.15], 0.18), ([0.845, 0.17], 0.165)];
+const BEHIND: [Spot; 2] = [([0.185, 0.135], 0.18), ([0.70, 0.215], 0.165)];
+
 /// A figure alone, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head's middle at `middle`, of the width
 /// and of the height, and the head `share` of the lesser tall.
-pub fn alone(f: &Headed, (middle, share): ([f32; 2], f32), tint: u32, w: u32, h: u32) -> Image {
-    together(f, (middle, share), &[], tint, w, h)
+pub fn alone(f: &Headed, (middle, share): Spot, tint: u32, w: u32, h: u32) -> Image {
+    together(f, (middle, share), BEHIND, &[], tint, w, h)
 }
 
 /// An opaque picture at the right of stripes of the shade of `tint`, `w` wide, coming out of them by degrees.
@@ -390,17 +399,14 @@ pub fn beside(i: &Image, tint: u32, w: u32) -> Image {
 }
 
 /// A party's picture, `w` by `h`: `front` in its own colors, and up to two of `behind` it in shades of `tint`
-/// (0xRRGGBB), on stripes of a dark one. With none behind it, it is larger.
-pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
-    let spot = if behind.is_empty() { ([0.42, 0.36], 0.38) } else { ([0.40, 0.335], 0.30) };
-    together(front, spot, behind, tint, w, h)
+/// (0xRRGGBB), on stripes of a dark one. `beside`: it is a half of the window, where `front` is at [`HALF`] with or without
+/// them; else, with none behind it, it is larger.
+pub fn party(front: &Headed, behind: &[&Headed], beside: bool, tint: u32, w: u32, h: u32) -> Image {
+    let spot = if beside { HALF } else if behind.is_empty() { ([0.42, 0.36], 0.38) } else { ([0.40, 0.335], 0.30) };
+    together(front, spot, if beside { HALF_BEHIND } else { BEHIND }, behind, tint, w, h)
 }
 
-fn together(front: &Headed, spot: ([f32; 2], f32), behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
-    /// Where the heads are, of the width and of the height, and how tall, of the lesser: of those behind, at the left
-    /// and, or alone, at the right.
-    const LEFT: ([f32; 2], f32) = ([0.185, 0.135], 0.18);
-    const RIGHT: ([f32; 2], f32) = ([0.70, 0.215], 0.165);
+fn together(front: &Headed, spot: Spot, [left, right]: [Spot; 2], behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
     const LARGE: u32 = 1000;
     let place = |f: &Headed, ([x, y], tall): ([f32; 2], f32), w: u32, h: u32| {
         let scale = tall * w.min(h) as f32 / f.tall;
@@ -414,7 +420,7 @@ fn together(front: &Headed, spot: ([f32; 2], f32), behind: &[&Headed], tint: u32
     let full = tint.map(|v| f32::from(v) / 255.0);
     // (Darker, it is purer.)
     let shades = [full.map(|v| 56.0 * v * v), full.map(|v| 166.0 * v * v), full.map(|v| 255.0 * (v + 0.3 * (1.0 - v)))];
-    let spots: &[_] = if behind.len() > 1 { &[RIGHT, LEFT] } else { &[RIGHT] };
+    let spots: &[_] = if behind.len() > 1 { &[right, left] } else { &[right] };
     // (The first of them is at the left, over the other.)
     // (In a large window they are far larger than in their pictures: half of it has all there is of them, far quicker.)
     let less = if w.min(h) > LARGE { 2 } else { 1 };
@@ -633,7 +639,7 @@ mod tests {
     fn a_party_is_behind_its_front() {
         let of = |color: [u8; 3]| Headed { image: Image { width: 40, height: 40, rgba: (0..1600).flat_map(|_| [color[0], color[1], color[2], 255]).collect() }, middle: [20.0, 20.0], tall: 20.0 };
         let (front, green) = (of([0, 200, 0]), of([0, 200, 0]));
-        let p = party(&front, &[&green, &green], 0xFF0000, 200, 200);
+        let p = party(&front, &[&green, &green], false, 0xFF0000, 200, 200);
         assert_eq!((p.width, p.height), (200, 200));
         assert!(p.rgba.chunks_exact(4).all(|p| p[3] == 255));
         assert_eq!(at(&p, 80, 67), [0, 200, 0, 255]);

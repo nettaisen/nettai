@@ -32,7 +32,7 @@ use nettai_frontend::preload::{Part, Preload};
 use nettai_frontend::replay::{Recorder, Replay};
 use nettai_frontend::viewer::Viewer;
 use nettai_match::Set;
-use nettai_render::figures::Leans;
+use nettai_render::figures::{self, Leans};
 use nettai_render::vfont::TextRenderer;
 use nettai_ui::{BattleKind, VersusCard};
 use slint::ComponentHandle;
@@ -423,7 +423,7 @@ impl Shell {
             };
             // (Clear of the names over it: upright a half is low and wide, or tall with the settings on it.)
             let spot = match (phone, left) {
-                (false, _) => ([0.56, 0.37], 0.34),
+                (false, _) => figures::HALF,
                 (true, true) => ([0.74, 0.47], 0.36),
                 (true, false) => ([0.26, 0.17], 0.22),
             };

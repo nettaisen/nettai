@@ -396,7 +396,8 @@ Each is settled unless the user changes it.
     - *The result*: when an online match's set is over, the game's own end plays as before, and then nettai's
       result shows over the picture before the lobby. The winner's art (the battle deck's: §"A result" of
       battle-deck.md; a party's navis together, the one on the field at the end in front in its own colors and the
-      others behind it in shades of the side's: `figures::party`) comes in, large, from the winner's side of the window (the player's own, the left; the other's,
+      others behind it in shades of the side's: `figures::party`) comes in along the lobby's own line, each navi's head where and
+      as large as the lobby has it (`figures::HALF`, `HalfLine`; upright, where a half is low, larger), from the winner's side of the window (the player's own, the left; the other's,
       the right, mirrored; upright, the top for either) to an edge that leans, lit in their side's color (player one's `#ff5d50`,
       player two's `#4a93ff`), which is also what has the place where there is no art; a big WIN or LOSE (DRAW for a
       drawn set, in the middle, with no art), from this player's side, stamps in beside it, in the display face; then the rounds' score (2–1) and the match's total time (1:23.45) count up one after another
@@ -2068,6 +2069,7 @@ What moves:
 | the Cross window's opening, in the battle (§2.55) | with Smooth motion on, EXE6's Cross window rises from its CROSSSELECT tab a few pixels every tick, through the places the game's steps put it on the same ticks, instead of jumping up in three steps every 3 ticks. With it off, it steps as the game's does |
 | the custom gauge's fill, in the battle (§2.55) | with Smooth motion on, the fill's end is where the gauge's counter is, at the window's resolution, instead of stepping a pixel every 2, 4 or 8 ticks. With it off, it steps as the game's does |
 | a match's result (§2.49) | as the battle's last banner would leave (it stays under it), the picture dims (200) as the winner's art comes in over it from their side (350), WIN or LOSE stamps in beside it with what is under it, then the rounds' score and the match's time count up one after another, the cursor's sound at each tick and the confirm sound at the last, all in under 700; a press settles it |
+| from the result to the lobby | the winner's half stays where it is, as it is the lobby's too, while the words fade (120) and the other player's half alone slides in from its side (350), bringing the line; then VS and the controls. After a draw, and upright, both halves come. With Reduce motion the lobby is there at once |
 | the lobby | the opponent's card slides in as they join; READY stamps with a flash |
 | an error | a field's message fades in; a failure's dialog shakes once |
 

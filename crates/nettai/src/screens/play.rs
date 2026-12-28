@@ -257,11 +257,18 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     let winner = if outcome == MatchOutcome::Won { b.viewer } else { b.viewer ^ 1 } as usize & 1;
     let tint = if outcome == MatchOutcome::Won { MINE } else { THEIRS };
     let poster = builds::kit(shell).filter(|_| outcome != MatchOutcome::Drawn).zip(shell.redrawn_chips()).map(|(kit, factor)| (kit.pictures.poster(b.stage.player.battle(), winner, outcome == MatchOutcome::Won, tint), factor));
+    // (The last one made is kept: the lobby coming over the result asks for it again.)
+    let made = RefCell::new(None);
     view.on_result_art(move |width, height, by, foot, won| {
         let Some((poster, factor)) = &poster else { return Default::default() };
         let size = |units: f32| (units * factor).round().max(1.0) as u32;
         let leans = if foot { Leans::Foot } else if won { Leans::Right } else { Leans::Left };
-        poster(size(width), size(height), size(by), leans).unwrap_or_default()
+        let at = (size(width), size(height), size(by), foot, won);
+        let mut made = made.borrow_mut();
+        match &*made {
+            Some((of, art)) if *of == at => slint::Image::clone(art),
+            _ => made.insert((at, poster(at.0, at.1, at.2, leans).unwrap_or_default())).1.clone(),
+        }
     });
     view.set_result_settled(false);
     view.set_result_ticks(0);
@@ -878,6 +885,11 @@ impl Play {
     /// Back in the lobby after a match (its set over, or stopped with the link still up): the match's player
     /// is dropped, and the lobby opens again, nobody ready. `why`: what ended it, if it didn't end by itself.
     fn reopen(&mut self, shell: &mut Shell, why: Option<UserError>) {
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        // (The lobby comes over the result, as it stands.)
+        view.set_result_leads(view.get_result_shown());
+        view.set_result_settled(true);
         self.hide_result(shell);
         shell.cancel_loading();
         if shell.battle.as_ref().is_some_and(|b| b.owner == ScreenId::Play) {
@@ -1638,6 +1650,9 @@ impl Screen for Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_part(part);
+        if part != PlayPart::Lobby {
+            view.set_result_leads(false);
+        }
         view.set_builds(ModelRc::new(VecModel::from(self.builds.iter().map(|b| b.row.clone()).collect::<Vec<_>>())));
         view.set_chosen(self.chosen as i32);
         view.set_build(self.build().map(|b| b.row.clone()).unwrap_or_default());

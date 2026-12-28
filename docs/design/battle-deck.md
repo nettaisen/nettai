@@ -131,7 +131,7 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **A match's last result stays up** until the match's own result has come over it from the same side
   (`Battle::result_told`; docs/design/app-ui.md §6, "After a match"): there is no bare field and no black between them.
 - **A result** has the winner's art (the collection's, of its navi or the form it is in: its head and shoulders, of the
-  same drawing the match's result shows whole, where the game's own set has one: `[party]` in `portraits.toml`) at the winner's side, gone by
+  same drawing the match's result shows whole, where there is one: `[party]` in `portraits.toml`, from the game's own set, or another game's for a navi it has none of) at the winner's side, gone by
   degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
   field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the
   words alone.

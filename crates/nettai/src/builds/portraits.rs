@@ -173,14 +173,14 @@ impl Portraits {
 
     /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint`; none: it has no whole
     /// picture. Those of `behind` that have none are left out.
-    pub fn party(&self, front: Whose, behind: &[Whose], tint: u32, width: u32, height: u32) -> Option<Image> {
+    pub fn party(&self, front: Whose, behind: &[Whose], beside: bool, tint: u32, width: u32, height: u32) -> Option<Image> {
         self.with(front, |front| {
             fn whole(source: &Source) -> Option<&Headed> {
                 if let Source::Whole(headed) = source { Some(headed) } else { None }
             }
             let slots: Vec<Slot> = behind.iter().map(|&whose| self.slot(whose)).collect::<Option<_>>()?;
             let behind: Vec<&Headed> = slots.iter().filter_map(|s| whole(s.get()?.as_ref()?)).collect();
-            Some(figures::party(whole(front)?, &behind, tint, width.max(1), height.max(1)))
+            Some(figures::party(whole(front)?, &behind, beside, tint, width.max(1), height.max(1)))
         })?
     }
 

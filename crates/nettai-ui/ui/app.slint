@@ -16,7 +16,7 @@ import { VersusScreen, JackIn } from "screens/versus.slint";
 import { Halves } from "halves.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
-import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
+import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, MatchOutcome, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
 import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
@@ -69,9 +69,25 @@ export component AppWindow inherits Window {
     }
 
     // (The players' halves, behind the lobby and what loads after it: one from the one to the other.)
+    // (The result of the match before, which they come over.)
+    if PlayView.result-leads && !root.covered: MatchResult {
+        x: area.x;
+        y: area.y;
+        width: area.width;
+        height: area.height;
+        past-left: area.x;
+        past-top: area.y;
+        past-right: root.width - area.x - area.width;
+        past-bottom: root.height - area.y - area.height;
+        leaving: true;
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
     if Shell.versus || (!root.covered && Shell.screen == Screen.play && PlayView.part == PlayPart.lobby && !RulesetView.open): Halves {
         comes: true;
         both: Shell.versus || PlayView.their-present;
+        leads <=> PlayView.result-leads;
+        won: PlayView.outcome == MatchOutcome.won;
+        lost: PlayView.outcome == MatchOutcome.lost;
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 

@@ -7,6 +7,13 @@ import { Shell } from "shell.slint";
 import { Tween } from "motion.slint";
 import { Label, Value, ReadyMark } from "widgets.slint";
 
+// The line between the halves in a window of a size, not upright: how far it leans, and how wide each is at its widest. A
+// match's result has its winner's art along the same (`MatchResult`).
+export global HalfLine {
+    pure public function lean(width: length) -> length { width * 0.146 }
+    pure public function width(width: length) -> length { width * 0.573 }
+}
+
 export component Halves inherits Rectangle {
     // How far apart they are: 0 together, 1 off the window.
     in property <float> apart;
@@ -14,12 +21,27 @@ export component Halves inherits Rectangle {
     in property <bool> both: true;
     // They come together as they are first shown.
     in property <bool> comes;
+    // A match's result is what they come over (it is still under them, until they have come). Its winner's art is where that
+    // player's half has their navi, as large: that half fades in over it where it is, and the other alone slides in.
+    in-out property <bool> leads;
+    in property <bool> won;
+    in property <bool> lost;
+    // (Upright the result's art is far taller than a half: both slide in.)
+    property <bool> left-leads: root.leads && root.won && !root.upright;
+    property <bool> right-leads: root.leads && root.lost && !root.upright;
+    property <bool> there: come.linear >= 1;
+    changed there => {
+        root.leads = root.leads && !self.there;
+    }
+    init => {
+        root.leads = root.leads && !root.there;
+    }
     property <bool> upright: Theme.phone;
     // The line's middle upright: between the lobby's two cards.
     property <length> split: Shell.safe-top + Theme.header + 146px;
     // How far the line leans over its length, and each half's size.
-    property <length> lean: root.upright ? 28px : root.width * 0.146;
-    property <length> half-width: root.upright ? root.width : root.width * 0.573;
+    property <length> lean: root.upright ? 28px : HalfLine.lean(root.width);
+    property <length> half-width: root.upright ? root.width : HalfLine.width(root.width);
     property <length> left-height: root.upright ? root.split + root.lean / 2 : root.height;
     property <length> right-height: root.upright ? root.height - root.split + root.lean / 2 : root.height;
     property <float> away: max(root.apart, root.comes ? 1 - come.t : 0);
@@ -30,14 +52,15 @@ export component Halves inherits Rectangle {
     }
 
     right := Rectangle {
-        property <length> off: root.away * (root.upright ? self.height : self.width);
-        property <float> w: self.width / 1px;
-        property <float> h: self.height / 1px;
+        property <length> off: root.right-leads ? 0px : root.away * (root.upright ? root.right-height : root.half-width);
+        property <float> w: root.half-width / 1px;
+        property <float> h: root.right-height / 1px;
         property <float> by: root.lean / 1px;
         x: root.width - root.half-width + (root.upright ? 0px : self.off);
         y: root.height - root.right-height + (root.upright ? self.off : 0px);
         width: root.half-width;
         height: root.right-height;
+        opacity: root.right-leads ? come.linear : 1;
         Path {
             viewbox-width: right.w;
             viewbox-height: right.h;
@@ -50,7 +73,7 @@ export component Halves inherits Rectangle {
         }
 
         Image {
-            source: Shell.half-art(Shell.half-right, false, right.width, right.height, root.lean);
+            source: Shell.half-art(Shell.half-right, false, root.half-width, root.right-height, root.lean);
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -80,14 +103,15 @@ export component Halves inherits Rectangle {
     }
 
     left := Rectangle {
-        property <length> off: root.away * (root.upright ? self.height : self.width);
-        property <float> w: self.width / 1px;
-        property <float> h: self.height / 1px;
+        property <length> off: root.left-leads ? 0px : root.away * (root.upright ? root.left-height : root.half-width);
+        property <float> w: root.half-width / 1px;
+        property <float> h: root.left-height / 1px;
         property <float> by: root.lean / 1px;
         x: root.upright ? 0px : -self.off;
         y: root.upright ? -self.off : 0px;
         width: root.half-width;
         height: root.left-height;
+        opacity: root.left-leads ? come.linear : 1;
         Path {
             viewbox-width: left.w;
             viewbox-height: left.h;
@@ -100,7 +124,7 @@ export component Halves inherits Rectangle {
         }
 
         Image {
-            source: Shell.half-art(Shell.half-left, true, left.width, left.height, root.lean);
+            source: Shell.half-art(Shell.half-left, true, root.half-width, root.left-height, root.lean);
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -123,7 +147,8 @@ export component Halves inherits Rectangle {
         height: root.upright ? root.lean : root.height;
         viewbox-width: root.upright ? root.across : root.lean / 1px;
         viewbox-height: (root.upright ? root.lean : root.height) / 1px;
-        visible: side == 0 || root.away > 0;
+        // (The one that comes over a leading half brings the line.)
+        visible: side == 0 ? !root.left-leads : root.away > 0 && !root.right-leads;
         stroke: Theme.text;
         stroke-width: Theme.handheld ? 3px : 6px;
         MoveTo { x: root.upright ? -0.05 * root.across : 1.05 * root.lean / 1px; y: root.upright ? 1.05 * root.lean / 1px : -0.05 * root.height / 1px; }

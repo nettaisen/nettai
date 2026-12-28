@@ -238,7 +238,7 @@ impl Pictures {
             };
             let behind: Vec<Whose> = others.iter().map(|&n| Whose::Member(local(&content.defs.navi(n).key))).collect();
             // (A form alone is on its own color, as on the banners.)
-            let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, tint, width, height)).flatten();
+            let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, leans != Leans::Foot, tint, width, height)).flatten();
             let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
             let art = if mine { art } else { figures::mirrored(&art) };
             Some(image(Some(figures::poster(&art, leans, by, tint))))

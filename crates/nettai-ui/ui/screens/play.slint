@@ -25,7 +25,7 @@ import { Bindings } from "@tayne/bindings.slint";
 import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
-import { HalfCard } from "../halves.slint";
+import { HalfCard, HalfLine } from "../halves.slint";
 
 // The part of Play shown.
 export enum PlayPart {
@@ -216,6 +216,8 @@ export global PlayView {
     in-out property <bool> result-done;
     // CONTINUE is there, and so is the cursor on it.
     in-out property <bool> result-ready;
+    // The player has gone on from it: it stays under the lobby's halves until they have come over it (`Halves`).
+    in-out property <bool> result-leads;
 
     // ---- Words the app needs -----------------------------------------------------------------------------
     out property <string> you: I18n.upper(@tr("You"));
@@ -1983,6 +1985,13 @@ export component MatchResult inherits Rectangle {
     in property <length> past-top;
     in property <length> past-right;
     in property <length> past-bottom;
+    // The lobby is coming over it: what is beside the art goes.
+    in property <bool> leaving;
+    property <float> stays: root.leaving ? 1 - gone.linear : 1;
+    gone := Tween {
+        duration: Theme.leave;
+    }
+
     property <length> whole-width: root.past-left + root.width + root.past-right;
     property <length> whole-height: root.past-top + root.height + root.past-bottom;
     property <bool> won: PlayView.outcome == MatchOutcome.won;
@@ -1991,8 +2000,8 @@ export component MatchResult inherits Rectangle {
     property <bool> upright: Theme.phone;
     property <color> tone: root.won ? Theme.p1 : Theme.p2;
     // The art's place, and how far its inner edge leans over its length.
-    property <length> lean: root.upright ? root.whole-width * 0.218 : root.whole-height * 0.425;
-    property <length> art-width: root.upright ? root.whole-width : root.whole-width * 0.46 + root.lean / 2;
+    property <length> lean: root.upright ? root.whole-width * 0.218 : HalfLine.lean(root.whole-width);
+    property <length> art-width: root.upright ? root.whole-width : HalfLine.width(root.whole-width);
     property <length> art-height: root.upright ? root.whole-height * 0.48 + root.lean : root.whole-height;
     // What is beside it: the word, the numbers and the button, from one left edge.
     property <length> word-size: min(root.height * 0.2375, root.width * (root.upright ? 0.236 : 0.148));
@@ -2104,7 +2113,7 @@ export component MatchResult inherits Rectangle {
         font-weight: Theme.display-bold;
         horizontal-alignment: root.drawn ? center : left;
         vertical-alignment: center;
-        opacity: stamp.linear;
+        opacity: stamp.linear * root.stays;
         transform-scale: 1 + (1 - stamp.t) * 0.8;
     }
 
@@ -2114,7 +2123,7 @@ export component MatchResult inherits Rectangle {
         y: root.stats-y;
         width: root.stats-width;
         height: 22px + root.digits * 1.2;
-        opacity: stamp.linear;
+        opacity: stamp.linear * root.stays;
         Label {
             x: 0;
             y: 0;
@@ -2204,14 +2213,14 @@ export component MatchResult inherits Rectangle {
         }
     }
 
-    Button {
+    if !root.leaving: Button {
         x: root.upright ? Theme.margin : root.drawn ? (root.width - self.width) / 2 : root.beside;
         y: root.height - (root.upright ? Theme.margin : min(48px, root.height * 0.08)) - self.height;
         width: root.upright ? root.width - 2 * Theme.margin : max(200px, self.natural-width);
         nav: Control.result-go;
         text: I18n.upper(@tr("Continue"));
         kind: ButtonKind.main;
-        opacity: stamp.linear;
+        opacity: stamp.linear * root.stays;
     }
 
     property <bool> ready: stamp.linear >= 1;
