@@ -1060,8 +1060,7 @@ component Status inherits Rectangle {
         visible: !root.mine;
         text: root.down ? @tr("Reconnecting {} s", Shell.connection-down) : root.item.text;
         color: root.down ? Theme.bad : Theme.text;
-        font-family: Theme.body;
-        size: 14px;
+        size: 15px;
     }
 
     // (The turns left in a form, in the game's colors for them.)
