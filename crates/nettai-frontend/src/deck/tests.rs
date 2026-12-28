@@ -529,7 +529,7 @@ fn the_souls_buttons() {
     }
 }
 
-/// The hand is in the game's ten cells, five to a row upright and all in one
+/// The hand is in the game's cells, ten at most, five to a row upright and all in one
 /// row else; a button two cells wide has the last two, and what is by OK in
 /// the game is after them.
 #[test]
@@ -539,9 +539,15 @@ fn the_hand_is_in_the_games_cells() {
         until(&mut p, "the custom screen", chooses);
         let items = p.deck_items();
         let cells: Vec<&Item> = items.iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Blank) && !i.beside).collect();
-        assert_eq!(cells.iter().map(|i| i.slot.unwrap()).collect::<Vec<_>>(), (0..10).collect::<Vec<u8>>(), "{room:?}");
+        // (But those the game hides: past what the hand can hold.)
+        let shown: Vec<u8> = {
+            let presented = p.battle().presented(0).unwrap();
+            (0..10).filter(|&s| presented.screen.slots[s as usize].kind != SlotKind::Hidden).collect()
+        };
+        assert!(shown.len() < 10, "{room:?}: the last cells are hidden");
+        assert_eq!(cells.iter().map(|i| i.slot.unwrap()).collect::<Vec<_>>(), shown, "{room:?}");
         let top = cells.iter().filter(|i| i.at.y == cells[0].at.y).count();
-        assert_eq!(top, if room.shape == Shape::Upright { 5 } else { 10 }, "{room:?}");
+        assert_eq!(top, if room.shape == Shape::Upright { 5 } else { shown.len() }, "{room:?}");
         let end = cells.iter().map(|i| i.at.right()).fold(0.0, f32::max);
         let ok = items.iter().find(|i| i.kind == Kind::Ok).unwrap().at;
         for i in items.iter().filter(|i| i.beside || i.kind == Kind::FormTab) {

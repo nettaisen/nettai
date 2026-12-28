@@ -803,6 +803,9 @@ impl Deck {
                     SlotKind::Button { .. } => self.button(b, p, side, s as u8, at, takes, &focused),
                     // (A card as the hand's are.)
                     SlotKind::Offered(_) => Item { beside: false, ..self.button(b, p, side, s as u8, at, takes, &focused) },
+                    // (Past what the hand can hold there is nothing, as on the
+                    // game's own screen.)
+                    SlotKind::Hidden if self.dealt[s].chip.is_none() => continue,
                     _ => self.card(p, s as u8, at, takes, shows, &focused),
                 });
             }
