@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
-import { LinkWarning, DeckView, DeckPiece, DeckBands, DimmingBand } from "../deck.slint";
+import { LinkWarning, DeckView, DeckPiece, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
 import { CrossKey } from "../cross.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
@@ -850,6 +850,7 @@ export component BattleScreen inherits Rectangle {
             item: item;
             warns: Shell.connection-shown && Shell.connection-warns && Shell.connection-down < 0;
         }
+        if DeckView.acts && Nav.pad: DeckActs { }
         DeckBands {
             x: picture.x;
             width: picture.width;

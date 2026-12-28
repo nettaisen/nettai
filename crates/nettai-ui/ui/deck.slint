@@ -6,7 +6,7 @@
 
 import { Theme, I18n } from "theme.slint";
 import { Shell } from "shell.slint";
-import { FaceButton, Hint, HintView, PadButton } from "@tayne/hints.slint";
+import { PadGlyph, PadInput } from "bindings.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { CodeText, Face } from "@tayne-battlenetwork/parts.slint";
@@ -101,8 +101,11 @@ export struct DeckItem {
     // The part of its width that shows (the strip's, on its way).
     from: float,
     to: float,
-    // The control that does it, where the player has a keyboard or a gamepad.
-    hint: Hint,
+    // The key and the controller's button that do it, where the player has them.
+    key: string,
+    pad: PadInput,
+    // The Cross button's with none chosen: the faces of those there are.
+    faces: [image],
     // How it is drawn on its way: this far from its place, and this much of it showing.
     dx: length,
     dy: length,
@@ -237,6 +240,13 @@ export global DeckView {
     in property <length> warned;
     // The strip is the menu's button, with a gear at its end.
     in property <bool> menu;
+    // What a controller's buttons do on the custom screen, along under the cards: where, while there is one.
+    in property <length> acts-x;
+    in property <length> acts-y;
+    in property <bool> acts;
+    in property <PadInput> pad-choose;
+    in property <PadInput> pad-back;
+    in property <PadInput> pad-details;
     // The mouse's cursor is a hand: a click takes what is under it.
     in property <bool> hand;
     // The battle's room and its place in the window, which the battle's screen says (app: the deck is laid out in it).
@@ -506,7 +516,7 @@ component Card inherits Rectangle {
         x: 0;
         y: parent.height + 3px;
         width: parent.width;
-        key: root.blank ? "" : root.item.hint.key;
+        key: root.blank ? "" : root.item.key;
     }
 
     // Its place in the picks, once it is picked: in its icon's.
@@ -549,7 +559,7 @@ component Badge inherits Rectangle {
 // edge to edge of the row, as the game's bar has it).
 component FormCard inherits Rectangle {
     in property <DeckItem> item;
-    property <bool> keyed: root.item.hint.key != "" && !Nav.pad;
+    property <bool> keyed: root.item.key != "" && !Nav.pad;
     // (Dim, its ground stays: it may be over the field.)
     property <float> strength: root.item.dim ? 0.45 : 1;
     animate strength {
@@ -598,7 +608,7 @@ component FormCard inherits Rectangle {
         x: parent.width - 20px;
         width: 14px;
         height: parent.height;
-        text: root.item.hint.key;
+        text: root.item.key;
         color: Theme.text;
         opacity: 0.75 * root.strength;
         font-family: Theme.mono;
@@ -613,27 +623,92 @@ component FormCard inherits Rectangle {
     }
 }
 
-// A button beside the cards: what it does, with its picture where it has one (the form it would unite with, the
-// chip it holds); its uses left; and what it is now.
+// The key that does a thing, or the controller's button, by what was last used: in the ink of what it is on.
+component KeyHint inherits Rectangle {
+    in property <string> key;
+    in property <PadInput> pad;
+    in property <color> ink: Theme.text;
+    in property <length> size: 18px;
+    width: Nav.pad ? glyph.width : letters.preferred-width;
+    height: root.size;
+    glyph := PadGlyph {
+        x: 0;
+        visible: Nav.pad;
+        size: root.size;
+        input: root.pad;
+        ink: root.ink;
+        line: root.ink.with-alpha(0.6);
+    }
+
+    letters := Text {
+        x: 0;
+        width: self.preferred-width;
+        height: 100%;
+        visible: !Nav.pad;
+        text: root.key;
+        color: root.ink;
+        opacity: 0.75;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// What a controller's buttons do on the custom screen, under the cards, where a keyboard's numbers are.
+export component DeckActs inherits Rectangle {
+    x: DeckView.acts-x;
+    y: DeckView.acts-y;
+    height: 20px;
+    width: row.preferred-width;
+    row := HorizontalLayout {
+        spacing: 20px;
+        for act in [
+            { pad: DeckView.pad-choose, text: @tr("Choose") },
+            { pad: DeckView.pad-back, text: @tr("Take back") },
+            { pad: DeckView.pad-details, text: @tr("Details") },
+        ]: HorizontalLayout {
+            spacing: 6px;
+            KeyHint {
+                pad: act.pad;
+                size: 20px;
+            }
+
+            Text {
+                text: act.text;
+                color: Theme.text;
+                font-family: Theme.body;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A button beside the cards, in a card's order: its name and the key that presses it on one line, and its picture under
+// them (the form it would unite with, the chip it holds, the Crosses there are). What is chosen is wholly in the picks'
+// color, with its place in the picks, or a cross where a press takes it back, by its name.
 component DeckButton inherits Rectangle {
     in property <DeckItem> item;
     property <bool> tab: root.item.kind == DeckKind.form-tab;
+    property <bool> chip: root.item.kind == DeckKind.chip;
     // (The Cross button, with one chosen.)
     property <bool> holds: root.tab && root.item.text != "";
-    property <bool> chosen: root.item.picked > 0 || root.item.on || root.holds;
     property <bool> picked: root.item.picked > 0;
-    // (A pick or the form chosen, as a card's is: wholly in its color.)
+    property <bool> chosen: root.picked || root.item.on || root.holds;
     property <bool> lit: root.picked || root.holds;
     property <color> ink: root.lit ? Theme.action-ink : Theme.text;
-    property <bool> pictured: root.item.picture.width > 0;
+    // (As `button_shape` has them: crates/nettai/src/battle/deck.rs.)
     property <bool> tall: self.height > 80px;
-    // (A form's redrawn art fills a low button down to its name, on a band at the foot.)
-    property <bool> filled: root.item.redrawn && !root.tall;
-    property <length> band: root.filled ? min(22px, self.height * 0.45) : 0px;
-    // (An EXE4 dark chip offered beside the hand is a button's shape with a chip's code and damage.)
-    property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.item.kind == DeckKind.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more);
-    property <bool> named: root.item.kind == DeckKind.chip || (root.tab && root.item.text != "");
-    property <string> figures: root.item.uses > 0 ? "×" + root.item.uses : root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
+    property <length> head: root.tall ? 24px : min(20px, self.height * 0.42);
+    property <length> mark: root.head - 5px;
+    property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more);
+    property <bool> named: root.chip || root.holds;
+    property <string> figures: root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
+    // (A chip's code and damage are at its foot; on a low button beside its picture.)
+    property <length> foot: root.chip && root.tall ? 18px : 0px;
+    property <length> art-width: root.width - 6px - (root.chip && !root.tall ? 52px : 0px);
+    property <length> art-height: root.height - root.head - root.foot - 3px;
     // (Dim, its ground stays: it may be over the field.)
     property <float> strength: root.item.dim ? 0.45 : 1;
     animate strength {
@@ -641,137 +716,113 @@ component DeckButton inherits Rectangle {
     }
     Ground {
         background-now: root.lit ? Theme.action : root.chosen ? Theme.raised : Theme.shade;
-        line-now: root.chosen ? Theme.action : root.item.kind == DeckKind.chip ? Theme.bug : Theme.line;
+        line-now: root.chosen ? Theme.action : root.chip ? Theme.bug : Theme.line;
         seq: root.item.picked + (root.item.on ? 100 : 0);
         over: root.item.over;
     }
 
-    if root.filled: Image {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 1px - root.band;
-        opacity: root.strength;
-        source: root.item.picture;
-    }
-
-    if root.filled: Cut {
-        y: parent.height - self.height;
-        height: root.band;
-        cut: 9px;
-        background: root.lit ? Theme.action : Theme.shade;
-        line: transparent;
-    }
-
-    if root.filled: Cut {
-        cut: 9px;
-        background: transparent;
-        line: root.chosen ? Theme.action : Theme.line;
-    }
-
-    if root.holds: Badge {
-        x: 0;
-        y: 0;
-        width: 18px;
-        height: 18px;
-    }
-
-    Image {
+    if root.lit: Rectangle {
         x: 4px;
-        y: 4px;
-        width: root.tall ? parent.width - 8px : root.pictured ? root.side : 0px;
-        height: root.tall ? parent.height - 40px : parent.height - 8px;
-        visible: root.pictured && !root.filled;
-        opacity: root.strength;
-        source: root.item.picture;
-        image-fit: root.item.redrawn ? cover : contain;
-        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
-    }
-
-    property <length> text-x: root.tall || root.filled || !root.pictured ? 6px : 8px + root.side;
-    property <length> side: min(48px, root.width * 0.33, (root.height - 8px) * 7 / 6);
-    property <bool> two: root.figures != "" && !root.tall;
-    property <bool> keyed: root.item.hint.key != "" && !Nav.pad;
-    Line {
-        x: root.text-x;
-        y: root.filled ? parent.height - root.band : root.tall ? (root.pictured ? parent.height - 34px : 0px) : root.two ? parent.height / 2 - 18px : 0px;
-        width: parent.width - self.x - (root.keyed && root.pictured && !root.tall && !root.filled ? 20px : 5px);
-        height: root.filled ? root.band : root.tall ? (root.pictured ? 28px : parent.height) : root.two ? 18px : parent.height;
-        // (A form's and a chip's names as the game has them; the app's own words in capitals.)
-        text: root.named ? root.word : I18n.upper(root.word);
-        color: root.ink;
-        opacity: root.strength;
-        size: root.width < 130px ? 12px : 13px;
-        horizontal-alignment: root.tall || root.filled || !root.pictured ? center : left;
-    }
-
-    Text {
-        x: root.text-x;
-        y: root.tall ? 6px : parent.height / 2;
-        width: parent.width - root.text-x - 8px;
-        height: 18px;
-        horizontal-alignment: root.tall ? right : root.pictured ? left : center;
-        text: root.figures;
-        opacity: root.strength;
-        color: root.picked ? Theme.action-ink : Theme.code;
-        font-family: Theme.mono;
-        font-size: 13px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    if root.tall: KeyUnder {
-        x: 0;
-        y: parent.height + 3px;
-        width: parent.width;
-        key: root.item.hint.key;
-    }
-
-    // (One over another has it in its corner, on its art's own ground.)
-    if root.keyed && !root.tall: Rectangle {
-        x: parent.width - self.width - 4px;
-        y: 4px;
-        width: 14px;
-        height: 14px;
-        background: root.filled ? Theme.shade : transparent;
-        Text {
-            text: root.item.hint.key;
-            color: root.filled ? Theme.text : root.ink;
-            opacity: 0.75;
+        y: (root.head - self.height) / 2 + 0.5px;
+        width: root.mark;
+        height: root.mark;
+        background: Theme.action-ink;
+        if root.picked: Text {
+            text: root.item.picked;
+            color: Theme.action;
             font-family: Theme.mono;
             font-size: 12px;
             font-weight: 700;
         }
-    }
-
-    // (A pad's button for it.)
-    if Nav.pad && !root.tall && root.item.hint.pad != PadButton.none: Rectangle {
-        x: parent.width - self.width - 4px;
-        y: 4px;
-        width: 22px;
-        height: 22px;
-        background: root.filled ? Theme.shade : transparent;
-        FaceButton {
-            x: 1px;
-            y: 1px;
-            button: root.item.hint.pad;
+        if !root.picked: Badge {
+            width: 100%;
+            height: 100%;
         }
     }
 
-    Rectangle {
-        x: 0;
-        y: 0;
-        width: 18px;
-        height: 18px;
-        visible: root.picked;
-        background: Theme.action-ink;
-        Text {
-            text: root.item.picked;
-            color: Theme.action;
-            font-family: Theme.mono;
-            font-size: 13px;
-            font-weight: 700;
-        }
+    Line {
+        x: root.lit ? root.mark + 8px : 7px;
+        y: 0.5px;
+        width: parent.width - self.x - (uses.text != "" ? uses.width + 4px : 0px) - (hint.width > 0 ? hint.width + 9px : 4px);
+        height: root.head;
+        // (A form's and a chip's names as the game has them; the app's own words in capitals.)
+        text: root.named ? root.word : I18n.upper(root.word);
+        color: root.ink;
+        opacity: root.strength;
+        size: root.tall && root.width >= 130px ? 13px : 12px;
+    }
+
+    uses := Text {
+        x: hint.x - self.width - (hint.width > 0 ? 5px : 0px);
+        y: 0.5px;
+        width: self.preferred-width;
+        height: root.head;
+        text: root.item.uses > 0 ? "×" + root.item.uses : "";
+        opacity: root.strength;
+        color: root.lit ? Theme.action-ink : Theme.code;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    hint := KeyHint {
+        x: parent.width - self.width - 5px;
+        y: (root.head - self.height) / 2 + 0.5px;
+        size: 16px;
+        key: root.item.key;
+        pad: root.item.pad;
+        ink: root.ink;
+    }
+
+    // (Where its picture goes, there with none; its corner is cut as the button's is, as far in from it as its sides are.)
+    if !root.item.redrawn && root.foot == 0px: Cut {
+        x: 3px;
+        y: root.head;
+        width: root.art-width;
+        height: root.art-height;
+        cut: 7px;
+        background: Theme.inset;
+        line: transparent;
+    }
+
+    Image {
+        x: 3px;
+        y: root.head;
+        width: root.art-width;
+        height: root.art-height;
+        opacity: root.strength;
+        source: root.item.picture;
+        image-fit: !root.item.redrawn ? contain : root.chip ? cover : fill;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
+    }
+
+    // (Each face leans over the one before it: `faces` in deck.rs.)
+    for face[k] in root.item.faces: Image {
+        property <length> each: root.art-width / root.item.faces.length;
+        x: 3px + k * self.each;
+        y: root.head;
+        width: self.each + (root.item.redrawn && k + 1 < root.item.faces.length ? 6px : 0px);
+        height: root.art-height;
+        opacity: root.strength;
+        source: face;
+        image-fit: root.item.redrawn ? fill : cover;
+        image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
+    }
+
+    if root.chip: Text {
+        x: root.tall ? 6px : parent.width - 52px;
+        y: root.tall ? parent.height - root.foot - 2px : root.head;
+        width: root.tall ? parent.width - 18px : 46px;
+        height: root.tall ? root.foot : root.art-height;
+        horizontal-alignment: root.tall ? left : center;
+        text: root.figures;
+        opacity: root.strength;
+        color: root.lit ? Theme.action-ink : Theme.code;
+        font-family: Theme.mono;
+        font-size: 13px;
+        font-weight: 700;
+        vertical-alignment: center;
     }
 
     Focus {
@@ -819,14 +870,13 @@ component CustomTab inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            Text {
-                text: !Nav.pad ? root.item.hint.key : root.item.hint.pad == PadButton.shoulders ? "L" : "";
-                color: Theme.action-ink;
-                opacity: 0.75;
-                font-family: Theme.mono;
-                font-size: 13px;
-                font-weight: 700;
-                vertical-alignment: center;
+            VerticalLayout {
+                alignment: center;
+                KeyHint {
+                    key: root.item.key;
+                    pad: root.item.pad;
+                    ink: Theme.action-ink;
+                }
             }
         }
     }
@@ -853,7 +903,7 @@ component Main inherits Rectangle {
     property <length> dx: root.next ? root.item.dx : 0px;
     property <length> dy: root.next ? root.item.dy : 0px;
     // (What the key takes of the next chip's name's line.)
-    property <length> key-room: root.item.hint.key == "" ? 0px : Nav.pad ? 28px : key.preferred-width + 8px;
+    property <length> key-room: key.width > 0 ? key.width + 8px : 0px;
     Ground {
         // (The next chip is a card, as those beside it.)
         cut: root.next ? 9px : 12px;
@@ -1007,7 +1057,7 @@ component Main inherits Rectangle {
             size: 18px;
             font-weight: Theme.display-bold;
             // (The key's name is at the right.)
-            horizontal-alignment: root.item.hint.key != "" ? left : center;
+            horizontal-alignment: key.width > 0 ? left : center;
         }
         Rectangle {
             x: 7px;
@@ -1041,26 +1091,14 @@ component Main inherits Rectangle {
         visible: root.item.focus;
     }
 
-    // (A controller's button for the next chip is at the end of its name's line.)
-    HintView {
-        x: parent.width - 30px;
-        y: 3px;
-        height: 21px;
-        visible: root.next && Nav.pad;
-        hint: root.item.hint;
-    }
-
-    // (The key's name alone, in the button's ink: a cap's own colors are the ground's.)
-    key := Text {
+    // (At the end of the next chip's name's line, and of OK's time's.)
+    key := KeyHint {
         x: parent.width - self.width - 8px;
-        y: 5px;
-        visible: root.lit || (root.next && !Nav.pad);
-        text: !Nav.pad ? root.item.hint.key : root.item.hint.pad == PadButton.start ? "START" : root.item.hint.pad == PadButton.shoulders ? "L" : "";
-        color: root.last ? Theme.muted : root.ink;
-        opacity: 0.75;
-        font-family: Theme.mono;
-        font-size: 11px;
-        font-weight: 700;
+        y: root.next ? 4px : 6px;
+        visible: root.lit || root.next;
+        key: root.item.key;
+        pad: root.item.pad;
+        ink: root.last ? Theme.muted : root.ink;
     }
 }
 
@@ -1594,32 +1632,16 @@ component SwitchPiece inherits Rectangle {
         x: 6px;
         y: (root.upper - self.height) / 2;
         // (Smaller where a controller's button has to fit beside it.)
-        width: root.width < 100px && hint.visible && hint.width > 0 ? 24px : 32px;
+        width: root.width < 100px && Nav.pad && hint.width > 0 ? 24px : 32px;
         height: self.width / 2;
         source: root.item.picture;
     }
 
-    hint := HintView {
-        x: face.x + face.width + 4px;
+    hint := KeyHint {
+        x: face.x + face.width + 5px;
         y: (root.upper - self.height) / 2;
-        height: 20px;
-        visible: Nav.pad;
-        hint: root.item.hint;
-    }
-
-    // (The key's name alone, as on the cards.)
-    Text {
-        x: face.x + face.width + 6px;
-        y: 0;
-        height: root.upper;
-        visible: !Nav.pad;
-        text: root.item.hint.key;
-        color: Theme.text;
-        opacity: 0.75;
-        font-family: Theme.mono;
-        font-size: 11px;
-        font-weight: 700;
-        vertical-alignment: center;
+        key: root.item.key;
+        pad: root.item.pad;
     }
 
     Text {

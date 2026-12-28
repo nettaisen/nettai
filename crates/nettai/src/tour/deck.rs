@@ -302,7 +302,16 @@ fn hold(add: &mut dyn FnMut(u64, Step), kind: Kind) {
 
 pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'static str) {
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| {
-        add(SETTLE * 2, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-{name}-{lang}-{size}")))));
+        // (`NETTAI_TOUR_PAD`: as a controller plays it.)
+        if std::env::var_os("NETTAI_TOUR_PAD").is_some() {
+            add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.show_cursor(false, true)));
+        }
+        add(
+            SETTLE * 2,
+            Box::new(move |ui, _, tour| {
+                drop(write(ui, tour, &format!("deck-{name}-{lang}-{size}")));
+            }),
+        );
     };
     let slot = |s: u8| move |i: &Item| i.target == Some(Target::Slot(s));
     add(
@@ -511,14 +520,22 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
     let shots = std::rc::Rc::new(std::cell::Cell::new(0));
     let waited = std::rc::Rc::new(std::cell::Cell::new(false));
+    let bannered = std::rc::Rc::new(std::cell::Cell::new(0));
     for _ in 0..200 {
-        let (shots, waited) = (shots.clone(), waited.clone());
+        let (shots, waited, bannered) = (shots.clone(), waited.clone(), bannered.clone());
         add(
             20,
             Box::new(move |ui, app, tour| {
                 let waits = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Waiting));
                 if waits && !waited.replace(true) {
                     drop(write(ui, tour, &format!("deck-waiting-{lang}-{size}")));
+                }
+                // (The turn's banner, once it is all there.)
+                if app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| matches!(i.kind, Kind::Banner(_)))) {
+                    bannered.set(bannered.get() + 1);
+                    if bannered.get() == 8 {
+                        drop(write(ui, tour, &format!("deck-turn-{lang}-{size}")));
+                    }
                 }
                 let fight = app.borrow().shell.battle.as_ref().is_some_and(|b| b.stage.player.deck_items().iter().any(|i| i.kind == Kind::Next));
                 if fight && shots.get() < 4 {

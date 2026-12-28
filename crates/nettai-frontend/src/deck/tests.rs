@@ -1369,3 +1369,13 @@ fn the_strip_changes_with_the_banner() {
         assert_eq!(said, [turn(1), turn(2), turn(3)].concat(), "{game}");
     }
 }
+
+/// A turn's banner is on the middle line of a dimming chip's band, in every shape.
+#[test]
+fn banners_share_a_middle_line() {
+    for (shape, width, height) in [(Shape::Wide, 1280.0, 800.0), (Shape::Wide, 1920.0, 620.0), (Shape::Sideways, 853.0, 533.0), (Shape::Upright, 390.0, 800.0)] {
+        let places = Room { shape, width, height, touch: false }.places(0);
+        assert_eq!(places.banner.middle().1, places.dimming.middle().1, "{shape:?}");
+        assert!(places.banner.y >= places.dimming.y && places.banner.h < places.dimming.h, "{shape:?}");
+    }
+}

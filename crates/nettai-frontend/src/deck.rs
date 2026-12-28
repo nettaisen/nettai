@@ -68,6 +68,11 @@ impl Place {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
+    /// A place as wide as this and `h` high, on the same middle line.
+    fn middle_line(&self, h: f32) -> Place {
+        Place { y: self.y + (self.h - h) / 2.0, h, ..*self }
+    }
+
     pub fn holds(&self, x: f32, y: f32) -> bool {
         (self.x..self.right()).contains(&x) && (self.y..self.bottom()).contains(&y)
     }
@@ -372,6 +377,8 @@ impl Room {
                 let x = (w - 1152.0) / 2.0;
                 let end = if buttons > 0 { 132.0 } else { 0.0 };
                 let column = |y: f32, height: f32| at(x + 900.0, h - y, 120.0, height);
+                // (In a low window nearer the plates.)
+                let dimming = at(0.0, (h * 0.1).max(76.0), w, (h * 0.22).clamp(96.0, 260.0));
                 Places {
                     me: at(x, 20.0, 212.0, 48.0),
                     foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
@@ -391,13 +398,13 @@ impl Room {
                     switches_left: at(x + 216.0, 76.0, 16.0, 34.0),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
-                    // (In a low window nearer the plates.)
-                    banner: at(0.0, (h * 0.17).max(76.0), w, (h * 0.12).clamp(60.0, 96.0)),
-                    dimming: at(0.0, (h * 0.1).max(76.0), w, (h * 0.22).clamp(96.0, 260.0)),
+                    dimming,
+                    banner: dimming.middle_line((h * 0.12).clamp(60.0, 96.0)),
                 }
             }
             Shape::Sideways => {
                 let m = 12.0;
+                let dimming = at(0.0, 54.0, w, 68.0);
                 let end = if buttons > 0 { 100.0 } else { 0.0 };
                 let column = |y: f32, height: f32| at(w - m - 208.0, h - y, 92.0, height);
                 let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
@@ -423,13 +430,14 @@ impl Room {
                     switches_left: at(m + 192.0, 56.0, 16.0, 44.0),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
-                    banner: at(0.0, 56.0, w, (h * 0.115).clamp(44.0, 60.0)),
                     // (The field is up to the plates here: over its first row.)
-                    dimming: at(0.0, 54.0, w, 68.0),
+                    dimming,
+                    banner: dimming.middle_line((h * 0.115).clamp(44.0, 60.0)),
                 }
             }
             Shape::Upright => {
                 let m = 16.0;
+                let dimming = at(0.0, 86.0, w, 120.0);
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
@@ -449,11 +457,22 @@ impl Room {
                     switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
-                    banner: at(0.0, 92.0, w, 64.0),
-                    dimming: at(0.0, 86.0, w, 120.0),
+                    dimming,
+                    banner: dimming.middle_line(64.0),
                 }
             }
         }
+    }
+
+    /// Where the band of a chip that dims goes, down to the field at most.
+    pub fn dimming(&self) -> Place {
+        self.places(0).dimming
+    }
+
+    /// Where what a controller's buttons do is said, under the cards; none: it has no room there.
+    pub fn acts(&self) -> Option<(f32, f32)> {
+        let cards = self.places(0).cards;
+        (self.shape == Shape::Wide && !self.touch).then_some((cards.x, cards.y + cards.h + 2.0))
     }
 
     /// Whether Custom is a tab of the gauge's, not a button: with a keyboard, a gamepad or a mouse.

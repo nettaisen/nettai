@@ -89,3 +89,5 @@ msgstr "あなたの負け"
 msgid "Damage taken"
 msgstr "受けたダメージ"
 
+msgid "Details"
+msgstr "くわしく"

@@ -107,7 +107,13 @@ netplay and the games' content know nothing of it: two players can each have eit
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
 
+**The buttons beside the cards** (picked from mockups on 2026-12-28) are in a card's order: the name and its key on one line, the
+picture under it. Cross with none chosen shows the faces of those there are; one chosen is wholly in the picks' color, with
+a cross by its name. With nothing to unite with, Unite's picture is empty.
+
 ## 2.0 The banners
+
+A turn's banner is less high than the band of a chip that dims the battle, on the same middle line (`Room::dimming`).
 
 A turn's start, the last turn, the time up, the damage judge, a round's start in a set and a result are bands across the
 whole window, over the navis' heads (`Kind::Banner`), in the app's words; the picture leaves the game's out. The engine
@@ -183,7 +189,8 @@ that is played into another's dimming.
 - **The number row**: 1 to 9 and 0 pick the chips and press the buttons in the hand's ten cells, and take them back; - and
   = press the buttons beside them (the Cross list's, which opens and closes it, and Beast Out's; Unite's by -, with no
   list in its games), and while the list is open 1 on choose its Crosses from the top, in either layout (`Player::press_key`), where the player has bound the key to nothing. In a window
-  each has its key under it, or in its corner where one is over another; none with a gamepad.
+  a card has its key under it, a button at the end of its name. With a gamepad each button shows the one it has there,
+  drawn as the Controls page draws it, and a line under the cards says which choose, take back and open the details.
 - **A chip picked** is wholly in the action's color, its place in the picks in its icon's; in the fight's queue
   it is a card as any.
 - **Touch**: the same, and the fight's pad: a solid cross of four directions (there is no diagonal in the games) and

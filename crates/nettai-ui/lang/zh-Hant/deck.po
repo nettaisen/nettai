@@ -89,3 +89,5 @@ msgstr "你輸了"
 msgid "Damage taken"
 msgstr "受到的傷害"
 
+msgid "Details"
+msgstr "詳情"

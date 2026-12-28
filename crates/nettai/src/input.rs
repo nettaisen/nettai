@@ -396,6 +396,12 @@ impl Bindings {
         self.of(act).iter().find(|input| !input.is_key()).map_or(nettai_ui::PadButton::None, input_face)
     }
 
+    /// How the controls draw the first of a pad's inputs that does `act`, and none of `others`; none: it has none.
+    pub fn pad_drawn(&self, act: Acts, others: &[Acts]) -> nettai_ui::PadInput {
+        let taken = |input: &Input| others.iter().any(|&other| self.of(other).contains(input));
+        self.of(act).iter().find(|input| !input.is_key() && !taken(input)).map(pad_input).unwrap_or_default()
+    }
+
     /// The pad's button that confirms in the menus: the first bound to the custom screen's Choose, and to nothing else there, that isn't a direction of the D-pad (the
     /// menus' own); else the east button (its at first).
     pub fn confirm_button(&self) -> Button {

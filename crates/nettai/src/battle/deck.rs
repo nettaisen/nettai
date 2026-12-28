@@ -13,7 +13,7 @@ use nettai_battle::Battle;
 use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
 use nettai_battle::custom::layer::Target;
 use nettai_battle::perspective::{Announcement, ResultWords};
-use nettai_content_api::ChipHandle;
+use nettai_content_api::{ChipHandle, FormHandle};
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
@@ -46,6 +46,8 @@ pub struct DeckState {
     told: [Option<Item>; 2],
     telops: Telops,
     buttons: HashMap<ButtonHandle, slint::Image>,
+    /// The faces on the Cross button with none chosen, and what they were made of.
+    faces: Option<((Vec<FormHandle>, Shape), ModelRc<slint::Image>, bool)>,
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
     /// The mouse holds one of the pad's keys down.
@@ -95,8 +97,7 @@ fn over_field(at: Place, made: &Made) -> f32 {
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
 
-/// Whether a button this high has its art over its name (a soul's); a lower one's is as wide as it is, its name on a band
-/// at its foot (Beast Out's).
+/// Whether a button is this high that its picture has room for more than a head.
 fn is_tall(place: Place) -> bool {
     place.h > 80.0
 }
@@ -105,11 +106,8 @@ fn is_tall(place: Place) -> bool {
 /// `DeckButton`).
 fn button_shape(place: Place, factor: f32) -> Shape {
     let at = |units: f32| (units * factor).round().max(1.0) as u32;
-    let (width, height) = match is_tall(place) {
-        true => (place.w - 8.0, place.h - 40.0),
-        false => (place.w - 2.0, place.h - 1.0 - (place.h * 0.45).min(22.0)),
-    };
-    Shape { width: at(width), height: at(height), ..Default::default() }
+    let head = if is_tall(place) { 24.0 } else { (place.h * 0.42).min(20.0) };
+    Shape { width: at(place.w - 6.0), height: at(place.h - head - 3.0), corner: at(7.0), ..Default::default() }
 }
 
 /// Whose art a form's button at `place` has: a low one has room for its head alone.
@@ -387,6 +385,15 @@ impl DeckState {
         view.set_warned(room.warned());
         view.set_menu(room.touch);
         let mut items = player.deck_items();
+        let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
+        view.set_acts(acts.is_some());
+        if let Some((x, y)) = acts {
+            view.set_acts_x(x);
+            view.set_acts_y(y);
+            view.set_pad_choose(made.bindings.pad_drawn(Acts::CHOOSE, &[]));
+            view.set_pad_back(made.bindings.pad_drawn(Acts::TAKE_BACK, &[]));
+            view.set_pad_details(made.bindings.pad_drawn(Acts::DETAILS, &[]));
+        }
         // (Upright a description has the notice's place.)
         let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
         let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_))));
@@ -414,7 +421,7 @@ impl DeckState {
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
         let part = self.strip.follow(&mut items, made.now, made.motion);
-        self.banner(view, player.battle(), side, &items, &made);
+        self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
@@ -455,7 +462,7 @@ impl DeckState {
     }
 
     /// Tell the window the banners as they are drawn now.
-    fn banner(&mut self, view: &DeckView, b: &Battle, side: u8, items: &[Item], made: &Made) {
+    fn banner(&mut self, view: &DeckView, b: &Battle, side: u8, items: &[Item], room: Room, made: &Made) {
         let found = items.iter().find_map(|i| match i.kind {
             Kind::Banner(says) => Some((says, i.at)),
             _ => None,
@@ -465,7 +472,9 @@ impl DeckState {
                 view.set_end_y(at.y);
                 view.set_end_height(over_field(at, made));
             } else {
-                view.set_band_y(at.y);
+                // (On the dimming band's middle line, which ends at the field.)
+                let dimming = room.dimming();
+                view.set_band_y((dimming.y + (over_field(dimming, made) - at.h) / 2.0).max(dimming.y));
                 view.set_band_height(at.h);
             }
         }
@@ -589,14 +598,43 @@ impl DeckState {
         true
     }
 
+    /// The faces of the Crosses there are to choose from, side by side on a button at `at`, each leaning over the one
+    /// before it; and whether they are the collection's art.
+    fn faces(&mut self, b: &Battle, side: u8, at: Place, made: &Made) -> (ModelRc<slint::Image>, bool) {
+        let forms: Vec<FormHandle> = b.form_list(side).map_or_else(Vec::new, |l| l.forms.iter().take(l.count as usize).copied().flatten().collect());
+        let shape = made.redrawn.map(|f| button_shape(at, f)).unwrap_or_default();
+        let of = (forms, shape);
+        if self.faces.as_ref().is_none_or(|(was, ..)| *was != of) {
+            let pictures = &made.kit.pictures;
+            let count = of.0.len();
+            let lean = made.redrawn.map_or(0, |f| (6.0 * f).round() as u32);
+            let art = |(k, &form): (usize, &FormHandle)| {
+                let last = k + 1 == count;
+                let shape = Shape {
+                    width: shape.width / count as u32 + if last { 0 } else { lean },
+                    slant: if k == 0 { 0 } else { lean },
+                    corner: if last { shape.corner } else { 0 },
+                    ..shape
+                };
+                pictures.portrait(Whose::Face(nettai_content_api::keys::local(&b.content.defs.form(form).key)), shape)
+            };
+            let drawn = made.redrawn.and_then(|_| of.0.iter().enumerate().map(art).collect::<Option<Vec<_>>>());
+            let redrawn = drawn.is_some();
+            let faces = drawn.unwrap_or_else(|| of.0.iter().map(|&form| pictures.face(form, None)).collect());
+            self.faces = Some((of, ModelRc::new(VecModel::from(faces)), redrawn));
+        }
+        self.faces.as_ref().map(|(_, faces, redrawn)| (faces.clone(), *redrawn)).unwrap_or_default()
+    }
+
     /// An item as the window draws it.
     fn item(&mut self, b: &Battle, side: u8, i: &Item, made: &Made, room: Room, focus: bool) -> DeckItem {
         let content = &b.content;
         let names = Names::of(content, made.graphics);
         let pictures = &made.kit.pictures;
-        let hint = |act: Acts| match room.touch {
-            true => Hint::default(),
-            false => Hint { key: made.bindings.key_cap(act).into(), pad: made.bindings.pad_face(act), ..Default::default() },
+        let hint = |out: &mut DeckItem, act: Acts| {
+            if !room.touch {
+                (out.key, out.pad) = (made.bindings.key_cap(act).into(), made.bindings.pad_drawn(act, &[]));
+            }
         };
         let mut out = DeckItem {
             x: i.at.x,
@@ -658,8 +696,10 @@ impl DeckState {
         }
         // (Its key of the number row, in a window.)
         if let (Outline::Wide, false, Some(place)) = (room.shape, room.touch, i.key) {
-            out.hint.key = made.bindings.row_cap(place).into();
-            out.hint.pad = hand_act(place).map(|act| made.bindings.pad_face(act)).unwrap_or_default();
+            out.key = made.bindings.row_cap(place).into();
+            // (In a party's battle a button that switches does nothing else.)
+            let switches: &[Acts] = if made.party.shown { &[Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT] } else { &[] };
+            out.pad = hand_act(place).map(|act| made.bindings.pad_drawn(act, switches)).unwrap_or_default();
         }
         out.kind = match i.kind {
             Kind::Me => {
@@ -703,19 +743,24 @@ impl DeckState {
                 }
                 DeckKind::Button
             }
-            Kind::FormTab => DeckKind::FormTab,
+            Kind::FormTab => {
+                if i.form.is_none() {
+                    (out.faces, out.redrawn) = self.faces(b, side, i.at, made);
+                }
+                DeckKind::FormTab
+            }
             Kind::Form => DeckKind::Form,
             Kind::Ok => {
-                out.hint = hint(Acts::OK);
+                hint(&mut out, Acts::OK);
                 DeckKind::Ok
             }
             Kind::Waiting => DeckKind::Waiting,
             Kind::Custom => {
-                out.hint = hint(Acts::OPEN_CUSTOM);
+                hint(&mut out, Acts::OPEN_CUSTOM);
                 DeckKind::Custom
             }
             Kind::Next => {
-                out.hint = hint(Acts::USE_CHIP);
+                hint(&mut out, Acts::USE_CHIP);
                 DeckKind::Next
             }
             Kind::Buster => DeckKind::Buster,
@@ -729,8 +774,10 @@ impl DeckState {
                     Some(m) => (out.picture, out.value, out.most) = (m.face, m.hp, m.max_hp),
                     None => out.dim = true,
                 }
-                if !room.touch {
-                    out.hint = if k == 0 { made.party.left_key.clone() } else { made.party.right_key.clone() };
+                // (A replay's are nobody's.)
+                let (key, act) = if k == 0 { (&made.party.left_key, Acts::SWITCH_LEFT) } else { (&made.party.right_key, Acts::SWITCH_RIGHT) };
+                if *key != Hint::default() {
+                    hint(&mut out, act);
                 }
                 DeckKind::Switch
             }
