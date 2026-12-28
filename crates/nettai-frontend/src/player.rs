@@ -348,8 +348,8 @@ impl Player {
     /// local player's custom screen, as a click on what it is for but for the
     /// cursor, which stays, on the deck or on the picture: the chip or the button in that cell of the hand,
     /// picked, or taken back if it was, then the buttons beside it (the form
-    /// list's, which opens and closes it, and the special one). False where it
-    /// is for nothing now.
+    /// list's, which opens and closes it, and the special one); while that list
+    /// is open, the form in that place of it. False where it is for nothing now.
     pub fn press_key(&mut self, k: u8) -> bool {
         use crate::deck::Pressed;
         let side = self.session.battle.setup.local_side;
@@ -357,7 +357,8 @@ impl Player {
         if p.screen.phase != nettai_battle::custom::screen::Phase::Choosing {
             return false;
         }
-        let (target, over_list) = match crate::deck::pressed(&p, k) {
+        let listed = self.session.driver.layers()[side as usize & 1].is_some_and(|l| l.list_stage().is_some());
+        let (target, over_list) = match crate::deck::pressed(&p, listed, k) {
             Some(Pressed::Slot(s)) => {
                 let slot = p.screen.button_slot(s).unwrap_or(s);
                 if p.screen.slots[slot as usize].kind.is_absent() {
@@ -367,13 +368,17 @@ impl Player {
                 (picked.map_or(Target::Slot(slot), |k| Target::Pick(k as u8)), false)
             }
             Some(Pressed::FormTab) => (Target::FormTab, true),
+            Some(Pressed::Form(k)) => (Target::Form(k), true),
             None => return false,
         };
         let Some(layer) = self.session.driver.layer_mut(side).filter(|l| !l.is_up() || (over_list && l.list_stage().is_some())) else { return false };
         if let Some(deck) = &mut self.deck {
             deck.moved = false;
         }
-        layer.point(Gesture::Press(target));
+        layer.point(match target {
+            Target::Form(_) => Gesture::Click(Some(target)),
+            _ => Gesture::Press(target),
+        });
         true
     }
 

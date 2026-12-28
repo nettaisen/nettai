@@ -541,6 +541,7 @@ component Badge inherits Rectangle {
 // edge to edge of the row, as the game's bar has it).
 component FormCard inherits Rectangle {
     in property <DeckItem> item;
+    property <bool> keyed: root.item.hint.key != "" && !Nav.pad;
     // (Dim, its ground stays: it may be over the field.)
     property <float> strength: root.item.dim ? 0.45 : 1;
     animate strength {
@@ -577,11 +578,26 @@ component FormCard inherits Rectangle {
 
     Line {
         x: root.face + 8px;
-        width: parent.width - self.x - 8px;
+        width: parent.width - self.x - (root.keyed ? 24px : 8px);
         height: parent.height;
         text: root.item.text;
         size: 15px;
         opacity: root.strength;
+    }
+
+    // (Its key of the number row, at its end.)
+    if root.keyed: Text {
+        x: parent.width - 20px;
+        width: 14px;
+        height: parent.height;
+        text: root.item.hint.key;
+        color: Theme.text;
+        opacity: 0.75 * root.strength;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     Focus {

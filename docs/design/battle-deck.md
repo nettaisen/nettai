@@ -173,7 +173,7 @@ that is played into another's dimming.
   clicks; moving and the buster are the keyboard's.
 - **The number row**: 1 to 9 and 0 pick the chips and press the buttons in the hand's ten cells, and take them back; - and
   = press the buttons beside them (the Cross list's, which opens and closes it, and Beast Out's; Unite's by -, with no
-  list in its games), in either layout (`Player::press_key`), where the player has bound the key to nothing. In a window
+  list in its games), and while the list is open 1 on choose its Crosses from the top, in either layout (`Player::press_key`), where the player has bound the key to nothing. In a window
   each has its key under it, or in its corner where one is over another; none with a gamepad.
 - **A chip picked** is wholly in the action's color, its place in the picks in its icon's; in the fight's queue
   it is a card as any.

@@ -832,6 +832,36 @@ fn start_chooses_a_form() {
     until(&mut p, "the cards again", chooses);
 }
 
+/// While the Cross list is open the number row chooses in it, from the top, on
+/// the deck and on the picture; its button's key still closes it, and the
+/// cards' are for nothing till then.
+#[test]
+fn the_number_row_chooses_a_form() {
+    let crosses = "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]";
+    for room in [Some(WIDE), None] {
+        let mut p = player("exe6", &PLAIN, crosses, WIDE);
+        p.set_deck(room);
+        until(&mut p, "the custom screen", chooses);
+        assert!(p.press_key(10));
+        for _ in 0..40 {
+            p.tick(Keys::empty());
+        }
+        if room.is_some() {
+            let keys: Vec<_> = p.deck_items().iter().filter_map(|i| i.key.map(|k| (i.kind, k))).collect();
+            assert_eq!(keys, [(Kind::Form, 0), (Kind::Form, 1), (Kind::FormTab, 10)]);
+        }
+        assert!(!p.press_key(2), "{room:?}: past the list");
+        let form = p.session().battle.presented(0).unwrap().form_list.unwrap().forms[1];
+        assert!(form.is_some() && p.press_key(1), "{room:?}");
+        for _ in 0..200 {
+            p.tick(Keys::empty());
+        }
+        let list = p.session().battle.presented(0).unwrap().form_list.unwrap();
+        assert_eq!(list.chosen.and_then(|k| list.forms[k as usize]), form, "{room:?}");
+        assert!(picks(&p).is_empty(), "{room:?}: no chip was picked");
+    }
+}
+
 /// SELECT takes the last pick back, one a press.
 #[test]
 fn select_takes_the_last_pick_back() {

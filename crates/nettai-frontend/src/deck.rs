@@ -883,8 +883,12 @@ impl Deck {
         });
         // The keys that press them.
         let keyed = |i: &Item| match i.kind {
-            Kind::FormTab => pressed_by(p, Pressed::FormTab),
-            Kind::Chip | Kind::Button(_) => pressed_by(p, Pressed::Slot(i.slot?)),
+            Kind::FormTab => pressed_by(p, list.is_some(), Pressed::FormTab),
+            Kind::Form => match i.target? {
+                Target::Form(k) => pressed_by(p, list.is_some(), Pressed::Form(k)),
+                _ => None,
+            },
+            Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
         for item in out.iter_mut().filter(|_| takes) {
@@ -1229,12 +1233,17 @@ fn described(p: &Presented, t: Target) -> Option<Read> {
 pub(crate) enum Pressed {
     Slot(u8),
     FormTab,
+    Form(u8),
 }
 
 /// What key `k` of the number row presses: 1 to 0 the ten cells, and the two
 /// after them (- and =) the buttons at their end, the form list's first where
-/// the game has one.
-pub(crate) fn pressed(p: &Presented, k: u8) -> Option<Pressed> {
+/// the game has one. While the list is open (`listed`), 1 on its forms from the
+/// top, and of the rest its button's alone, which closes it.
+pub(crate) fn pressed(p: &Presented, listed: bool, k: u8) -> Option<Pressed> {
+    if let Some(list) = p.form_list.filter(|_| listed) {
+        return if k < list.count { Some(Pressed::Form(k)) } else { pressed(p, false, k).filter(|&what| what == Pressed::FormTab) };
+    }
     let ends = [has_list(p).then_some(Pressed::FormTab), Some(Pressed::Slot(SPECIAL_SLOT))];
     match k as usize {
         cell if cell < HAND + 2 => Some(Pressed::Slot(k)),
@@ -1243,8 +1252,8 @@ pub(crate) fn pressed(p: &Presented, k: u8) -> Option<Pressed> {
 }
 
 /// The key that presses `what`.
-fn pressed_by(p: &Presented, what: Pressed) -> Option<u8> {
-    (0..=SPECIAL_SLOT).find(|&k| pressed(p, k) == Some(what))
+fn pressed_by(p: &Presented, listed: bool, what: Pressed) -> Option<u8> {
+    (0..=SPECIAL_SLOT).find(|&k| pressed(p, listed, k) == Some(what))
 }
 
 /// Whether the side's screen has a form list (EXE6's Crosses).
