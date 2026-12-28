@@ -1,5 +1,6 @@
 //! What plays what: a game's recipe (`games/<game>.toml`).
 
+use crate::beat::Beat;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -27,6 +28,9 @@ pub struct Instrument {
     pub shift: i8,
     #[serde(default)]
     pub role: Role,
+    /// Whether a 16th struck again at once becomes one note.
+    #[serde(default)]
+    pub join: bool,
 }
 
 /// What a kit's key becomes.
@@ -49,9 +53,10 @@ pub struct Song {
     /// Ticks (the game's) before the first bar.
     #[serde(default = "lead_in")]
     pub lead_in: u32,
-    /// A kick on every beat, as in the DS game's virus battle themes.
+    /// The DS game's beat for its kind of battle, in place of its own kicks
+    /// and snares (none: it keeps them).
     #[serde(default)]
-    pub floor: bool,
+    pub beat: Option<Beat>,
     /// A held pad where no other chord sounds.
     #[serde(default)]
     pub pad: bool,

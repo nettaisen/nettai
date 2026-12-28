@@ -59,7 +59,7 @@ parts.t0v18 = { program = 77, shift = -12 } # it swells in
 
 # Virus battle.
 [songs.21]
-floor = true
+beat = "floor"
 pad = true
 levels = { t0v2 = 111, t0v3 = 73, t1v7 = 102, t1v8 = 108, t2v16 = 81, t4v35 = 99, t4v46 = 114, t4v52 = 86, t5v28 = 83, t5v36 = 98, t5v46 = 118, t5v51 = 98, drums = 84, pad = 43 }
 parts.t0 = { program = 53, shift = -12 }

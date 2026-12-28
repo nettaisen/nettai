@@ -67,8 +67,10 @@ fn sound() -> m4a::SoundBank {
 }
 
 fn recipe(song: &str) -> Recipe {
-    toml::from_str(&format!("[voices]\nsquare_2 = {{ program = 60, shift = -12, role = \"lead\" }}\n[kit]\n36 = \"kick\"\n[songs]\n0 = {{ lead_in = 0{song} }}"))
-        .expect("a recipe")
+    toml::from_str(&format!(
+        "[voices]\nsquare_2 = {{ program = 60, shift = -12, role = \"lead\" }}\n[kit]\n36 = \"kick\"\n[songs]\n0 = {{ lead_in = 0{song} }}"
+    ))
+    .expect("a recipe")
 }
 
 /// A note's start, key and length.
@@ -108,12 +110,41 @@ fn a_song_keeps_its_notes_and_its_form() {
 
 #[test]
 fn a_recipe_gives_a_part_its_instrument_and_volume() {
-    let recipe = recipe(", parts = { t0 = { program = 7, role = \"backing\" } }, levels = { t0v0 = 33 }");
-    assert_eq!(recipe.songs[&0].parts["t0"].role, Role::Backing);
+    let recipe = recipe(", parts = { t0 = { program = 7, role = \"bass\" } }, levels = { t0v0 = 33 }");
+    assert_eq!(recipe.songs[&0].parts["t0"].role, Role::Bass);
     let (sequence, names) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
     assert_eq!(names, ["t0v0", "drums"], "only a lead has a copy");
     let commands = &sequence.tracks[0].commands;
     assert!(commands.contains(&Ds::Program(7)) && commands.contains(&Ds::Volume(33)));
+}
+
+/// A 16th struck again at once is one note where the recipe joins them; of a bass's, only those on the beat.
+#[test]
+fn notes_struck_twice_join() {
+    let mut sound = sound();
+    let song = sound.songs[0].as_mut().expect("the song");
+    let note = |key| Command::Note { gate: 6, key: Some(key), velocity: Some(127) };
+    let mut commands = vec![Command::Voice(0)];
+    [60, 60, 72, 72].into_iter().for_each(|key| commands.extend([note(key), Command::Wait(6)]));
+    commands.push(Command::Fine);
+    song.tracks[0].commands = commands;
+    let played = |role| {
+        let recipe = recipe(&format!(", parts = {{ t0 = {{ program = 58, role = \"{role}\", join = true }} }}"));
+        read(&arrange_named(&recipe, 0, &sound).expect("an arrangement").0.tracks[0]).0
+    };
+    assert_eq!(played("lead"), [(0, 60, 24), (24, 72, 24)]);
+    assert_eq!(played("bass"), [(0, 60, 24), (24, 72, 12), (36, 72, 12)]);
+}
+
+/// A beat takes the place of the song's own kicks.
+#[test]
+fn a_beat_takes_the_songs_drums() {
+    let kicks = |beat| {
+        let (sequence, _) = arrange_named(&recipe(&format!(", beat = \"{beat}\"")), 0, &sound()).expect("an arrangement");
+        read(&sequence.tracks[2]).0.iter().filter(|n| n.1 == 84).map(|n| n.0 / 12).collect::<Vec<_>>()
+    };
+    assert_eq!(kicks("floor"), [0, 4, 8, 12]);
+    assert_eq!(kicks("backbeat"), [0, 6, 10]);
 }
 
 /// Only the DS game's ROM is taken: another's, or a file that is no ROM, is refused.

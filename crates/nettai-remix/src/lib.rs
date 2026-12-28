@@ -13,7 +13,9 @@
 //!   chord to the same chord);
 //! - the melody has a copy behind it, 30 ticks late, 10 dB down and to a side;
 //! - the drums are its kit's, the hi-hats its groove of 16ths, a beat on the
-//!   left and a beat on the right;
+//!   left and a beat on the right; a battle it has too
+//!   gets its plain beat there (`beat`);
+//! - the bass and the drums are in front, the melody and chords behind them;
 //! - a soft pad holds the harmony where the song leaves room.
 //!
 //! What plays what is a recipe a game (`games/*.toml`). Everything heard is
@@ -21,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod arrange;
+pub mod beat;
 pub mod recipe;
 mod score;
 

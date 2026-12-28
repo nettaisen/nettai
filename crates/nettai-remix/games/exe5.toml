@@ -56,7 +56,7 @@ parts.t3 = { program = 65, role = "bass" }
 
 # Virus battle.
 [songs.21]
-floor = true
+beat = "floor"
 pad = true
 levels = { t0v7 = 109, t0v10 = 125, t0v19 = 76, t0v20 = 84, t0v22 = 111, t0v23 = 116, t0v28 = 117, t0v30 = 127, t1v2 = 112, t1v4 = 117, t1v24 = 105, t3v16 = 94, t3v17 = 73, t4v1 = 64, t4v26 = 118, drums = 85, pad = 43 }
 parts.t4v1 = { program = 27, shift = -24 }
@@ -64,12 +64,15 @@ parts.t4v26 = { program = 53, shift = -12 }
 
 # Boss battle.
 [songs.22]
+beat = "offbeat"
 pad = true
 levels = { t1v4 = 101, t1v12 = 116, t1v24 = 92, t2v5 = 106, t2v6 = 85, t2v23 = 111, t2v27 = 127, t2v28 = 119, t3v3 = 73, t3v16 = 74, t4v1 = 58, t4v26 = 65, t5v21 = 127, t5v22 = 94, t5v27 = 127, drums = 87, pad = 42 }
 parts.t4 = { program = 6, shift = -12 }
+parts.t1v12 = { program = 22 }
 
 # Final battle.
 [songs.23]
+beat = "backbeat"
 pad = true
 levels = { t1v5 = 108, t1v10 = 83, t1v19 = 73, t1v22 = 89, t1v23 = 112, t1v28 = 117, t1v52 = 84, t1v53 = 105, t2v4 = 108, t2v24 = 108, t3v5 = 111, t4v17 = 77, t5v1 = 55, t5v26 = 66, drums = 94, pad = 44 }
 parts.t5 = { program = 6, shift = -12 }

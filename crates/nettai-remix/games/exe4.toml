@@ -22,7 +22,7 @@ sample_49 = { program = 56, shift = 10 }
 sample_50 = { program = 71, shift = 10 }
 
 [kit]
-38 = "kick"
+38 = "snare"
 42 = "hat"
 43 = 76
 44 = 78
@@ -39,15 +39,21 @@ sample_50 = { program = 71, shift = 10 }
 66 = 89
 69 = "kick"
 70 = "kick"
-71 = "snare"
+71 = "kick"
 72 = "snare"
 
-# Virus battle: the first square leads, the second plays figures.
+# Virus battle, which the DS game has too: each note struck once, over a galloping bass; its
+# orchestra hits (84) only behind the melody, on the second square, and the sampled figures further back.
 [songs.20]
-floor = true
+beat = "floor"
 pad = true
-levels = { t2v2 = 78, t3v3 = 124, t4v5 = 121, t4v8 = 127, t5v1 = 61, t5v6 = 59, t6v4 = 67, t7v7 = 85, drums = 91, pad = 43 }
-parts.t5 = { program = 71, shift = -12 }
+levels = { t2v2 = 78, t3v3 = 100, t4v5 = 121, t4v8 = 127, t5v1 = 61, t5v6 = 42, t6v4 = 67, t7v7 = 85, drums = 91, pad = 43 }
+parts.t2 = { program = 58, shift = 12, role = "bass", join = true }
+parts.t4v5 = { program = 60, shift = -12, role = "lead", join = true }
+parts.t4v8 = { program = 60, shift = -12, role = "lead", join = true }
+parts.t5v1 = { program = 71, shift = -12, join = true }
+parts.t5v6 = { program = 84, shift = -12, join = true }
+parts.t6 = { program = 34, shift = -12 }
 parts.t7 = { program = 75, shift = -12 }
 
 # The title screen's. The second square is the first's echo, the game's own.

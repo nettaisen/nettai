@@ -1,5 +1,6 @@
 //! A game's song written for the DS game's instruments.
 
+use crate::beat::RUSH;
 use crate::recipe::{Drum, Instrument, Recipe, Role, Song};
 use crate::score::{self, Control, Note, Part, Score};
 use m4a::SongId;
@@ -17,6 +18,9 @@ const DELAY_VOLUME: f32 = 0.56;
 const DELAY_PAN: u8 = 112;
 /// A part's volume before its recipe gives one.
 const LEVEL: u8 = 80;
+/// What the melodies and chords keep of theirs: the DS game's mixes have the
+/// bass and the drums in front (3 dB, where the GBA's have them level).
+const BEHIND: f32 = 0.84;
 /// The kit's program, and its keys.
 const KIT: u16 = 0;
 const KICK: u8 = 84;
@@ -40,6 +44,15 @@ const GROOVE: [(u32, bool, u8); 13] = [
     (14, false, 100),
     (15, false, 60),
 ];
+/// Its fourth bar's second half: a 16th on the left, a 16th on the right.
+const GROOVE_TURN: [u8; 8] = [80, 60, 100, 60, 80, 60, 100, 60];
+/// The bars of a phrase, and the hits a song needs in the last one's second
+/// half to have a fill there.
+const PHRASE: u32 = 8;
+const FILL_FROM: usize = 4;
+/// The kit's toms, and those of a bar that is a break of the song's own: no beat goes over it.
+const TOMS: [u8; 5] = [87, 88, 89, 91, 93];
+const BREAK_FROM: usize = 3;
 /// The hi-hats a bar of the song's own needs for the groove to take it.
 const GROOVE_FROM: usize = 6;
 /// The held pad's program, and the lowest key it plays.
@@ -109,6 +122,33 @@ fn root(value: u8) -> u8 {
     (127.0 * (value.min(127) as f32 / 127.0).sqrt()).round() as u8
 }
 
+fn behind(level: u8) -> u8 {
+    (level as f32 * BEHIND).round() as u8
+}
+
+/// `notes` with each 16th struck again at once on its key as one note: the GBA's
+/// way to a hard start, which the DS game leaves out. A bass's only on the
+/// beat: its octaves above stay as they are.
+fn joined(notes: &[Note], role: Role, lead_in: u32) -> Vec<Note> {
+    let mut out: Vec<Note> = Vec::new();
+    // (Whether the last is one already.)
+    let mut whole = false;
+    for &note in notes {
+        let again = |last: &&mut Note| {
+            let on_beat = last.at % BEAT == lead_in % BEAT;
+            last.key == note.key && last.at + SIXTEENTH == note.at && (role != Role::Bass || on_beat)
+        };
+        if let Some(last) = out.last_mut().filter(|_| !whole).filter(again) {
+            last.length = SIXTEENTH + note.length;
+            whole = true;
+        } else {
+            out.push(note);
+            whole = false;
+        }
+    }
+    out
+}
+
 /// Song `id` of `sound` arranged by `recipe`; `None` if either lacks it.
 pub fn arrange(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<Sequence> {
     arrange_named(recipe, id, sound).map(|(sequence, _)| sequence)
@@ -131,7 +171,9 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
             let name = format!("t{n}v{program}");
             let named = plan.parts.get(&name).or_else(|| plan.parts.get(&format!("t{n}")));
             let Some(&instrument) = named.or_else(|| recipe.voices.get(&score::voice_name(&notes[0].voice))) else { continue };
-            let level = plan.levels.get(&name).copied().unwrap_or(LEVEL);
+            let own = plan.levels.get(&name).copied().unwrap_or(LEVEL);
+            let level = if instrument.role == Role::Bass { own } else { behind(own) };
+            let notes = if instrument.join { joined(&notes, instrument.role, plan.lead_in * 2) } else { notes };
             if instrument.role == Role::Backing {
                 chords.extend(notes.iter().filter(|n| n.length >= BEAT).map(|n| (n.at, n.at + n.length)));
             }
@@ -251,6 +293,9 @@ fn drums(score: &Score, recipe: &Recipe, plan: &Song) -> Option<Track> {
     for &hit in &hits {
         by_bar.entry(bar_of(hit.0)).or_default().push(hit);
     }
+    // The phrases go from the loop's first bar.
+    let first = form.loop_start.map_or(1, bar_of);
+    let place = |bar: u32| (bar + PHRASE * first - first) % PHRASE;
     let loudest = |what: Drum| hits.iter().filter(|h| h.1 == what).map(|h| h.2).max().unwrap_or(127) as f32;
     let (kick, snare) = (loudest(Drum::Kick), loudest(Drum::Snare));
     let mut w = Writer::new(form);
@@ -259,25 +304,40 @@ fn drums(score: &Score, recipe: &Recipe, plan: &Song) -> Option<Track> {
     let mut hit = |at: u32, key: u8, velocity: u8| w.add(at, Command::Note { key, velocity, length: SIXTEENTH });
     for (bar, own) in by_bar {
         let is_hat = |d: Drum| matches!(d, Drum::Hat | Drum::OpenHat);
-        let start = start_of(bar);
-        let groove = start.filter(|_| own.iter().filter(|h| is_hat(h.1)).count() >= GROOVE_FROM);
+        let is_tom = |d: Drum| matches!(d, Drum::Key(key) if TOMS.contains(&key));
+        let count = |is: &dyn Fn(Drum) -> bool| own.iter().filter(|h| is(h.1)).count();
+        let beat = plan
+            .beat
+            .zip(start_of(bar))
+            .filter(|_| count(&|d| d == Drum::Kick) >= 2 && count(&is_tom) < BREAK_FROM);
+        let groove = start_of(bar).filter(|_| beat.is_some() || count(&is_hat) >= GROOVE_FROM);
         if let Some(start) = groove {
-            for (n, open, velocity) in GROOVE {
+            let turns = beat.is_some() && place(bar) % 4 == 3;
+            for &(n, open, velocity) in GROOVE.iter().filter(|g| !turns || g.0 < 8) {
                 hit(start + n * SIXTEENTH, HATS[(n / 4 % 2) as usize][open as usize], velocity);
             }
+            for (n, velocity) in (0..).zip(GROOVE_TURN).filter(|_| turns) {
+                hit(start + (8 + n) * SIXTEENTH, HATS[(n % 2) as usize][0], velocity);
+            }
         }
-        let floor = start.filter(|_| plan.floor && own.iter().filter(|h| h.1 == Drum::Kick).count() >= 2);
-        if let Some(start) = floor {
-            (0..4).for_each(|beat| hit(start + beat * BEAT, KICK, 127));
+        if let Some((beat, start)) = beat {
+            let late = own.iter().filter(|h| h.0 >= start + BAR / 2 && (h.1 == Drum::Snare || is_tom(h.1))).count();
+            let fills = place(bar) == PHRASE - 1 && late >= FILL_FROM;
+            beat.kick().iter().for_each(|&(n, v)| hit(start + n * SIXTEENTH, KICK, v));
+            beat.snare()
+                .iter()
+                .filter(|h| !fills || h.0 < 8)
+                .for_each(|&(n, v)| hit(start + n * SIXTEENTH, SNARE, v));
+            RUSH.iter().filter(|_| fills).for_each(|&(n, v)| hit(start + n * SIXTEENTH, SNARE, v));
         }
         for (at, drum, velocity) in own {
             let hard = |of: f32, most: f32| (most * (velocity as f32 / of).sqrt()).round().min(127.0) as u8;
-            let beat = (at + BAR).saturating_sub(lead_in) / BEAT;
+            let side = ((at + BAR).saturating_sub(lead_in) / BEAT % 2) as usize;
             match drum {
                 Drum::Hat | Drum::OpenHat if groove.is_some() => {}
-                Drum::Kick if floor.is_some() => {}
-                Drum::Hat => hit(at, HATS[(beat % 2) as usize][0], hard(127.0, 100.0)),
-                Drum::OpenHat => hit(at, HATS[(beat % 2) as usize][1], hard(127.0, 100.0)),
+                Drum::Kick | Drum::Snare if beat.is_some() => {}
+                Drum::Hat => hit(at, HATS[side][0], hard(127.0, 100.0)),
+                Drum::OpenHat => hit(at, HATS[side][1], hard(127.0, 100.0)),
                 Drum::Kick => hit(at, KICK, hard(kick, 127.0)),
                 Drum::Snare => hit(at, SNARE, hard(snare, 110.0)),
                 Drum::Key(key) => hit(at, key, hard(127.0, 127.0)),
@@ -315,7 +375,7 @@ fn pad(score: &Score, recipe: &Recipe, plan: &Song, chords: &[(u32, u32)]) -> Op
     }
     let mut w = Writer::new(form);
     w.add(0, Command::Program(PAD));
-    w.add(0, Command::Volume(plan.levels.get("pad").copied().unwrap_or(PAD_LEVEL)));
+    w.add(0, Command::Volume(behind(plan.levels.get("pad").copied().unwrap_or(PAD_LEVEL))));
     let mut held: Option<(u32, u32, [u8; 2])> = None;
     let mut last = [60u8, 64u8];
     let mut start = plan.lead_in * 2;
