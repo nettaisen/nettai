@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# Plain `cargo run`, `build` and `test` are the app's; `-p` or `--workspace` for the rest.
+default-members = ["crates/nettai"]
 exclude = ["crates/nettai-luau/wasm/libc"]
 
 [workspace.package]
