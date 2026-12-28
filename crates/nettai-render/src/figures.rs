@@ -18,6 +18,12 @@ const SMOOTH: f32 = 24.0;
 /// The least of an enclosed piece of paper (between an arm and the body) taken out, in pixels.
 const PIECE: usize = 250;
 
+/// The least of a figure apart from the rest (a spark), in pixels.
+const SPECK: usize = 40;
+
+/// The most of a bit of paper between the tips of its lines, in pixels.
+const TIP: usize = 12;
+
 /// The part of `i` from `left` and `top`, `width` by `height`; past its sides, clear.
 pub fn part(i: &Image, left: i32, top: i32, width: u32, height: u32) -> Image {
     let mut rgba = vec![0; 4 * (width * height) as usize];
@@ -80,10 +86,20 @@ fn paper(i: &Image) -> (usize, usize, usize, usize) {
     (l + edge, t + edge, r.saturating_sub(l + 2 * edge), b.saturating_sub(t + 2 * edge))
 }
 
+/// How a figure is drawn on its paper.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Drawn<'a> {
+    /// It has nothing the paper shows through, but light parts with no line about them.
+    pub solid: bool,
+    /// It is in dark smoke.
+    pub smoke: bool,
+    /// Pixels in white parts of its own with lines about them, which would be taken for the paper behind it.
+    pub white: &'a [[u32; 2]],
+}
+
 /// The figure of an illustration, where it is in it: clear where its paper was, and part clear where the paper showed
-/// through (a glow, smoke, the edge of a line), unless it is `solid`; `smoke`: it is in dark smoke. The paper is white, or
-/// gray by rows.
-pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
+/// through (a glow, smoke, the edge of a line). The paper is white, or gray by rows.
+pub fn figure(i: &Image, Drawn { solid, smoke, white }: Drawn) -> Image {
     let light = match (solid, smoke) {
         (true, _) => SOLID,
         (_, true) => SMOKE,
@@ -111,10 +127,10 @@ pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
         if g > 245.0 {
             return (least > light).then(|| ((g - least).max(0.0) / (g - light)).min(1.0));
         }
-        // (On gray, the light is yellow: lightning.)
+        // (On gray, the light is yellow, and nearly white where it is brightest: lightning.)
         let bare = most - g < 7.0 && g - least < 7.0;
         let yellow = p[0] - p[2] > 5.0 && p[1] - p[2] > 5.0 && (p[0] - p[1]).abs() < 46.0 && p[0].min(p[1]) > g - 8.0;
-        (bare || yellow).then(|| ((most - least - 4.0) / 190.0).clamp(0.0, 1.0))
+        (bare || yellow).then(|| ((most - least - 4.0) / 190.0).max((least - g - 7.0) / (248.0 - g)).clamp(0.0, 1.0))
     };
     let bare = |at: usize| pixel(at).iter().all(|v| (v - ground[at / w]).abs() < 4.0);
     let beside = |at: usize| {
@@ -154,9 +170,18 @@ pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
             }
         }
     }
+    // The pixels at most two from one.
+    let around = |at: usize| {
+        let (x, y) = (at % w, at / w);
+        (y.saturating_sub(2)..=(y + 2).min(h - 1)).flat_map(move |y| (x.saturating_sub(2)..=(x + 2).min(w - 1)).map(move |x| y * w + x))
+    };
+    let corners = |at: usize| around(at).filter(move |&n| (n % w).abs_diff(at % w) == 1 && (n / w).abs_diff(at / w) == 1);
     // The paper within the figure's lines: bare, and with dark lines about most of it (white of the figure's own is
     // shaded somewhere).
     let mut looked = seen.clone();
+    // (And a few pixels of it between the tips of the lines, corner to corner with the paper about the figure:
+    // white of its own has a line between.)
+    let mut tips = Vec::new();
     for start in 0..w * h {
         if looked[start] || !bare(start) {
             continue;
@@ -178,26 +203,62 @@ pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
                 lines += (1..=4).any(|k| usize::try_from(at as isize + k * step).is_ok_and(|far| far < w * h && pixel(far).iter().all(|&v| v < 110.0))) as usize;
             }
         }
-        if piece.len() > PIECE && 20 * lines > 17 * edges {
+        let own = white.iter().any(|&[x, y]| piece.iter().any(|&at| (left + at % w, top + at / w) == (x as usize, y as usize)));
+        if !own && piece.len() > PIECE && 20 * lines > 17 * edges {
             flood(piece, &mut seen, &mut cover);
+        } else if !smoke && piece.len() < TIP && piece.iter().any(|&at| corners(at).any(|n| seen[n] && bare(n))) {
+            tips.extend(piece);
         }
+    }
+    for at in tips {
+        cover[at] = 0.0;
+        seen[at] = true;
+    }
+    // Specks of the paper that aren't quite its color.
+    let mut looked: Vec<bool> = cover.iter().map(|&c| c < 0.02).collect();
+    let mut specks = Vec::new();
+    for start in 0..w * h {
+        if std::mem::replace(&mut looked[start], true) {
+            continue;
+        }
+        let mut piece = vec![start];
+        let mut next = 0;
+        while let Some(&at) = piece.get(next) {
+            next += 1;
+            for n in beside(at) {
+                if !std::mem::replace(&mut looked[n], true) {
+                    piece.push(n);
+                }
+            }
+        }
+        if piece.len() < SPECK {
+            specks.extend(piece);
+        }
+    }
+    for at in specks {
+        cover[at] = 0.0;
+        seen[at] = true;
     }
     // A pixel on the edge of a dark line is some of the line's and some of the paper's: the line's color, part clear. (In
     // smoke, what is beside the line is the smoke.)
     let line = |at: usize| -> Option<(f32, [f32; 3])> {
-        let (x, y, p, g) = (at % w, at / w, pixel(at), ground[at / w]);
+        let (p, g) = (pixel(at), ground[at / w]);
         if smoke || g <= 245.0 || bare(at) || !(seen[at] || beside(at).any(|n| seen[n])) {
             return None;
         }
         // (Such an edge is two pixels at most.)
-        let near = (y.saturating_sub(2)..=(y + 2).min(h - 1)).flat_map(|y| (x.saturating_sub(2)..=(x + 2).min(w - 1)).map(move |x| y * w + x));
-        let dark = near.map(pixel).min_by(|a, b| a.iter().sum::<f32>().total_cmp(&b.iter().sum()))?;
+        let dark = around(at).map(pixel).min_by(|a, b| a.iter().sum::<f32>().total_cmp(&b.iter().sum()))?;
         let share = ((3.0 * g - p.iter().sum::<f32>()) / (3.0 * g - dark.iter().sum::<f32>())).clamp(0.0, 1.0);
         let mixed = (0..3).all(|c| (g + (dark[c] - g) * share - p[c]).abs() < 24.0);
-        (dark.iter().all(|&v| v < 70.0) && share < 0.95 && mixed).then_some((share, dark))
+        // (A gray one has bare paper beside it: gray smoke fades into it.)
+        let lined = dark.iter().all(|&v| v < 70.0) || dark.iter().all(|&v| v < 150.0) && around(at).any(bare);
+        (lined && share < 0.95 && mixed).then_some((share, dark))
     };
     for (at, &c) in cover.iter().enumerate() {
         let (p, g) = (pixel(at), ground[at / w]);
+        if c == 0.0 {
+            continue;
+        }
         if let Some((share, dark)) = line(at) {
             out.rgba[4 * ((top + at / w) * width + left + at % w)..][..4].copy_from_slice(&[dark[0] as u8, dark[1] as u8, dark[2] as u8, (share * 255.0).round() as u8]);
             continue;
@@ -458,15 +519,33 @@ mod tests {
     /// The paper is clear about the figure and within it, its lines aren't, and light on the paper is in part.
     #[test]
     fn a_figure_is_without_its_paper() {
-        let f = figure(&ring(), false, false);
+        let f = figure(&ring(), Drawn::default());
         assert_eq!((at(&f, 30, 20)[3], at(&f, 80, 60)[3], at(&f, 2, 2)[3]), (0, 0, 0));
         assert_eq!(at(&f, 80 + 23, 60), [10, 10, 10, 255]);
         let glow = at(&f, 80 + 29, 60);
         assert!((100..160).contains(&glow[3]) && glow[0] == 255 && glow[1] < 120, "{glow:?}");
-        assert_eq!(at(&figure(&ring(), true, false), 80 + 29, 60), [255, 180, 180, 255]);
+        assert_eq!(at(&figure(&ring(), Drawn { solid: true, ..Default::default() }), 80 + 29, 60), [255, 180, 180, 255]);
     }
 
     /// Dark smoke about a figure is as clear as it is light, and the figure in it is whole.
+    /// White of a figure's own with a line about it stays, where a gap in the figure doesn't.
+    #[test]
+    fn a_figure_keeps_its_own_white() {
+        // A square with a black line, 60 wide, and a white one within it with another.
+        let mut i = Image { width: 100, height: 100, rgba: vec![255; 40_000] };
+        for (at, p) in i.rgba.chunks_exact_mut(4).enumerate() {
+            let far = (at % 100).abs_diff(50).max((at / 100).abs_diff(50));
+            if (12..30).contains(&far) {
+                p[..3].fill(0);
+            }
+        }
+        let alpha = |i: &Image| i.rgba[4 * (50 * 100 + 50) + 3];
+        assert_eq!(alpha(&figure(&i, Drawn::default())), 0);
+        let kept = figure(&i, Drawn { white: &[[50, 50]], ..Default::default() });
+        assert_eq!(alpha(&kept), 255);
+        assert_eq!(kept.rgba[4 * (2 * 100 + 2) + 3], 0);
+    }
+
     #[test]
     fn smoke_is_clear_as_it_is_light() {
         let (w, h) = (200usize, 200usize);
@@ -479,7 +558,7 @@ mod tests {
             }
         };
         let i = Image { width: w as u32, height: h as u32, rgba: (0..w * h).flat_map(|at| [gray(at) as u8, gray(at) as u8, gray(at) as u8, 255]).collect() };
-        let f = figure(&i, false, true);
+        let f = figure(&i, Drawn { smoke: true, ..Default::default() });
         assert_eq!((at(&f, 100, 100), at(&f, 100 + 23, 100)), ([90, 90, 90, 255], [5, 5, 5, 255]));
         let (dark, light) = (at(&f, 100 + 32, 100)[3], at(&f, 100 + 55, 100)[3]);
         assert!((180..250).contains(&dark) && (20..110).contains(&light), "{dark} {light}");
@@ -523,7 +602,7 @@ mod tests {
     /// A place's shape: clear past its slant and its corner, opaque between.
     #[test]
     fn a_picture_is_cut_to_its_place() {
-        let s = striped(&figure(&ring(), false, false), 0x804020, Shape { width: 60, height: 30, slant: 12, corner: 8, faint: false });
+        let s = striped(&figure(&ring(), Drawn::default()), 0x804020, Shape { width: 60, height: 30, slant: 12, corner: 8, faint: false });
         assert_eq!((s.width, s.height), (60, 30));
         assert_eq!((at(&s, 0, 0)[3], at(&s, 59, 29)[3], at(&s, 30, 15)[3], at(&s, 59, 0)[3]), (0, 0, 255, 255));
     }

@@ -33,6 +33,9 @@ pub struct Portrait {
     pub picture: Numbered,
     #[serde(flatten)]
     pub shown: Shown,
+    /// Of a figure, pixels in white parts of its own with lines about them, which would be taken for its paper.
+    #[serde(default)]
+    pub white: Vec<[u32; 2]>,
     /// The closer part shown where a small face goes.
     #[serde(default)]
     pub face: Option<Head>,
@@ -65,7 +68,11 @@ pub struct Cutout {
     /// Its own head, `tall` as the head is.
     pub head: Head,
     #[serde(default)]
+    pub solid: bool,
+    #[serde(default)]
     pub smoke: bool,
+    #[serde(default)]
+    pub white: Vec<[u32; 2]>,
 }
 
 /// How many times as tall as the head a form's `face` is.
