@@ -523,6 +523,12 @@ the collection installed. The primitives name no chip and no game: a game's `ext
 gallery, its numbering and the chips that take another's, and `@exelib/extract/redrawn` goes through them (since
 content line 0.32).
 
+The collection's other pictures of a game's things are stated the same way, as the graphics' `collection`
+(`CollectionPictures`): the patch cards as printed, by number; the groups of illustrations its `portraits.toml` names;
+and where the forms' faces are on the sheets of the collection's own Cross window (EXE6's alone). The host has no table
+of any game's: `nettai_extract::gallery` reads a file by its group and number, and cuts the faces off the sheet it is
+told of.
+
 ### 3.9 Data the recipe reads
 
 ```luau
@@ -546,6 +552,7 @@ local recipe: Recipe = {
                 backgrounds = backgrounds(set.BR6E),
                 hud = hud(set, names),
                 custom = custom(set, names),
+                collection = redrawn.collection(),
             },
             sound = { from = set.BR6E },
         }

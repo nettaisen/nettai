@@ -145,9 +145,10 @@ impl Pictures {
         }
         let game = &self.ready.loaded.game;
         // (The small one is 644 wide.)
-        let file = game.gallery.as_ref().and_then(|g| g.patch_card(&game.name, number.into(), width > 644));
-        let made = file.and_then(|f| {
-            let card = f.and_then(|f| nettai_extract::chip_art::patch_card(&f)).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
+        let printed = game.graphics.collection.patch_cards.get(&number.into());
+        let printed = printed.and_then(|card| if width > 644 { card.large.as_ref() } else { card.small.as_ref() });
+        let made = game.gallery.as_ref().zip(printed).and_then(|(gallery, printed)| {
+            let card = nettai_extract::chip_art::patch_card(gallery, printed).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
             let w = width.clamp(1, card.width);
             Some(image(Some(chip_pictures::scaled(&card, w as usize, (w * card.height).div_ceil(card.width) as usize))))
         });

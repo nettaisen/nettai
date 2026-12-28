@@ -10,7 +10,7 @@ use nettai_extract::gallery::Gallery;
 use nettai_render::chip_pictures::ChipPictures;
 use nettai_render::figures::{self, Shape};
 use nettai_render::pictures::Image;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -46,6 +46,8 @@ pub struct Portraits {
     /// Which picture is whose.
     table: nettai_content::portraits::Portraits,
     gallery: Option<Arc<Gallery>>,
+    /// The groups of its illustrations, by the names the table calls them (the recipe's).
+    illustrations: BTreeMap<String, u32>,
     chips: Option<Arc<ChipPictures>>,
     sources: Mutex<HashMap<String, Slot>>,
     /// [`Portraits::want`]'s thread is done.
@@ -58,7 +60,7 @@ impl Portraits {
             log::warn!("{}'s portraits: {why}", game.name);
             Default::default()
         });
-        Portraits { table, gallery: game.gallery.clone(), chips: game.chip_pictures.clone(), sources: Default::default(), unpacked: Default::default() }
+        Portraits { table, gallery: game.gallery.clone(), illustrations: game.graphics.collection.illustrations.clone(), chips: game.chip_pictures.clone(), sources: Default::default(), unpacked: Default::default() }
     }
 
     fn entry(&self, whose: Whose) -> Option<&Portrait> {
@@ -163,7 +165,7 @@ impl Portraits {
             return Some(Source::Scene { image: self.chips.as_ref()?.get(key)?.image, focus: CHIP_FOCUS });
         };
         let Numbered { set, number } = &entry.picture;
-        let file = gallery.picture(set, *number)?;
+        let file = gallery.picture(*self.illustrations.get(set)?, *number)?;
         let image = file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()?;
         let head = entry.face.filter(|_| matches!(whose, Whose::Face(_)));
         Some(match entry.shown {

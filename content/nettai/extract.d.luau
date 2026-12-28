@@ -382,6 +382,31 @@ export type Background = {
     anims: { GfxAnim }?,
 }
 
+-- A sheet of bars with the forms' faces on them, in one of the Legacy Collection's games' own archives.
+export type FaceSheet = {
+    -- The archive's name (`exe6`, of `exe6.dat`) and the file's path in it: the sheet is a square of BGRA, `width`
+    -- wide, at the file's end.
+    archive: string,
+    file: string,
+    width: number,
+    -- A face's width and height; and the bar's two colors under them (RGB), the darker first.
+    size: { number },
+    bar: { { number } },
+    -- Each form's, in the order the version lists them, by left and top: under the cursor; there once the form is used
+    -- (in gray, by which they are cut off the bar); and off the cursor.
+    faces: { { chosen: { number }, used: { number }, other: { number } } },
+}
+
+-- The Legacy Collection's own pictures of a game's things. (A chip's is with the chip: `ChipArt.redrawn`.)
+export type CollectionPictures = {
+    -- The patch cards as they were printed, by number.
+    patch_cards: { [number]: { small: Art?, large: Art? } }?,
+    -- The groups of illustrations the game's portraits.toml names, each as `art.gallery` takes one.
+    illustrations: { [string]: number }?,
+    -- By version.
+    form_faces: { [string]: FaceSheet }?,
+}
+
 export type Graphics = {
     sprites: { Sheet }?,
     field: Field?,
@@ -389,6 +414,7 @@ export type Graphics = {
     backgrounds: { [number]: Background, n: number }?,
     hud: Hud?,
     custom: CustomScreen?,
+    collection: CollectionPictures?,
 }
 
 -- The names the pack's assets are written under, by the game's numbers.

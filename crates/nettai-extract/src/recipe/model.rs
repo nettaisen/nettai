@@ -21,6 +21,8 @@
 
 use super::prims::{ArtHandle, FontHandle, GfxAnimHandle, MapHandle, RomHandle, SheetHandle, TilesHandle};
 use crate::rom::Rom;
+use nettai_assets::Redrawn;
+use nettai_assets::collection::{CollectionPictures, FacePlaces, FaceSheet, PrintedCard};
 use nettai_assets::*;
 use crate::names::AssetNames;
 use nettai_luau::mlua::{Function, Table, Value};
@@ -441,10 +443,63 @@ fn bundle(v: &Value, path: &str) -> R<Bundle> {
         f.set("field", &mut b.field, field)?;
         f.set("backgrounds", &mut b.backgrounds, |v, p| holey(v, p, background))?;
         f.set("hud", &mut b.hud, hud)?;
-        f.set("custom", &mut b.custom, custom)
+        f.set("custom", &mut b.custom, custom)?;
+        f.set("collection", &mut b.collection, collection)
     })?;
     b.sprites = sheets;
     Ok(b)
+}
+
+// ---- The Legacy Collection's own pictures -------------------------------------------------------
+
+fn art(v: &Value, path: &str) -> R<std::sync::Arc<Redrawn>> {
+    handle(v, path, "Art", |a: &ArtHandle| a.0.clone())
+}
+
+fn collection(v: &Value, path: &str) -> R<CollectionPictures> {
+    record(v, path, |f, c: &mut CollectionPictures| {
+        f.set("patch_cards", &mut c.patch_cards, |v, p| {
+            by_number(v, p, |v, p| {
+                record(v, p, |f, card: &mut PrintedCard| {
+                    f.opt("small", &mut card.small, art)?;
+                    f.opt("large", &mut card.large, art)
+                })
+            })
+        })?;
+        f.set("illustrations", &mut c.illustrations, |v, p| by_name(v, p, int))?;
+        f.set("form_faces", &mut c.form_faces, |v, p| by_name(v, p, face_sheet))
+    })
+}
+
+/// A sheet of faces: its archive a name alone, and every face on it.
+fn face_sheet(v: &Value, path: &str) -> R<FaceSheet> {
+    let sheet = record(v, path, |f, s: &mut FaceSheet| {
+        f.set("archive", &mut s.archive, string)?;
+        f.set("file", &mut s.file, string)?;
+        f.set("width", &mut s.width, int)?;
+        f.set("size", &mut s.size, |v, p| array(v, p, int))?;
+        f.set("bar", &mut s.bar, |v, p| array(v, p, |v, p| array(v, p, int)))?;
+        f.set("faces", &mut s.faces, |v, p| {
+            list(v, p, |v, p| {
+                record(v, p, |f, x: &mut FacePlaces| {
+                    f.set("chosen", &mut x.chosen, |v, p| array(v, p, int))?;
+                    f.set("used", &mut x.used, |v, p| array(v, p, int))?;
+                    f.set("other", &mut x.other, |v, p| array(v, p, int))
+                })
+            })
+        })
+    })?;
+    if sheet.archive.is_empty() || !sheet.archive.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(format!("{path}.archive: {:?} isn't an archive's name", sheet.archive));
+    }
+    let on = |[x, y]: [u16; 2]| u32::from(x) + u32::from(sheet.size[0]) <= sheet.width.into() && u32::from(y) + u32::from(sheet.size[1]) <= sheet.width.into();
+    if sheet.size.contains(&0) || !sheet.faces.iter().all(|f| on(f.chosen) && on(f.used) && on(f.other)) {
+        return Err(format!("{path}.faces: a face isn't on the sheet"));
+    }
+    if sheet.bar.iter().any(|c| c[0] <= c[2]) || sheet.bar[0][0] == sheet.bar[1][0] {
+        return Err(format!("{path}.bar: its colors tell no gray face from it"));
+    }
+    Ok(sheet)
 }
 
 // ---- Field and backgrounds -------------------------------------------------------------------
@@ -768,7 +823,7 @@ fn custom(v: &Value, path: &str) -> R<CustomScreen> {
                     f.set("key", &mut a.key, string)?;
                     f.set("picture", &mut a.picture, picture)?;
                     f.opt("version", &mut a.version, string)?;
-                    f.opt("redrawn", &mut a.redrawn, |v, p| handle(v, p, "Art", |a: &ArtHandle| a.0.clone()))
+                    f.opt("redrawn", &mut a.redrawn, art)
                 })
             })
         })?;

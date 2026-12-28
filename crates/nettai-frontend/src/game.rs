@@ -27,7 +27,7 @@ pub use nettai_content::report::Report;
 use nettai_content_api::AssetIndex;
 pub use nettai_extract::RomSource;
 use nettai_extract::chip_art::ChipArts;
-use nettai_extract::gallery::{FormPortrait, Gallery};
+use nettai_extract::gallery::Gallery;
 use nettai_extract::{Extraction, Recipe};
 use nettai_render::chip_pictures::ChipPictures;
 use nettai_render::form_portraits::FormPortraits;
@@ -292,7 +292,7 @@ impl Game {
             };
         }
         let bundle = Arc::new((*self.graphics).clone().for_language(lang));
-        let form_portraits = self.gallery.clone().map(|gallery| Arc::new(form_portraits(&self.name, gallery, &self.content)));
+        let form_portraits = self.gallery.clone().map(|gallery| Arc::new(form_portraits(gallery, self.graphics.clone())));
         Ok(Graphics { bundle, strings, form_portraits, others: self.others.clone(), numbers: self.numbers.clone(), chip_pictures: self.chip_pictures.clone(), report })
     }
 
@@ -302,15 +302,14 @@ impl Game {
     }
 }
 
-/// The faces `gallery` has of the forms of game `name`'s versions.
-fn form_portraits(name: &str, gallery: Arc<Gallery>, content: &Content) -> FormPortraits {
-    let versions: std::collections::BTreeSet<String> = content.defs.forms.iter().filter_map(|f| f.record.version.clone()).collect();
-    let name = name.to_string();
+/// The faces of the forms `gallery` has, as these graphics state them.
+fn form_portraits(gallery: Arc<Gallery>, graphics: Arc<Bundle>) -> FormPortraits {
+    let versions: Vec<String> = graphics.collection.form_faces.keys().cloned().collect();
     FormPortraits::new(versions, move |version| {
-        let faces = gallery.form_portraits(&name, version)?;
-        let [width, height] = FormPortrait::SIZE.map(|n| n as u32);
+        let sheet = graphics.collection.form_faces.get(version)?;
+        let [width, height] = sheet.size.map(u32::from);
         let image = |rgba| nettai_render::pictures::Image { width, height, rgba };
-        Some(faces.map(|faces| faces.into_iter().map(|n| [n.chosen, n.used, n.other].map(image)).collect()))
+        Some(gallery.form_portraits(sheet).map(|faces| faces.into_iter().map(|n| [n.chosen, n.used, n.other].map(image)).collect()))
     })
 }
 

@@ -44,13 +44,21 @@ impl ChipArts {
 
     fn made(&self, redrawn: &Redrawn) -> Result<Image, String> {
         match redrawn {
-            Redrawn::File(path) => nettai_files::read(path).map_err(|e| e.to_string()).and_then(|png| unpacked(&png)).map_err(|e| format!("{}: {e}", path.display())),
-            Redrawn::Gallery(hash) => unpacked(&self.gallery.file(*hash).ok_or("the gallery has no such picture")??),
+            Redrawn::File(_) | Redrawn::Gallery(_) => unpacked(&png(&self.gallery, redrawn)?),
             Redrawn::Recolored { of, from, to } => {
                 let recolor = small(from).zip(small(to)).and_then(|(from, to)| Recolor::between(&from, &to));
                 Ok(recolor.ok_or("its picture in the game is no other's in other colors")?.of(self.made(of)?))
             }
         }
+    }
+}
+
+/// The PNG file a picture is, `gallery` the gallery it may be in.
+fn png(gallery: &Gallery, picture: &Redrawn) -> Result<Vec<u8>, String> {
+    match picture {
+        Redrawn::File(path) => nettai_files::read(path).map_err(|e| format!("reading {}: {e}", path.display())),
+        Redrawn::Gallery(hash) => gallery.file(*hash).ok_or("the gallery has no such picture")?,
+        Redrawn::Recolored { .. } => Err("it is made of another".into()),
     }
 }
 
@@ -176,8 +184,12 @@ fn icon(file: &[u8]) -> Result<Image, String> {
     Ok(out)
 }
 
-/// A patch card's PNG file's card, without the black it is in.
-pub fn patch_card(file: &[u8]) -> Result<Image, String> {
+/// A patch card's picture's card, without the black it is in.
+pub fn patch_card(gallery: &Gallery, picture: &Redrawn) -> Result<Image, String> {
+    card(&png(gallery, picture)?)
+}
+
+fn card(file: &[u8]) -> Result<Image, String> {
     cut(file, |w, h| {
         let (left, top) = (w * 39 / 400, h * 3 / 50);
         Some((left, top, w - 2 * left, h - 2 * top))
@@ -271,7 +283,7 @@ mod tests {
     /// A card without the black it is in, small and large in one shape.
     #[test]
     fn a_patch_card_is_cut_out() {
-        let [small, large] = [(800, 450), (1920, 1080)].map(|(w, h)| patch_card(&png(w, h)).unwrap());
+        let [small, large] = [(800, 450), (1920, 1080)].map(|(w, h)| card(&png(w, h)).unwrap());
         assert_eq!((small.width, small.height), (644, 396));
         assert!((small.width * large.height).abs_diff(large.width * small.height) < 2 * large.width);
     }

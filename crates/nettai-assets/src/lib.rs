@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod collection;
 pub mod custom;
 pub mod letters;
 pub mod lettering;
@@ -68,6 +69,8 @@ pub struct Bundle {
     pub hud: Hud,
     /// The custom screen's (empty in a game's graphics that predates it).
     pub custom: CustomScreen,
+    /// The Legacy Collection's own pictures of its things.
+    pub collection: collection::CollectionPictures,
 }
 
 impl Bundle {
