@@ -27,6 +27,10 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
         return (lines, if trap == "anti_sword" { &[("invisible", "*"), ("anti_sword", "*")] } else { &[("invisible", "*"), ("anti_damage", "*")] });
     }
     // (`NETTAI_TOUR_DECK=cuts`: navis that dim the battle, on both sides.)
+    // (`NETTAI_TOUR_DECK=beasts`: EXE6's Gregar and Falzar, as `cuts`.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "beasts") {
+        return ("cybeast = \"falzar_beast\"\n", &[("gregar", "X"), ("falzar", "X")]);
+    }
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts") {
         let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
         return (lines, &[("protoman", "B"), ("roll", "R"), ("invisible", "*")]);
@@ -344,7 +348,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }
         return;
     }
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts" || d == "traps") {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts" || d == "traps" || d == "beasts") {
         // (Each cuts in on the other as long as they have a chip to: a shot of every few frames there is a band.)
         add(
             SETTLE,
@@ -377,8 +381,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                             player.tick(if mine { held } else { Keys::empty() });
                         }
                     }
+                    let bare = player.battle().hud_hidden.gauge;
                     drop(a);
-                    // (And its way out, and the traps set.)
+                    // (And its way out, the traps set, a chip that attacks after, and a beast.)
+                    let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::AttacksAfter(_)));
                     let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
                     let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming();
                     if step % 2 == 0 && shots.get() < 90 && up {

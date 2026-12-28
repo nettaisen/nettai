@@ -1016,6 +1016,60 @@ fn the_next_chip_says_it_cuts_in() {
     }
 }
 
+/// The chip that was cut in on is under its user's plate from the last telop's end, and says when it attacks.
+#[test]
+fn a_chip_cut_in_on_attacks_after() {
+    for (game, chip) in [("exe4", "anti_sword"), ("exe5", "anti_damage"), ("exe6", "anti_damage"), ("exe6", "invisible")] {
+        let mut p = player(game, &[(chip, "*")], "", WIDE);
+        p.live_mut().unwrap().set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
+        until(&mut p, "the custom screen", chooses);
+        click(&mut p, Target::Slot(0));
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        let after = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::AttacksAfter(k)).map(|i| (k, i.on)));
+        let telop = |p: &Player| item(p, |i| matches!(i.kind, Kind::Dimming(_) | Kind::CutIn(_))).is_some();
+        press(&mut p, Keys::A);
+        until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Dimming(0) && i.value > 0).is_some());
+        for held in [Keys::A, Keys::A, Keys::empty()] {
+            p.live_mut().unwrap().set_second_pad(Some(held));
+            p.tick(Keys::empty());
+        }
+        let mut said = Vec::new();
+        while p.battle().is_dimmed() {
+            let now = after(&p);
+            assert!(!(telop(&p) && now.is_some()), "{game}: not with a telop");
+            if now.is_some() && said.last() != Some(&now) {
+                said.push(now);
+            }
+            p.tick(Keys::empty());
+        }
+        assert_eq!(said, [Some((0, false)), Some((0, true))], "{game} {chip}");
+        assert_eq!(after(&p), None);
+    }
+}
+
+/// Gregar and Falzar hide the plates, the strip, Custom and the hand while they play; a finger's buttons stay.
+#[test]
+fn a_beast_hides_the_deck() {
+    for chip in ["gregar", "falzar"] {
+        for room in ROOMS {
+            let mut p = player("exe6", &[(chip, "X")], "", room);
+            until(&mut p, "the custom screen", chooses);
+            click(&mut p, Target::Slot(0));
+            click(&mut p, Target::Slot(OK_SLOT));
+            until(&mut p, "the fight", fights);
+            press(&mut p, Keys::A);
+            let has = |p: &Player, kind: Kind| item(p, |i| i.kind == kind).is_some();
+            until(&mut p, "the beast", |p| p.battle().hud_hidden.gauge);
+            assert!(!has(&p, Kind::Me) && !has(&p, Kind::Foe) && !has(&p, Kind::Custom));
+            assert!(p.deck_items().iter().all(|i| !matches!(i.kind, Kind::Gauge | Kind::Clock) || i.hidden));
+            assert_eq!(has(&p, Kind::Next), room.touch);
+            until(&mut p, "its end", |p| !p.battle().hud_hidden.gauge);
+            assert!(has(&p, Kind::Me) && has(&p, Kind::Foe) && has(&p, Kind::Next) && item(&p, |i| i.kind == Kind::Gauge).is_some_and(|i| !i.hidden));
+        }
+    }
+}
+
 /// A telop that can't be cut in on (a trap's that springs) has no bar from its first tick to its last.
 #[test]
 fn a_telop_with_no_cut_in_has_no_bar() {

@@ -114,6 +114,10 @@ pub enum Kind {
     Dimming(u8),
     /// Whose cut-in is taken, while its telop waits for the other's to end.
     CutIn(u8),
+    /// The chip that was cut in on, which attacks after the cut-in, under its
+    /// user's plate (0 the player's, 1 the other's): `on` as it does. Which
+    /// it is its telop said (`Dimming`).
+    AttacksAfter(u8),
     /// The turn, written on the gauge.
     Clock,
     /// The custom gauge, the strip at the top (`most` 0: it has nothing to
@@ -671,9 +675,13 @@ impl Deck {
         let party = crate::party::view(b, side).is_some();
         let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
+        // (A chip can hide the game's gauge while it plays: Gregar and Falzar.
+        // Then nothing of the deck is there but a finger's buttons: the HP
+        // goes too, which the game leaves.)
+        let bare = b.hud_hidden.gauge || b.hud_hidden.level_gauge;
         // The plates.
         let most = |side: u8| b.player(side).map_or(0, |r| b.objects.get(r).max_hp as i32);
-        if let Some((value, tone)) = hp[0].filter(|_| !b.hud_hidden.hp_box) {
+        if let Some((value, tone)) = hp[0].filter(|_| !b.hud_hidden.hp_box && !bare) {
             // (One its telop didn't name to its player either isn't named here.)
             let set = b.linked[side as usize & 1].chip;
             out.push(Item { value: value as i32, most: most(side), tone, on: set.is_some(), fresh: b.sets_trap(side), chip: set.filter(|_| !b.trap_set[side as usize & 1].unnamed), ..Item::new(Kind::Me, places.me) });
@@ -686,12 +694,15 @@ impl Deck {
         let (value, tone) = hp[1].filter(|_| !blind).map_or((-1, 0), |(v, t)| (v as i32, t));
         // (That something is set, and no more: the game shows "????".)
         let set = b.linked[(side ^ 1) as usize & 1].chip.is_some();
-        out.push(Item { value, tone, most: most(side ^ 1), on: set, fresh: b.sets_trap(side ^ 1), ..Item::new(Kind::Foe, places.foe) });
+        if !bare {
+            out.push(Item { value, tone, most: most(side ^ 1), on: set, fresh: b.sets_trap(side ^ 1), ..Item::new(Kind::Foe, places.foe) });
+        }
         self.telops(b, side, &places, &mut out);
         // (No switch is made while the player's own chip dims the battle, the
-        // time its telop is up: but upright, the telop has their place.)
-        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| i.kind == Kind::Dimming(0));
-        if party && !covered {
+        // time its telop is up or it is still to attack: but upright, the
+        // telop has their place.)
+        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| matches!(i.kind, Kind::Dimming(0) | Kind::AttacksAfter(0)));
+        if party && !covered && !bare {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
@@ -724,12 +735,12 @@ impl Deck {
         };
         let turns_left = if begun && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
         let says = b.announcement_for(side);
-        let hidden = says.is_some() || b.is_decided();
+        let hidden = says.is_some() || b.is_decided() || bare;
         out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, hidden, ..Item::new(Kind::Gauge, places.strip) });
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
         // (Upright the button is clear of a banner.)
-        let covered = hidden && self.room.shape != Shape::Upright;
+        let covered = bare || hidden && self.room.shape != Shape::Upright;
         if p.is_none() && !covered && (ready || !self.room.tabbed()) {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
@@ -745,6 +756,7 @@ impl Deck {
         }
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
+            None if bare && !self.room.touch => {}
             None => self.fight(b, side, fighting, &places, &mut out),
         }
         if let Some(says) = says {
@@ -779,6 +791,11 @@ impl Deck {
         }
         if let Some(who) = b.cutting_in() {
             out.push(Item::new(Kind::CutIn(u8::from(who != side & 1)), places.dimming));
+        }
+        // (Not while a beast plays: it comes as it attacks.)
+        if let Some((who, now)) = b.attacks_after().filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
+            let k = u8::from(who != side & 1);
+            out.push(Item { on: now, ..Item::new(Kind::AttacksAfter(k), places.telops[k as usize]) });
         }
     }
 

@@ -413,6 +413,19 @@ impl Battle {
         (self.is_dimmed() && to_come && matches!(other.state, DimmingState::ShowingName | DimmingState::Waiting)).then_some(side)
     }
 
+    /// The side whose chip was cut in on and is still to attack once the cut-in has, and whether it does now (it has no
+    /// telop of its own for that); none while either's telop is still to end.
+    pub fn attacks_after(&self) -> Option<(u8, bool)> {
+        use crate::dimming::DimmingState::{Ending, Running, Waiting};
+        [0u8, 1].into_iter().filter(|_| self.is_dimmed()).find_map(|side| {
+            match (self.dimming[side as usize].state, self.dimming[side as usize ^ 1].state) {
+                (Waiting, Running | Ending) => Some((side, false)),
+                (Running, Ending) => Some((side, true)),
+                _ => None,
+            }
+        })
+    }
+
     /// `side`'s player is setting a trap or the like, in the place of any set before: from when it is set until its
     /// dimming ends.
     pub fn sets_trap(&self, side: u8) -> bool {

@@ -139,7 +139,13 @@ that is played into another's dimming.
   game shows its telop only once the first's ends. Then the band's edge goes over from there, and the cut-in has the
   greater part, the chip it cut in on the rest, in its colors still (it attacks after).
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
-  There are never more than two. The one that waited attacks last, with no telop of its own, as in the game.
+  There are never more than two.
+- **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is under its
+  user's plate as a telop is (`Battle::attacks_after`, `Kind::AttacksAfter`), plain while the cut-in attacks; as its own
+  attack starts it comes as a telop does, lit with a ring going out, and it stays until that attack is over.
+- **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
+  everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom
+  button, the hand and a chip that attacks after. The number under a navi stays, and by touch the buttons do.
 - **It sweeps out** as a turn's banner does, the way its newer chip came in (120 ms), as the attack starts.
 - The part of a chip's picture shown is `[dimming]`'s in the game's `portraits.toml`: how far down it, by chip.
 - Held sideways, a phone has no room over the field: there the band is low, over the field's first row.
