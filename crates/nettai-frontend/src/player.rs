@@ -437,8 +437,9 @@ impl Player {
     /// The chips picked so far as their icons over the player's navi, where
     /// the fight has them, while the battle is stopped for the custom screen:
     /// each chip and its icon's top left in the frame's pixels, the first
-    /// picked first (none with no deck). They are the player's alone: no
-    /// other console has them.
+    /// picked first (none with no deck). A modifier that folds into the chip
+    /// before it (Atk+10, WhiCapsl) has none, as in the fight. They are the
+    /// player's alone: no other console has them.
     pub fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
         use crate::deck::Kind;
         let items = self.deck_items();
@@ -447,7 +448,15 @@ impl Player {
         }
         let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
         picks.sort_by_key(|&(k, _)| k);
-        let chips: Vec<_> = picks.into_iter().map(|(_, c)| c).collect();
+        let content = &*self.session.battle.content;
+        let mut chips: Vec<nettai_content_api::ChipHandle> = Vec::new();
+        for (_, chip) in picks {
+            // (One that folds into the chip before it has no icon, as it leaves the hand.)
+            let folds = content.chip(chip).modifier.is_some() && !nettai_battle::custom::builder::stays_unfolded(content, chips.last().copied(), chip);
+            if !folds {
+                chips.push(chip);
+            }
+        }
         self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips)
     }
 

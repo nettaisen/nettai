@@ -1112,6 +1112,28 @@ fn the_picks_are_over_the_navi() {
     }
 }
 
+/// A modifier picked after a chip it applies to has no icon over the navi;
+/// picked first, or after a chip it does nothing for, it has its own.
+#[test]
+fn a_folded_modifier_is_not_over_the_navi() {
+    for (game, modifier) in [("exe4", "attack_10"), ("exe5", "attack_10"), ("exe6", "attack_10"), ("exe6", "white_capsule")] {
+        for (first, over) in [("cannon", 1), ("recovery_10", 2)] {
+            let mut p = player(game, &[(first, "*"), (modifier, "*")], "", WIDE);
+            until(&mut p, "the custom screen", chooses);
+            let slots: Vec<_> = p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip).filter_map(|i| Some((i.target?, i.chip?))).collect();
+            let is = |c: nettai_content_api::ChipHandle| p.battle().content.chip(c).modifier.is_some();
+            let plain = slots.iter().find(|s| !is(s.1)).expect("a chip").0;
+            let plus = slots.iter().find(|s| is(s.1)).expect("a modifier").0;
+            click(&mut p, plus);
+            assert_eq!(p.picked_icons().len(), 1, "{game}: {modifier} first");
+            click(&mut p, Target::Pick(0));
+            click(&mut p, plain);
+            click(&mut p, plus);
+            assert_eq!((picks(&p).len(), p.picked_icons().len()), (2, over), "{game}: {modifier} after {first}");
+        }
+    }
+}
+
 /// The strip goes as the round is decided, the last turn's time up, and
 /// doesn't come back with the finished turn once the round has ended.
 #[test]
