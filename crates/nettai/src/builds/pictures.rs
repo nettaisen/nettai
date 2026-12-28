@@ -204,7 +204,7 @@ impl Pictures {
         made
     }
 
-    /// That art as a match's result has it (`figures::poster`), at whatever size it is asked for; `mine` as
+    /// That art as a match's result has it (`figures::poster`), a party's navis together, at whatever size it is asked for; `mine` as
     /// [`Pictures::winner`]'s.
     pub fn poster(&self, b: &Battle, side: usize, mine: bool, tint: u32) -> impl Fn(u32, u32, u32, Leans) -> Option<slint::Image> + use<> + 'static {
         let content = b.content.clone();
@@ -212,6 +212,9 @@ impl Pictures {
         let (navi, form) = (stats.navi, stats.form);
         let whose = self.fights_as(b, side);
         let (formed, dark) = (matches!(whose, Whose::Form(_)), whose == DARK_MEGAMAN);
+        // (Its party's others, in order.)
+        let party = &b.party[side];
+        let others: Vec<_> = party.members().iter().enumerate().filter(|&(m, _)| m != party.active as usize).map(|(_, s)| s.navi).collect();
         move |width, height, by, leans| {
             let local = nettai_content_api::keys::local;
             let whose = match formed {
@@ -219,10 +222,24 @@ impl Pictures {
                 false if dark => DARK_MEGAMAN,
                 false => Whose::Navi(local(&content.defs.navi(navi).key)),
             };
-            let art = portraits.large(whose, Shape { width, height, ..Default::default() })?;
+            let front = match whose {
+                Whose::Form(key) => Whose::MemberForm(key),
+                Whose::Navi(key) => Whose::Member(key),
+                other => other,
+            };
+            let behind: Vec<Whose> = others.iter().map(|&n| Whose::Member(local(&content.defs.navi(n).key))).collect();
+            let together = (!behind.is_empty()).then(|| portraits.party(front, &behind, tint, width, height)).flatten();
+            let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
             let art = if mine { art } else { figures::mirrored(&art) };
             Some(image(Some(figures::poster(&art, leans, by, tint))))
         }
+    }
+
+    /// The art of both sides' parties, where they have partners, unpacked before it is shown.
+    pub fn want_parties(&self, b: &Battle) {
+        let members = b.party.iter().filter(|p| p.has_partners()).flat_map(|p| p.members());
+        let navis: Vec<String> = members.map(|m| nettai_content_api::keys::local(&b.content.defs.navi(m.navi).key).to_string()).collect();
+        self.portraits.want_party(navis);
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the

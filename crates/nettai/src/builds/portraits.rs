@@ -5,10 +5,10 @@
 //! A picture is unpacked the first time it is asked for, on a thread of its own where it is known before
 //! ([`Portraits::want`]), and what its places show of it is kept.
 
-use nettai_content::portraits::{Head, Numbered, Portrait, Shown};
+use nettai_content::portraits::{Cutout, Head, Numbered, Portrait, Shown, FACE};
 use nettai_extract::gallery::Gallery;
 use nettai_render::chip_pictures::ChipPictures;
-use nettai_render::figures::{self, Shape};
+use nettai_render::figures::{self, Headed, Shape};
 use nettai_render::pictures::Image;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +39,10 @@ pub enum Whose<'a> {
     /// Its head.
     AlternateFace(&'a str),
     Button(&'a str, &'a str),
+    /// The whole navi, in a party.
+    Member(&'a str),
+    /// The whole form.
+    MemberForm(&'a str),
 }
 
 /// A picture's part that is shown, before it is cut to a place.
@@ -47,6 +51,7 @@ enum Source {
     /// As tall as its place, and its middle its place's; in a place taller than it is wide, which has no room for all of
     /// it, its face is, `face` pixels right of the middle.
     Figure { image: Image, ground: u32, face: i32 },
+    Whole(Headed),
 }
 
 type Slot = Arc<OnceLock<Option<Source>>>;
@@ -76,9 +81,10 @@ impl Portraits {
     fn entry(&self, whose: Whose) -> Option<&Portrait> {
         match whose {
             Whose::Navi(key) => self.table.navis.get(key),
-            Whose::Form(key) | Whose::Face(key) => self.table.forms.get(key),
+            Whose::Form(key) | Whose::Face(key) | Whose::MemberForm(key) => self.table.forms.get(key),
             Whose::Alternate(key) | Whose::AlternateFace(key) => self.table.alternates.get(key),
             Whose::Button(name, version) => self.table.buttons.get(name)?.get(version),
+            Whose::Member(_) => None,
         }
     }
 
@@ -128,7 +134,8 @@ impl Portraits {
     /// out at each side, one part in so many (0: none).
     fn placed(&self, whose: Whose, shape: Shape, focus: Option<f32>, within: u32) -> Option<Image> {
         let (w, h) = (shape.width.max(1), shape.height.max(1));
-        self.with(whose, |source| match source {
+        self.with(whose, |source| Some(match source {
+            Source::Whole(_) => return None,
             Source::Scene { image, focus: own } => {
                 let edge = image.width.checked_div(within).unwrap_or(0);
                 let (iw, ih) = (image.width - 2 * edge, image.height - (2 * edge).min(image.height - 1));
@@ -144,7 +151,37 @@ impl Portraits {
                 let shown = figures::part(image, (image.width - pw) as i32 / 2 + aside, 0, pw, image.height);
                 figures::striped(&shown, *ground, shape)
             }
-        })
+        }))?
+    }
+
+    /// A party together (`figures::party`), `front` before `behind`, in shades of `tint`; none: `front` or all of `behind`
+    /// have no whole picture.
+    pub fn party(&self, front: Whose, behind: &[Whose], tint: u32, width: u32, height: u32) -> Option<Image> {
+        self.with(front, |front| {
+            fn whole(source: &Source) -> Option<&Headed> {
+                if let Source::Whole(headed) = source { Some(headed) } else { None }
+            }
+            let slots: Vec<Slot> = behind.iter().map(|&whose| self.slot(whose)).collect::<Option<_>>()?;
+            let behind: Vec<&Headed> = slots.iter().filter_map(|s| whole(s.get()?.as_ref()?)).collect();
+            (!behind.is_empty()).then(|| Some(figures::party(whole(front)?, &behind, tint, width.max(1), height.max(1))))?
+        })?
+    }
+
+    /// Unpack a party's whole pictures on a thread of their own.
+    pub fn want_party(self: &Arc<Self>, navis: Vec<String>) {
+        if self.gallery.is_none() || !navis.iter().any(|n| self.table.party.contains_key(n)) {
+            return;
+        }
+        let portraits = self.clone();
+        let unpack = move || {
+            for navi in &navis {
+                portraits.has(Whose::Member(navi));
+            }
+        };
+        if let Err(why) = nettai_threads::spawn("party", unpack) {
+            // (Each is unpacked as it is asked for.)
+            log::warn!("unpacking a party's pictures: {why}");
+        }
     }
 
     /// Whether all that [`Portraits::want`] unpacks is: what is asked for before then may take the asker a while.
@@ -190,22 +227,42 @@ impl Portraits {
     }
 
     fn with<T>(&self, whose: Whose, then: impl FnOnce(&Source) -> T) -> Option<T> {
+        self.slot(whose)?.get()?.as_ref().map(then)
+    }
+
+    /// Where `whose` is kept, unpacked.
+    fn slot(&self, whose: Whose) -> Option<Slot> {
         let gallery = self.gallery.as_ref()?;
         let slot = {
             let mut sources = nettai_threads::lock(&self.sources).unwrap_or_else(|e| e.into_inner());
             sources.entry(format!("{whose:?}")).or_default().clone()
         };
-        slot.get_or_init(|| self.source(gallery, whose)).as_ref().map(then)
+        slot.get_or_init(|| self.source(gallery, whose));
+        Some(slot)
+    }
+
+    /// The collection's picture, whole.
+    fn picture(&self, gallery: &Gallery, Numbered { set, number }: &Numbered) -> Option<Image> {
+        let file = gallery.picture(*self.illustrations.get(set)?, *number)?;
+        file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()
     }
 
     fn source(&self, gallery: &Gallery, whose: Whose) -> Option<Source> {
+        if let Whose::Member(key) = whose {
+            let Cutout { picture, head, smoke } = self.table.party.get(key)?;
+            return Some(Source::Whole(headed(&figures::figure(&self.picture(gallery, picture)?, false, *smoke), *head)));
+        }
         let Some(entry) = self.entry(whose) else {
             let Whose::Navi(key) = whose else { return None };
             return Some(Source::Scene { image: self.chips.as_ref()?.get(key)?.image, focus: CHIP_FOCUS });
         };
-        let Numbered { set, number } = &entry.picture;
-        let file = gallery.picture(*self.illustrations.get(set)?, *number)?;
-        let image = file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()?;
+        let image = self.picture(gallery, &entry.picture)?;
+        if let Whose::MemberForm(_) = whose {
+            // (A scene is no figure.)
+            let Shown::Figure { solid, smoke, .. } = entry.shown else { return None };
+            let Head { middle, tall } = entry.face?;
+            return Some(Source::Whole(headed(&figures::figure(&image, solid, smoke), Head { middle, tall: (tall as f32 / FACE) as u32 })));
+        }
         let head = entry.face.filter(|_| matches!(whose, Whose::Face(_) | Whose::AlternateFace(_)));
         Some(match entry.shown {
             Shown::Scene { .. } if let Some(Head { middle: [x, y], tall }) = head => {
@@ -220,4 +277,15 @@ impl Portraits {
             }
         })
     }
+}
+
+/// A cut-out figure without the clear pixels about it, and its head.
+fn headed(i: &Image, Head { middle: [x, y], tall }: Head) -> Headed {
+    let (mut l, mut t, mut r, mut b) = (i.width, i.height, 0, 0);
+    for (at, _) in i.rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0) {
+        let (x, y) = (at as u32 % i.width, at as u32 / i.width);
+        (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1));
+    }
+    let image = figures::part(i, l as i32, t as i32, r.saturating_sub(l).max(1), b.saturating_sub(t).max(1));
+    Headed { image, middle: [x as f32 - l as f32, y as f32 - t as f32], tall: tall.max(1) as f32 }
 }

@@ -372,6 +372,10 @@ impl Shell {
         shell.set_connection_open(false);
         self.keys.pressed.clear();
         self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, opponent: start.opponent, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
+        // (A party's art, unpacked before the match's result shows it.)
+        if let Some((kit, b)) = crate::builds::kit(self).zip(self.battle.as_ref()).filter(|(_, b)| b.kind != BattleKind::Replay) {
+            kit.pictures.want_parties(b.stage.player.battle());
+        }
         Some((start.owner, BattleEvent::Started))
     }
 

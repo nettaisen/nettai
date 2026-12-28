@@ -182,8 +182,26 @@ pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
             flood(piece, &mut seen, &mut cover);
         }
     }
+    // A pixel on the edge of a dark line is some of the line's and some of the paper's: the line's color, part clear. (In
+    // smoke, what is beside the line is the smoke.)
+    let line = |at: usize| -> Option<(f32, [f32; 3])> {
+        let (x, y, p, g) = (at % w, at / w, pixel(at), ground[at / w]);
+        if smoke || g <= 245.0 || bare(at) || !(seen[at] || beside(at).any(|n| seen[n])) {
+            return None;
+        }
+        // (Such an edge is two pixels at most.)
+        let near = (y.saturating_sub(2)..=(y + 2).min(h - 1)).flat_map(|y| (x.saturating_sub(2)..=(x + 2).min(w - 1)).map(move |x| y * w + x));
+        let dark = near.map(pixel).min_by(|a, b| a.iter().sum::<f32>().total_cmp(&b.iter().sum()))?;
+        let share = ((3.0 * g - p.iter().sum::<f32>()) / (3.0 * g - dark.iter().sum::<f32>())).clamp(0.0, 1.0);
+        let mixed = (0..3).all(|c| (g + (dark[c] - g) * share - p[c]).abs() < 24.0);
+        (dark.iter().all(|&v| v < 70.0) && share < 0.95 && mixed).then_some((share, dark))
+    };
     for (at, &c) in cover.iter().enumerate() {
         let (p, g) = (pixel(at), ground[at / w]);
+        if let Some((share, dark)) = line(at) {
+            out.rgba[4 * ((top + at / w) * width + left + at % w)..][..4].copy_from_slice(&[dark[0] as u8, dark[1] as u8, dark[2] as u8, (share * 255.0).round() as u8]);
+            continue;
+        }
         let to = &mut out.rgba[4 * ((top + at / w) * width + left + at % w)..][..4];
         if c > 0.0 {
             let own = p.map(|v| ((v - g * (1.0 - c)) / c).clamp(0.0, 255.0).round() as u8);
@@ -257,6 +275,124 @@ fn cut(mut out: Image, shape: Shape) -> Image {
 pub fn mirrored(i: &Image) -> Image {
     let row = |row: &[u8]| row.rchunks_exact(4).flatten().copied().collect::<Vec<u8>>();
     Image { width: i.width, height: i.height, rgba: i.rgba.chunks_exact(4 * i.width.max(1) as usize).flat_map(row).collect() }
+}
+
+/// A figure and where its head is in it.
+pub struct Headed {
+    pub image: Image,
+    pub middle: [f32; 2],
+    pub tall: f32,
+}
+
+/// A party's picture, `w` by `h`: `front` in its own colors, and up to two of `behind` it in shades of `tint`
+/// (0xRRGGBB), on stripes of a dark one.
+pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
+    /// Where the heads are, of the width and of the height, and how tall, of the lesser: the front one's, and those behind
+    /// it at the left and, or alone, at the right.
+    const FRONT: ([f32; 2], f32) = ([0.40, 0.335], 0.30);
+    const LEFT: ([f32; 2], f32) = ([0.185, 0.135], 0.18);
+    const RIGHT: ([f32; 2], f32) = ([0.70, 0.215], 0.165);
+    const LARGE: u32 = 1000;
+    let place = |f: &Headed, ([x, y], tall): ([f32; 2], f32), w: u32, h: u32| {
+        let scale = tall * w.min(h) as f32 / f.tall;
+        let (pw, ph) = (w as f32 / scale, h as f32 / scale);
+        let at = |middle: f32, share: f32, of: f32| (middle - share * of).round() as i32;
+        let part = part(&f.image, at(f.middle[0], x, pw), at(f.middle[1], y, ph), pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
+        scaled(&part, w as usize, h as usize)
+    };
+    let [_, tint @ ..] = tint.to_be_bytes();
+    let full = tint.map(|v| f32::from(v) / 255.0);
+    // (Darker, it is purer.)
+    let shades = [full.map(|v| 56.0 * v * v), full.map(|v| 166.0 * v * v), full.map(|v| 255.0 * (v + 0.3 * (1.0 - v)))];
+    let ground = full.map(|v| (112.0 * v * v) as u32).into_iter().fold(0, |all, v| all << 8 | v);
+    let mut out = on_stripes(&Image { width: w, height: h, rgba: vec![0; 4 * (w * h) as usize] }, ground);
+    let spots: &[_] = if behind.len() > 1 { &[RIGHT, LEFT] } else { &[RIGHT] };
+    // (The first of them is at the left, over the other.)
+    // (In a large window they are far larger than in their pictures: half of it has all there is of them, far quicker.)
+    let less = if w.min(h) > LARGE { 2 } else { 1 };
+    for (f, &spot) in behind.iter().take(2).rev().zip(spots) {
+        let mut placed = place(f, spot, w.div_ceil(less), h.div_ceil(less));
+        for p in placed.rgba.chunks_exact_mut(4) {
+            let light = (0.3 * f32::from(p[0]) + 0.59 * f32::from(p[1]) + 0.11 * f32::from(p[2])) / 127.5;
+            let (from, to, share) = if light < 1.0 { (shades[0], shades[1], light) } else { (shades[1], shades[2], light - 1.0) };
+            for c in 0..3 {
+                p[c] = (from[c] + (to[c] - from[c]) * share).round() as u8;
+            }
+        }
+        over(&mut out, &placed);
+    }
+    let front = place(front, FRONT, w, h);
+    // A dark glow about it, to stand out from them.
+    // (It is soft: a quarter as large is enough of it.)
+    let (gw, gh) = (w.div_ceil(4) as usize, h.div_ceil(4) as usize);
+    let alpha = |x: usize, y: usize| f32::from(front.rgba[4 * ((4 * y + 2).min(h as usize - 1) * w as usize + (4 * x + 2).min(w as usize - 1)) + 3]) / 255.0;
+    let mut glow: Vec<f32> = (0..gw * gh).map(|n| alpha(n % gw, n / gw)).collect();
+    let reach = (w.min(h) / 180).max(1) as usize;
+    for _ in 0..2 {
+        blur(&mut glow, gw, reach);
+    }
+    for (n, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+        let ((l, r, x), (t, b, y)) = (between(n % w as usize, w as usize, gw), between(n / w as usize, h as usize, gh));
+        let row = |y: usize| glow[y * gw + l] * (1.0 - x) + glow[y * gw + r] * x;
+        let g = row(t) * (1.0 - y) + row(b) * y;
+        for (v, dark) in p.iter_mut().zip(shades[0]) {
+            *v = (f32::from(*v) + (dark - f32::from(*v)) * 0.8 * g).round() as u8;
+        }
+    }
+    over(&mut out, &front);
+    out
+}
+
+/// Which two of `of` pixels one of `to` is between, and how far past the first.
+fn between(n: usize, to: usize, of: usize) -> (usize, usize, f32) {
+    let at = ((n as f32 + 0.5) * of as f32 / to as f32 - 0.5).clamp(0.0, of as f32 - 1.0);
+    (at as usize, (at as usize + 1).min(of - 1), at.fract())
+}
+
+/// Draw `top` over the opaque `under`, made as large as it.
+fn over(under: &mut Image, top: &Image) {
+    let (w, h, tw, th) = (under.width as usize, under.height as usize, top.width as usize, top.height as usize);
+    let across: Vec<_> = (0..w).map(|x| between(x, w, tw)).collect();
+    for (y, row) in under.rgba.chunks_exact_mut(4 * w).enumerate() {
+        let (t, b, down) = between(y, h, th);
+        for (u, &(l, r, along)) in row.chunks_exact_mut(4).zip(&across) {
+            let four = [(t, l, (1.0 - down) * (1.0 - along)), (t, r, (1.0 - down) * along), (b, l, down * (1.0 - along)), (b, r, down * along)];
+            let mut sum = [0.0f32; 4];
+            for (y, x, share) in four {
+                let p = &top.rgba[4 * (y * tw + x)..][..4];
+                if share == 0.0 || p[3] == 0 {
+                    continue;
+                }
+                let a = share * f32::from(p[3]) / 255.0;
+                for c in 0..3 {
+                    sum[c] += a * f32::from(p[c]);
+                }
+                sum[3] += a;
+            }
+            for c in 0..3 {
+                u[c] = (f32::from(u[c]) * (1.0 - sum[3]) + sum[c]).round() as u8;
+            }
+        }
+    }
+}
+
+/// Each value the mean of those `reach` about it, along the rows of `width` and then down them.
+fn blur(values: &mut [f32], width: usize, reach: usize) {
+    let height = values.len() / width;
+    let mut line = Vec::new();
+    for (lines, long, step, next) in [(height, width, 1, width), (width, height, width, 1)] {
+        for l in 0..lines {
+            line.clear();
+            line.extend((0..long).map(|n| values[l * next + n * step]));
+            let at = |n: isize| line[n.clamp(0, long as isize - 1) as usize];
+            let reach = reach as isize;
+            let mut sum: f32 = (-reach..=reach).map(at).sum();
+            for n in 0..long {
+                values[l * next + n * step] = sum / (2 * reach + 1) as f32;
+                sum += at(n as isize + reach + 1) - at(n as isize - reach);
+            }
+        }
+    }
 }
 
 /// The edge of a poster that leans.
@@ -347,6 +483,21 @@ mod tests {
         assert_eq!((at(&f, 100, 100), at(&f, 100 + 23, 100)), ([90, 90, 90, 255], [5, 5, 5, 255]));
         let (dark, light) = (at(&f, 100 + 32, 100)[3], at(&f, 100 + 55, 100)[3]);
         assert!((180..250).contains(&dark) && (20..110).contains(&light), "{dark} {light}");
+    }
+
+    /// A party's front navi keeps its colors, and those behind it are in the tint's; it is as large as asked, and opaque.
+    #[test]
+    fn a_party_is_behind_its_front() {
+        let of = |color: [u8; 3]| Headed { image: Image { width: 40, height: 40, rgba: (0..1600).flat_map(|_| [color[0], color[1], color[2], 255]).collect() }, middle: [20.0, 20.0], tall: 20.0 };
+        let (front, green) = (of([0, 200, 0]), of([0, 200, 0]));
+        let p = party(&front, &[&green, &green], 0xFF0000, 200, 200);
+        assert_eq!((p.width, p.height), (200, 200));
+        assert!(p.rgba.chunks_exact(4).all(|p| p[3] == 255));
+        assert_eq!(at(&p, 80, 67), [0, 200, 0, 255]);
+        for (x, y) in [(8, 15), (150, 30)] {
+            let [r, g, b, _] = at(&p, x, y);
+            assert!(r > 60 && g < 60 && b < 60, "{r} {g} {b}");
+        }
     }
 
     /// Mirrored, a picture's rows are the other way about and in their order.

@@ -395,7 +395,8 @@ Each is settled unless the user changes it.
       swipe.
     - *The result*: when an online match's set is over, the game's own end plays as before, and then nettai's
       result shows over the picture before the lobby. The winner's art (the battle deck's: §"A result" of
-      battle-deck.md) comes in, large, from the winner's side of the window (the player's own, the left; the other's,
+      battle-deck.md; a party's navis together, the one on the field at the end in front in its own colors and the
+      others behind it in shades of the side's: `figures::party`) comes in, large, from the winner's side of the window (the player's own, the left; the other's,
       the right, mirrored; upright, the top for either) to an edge that leans, lit in their side's color (player one's `#ff5d50`,
       player two's `#4a93ff`), which is also what has the place where there is no art; a big WIN or LOSE (DRAW for a
       drawn set, in the middle, with no art), from this player's side, stamps in beside it, in the display face; then the rounds' score (2–1) and the match's total time (1:23.45) count up one after another

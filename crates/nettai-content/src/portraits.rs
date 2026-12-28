@@ -20,6 +20,8 @@ pub struct Portraits {
     pub forms: HashMap<String, Portrait>,
     /// The forms' as Chaos Unison has them.
     pub alternates: HashMap<String, Portrait>,
+    /// The navis', as a party's result shows them together.
+    pub party: HashMap<String, Cutout>,
     /// The custom screen's buttons', by name and then by the version each is drawn for.
     pub buttons: HashMap<String, HashMap<String, Portrait>>,
     /// How far down a chip's picture the part is that the dimming band shows of it, 0 to 1, by the chip's key.
@@ -54,6 +56,20 @@ pub struct Head {
     pub middle: [i32; 2],
     pub tall: u32,
 }
+
+/// A whole figure cut out of its paper.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cutout {
+    pub picture: Numbered,
+    /// Its own head, `tall` as the head is.
+    pub head: Head,
+    #[serde(default)]
+    pub smoke: bool,
+}
+
+/// How many times as tall as the head a form's `face` is.
+pub const FACE: f32 = 1.45;
 
 /// How much of a picture is shown, and on what.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -103,6 +119,11 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
         for key in portraits.forms.keys().chain(portraits.alternates.keys()) {
             if !c.defs.forms.iter().any(|f| nettai_content_api::keys::local(&f.key) == key) {
                 r.error(&at, format!("no form has the key {key}"));
+            }
+        }
+        for (key, cutout) in &portraits.party {
+            if cutout.head.tall == 0 || cutout.head.middle.iter().any(|&m| m <= 0) {
+                r.error(&at, format!("{key}: its head's middle or height is not in a picture"));
             }
         }
         for (key, focus) in &portraits.dimming {
