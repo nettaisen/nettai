@@ -3,7 +3,7 @@
 //! icon, a form's face (a Cross's, a soul's), a navi's, and the face a round starts a navi with. Each is made
 //! the first time it is asked for, and kept.
 
-use super::portraits::{self, Portraits, Whose};
+use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
@@ -74,7 +74,7 @@ impl Pictures {
     pub fn new(ready: Rc<Ready>) -> Pictures {
         let graphics = ready.loaded.graphics.game_graphics();
         let game = &ready.loaded.game;
-        let portraits = Arc::new(Portraits::new(&game.name, game.gallery.clone(), game.chip_pictures.clone()));
+        let portraits = Arc::new(Portraits::new(game));
         Pictures {
             portraits,
             wanted: Default::default(),
@@ -147,7 +147,7 @@ impl Pictures {
         // (The small one is 644 wide.)
         let file = game.gallery.as_ref().and_then(|g| g.patch_card(&game.name, number.into(), width > 644));
         let made = file.and_then(|f| {
-            let card = f.and_then(|f| chip_pictures::patch_card(&f)).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
+            let card = f.and_then(|f| nettai_extract::chip_art::patch_card(&f)).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
             let w = width.clamp(1, card.width);
             Some(image(Some(chip_pictures::scaled(&card, w as usize, (w * card.height).div_ceil(card.width) as usize))))
         });
@@ -207,6 +207,11 @@ impl Pictures {
         self.form_portrait(navi, form, Look::Chosen).is_some()
     }
 
+    /// What a list of forms under its own heading calls form `key` in language `lang`; none: its name.
+    pub fn listed_name(&self, key: &str, lang: &str) -> Option<&str> {
+        self.portraits.listed_name(key, lang)
+    }
+
     /// That face in a place of this shape, on stripes of the form's color: its slanted side a little in from the place's
     /// left, as the longest name reaches there.
     pub fn listed_on_stripes(&self, navi: NaviHandle, form: FormHandle, shape: Shape) -> Option<slint::Image> {
@@ -214,7 +219,7 @@ impl Pictures {
         if let Some(kept) = self.placed.borrow().get(&key) {
             return kept.clone();
         }
-        let ground = portraits::ground(&self.ready.loaded.game.name, nettai_content_api::keys::local(&self.ready.content().defs.form(form).key))?;
+        let ground = self.portraits.ground(nettai_content_api::keys::local(&self.ready.content().defs.form(form).key))?;
         let made = self.form_portrait(navi, form, Look::Chosen).map(|face| {
             let left = shape.slant * 3 / 4;
             let inner = Shape { width: shape.width.saturating_sub(left).max(1), ..shape };

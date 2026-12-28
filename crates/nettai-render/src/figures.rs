@@ -12,11 +12,6 @@ const SOLID: f32 = 243.0;
 /// The least of an enclosed piece of paper (between an arm and the body) taken out, in pixels.
 const PIECE: usize = 250;
 
-/// A PNG file's picture, opaque.
-pub fn unpacked(file: &[u8]) -> Result<Image, String> {
-    crate::chip_pictures::cut(file, |w, h| Some((0, 0, w, h)))
-}
-
 /// The part of `i` from `left` and `top`, `width` by `height`; past its sides, clear.
 pub fn part(i: &Image, left: i32, top: i32, width: u32, height: u32) -> Image {
     let mut rgba = vec![0; 4 * (width * height) as usize];

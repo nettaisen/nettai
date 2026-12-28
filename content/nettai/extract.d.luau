@@ -251,6 +251,23 @@ export type CustomLayout = {
 }
 
 export type Picture = { tiles: Tiles?, palette: Palette? }
+
+-- A picture redrawn at a high resolution, placed in the model as it is: the host makes it when it is shown.
+declare extern type Art with
+    -- It, whose picture in the game is `from`, in the colors of `to`: the same picture, or one like it (each color of
+    -- `from`'s becomes what it most often is in `to`).
+    function recolored(self, from: Picture, to: Picture): Art
+end
+
+declare art: {
+    -- The game's own `chip_art/<name>.png` (504 by 432); nil: it has none.
+    file: (name: string) -> Art?,
+    -- Picture `number` (0 to 999) of a group of the Legacy Collection's gallery's, known by the CRC-32 of the name of
+    -- its picture 000; nil: the gallery has none, or the ROMs aren't read from the collection installed.
+    gallery: (first: number, number: number) -> Art?,
+    -- Whether the chip's picture `to` is `from` but for its colors. (A plain one is no other's.)
+    recolors: (from: Picture, to: Picture) -> boolean,
+}
 export type SlotPictures = { ok: Picture?, ok_picked: Picture?, other: Picture? }
 export type ButtonPlace = { x: number?, y: number?, first_tile: number?, palette: number? }
 
@@ -274,7 +291,8 @@ export type ButtonPictures = {
 export type MapPatch = { x: number?, y: number?, width: number?, height: number?, palette: number?, by_column: boolean? }
 export type PatchList = { first_tile: number?, patches: { MapPatch }? }
 export type WindowLabel = { name: string?, first: number?, last: number?, top: number?, bottom: number?, letters: { number }? }
-export type ChipArt = { key: string, picture: Picture?, version: string? }
+-- `redrawn`: the picture at a high resolution, where there is one.
+export type ChipArt = { key: string, picture: Picture?, version: string?, redrawn: Art? }
 export type Emblem = { navi: string, tiles: Tiles?, palette: Palette? }
 export type VersionPictures = { buttons: Named<ButtonPictures>?, form_names: Tiles?, form_name_palettes: { Palette }? }
 export type Versioned<T> = { base_version: string, base: T, versions: Named<T>? }

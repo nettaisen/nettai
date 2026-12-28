@@ -41,6 +41,9 @@ use std::sync::Arc;
 /// its compat tables, the original's numbers (docs/design/content-model-v2.md §4.0).
 const COMPAT: &str = "compat";
 
+/// The folder of a game's pack with the HD art of its own (`art.file`): `<chip's key>.png` each.
+pub const CHIP_ART: &str = "chip_art";
+
 /// The share of an extraction's time its graphics take, the sound the rest ([`Recipe::extract_reporting`]). (Not
 /// measured apart: the whole is about a tenth of a second for a game's four ROMs in a release build.)
 const GRAPHICS_SHARE: f32 = 0.6;
@@ -61,6 +64,8 @@ pub struct Recipe {
     /// Its other inputs by their path in the bundle: the drawings (`exelib/extract/shapes/banners/bar_104.svg`) and
     /// the game's compat tables (`exe6/compat/assets.toml`).
     files: Arc<BTreeMap<String, Vec<u8>>>,
+    /// Its HD art, by name (`bass`): where each PNG file is, read as it is shown.
+    art: Arc<BTreeMap<String, std::path::PathBuf>>,
 }
 
 impl Recipe {
@@ -121,9 +126,12 @@ impl Recipe {
                 }
             }
         }
+        let entries = dirs.0.get(game).and_then(|dir| nettai_files::read_dir(dir.join(CHIP_ART)).ok());
+        let pngs = entries.into_iter().flat_map(|e| e.flatten()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png"));
+        let art = Arc::new(pngs.filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), p.clone()))).collect());
         let mut recipe =
-            Recipe { game: game.to_string(), roms: Vec::new(), entry: entry.to_string(), packs, modules: Arc::new(modules), files: Arc::new(files) };
-        let vm = recipe.vm().map_err(said)?;
+            Recipe { game: game.to_string(), roms: Vec::new(), entry: entry.to_string(), packs, modules: Arc::new(modules), files: Arc::new(files), art };
+        let vm = recipe.vm(None).map_err(said)?;
         recipe.roms = model::declaration(vm.entry()).map_err(said)?.roms;
         Ok(recipe)
     }
@@ -193,12 +201,13 @@ impl Recipe {
     }
 
     /// The recipe's VM: the primitives, `data` (its game's `compat/` files,
-    /// by path in the pack), and its top module loaded.
-    fn vm(&self) -> Result<tool::Tool, String> {
+    /// by path in the pack), and its top module loaded; `gallery` the
+    /// collection's pictures, where there are.
+    fn vm(&self, gallery: Option<Arc<crate::gallery::Gallery>>) -> Result<tool::Tool, String> {
         let game = &self.game;
         let compat = format!("{game}/{COMPAT}/");
         let files = self.files.iter().filter(|(p, _)| p.starts_with(&compat));
-        let data = prims::Data { game: game.clone(), files: files.map(|(p, b)| (p[game.len() + 1..].to_string(), b.clone().into())).collect() };
+        let data = prims::Data { game: game.clone(), files: files.map(|(p, b)| (p[game.len() + 1..].to_string(), b.clone().into())).collect(), art: self.art.clone(), gallery };
         tool::open(Inputs(self.modules.clone()), self.packs.clone(), &self.entry, packs::EXTRACT, ToolOptions::default(), |lua| prims::install(lua, data))
             .map_err(|e| e.to_string())
     }
@@ -207,7 +216,7 @@ impl Recipe {
         let game = &self.game;
         let set = self.set(roms)?;
         let recipe = |e: String| Error(format!("{game}'s recipe: {e}"));
-        let vm = self.vm().map_err(recipe)?;
+        let vm = self.vm(roms.gallery.clone()).map_err(recipe)?;
         let model::Declaration { extract, .. } = model::declaration(vm.entry()).map_err(recipe)?;
         let set = prims::rom_set(vm.lua(), set).map_err(|e| recipe(e.to_string()))?;
         let value: Value = extract.call(set).map_err(|e| recipe(e.to_string()))?;
@@ -240,6 +249,7 @@ impl Recipe {
         sound_bank.validate().map_err(|e| Error(e.to_string()))?;
         let songs = sound_bank.songs.iter().enumerate().filter(|(_, s)| s.is_some()).map(|(i, _)| i as u16).collect();
         let index = names.index(&graphics, &songs);
+        let gallery = roms.gallery.clone();
         progress(1.0);
         Ok(Extraction {
             game: game.clone(),
@@ -248,6 +258,7 @@ impl Recipe {
             sound_versions,
             index,
             warnings,
+            gallery,
             names,
         })
     }

@@ -27,6 +27,8 @@
 //!   in while it is selected and the pattern of their backdrop ([`look`]).
 //! - Chip art: a game's `chip_art/`, HD pictures of its chips that the
 //!   Legacy Collection has none of ([`chip_art`]).
+//! - Portraits: a game's `portraits.toml`, which of the Legacy Collection's
+//!   pictures is each navi's and form's ([`portraits`]).
 //! - Bundles: a game's content as it is published, one deterministic tar
 //!   named by its SHA-256 ([`bundle`]), and an app's store of them,
 //!   unpacked ([`store`]; docs/design/content-deployment.md).
@@ -47,6 +49,7 @@ pub mod lint;
 pub mod load;
 pub mod locale;
 pub mod look;
+pub mod portraits;
 pub mod presentation;
 pub mod report;
 pub mod store;

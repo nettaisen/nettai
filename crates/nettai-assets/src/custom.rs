@@ -52,6 +52,17 @@ pub struct Emblem {
     pub palette: Palette,
 }
 
+/// A picture redrawn at a high resolution: where it is, or what it is made of (`nettai_extract::chip_art` makes it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Redrawn {
+    /// A PNG file of the content's.
+    File(std::path::PathBuf),
+    /// The Legacy Collection's gallery's file whose name has this hash.
+    Gallery(u32),
+    /// `of`, whose picture in the game is `from`, in the colors of `to`, one like it.
+    Recolored { of: std::sync::Arc<Redrawn>, from: Picture, to: Picture },
+}
+
 /// A chip's picture, under its chip's key.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChipArt {
@@ -63,6 +74,8 @@ pub struct ChipArt {
     /// which the other version's ROM draws as its counterpart. A console of
     /// the other version shows another picture there.
     pub version: Option<String>,
+    /// The picture redrawn at a high resolution, where there is one.
+    pub redrawn: Option<std::sync::Arc<Redrawn>>,
 }
 
 /// The chip window's pictures for the slots that are neither chips nor

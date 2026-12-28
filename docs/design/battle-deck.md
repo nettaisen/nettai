@@ -69,23 +69,24 @@ netplay and the games' content know nothing of it: two players can each have eit
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
 - **HD chip art** (Settings, Enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
-  redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`), read from the install and scaled to the size
+  redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`; the game's recipe says which is which chip's: `extract/redrawn.luau`), read from the install and scaled to the size
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
   In the list of Crosses each has its face of the collection's own Cross window (`Gallery::form_portraits`: cut off its
   bar, by the gray one that says how much of the bar shows through), in gray once it is used; the game's own window shows
   them on its bars, under our lettering, and the build editor on its tiles.
-  A form's other art is the gallery's (`builds/portraits.toml` says which picture, and the part of it): on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
+  A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
   its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture, in the game's own window too. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
-  A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, and the
-  navis' own attacks), has the other's in those colors (`chip_pictures::Recolor`).
-  Dark Bomb, Dark Plus and Dark Recovery, which say or show something else, are made from theirs (`likenesses`), as the
-  capsules are from White Capsule's. EXE4's and EXE5's DeltaRay, and EXE5's BigHook, MetrKnuk, CrossDiv and WhiCapsl, have
+  A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, the
+  navis' own attacks), has the other's in those colors: the recipe asks
+  which it is (`art.recolors`), or names it where the two differ in more (Dark Bomb is Mini Bomb's, the capsules White
+  Capsule's), and `nettai_extract::chip_art` makes it as it is shown. Dark Plus and Dark Recovery say something no other
+  chip does, so they are pictures of the games' own (below). EXE4's and EXE5's DeltaRay, and EXE5's BigHook, MetrKnuk, CrossDiv and WhiCapsl, have
   the picture EXE6's have, which is the same.
   EXE4's other Giga chips, and EXE5's with the same pictures (BugCharge, BugCurse, HolyDrem), are our own copies
-  (the games' `chip_art/` folders: `nettai_content::chip_art`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
+  (the games' `chip_art/` folders): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
   on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd and LeadRaid are our own copies too,
   from the item cards that give them (the collection has the cards), without the cards' captions. Its BassAnly, Phoenix and DethPhnx are
   known only as printed in a guide, and OmegaRkt only from a small scan of a guide's page: they are restored from the

@@ -29,7 +29,6 @@ pub mod custom;
 pub mod fonts;
 pub mod hud;
 pub mod lettering;
-pub mod likenesses;
 pub mod lookups;
 pub mod objects;
 pub mod graphics;

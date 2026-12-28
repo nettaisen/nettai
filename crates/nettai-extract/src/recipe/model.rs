@@ -19,7 +19,7 @@
 //! is sixteen numbers, a map entry `{ tile, hflip, vflip, palette }` (a
 //! `Map` stands for a list of them).
 
-use super::prims::{FontHandle, GfxAnimHandle, MapHandle, RomHandle, SheetHandle, TilesHandle};
+use super::prims::{ArtHandle, FontHandle, GfxAnimHandle, MapHandle, RomHandle, SheetHandle, TilesHandle};
 use crate::rom::Rom;
 use nettai_assets::*;
 use crate::names::AssetNames;
@@ -662,7 +662,7 @@ fn custom_layout(v: &Value, path: &str) -> R<CustomLayout> {
     })
 }
 
-fn picture(v: &Value, path: &str) -> R<Picture> {
+pub(super) fn picture(v: &Value, path: &str) -> R<Picture> {
     record(v, path, |f, x: &mut Picture| {
         f.set("tiles", &mut x.tiles, tiles)?;
         f.set("palette", &mut x.palette, palette)
@@ -767,7 +767,8 @@ fn custom(v: &Value, path: &str) -> R<CustomScreen> {
                 record(v, p, |f, a: &mut ChipArt| {
                     f.set("key", &mut a.key, string)?;
                     f.set("picture", &mut a.picture, picture)?;
-                    f.opt("version", &mut a.version, string)
+                    f.opt("version", &mut a.version, string)?;
+                    f.opt("redrawn", &mut a.redrawn, |v, p| handle(v, p, "Art", |a: &ArtHandle| a.0.clone()))
                 })
             })
         })?;

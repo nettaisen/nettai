@@ -6,11 +6,13 @@
 //! Luau error naming it, never a panic. content/nettai/extract.d.luau
 //! declares them.
 
+use crate::gallery::Gallery;
 use crate::rom::{self, Rom};
-use nettai_assets::{DialogueFont, GfxAnim, MapEntry, Palette, Tiles, palettes_from_bytes};
+use nettai_assets::{DialogueFont, GfxAnim, MapEntry, Palette, Picture, Redrawn, Tiles, palettes_from_bytes};
 use nettai_luau::mlua::{self, AnyUserData, Lua, MetaMethod, Table, UserData, UserDataFields, UserDataMethods, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -302,6 +304,30 @@ fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> LResult<T> {
     })
 }
 
+// ---- Pictures redrawn ------------------------------------------------------------------------------
+
+/// A picture redrawn at a high resolution, which the host makes when it is shown.
+pub(crate) struct ArtHandle(pub Arc<Redrawn>);
+
+/// A `Picture` argument: a table, as the model has it.
+fn picture(v: &Value, what: &str) -> LResult<Picture> {
+    super::model::picture(v, what).map_err(mlua::Error::runtime)
+}
+
+impl UserData for ArtHandle {
+    fn register(registry: &mut mlua::UserDataRegistry<Self>) {
+        Self::add_methods(registry);
+        registry.enable_namecall();
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("recolored", |_, this, (from, to): (Value, Value)| {
+            let (from, to) = (picture(&from, "Art:recolored: from")?, picture(&to, "Art:recolored: to")?);
+            Ok(ArtHandle(Arc::new(Redrawn::Recolored { of: this.0.clone(), from, to })))
+        });
+    }
+}
+
 // ---- The libraries ---------------------------------------------------------------------------------
 
 /// What a recipe's `data` reads: the files under its game's `compat/`, by
@@ -309,10 +335,14 @@ fn guarded<T>(what: &str, f: impl FnOnce() -> T) -> LResult<T> {
 pub(crate) struct Data {
     pub game: String,
     pub files: BTreeMap<String, Arc<[u8]>>,
+    /// What `art.file` finds: the PNG files under its game's `chip_art/`, by name without the extension.
+    pub art: Arc<BTreeMap<String, PathBuf>>,
+    /// What `art.gallery` finds its pictures in, where the ROMs are the Legacy Collection's installed.
+    pub gallery: Option<Arc<Gallery>>,
 }
 
 /// Install the primitives' libraries (`gba`, `bytes`, `sprite`, `gfx`,
-/// `font`) and `data` as globals of `lua`.
+/// `font`, `art`) and `data` as globals of `lua`.
 pub(crate) fn install(lua: &Lua, data: Data) -> LResult<()> {
     lua.set_app_data(OwnModules(format!("{}:", data.game)));
     let g = lua.globals();
@@ -459,6 +489,32 @@ pub(crate) fn install(lua: &Lua, data: Data) -> LResult<()> {
         )?,
     )?;
     g.set("font", font)?;
+
+    let art = lua.create_table()?;
+    let files = data.art.clone();
+    art.set("file", lua.create_function(move |_, name: String| Ok(files.get(&name).map(|path| ArtHandle(Arc::new(Redrawn::File(path.clone()))))))?)?;
+    let gallery = data.gallery.clone();
+    art.set(
+        "gallery",
+        lua.create_function(move |_, (first, number): (f64, f64)| {
+            let (first, number) = (word(first, "art.gallery")?, count(number, "art.gallery")?);
+            let hash = gallery.as_ref().and_then(|g| g.numbered(first, number));
+            Ok(hash.map(|hash| ArtHandle(Arc::new(Redrawn::Gallery(hash)))))
+        })?,
+    )?;
+    art.set(
+        "recolors",
+        lua.create_function(|_, (from, to): (Table, Table)| {
+            // (Their tiles where they are: nothing of either is copied but its colors.)
+            let of = |p: &Table| Ok::<_, mlua::Error>((p.get::<Option<mlua::UserDataRef<TilesHandle>>>("tiles")?, p.get::<Option<Vec<u16>>>("palette")?));
+            let ((Some(from), Some(from_colors)), (Some(to), Some(to_colors))) = (of(&from)?, of(&to)?) else { return Ok(false) };
+            match (Palette::try_from(from_colors), Palette::try_from(to_colors)) {
+                (Ok(from_colors), Ok(to_colors)) => Ok(crate::chip_art::recolors((&from.0, &from_colors), (&to.0, &to_colors))),
+                _ => fail("art.recolors: a palette isn't sixteen colors"),
+            }
+        })?,
+    )?;
+    g.set("art", art)?;
 
     // (Each file read once, its tables frozen: every caller sees the same.)
     let cache: Rc<RefCell<BTreeMap<String, Value>>> = Rc::default();

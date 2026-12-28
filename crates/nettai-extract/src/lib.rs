@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 mod elements;
+pub mod chip_art;
 pub mod gallery;
 mod gfx;
 pub mod letters;
@@ -29,7 +30,7 @@ mod sound;
 pub mod source;
 mod sprite;
 
-pub use recipe::Recipe;
+pub use recipe::{CHIP_ART, Recipe};
 pub use sound::SongVersions;
 pub use source::{Install, RomSource};
 
@@ -70,11 +71,13 @@ pub struct RomSet {
     game: String,
     codes: Vec<String>,
     roms: BTreeMap<String, Arc<Rom>>,
+    /// The Legacy Collection's own pictures, where the ROMs are of it installed.
+    gallery: Option<Arc<gallery::Gallery>>,
 }
 impl RomSet {
     /// An empty set of game `game`'s ROMs, whose codes are `codes`.
     fn new(game: &str, codes: &[String]) -> RomSet {
-        RomSet { game: game.to_string(), codes: codes.to_vec(), roms: BTreeMap::new() }
+        RomSet { game: game.to_string(), codes: codes.to_vec(), roms: BTreeMap::new(), gallery: None }
     }
 
     /// Add a ROM, by its bytes: refused if its header's code isn't one of the game's, or if the set has one of its
@@ -120,6 +123,8 @@ pub struct Extraction {
     pub index: AssetIndex,
     /// What extraction noticed that isn't wrong enough to fail it.
     pub warnings: Vec<String>,
+    /// The Legacy Collection's own pictures, where the ROMs were read from it installed.
+    pub gallery: Option<Arc<gallery::Gallery>>,
     names: AssetNames,
 }
 

@@ -4,7 +4,7 @@
 
 use super::bands::{Band, Bands, Strip, judged, tone};
 use crate::builds::Kit;
-use crate::builds::portraits::{self, Whose};
+use crate::builds::portraits::Whose;
 use crate::games::Names;
 use crate::input::{Bindings, Buttons, TouchPad};
 use crate::nav::Rect;
@@ -500,7 +500,7 @@ impl DeckState {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
             // (In the list, what tells it from the others; and the collection's art, where there is some: in the
             // list its custom screen's face, on a button the navi's picture.)
-            let listed = (i.kind == Kind::Form).then(|| portraits::listed_name(&made.kit.game, key, made.lang)).flatten();
+            let listed = (i.kind == Kind::Form).then(|| pictures.listed_name(key, made.lang)).flatten();
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
             let art = made.redrawn.and_then(|f| match i.kind {
                 Kind::Form => pictures.listed(b.stats[side as usize].navi, form, i.dim, ((i.at.h - 2.0) * f).round().max(1.0) as u32),

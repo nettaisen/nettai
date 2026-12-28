@@ -241,6 +241,9 @@ impl RomSource {
             ))
         })?;
         let mut set = recipe.rom_set();
+        if let RomSource::Collection(install) = self {
+            set.gallery = crate::gallery::Gallery::open(install).map_err(|why| log::warn!("the collection's own pictures: {why}")).ok().map(std::sync::Arc::new);
+        }
         for rom in &roms {
             set.insert(rom.read()?).map_err(|e| Error(format!("{}: {e}", rom.at)))?;
         }

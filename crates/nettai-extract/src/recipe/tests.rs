@@ -31,7 +31,7 @@ fn recipe_of(body: &str) -> String {
 /// lives.
 fn run_recipe<T>(modules: &[(&str, &str)], reads: &[(&str, &str)], roms: &[&Arc<Rom>], read: impl FnOnce(Value) -> T) -> Result<T, String> {
     let m: BTreeMap<String, String> = modules.iter().map(|(n, s)| (n.to_string(), s.to_string())).collect();
-    let data = prims::Data { game: "g".into(), files: reads.iter().map(|(p, t)| (p.to_string(), t.as_bytes().into())).collect() };
+    let data = prims::Data { game: "g".into(), files: reads.iter().map(|(p, t)| (p.to_string(), t.as_bytes().into())).collect(), art: Default::default(), gallery: None };
     let packs = vec![manifest("lib", PackKind::Support, &[]), manifest("g", PackKind::Game, &["lib"])];
     let vm = tool::open(m, packs, "g:extract", "extract", ToolOptions::default(), |lua| prims::install(lua, data)).map_err(|e| e.to_string())?;
     let codes = ["BR6E", "BR5E", "BR6J", "BR5J"];

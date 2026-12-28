@@ -504,6 +504,25 @@ brings each version's songs that play otherwise into the base bank (`sound::colo
 (no full set has one today); a song-table slot the game leaves empty stays empty (EXE6's stop-music). `songs` and
 `played_otherwise` stay the CLI's and the cross-ROM sweep's.
 
+### 3.8a Pictures redrawn
+
+```luau
+declare extern type Art with
+    function recolored(self, from: Picture, to: Picture): Art   -- it, whose picture is `from`, in `to`'s colors
+end
+declare art: {
+    file: (name: string) -> Art?,                      -- the game's own chip_art/<name>.png
+    gallery: (first: number, number: number) -> Art?,  -- the Legacy Collection's, by its group and number
+    recolors: (from: Picture, to: Picture) -> boolean, -- `to` is `from` but for its colors
+}
+```
+
+A chip's HD picture (`ChipArt.redrawn`) is said, not made: an `Art` is where a picture is or what it is made of, and
+the host makes it when it is shown (`nettai_extract::chip_art`). `art.gallery` gives none where the ROMs aren't read from
+the collection installed. The primitives name no chip and no game: a game's `extract/redrawn.luau` has its group in the
+gallery, its numbering and the chips that take another's, and `@exelib/extract/redrawn` goes through them (since
+content line 0.32).
+
 ### 3.9 Data the recipe reads
 
 ```luau

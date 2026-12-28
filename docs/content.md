@@ -102,10 +102,17 @@ where `key` is the note the recording sounds at (60 is middle C) and `loop` the 
 
 ## Chip art
 
-The HD chip art setting draws the Legacy Collection's pictures of the chips. For a chip the collection has none of, a
-game can have its own: `chip_art/<chip's key>.png` in its folder (`content/exe5/chip_art/phoenix.png`), 504 by 432, in
-full color. Nothing else names it, and adding or changing one is a patch version. `nettai-content check` checks that
-each is a chip's and of that size.
+The HD chip art setting draws the chips' pictures as the Legacy Collection has them redrawn. A game's recipe says what
+each chip's is (`extract/redrawn.luau`): one of the collection's, or another chip's in this one's colors. Only art that
+the collection has none of, and that nothing it has can be made into, is a file of the game's:
+`chip_art/<chip's key>.png` in its folder (`content/exe5/chip_art/phoenix.png`), 504 by 432, in full color. Changing one
+is a patch version. `nettai-content check` checks that each is a chip's and of that size.
+
+## Portraits
+
+`portraits.toml` in a game's folder says which of the Legacy Collection's illustrations is each navi's and form's, the
+part of it shown, and what a list of Crosses or Souls calls each form. Its comments explain the fields. It is the app's
+alone, so a change to it is a patch version.
 
 ## Editing in Zed
 

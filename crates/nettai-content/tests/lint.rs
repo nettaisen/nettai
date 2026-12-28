@@ -104,12 +104,15 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     // definitions, each once, in sections their classes fit.
     nettai_content::library::check_games(dir, &c, &mut r);
     nettai_content::library::check_games(dir, &five, &mut r);
-    // Their own chip art is of chips they have, each game's its own.
+    // Their own chip art is of chips they have.
     nettai_content::chip_art::check_games(dir, &c, &mut r);
     nettai_content::chip_art::check_games(dir, &five, &mut r);
-    let art = |game, key| nettai_content::chip_art::read(dir, game, key).map(|png| png.unwrap());
-    assert!(art("exe5", "bass").is_some() && art("exe5", "bass") != art("exe4", "bass"), "EXE5's Bass is another picture");
-    assert!(art("exe5", "cannon").is_none());
+    nettai_content::portraits::check_games(dir, &c, &mut r);
+    nettai_content::portraits::check_games(dir, &five, &mut r);
+    let listed = |game, form: &str, lang: &str| nettai_content::portraits::of(dir, game).unwrap().forms[form].name.get(lang).cloned();
+    assert_eq!(listed("exe6", "tomahawk_cross", "en").as_deref(), Some("Tomahawk"));
+    assert_eq!(listed("exe5", "tomahawk_soul", "ja").as_deref(), Some("トマホーク"));
+    assert_eq!(listed("exe6", "gregar_beast", "en"), None);
     for game in ["exe5", "exe6"] {
         assert!(nettai_content::library::load(&dir.join(game)).unwrap().is_some(), "content/{game} has no library.toml");
     }

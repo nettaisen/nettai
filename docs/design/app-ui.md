@@ -912,7 +912,7 @@ Each is settled unless the user changes it.
       two versions side by side, in color where the build has them. Wherever else a navi's or a form's face goes (a
       phone's rows of forms, a build's overview, the Party tab, a ruleset's page, a party's switches in battle) it is
       the art too, at the face's size (`Pictures::navi`, `face`, `shown`; tayne's `Face`); a MegaMan who starts dark has
-      the dark one's. Which pictures: `builds/portraits.toml`. A Cross or a
+      the dark one's. Which pictures: each game's `portraits.toml`. A Cross or a
       soul is called by what tells it from the others, as its list's heading says the rest.
 64. **The editor's rows: names first, details on hover, a program once** (2026-10-15). The user, of the Patch cards
     tab: "the name isn't very visible on the patch cards view. i think you should get rid of the effects list inline

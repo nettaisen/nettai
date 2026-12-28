@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-content"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "flate2",
  "hound",
@@ -3926,7 +3926,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-extract"
-version = "0.30.0"
+version = "0.32.0"
 dependencies = [
  "log",
  "m4a",
@@ -3937,6 +3937,7 @@ dependencies = [
  "nettai-frontend",
  "nettai-luau",
  "nettai-tools",
+ "png 0.17.16",
  "steamlocate",
  "tempfile",
  "toml 0.8.23",

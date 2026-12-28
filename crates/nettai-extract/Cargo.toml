@@ -1,7 +1,7 @@
 [package]
 name = "nettai-extract"
 # ROM extraction version (tracks `nettai-content`'s line when extraction primitives change).
-version = "0.30.0"
+version = "0.32.0"
 edition.workspace = true
 license.workspace = true
 description = "A game's assets extracted from its ROMs in memory by the game's recipe, the ROMs found where they are (the Legacy Collection installed, or ROM files)"
@@ -18,6 +18,8 @@ nettai-luau = { path = "../nettai-luau" }
 toml = "0.8"
 # The Legacy Collection's archives (`source.rs`, ported from Tango's).
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# The Legacy Collection's own pictures (`chip_art.rs`).
+png = "0.17"
 # What finding the ROMs passes over (an archive or a file that doesn't read): the host's log.
 log = "0.4"
 

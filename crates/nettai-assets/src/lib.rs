@@ -10,11 +10,12 @@
 pub mod custom;
 pub mod letters;
 pub mod lettering;
+pub mod picture;
 pub mod shapes;
 pub use lettering::{BASE_LANGUAGE, ButtonLettering, CustomLettering, HudLettering};
 pub use custom::{
     ButtonPictures, ButtonPlace, ButtonSets, ChipArt, CursorPlace, CustomLayout, CustomScreen, ElementSprite, Emblem, MapPatch, PatchList, Picture,
-    SlotPictures, VersionPictures, WindowEmblem, WindowLabel,
+    Redrawn, SlotPictures, VersionPictures, WindowEmblem, WindowLabel,
 };
 
 /// Assets a game version has its own of: the base game's (`base_version`,

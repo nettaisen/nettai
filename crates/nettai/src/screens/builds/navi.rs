@@ -50,7 +50,7 @@ use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::pictures::DARK_MEGAMAN;
-use crate::builds::portraits::{Whose, listed_name};
+use crate::builds::portraits::Whose;
 use nettai_render::figures::Shape;
 use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviView, StatLine};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -384,7 +384,7 @@ impl Tab for Navi {
                         let listed = fills && pixels.is_some() && kit.pictures.is_listed(current.navi, f);
                         forms.push(NaviForm {
                             face: kit.pictures.face(f, shell.face_width(64.0)),
-                            name: listed_name(&kit.game, local(&content.defs.form(f).key), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
+                            name: kit.pictures.listed_name(local(&content.defs.form(f).key), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
                             head: if starts { tag } else { Default::default() },
                             column,
                             row,

@@ -2,7 +2,7 @@
 //!
 //! The chips: its launcher's chip gallery has most chips' art redrawn at 512 by
 //! 551, the art in the top 432 rows and the chip's element and damage in a bar under it. The dark chips have none, nor
-//! EXE4's and EXE5's Giga chips; but some of those have the picture of one of EXE6's (`ELSEWHERE`).
+//! EXE4's and EXE5's Giga chips. Which picture is which chip's is the games' recipes' to say (`art.gallery`).
 //!
 //! The patch cards: every one as it was printed, in Japanese, at 800 by 450 and at 1920 by 1080, in black.
 //!
@@ -27,9 +27,6 @@ use std::path::PathBuf;
 /// The archive, from the collection's folder.
 const ARCHIVE: [&str; 3] = ["launcher", "data", "vol2.dat"];
 
-/// The hash of the name of each game's chip picture 000.
-const FIRST: [(&str, u32); 3] = [("exe4", 0x95e9_bce6), ("exe5", 0x8292_a8a5), ("exe6", 0xbb1f_9460)];
-
 /// The sets each game's patch cards were sold in, whose pictures are numbered from 1 in each: the number in the game of
 /// the set's first card, and the hash of the name of the set's picture 000, small and large.
 const CARD_SETS: [(&str, &[(usize, u32, u32)]); 3] = [
@@ -51,18 +48,6 @@ const CARD_SETS: [(&str, &[(usize, u32, u32)]); 3] = [
 /// The other groups of pictures, by the names we call them: the illustrations of each game, and the trophies as they are
 /// once won. The hash of the name of each one's picture 000.
 const SETS: [(&str, u32); 4] = [("bn4", 0xd74d_dca2), ("bn5", 0xc036_c8e1), ("bn6", 0xf9bb_f424), ("trophies", 0x52e3_ce15)];
-
-/// The chips whose picture isn't among their game's but is elsewhere: the game and the chip's number (as
-/// [`Gallery::chip`] is asked for it), and the hash of the name of picture 000 where it is, and its number there.
-const ELSEWHERE: [((&str, usize), u32, usize); 6] = [
-    // DeltaRay, MetrKnuk, BigHook, CrossDiv and WhiCapsl, among EXE6's.
-    (("exe4", 276), FIRST[2].1, 303),
-    (("exe5", 302), FIRST[2].1, 303),
-    (("exe5", 304), FIRST[2].1, 307),
-    (("exe5", 308), FIRST[2].1, 302),
-    (("exe5", 309), FIRST[2].1, 308),
-    (("exe5", 380), FIRST[2].1, 184),
-];
 
 /// What follows the number in a name: the extension.
 const AFTER_NUMBER: usize = 4;
@@ -130,15 +115,10 @@ impl Gallery {
         Ok(Gallery { data: install.data.clone(), archive, files })
     }
 
-    /// The PNG file of the picture of `game`'s chip `id` (its place among the game's chips' pictures, which is its
-    /// number in the original but where that leaves numbers out); none where the gallery has none.
-    pub fn chip(&self, game: &str, id: usize) -> Option<Result<Vec<u8>, String>> {
-        self.file(chip(game, id)?)
-    }
-
-    /// Whether the gallery has a picture of `game`'s chip `id`.
-    pub fn has_chip(&self, game: &str, id: usize) -> bool {
-        chip(game, id).is_some_and(|h| self.files.contains_key(&h))
+    /// The hash of the name of picture `number` of the group whose picture 000's name has the hash `first`; none where
+    /// the gallery has none. (Which group is which game's chips, and which chip has which number, is the games' recipes'.)
+    pub fn numbered(&self, first: u32, number: usize) -> Option<u32> {
+        numbered(first, number).filter(|hash| self.files.contains_key(hash))
     }
 
     /// The PNG file of the picture of `game`'s patch card `number` (as the game numbers it, from 1), `large` or not;
@@ -171,7 +151,7 @@ impl Gallery {
     }
 
     /// The file whose name has this hash.
-    fn file(&self, hash: u32) -> Option<Result<Vec<u8>, String>> {
+    pub fn file(&self, hash: u32) -> Option<Result<Vec<u8>, String>> {
         let &(offset, length) = self.files.get(&hash)?;
         let read = || {
             let mut file = nettai_files::File::open(&self.archive)?;
@@ -249,30 +229,6 @@ fn joined(shows: &[f32]) -> Vec<bool> {
     face
 }
 
-/// The hash of the name of the picture of `game`'s chip `id`.
-fn chip(game: &str, id: usize) -> Option<u32> {
-    match ELSEWHERE.iter().find(|(of, ..)| *of == (game, id)) {
-        Some(&(_, first, n)) => numbered(first, n),
-        None => hash(game, number(game, id)?),
-    }
-}
-
-/// The number of the picture of chip `id`: its own, but in EXE4 the gallery leaves the dark chips' (187 to 194) out and
-/// has those after them from 201.
-fn number(game: &str, id: usize) -> Option<usize> {
-    match (game, id) {
-        (_, 0) => None,
-        ("exe4", 187..=194) => None,
-        ("exe4", 195..) => Some(id + 6),
-        _ => Some(id),
-    }
-}
-
-/// The hash of the name of `game`'s picture `number`.
-fn hash(game: &str, number: usize) -> Option<u32> {
-    numbered(FIRST.iter().find(|(g, _)| *g == game)?.1, number)
-}
-
 /// The hash of the name with `number` where the one whose hash is `first` has 000.
 fn numbered(first: u32, number: usize) -> Option<u32> {
     let digits = [number / 100, number / 10 % 10, number % 10];
@@ -337,17 +293,16 @@ mod tests {
         assert!(form_portraits(&file[17 + 16..]).is_err());
     }
 
-    /// A gallery's picture by its chip's number, and none for a chip it has none of.
+    /// A gallery's picture by its number in its group, and none for one it hasn't.
     #[test]
-    fn a_picture_is_found_by_its_chips_number() {
+    fn a_picture_is_found_by_its_number() {
         let dir = tempfile::tempdir().unwrap();
         let (data, launcher) = (dir.path().join("exe/data"), dir.path().join("launcher/data"));
         std::fs::create_dir_all(&data).unwrap();
         std::fs::create_dir_all(&launcher).unwrap();
-        let files: [(u32, &[u8]); 5] = [
-            (hash("exe6", 1).unwrap(), b"cannon"),
-            (hash("exe4", 201).unwrap(), b"aura"),
-            (hash("exe6", 302).unwrap(), b"hook"),
+        const CHIPS: u32 = 0xbb1f_9460;
+        let files: [(u32, &[u8]); 3] = [
+            (numbered(CHIPS, 1).unwrap(), b"cannon"),
             // (The archive's own hashes of EXE4's cards 32 and, large, 1.)
             (0x7abc_feb2, b"card"),
             (0xf0e1_2ac9, b"large card"),
@@ -361,12 +316,10 @@ mod tests {
         out.extend(files.iter().flat_map(|f| f.1));
         std::fs::write(launcher.join("vol2.dat"), out).unwrap();
         let gallery = Gallery::open(&Install { data, archives: Vec::new() }).unwrap();
-        assert_eq!(gallery.chip("exe6", 1), Some(Ok(b"cannon".to_vec())));
-        assert_eq!(gallery.chip("exe4", 195), Some(Ok(b"aura".to_vec())));
-        assert_eq!((gallery.chip("exe5", 308), gallery.has_chip("exe5", 308)), (Some(Ok(b"hook".to_vec())), true), "another game's, the same");
+        assert_eq!(gallery.file(gallery.numbered(CHIPS, 1).unwrap()), Some(Ok(b"cannon".to_vec())));
+        assert_eq!((gallery.numbered(CHIPS, 2), gallery.numbered(CHIPS, 1000)), (None, None));
         assert_eq!(gallery.patch_card("exe4", 32, false), Some(Ok(b"card".to_vec())));
         assert_eq!(gallery.patch_card("exe4", 1, true), Some(Ok(b"large card".to_vec())));
         assert_eq!((gallery.patch_card("exe4", 0, false), gallery.patch_card("exe4", 2, false), gallery.patch_card("exe5", 1, false)), (None, None, None));
-        assert_eq!((gallery.chip("exe4", 187), gallery.chip("exe5", 1), gallery.chip("exe6", 2)), (None, None, None));
     }
 }

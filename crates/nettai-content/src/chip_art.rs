@@ -1,31 +1,13 @@
-//! A game's own chip art: pictures of its chips at the size the Legacy Collection's gallery has them, for chips the
-//! gallery hasn't. Each is `chip_art/<chip's key>.png` in the game's pack's folder, 504 by 432, and is drawn where the
-//! gallery's would be (the HD chip art setting). No module names them, so they are out of the content's hash.
+//! A game's own HD chip art (docs/content.md): `chip_art/<chip's key>.png` in its pack's folder, 504 by 432, of the
+//! chips whose art the Legacy Collection has none of and nothing it has can be made into. The game's recipe says where
+//! each is shown (`art.file`). No module of the battle's names them, so they are out of the content's hash.
 
 use nettai_files as fs;
-use std::path::{Path, PathBuf};
-
-/// The folder in a game pack's.
-pub const FOLDER: &str = "chip_art";
+use nettai_extract::CHIP_ART as FOLDER;
+use std::path::Path;
 
 /// A picture's width and height.
 const SIZE: (u32, u32) = (504, 432);
-
-/// The file of the art of game `game`'s chip `key`, in content folder `dir`, whether or not there is one.
-fn path(dir: &Path, game: &str, key: &str) -> PathBuf {
-    dir.join(game).join(FOLDER).join(format!("{key}.png"))
-}
-
-/// Whether game `game` has art of its own of chip `key`.
-pub fn has(dir: &Path, game: &str, key: &str) -> bool {
-    fs::is_file(path(dir, game, key))
-}
-
-/// The PNG file of game `game`'s own art of chip `key`; none: it has none.
-pub fn read(dir: &Path, game: &str, key: &str) -> Option<Result<Vec<u8>, String>> {
-    let path = path(dir, game, key);
-    fs::is_file(&path).then(|| fs::read(&path).map_err(|e| format!("reading {}: {e}", path.display())))
-}
 
 /// `nettai-content check`: each file is a picture of one of the game's chips, of the right size.
 pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report::Report) {
