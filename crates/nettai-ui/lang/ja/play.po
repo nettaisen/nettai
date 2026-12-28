@@ -196,6 +196,10 @@ msgstr "構築変更"
 msgid "Leave"
 msgstr "退出"
 
+# Under the other player's name in the lobby.
+msgid "Build hidden until the match"
+msgstr "構築は対戦開始まで非公開"
+
 msgid "Waiting for you to ready up."
 msgstr "あなたの準備を待っています。"
 

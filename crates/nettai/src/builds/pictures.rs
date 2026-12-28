@@ -245,6 +245,33 @@ impl Pictures {
         }
     }
 
+    /// A navi's art as its player's half of the window has it before a match (`Halves`), at whatever size it is asked for:
+    /// its head at `spot`; `mine` as [`Pictures::winner`]'s.
+    pub fn half(&self, navi: NaviHandle, mine: bool) -> impl Fn(u32, u32, u32, Leans, ([f32; 2], f32)) -> Option<slint::Image> + use<> + 'static {
+        let key = nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key).to_string();
+        let portraits = self.portraits.clone();
+        move |width, height, by, leans, spot| {
+            let key = key.as_str();
+            let tint = if mine { MINE } else { THEIRS };
+            let whole = portraits.alone(Whose::Member(key), spot, tint, width, height);
+            // (A picture with a ground of its own is kept clear of the names over the half's outer side.)
+            let clear = if width > height { 0.6 } else { 0.8 };
+            let scene = || {
+                let shape = Shape { width: (width as f32 * clear) as u32, height, ..Default::default() };
+                Some(figures::beside(&portraits.large(Whose::Navi(key), shape)?, tint, width))
+            };
+            let art = whole.or_else(scene)?;
+            let art = if mine { art } else { figures::mirrored(&art) };
+            Some(image(Some(figures::poster(&art, leans, by, tint))))
+        }
+    }
+
+    /// That half with nobody's art.
+    pub fn bare_half(width: u32, height: u32, by: u32, leans: Leans, mine: bool) -> slint::Image {
+        let tint = if mine { MINE } else { THEIRS };
+        image(Some(figures::poster(&figures::stripes(tint, width, height), leans, by, tint)))
+    }
+
     /// The whole art of both sides' navis, their partners among them, unpacked before it is shown.
     pub fn want_parties(&self, b: &Battle) {
         let members = b.party.iter().flat_map(|p| p.members()).chain(&b.stats);

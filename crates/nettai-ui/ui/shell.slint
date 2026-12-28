@@ -16,6 +16,7 @@ import { KeyCap } from "@tayne/controls.slint";
 export { Cursor }
 import { VersionTag } from "build.slint";
 
+
 // The screens a player goes between (Practice's has no page: its battle fills the window). Loading, the two cards
 // before a battle and the battle are states of the shell over them (`Shell.loading`, `Shell.versus`,
 // `Shell.battle`).
@@ -203,6 +204,12 @@ export global Shell {
     in property <bool> versus;
     in property <VersusCard> versus-left;
     in property <VersusCard> versus-right;
+    // The players' halves of the window (`Halves`), left and right: whose art each has, by a key of the app's (empty:
+    // none), and that the right one's build isn't to be known yet. The art is as `PlayView.result-art`'s.
+    in property <string> half-left;
+    in property <string> half-right;
+    in property <bool> half-hidden;
+    pure callback half-art(/* key */ string, /* left */ bool, /* width */ length, /* height */ length, /* by */ length) -> image;
 
     // A battle is being entered: the field's hexagons rush (it counts the times), and as the battle begins it
     // jacks in (`JackIn`: it counts those).
@@ -931,74 +938,6 @@ export component Backdrop inherits Rectangle {
         pulse: root.pulse;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-}
-
-// The jack-in (docs/design/app-ui.md §4, "Motion"; §2.49): as a battle begins, over its first frames, the field's
-// rush goes on across the window. The ground covers the battle, and a swipe takes it off from the left: eight
-// strips across the window, each a little after the one above, so the swipe's edge is a staircase, each strip's
-// edge lit in the cursor's color with a soft band trailing it over the battle. It is drawn over the battle and
-// takes no input: the battle starts when it would have, and runs under it. With motion turned down the ground
-// only fades (`calm`, the theme's `calm-fade`).
-export component JackIn inherits Rectangle {
-    // How far it is, 0 to 1 (1 once it is over, and as it is made: nothing shows).
-    property <float> p: 1 - clock.v;
-    property <int> strips: 8;
-    clock := Pulse {
-        seq: Shell.jack-in-seq;
-        duration: Theme.motion ? Theme.set-piece : Theme.calm-fade;
-        calm: true;
-    }
-
-    Rectangle {
-        visible: clock.v > 0;
-        // With motion turned down: the ground, fading.
-        Rectangle {
-            visible: !Theme.motion;
-            background: @linear-gradient(180deg, Theme.ground-top 0%, Theme.ground-bottom 100%);
-            opacity: clock.v;
-        }
-
-        // The strips: each the ground's own slice, its edge moving from the window's left to beyond its right
-        // (eased in and out), a strip lower down a little later.
-        for i in root.strips: Rectangle {
-            property <float> q: clamp((root.p - i * 0.045) / 0.62, 0, 1);
-            property <float> eased: self.q < 0.5 ? 4 * self.q * self.q * self.q : 1 - pow(-2 * self.q + 2, 3) / 2;
-            property <length> band: 140px;
-            property <length> edge: self.eased * (parent.width + self.band);
-            visible: Theme.motion && self.q < 1;
-            y: i * parent.height / root.strips;
-            height: parent.height / root.strips + 1px;
-            clip: true;
-            // (The ground of the whole window, in its slice's place, so the strips together are the gradient.)
-            Rectangle {
-                x: parent.edge;
-                y: -parent.y;
-                width: max(0px, root.width - parent.edge);
-                height: root.height;
-                clip: true;
-                Rectangle {
-                    x: -parent.x;
-                    width: root.width;
-                    background: @linear-gradient(180deg, Theme.ground-top 0%, Theme.ground-bottom 100%);
-                }
-            }
-
-            // The band trailing the edge over the battle, and the lit edge.
-            Rectangle {
-                x: parent.edge - parent.band;
-                width: parent.band;
-                background: @linear-gradient(90deg, Theme.clear 0%, Theme.cursor.with-alpha(0.28) 100%);
-            }
-
-            Rectangle {
-                x: parent.edge - 2px;
-                width: 3px;
-                background: #ffffff.mix(Theme.cursor, 0.4);
-                drop-shadow-blur: 12px;
-                drop-shadow-color: Theme.cursor;
-            }
-        }
     }
 }
 

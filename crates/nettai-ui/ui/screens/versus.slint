@@ -1,133 +1,135 @@
-// Before a battle (docs/design/app-ui.md §6, "Loading"): the two players' cards facing each other, each with
-// its own bar. Everything the match can use is loaded before its first frame; online the match starts when both
-// bars are full. An opponent's card online carries their name alone.
+// Before a battle (docs/design/app-ui.md §6, "Loading"): the two players over their halves of the window (`Halves`), where
+// the lobby had them, each with its own bar. Everything the match can use is loaded before its first frame; online the
+// match starts when both bars are full. An opponent online has their name alone.
 
 import { Theme, I18n } from "../theme.slint";
 import { VersusCard, Shell } from "../shell.slint";
-import { Label, Value, Mono, Bar, PanelBack } from "../widgets.slint";
-import { Tween } from "../motion.slint";
+import { HalfCard, Halves } from "../halves.slint";
+import { Label, Mono, Bar } from "../widgets.slint";
+import { Tween, Pulse } from "../motion.slint";
 
-component Card inherits Rectangle {
-    in property <VersusCard> card;
-    in property <int> side;
-    property <length> pad: Theme.handheld ? 16px : 24px;
-    PanelBack {
-        side: root.side;
-        accent: false;
-    }
-
+component Loads inherits Rectangle {
+    in property <float> progress;
+    in property <bool> right;
+    height: 36px;
     Label {
-        x: root.pad;
-        y: root.pad;
-        width: parent.width - 2 * root.pad;
+        x: root.right ? parent.width - self.width : 0px;
+        y: 0;
+        width: 50%;
         height: 14px;
-        text: root.card.role;
-    }
-
-    Value {
-        x: root.pad;
-        y: root.pad + 22px;
-        width: parent.width - 2 * root.pad;
-        height: 36px;
-        text: root.card.name;
-        font-size: 28px;
-        font-weight: 900;
-    }
-
-    HorizontalLayout {
-        x: root.pad;
-        y: root.pad + 66px;
-        width: parent.width - 2 * root.pad;
-        height: 22px;
-        alignment: start;
-        Value {
-            text: root.card.build;
-            font-size: 16px;
-        }
-    }
-
-    Value {
-        x: root.pad;
-        y: root.pad + 95px;
-        width: parent.width - 2 * root.pad;
-        height: 16px;
-        text: root.card.navi;
-        color: Theme.muted;
-        font-size: 12px;
-        font-weight: 400;
+        text: I18n.upper(@tr("Loading"));
+        color: Theme.text.with-alpha(0.9);
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
     }
 
     Bar {
-        x: root.pad;
-        y: parent.height - root.pad - 10px;
-        width: parent.width - 2 * root.pad - 56px;
-        value: root.card.progress;
+        x: root.right ? 56px : 0px;
+        y: 23px;
+        width: parent.width - 56px;
+        value: root.progress;
     }
 
     Mono {
-        x: parent.width - root.pad - 44px;
-        y: parent.height - root.pad - 16px;
+        x: root.right ? 0px : parent.width - 44px;
+        y: 17px;
         width: 44px;
         height: 16px;
-        text: "\{round(clamp(root.card.progress, 0, 1) * 100)}%";
-        horizontal-alignment: right;
+        text: "\{round(clamp(root.progress, 0, 1) * 100)}%";
+        horizontal-alignment: root.right ? TextHorizontalAlignment.left : TextHorizontalAlignment.right;
     }
 }
 
 export component VersusScreen inherits Rectangle {
-    // Side by side, VS between; on a phone one over the other (held sideways, side by side at the phone's size).
-    property <length> card-width: Theme.phone ? self.width - 2 * Theme.margin : min(440px, (self.width - self.middle - 2 * Theme.margin) / 2);
-    property <length> card-height: Theme.handheld ? 176px : 220px;
-    property <length> middle: Theme.phone ? 48px : Theme.sideways ? 54px : 80px;
-    property <length> top: Theme.phone ? (self.height - 2 * self.card-height - self.middle - 32px) / 2 : (self.height - self.card-height - 32px) / 2;
-    // The two cards slide in from their sides, and then VS stamps between them.
-    cards := Tween { }
+    // It was there already, and is this much gone.
+    in property <bool> stays;
+    in property <float> gone;
+    // (Where the lobby has them: `PlayScreen`.)
+    property <length> top: Theme.header + (Theme.phone ? 16px : Theme.sideways ? 12px : 24px);
+    property <length> side-x: Theme.margin + (Theme.handheld ? 0px : 16px);
+    property <length> card-width: Theme.phone ? self.width - 2 * root.side-x : min(440px, self.width * 0.42 - root.side-x);
+    property <length> card-height: Theme.phone ? 126px : Theme.sideways ? 94px : 200px;
+    property <length> pad: Theme.handheld ? 16px : 0px;
+    property <length> loads-width: Theme.phone ? root.card-width - 32px : self.width * 0.36 - root.side-x;
+    property <length> loads-y: self.height - 36px - (Theme.handheld ? 20px : 48px);
+    property <float> shows: root.stays ? 1 : come.t;
+    opacity: 1 - root.gone;
+    come := Tween { }
 
-    stamp := Tween {
-        delay: 140ms;
-        duration: Theme.brisk;
-    }
-
-    Card {
-        x: (Theme.phone ? Theme.margin : (parent.width - root.middle) / 2 - root.card-width) - (1 - cards.t) * 56px;
+    HalfCard {
+        x: root.side-x;
         y: root.top;
-        opacity: cards.t;
         width: root.card-width;
         height: root.card-height;
-        card: Shell.versus-left;
+        opacity: root.shows;
+        role: Shell.versus-left.role;
+        name: Shell.versus-left.name;
+        build: Shell.versus-left.build;
+        navi: Shell.versus-left.navi;
         side: 1;
     }
 
-    Text {
-        x: Theme.phone ? 0px : (parent.width - root.middle) / 2;
-        y: Theme.phone ? root.top + root.card-height : root.top;
-        width: Theme.phone ? parent.width : root.middle;
-        height: Theme.phone ? root.middle : root.card-height;
-        text: @tr("VS");
-        color: Theme.dim;
-        font-family: Theme.display;
-        font-size: 28px;
-        font-weight: Theme.display-bold;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        opacity: stamp.linear;
-        transform-scale: 1 + (1 - stamp.t) * 1.1;
-    }
-
-    Card {
-        opacity: cards.t;
-        x: (Theme.phone ? Theme.margin : (parent.width + root.middle) / 2) + (1 - cards.t) * 56px;
-        y: Theme.phone ? root.top + root.card-height + root.middle : root.top;
+    HalfCard {
+        x: root.width - root.side-x - root.card-width;
+        y: root.top + (Theme.phone ? root.card-height + 8px : 0px);
         width: root.card-width;
         height: root.card-height;
-        card: Shell.versus-right;
+        opacity: root.shows;
+        role: Shell.versus-right.role;
+        name: Shell.versus-right.name;
+        build: Shell.versus-right.build;
+        navi: Shell.versus-right.navi;
         side: 2;
     }
 
-    Label {
-        y: (Theme.phone ? root.top + 2 * root.card-height + root.middle : root.top + root.card-height) + 16px;
-        height: 16px;
-        text: I18n.upper(@tr("Loading"));
-        horizontal-alignment: center;
+    Loads {
+        x: root.side-x + root.pad;
+        y: Theme.phone ? root.loads-y - 52px : root.loads-y;
+        width: root.loads-width;
+        progress: Shell.versus-left.progress;
+    }
+
+    Loads {
+        x: root.width - root.side-x - root.pad - root.loads-width;
+        y: root.loads-y;
+        width: root.loads-width;
+        progress: Shell.versus-right.progress;
+        right: !Theme.phone;
+    }
+}
+
+// The jack-in (docs/design/app-ui.md §4, "Motion"; §2.49): as a battle begins, over its first frames, the halves slide
+// apart off it. It takes no input: the battle starts when it would have, and runs under it. With motion turned down the
+// ground only fades (`calm`, the theme's `calm-fade`).
+export component JackIn inherits Rectangle {
+    // The safe area, which the players' names are in.
+    in property <length> area-x;
+    in property <length> area-y;
+    in property <length> area-width;
+    in property <length> area-height;
+    // How far it is, 0 to 1 (1 once it is over, and as it is made: nothing shows).
+    property <float> p: 1 - clock.v;
+    clock := Pulse {
+        seq: Shell.jack-in-seq;
+        duration: Theme.motion ? Theme.set-piece : Theme.calm-fade;
+        calm: true;
+    }
+
+    Rectangle {
+        visible: !Theme.motion && clock.v > 0;
+        background: @linear-gradient(180deg, Theme.ground-top 0%, Theme.ground-bottom 100%);
+        opacity: clock.v;
+    }
+
+    if Theme.motion && clock.v > 0: Halves {
+        apart: root.p < 0.5 ? 4 * root.p * root.p * root.p : 1 - pow(-2 * root.p + 2, 3) / 2;
+    }
+
+    if Theme.motion && clock.v > 0: VersusScreen {
+        x: root.area-x;
+        y: root.area-y;
+        width: root.area-width;
+        height: root.area-height;
+        stays: true;
+        gone: min(1, root.p * 4);
     }
 }

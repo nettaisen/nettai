@@ -2059,8 +2059,8 @@ What moves:
 | a build's row dragged | it lifts under the pointer (to 1.03, raised, with a shadow and a line in the cursor's color), the rows between slide a row over to leave a gap where it would land, outlined (`quick`), and let go it lands with the flash of a chip put in; refused, it shakes; over the library (where let go it is taken out), its line turns `#ff9272` and it fades to 0.6, and the library fades in under a wash of the ground at 0.7, an edge and a faint wash of `#ff9272`, and DROP TO REMOVE on a band across its middle (`quick`); the NaviCust's list does the same under a piece carried over it (CLICK TO PUT AWAY), the piece fading to 0.45 |
 | the NaviCust | a piece picked up lifts (to 1.06, with a shadow), turns as a quarter turn, and drops with a pulse along its cells; the command line's arrows pulse; a bug that appears pulses purple once |
 | a dialog, a menu | the scrim fades (120) as the panel grows from 96% (160); the practice and match menus slide in from the left |
-| loading | a bar fills smoothly under a moving highlight; before a battle the two cards slide in from their sides and "VS" stamps |
-| entering a battle (the jack-in, §2.49) | when both bars are full the battle begins under the set piece (480): the ground covers it and the field rushes, then a swipe takes the ground off from the left in eight strips, each a little after the one above, each strip's edge lit with a band of the cursor's color trailing it; the game's own encounter sound plays. With Reduce motion the ground fades (160) |
+| loading | a bar fills smoothly under a moving highlight; before a battle the players' halves of the window come together from their sides and "VS" stamps; after a lobby they are there already |
+| entering a battle (the jack-in, §2.49) | when both bars are full the battle begins under the set piece (480): the players' halves of the window (`Halves`) slide apart off it along their line; the game's own encounter sound plays. With Reduce motion the ground fades (160) |
 | the battle's background (§2.55) | with Smooth motion on, a background that drifts by parts of a pixel a frame glides at the window's resolution instead of stepping a whole pixel every few frames. With it off, it steps as the game's does |
 | the banners and telops, in the battle (§2.55) | with Smooth motion on, their squash and stretch (and the custom screen's emblem as it spins) is drawn at the window's resolution, the game's own scale on each tick, instead of whole rows of the frame. With it off, as the game draws them |
 | the custom screen's slide, in the battle (§2.55) | with Smooth motion on, the field and the sprites on it, which move down 1.5 pixels a tick with the window, are drawn where they truly are at the window's resolution instead of in steps of 2, 1, 2, 1 pixels; the window itself slides as the game's. With it off, they step as the game's do |
@@ -2159,7 +2159,7 @@ Each is in the mockups under the same name.
   Vol. 2. Install it from Steam, then right-click it in your library, choose Manage > Browse local files, and drag the
   exe folder onto this window."; in a browser the same steps, "onto this page"; two lines more than the bar's room) and
   CHOOSE FOLDER, which opens the system's folder dialog. A folder dropped on the window does the same. Where a game can be played, the same error is a dialog with CHOOSE FOLDER and OK.
-- **Before a battle** (online, practice, a replay): the two players' cards facing each other, each with its own bar.
+- **Before a battle** (online, practice, a replay): the two players over their halves of the window, as the lobby has them (§6, "Play"), each with their own bar.
   Everything the match can use is loaded before its first frame: both navis and their forms, every chip in both
   folders, the arena, the music and the sounds. Online the match starts when both bars are full. The opponent's card
   carries their name alone (§2.16). The battle then begins under the jack-in (§2.49): the set piece is drawn over
@@ -2249,6 +2249,9 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   once they are together, read top to bottom; in the body's units (1216 by 644), a block 1040 wide and 548 tall
   in the middle:
   - *The two players' places,* 480 by 320 each, 80 apart with VS between: yours at the left, theirs at the right.
+    (Since 2026-12-28 at the two top corners, over the players' halves of the whole window, `Halves`: yours red with your
+    navi's art, theirs blue with a question mark, as their build isn't known before the match, along a line that leans
+    with VS on it. Upright the line is between the two places. The user picked it of three mockups.)
     Waiting, a practice battle fills the window over all of this from the start (§2.108); under it yours has your
     card, and theirs the invite: INVITE CODE over the code, large, in fixed-width type, grouped in threes,
     copied to the clipboard as it comes ("you should automatically copy the invite code when hosting starts"; a

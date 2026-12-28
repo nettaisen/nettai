@@ -16,6 +16,7 @@
 //! ([`Shell::play_samples`]).
 
 use nettai_ui::Control;
+use crate::builds::pictures::Pictures;
 use crate::control;
 use crate::errors::UserError;
 use crate::input::{Acts, Buttons};
@@ -24,15 +25,20 @@ use crate::screens::ScreenId;
 use crate::shell::Shell;
 use crate::stage::{self, Stage, Surface};
 use nettai_battle::BattleResult;
+use nettai_content_api::NaviHandle;
 use nettai_frontend::driver::{Driver, StopReason};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::preload::{Part, Preload};
 use nettai_frontend::replay::{Recorder, Replay};
 use nettai_frontend::viewer::Viewer;
 use nettai_match::Set;
+use nettai_render::figures::Leans;
 use nettai_render::vfont::TextRenderer;
 use nettai_ui::{BattleKind, VersusCard};
 use slint::ComponentHandle;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -227,6 +233,12 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         if let Some([left, right]) = &start.cards {
+            // (What an opponent online brings isn't shown before the battle does.)
+            let hidden = start.kind == BattleKind::Online;
+            let ready = start.ready.clone().or_else(|| self.games.ready(&start.game));
+            let kit = ready.and_then(|ready| crate::builds::kit_of(&start.game, &ready));
+            let navi = |side: u8| kit.clone().map(|kit| (kit, start.set.first().navi_stats[side as usize & 1].navi));
+            self.show_halves(navi(start.viewer), navi(start.viewer ^ 1).filter(|_| !hidden), hidden);
             shell.set_versus_left(left.clone());
             shell.set_versus_right(right.clone());
             shell.set_versus(true);
@@ -377,6 +389,51 @@ impl Shell {
             kit.pictures.want_parties(b.stage.player.battle());
         }
         Some((start.owner, BattleEvent::Started))
+    }
+
+    /// The players' halves of the window (`Halves`): the navi each side brings, whose art is there; `hidden`: the right
+    /// one's isn't to be known yet.
+    pub fn show_halves(&self, left: Option<(Rc<crate::builds::Kit>, NaviHandle)>, right: Option<(Rc<crate::builds::Kit>, NaviHandle)>, hidden: bool) {
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        let factor = self.redrawn_chips();
+        let key = |half: &Option<(Rc<crate::builds::Kit>, NaviHandle)>| match (half, factor) {
+            (Some((kit, navi)), Some(factor)) => slint::format!("{:p} {navi:?} {factor}", Rc::as_ptr(kit)),
+            _ => Default::default(),
+        };
+        let keys = (key(&left), key(&right));
+        shell.set_half_hidden(hidden);
+        if keys == (shell.get_half_left(), shell.get_half_right()) {
+            return;
+        }
+        let arts = [(left, true), (right, false)].map(|(half, mine)| half.map(|(kit, navi)| kit.pictures.half(navi, mine)));
+        // (The lobby's and the ones that slide off the battle are asked for alike: each is made once.)
+        let made = RefCell::new(HashMap::new());
+        let theme = ui.as_weak();
+        shell.on_half_art(move |_, left, width, height, by| {
+            let Some(factor) = factor else { return Default::default() };
+            let phone = theme.upgrade().is_some_and(|ui| ui.global::<nettai_ui::Theme>().get_phone());
+            let size = |units: f32| (units * factor).round().max(1.0) as u32;
+            let at = (left, size(width), size(height), size(by), phone);
+            let leans = match (left, phone) {
+                (true, false) => Leans::Right,
+                (false, false) => Leans::Left,
+                (true, true) => Leans::Foot,
+                (false, true) => Leans::Head,
+            };
+            // (Clear of the names over it: upright a half is low and wide, or tall with the settings on it.)
+            let spot = match (phone, left) {
+                (false, _) => ([0.56, 0.37], 0.34),
+                (true, true) => ([0.74, 0.47], 0.36),
+                (true, false) => ([0.26, 0.17], 0.22),
+            };
+            made.borrow_mut().entry(at).or_insert_with(|| {
+                let art = arts[usize::from(!left)].as_ref().and_then(|art| art(at.1, at.2, at.3, leans, spot));
+                art.unwrap_or_else(|| Pictures::bare_half(at.1, at.2, at.3, leans, left))
+            }).clone()
+        });
+        shell.set_half_left(keys.0);
+        shell.set_half_right(keys.1);
     }
 
     /// A battle that had its cards begins: it jacks in (docs/design/app-ui.md §4, "Motion"), the set piece drawn

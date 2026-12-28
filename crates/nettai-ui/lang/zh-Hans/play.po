@@ -197,6 +197,10 @@ msgstr "更换构筑"
 msgid "Leave"
 msgstr "离开"
 
+# Under the other player's name in the lobby.
+msgid "Build hidden until the match"
+msgstr "对战开始前不公开构筑"
+
 msgid "Waiting for you to ready up."
 msgstr "等待你准备。"
 

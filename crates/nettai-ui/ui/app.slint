@@ -6,16 +6,17 @@
 
 import { Theme, Audit } from "theme.slint";
 import { Nav, NavKind, Control } from "nav.slint";
-import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, Fx, JackIn } from "shell.slint";
+import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, Fx } from "shell.slint";
 import { Pulse } from "motion.slint";
 import { StyleScreen } from "screens/style.slint";
 import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
 import { SettingsScreen, SettingsOverlay } from "screens/settings.slint";
-import { VersusScreen } from "screens/versus.slint";
+import { VersusScreen, JackIn } from "screens/versus.slint";
+import { Halves } from "halves.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
-import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
+import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
 import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
@@ -67,13 +68,20 @@ export component AppWindow inherits Window {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
+    // (The players' halves, behind the lobby and what loads after it: one from the one to the other.)
+    if Shell.versus || (!root.covered && Shell.screen == Screen.play && PlayView.part == PlayPart.lobby && !RulesetView.open): Halves {
+        comes: true;
+        both: Shell.versus || PlayView.their-present;
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
     // (A phone keeps some of its screen for itself: a notch or an island, the home bar, rounded corners. The screens
     // and what opens over them are laid out in the rest, the safe area, which the app fits its units to
     // (`Shell::fit_window`); the backdrop, the cursor and what flies go across the whole window. Elsewhere the safe
     // area is the window. A phone held sideways keeps 12 at least at its left and right, where its safe area keeps
     // less: `Shell::sides`.)
     property <length> least: Theme.sideways && Theme.phone-app ? 12px : 0px;
-    Rectangle {
+    area := Rectangle {
         x: max(root.safe-left, root.least);
         y: root.safe-top;
         width: root.width - self.x - max(root.safe-right, root.least);
@@ -236,6 +244,10 @@ export component AppWindow inherits Window {
 
     // The jack-in, over the battle's first frames as it begins.
     JackIn {
+        area-x: area.x;
+        area-y: area.y;
+        area-width: area.width;
+        area-height: area.height;
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }

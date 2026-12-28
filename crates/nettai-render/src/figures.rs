@@ -365,15 +365,42 @@ pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
     striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
 }
 
+/// A figure alone, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head's middle at `middle`, of the width
+/// and of the height, and the head `share` of the lesser tall.
+pub fn alone(f: &Headed, (middle, share): ([f32; 2], f32), tint: u32, w: u32, h: u32) -> Image {
+    together(f, (middle, share), &[], tint, w, h)
+}
+
+/// An opaque picture at the right of stripes of the shade of `tint`, `w` wide, coming out of them by degrees.
+pub fn beside(i: &Image, tint: u32, w: u32) -> Image {
+    /// How much of the picture's width it takes to be all there.
+    const COMES: f32 = 0.4;
+    let mut out = stripes(tint, w, i.height);
+    let (own, from) = (i.width.min(w) as usize, w.saturating_sub(i.width) as usize);
+    for (to, row) in out.rgba.chunks_exact_mut(4 * w.max(1) as usize).zip(i.rgba.chunks_exact(4 * i.width.max(1) as usize)) {
+        for (x, (to, p)) in to[4 * from..].chunks_exact_mut(4).zip(row.chunks_exact(4)).enumerate() {
+            let t = (x as f32 / (COMES * own as f32)).min(1.0);
+            let share = t * t * (3.0 - 2.0 * t);
+            for (v, p) in to[..3].iter_mut().zip(p) {
+                *v = (f32::from(*v) + (f32::from(*p) - f32::from(*v)) * share).round() as u8;
+            }
+        }
+    }
+    out
+}
+
 /// A party's picture, `w` by `h`: `front` in its own colors, and up to two of `behind` it in shades of `tint`
 /// (0xRRGGBB), on stripes of a dark one. With none behind it, it is larger.
 pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
-    /// Where the heads are, of the width and of the height, and how tall, of the lesser: the front one's, and those behind
-    /// it at the left and, or alone, at the right.
-    const FRONT: ([f32; 2], f32) = ([0.40, 0.335], 0.30);
+    let spot = if behind.is_empty() { ([0.42, 0.36], 0.38) } else { ([0.40, 0.335], 0.30) };
+    together(front, spot, behind, tint, w, h)
+}
+
+fn together(front: &Headed, spot: ([f32; 2], f32), behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
+    /// Where the heads are, of the width and of the height, and how tall, of the lesser: of those behind, at the left
+    /// and, or alone, at the right.
     const LEFT: ([f32; 2], f32) = ([0.185, 0.135], 0.18);
     const RIGHT: ([f32; 2], f32) = ([0.70, 0.215], 0.165);
-    const ALONE: ([f32; 2], f32) = ([0.42, 0.36], 0.38);
     const LARGE: u32 = 1000;
     let place = |f: &Headed, ([x, y], tall): ([f32; 2], f32), w: u32, h: u32| {
         let scale = tall * w.min(h) as f32 / f.tall;
@@ -402,7 +429,7 @@ pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> I
         }
         over(&mut out, &placed);
     }
-    let front = place(front, if behind.is_empty() { ALONE } else { FRONT }, w, h);
+    let front = place(front, spot, w, h);
     // A dark glow about it, to stand out from them.
     // (It is soft: a quarter as large is enough of it.)
     let (gw, gh) = (w.div_ceil(4) as usize, h.div_ceil(4) as usize);
@@ -485,6 +512,8 @@ pub enum Leans {
     Left,
     /// The foot, up at the right.
     Foot,
+    /// The top one, up at the right: the one under a poster's foot.
+    Head,
 }
 
 /// An opaque picture as a winner's poster: clear past its edge `leans`, which goes `by` pixels over its length, and
@@ -502,6 +531,7 @@ pub fn poster(i: &Image, leans: Leans, by: u32, tint: u32) -> Image {
             Leans::Right => w - by * y / h - x,
             Leans::Left => x - by * (1.0 - y / h),
             Leans::Foot => h - by * x / w - y,
+            Leans::Head => y - by * (1.0 - x / w),
         };
         let share = TINT * (1.0 - (h - y) / (TINTED * h)).max(0.0);
         for (v, t) in p.iter_mut().zip(tint) {
@@ -515,6 +545,20 @@ pub fn poster(i: &Image, leans: Leans, by: u32, tint: u32) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture beside stripes: nothing of it over them, by degrees all of it at its far edge.
+    #[test]
+    fn a_picture_comes_out_of_the_stripes_beside_it() {
+        let white = Image { width: 40, height: 10, rgba: vec![255; 4 * 400] };
+        let (bare, both) = (stripes(0xFF0000, 100, 10), beside(&white, 0xFF0000, 100));
+        let at = |i: &Image, x: usize| i.rgba[4 * (500 + x)..][..4].to_vec();
+        assert_eq!((both.width, both.height), (100, 10));
+        assert!((0..=60).all(|x| at(&both, x) == at(&bare, x)));
+        // (The stripes are lighter and darker themselves.)
+        assert!((60..100).all(|x| at(&both, x)[1] >= at(&bare, x)[1]));
+        assert!((65..75).all(|x| (at(&bare, x)[1] + 1..255).contains(&at(&both, x)[1])));
+        assert_eq!(at(&both, 99), [255; 4]);
+    }
 
     /// White paper in black, with a black ring on it that has a half clear red about it.
     fn ring() -> Image {

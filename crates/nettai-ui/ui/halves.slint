@@ -1,0 +1,243 @@
+// The two players' halves of the window (docs/design/app-ui.md §6, "The lobby"): the left one's red and the right one's
+// blue, each with its navi's art, along a line that leans; upright, one over the other. They are behind the lobby and the
+// loading screen, and as the battle begins they slide apart off it (`JackIn`, screens/versus.slint).
+
+import { Theme, I18n } from "theme.slint";
+import { Shell } from "shell.slint";
+import { Tween } from "motion.slint";
+import { Label, Value, ReadyMark } from "widgets.slint";
+
+export component Halves inherits Rectangle {
+    // How far apart they are: 0 together, 1 off the window.
+    in property <float> apart;
+    // The other player is there, or their half is nothing but its color.
+    in property <bool> both: true;
+    // They come together as they are first shown.
+    in property <bool> comes;
+    property <bool> upright: Theme.phone;
+    // The line's middle upright: between the lobby's two cards.
+    property <length> split: Shell.safe-top + Theme.header + 146px;
+    // How far the line leans over its length, and each half's size.
+    property <length> lean: root.upright ? 28px : root.width * 0.146;
+    property <length> half-width: root.upright ? root.width : root.width * 0.573;
+    property <length> left-height: root.upright ? root.split + root.lean / 2 : root.height;
+    property <length> right-height: root.upright ? root.height - root.split + root.lean / 2 : root.height;
+    property <float> away: max(root.apart, root.comes ? 1 - come.t : 0);
+    property <float> across: root.width / 1px;
+    clip: true;
+    come := Tween {
+        duration: Theme.settle + Theme.brisk;
+    }
+
+    right := Rectangle {
+        property <length> off: root.away * (root.upright ? self.height : self.width);
+        property <float> w: self.width / 1px;
+        property <float> h: self.height / 1px;
+        property <float> by: root.lean / 1px;
+        x: root.width - root.half-width + (root.upright ? 0px : self.off);
+        y: root.height - root.right-height + (root.upright ? self.off : 0px);
+        width: root.half-width;
+        height: root.right-height;
+        Path {
+            viewbox-width: right.w;
+            viewbox-height: right.h;
+            fill: Theme.p2.mix(Theme.inset, 0.4);
+            MoveTo { x: root.upright ? 0 : right.by; y: root.upright ? right.by : 0; }
+            LineTo { x: right.w; y: 0; }
+            LineTo { x: right.w; y: right.h; }
+            LineTo { x: 0; y: right.h; }
+            Close { }
+        }
+
+        Image {
+            source: Shell.half-art(Shell.half-right, false, right.width, right.height, root.lean);
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+
+        // (Whom they bring isn't known yet.)
+        Text {
+            x: root.upright ? parent.width - self.width - 20px : parent.width * 0.42 - self.width / 2 + root.lean / 2;
+            y: root.upright ? root.lean - 8px : (parent.height - self.height) * 0.42;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            visible: root.both && Shell.half-hidden;
+            text: "?";
+            color: Theme.p2.with-alpha(0.55);
+            font-family: Theme.display;
+            font-weight: Theme.display-bold;
+            font-size: root.upright ? 72px : root.height * 0.58;
+        }
+
+        // (Darker where their name is.)
+        Rectangle {
+            x: parent.width - self.width;
+            width: root.width * 0.4;
+            visible: !root.upright;
+            background: @linear-gradient(90deg, #00000000 0%, #00000099 100%);
+        }
+    }
+
+    left := Rectangle {
+        property <length> off: root.away * (root.upright ? self.height : self.width);
+        property <float> w: self.width / 1px;
+        property <float> h: self.height / 1px;
+        property <float> by: root.lean / 1px;
+        x: root.upright ? 0px : -self.off;
+        y: root.upright ? -self.off : 0px;
+        width: root.half-width;
+        height: root.left-height;
+        Path {
+            viewbox-width: left.w;
+            viewbox-height: left.h;
+            fill: Theme.p1.mix(Theme.inset, 0.4);
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: left.w; y: 0; }
+            LineTo { x: root.upright ? left.w : left.w - left.by; y: root.upright ? left.h - left.by : left.h; }
+            LineTo { x: 0; y: left.h; }
+            Close { }
+        }
+
+        Image {
+            source: Shell.half-art(Shell.half-left, true, left.width, left.height, root.lean);
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.upright ? root.width * 0.75 : root.width * 0.4;
+            height: parent.height - (root.upright ? root.lean : 0px);
+            background: @linear-gradient(90deg, #00000099 0%, #00000000 100%);
+        }
+    }
+
+    // The line, each half's own as they part (a little past the window at both ends, as its own ends are cut square).
+    for side in 2: Path {
+        x: root.upright ? 0px : root.width - root.half-width + (side == 0 ? -left.off : right.off);
+        y: root.upright ? root.split - root.lean / 2 + (side == 0 ? -left.off : right.off) : 0px;
+        width: root.upright ? root.width : root.lean;
+        height: root.upright ? root.lean : root.height;
+        viewbox-width: root.upright ? root.across : root.lean / 1px;
+        viewbox-height: (root.upright ? root.lean : root.height) / 1px;
+        visible: side == 0 || root.away > 0;
+        stroke: Theme.text;
+        stroke-width: Theme.handheld ? 3px : 6px;
+        MoveTo { x: root.upright ? -0.05 * root.across : 1.05 * root.lean / 1px; y: root.upright ? 1.05 * root.lean / 1px : -0.05 * root.height / 1px; }
+        LineTo { x: root.upright ? 1.05 * root.across : -0.05 * root.lean / 1px; y: root.upright ? -0.05 * root.lean / 1px : 1.05 * root.height / 1px; }
+    }
+
+    // VS, on the line.
+    stamp := Tween {
+        delay: root.comes ? Theme.settle : 0ms;
+        duration: Theme.brisk;
+    }
+
+    Rectangle {
+        property <float> down: root.upright ? 0 : 0.42;
+        width: Theme.handheld ? 46px : 92px;
+        height: Theme.handheld ? 26px : 56px;
+        x: (root.upright ? root.width / 2 : root.half-width - root.lean * self.down) - self.width / 2;
+        y: (root.upright ? root.split : root.height * self.down) - self.height / 2;
+        background: Theme.inset;
+        border-width: 2px;
+        border-color: Theme.text;
+        opacity: min(root.comes ? stamp.linear : 1, max(0, 1 - root.apart * 6));
+        transform-scale: root.comes ? 1 + (1 - stamp.t) * 0.8 : 1;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: @tr("VS");
+            color: Theme.text;
+            font-family: Theme.display;
+            font-size: Theme.handheld ? 15px : 30px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Who a half is, over it: who (YOU, OPPONENT), their name, what they bring, and in the lobby whether they are ready, in a
+// box that is there either way, which stamps as they turn so. The right one's is from its right edge, but upright.
+export component HalfCard inherits Rectangle {
+    in property <string> role;
+    in property <string> name;
+    in property <string> build;
+    in property <string> navi;
+    in property <int> side;
+    in property <bool> ready;
+    in property <int> ready-seq;
+    in property <bool> marked;
+    property <bool> right: root.side == 2 && !Theme.phone;
+    property <TextHorizontalAlignment> align: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+    property <length> pad: Theme.handheld ? 16px : 0px;
+    property <length> room: root.width - 2 * root.pad;
+    // (Under the name what they bring: beside it on a phone is the mark.)
+    property <length> under: root.room - (Theme.phone && root.marked ? mark.width + 12px : 0px);
+    property <length> under-x: root.right ? root.width - root.pad - root.under : root.pad;
+    Label {
+        x: root.pad;
+        y: Theme.phone ? 16px : 8px;
+        width: root.room;
+        height: 14px;
+        text: root.role;
+        color: Theme.text.with-alpha(0.9);
+        horizontal-alignment: root.align;
+    }
+
+    Value {
+        x: root.pad;
+        y: Theme.phone ? 34px : Theme.sideways ? 22px : 28px;
+        width: root.room;
+        height: Theme.handheld ? 28px : 62px;
+        text: root.name;
+        font-size: Theme.handheld ? 22px : 48px;
+        font-weight: 900;
+        horizontal-alignment: root.align;
+    }
+
+    Value {
+        x: root.under-x;
+        y: Theme.phone ? 68px : Theme.sideways ? 50px : 96px;
+        width: root.under;
+        height: 22px;
+        text: root.build;
+        font-size: Theme.handheld ? 14px : 17px;
+        horizontal-alignment: root.align;
+    }
+
+    Value {
+        x: root.under-x;
+        y: Theme.phone ? 94px : Theme.sideways ? 72px : 122px;
+        width: root.under;
+        height: 16px;
+        text: root.navi;
+        color: Theme.text.with-alpha(0.9);
+        font-size: 12px;
+        font-weight: 400;
+        horizontal-alignment: root.align;
+    }
+
+    Rectangle {
+        x: mark.x;
+        y: mark.y;
+        width: mark.width;
+        height: mark.height;
+        visible: root.marked;
+        background: Theme.inset.with-alpha(0.75);
+    }
+
+    mark := ReadyMark {
+        x: root.right != Theme.handheld ? parent.width - root.pad - self.width : root.pad;
+        // (Sideways beside the name, clear of the face under it.)
+        y: Theme.phone ? parent.height - 12px - self.height : Theme.sideways ? 8px : 156px;
+        visible: root.marked;
+        ready: root.ready;
+        seq: root.ready-seq;
+        text: root.ready ? I18n.upper(@tr("Ready")) : I18n.upper(@tr("Not ready"));
+    }
+}

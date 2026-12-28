@@ -538,6 +538,7 @@ impl Play {
         let names = Names::of(ready.content(), &graphics);
         let card = PlayBuild { name: build.name().into(), navi: names.navi(side.navi(ready.content())).into() };
         shell.ui().global::<PlayView>().set_card(card);
+        shell.show_halves(builds::kit(shell).map(|kit| (kit, side.navi(ready.content()))), None, true);
     }
 
     /// Choose a build: the one a link brings, and the one the overview shows and its buttons act on.

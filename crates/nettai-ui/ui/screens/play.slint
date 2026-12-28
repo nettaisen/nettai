@@ -25,6 +25,7 @@ import { Bindings } from "@tayne/bindings.slint";
 import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
+import { HalfCard } from "../halves.slint";
 
 // The part of Play shown.
 export enum PlayPart {
@@ -517,79 +518,6 @@ component VersionChoice inherits Rectangle {
 
 // ---- The lobby -------------------------------------------------------------------------------------------
 
-// A player's card in the lobby: who they are, what they bring (this player's own card alone says it), and
-// whether they are ready, in a box that is there either way. The mark stamps as its player turns ready. (While
-// the host waits for the other player there is nothing to be ready for: no mark, `marked` off.)
-component LobbyCard inherits Rectangle {
-    in property <string> role;
-    in property <string> name;
-    in property <PlayBuild> build;
-    in property <int> side;
-    in property <bool> ready;
-    in property <int> ready-seq;
-    in property <bool> marked: true;
-    property <length> pad: Theme.handheld ? 16px : 24px;
-    // (A phone held sideways has the two side by side, 94 tall: its lines closer.)
-    property <length> name-y: Theme.phone ? root.pad + 18px : Theme.sideways ? 22px : root.pad + 22px;
-    property <length> build-y: Theme.phone ? root.pad + 52px : Theme.sideways ? 50px : root.pad + 66px;
-    property <length> navi-y: Theme.phone ? root.pad + 78px : Theme.sideways ? 72px : root.pad + 95px;
-    PanelBack {
-        side: root.side;
-        accent: false;
-    }
-
-    Label {
-        x: root.pad;
-        y: Theme.sideways ? 8px : root.pad;
-        width: parent.width - 2 * root.pad;
-        height: 14px;
-        text: root.role;
-    }
-
-    Value {
-        x: root.pad;
-        y: root.name-y;
-        width: parent.width - 2 * root.pad;
-        height: Theme.handheld ? 28px : 36px;
-        text: root.name;
-        font-size: Theme.handheld ? 22px : 28px;
-        font-weight: 900;
-    }
-
-    HorizontalLayout {
-        x: root.pad;
-        y: root.build-y;
-        width: parent.width - 2 * root.pad - (Theme.handheld ? mark.width + 12px : 0px);
-        height: 22px;
-        spacing: 8px;
-        alignment: start;
-        Value {
-            text: root.build.name;
-            font-size: Theme.handheld ? 14px : 16px;
-        }
-    }
-
-    Value {
-        x: root.pad;
-        y: root.navi-y;
-        width: parent.width - 2 * root.pad - (Theme.handheld ? mark.width + 12px : 0px);
-        height: 16px;
-        text: root.build.navi;
-        color: Theme.muted;
-        font-size: 12px;
-        font-weight: 400;
-    }
-
-    mark := ReadyMark {
-        x: parent.width - root.pad - self.width;
-        y: parent.height - root.pad - self.height;
-        visible: root.marked;
-        ready: root.ready;
-        seq: root.ready-seq;
-        text: root.ready ? I18n.upper(@tr("Ready")) : I18n.upper(@tr("Not ready"));
-    }
-}
-
 // The other player's place while the host waits for them: what they need to come (the invite's code, large, in
 // fixed-width type and grouped in threes, or this machine's address), COPY CODE (COPY ADDRESS), which flashes as
 // it copies, and that they are waited for. (On a phone, in a card's 126: the words beside COPY, the line under
@@ -965,22 +893,22 @@ export component PlayScreen inherits Page {
     property <length> more-width: 40px;
     property <bool> none: PlayView.builds.length == 0;
     property <bool> usable: PlayView.chosen >= 0 && !root.none && PlayView.readable;
-    // The lobby (from the moment an invite is out): the two places, the settings, the buttons, the line. A
-    // desktop's places are as tall as the wait's practice battle at twice the battle's size (480 by 320), 80
-    // apart (VS between them); a phone's are cards, one over the other. Held sideways (docs/design/app-ui.md §2.103)
-    // the cards are side by side, 94 tall, 54 apart (VS between them); the match's settings under them in one row; and
+    // The lobby (from the moment an invite is out): the two places, the settings, the buttons, the line. Behind
+    // them are the players' halves of the window (`Halves`), and a desktop's places are at its two top corners; a
+    // phone's are one over the other. Held sideways (docs/design/app-ui.md §2.103)
+    // the places are side by side, 94 tall; the match's settings under them in one row; and
     // at the foot this player's connection with the buttons beside it, 52 tall, the reserved line over them. In a
     // window narrower than a phone's (a large UI scale: §2.107) the connection is one line under the settings, and the
     // buttons have the foot to themselves.
     property <bool> narrow: Theme.sideways && self.body-width < 720px;
     property <length> vs-width: Theme.sideways ? 54px : 80px;
-    property <length> place-width: Theme.phone ? self.body-width : Theme.sideways ? (self.body-width - self.vs-width) / 2 : 480px;
-    property <length> place-height: Theme.phone ? 126px : Theme.sideways ? 94px : 320px;
-    property <length> lobby-top: Theme.handheld ? 0px : (self.body-height - 548px) / 2;
-    property <length> lobby-left: (self.body-width - 2 * self.place-width - self.vs-width) / 2;
-    property <length> their-x: Theme.phone ? 0px : self.lobby-left + self.place-width + self.vs-width;
+    property <length> place-width: Theme.phone ? self.body-width : Theme.sideways ? (self.body-width - self.vs-width) / 2 : min(440px, self.body-width * 0.42);
+    property <length> place-height: Theme.phone ? 126px : Theme.sideways ? 94px : 272px;
+    property <length> lobby-top: 0px;
+    property <length> lobby-left: Theme.handheld ? 0px : 16px;
+    property <length> their-x: Theme.phone ? 0px : self.body-width - self.lobby-left - self.place-width;
     property <length> their-y: Theme.phone ? self.place-height + 8px : self.lobby-top;
-    property <length> facts-top: Theme.phone ? 2 * self.place-height + 20px : Theme.sideways ? self.place-height + 8px : self.lobby-top + self.place-height + 24px;
+    property <length> facts-top: Theme.phone ? 2 * self.place-height + 20px : Theme.sideways ? self.place-height + 8px : max(self.place-height + 16px, self.body-height - 206px);
     property <length> buttons-top: Theme.phone ? self.facts-top + 308px : Theme.sideways ? self.body-height - 52px : self.facts-top + 124px;
     title: PlayView.part == PlayPart.lobby ? I18n.upper(@tr("Lobby")) : I18n.upper(@tr("Play"));
     back: PlayView.part == PlayPart.builds ? I18n.upper(@tr("Menu")) : I18n.upper(@tr("Play"));
@@ -1240,40 +1168,36 @@ export component PlayScreen inherits Page {
         y: 0;
         width: root.body-width;
         height: root.body-height;
-        // The other player's card slides in as they join.
+        // (Darker under the settings and the buttons.)
+        Rectangle {
+            property <length> from: root.facts-top - (Theme.handheld ? 6px : 70px);
+            x: -Theme.margin - Shell.safe-left;
+            y: self.from;
+            width: root.body-width + 2 * Theme.margin + Shell.safe-left + Shell.safe-right;
+            height: root.body-height - self.from + 60px + Shell.safe-bottom;
+            background: Theme.handheld ? Theme.ground-bottom.with-alpha(0.88) : @linear-gradient(180deg, Theme.ground-bottom.with-alpha(0) 0%, Theme.ground-bottom.with-alpha(0.94) 45%);
+        }
+
+        // The other player's card comes in as they join.
         joined := Tween {
             held: !PlayView.their-present;
         }
 
         Arrive {
             order: 0;
-            LobbyCard {
+            HalfCard {
                 x: Theme.phone ? 0px : root.lobby-left;
                 y: root.lobby-top;
                 width: root.place-width;
                 height: root.place-height;
                 role: PlayView.you;
                 name: Shell.player;
-                build: PlayView.card;
+                build: PlayView.card.name;
+                navi: PlayView.card.navi;
                 side: 1;
                 ready: PlayView.ready;
                 ready-seq: PlayView.ready-seq;
                 marked: !PlayView.waiting;
-            }
-
-            Text {
-                x: root.lobby-left + root.place-width;
-                y: root.lobby-top;
-                width: root.vs-width;
-                height: root.place-height;
-                visible: !Theme.phone;
-                text: @tr("VS");
-                color: Theme.dim;
-                font-family: Theme.display;
-                font-size: 28px;
-                font-weight: Theme.display-bold;
-                horizontal-alignment: center;
-                vertical-alignment: center;
             }
 
             if PlayView.waiting: WaitCard {
@@ -1288,14 +1212,16 @@ export component PlayScreen inherits Page {
             x: (1 - joined.t) * 56px;
             opacity: joined.t;
             visible: PlayView.their-present;
-            LobbyCard {
+            HalfCard {
                 x: root.their-x;
                 y: root.their-y;
                 width: root.place-width;
                 height: root.place-height;
                 role: PlayView.opponent;
                 name: PlayView.their-name;
+                navi: @tr("Build hidden until the match");
                 side: 2;
+                marked: true;
                 ready: PlayView.their-ready;
                 ready-seq: PlayView.their-ready-seq;
             }
