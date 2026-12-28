@@ -1363,6 +1363,11 @@ impl CoreApi for Battle {
         let chip = self.chip_from_api("a linked record's chip", rec.chip).unwrap_or_else(|e| panic!("{e}"));
         self.linked[side as usize & 1] =
             LinkedRecord { chip, bonus: rec.bonus, damage: rec.damage, owner: rec.owner, object: rec.object };
+        let of = self.dimming[side as usize & 1];
+        let by = of.controller.filter(|_| of.state == crate::dimming::DimmingState::Running);
+        // (The controller's fourth parameter: `dimming::show_hidden_telop`.)
+        let unnamed = by.is_some_and(|c| self.objects.get(c).params[3] == 1);
+        self.trap_set[side as usize & 1] = crate::battle::TrapSet { by, unnamed };
     }
 
     fn clear_linked(&mut self, side: u8) {

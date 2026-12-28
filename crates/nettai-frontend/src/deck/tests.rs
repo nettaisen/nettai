@@ -1081,6 +1081,68 @@ fn a_trap_is_named_to_its_player_alone() {
     }
 }
 
+/// A trap says it is being set once each time one is, to both players, in another's place too.
+#[test]
+fn a_trap_in_anothers_place_is_set_anew() {
+    for (game, chip) in [("exe4", "anti_sword"), ("exe5", "anti_damage"), ("exe6", "anti_damage")] {
+        let mut p = player(game, &[(chip, "*")], "", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        for slot in [0, 1, OK_SLOT] {
+            click(&mut p, Target::Slot(slot));
+        }
+        until(&mut p, "the fight", fights);
+        // (Whether one is set, and is being: on its player's plate, and on the other player's deck.)
+        let says = |p: &Player| {
+            let layer = p.layers()[0].unwrap();
+            [(0, Kind::Me), (1, Kind::Foe)].map(|(side, kind)| {
+                let items = Deck::new(WIDE).items(p.battle(), layer, side, [Some((100, 0)); 2]);
+                items.iter().find(|i| i.kind == kind).map(|i| (i.on, i.fresh)).unwrap()
+            })
+        };
+        assert_eq!(says(&p), [(false, false); 2]);
+        for before in [false, true] {
+            press(&mut p, Keys::A);
+            until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Dimming(0)).is_some());
+            while item(&p, |i| i.kind == Kind::Dimming(0)).is_some() {
+                assert_eq!(says(&p), [(before, false); 2], "{game}: not before it is set");
+                p.tick(Keys::empty());
+            }
+            until(&mut p, "the trap", |p| says(p) == [(true, true); 2]);
+            until(&mut p, "its dimming's end", |p| !p.battle().is_dimmed());
+            // (Until the navi is free for the next.)
+            for _ in 0..60 {
+                assert_eq!(says(&p), [(true, false); 2], "{game}");
+                p.tick(Keys::empty());
+            }
+        }
+    }
+}
+
+/// EXE4's random trap (a patch card's B+Left) is set without its own player being told which, as its telop is; a trap
+/// chip in its place is named.
+#[test]
+fn a_random_trap_is_not_named() {
+    let mut p = player("exe4", &[("anti_sword", "*")], "patch_cards = [{ card = \"040_b_left_ability_activation\" }]", WIDE);
+    until(&mut p, "the custom screen", chooses);
+    click(&mut p, Target::Slot(0));
+    click(&mut p, Target::Slot(OK_SLOT));
+    until(&mut p, "the fight", fights);
+    let mine = |p: &Player| item(p, |i| i.kind == Kind::Me).unwrap();
+    // (Each random one is another of the eight: enough of them for one with an element and one without.)
+    for named in [false, false, false, false, false, false, true] {
+        press(&mut p, if named { Keys::A } else { Keys::B | Keys::LEFT });
+        until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Dimming(0)).is_some());
+        assert_eq!(item(&p, |i| i.kind == Kind::Dimming(0)).unwrap().chip.is_some(), named);
+        until(&mut p, "the trap", |p| mine(p).fresh);
+        assert_eq!((mine(&p).on, mine(&p).chip.is_some()), (true, named));
+        until(&mut p, "its dimming's end", |p| !p.battle().is_dimmed());
+        for _ in 0..60 {
+            assert_eq!((mine(&p).on, mine(&p).chip.is_some()), (true, named));
+            p.tick(Keys::empty());
+        }
+    }
+}
+
 /// A Program Advance's chip is in the queue for the chips that made it.
 #[test]
 fn a_program_advance_takes_its_chips_places() {

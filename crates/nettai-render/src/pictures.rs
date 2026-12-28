@@ -31,6 +31,12 @@ pub fn chip_icon(graphics: &Graphics, c: &Content, chip: ChipHandle) -> Option<I
     image(tiles, 2, 2, palette)
 }
 
+/// The 16x16 icon the game has over the other player's navi for a chip it doesn't name.
+pub fn hidden_icon(graphics: &Graphics) -> Option<Image> {
+    let hud = &graphics.bundle().hud;
+    image(&hud.hidden_icon, 2, 2, &hud.icon_palette)
+}
+
 /// A chip's 56x48 picture in the chip window, in its definition's
 /// `art_palette` where it has one (a chip whose palette no ROM holds), else
 /// its own.

@@ -23,6 +23,7 @@
 //!   hashed), and the chip a player just used, which the other player's
 //!   console names (`Battle::used_chips`: how long the name still shows is
 //!   hashed);
+//! - how each side's trap was set (`Battle::trap_set`);
 //! - what each console shows of its navi's chips (`Battle::chip_hud`), the
 //!   HUD parts a chip hid (`Battle::hud_hidden`), and
 //!   the HUD's message (`Battle::message`), warning markers
@@ -200,6 +201,7 @@ impl Hash for Battle {
             banner,
             remote_telop,
             used_chips,
+            trap_set: _,
             chip_hud: _,
             hud_hidden: _,
             message: _,

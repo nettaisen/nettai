@@ -530,6 +530,7 @@ impl DeckState {
             seconds: i.seconds as i32,
             tone: i.tone as i32,
             last: i.last,
+            fresh: i.fresh,
             turns_left: i.turns_left as i32,
             alone: i.kind == Kind::Menu && i.hidden,
             ..Default::default()
@@ -581,11 +582,12 @@ impl DeckState {
                         (out.count_frame, out.count_ground) = (color(count.frame), color(count.ground));
                     }
                 }
-                out.element = i.chip.map(|c| pictures.icon(c)).unwrap_or_default();
+                out.element = i.chip.map_or_else(|| pictures.hidden_icon(), |c| pictures.icon(c));
                 DeckKind::Me
             }
             Kind::Foe => {
                 out.text = made.opponent.clone();
+                out.element = pictures.hidden_icon();
                 DeckKind::Foe
             }
             Kind::Telop(k) => {

@@ -92,6 +92,8 @@ export struct DeckItem {
     tone: int,
     // It is the battle's last turn (the turn's, and the gauge's, which is the time left in its fight).
     last: bool,
+    // A plate's: what is set is being set now.
+    fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
     // The menu's: its gear alone, the strip being gone.
@@ -1127,34 +1129,47 @@ component Status inherits Rectangle {
         property <length> room: hp.x - self.after - 6px;
         x: root.mine ? self.after + (self.room + 6px - self.width) / 2 : hp.x - self.width - (root.narrow ? 5px : 7px);
         y: (parent.height - 5px - self.height) / 2;
-        width: !root.mine ? (root.narrow ? 16px : 20px) : self.room >= 32px ? 32px : 16px;
+        width: !root.mine ? (root.narrow ? 16px : 24px) : self.room >= 32px ? 32px : 16px;
         height: self.width;
-        // (Its own is the one that comes, till that is there.)
-        visible: root.set && comes.v == 0;
+        // (Not before its light: that is a frame or two after it is set.)
+        visible: root.item.on && !root.down && !(DeckView.motion && root.fresh && !root.lit);
+        // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
+        property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
+        comes := Pulse {
+            seq: root.times;
+            duration: DeckView.motion ? Theme.set-piece : 0ms;
+        }
+
+        property <bool> shines: comes.v > 0;
+        changed shines => {
+            if (self.shines) {
+                root.lit = true;
+            }
+        }
+        Rectangle {
+            property <length> out: 24px * (1 - comes.v * comes.v);
+            x: -self.out;
+            y: -self.out;
+            width: parent.width + 2 * self.out;
+            height: parent.height + 2 * self.out;
+            visible: comes.v > 0;
+            opacity: comes.v;
+            border-width: 3px;
+            border-color: parent.side;
+        }
+
         Image {
-            visible: root.mine;
             width: 100%;
             height: 100%;
             source: root.item.element;
-            image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
+            image-rendering: ImageRendering.pixelated;
         }
 
-        if !root.mine: Cut {
-            cut: 5px;
-            background: Theme.action;
-            line: Theme.action;
-        }
-        Text {
-            visible: !root.mine;
-            width: 100%;
-            height: 100%;
-            text: "?";
-            color: Theme.action-ink;
-            font-family: Theme.display;
-            font-size: root.narrow ? 12px : 15px;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        // (White, then its side's color, off it.)
+        Rectangle {
+            visible: comes.v > 0;
+            background: parent.side.mix(white, 1 - max(0, comes.v * 2 - 1));
+            opacity: min(1, comes.v * 1.15);
         }
     }
 
@@ -1177,82 +1192,14 @@ component Status inherits Rectangle {
         item: root.item;
     }
 
-    // As it is set it is seen to be: large under the plate, a ring going out from it and the plate lit, and then it goes
-    // up to its place.
-    property <bool> set: root.item.on && !root.down;
+    property <bool> fresh: root.item.fresh;
     property <int> times;
-    changed set => {
-        if (root.set) {
+    // (The light of the one being set has come.)
+    property <bool> lit;
+    changed fresh => {
+        root.lit = false;
+        if (root.fresh) {
             root.times += 1;
-        }
-    }
-    comes := Pulse {
-        seq: root.times;
-        duration: DeckView.motion ? 1100ms : 0ms;
-    }
-
-    property <float> t: 1 - comes.v;
-    property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
-    Cut {
-        visible: comes.v > 0;
-        cut: 9px;
-        background: root.side.with-alpha(0.35 * comes.v);
-        line: root.side;
-        stroke-width: 3px;
-    }
-
-    if comes.v > 0: Rectangle {
-        // (It is there by a tenth, and leaves at two thirds.)
-        property <float> pops: min(1, root.t * 10);
-        property <float> left: clamp((root.t - 0.65) / 0.35, 0, 1);
-        property <float> up: self.left * self.left * (3 - 2 * self.left);
-        property <length> large: root.narrow ? 52px : 68px;
-        property <length> from-x: clamp(mark.x + mark.width / 2, self.large / 2, root.width - self.large / 2);
-        // (Upright the turn's strip is under the plates.)
-        property <length> from-y: root.height + (root.narrow ? 44px : 14px) + self.large / 2;
-        property <length> size: self.large * (1.6 - 0.6 * self.pops) * (1 - self.up) + mark.width * self.up;
-        x: self.from-x + (mark.x + mark.width / 2 - self.from-x) * self.up - self.width / 2;
-        y: self.from-y + (mark.y + mark.height / 2 - self.from-y) * self.up - self.height / 2;
-        width: self.size;
-        height: self.size;
-        Rectangle {
-            property <float> goes: min(1, root.t / 0.4);
-            property <length> out: 60px * self.goes * (2 - self.goes);
-            x: -self.out;
-            y: -self.out;
-            width: parent.width + 2 * self.out;
-            height: parent.height + 2 * self.out;
-            visible: self.goes < 1;
-            opacity: 1 - self.goes;
-            border-width: 5px;
-            border-color: root.side;
-        }
-
-        Cut {
-            cut: parent.size / 4;
-            background: root.mine ? Theme.panel : Theme.action;
-            line: root.side;
-            stroke-width: 3px;
-        }
-
-        if root.mine: Image {
-            x: parent.width * 0.12;
-            y: self.x;
-            width: parent.width * 0.76;
-            height: self.width;
-            source: root.item.element;
-            image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
-        }
-        if !root.mine: Text {
-            width: 100%;
-            height: 100%;
-            text: "?";
-            color: Theme.action-ink;
-            font-family: Theme.display;
-            font-size: parent.size * 0.75;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
         }
     }
 }
@@ -1896,22 +1843,6 @@ component Slant inherits Path {
     Close { }
 }
 
-// The white line of a slanted edge whose middle is `at`.
-component SlantLine inherits Path {
-    in property <length> at;
-    in property <length> slant;
-    x: root.at - root.slant / 2 - 3px;
-    width: root.slant + 6px;
-    viewbox-width: root.width / 1px;
-    viewbox-height: root.height / 1px;
-    fill: white;
-    MoveTo { x: root.slant / 1px; y: 0; }
-    LineTo { x: root.slant / 1px + 6; y: 0; }
-    LineTo { x: 6; y: root.height / 1px; }
-    LineTo { x: 0; y: root.height / 1px; }
-    Close { }
-}
-
 // A side's chip on the dimming band, across the whole band; what shows of it is its caller's.
 component DimmingChip inherits Rectangle {
     in property <DimmingSide> side;
@@ -1988,8 +1919,10 @@ component DimmingChip inherits Rectangle {
             vertical-alignment: center;
         }
 
+        // (On the name's baseline. A font's descent is below 0.)
         if root.hurts: Text {
             x: name.preferred-width * root.fits + words.gap;
+            y: (name.font-metrics.ascent + name.font-metrics.descent - damage.font-metrics.ascent - damage.font-metrics.descent) / 2 * root.fits;
             width: parent.width - self.x;
             height: parent.height;
             text: root.side.damage;
@@ -2082,13 +2015,6 @@ component DimmingParts inherits Rectangle {
         }
     }
 
-    SlantLine {
-        visible: root.edge > 1px - root.slant / 2 && root.edge < root.width + root.slant / 2 - 1px;
-        at: root.edge;
-        slant: root.slant;
-        height: root.height;
-    }
-
     // (A cut-in is taken: its user's mark, till its telop comes.)
     for theirs in [false, true]: Rectangle {
         property <float> in: theirs ? DeckView.dimming-theirs.wedge : DeckView.dimming-mine.wedge;
@@ -2150,13 +2076,6 @@ export component DimmingBand inherits Rectangle {
         height: root.height;
         falls: !root.rightward;
         fill: BandColors.ground(root.tone).with-alpha(1);
-    }
-
-    SlantLine {
-        visible: root.goes;
-        at: root.end;
-        slant: root.slant;
-        height: root.height;
     }
 }
 

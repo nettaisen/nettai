@@ -494,6 +494,9 @@ pub struct Battle {
     /// digest: where telops run apart, the other player's shares its block
     /// with that player's telop, whose controller waits on the block).
     pub used_chips: [Option<crate::hud::UsedChip>; 2],
+    /// How each side's defensive chip (`linked`) was set, for a host that shows it. Presentation only; left out of the
+    /// digest.
+    pub trap_set: [TrapSet; 2],
     /// What each side's console shows of its own navi's chips
     /// (presentation only; left out of the digest).
     pub chip_hud: [crate::hud::ChipHud; 2],
@@ -623,6 +626,7 @@ impl Clone for Battle {
             banner: self.banner.clone(),
             remote_telop: self.remote_telop.clone(),
             used_chips: self.used_chips.clone(),
+            trap_set: self.trap_set,
             chip_hud: self.chip_hud.clone(),
             hud_hidden: self.hud_hidden.clone(),
             message: self.message.clone(),
@@ -694,6 +698,7 @@ impl Clone for Battle {
         self.banner.clone_from(&source.banner);
         self.remote_telop.clone_from(&source.remote_telop);
         self.used_chips.clone_from(&source.used_chips);
+        self.trap_set = source.trap_set;
         self.chip_hud.clone_from(&source.chip_hud);
         self.hud_hidden.clone_from(&source.hud_hidden);
         self.message.clone_from(&source.message);
@@ -846,6 +851,15 @@ pub struct SideLooks {
     pub name_variant: bool,
 }
 
+/// How a side's defensive chip was set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TrapSet {
+    /// The dimming's controller that set it; none for one set without a dimming.
+    pub by: Option<ObjectRef>,
+    /// Its telop said "????" to its own player too (EXE4's random trap).
+    pub unnamed: bool,
+}
+
 /// A side's defensive-chip record (0x10 bytes per side at 0x02036720):
 /// the chip, its damage word and bonus (for the counterattack), the navi
 /// that used it, and the object that implements it, if any.
@@ -875,6 +889,7 @@ impl Battle {
     /// it; the original tells it through its second parameter.
     pub fn clear_linked(&mut self, side: u8) {
         self.linked[side as usize] = Default::default();
+        self.trap_set[side as usize] = Default::default();
     }
 
     /// The stage's panel column pattern (which columns belong to which
@@ -990,6 +1005,7 @@ impl Battle {
             banner: Banner::default(),
             remote_telop: Banner::default(),
             used_chips: [None; 2],
+            trap_set: Default::default(),
             chip_hud: Default::default(),
             hud_hidden: Default::default(),
             message: None,

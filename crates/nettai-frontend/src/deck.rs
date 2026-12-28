@@ -191,6 +191,8 @@ pub struct Item {
     /// clock's battle is stopped for the custom screen; the next
     /// chip would cut in on the other player's now.
     pub on: bool,
+    /// A plate's: what is set is being set now, in the place of any set before.
+    pub fresh: bool,
     /// The folder's Regular chip.
     pub regular: bool,
     /// A button's uses left, where it has more than one.
@@ -241,6 +243,7 @@ impl Item {
             dim: false,
             focus: false,
             on: false,
+            fresh: false,
             regular: false,
             uses: 0,
             value: 0,
@@ -671,8 +674,9 @@ impl Deck {
         // The plates.
         let most = |side: u8| b.player(side).map_or(0, |r| b.objects.get(r).max_hp as i32);
         if let Some((value, tone)) = hp[0].filter(|_| !b.hud_hidden.hp_box) {
+            // (One its telop didn't name to its player either isn't named here.)
             let set = b.linked[side as usize & 1].chip;
-            out.push(Item { value: value as i32, most: most(side), tone, on: set.is_some(), chip: set, ..Item::new(Kind::Me, places.me) });
+            out.push(Item { value: value as i32, most: most(side), tone, on: set.is_some(), fresh: b.sets_trap(side), chip: set.filter(|_| !b.trap_set[side as usize & 1].unnamed), ..Item::new(Kind::Me, places.me) });
         }
         // (A blind navi's player sees no HP, as the numbers under the navis.)
         let blind = b
@@ -682,7 +686,7 @@ impl Deck {
         let (value, tone) = hp[1].filter(|_| !blind).map_or((-1, 0), |(v, t)| (v as i32, t));
         // (That something is set, and no more: the game shows "????".)
         let set = b.linked[(side ^ 1) as usize & 1].chip.is_some();
-        out.push(Item { value, tone, most: most(side ^ 1), on: set, ..Item::new(Kind::Foe, places.foe) });
+        out.push(Item { value, tone, most: most(side ^ 1), on: set, fresh: b.sets_trap(side ^ 1), ..Item::new(Kind::Foe, places.foe) });
         self.telops(b, side, &places, &mut out);
         // (No switch is made while the player's own chip dims the battle, the
         // time its telop is up: but upright, the telop has their place.)

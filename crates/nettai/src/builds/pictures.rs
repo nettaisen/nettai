@@ -19,9 +19,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// How many redrawn pictures are kept, at the sizes they are shown.
 /// How many of the dimming band's pictures are kept: a battle's last few.
 const DIMMING_KEPT: usize = 16;
+/// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
 
 /// The emotion a dark MegaMan starts with, and whose art is his.
@@ -32,7 +32,8 @@ pub const DARK_MEGAMAN: Whose = Whose::Navi("dark_megaman");
 pub struct Pictures {
     ready: Rc<Ready>,
     graphics: GameGraphics,
-    icons: RefCell<HashMap<ChipHandle, slint::Image>>,
+    /// (None: a hidden chip's.)
+    icons: RefCell<HashMap<Option<ChipHandle>, slint::Image>>,
     art: RefCell<HashMap<ChipHandle, slint::Image>>,
     pictured: RefCell<HashMap<ChipHandle, Option<ChipHandle>>>,
     /// The redrawn pictures by chip and width; the chips without one too.
@@ -102,7 +103,12 @@ impl Pictures {
 
     /// A chip's 16x16 icon.
     pub fn icon(&self, chip: ChipHandle) -> slint::Image {
-        kept(&self.icons, chip, || pictures::chip_icon(&self.graphics.view(), self.ready.content(), chip))
+        kept(&self.icons, Some(chip), || pictures::chip_icon(&self.graphics.view(), self.ready.content(), chip))
+    }
+
+    /// The game's icon of a chip it doesn't name.
+    pub fn hidden_icon(&self) -> slint::Image {
+        kept(&self.icons, None, || pictures::hidden_icon(&self.graphics.view()))
     }
 
     /// The chip whose picture is shown of `chip` (`pictures::chip_pictured`).

@@ -381,7 +381,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     // (And its way out, and the traps set.)
                     let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
                     let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming();
-                    if step % 2 == 0 && shots.get() < 60 && up {
+                    if step % 2 == 0 && shots.get() < 90 && up {
                         drop(write(ui, tour, &format!("deck-cut{:02}-{lang}-{size}", shots.get())));
                         shots.set(shots.get() + 1);
                     }

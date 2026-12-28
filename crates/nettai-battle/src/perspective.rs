@@ -413,6 +413,13 @@ impl Battle {
         (self.is_dimmed() && to_come && matches!(other.state, DimmingState::ShowingName | DimmingState::Waiting)).then_some(side)
     }
 
+    /// `side`'s player is setting a trap or the like, in the place of any set before: from when it is set until its
+    /// dimming ends.
+    pub fn sets_trap(&self, side: u8) -> bool {
+        let of = &self.dimming[side as usize & 1];
+        of.state == crate::dimming::DimmingState::Running && of.controller.is_some() && of.controller == self.trap_set[side as usize & 1].by
+    }
+
     /// The ticks `side`'s player still has to cut in on the other side's chip,
     /// of all its telop gave; none while a cut-in isn't taken (its chip can't
     /// be cut in on, or its telop isn't up). Whether the player's next chip

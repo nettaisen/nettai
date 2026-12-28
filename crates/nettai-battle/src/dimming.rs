@@ -188,6 +188,8 @@ impl Battle {
     /// `loc_800BF32`: `side` owns the dimming now; its record takes the
     /// controller.
     fn take_over_dimming(&mut self, side: u8, no_cut_in: bool, controller: Option<ObjectRef>, user: ObjectRef) {
+        // (Another's trap may be set by a controller in the slot of the last one's.)
+        self.trap_set[side as usize & 1].by = None;
         // sub_800B8AC
         for r in &mut self.dimming {
             r.owner = side;
