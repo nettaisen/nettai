@@ -204,6 +204,9 @@ export global PlayView {
     in property <int> result-wins;
     in property <int> result-losses;
     in property <int> result-time;
+    // The winner's art, `width` by `height`, its inner edge leaning by `by`: the right one for this player (`won`), the
+    // left for the other, and upright (`foot`) its foot. An empty image: it has none.
+    pure callback result-art(/* width */ length, /* height */ length, /* by */ length, /* foot */ bool, /* won */ bool) -> image;
     // A press settles it: everything at its end at once.
     in property <bool> result-settled;
     // For its sounds (the app's): it counts the numbers shown as they tick, and says when the last has come to
@@ -2037,25 +2040,49 @@ export component MatchPeek inherits Rectangle {
 }
 
 // How the match went (docs/design/app-ui.md §6, "After a match"; §2.49), over the picture once its set is over:
-// the winner's half of the window floods with their side's color (the player's own, on the left, in player
-// one's red; the other's in player two's blue), sweeping in from its outer edge; WIN or LOSE stamps in, centered
-// on the player's own half; then the rounds' score and the match's time count up, one after another, each number
-// in a box of one width. CONTINUE (Enter, the pad's A) settles it where it still moves, and then goes on to the
-// lobby (the app's: `result.go`); it goes on by itself after a few seconds. With motion turned down it is there at
-// once. On a phone the halves are the window's top (the player's) and bottom.
+// the winner's art, large, comes in from their side of the window (the player's own, the left; the other's, the right;
+// upright from the top) to an edge that leans, lit in their color; WIN or LOSE stamps in beside it; then the rounds'
+// score and the match's time count up, one after another, each number in a box of one width. Without art their color
+// alone has its place, and a draw has neither, its words in the middle. CONTINUE (Enter, the pad's A) settles it where
+// it still moves, and then goes on to the lobby (the app's: `result.go`); it goes on by itself after a few seconds.
+// With motion turned down it is there at once.
 export component MatchResult inherits Rectangle {
+    // How far the window goes past it (a phone's safe area) at each side.
+    in property <length> past-left;
+    in property <length> past-top;
+    in property <length> past-right;
+    in property <length> past-bottom;
+    property <length> whole-width: root.past-left + root.width + root.past-right;
+    property <length> whole-height: root.past-top + root.height + root.past-bottom;
     property <bool> won: PlayView.outcome == MatchOutcome.won;
     property <bool> lost: PlayView.outcome == MatchOutcome.lost;
+    property <bool> drawn: !root.won && !root.lost;
+    property <bool> upright: Theme.phone;
     property <color> tone: root.won ? Theme.p1 : Theme.p2;
-    property <length> half-width: Theme.phone ? self.width : self.width / 2;
-    property <length> half-height: Theme.phone ? self.height / 2 : self.height;
-    // The player's own half's middle: the word, and the numbers under it.
-    property <length> mid-x: root.half-width / 2;
-    property <length> mid-y: root.half-height / 2;
-    property <length> stats-width: Theme.handheld ? 300px : 360px;
-    property <length> digits: Theme.handheld ? 28px : 34px;
-    // One after another, by the theme's table: the flood, the word, the score, then the time to the set piece's
-    // end.
+    // The art's place, and how far its inner edge leans over its length.
+    property <length> lean: root.upright ? root.whole-width * 0.218 : root.whole-height * 0.425;
+    property <length> art-width: root.upright ? root.whole-width : root.whole-width * 0.46 + root.lean / 2;
+    property <length> art-height: root.upright ? root.whole-height * 0.48 + root.lean : root.whole-height;
+    // What is beside it: the word, the numbers and the button, from one left edge.
+    property <length> word-size: min(root.height * 0.2375, root.width * (root.upright ? 0.236 : 0.148));
+    property <length> digits: min(root.height * 0.075, root.width * (root.upright ? 0.088 : 0.047));
+    property <length> word-y: root.upright ? root.art-height - root.past-top + 4px : root.height * 0.21;
+    property <length> stats-y: root.word-y + root.word-size * 1.25;
+    // (The winner's edge is nearest at the word's top, and the other's at its foot.)
+    property <length> beside: root.drawn ? (root.width - root.stats-width) / 2
+        : root.upright ? 20px
+        : root.won ? root.art-width - root.past-left - root.lean * (root.past-top + root.word-y) / root.whole-height + root.width * 0.03
+        : max(root.width * 0.07, Theme.margin);
+    property <length> room: root.drawn ? root.width - 2 * Theme.margin
+        : root.upright ? root.width - 40px
+        : root.won ? root.width - root.beside - Theme.margin
+        : root.width + root.past-right - root.art-width + root.lean * (1 - (root.past-top + root.word-y + root.word-size) / root.whole-height) - root.beside - root.width * 0.02;
+    property <length> wins-width: root.digits * (PlayView.result-wins > 9 ? 1.25 : 0.65);
+    property <length> losses-width: root.digits * (PlayView.result-losses > 9 ? 1.25 : 0.65);
+    property <length> dash-width: root.digits * 1.2;
+    property <length> time-x: root.wins-width + root.dash-width + root.losses-width + root.digits * 0.9;
+    property <length> stats-width: root.time-x + root.digits * 4.6;
+    // One after another, by the theme's table: the art, the word, the score, then the time to the set piece's end.
     flood := Tween {
         settled: PlayView.result-settled;
     }
@@ -2071,97 +2098,115 @@ export component MatchResult inherits Rectangle {
 
     // The picture under it, dimmed.
     Rectangle {
-        background: Theme.ground-bottom.with-alpha(0.8);
+        x: -root.past-left;
+        y: -root.past-top;
+        width: root.whole-width;
+        height: root.whole-height;
+        background: Theme.ground-bottom.with-alpha(0.9);
     }
 
-    // The winner's half, flooding in from its outer edge (the window's) toward the middle, a lit edge leading.
-    Rectangle {
-        x: Theme.phone || root.won ? 0px : root.half-width;
-        y: !Theme.phone || root.won ? 0px : root.half-height;
-        width: root.half-width;
-        height: root.half-height;
-        visible: root.won || root.lost;
-        clip: true;
-        Rectangle {
-            property <float> way: root.won ? -1 : 1;
-            x: Theme.phone ? 0px : (1 - flood.t) * root.half-width * self.way;
-            y: !Theme.phone ? 0px : (1 - flood.t) * root.half-height * self.way;
-            background: Theme.phone ? @linear-gradient(root.won ? 180deg : 0deg, root.tone.with-alpha(0.62) 0%, root.tone.with-alpha(0.28) 100%) : @linear-gradient(root.won ? 90deg : 270deg, root.tone.with-alpha(0.62) 0%, root.tone.with-alpha(0.28) 100%);
-            Rectangle {
-                x: Theme.phone || !root.won ? 0px : parent.width - 2px;
-                y: !Theme.phone || !root.won ? 0px : parent.height - 2px;
-                width: Theme.phone ? parent.width : 2px;
-                height: Theme.phone ? 2px : parent.height;
-                background: root.tone.brighter(0.4);
-                drop-shadow-blur: 16px;
-                drop-shadow-color: root.tone;
-            }
+    // The winner's, coming in from its outer edge.
+    if !root.drawn: poster := Rectangle {
+        property <length> away: (1 - flood.t) * (root.upright ? -root.art-height : root.won ? -root.art-width : root.art-width);
+        property <float> w: root.art-width / 1px;
+        property <float> h: root.art-height / 1px;
+        property <float> by: root.lean / 1px;
+        x: (root.upright || root.won ? 0px : root.whole-width - root.art-width) - root.past-left + (root.upright ? 0px : self.away);
+        y: (root.upright ? self.away : 0px) - root.past-top;
+        width: root.art-width;
+        height: root.art-height;
+        Path {
+            viewbox-width: poster.w;
+            viewbox-height: poster.h;
+            fill: root.tone.mix(Theme.inset, 0.45);
+            MoveTo { x: root.upright || root.won ? 0 : poster.by; y: 0; }
+            LineTo { x: poster.w; y: 0; }
+            LineTo { x: !root.upright && root.won ? poster.w - poster.by : poster.w; y: root.upright ? poster.h - poster.by : poster.h; }
+            LineTo { x: 0; y: poster.h; }
+            Close { }
+        }
+
+        Image {
+            source: PlayView.result-art(root.art-width, root.art-height, root.lean, root.upright, root.won);
+            width: parent.width;
+            height: parent.height;
+            image-fit: fill;
+        }
+
+        // Its edge, lit.
+        Path {
+            viewbox-width: poster.w;
+            viewbox-height: poster.h;
+            stroke: root.tone;
+            stroke-width: Theme.handheld ? 5px : 8px;
+            MoveTo { x: root.upright ? 0 : root.won ? poster.w : poster.by; y: root.upright ? poster.h : 0; }
+            LineTo { x: root.upright ? poster.w : root.won ? poster.w - poster.by : 0; y: root.upright ? poster.h - poster.by : poster.h; }
         }
     }
 
-    // WIN, LOSE or DRAW, stamped in on the player's own half.
-    Text {
-        property <bool> over: Theme.audit && self.preferred-width > self.width + 0.5px;
-        x: Theme.margin;
-        y: root.mid-y - (Theme.handheld ? 100px : 140px);
-        width: root.half-width - 2 * Theme.margin;
-        height: Theme.handheld ? 92px : 150px;
-        text: root.won ? I18n.upper(@tr("Win")) : root.lost ? I18n.upper(@tr("Lose")) : I18n.upper(@tr("Draw"));
-        color: root.lost ? Theme.muted : Theme.text;
+    // WIN, LOSE or DRAW, stamped in beside it.
+    measure := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: word.text;
         font-family: Theme.display;
-        font-size: Theme.handheld ? 60px : 104px;
         font-weight: Theme.display-bold;
-        letter-spacing: Theme.title-tracking * 2;
-        horizontal-alignment: center;
+        font-size: root.word-size;
+    }
+
+    word := Text {
+        x: root.drawn ? Theme.margin : root.beside;
+        y: root.word-y;
+        width: root.room;
+        height: root.word-size * 1.15;
+        text: root.won ? I18n.upper(@tr("Win")) : root.lost ? I18n.upper(@tr("Lose")) : I18n.upper(@tr("Draw"));
+        color: Theme.text;
+        font-family: Theme.display;
+        font-size: root.word-size * min(1, root.room / max(1px, measure.preferred-width + 2px));
+        font-weight: Theme.display-bold;
+        horizontal-alignment: root.drawn ? center : left;
         vertical-alignment: center;
-        overflow: elide;
         opacity: stamp.linear;
         transform-scale: 1 + (1 - stamp.t) * 0.8;
-        changed over => {
-            if over {
-                Audit.clipped(self.text);
-            }
-        }
     }
 
     // The rounds' score and the match's time, each label over its number.
     Rectangle {
-        x: root.mid-x - root.stats-width / 2;
-        y: root.mid-y + (Theme.handheld ? 4px : 30px);
+        x: root.beside;
+        y: root.stats-y;
         width: root.stats-width;
-        height: 64px;
+        height: 22px + root.digits * 1.2;
         Label {
             x: 0;
             y: 0;
-            width: parent.width / 2 - 8px;
+            width: root.time-x - 8px;
             height: 14px;
             text: I18n.upper(@tr("Rounds"));
-            horizontal-alignment: center;
         }
 
-        // (Each side's wins in a box of two digits, the dash between them where it is.)
+        // (Each side's wins in a box of its own, the dash between them where it is.)
         Count {
-            x: parent.width / 4 - 16px - self.width;
-            y: 22px;
-            width: 48px;
-            height: 40px;
+            x: 0;
+            y: 20px;
+            width: root.wins-width;
+            height: root.digits * 1.2;
             value: PlayView.result-wins;
             from-zero: true;
             delay: Theme.quick + Theme.brisk;
             duration: Theme.quick;
             settled: PlayView.result-settled;
             font-size: root.digits;
-            horizontal-alignment: right;
+            horizontal-alignment: left;
             ticked => {
                 PlayView.result-ticks += 1;
             }
         }
 
         Text {
-            x: parent.width / 4 - 16px;
-            y: 22px;
-            width: 32px;
-            height: 40px;
+            x: root.wins-width;
+            y: 20px;
+            width: root.dash-width;
+            height: root.digits * 1.2;
             text: "–";
             color: Theme.muted;
             font-family: Theme.mono;
@@ -2172,10 +2217,10 @@ export component MatchResult inherits Rectangle {
         }
 
         Count {
-            x: parent.width / 4 + 16px;
-            y: 22px;
-            width: 48px;
-            height: 40px;
+            x: root.wins-width + root.dash-width;
+            y: 20px;
+            width: root.losses-width;
+            height: root.digits * 1.2;
             value: PlayView.result-losses;
             from-zero: true;
             delay: Theme.quick + Theme.brisk;
@@ -2189,19 +2234,18 @@ export component MatchResult inherits Rectangle {
         }
 
         Label {
-            x: parent.width / 2 + 8px;
+            x: root.time-x;
             y: 0;
-            width: parent.width / 2 - 8px;
+            width: parent.width - self.x;
             height: 14px;
             text: I18n.upper(@tr("Time"));
-            horizontal-alignment: center;
         }
 
         time := Count {
-            x: parent.width / 2 + 8px;
-            y: 22px;
-            width: parent.width / 2 - 8px;
-            height: 40px;
+            x: root.time-x;
+            y: 20px;
+            width: parent.width - self.x;
+            height: root.digits * 1.2;
             value: PlayView.result-time;
             clock: true;
             from-zero: true;
@@ -2209,7 +2253,7 @@ export component MatchResult inherits Rectangle {
             duration: Theme.set-piece - 2 * Theme.quick - Theme.brisk;
             settled: PlayView.result-settled;
             font-size: root.digits;
-            horizontal-alignment: center;
+            horizontal-alignment: left;
             ticked => {
                 PlayView.result-ticks += 1;
             }
@@ -2222,9 +2266,9 @@ export component MatchResult inherits Rectangle {
     }
 
     Button {
-        x: Theme.phone ? Theme.margin : root.mid-x - self.width / 2;
-        y: root.height - (Theme.phone ? Theme.margin : 48px) - self.height;
-        width: Theme.phone ? root.width - 2 * Theme.margin : max(200px, self.natural-width);
+        x: root.upright ? Theme.margin : root.drawn ? (root.width - self.width) / 2 : root.beside;
+        y: root.height - (root.upright ? Theme.margin : min(48px, root.height * 0.08)) - self.height;
+        width: root.upright ? root.width - 2 * Theme.margin : max(200px, self.natural-width);
         nav: Control.result-go;
         text: I18n.upper(@tr("Continue"));
         kind: ButtonKind.main;

@@ -173,6 +173,11 @@ export component AppWindow inherits Window {
         }
         // (How the match went, once its set is over.)
         if Shell.battle == BattleKind.online && PlayView.result-shown: MatchResult {
+            // (Its art goes to the window's edges.)
+            past-left: parent.x;
+            past-top: parent.y;
+            past-right: root.width - parent.x - parent.width;
+            past-bottom: root.height - parent.y - parent.height;
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if Shell.picker: PickerLayer {

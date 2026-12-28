@@ -143,7 +143,10 @@ export struct DeckBand {
     // The round's or the turn's number.
     number: int,
     navi: string,
-    face: image,
+    // One of the battle's end (time up, the judge, the result): those have a place of their own, higher than the
+    // others', and each covers the one before it. A result has the winner's art, at the winner's side.
+    end: bool,
+    art: image,
     // The judge's: the damage each side took, and that it is even.
     mine: int,
     theirs: int,
@@ -161,6 +164,8 @@ export struct BandEdge {
     at: float,
     right: bool,
     tone: BandTone,
+    // One of the battle's end.
+    end: bool,
 }
 
 // A side's chip on the dimming band.
@@ -194,6 +199,8 @@ export global DeckView {
     in property <[BandEdge]> band-edges;
     in property <length> band-y;
     in property <length> band-height;
+    in property <length> end-y;
+    in property <length> end-height;
     // The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
     // newer, how far it is swept out again, and where it goes.
     in property <bool> dimming;
@@ -1346,7 +1353,7 @@ component Telop inherits Rectangle {
         next := Text {
             x: 10px;
             height: parent.height;
-            text: I18n.upper(@tr("Next"));
+            text: I18n.upper(@tr("chip" => "Next"));
             color: white;
             font-family: Theme.display;
             font-size: 13px;
@@ -1706,16 +1713,19 @@ component BandGround inherits Rectangle {
     }
 }
 
-// A banner's words in its middle, a navi's face before a result's; smaller where the window needs it.
+// A banner's words in its middle, or by the winner's art on a result's; smaller where the window needs it, and there on
+// two lines where it is narrow.
 component BandWords inherits Rectangle {
     in property <DeckBand> band;
-    property <bool> faced: root.band.face.width > 0;
-    property <length> size: root.height * (root.faced ? 0.6 : 0.667);
-    property <length> face-height: root.faced ? root.height * 0.55 : 0px;
-    property <length> face-width: root.faced ? root.face-height * root.band.face.width / root.band.face.height : 0px;
-    property <length> gap: root.faced ? root.height * 0.2 : 0px;
-    property <float> fits: min(1, (root.width - 32px - root.face-width - root.gap) / max(1px, measure.preferred-width));
-    property <length> whole: root.face-width + root.gap + measure.preferred-width * root.fits;
+    property <bool> pictured: root.band.art.width > 0;
+    property <bool> mine: root.band.tone == BandTone.mine;
+    property <bool> narrow: root.pictured && root.width < 500px;
+    property <length> art-width: root.pictured ? root.height * root.band.art.width / root.band.art.height : 0px;
+    property <length> margin: root.narrow ? 18px : root.pictured ? root.width * 0.06 : 16px;
+    // (Over the clear part of the art's end.)
+    property <length> room: root.width - root.art-width * 0.85 - root.margin * (root.pictured ? 1 : 2);
+    property <length> size: root.height * (root.narrow ? 0.27 : root.pictured ? 0.46 : root.band.end ? 0.45 : 0.667);
+    property <float> fits: min(1, root.room * (root.narrow ? 1.15 : 1) / max(1px, measure.preferred-width));
     property <string> words: I18n.upper(root.band.kind == BandKind.round ? @tr("Battle {} start", root.band.number)
         : root.band.kind == BandKind.turn ? @tr("Turn {} start", root.band.number)
         : root.band.kind == BandKind.final-turn ? @tr("Final turn")
@@ -1739,26 +1749,41 @@ component BandWords inherits Rectangle {
         tone: root.band.tone;
     }
 
-    Image {
-        x: (root.width - root.whole) / 2;
-        y: (root.height - self.height) / 2;
-        width: root.face-width;
-        height: root.face-height;
-        source: root.band.face;
-        image-rendering: pixelated;
+    if root.pictured: Image {
+        x: root.mine ? 0px : root.width - self.width;
+        width: root.art-width;
+        height: root.height;
+        source: root.band.art;
+        image-fit: fill;
+    }
+
+    // (Its lines again, over the art.)
+    if root.pictured: Rectangle {
+        y: 0;
+        height: 3px;
+        background: BandColors.lit(root.band.tone);
+    }
+
+    if root.pictured: Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        background: BandColors.lit(root.band.tone);
     }
 
     Text {
-        // (To the window's edge: the size is what makes it fit.)
-        x: (root.width - root.whole) / 2 + root.face-width + root.gap;
-        width: root.width - self.x;
+        // (A little wider than its room: the size is what makes it fit.)
+        property <length> spare: root.pictured && !root.narrow ? 4px : 0px;
+        x: !root.pictured ? 0px : root.mine ? root.width - root.margin - self.width : root.margin;
+        width: root.pictured ? root.room + self.spare : root.width;
         height: root.height;
         text: root.words;
         color: Theme.text;
         font-family: Theme.display;
         font-weight: Theme.display-bold;
         font-size: root.size * root.fits;
+        horizontal-alignment: !root.pictured ? center : root.mine ? right : left;
         vertical-alignment: center;
+        wrap: root.narrow ? word-wrap : no-wrap;
     }
 }
 
@@ -1782,7 +1807,7 @@ component JudgeHalf inherits Rectangle {
         font-family: Theme.mono;
         font-weight: 700;
         // (Four digits, at 0.6 of its size each, in what the plate leaves.)
-        font-size: min(root.height * 0.667, (root.width - root.middle - 8px) / 2.5);
+        font-size: min(root.height * 0.45, (root.width - root.middle - 8px) / 2.5);
         horizontal-alignment: root.mine ? right : left;
         vertical-alignment: center;
     }
@@ -1830,9 +1855,9 @@ component Judge inherits Rectangle {
 
     if root.band.halves >= 1 && root.band.push <= 0: Rectangle {
         x: (root.width - root.plate) / 2;
-        y: root.height * 0.11;
+        y: (root.height - self.height) / 2;
         width: root.plate;
-        height: root.height * 0.78;
+        height: min(root.height * 0.78, root.plate * 0.38);
         Cut {
             cut: min(12px, parent.height / 6);
             background: Theme.panel;
@@ -1845,7 +1870,7 @@ component Judge inherits Rectangle {
             width: parent.width - 16px;
             height: parent.height * 0.44;
             text: I18n.upper(@tr("Damage judge"));
-            size: min(20px, parent.height * 0.29);
+            size: min(24px, parent.height * 0.29, parent.width * 0.09);
             font-weight: Theme.display-bold;
             horizontal-alignment: center;
         }
@@ -1857,7 +1882,7 @@ component Judge inherits Rectangle {
             height: parent.height * 0.34;
             text: @tr("Least damage taken wins");
             color: Theme.muted;
-            size: clamp(parent.height * 0.19, 10px, 13px);
+            size: clamp(parent.height * 0.19, 10px, 14px);
             font-family: Theme.body;
             horizontal-alignment: center;
         }
@@ -1868,7 +1893,9 @@ component Judge inherits Rectangle {
 export component DeckBands inherits Rectangle {
     for band in DeckView.bands: Rectangle {
         x: band.from * root.width;
+        y: band.end ? DeckView.end-y : DeckView.band-y;
         width: max(0, band.to - band.from) * root.width;
+        height: band.end ? DeckView.end-height : DeckView.band-height;
         clip: true;
         Rectangle {
             x: -parent.x;
@@ -1882,6 +1909,8 @@ export component DeckBands inherits Rectangle {
         }
     }
     for edge in DeckView.band-edges: SweepEdge {
+        y: edge.end ? DeckView.end-y : DeckView.band-y;
+        height: edge.end ? DeckView.end-height : DeckView.band-height;
         at: edge.at * root.width;
         right: edge.right;
         tone: BandColors.lit(edge.tone);

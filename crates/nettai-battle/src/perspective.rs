@@ -65,6 +65,13 @@ pub enum Announcement {
     Draw,
 }
 
+impl Announcement {
+    /// It is of the fight's end: from its time running out to its result.
+    pub fn ends_battle(self) -> bool {
+        matches!(self, Announcement::TimeUp | Announcement::Judge { .. } | Announcement::Result(_) | Announcement::Draw)
+    }
+}
+
 /// What a round's result says to a player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResultWords {

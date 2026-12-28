@@ -86,6 +86,7 @@ use nettai_frontend::replay::Recorder;
 use nettai_match::Side;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Rulesets;
+use nettai_render::figures::Leans;
 use nettai_signaling::{ALPHABET, CODE_LENGTH};
 use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, MatchPage, PadButton, PlayBuild, PlayPart, PlayView, VersusCard};
 use session::{Net, Session, Stands, Way};
@@ -230,6 +231,42 @@ enum Switch {
     Updating(u64, Rc<RefCell<Option<crate::contents::Updated>>>),
     /// Then the game is loaded again on it, with the pool as it is now; what couldn't be had is said once it is.
     Rebuilding(u64, Option<String>),
+}
+
+/// How the match went, over the picture once its set is over (docs/design/app-ui.md §6, "After a match"): won,
+/// lost or drawn, the round wins each side has and the match's time, which the match's player already has (no
+/// state of the battle's is kept for it). False where the set ended some other way, which shows none.
+pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
+    let outcome = match result {
+        BattleResult::Won => MatchOutcome::Won,
+        BattleResult::Lost => MatchOutcome::Lost,
+        BattleResult::Drawn => MatchOutcome::Drawn,
+        _ => return false,
+    };
+    let Some(b) = shell.battle.as_ref() else { return false };
+    let (wins, losses) = b.stage.player.battle().wins_for(b.viewer);
+    let time = b.stage.player.ticks() as f64 / FRAME_RATE;
+    let ui = shell.ui();
+    let view = ui.global::<PlayView>();
+    view.set_outcome(outcome);
+    view.set_result_wins(wins as i32);
+    view.set_result_losses(losses as i32);
+    view.set_result_time((time * 100.0).round().min(i32::MAX as f64) as i32);
+    // (As large as the window has it now, and made again as that changes.)
+    let winner = if outcome == MatchOutcome::Won { b.viewer } else { b.viewer ^ 1 } as usize & 1;
+    let tint = if outcome == MatchOutcome::Won { 0xFF5D50 } else { 0x4A93FF };
+    let poster = builds::kit(shell).filter(|_| outcome != MatchOutcome::Drawn).zip(shell.redrawn_chips()).map(|(kit, factor)| (kit.pictures.poster(b.stage.player.battle(), winner, outcome == MatchOutcome::Won, tint), factor));
+    view.on_result_art(move |width, height, by, foot, won| {
+        let Some((poster, factor)) = &poster else { return Default::default() };
+        let size = |units: f32| (units * factor).round().max(1.0) as u32;
+        let leans = if foot { Leans::Foot } else if won { Leans::Right } else { Leans::Left };
+        poster(size(width), size(height), size(by), leans).unwrap_or_default()
+    });
+    view.set_result_settled(false);
+    view.set_result_ticks(0);
+    view.set_result_done(false);
+    view.set_result_shown(true);
+    true
 }
 
 /// A match's set is over: since when, and whether nettai's result is over the picture (`MatchResult`).
@@ -851,30 +888,12 @@ impl Play {
         self.show(shell);
     }
 
-    /// How the match went, over the picture once its set is over (docs/design/app-ui.md §6, "After a match"): won,
-    /// lost or drawn, the round wins each side has and the match's time, which the match's player already has (no
-    /// state of the battle's is kept for it). The keys are the result's while it shows. False where the set ended
-    /// some other way, which shows none.
+    /// How the match went, over the picture once its set is over (`tell_result`). The keys are the result's while it
+    /// shows. False where the set ended some other way, which shows none.
     fn show_result(&mut self, shell: &mut Shell, result: BattleResult) -> bool {
-        let outcome = match result {
-            BattleResult::Won => MatchOutcome::Won,
-            BattleResult::Lost => MatchOutcome::Lost,
-            BattleResult::Drawn => MatchOutcome::Drawn,
-            _ => return false,
-        };
-        let Some(b) = shell.battle.as_ref() else { return false };
-        let (wins, losses) = b.stage.player.battle().wins_for(b.viewer);
-        let time = b.stage.player.ticks() as f64 / FRAME_RATE;
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
-        view.set_outcome(outcome);
-        view.set_result_wins(wins as i32);
-        view.set_result_losses(losses as i32);
-        view.set_result_time((time * 100.0).round().min(i32::MAX as f64) as i32);
-        view.set_result_settled(false);
-        view.set_result_ticks(0);
-        view.set_result_done(false);
-        view.set_result_shown(true);
+        if !tell_result(shell, result) {
+            return false;
+        }
         self.heard = ResultHeard::default();
         self.set_peek(shell, false);
         shell.cover_battle(Part::Result, Some(Key::new(Control::ResultGo, 0)));

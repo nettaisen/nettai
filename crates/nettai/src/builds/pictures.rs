@@ -5,11 +5,13 @@
 
 use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
+use nettai_battle::Battle;
 use nettai_battle::content::{ChipClass, ChipFamily};
+use nettai_battle::kinds::player::emotion_name;
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
 use nettai_render::chip_pictures;
-use nettai_render::figures::{self, Shape};
+use nettai_render::figures::{self, Leans, Shape};
 use nettai_render::form_portraits::Look;
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
@@ -173,6 +175,43 @@ impl Pictures {
             }?;
             Some(figures::faded(&figures::strip(&whole, w, h, self.portraits.dimming_focus(key)), mine))
         })
+    }
+
+    /// Whose art is shown of side `side`'s navi as it fights now: its form's, where that has some; a dark MegaMan's;
+    /// else the navi's.
+    fn fights_as<'a>(&self, b: &'a Battle, side: usize) -> Whose<'a> {
+        let local = nettai_content_api::keys::local;
+        let stats = &b.stats[side];
+        let of = Whose::Navi(local(&b.content.defs.navi(stats.navi).key));
+        self.wears(of, Whose::Form(local(&b.content.defs.form(stats.form).key)), emotion_name(b, side as u8) == DARK)
+    }
+
+    /// That art on a result's band, `width` by `height` pixels, gone into the band's ground at its inner end; `mine`: at
+    /// the left, else mirrored, as the other side's navi is on the field. None: it has none.
+    pub fn winner(&self, b: &Battle, side: usize, width: u32, height: u32, mine: bool) -> Option<slint::Image> {
+        let shape = Shape { width, height, ..Default::default() };
+        self.portraits.band(self.fights_as(b, side), shape).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))))
+    }
+
+    /// That art as a match's result has it (`figures::poster`), at whatever size it is asked for; `mine` as
+    /// [`Pictures::winner`]'s.
+    pub fn poster(&self, b: &Battle, side: usize, mine: bool, tint: u32) -> impl Fn(u32, u32, u32, Leans) -> Option<slint::Image> + 'static {
+        let content = b.content.clone();
+        let (portraits, stats) = (self.portraits.clone(), &b.stats[side]);
+        let (navi, form) = (stats.navi, stats.form);
+        let whose = self.fights_as(b, side);
+        let (formed, dark) = (matches!(whose, Whose::Form(_)), whose == DARK_MEGAMAN);
+        move |width, height, by, leans| {
+            let local = nettai_content_api::keys::local;
+            let whose = match formed {
+                true => Whose::Form(local(&content.defs.form(form).key)),
+                false if dark => DARK_MEGAMAN,
+                false => Whose::Navi(local(&content.defs.navi(navi).key)),
+            };
+            let art = portraits.large(whose, Shape { width, height, ..Default::default() })?;
+            let art = if mine { art } else { figures::mirrored(&art) };
+            Some(image(Some(figures::poster(&art, leans, by, tint))))
+        }
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the
@@ -375,10 +414,15 @@ impl Pictures {
         let of = Whose::Navi(local(&content.defs.navi(navi).key));
         let Some(Face::Form(form, emotion, _)) = face else { return of };
         let form = Whose::Form(local(&content.defs.form(*form).key));
-        match emotion == DARK {
+        self.wears(of, form, emotion == DARK)
+    }
+
+    /// Of a navi's art and its form's, the one shown.
+    fn wears<'a>(&self, navi: Whose<'a>, form: Whose<'a>, dark: bool) -> Whose<'a> {
+        match dark {
             _ if self.has_portrait(form) => form,
             true => DARK_MEGAMAN,
-            false => of,
+            false => navi,
         }
     }
 

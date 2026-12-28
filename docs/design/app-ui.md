@@ -394,11 +394,11 @@ Each is settled unless the user changes it.
       Reduce motion on it is a short fade (the theme's `calm-fade`, 160 ms) of the ground, with no
       swipe.
     - *The result*: when an online match's set is over, the game's own end plays as before, and then nettai's
-      result shows over the picture before the lobby. The winner's half of the window floods with their side's
-      color, sweeping in from its edge (the player's own half, on the left, in player one's `#ff5d50` as
-      everywhere else; the other's in player two's `#4a93ff`; on a phone the halves are the top and the bottom); a
-      big WIN or LOSE (DRAW for a drawn set), from this player's side, stamps in, centered on their half, in the
-      display face; then the rounds' score (2–1) and the match's total time (1:23.45) count up one after another
+      result shows over the picture before the lobby. The winner's art (the battle deck's: §"A result" of
+      battle-deck.md) comes in, large, from the winner's side of the window (the player's own, the left; the other's,
+      the right, mirrored; upright, the top for either) to an edge that leans, lit in their side's color (player one's `#ff5d50`,
+      player two's `#4a93ff`), which is also what has the place where there is no art; a big WIN or LOSE (DRAW for a
+      drawn set, in the middle, with no art), from this player's side, stamps in beside it, in the display face; then the rounds' score (2–1) and the match's total time (1:23.45) count up one after another
       (`Count`), in M PLUS 1 Code, each number in a box of one width. Each tick has the game's own menu cursor
       sound and the last number its confirm sound. Its facts are the frontend's: the round wins each side has
       (the battle's count, by side) and the frames the match's player ran; no state or content field is added for
@@ -1873,7 +1873,7 @@ Each is settled unless the user changes it.
      - *The rest at the phone's sizes in the desktop's arrangement:* loading (the icon 112, the name smaller), the two
        cards before a battle (side by side, 176 tall, 54 apart), About (the list under the app's name at the left,
        Slint's widget over the license's panel at the right, as the height has no room for it over the list), a match's
-       result (the halves left and right, the word 60 and the score's digits 28), and the two builds held up in a match
+       result (the art at a side, the word and the digits by the window's height), and the two builds held up in a match
        (each half the window).
      - *Dialogs* are centered at the upright phone's width (358). Two whose upright arrangement is taller than the
        window are the desktop's arrangement and width: a new build's (600 wide, FROM A FILE… at the buttons' left
@@ -2066,7 +2066,7 @@ What moves:
 | what moves on the field, in the battle (§2.55) | with Smooth motion on, a sprite whose place is between whole pixels (a thrown bomb's arc) is drawn there at the window's resolution instead of in uneven whole-pixel steps; its pixel art is the game's. With it off, it steps as the game's does |
 | the Cross window's opening, in the battle (§2.55) | with Smooth motion on, EXE6's Cross window rises from its CROSSSELECT tab a few pixels every tick, through the places the game's steps put it on the same ticks, instead of jumping up in three steps every 3 ticks. With it off, it steps as the game's does |
 | the custom gauge's fill, in the battle (§2.55) | with Smooth motion on, the fill's end is where the gauge's counter is, at the window's resolution, instead of stepping a pixel every 2, 4 or 8 ticks. With it off, it steps as the game's does |
-| a match's result (§2.49) | over the picture, the winner's half floods with their side's color from its edge (200), WIN or LOSE stamps in on the player's half, then the rounds' score and the match's time count up one after another, the cursor's sound at each tick and the confirm sound at the last, all within the set piece's 480; a press settles it |
+| a match's result (§2.49) | over the picture, the winner's art comes in from their side (200), WIN or LOSE stamps in beside it, then the rounds' score and the match's time count up one after another, the cursor's sound at each tick and the confirm sound at the last, all within the set piece's 480; a press settles it |
 | the lobby | the opponent's card slides in as they join; READY stamps with a flash |
 | an error | a field's message fades in; a failure's dialog shakes once |
 

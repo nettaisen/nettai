@@ -128,8 +128,9 @@ impl Bands {
         self.0.retain(|up| up.gone.is_none_or(|gone| eased(gone, LEAVE, now, motion) < 1.0));
 
         let (mut bands, mut edges) = (Vec::<Band>::new(), Vec::new());
-        let mut edge = |at: f32, right: bool, tone| edges.push(BandEdge { at, right, tone });
         for up in &self.0 {
+            let end = up.says.ends_battle();
+            let mut edge = |at: f32, right: bool, tone| edges.push(BandEdge { at, right, tone, end });
             let t = come(up);
             let gone = up.gone.map_or(0.0, |gone| eased(gone, LEAVE, now, motion));
             // (A result comes from its winner's side.)

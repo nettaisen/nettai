@@ -765,7 +765,8 @@ impl Deck {
             None => self.fight(b, side, fighting, &places, &mut out),
         }
         if let Some(says) = says {
-            out.push(Item::new(Kind::Banner(says), places.banner));
+            let at = if says.ends_battle() { places.dimming } else { places.banner };
+            out.push(Item::new(Kind::Banner(says), at));
         }
         out
     }

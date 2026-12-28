@@ -48,8 +48,6 @@ pub struct DeckState {
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
-    /// The navi's face, as the emotion window last had it: a result's banner has it when the window is gone.
-    face: slint::Image,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -84,6 +82,14 @@ pub struct Made<'a> {
 
 /// The least the dimming band is high, where the field is up to the plates.
 const LEAST_BAND: f32 = 64.0;
+
+/// How much of a result's band its art is at most.
+const WINNER: f32 = 0.52;
+
+/// How high a band at `at` is that ends at the field, where there is room over it.
+fn over_field(at: Place, made: &Made) -> f32 {
+    (made.field - at.y).min(at.h).max(at.h.min(LEAST_BAND))
+}
 
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
@@ -438,8 +444,13 @@ impl DeckState {
             _ => None,
         });
         if let Some((_, at)) = found {
-            view.set_band_y(at.y);
-            view.set_band_height(at.h);
+            if found.is_some_and(|(says, _)| says.ends_battle()) {
+                view.set_end_y(at.y);
+                view.set_end_height(over_field(at, made));
+            } else {
+                view.set_band_y(at.y);
+                view.set_band_height(at.h);
+            }
         }
         let (bands, edges) = self.bands.follow(found.map(|(says, _)| says), made.now, made.motion);
         if bands.is_empty() && self.banded.is_empty() {
@@ -453,7 +464,7 @@ impl DeckState {
         let shown: Vec<DeckBand> = bands
             .iter()
             .map(|band| {
-                let mut out = DeckBand { tone: tone(band.says), from: band.from, to: band.to, halves: band.halves, push: band.push, ..Default::default() };
+                let mut out = DeckBand { tone: tone(band.says), from: band.from, to: band.to, halves: band.halves, push: band.push, end: band.says.ends_battle(), ..Default::default() };
                 out.kind = match band.says {
                     Announcement::Round(n) => {
                         out.number = n as i32;
@@ -474,9 +485,13 @@ impl DeckState {
                     }
                     Announcement::Result(words) => {
                         out.navi = names.navi_long(b.stats[side as usize & 1].navi).into();
-                        // (The face of who the words are of.)
-                        if words != ResultWords::EnemyDeleted {
-                            out.face = self.face.clone();
+                        // (The winner's art, at the winner's side.)
+                        if let (Some(f), Some((_, at))) = (made.redrawn, found) {
+                            let high = over_field(at, made);
+                            let size = |units: f32| (units * f).round().max(1.0) as u32;
+                            let winner = if words.won() { side } else { side ^ 1 };
+                            let art = made.kit.pictures.winner(b, winner as usize & 1, size((3.0 * high).min(at.w * WINNER)), size(high), words.won());
+                            out.art = art.unwrap_or_default();
                         }
                         match words {
                             ResultWords::NaviWins => BandKind::NaviWins,
@@ -507,7 +522,7 @@ impl DeckState {
         };
         // (Down to the field, where there is room over it.)
         let at = shown.sides.iter().flatten().next().map_or(Place::default(), |s| s.item.at);
-        let height = (made.field - at.y).min(at.h).max(at.h.min(LEAST_BAND));
+        let height = over_field(at, made);
         if self.dimmed == Some((shown, height)) {
             return;
         }
@@ -548,7 +563,6 @@ impl DeckState {
             return false;
         }
         let shown = crate::builds::pictures::image(Some(now.picture.clone()));
-        self.face = shown.clone();
         self.emotion = Some((now, shown));
         true
     }

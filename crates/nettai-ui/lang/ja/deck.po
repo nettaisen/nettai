@@ -55,6 +55,7 @@ msgstr "待機中…"
 msgid "Cut in"
 msgstr "カットイン"
 
+msgctxt "chip"
 msgid "Next"
 msgstr "次"
 

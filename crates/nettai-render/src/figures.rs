@@ -210,6 +210,48 @@ pub fn shaped(i: &Image, shape: Shape) -> Image {
     out
 }
 
+/// A picture the other way about, left and right.
+pub fn mirrored(i: &Image) -> Image {
+    let row = |row: &[u8]| row.rchunks_exact(4).flatten().copied().collect::<Vec<u8>>();
+    Image { width: i.width, height: i.height, rgba: i.rgba.chunks_exact(4 * i.width.max(1) as usize).flat_map(row).collect() }
+}
+
+/// The edge of a poster that leans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leans {
+    /// The right one, in at the foot.
+    Right,
+    /// The left one, in at the top.
+    Left,
+    /// The foot, up at the right.
+    Foot,
+}
+
+/// An opaque picture as a winner's poster: clear past its edge `leans`, which goes `by` pixels over its length, and
+/// colored `tint` (0xRRGGBB) by degrees toward its foot.
+pub fn poster(i: &Image, leans: Leans, by: u32, tint: u32) -> Image {
+    /// The part of the height from the foot that is colored, and how much at the foot.
+    const TINTED: f32 = 0.4;
+    const TINT: f32 = 0.45;
+    let mut out = i.clone();
+    let (w, h, by) = (i.width as f32, i.height as f32, by as f32);
+    let [_, tint @ ..] = tint.to_be_bytes();
+    for (n, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = ((n as u32 % i.width) as f32 + 0.5, (n as u32 / i.width) as f32 + 0.5);
+        let within = match leans {
+            Leans::Right => w - by * y / h - x,
+            Leans::Left => x - by * (1.0 - y / h),
+            Leans::Foot => h - by * x / w - y,
+        };
+        let share = TINT * (1.0 - (h - y) / (TINTED * h)).max(0.0);
+        for (v, t) in p.iter_mut().zip(tint) {
+            *v = (f32::from(*v) * (1.0 - share) + f32::from(t) * share).round() as u8;
+        }
+        p[3] = (f32::from(p[3]) * (within + 0.5).clamp(0.0, 1.0)).round() as u8;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +285,26 @@ mod tests {
         let glow = at(&f, 80 + 29, 60);
         assert!((100..160).contains(&glow[3]) && glow[0] == 255 && glow[1] < 120, "{glow:?}");
         assert_eq!(at(&figure(&ring(), true), 80 + 29, 60), [255, 180, 180, 255]);
+    }
+
+    /// Mirrored, a picture's rows are the other way about and in their order.
+    #[test]
+    fn a_picture_is_mirrored() {
+        let i = Image { width: 2, height: 2, rgba: (0..16).collect() };
+        assert_eq!(mirrored(&i).rgba, [4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11]);
+    }
+
+    /// A poster is clear past the edge that leans and opaque before it, and its color comes in toward the foot.
+    #[test]
+    fn a_poster_leans() {
+        let gray = Image { width: 100, height: 100, rgba: [90, 90, 90, 255].repeat(100 * 100) };
+        for (leans, shown, clear) in [(Leans::Right, (95, 2), (95, 97)), (Leans::Left, (5, 97), (5, 2)), (Leans::Foot, (2, 95), (97, 95))] {
+            let made = poster(&gray, leans, 40, 0xFF0000);
+            assert_eq!((at(&made, shown.0, shown.1)[3], at(&made, clear.0, clear.1)[3]), (255, 0), "{leans:?}");
+            assert_eq!(at(&made, 50, 30), [90, 90, 90, 255]);
+        }
+        let foot = at(&poster(&gray, Leans::Right, 40, 0xFF0000), 10, 99);
+        assert!(foot[0] > 150 && foot[1] < 60, "{foot:?}");
     }
 
     /// A place's shape: clear past its slant and its corner, opaque between.

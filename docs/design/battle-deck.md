@@ -119,7 +119,12 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **The judge**: red comes from the left and blue from the right over Time up, and meet at the plate. Each side's number
   is the damage it took. Ruled, the winner's color goes over the other's half, and the result sweeps in over both from
   the winner's side. Even damage is gray.
-- **A result** has the player's navi's face, in the winner's side's color.
+- **A result** has the winner's art (the collection's, of its navi or the form it is in) at the winner's side, gone by
+  degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
+  field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the
+  words alone.
+- **Time up, the judge and the result have one place** (`Announcement::ends_battle`), a dimming chip's, higher than the
+  other banners', so each covers the one before it.
 - **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
   with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
   Custom button, which no band is over.

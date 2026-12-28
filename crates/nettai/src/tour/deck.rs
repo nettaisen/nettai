@@ -151,6 +151,15 @@ fn film(add: &mut dyn FnMut(u64, Step)) {
     }
 }
 
+/// Whether the tour is of the last turn, and whether the player wins there.
+fn last() -> Option<bool> {
+    std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
+        "last" => Some(true),
+        "lost" => Some(false),
+        _ => None,
+    })
+}
+
 fn start(app: &mut App) {
     let Some((game, ready)) = app.shell.ready() else { return };
     let (lines, chips) = build(&game);
@@ -177,7 +186,9 @@ fn start(app: &mut App) {
         Some(false) => side.replace(&folder, &navis).replace("protoman", "anti_navi").replace("\"B\"", "\"*\""),
         None => other,
     };
-    let in_fight = if foe { InFight::AttacksAtRandom } else { InFight::StandsStill };
+    // (`NETTAI_TOUR_DECK=last`: against another navi.)
+    let other = if last() == Some(true) && game.to_string() == "exe6" { side.replacen("megaman", "protoman", 1).replacen(lines, "cybeast = \"falzar_beast\"\n", 1) } else { other };
+    let in_fight = if foe { InFight::AttacksAtRandom } else if last() == Some(false) { InFight::SecondPad } else { InFight::StandsStill };
     let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{other}");
     let content = ready.content().clone();
     let made = nettai_match::parse(&content, &text).unwrap_or_else(|why| panic!("the deck's match: {why:?}"));
@@ -241,8 +252,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     add(9000, Box::new(|_, _, _| {}));
-    // (`NETTAI_TOUR_DECK=last`: played on at once to the last turn, its custom screen and its fight.)
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "last") {
+    // (`NETTAI_TOUR_DECK=last`: played on at once to the last turn, its custom screen, its fight and the results;
+    // `lost`: which the other player wins.)
+    if let Some(wins) = last() {
         let to = |fights: bool| -> Step {
             Box::new(move |_, app, _| {
                 let mut app = app.borrow_mut();
@@ -273,7 +285,19 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     }
                     // (The hand sent, and the buster in the fight: the judge has a winner.)
                     let key = if player.deck_items().iter().any(|i| i.kind == Kind::Ok) { Keys::START } else { Keys::B };
-                    player.tick(if tick % 8 < 2 { key } else { Keys::empty() });
+                    let key = if tick % 8 < 2 { key } else { Keys::empty() };
+                    let choosing = player.deck_items().iter().any(|i| i.kind == Kind::Ok);
+                    if !wins && !choosing {
+                        if let Some(live) = player.live_mut() {
+                            live.set_second_pad(Some(key));
+                        }
+                        player.tick(Keys::empty());
+                    } else {
+                        if let Some(live) = player.live_mut() {
+                            live.set_second_pad(None);
+                        }
+                        player.tick(key);
+                    }
                 }
             })
         };
@@ -296,7 +320,24 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }
         add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
         add(SETTLE, told(|says| matches!(says, Announcement::Draw | Announcement::Result(_))));
-        shot(add, "last-result");
+        // (Soon: the battle goes on under it.)
+        add(40, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-last-result-{lang}-{size}")))));
+        // (The set's own, as an online match shows it.)
+        add(
+            SETTLE,
+            Box::new(move |ui, app, _| {
+                let result = if wins { nettai_battle::BattleResult::Won } else { nettai_battle::BattleResult::Lost };
+                crate::screens::play::tell_result(&mut app.borrow_mut().shell, result);
+                ui.global::<nettai_ui::Shell>().set_battle(nettai_ui::BattleKind::Online);
+            }),
+        );
+        shot(add, "last-match");
+        add(SETTLE, Box::new(|ui, app, _| {
+            let _ = crate::screens::play::tell_result(&mut app.borrow_mut().shell, nettai_battle::BattleResult::Drawn);
+            ui.global::<nettai_ui::Shell>().set_battle(nettai_ui::BattleKind::Online);
+        }));
+        shot(add, "last-match-draw");
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<nettai_ui::PlayView>().set_result_shown(false)));
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

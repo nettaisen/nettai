@@ -20,6 +20,10 @@ const CHIP_FOCUS: f32 = 0.12;
 /// How far down a chip's picture the dimming band's part of it is, where the table doesn't say.
 const DIMMING_FOCUS: f32 = 0.35;
 
+/// Large, a picture is shown without this part of its width at each side, one in so many: some have a frame's round
+/// corners.
+const FRAME: u32 = 24;
+
 /// How many times as wide as it is tall a figure's place is at most.
 const WIDEST: u32 = 4;
 
@@ -100,13 +104,35 @@ impl Portraits {
 
     /// The picture in a place of this shape.
     pub fn get(&self, whose: Whose, shape: Shape) -> Option<Image> {
+        self.placed(whose, shape, None, 0)
+    }
+
+    /// The picture large, filling a side of the window.
+    pub fn large(&self, whose: Whose, shape: Shape) -> Option<Image> {
+        self.placed(whose, shape, None, FRAME)
+    }
+
+    /// The picture on a band across the window: a form's head, and of a navi's the part a dimming chip's band shows.
+    pub fn band(&self, whose: Whose, shape: Shape) -> Option<Image> {
+        match whose {
+            Whose::Form(key) => self.get(Whose::Face(key), shape),
+            Whose::Navi(key) => self.placed(whose, shape, Some(self.dimming_focus(key)), FRAME),
+            _ => self.get(whose, shape),
+        }
+    }
+
+    /// `focus`: how far down a scene the part shown is; none: as its entry says. `within`: how much of its width is left
+    /// out at each side, one part in so many (0: none).
+    fn placed(&self, whose: Whose, shape: Shape, focus: Option<f32>, within: u32) -> Option<Image> {
         let (w, h) = (shape.width.max(1), shape.height.max(1));
         self.with(whose, |source| match source {
-            Source::Scene { image, focus } => {
+            Source::Scene { image, focus: own } => {
+                let edge = image.width.checked_div(within).unwrap_or(0);
+                let (iw, ih) = (image.width - 2 * edge, image.height - (2 * edge).min(image.height - 1));
                 // (As much of it as is the place's shape.)
-                let wide = u64::from(image.width) * u64::from(h) > u64::from(image.height) * u64::from(w);
-                let (pw, ph) = if wide { ((image.height * w / h).max(1), image.height) } else { (image.width, (image.width * h / w).max(1)) };
-                let top = (image.height - ph) as f32 * focus;
+                let wide = u64::from(iw) * u64::from(h) > u64::from(ih) * u64::from(w);
+                let (pw, ph) = if wide { ((ih * w / h).max(1), ih) } else { (iw, (iw * h / w).clamp(1, ih)) };
+                let top = edge as f32 + (ih - ph) as f32 * focus.unwrap_or(*own);
                 figures::shaped(&figures::part(image, (image.width - pw) as i32 / 2, top as i32, pw, ph), shape)
             }
             Source::Figure { image, ground } => {
