@@ -1129,7 +1129,8 @@ component Status inherits Rectangle {
         y: (parent.height - 5px - self.height) / 2;
         width: !root.mine ? (root.narrow ? 16px : 20px) : self.room >= 32px ? 32px : 16px;
         height: self.width;
-        visible: root.item.on && !root.down;
+        // (Its own is the one that comes, till that is there.)
+        visible: root.set && comes.v == 0;
         Image {
             visible: root.mine;
             width: 100%;
@@ -1174,6 +1175,85 @@ component Status inherits Rectangle {
         y: parent.height - 7px;
         width: parent.width - 20px;
         item: root.item;
+    }
+
+    // As it is set it is seen to be: large under the plate, a ring going out from it and the plate lit, and then it goes
+    // up to its place.
+    property <bool> set: root.item.on && !root.down;
+    property <int> times;
+    changed set => {
+        if (root.set) {
+            root.times += 1;
+        }
+    }
+    comes := Pulse {
+        seq: root.times;
+        duration: DeckView.motion ? 1100ms : 0ms;
+    }
+
+    property <float> t: 1 - comes.v;
+    property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
+    Cut {
+        visible: comes.v > 0;
+        cut: 9px;
+        background: root.side.with-alpha(0.35 * comes.v);
+        line: root.side;
+        stroke-width: 3px;
+    }
+
+    if comes.v > 0: Rectangle {
+        // (It is there by a tenth, and leaves at two thirds.)
+        property <float> pops: min(1, root.t * 10);
+        property <float> left: clamp((root.t - 0.65) / 0.35, 0, 1);
+        property <float> up: self.left * self.left * (3 - 2 * self.left);
+        property <length> large: root.narrow ? 52px : 68px;
+        property <length> from-x: clamp(mark.x + mark.width / 2, self.large / 2, root.width - self.large / 2);
+        // (Upright the turn's strip is under the plates.)
+        property <length> from-y: root.height + (root.narrow ? 44px : 14px) + self.large / 2;
+        property <length> size: self.large * (1.6 - 0.6 * self.pops) * (1 - self.up) + mark.width * self.up;
+        x: self.from-x + (mark.x + mark.width / 2 - self.from-x) * self.up - self.width / 2;
+        y: self.from-y + (mark.y + mark.height / 2 - self.from-y) * self.up - self.height / 2;
+        width: self.size;
+        height: self.size;
+        Rectangle {
+            property <float> goes: min(1, root.t / 0.4);
+            property <length> out: 60px * self.goes * (2 - self.goes);
+            x: -self.out;
+            y: -self.out;
+            width: parent.width + 2 * self.out;
+            height: parent.height + 2 * self.out;
+            visible: self.goes < 1;
+            opacity: 1 - self.goes;
+            border-width: 5px;
+            border-color: root.side;
+        }
+
+        Cut {
+            cut: parent.size / 4;
+            background: root.mine ? Theme.panel : Theme.action;
+            line: root.side;
+            stroke-width: 3px;
+        }
+
+        if root.mine: Image {
+            x: parent.width * 0.12;
+            y: self.x;
+            width: parent.width * 0.76;
+            height: self.width;
+            source: root.item.element;
+            image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
+        }
+        if !root.mine: Text {
+            width: 100%;
+            height: 100%;
+            text: "?";
+            color: Theme.action-ink;
+            font-family: Theme.display;
+            font-size: parent.size * 0.75;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 }
 

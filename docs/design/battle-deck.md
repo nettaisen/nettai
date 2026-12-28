@@ -56,7 +56,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   touch it keeps what was held). Only the same
   again (R, a right-click, a finger held) and sending the hand close it.
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
-  no more, as the game tells it. `Deck::items` never gives the opponent's chip.
+  no more, as the game tells it. `Deck::items` never gives the opponent's chip. As it is set, the mark comes up large
+  under the plate with a ring going out from it and the plate lit in its side's color, and then goes up to its place
+  (1.1 s; Reduce motion: it is there at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, with its art, its whole name and its
   damage, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
   onto its place, with a ring going out from it (Reduce motion: at once). A chip that dims the battle has the band of 2.0.1.

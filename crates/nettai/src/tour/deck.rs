@@ -31,6 +31,11 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
         let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
         return (lines, &[("protoman", "B"), ("roll", "R"), ("invisible", "*")]);
     }
+    // (`NETTAI_TOUR_DECK=traps`: traps alone, on both sides.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "traps") {
+        let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
+        return (lines, if game == "exe4" { &[("anti_sword", "*")] } else { &[("anti_damage", "*")] });
+    }
     // (`NETTAI_TOUR_DECK=chaos`: dark chips, which EXE5's souls take as Chaos Unison.)
     if game == "exe5" && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "chaos") {
         return ("", &[("recovery_30", "*"), ("dark_sword", "Z"), ("dark_circle", "R"), ("dark_thunder", "M")]);
@@ -339,7 +344,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }
         return;
     }
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts") {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts" || d == "traps") {
         // (Each cuts in on the other as long as they have a chip to: a shot of every few frames there is a band.)
         add(
             SETTLE,
@@ -373,8 +378,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                         }
                     }
                     drop(a);
-                    // (And its way out.)
-                    let up = up || ui.global::<nettai_ui::DeckView>().get_dimming();
+                    // (And its way out, and the traps set.)
+                    let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
+                    let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming();
                     if step % 2 == 0 && shots.get() < 60 && up {
                         drop(write(ui, tour, &format!("deck-cut{:02}-{lang}-{size}", shots.get())));
                         shots.set(shots.get() + 1);
