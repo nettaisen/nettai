@@ -206,7 +206,7 @@ impl Pictures {
 
     /// That art as a match's result has it (`figures::poster`), at whatever size it is asked for; `mine` as
     /// [`Pictures::winner`]'s.
-    pub fn poster(&self, b: &Battle, side: usize, mine: bool, tint: u32) -> impl Fn(u32, u32, u32, Leans) -> Option<slint::Image> + 'static {
+    pub fn poster(&self, b: &Battle, side: usize, mine: bool, tint: u32) -> impl Fn(u32, u32, u32, Leans) -> Option<slint::Image> + use<> + 'static {
         let content = b.content.clone();
         let (portraits, stats) = (self.portraits.clone(), &b.stats[side]);
         let (navi, form) = (stats.navi, stats.form);
