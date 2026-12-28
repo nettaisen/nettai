@@ -11,11 +11,11 @@ fn main() {
         std::process::exit(2)
     };
     let rom = std::fs::read(rom).expect("the ROM reads");
-    let archive = nitro::Archive::new(nitro::ds_file(&rom, path).expect("the ROM has the archive")).expect("a sound archive");
+    let archive = sdat::Archive::new(sdat::ds_file(&rom, path).expect("the ROM has the archive")).expect("a sound archive");
     let id: u16 = id.parse().expect("a sequence's number");
     let (info, sequence) = (archive.seq_info(id).expect("a sequence"), archive.sequence(id).expect("a sequence"));
     let bank = archive.bank(info.bank).expect("its bank");
-    let mut player = nitro::Player::new(Arc::new(bank), Arc::new(sequence), 32768);
+    let mut player = sdat::Player::new(Arc::new(bank), Arc::new(sequence), 32768);
     player.set_solo(track.first().map(|t| t.parse().expect("a track's number")));
     let mut samples = vec![[0f32; 2]; (seconds.parse::<f64>().expect("seconds") * 32768.0) as usize];
     player.mix(&mut samples, 1.0);

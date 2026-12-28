@@ -7,7 +7,7 @@ description = "The games' music rescored for the DS as Rockman EXE 5 DS rescores
 
 [dependencies]
 m4a.workspace = true
-nitro.workspace = true
+sdat.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 

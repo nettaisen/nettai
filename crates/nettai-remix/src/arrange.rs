@@ -3,10 +3,10 @@
 use crate::recipe::{Drum, Instrument, Recipe, Role, Song};
 use crate::score::{self, Control, Note, Part, Score};
 use m4a::SongId;
-use nitro::{Command, Sequence, Track};
+use sdat::{Command, Sequence, Track};
 use std::collections::BTreeMap;
 
-const BEAT: u32 = nitro::seq::QUARTER;
+const BEAT: u32 = sdat::seq::QUARTER;
 const SIXTEENTH: u32 = BEAT / 4;
 const BAR: u32 = 4 * BEAT;
 /// Full: the parts' own volumes set how loud a song is.

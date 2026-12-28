@@ -54,7 +54,7 @@ fn main() {
             };
             let base = format!("{}/{game}-{song}", args[1]);
             let render = |solo| {
-                let mut player = nitro::Player::new(remixes.bank.clone(), sequence.clone(), RATE);
+                let mut player = sdat::Player::new(remixes.bank.clone(), sequence.clone(), RATE);
                 player.set_solo(solo);
                 let mut out = vec![[0.0; 2]; n];
                 player.mix(&mut out, 1.0);

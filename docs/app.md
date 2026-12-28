@@ -285,7 +285,7 @@ going on and its scenery moving as the game's pause moves it (§15).
   once the opening effects end; at 50 the music's peak is half (0.30 to 0.39 against 0.6 to 0.7).
 
 **5DS-style music** (`remix.rs`; Settings' Audio, off at first) plays the games' battle, result and title music
-arranged for the instruments of Rockman EXE 5 DS (`crates/nettai-remix`, on `crates/nitro`, which reads and plays the
+arranged for the instruments of Rockman EXE 5 DS (`crates/nettai-remix`, on `crates/sdat`, which reads and plays the
 DS's sound archives). The player gives the instruments: the first time it is turned on, the system's file dialog asks
 for their ROM of that game (Japan's or the US's), and the ROM's sound archive, 4.5 MB of its 32, is kept in the data
 folder as `exe5ds-sound.sdat`, on every system alike; the ROM isn't needed again. Closing the dialog leaves the setting

@@ -422,15 +422,15 @@ fn each_round_plays_its_backgrounds_music() {
 
 /// A remix of `song`: a held square of the DS's.
 fn remixes(song: SoundId) -> Arc<Remixes> {
-    use nitro::seq::Command as Ds;
-    let envelope = nitro::bank::Envelope { attack: 127, decay: 127, sustain: 127, release: 127 };
-    let region = nitro::bank::Region { source: nitro::bank::Source::Square { duty: 3 }, base_key: 60, envelope, pan: 64 };
-    let square = nitro::bank::Instrument { low: 0, regions: vec![(127, region)] };
-    let track = nitro::Track {
+    use sdat::seq::Command as Ds;
+    let envelope = sdat::bank::Envelope { attack: 127, decay: 127, sustain: 127, release: 127 };
+    let region = sdat::bank::Region { source: sdat::bank::Source::Square { duty: 3 }, base_key: 60, envelope, pan: 64 };
+    let square = sdat::bank::Instrument { low: 0, regions: vec![(127, region)] };
+    let track = sdat::Track {
         commands: vec![Ds::Tempo(120), Ds::LoopStart(0), Ds::Note { key: 60, velocity: 127, length: 96 }, Ds::LoopEnd],
     };
-    let bank = nitro::Bank { instruments: vec![Some(square)], waves: vec![] };
-    let sequence = nitro::Sequence { volume: 127, tracks: vec![track] };
+    let bank = sdat::Bank { instruments: vec![Some(square)], waves: vec![] };
+    let sequence = sdat::Sequence { volume: 127, tracks: vec![track] };
     Arc::new(Remixes { bank: Arc::new(bank), songs: [(song.0, Arc::new(sequence))].into() })
 }
 

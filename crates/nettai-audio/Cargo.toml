@@ -10,7 +10,7 @@ m4a.workspace = true
 nettai-battle.workspace = true
 # The music rescored for the DS, where a host has it.
 nettai-remix = { path = "../nettai-remix" }
-nitro.workspace = true
+sdat.workspace = true
 # The default output device, kept open whatever becomes of it (Tango's too); in a browser an AudioWorklet on the
 # module's shared memory.
 audial = { git = "https://github.com/tangobattle/audial", optional = true }

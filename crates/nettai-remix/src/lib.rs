@@ -27,7 +27,7 @@ mod score;
 pub use arrange::{arrange, arrange_named};
 pub use recipe::Recipe;
 
-use nitro::{Archive, Bank, Error, Sequence, ds_file};
+use sdat::{Archive, Bank, Error, Sequence, ds_file};
 use std::collections::HashMap;
 use std::sync::Arc;
 

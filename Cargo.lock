@@ -3869,7 +3869,7 @@ dependencies = [
  "nettai-content",
  "nettai-extract",
  "nettai-remix",
- "nitro",
+ "sdat",
 ]
 
 [[package]]
@@ -4048,7 +4048,7 @@ dependencies = [
  "m4a",
  "nettai-content",
  "nettai-extract",
- "nitro",
+ "sdat",
  "serde",
  "toml 0.8.23",
 ]
@@ -4155,10 +4155,6 @@ dependencies = [
  "slint-build",
  "tayne-build",
 ]
-
-[[package]]
-name = "nitro"
-version = "0.1.0"
 
 [[package]]
 name = "nix"
@@ -5869,6 +5865,10 @@ dependencies = [
  "slab",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "sdat"
+version = "0.1.0"
 
 [[package]]
 name = "sec1"

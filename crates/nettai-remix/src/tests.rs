@@ -1,7 +1,7 @@
 use super::*;
 use crate::recipe::Role;
 use m4a::bank::*;
-use nitro::seq::Command as Ds;
+use sdat::seq::Command as Ds;
 
 /// Every game's recipe reads, and names songs, volumes and parts as the arranger looks them up.
 #[test]
@@ -75,7 +75,7 @@ fn recipe(song: &str) -> Recipe {
 type Played = (u32, u8, u32);
 
 /// A track's notes, and its loop's start and end.
-fn read(track: &nitro::Track) -> (Vec<Played>, Option<(u32, u32)>) {
+fn read(track: &sdat::Track) -> (Vec<Played>, Option<(u32, u32)>) {
     let (mut now, mut start, mut notes) = (0, None, Vec::new());
     for command in &track.commands {
         match *command {

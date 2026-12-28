@@ -370,7 +370,7 @@ pub type BankRemixes = (Arc<SoundBank>, Arc<Remixes>);
 #[derive(Clone)]
 struct Remixed {
     song: SongId,
-    player: nitro::Player,
+    player: sdat::Player,
     /// The game's own volume for the music ([`Request::Volume`]), 0x100: full.
     volume: u16,
 }
@@ -414,7 +414,7 @@ impl BankSound {
         match request {
             Request::Start(song) if self.driver.bank().song(song).is_some_and(|s| s.player == MUSIC_PLAYER) => {
                 let remix = self.remixes.as_ref().and_then(|r| Some((r.bank.clone(), r.songs.get(&song.0)?.clone())));
-                self.remixed = remix.map(|(bank, sequence)| Remixed { song, player: nitro::Player::new(bank, sequence, SAMPLE_RATE), volume: 0x100 });
+                self.remixed = remix.map(|(bank, sequence)| Remixed { song, player: sdat::Player::new(bank, sequence, SAMPLE_RATE), volume: 0x100 });
                 self.level(levels);
             }
             Request::Stop(song) if self.remixed.as_ref().is_some_and(|r| r.song == song) => self.remixed = None,
