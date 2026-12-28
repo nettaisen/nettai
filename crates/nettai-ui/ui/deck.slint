@@ -46,11 +46,11 @@ export enum DeckClass {
     dark,
 }
 
-// An icon over the player's navi: its top left in the picture's own pixels.
+// An icon over the player's navi: its top left in the picture's own pixels, or between them.
 export struct StackIcon {
     icon: image,
-    x: int,
-    y: int,
+    x: float,
+    y: float,
 }
 
 export struct DeckItem {

@@ -45,7 +45,7 @@ pub struct DeckState {
     /// A gamepad was used since the keyboard last was.
     padded: bool,
     /// The picks' icons over the navi, as the window has them (`Player::picked_icons`).
-    stack: Vec<(ChipHandle, i32, i32)>,
+    stack: Vec<(ChipHandle, f32, f32)>,
 }
 
 /// What the window's items are made with.

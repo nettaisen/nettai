@@ -821,7 +821,7 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
-    // The chips picked so far, over the navi as the fight stacks them, on the picture's own pixels.
+    // The chips picked so far, over the navi as the fight stacks them, where the picture has them.
     if DeckView.shown: Rectangle {
         x: picture.x + Shell.picture-x;
         y: picture.y + Shell.picture-y;
@@ -834,8 +834,9 @@ export component BattleScreen inherits Rectangle {
             duration: Theme.settle;
         }
         for one in DeckView.stack: Image {
-            x: one.x * parent.unit;
-            y: one.y * parent.unit;
+            // (On the display's pixels, as the picture draws a piece between its own.)
+            x: round(one.x * parent.unit / 1phx) * 1phx;
+            y: round(one.y * parent.unit / 1phx) * 1phx;
             width: 16 * parent.unit;
             height: self.width;
             source: one.icon;

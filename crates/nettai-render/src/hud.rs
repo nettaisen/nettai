@@ -2188,9 +2188,10 @@ fn stack_place(b: &Battle, r: ObjectRef, view: &View, seat: Seat, problems: &mut
 
 /// The icons the navi of `seat`'s player would have over it with `chips` in
 /// its hand, the next one first: each icon's chip and its top left on the
-/// original's screen. As the fight stacks them ([`icon_parts`]), for a host
+/// original's screen, between its pixels where the smooth motion (`view`'s)
+/// draws it there. As the fight stacks them ([`icon_parts`]), for a host
 /// that shows the chips picked there while they are picked.
-pub(crate) fn picked_icons(b: &Battle, chips: &[ChipHandle], view: &View, seat: Seat) -> Vec<(ChipHandle, i32, i32)> {
+pub(crate) fn picked_icons(b: &Battle, chips: &[ChipHandle], view: &View, seat: Seat) -> Vec<(ChipHandle, f32, f32)> {
     let Some(r) = b.player(seat.side) else { return Vec::new() };
     let vanished = b.objects.get(r).actor.is_some_and(|a| b.actors.get(a).status.contains(ActorStatus::VANISHED));
     let own = b.game_rules().effects.chip_icons == ChipIcons::NaviOffset;
@@ -2198,7 +2199,13 @@ pub(crate) fn picked_icons(b: &Battle, chips: &[ChipHandle], view: &View, seat: 
     let chips = if chips.first().is_some_and(silent) { &chips[1..] } else { chips };
     let Some(&next) = chips.first().filter(|_| !vanished) else { return Vec::new() };
     let Some(StackPlace { p, dx, y, step }) = stack_place(b, r, view, seat, &mut Problems::default()) else { return Vec::new() };
-    let icon = |(k, &c): (usize, &ChipHandle)| (if own { c } else { next }, seat.about(p.x, dx + step * k as i32, 16), y - 2 * k as i32);
+    let pos = b.objects.get(r).pos;
+    let fine = project_hud_fine((pos.x, pos.y, pos.z), view);
+    let part = |fine: i32| if view.smooth { fine as f32 / 65536.0 } else { 0.0 };
+    let icon = |(k, &c): (usize, &ChipHandle)| {
+        let (x, y) = (seat.about(p.x, dx + step * k as i32, 16), y - 2 * k as i32);
+        (if own { c } else { next }, x as f32 + part(fine.x), y as f32 + part(fine.y))
+    };
     chips.iter().take(6).enumerate().map(icon).collect()
 }
 
@@ -2856,6 +2863,44 @@ mod tests {
 
     fn glyph_of(c: char) -> usize {
         2 * CHARS.find(c).unwrap()
+    }
+
+    /// The icons a host shows over the navi while chips are picked are where
+    /// the fight then draws them, to the part of a pixel, in the flat view
+    /// and in the perspective one, on either player's console.
+    #[test]
+    fn the_picks_icons_are_where_the_fights_are() {
+        let mut b = battle();
+        for _ in 0..4 {
+            b.tick(&Default::default(), Default::default());
+        }
+        let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
+        let key = nettai_content_api::keys::local(&b.content.defs.chip(chip).key).to_string();
+        let mut bundle = nettai_assets::Bundle::default();
+        bundle.hud.chip_icons.push(nettai_assets::ChipIcon { key, tiles: Tiles { pixels: vec![1; 4 * Tiles::TILE] } });
+        let graphics = crate::graphics::GameGraphics::new(std::sync::Arc::new(bundle));
+        for side in 0..2u8 {
+            b.setup.local_side = side;
+            let r = b.player(side).expect("the test battle's navis");
+            for k in 0..3 {
+                b.hands[side as usize].ids[k] = Some(chip);
+            }
+            b.objects.get_mut(r).chips_held = 3;
+            b.chip_hud[side as usize].icons = true;
+            for (perspective, smooth) in [(0.0, true), (1.0, true), (1.0, false)] {
+                let view = View { mirror: side == 1, perspective, smooth, ..View::default() };
+                let seat = Seat::of(crate::seat::Consoles::One, &b)[0];
+                let mut list = SpriteList::default();
+                icon_parts(&b, &graphics.view(), r, &view, seat, &mut list, &mut Problems::default());
+                let (parts, _, fines) = list.into_placed_parts();
+                let part = |fine: i32| if smooth { fine as f32 / 65536.0 } else { 0.0 };
+                let drawn: Vec<(f32, f32)> = parts.iter().zip(&fines).map(|(p, f)| (p.x as f32 + part(f.0), p.y as f32 + part(f.1))).collect();
+                let picked: Vec<(f32, f32)> = picked_icons(&b, &[chip; 3], &view, seat).into_iter().map(|(_, x, y)| (x, y)).collect();
+                assert_eq!(drawn.len(), 3);
+                assert_eq!(picked, drawn, "side {side}, perspective {perspective}, smooth {smooth}");
+                assert_eq!(picked[0].0.fract() != 0.0, perspective > 0.0 && smooth, "side {side}: {picked:?}");
+            }
+        }
     }
 
     /// The turn timer's eight glyphs are rendered over a message's first

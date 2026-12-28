@@ -439,7 +439,7 @@ impl Player {
     /// each chip and its icon's top left in the frame's pixels, the first
     /// picked first (none with no deck). They are the player's alone: no
     /// other console has them.
-    pub fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, i32, i32)> {
+    pub fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
         use crate::deck::Kind;
         let items = self.deck_items();
         if !items.iter().any(|i| i.kind == Kind::Clock && i.on) {

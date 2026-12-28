@@ -974,7 +974,7 @@ fn the_picks_are_over_the_navi() {
         click(&mut p, Target::Slot(1));
         click(&mut p, Target::Slot(0));
         let icons = p.picked_icons();
-        assert_eq!((icons.len(), icons[1].2), (2, icons[0].2 - 2), "{game}: {icons:?}");
+        assert_eq!((icons.len(), icons[1].2), (2, icons[0].2 - 2.0), "{game}: {icons:?}");
         click(&mut p, Target::Pick(1));
         assert_eq!(p.picked_icons(), icons[..1], "{game}");
         click(&mut p, Target::Slot(OK_SLOT));
