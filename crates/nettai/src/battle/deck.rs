@@ -95,13 +95,29 @@ fn over_field(at: Place, made: &Made) -> f32 {
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
 
-/// A form's art on a button at `place`, at `factor` display pixels a unit: over its name on a tall one (a soul's), and
-/// filling a low one (Beast Out's), its name on a band at its foot (the window's `DeckButton`).
+/// Whether a button this high has its art over its name (a soul's); a lower one's is as wide as it is, its name on a band
+/// at its foot (Beast Out's).
+fn is_tall(place: Place) -> bool {
+    place.h > 80.0
+}
+
+/// A form's art on a button at `place`, at `factor` display pixels a unit: what its name leaves of it (the window's
+/// `DeckButton`).
 fn button_shape(place: Place, factor: f32) -> Shape {
     let at = |units: f32| (units * factor).round().max(1.0) as u32;
-    match place.h > 80.0 {
-        true => Shape { width: at(place.w - 8.0), height: at(place.h - 40.0), ..Default::default() },
-        false => Shape { width: at(place.w - 2.0), height: at(place.h - 2.0), corner: at(8.0), ..Default::default() },
+    let (width, height) = match is_tall(place) {
+        true => (place.w - 8.0, place.h - 40.0),
+        false => (place.w - 2.0, place.h - 1.0 - (place.h * 0.45).min(22.0)),
+    };
+    Shape { width: at(width), height: at(height), ..Default::default() }
+}
+
+/// Whose art a form's button at `place` has: a low one has room for its head alone.
+fn on_button(key: &str, alternate: bool, place: Place) -> Whose<'_> {
+    match alternate {
+        true => Whose::Alternate(key),
+        false if is_tall(place) => Whose::Form(key),
+        false => Whose::Face(key),
     }
 }
 
@@ -635,7 +651,7 @@ impl DeckState {
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
             let art = made.redrawn.and_then(|f| match i.kind {
                 Kind::Form => pictures.listed(b.stats[side as usize].navi, form, i.dim, ((i.at.h - 2.0) * f).round().max(1.0) as u32),
-                _ => pictures.portrait(if i.alternate { Whose::Alternate(key) } else { Whose::Form(key) }, button_shape(i.at, f)),
+                _ => pictures.portrait(on_button(key, i.alternate, i.at), button_shape(i.at, f)),
             });
             out.redrawn = art.is_some();
             out.picture = art.unwrap_or_else(|| pictures.face(form, None));

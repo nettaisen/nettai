@@ -627,7 +627,7 @@ component DeckButton inherits Rectangle {
     property <color> ink: root.lit ? Theme.action-ink : Theme.text;
     property <bool> pictured: root.item.picture.width > 0;
     property <bool> tall: self.height > 80px;
-    // (A form's redrawn art fills a low button, its name on a band at the foot.)
+    // (A form's redrawn art fills a low button down to its name, on a band at the foot.)
     property <bool> filled: root.item.redrawn && !root.tall;
     property <length> band: root.filled ? min(22px, self.height * 0.45) : 0px;
     // (An EXE4 dark chip offered beside the hand is a button's shape with a chip's code and damage.)
@@ -650,7 +650,7 @@ component DeckButton inherits Rectangle {
         x: 1px;
         y: 1px;
         width: parent.width - 2px;
-        height: parent.height - 2px;
+        height: parent.height - 1px - root.band;
         opacity: root.strength;
         source: root.item.picture;
     }

@@ -25,7 +25,7 @@ const DIMMING_FOCUS: f32 = 0.35;
 const FRAME: u32 = 24;
 
 /// How many times as wide as it is tall a figure's place is at most.
-const WIDEST: u32 = 4;
+const WIDEST: u32 = 5;
 
 /// Whose picture: a navi's or a form's, by its key in its game; a form's alternate (EXE5's Chaos Unison); or a button's of the custom screen, by its name and then
 /// the version it is drawn for.
