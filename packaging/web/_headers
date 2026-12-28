@@ -1,0 +1,5 @@
+# Cross-origin isolation, which the page's threads need (their shared memory). Cloudflare reads this file; serve.py
+# sends the same two.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp

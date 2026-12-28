@@ -1,0 +1,9 @@
+# The page's site, https://web.nettai.n1gp.net: a Worker of static files alone, on the account the matchmaking server is
+# on (signaling/wrangler.toml). deploy.sh sends it.
+name = "nettai-web"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "web.nettai.n1gp.net", custom_domain = true }]
+workers_dev = false
+
+[assets]
+directory = "../../target/web/deploy"

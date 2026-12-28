@@ -88,7 +88,7 @@ const megabytes = (n) => (n / 1048576).toFixed(1);
 // Each of `files` fetched whole, what came of all of them told as it comes (`sizes`: their sizes as decoded, which
 // a compressed response's own length isn't).
 async function download(files, sizes, told) {
-  const total = files.reduce((n, f) => n + (sizes[f] ?? 0), 0);
+  const total = files.reduce((n, f) => n + sizes[f], 0);
   let got = 0;
   return Promise.all(files.map(async (file) => {
     const response = await fetch(`./${file}`);
@@ -217,11 +217,15 @@ async function main() {
     return say("This browser has no origin private file system, where nettai keeps its files.");
   }
   // The module, downloaded: most of the wait (the bar's first 80%).
-  const sizes = await fetch("./sizes.json").then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  // (It is in parts, listed in order: build.sh.)
   show("Downloading", 0);
-  const [module] = await download(["nettai_bg.wasm"], sizes, (got, total) => {
-    show("Downloading", total ? 0.8 * got / total : 0, total ? `${megabytes(got)} / ${megabytes(total)} MB` : `${megabytes(got)} MB`);
+  const listed = await fetch("./sizes.json");
+  if (!listed.ok) throw new Error(`sizes.json: ${listed.status}`);
+  const sizes = await listed.json();
+  const parts = await download(Object.keys(sizes), sizes, (got, total) => {
+    show("Downloading", 0.8 * got / total, `${megabytes(got)} / ${megabytes(total)} MB`);
   });
+  const module = new Uint8Array(await new Blob(parts).arrayBuffer());
   show("Starting", 0.8);
   await init({ module_or_path: module });
   // The files kept (the games' content, the builds, the replays, the settings): the rest of the bar.

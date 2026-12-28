@@ -37,7 +37,7 @@ cargo +nightly rustc --locked --target wasm32-unknown-unknown -p nettai --lib --
 
 mkdir -p "$out"
 wasm-bindgen --target web --out-dir "$out" "$CARGO_TARGET_DIR/wasm32-unknown-unknown/$dir/nettai.wasm"
-cp packaging/web/index.html docs/logo/nettai-icon.svg docs/logo/nettai-logotype.svg "$out/"
+cp packaging/web/index.html packaging/web/_headers docs/logo/nettai-icon.svg docs/logo/nettai-logotype.svg "$out/"
 
 # A release's module optimized and without its names and debug information (a dev build keeps its function names,
 # for the console's stack traces): binaryen's wasm-opt, with the features the build has.
@@ -51,13 +51,31 @@ if [ "$profile" = release ]; then
     fi
 fi
 
-# The sizes the page's preload screen counts its downloads against (as decoded: a server may send them compressed).
-printf '{"nettai_bg.wasm": %s}\n' "$(wc -c < "$out/nettai_bg.wasm" | tr -d ' ')" > "$out/sizes.json"
+# The module in parts, which the page puts together again: Cloudflare, where the page is served from (deploy.sh), takes
+# no file over 25 MiB. sizes.json lists them in order, with the sizes the preload screen counts its download against
+# (as decoded: a server may send them compressed).
+rm -f "$out"/nettai_bg.[0-9]*.wasm*
+python3 - "$out" <<'SPLIT'
+import json, pathlib, sys
+
+out = pathlib.Path(sys.argv[1])
+whole = out / "nettai_bg.wasm"
+module = whole.read_bytes()
+most = 20 << 20
+sizes = {}
+for at in range(0, len(module), most):
+    part = module[at : at + most]
+    name = f"nettai_bg.{len(sizes)}.wasm"
+    (out / name).write_bytes(part)
+    sizes[name] = len(part)
+whole.unlink()
+(out / "sizes.json").write_text(json.dumps(sizes) + "\n")
+SPLIT
 
 # Each file compressed beside it, for a server that sends what the browser takes (serve.py does): brotli where
 # there is one, gzip.
+rm -f "$out"/*.br "$out"/*.gz
 for file in "$out"/*.wasm "$out"/*.js; do
-    rm -f "$file.br" "$file.gz"
     if command -v brotli >/dev/null; then brotli -q 9 -f -o "$file.br" "$file"; fi
     gzip -9 -k -f "$file"
 done

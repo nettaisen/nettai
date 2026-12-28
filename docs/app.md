@@ -1328,10 +1328,12 @@ the page is packaging/web's (index.html, beside packaging/{android,ios,macos}). 
 it into target/web/site (Rust nightly with rust-src, wasm-bindgen-cli at Cargo.lock's wasm-bindgen version, WASI
 SDK 34 at `WASI_SDK_PATH`, in the environment or `~/.cargo/config.toml`'s `[env]`): the module is plain cargo,
 `cargo +nightly rustc --target wasm32-unknown-unknown -p nettai --lib --crate-type cdylib` (its atomics' flags and
-`build-std` are in .cargo/config.toml), and the script makes the page of it (`nettai.js`, `nettai_bg.wasm`). The
+`build-std` are in .cargo/config.toml), and the script makes the page of it (`nettai.js`, and the module in parts
+of 20 MiB at most, listed in sizes.json: Cloudflare takes no larger file than 25). The
 web type-check is `cargo +nightly check --target wasm32-unknown-unknown -p nettai`. And `python3
 packaging/web/serve.py` serves it at http://localhost:8000/ cross-origin isolated (COOP and COEP), which a page
-with threads must be.
+with threads must be. `bash packaging/web/deploy.sh` builds it and puts it at https://web.nettai.n1gp.net, a Cloudflare
+Worker of static files (packaging/web/wrangler.toml) on the matchmaking server's account.
 
 - **What the app asks of the system** is the same calls everywhere, a crate a concern (nettai-platform's modules until
   2026-10-30): nettai-files (files, the app's folders), nettai-threads (threads, their locks, work off the window's
