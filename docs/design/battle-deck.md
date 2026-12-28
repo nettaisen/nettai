@@ -117,8 +117,9 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **Each sweeps in** as the app's own sweeps do (200 ms, a lit edge, its color soft behind it), its words where they
   stay, over the one before it. A turn's sweeps out the same way (120 ms).
 - **The judge**: red comes from the left and blue from the right over Time up, and meet at an edge that leans. Each side's
-  number is the damage it took, as a tab at the top says, by its navi's art at its end. Ruled, the winner's color goes over the other's half, and the result sweeps in over both from
-  the winner's side. Even damage is gray.
+  number is the damage it took, as a tab at the top says, by its navi's art at its end. What is on a half moves with
+  its edge. Ruled, the winner's half pushes the other's out, and the result sweeps in from the winner's side, whose art
+  stays where it is. Even damage is gray.
 - **A result** has the winner's art (the collection's, of its navi or the form it is in) at the winner's side, gone by
   degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
   field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the

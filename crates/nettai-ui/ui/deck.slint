@@ -1804,11 +1804,18 @@ component JudgeHalf inherits Rectangle {
 
     if root.art.width > 0: Image {
         x: root.mine ? 0px : root.width - self.width;
-        y: 3px;
+        // (As a result has it, which comes in its place.)
         width: root.height * root.art.width / root.art.height;
-        height: root.height - 6px;
+        height: root.height;
         source: root.art;
         image-fit: fill;
+    }
+
+    // (Its lines again, over the art.)
+    for bottom in [false, true]: Rectangle {
+        y: bottom ? root.height - self.height : 0px;
+        height: 3px;
+        background: BandColors.lit(JudgeColors.of(root.band, root.mine));
     }
 
     Text {
@@ -1833,8 +1840,8 @@ global JudgeColors {
     }
 }
 
-// The damage judge: each side's half comes from its own side, to an edge that leans; once it has ruled the winner's goes
-// over the other's.
+// The damage judge: each side's half comes from its own side, to an edge that leans; once it has ruled the winner's
+// pushes the other's out.
 component Judge inherits Rectangle {
     in property <DeckBand> band;
     property <length> slant: root.height * 0.45;
@@ -1846,13 +1853,15 @@ component Judge inherits Rectangle {
     property <length> theirs-end: root.width + root.slant / 2 - root.band.halves * root.reach + root.pushed;
     property <color> mine-ground: BandColors.ground(JudgeColors.of(root.band, true));
     property <bool> met: root.band.halves >= 1;
+    // How far each half is from its place yet: what is on it goes with its edge.
+    property <length> away: (1 - root.band.halves) * root.reach;
     // (Under the slant of the other's, to its near end.)
     Rectangle {
         x: clamp(root.theirs-end + (root.met ? -root.slant / 2 : root.slant / 2), 0px, root.width);
         width: root.width - self.x;
         clip: true;
         JudgeHalf {
-            x: -parent.x;
+            x: root.away + max(0px, root.pushed) - parent.x;
             width: root.width;
             band: root.band;
         }
@@ -1870,7 +1879,7 @@ component Judge inherits Rectangle {
         x: 0;
         clip: true;
         JudgeHalf {
-            x: 0;
+            x: min(0px, root.pushed) - root.away;
             width: root.width;
             band: root.band;
             mine: true;

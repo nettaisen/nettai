@@ -86,47 +86,99 @@ fn anti_navi_uses() -> &'static [bool] {
     }
 }
 
-/// Film AntiNavi at work: each frame half size, one after another in `film.rgba`, and its milliseconds in `film.txt`.
-fn film(add: &mut dyn FnMut(u64, Step)) {
+/// Film AntiNavi at work.
+fn film_anti_navi(add: &mut dyn FnMut(u64, Step)) {
+    let state = std::cell::Cell::new(None);
+    film(add, 1400, move |player| {
+        let uses = anti_navi_uses();
+        let (mut used, mut still) = state.get().unwrap_or((0, web_time::Instant::now()));
+        if player.battle().is_dimmed() {
+            still = web_time::Instant::now();
+        }
+        let rest = still.elapsed().as_millis();
+        if used == uses.len() && rest > 1500 {
+            return false;
+        }
+        if used < uses.len() && rest > 900 {
+            for held in [Keys::A, Keys::empty()] {
+                let none = Keys::empty();
+                if let Some(live) = player.live_mut() {
+                    live.set_second_pad(Some(if uses[used] { none } else { held }));
+                }
+                player.tick(if uses[used] { held } else { none });
+            }
+            used += 1;
+            still = web_time::Instant::now();
+        }
+        state.set(Some((used, still)));
+        true
+    });
+}
+
+/// Film the damage judge (`NETTAI_TOUR_DECK=judge`, `judge_lost`), both players having shot at each other all the
+/// battle: from a little before its time is up till its result is gone.
+fn film_judge(add: &mut dyn FnMut(u64, Step), wins: bool) {
+    add(
+        SETTLE,
+        Box::new(move |ui, app, _| {
+            ui.global::<Theme>().set_motion(true);
+            let mut app = app.borrow_mut();
+            let Some(b) = app.shell.battle.as_mut() else { return };
+            let player = &mut b.stage.player;
+            if let Some(live) = player.live_mut() {
+                live.set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
+            }
+            // (The last turn's fight goes on for 600 ticks from its banner.)
+            let mut since = None;
+            for tick in 0..200_000 {
+                let choosing = player.deck_items().iter().any(|i| i.kind == Kind::Ok);
+                if player.battle().announcement_for(0) == Some(Announcement::FinalTurn) {
+                    since = Some(tick);
+                }
+                if since.is_some_and(|s| tick - s >= 540) {
+                    break;
+                }
+                // (The loser of it shoots every other time.)
+                let shoots = |often: bool| if tick % 8 < 2 && (often || tick % 16 < 8) { Keys::B } else { Keys::empty() };
+                let mine = if choosing { Keys::START } else if tick % 64 < 2 { Keys::L } else { shoots(wins) };
+                if let Some(live) = player.live_mut() {
+                    live.set_second_pad(Some(shoots(!wins)));
+                }
+                player.tick(if tick % 8 < 2 { mine } else { Keys::empty() });
+            }
+            if let Some(live) = player.live_mut() {
+                live.set_second_pad(None);
+            }
+        }),
+    );
+    let told = std::cell::Cell::new(false);
+    film(add, 600, move |player| {
+        let says = player.battle().announcement_for(0);
+        told.set(told.get() || matches!(says, Some(Announcement::Result(_))));
+        !told.get() || says.is_some()
+    });
+}
+
+/// Film the window, `most` frames at most, while `goes` says so of the battle before each: each frame half size, one
+/// after another in `film.rgba`, and its milliseconds in `film.txt`.
+fn film(add: &mut dyn FnMut(u64, Step), most: usize, goes: impl Fn(&mut nettai_frontend::Player) -> bool + 'static) {
     use std::io::Write;
+    let goes = std::rc::Rc::new(goes);
     let began = std::rc::Rc::new(std::cell::Cell::new(None::<web_time::Instant>));
-    let state = std::rc::Rc::new(std::cell::Cell::new((0usize, 0u32, web_time::Instant::now())));
     let files = std::rc::Rc::new(std::cell::RefCell::new(None));
-    for _ in 0..1400 {
-        let (began, state, files) = (began.clone(), state.clone(), files.clone());
+    for _ in 0..most {
+        let (began, goes, files) = (began.clone(), goes.clone(), files.clone());
         add(
             10,
             Box::new(move |ui, app, tour| {
                 let start = began.get().unwrap_or_else(web_time::Instant::now);
-                if began.get().is_none() {
-                    began.set(Some(start));
-                    state.set((0, 0, start));
-                }
-                let (mut used, _, mut still) = state.get();
-                let uses = anti_navi_uses();
+                began.set(Some(start));
                 {
                     let mut a = app.borrow_mut();
                     let Some(b) = a.shell.battle.as_mut() else { return };
-                    let player = &mut b.stage.player;
-                    if player.battle().is_dimmed() {
-                        still = web_time::Instant::now();
-                    }
-                    let rest = still.elapsed().as_millis();
-                    if used == uses.len() && rest > 1500 {
+                    if !goes(&mut b.stage.player) {
                         return;
                     }
-                    if used < uses.len() && rest > 900 {
-                        for held in [Keys::A, Keys::empty()] {
-                            let none = Keys::empty();
-                            if let Some(live) = player.live_mut() {
-                                live.set_second_pad(Some(if uses[used] { none } else { held }));
-                            }
-                            player.tick(if uses[used] { held } else { none });
-                        }
-                        used += 1;
-                        still = web_time::Instant::now();
-                    }
-                    state.set((used, 0, still));
                 }
                 let ms = start.elapsed().as_millis();
                 let Ok(shot) = ui.window().take_snapshot() else { return };
@@ -252,6 +304,11 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     add(9000, Box::new(|_, _, _| {}));
+    if let Some(wins) = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| (d == "judge").then_some(true).or((d == "judge_lost").then_some(false))) {
+        film_judge(add, wins);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
     // (`NETTAI_TOUR_DECK=last`: played on at once to the last turn, its custom screen, its fight and the results;
     // `lost`: which the other player wins.)
     if let Some(wins) = last() {
@@ -500,7 +557,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                 live.set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
             }),
         );
-        film(add);
+        film_anti_navi(add);
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

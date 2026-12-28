@@ -83,9 +83,9 @@ pub struct Made<'a> {
 /// The least the dimming band is high, where the field is up to the plates.
 const LEAST_BAND: f32 = 64.0;
 
-/// How much of a result's band its art is at most, and each side's of the judge's.
-const WINNER: f32 = 0.52;
-const JUDGED: f32 = 0.4;
+/// How much of the judge's band each side's art is at most, and of a result's the winner's: the same, so that it stays
+/// as it is from one to the other.
+const ART: f32 = 0.4;
 
 /// How high a band at `at` is that ends at the field, where there is room over it.
 fn over_field(at: Place, made: &Made) -> f32 {
@@ -462,13 +462,13 @@ impl DeckState {
             return;
         }
         let names = Names::of(&b.content, made.graphics);
-        // (A side's art at its end, as wide as `most` of the band at most.)
-        let art = |mine: bool, most: f32| {
+        // (A side's art at its end.)
+        let art = |mine: bool| {
             let (Some(f), Some((_, at))) = (made.redrawn, found) else { return Default::default() };
             let high = over_field(at, made);
             let size = |units: f32| (units * f).round().max(1.0) as u32;
             let whose = if mine { side } else { side ^ 1 } as usize & 1;
-            made.kit.pictures.on_band(b, whose, size((3.0 * high).min(at.w * most)), size(high), mine).unwrap_or_default()
+            made.kit.pictures.on_band(b, whose, size((3.0 * high).min(at.w * ART)), size(high), mine).unwrap_or_default()
         };
         let shown: Vec<DeckBand> = bands
             .iter()
@@ -490,15 +490,15 @@ impl DeckState {
                         (out.mine, out.theirs) = (mine.min(9999) as i32, theirs.min(9999) as i32);
                         out.even = !rolls && mine == theirs;
                         out.tone = judged(band.says).map_or(BandTone::Even, |won| if won { BandTone::Mine } else { BandTone::Theirs });
-                        (out.art_mine, out.art_theirs) = (art(true, JUDGED), art(false, JUDGED));
+                        (out.art_mine, out.art_theirs) = (art(true), art(false));
                         BandKind::Judge
                     }
                     Announcement::Result(words) => {
                         out.navi = names.navi_long(b.stats[side as usize & 1].navi).into();
                         // (The winner's.)
                         match words.won() {
-                            true => out.art_mine = art(true, WINNER),
-                            false => out.art_theirs = art(false, WINNER),
+                            true => out.art_mine = art(true),
+                            false => out.art_theirs = art(false),
                         }
                         match words {
                             ResultWords::NaviWins => BandKind::NaviWins,
