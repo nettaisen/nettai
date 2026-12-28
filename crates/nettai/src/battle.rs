@@ -542,7 +542,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),

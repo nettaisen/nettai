@@ -39,6 +39,10 @@ pub struct DeckState {
     bands: Bands,
     /// The banners as the window has them.
     banded: Vec<Band>,
+    /// Where the last one was, which its art still goes by as it leaves.
+    band_at: Place,
+    /// Since when the match's result has been told, whose own screen comes over the last one.
+    told_at: Option<Instant>,
     dimming: DimmingBand,
     /// The band as the window has it, and how high it is.
     dimmed: Option<(Shown, f32)>,
@@ -72,6 +76,8 @@ pub struct Made<'a> {
     pub party: PartyHud,
     /// Who the player is against, by name.
     pub opponent: &'a slint::SharedString,
+    /// The match's result has a screen of its own (`MatchResult`), which comes over the last banner.
+    pub result_follows: bool,
     pub held: Buttons,
     pub now: Instant,
     /// Things move (the player's Reduce motion is off).
@@ -84,6 +90,9 @@ pub struct Made<'a> {
 
 /// The least the dimming band is high, where the field is up to the plates.
 const LEAST_BAND: f32 = 64.0;
+
+/// How long the match's result takes to come over the last banner, from when it is told.
+const RESULT_COMES: Duration = Duration::from_millis(600);
 
 /// How much of the judge's band each side's art is at most, and of a result's the winner's: the same, so that it stays
 /// as it is from one to the other.
@@ -469,6 +478,7 @@ impl DeckState {
             _ => None,
         });
         if let Some((_, at)) = found {
+            self.band_at = at;
             if found.is_some_and(|(says, _)| says.ends_battle()) {
                 view.set_end_y(at.y);
                 view.set_end_height(over_field(at, made));
@@ -479,7 +489,13 @@ impl DeckState {
                 view.set_band_height(at.h);
             }
         }
-        let (bands, edges) = self.bands.follow(found.map(|(says, _)| says), made.now, made.motion);
+        // (The last banner stays until the result's screen has come over it.)
+        if made.result_follows && self.told_at.is_none() && b.result_told(side).is_some() {
+            self.told_at = Some(made.now);
+        }
+        let stays = self.told_at.is_some_and(|since| made.now.saturating_duration_since(since) < RESULT_COMES);
+        let says = found.map(|(says, _)| says).or_else(|| self.bands.last().filter(|_| stays));
+        let (bands, edges) = self.bands.follow(says, made.now, made.motion);
         if bands.is_empty() && self.banded.is_empty() {
             return;
         }
@@ -490,7 +506,8 @@ impl DeckState {
         let names = Names::of(&b.content, made.graphics);
         // (A side's art at its end.)
         let art = |mine: bool| {
-            let (Some(f), Some((_, at))) = (made.redrawn, found) else { return Default::default() };
+            let Some(f) = made.redrawn else { return Default::default() };
+            let at = self.band_at;
             let high = over_field(at, made);
             let size = |units: f32| (units * f).round().max(1.0) as u32;
             let whose = if mine { side } else { side ^ 1 } as usize & 1;
@@ -590,7 +607,12 @@ impl DeckState {
 
     /// The emotion window drawn anew, where it changed.
     fn emotion(&mut self, player: &mut Player, side: u8) -> bool {
-        let Some(now) = player.emotion_window(side) else { return self.emotion.take().is_some() };
+        let Some(now) = player.emotion_window(side) else {
+            // (A navi deleted as the round is decided leaves its face on the plate, as it was last.)
+            let b = player.battle();
+            let stays = b.is_decided() && !b.hud_hidden.emotion_window;
+            return !stays && self.emotion.take().is_some();
+        };
         if self.emotion.as_ref().is_some_and(|(was, _)| *was == now) {
             return false;
         }

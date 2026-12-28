@@ -11,6 +11,8 @@ use web_time::Instant;
 /// How long a sweep takes, and one that leaves (the theme's `settle` and `leave`).
 pub(super) const SWEEP: Duration = Duration::from_millis(200);
 pub(super) const LEAVE: Duration = Duration::from_millis(120);
+/// How long a round's end takes to: it is far higher than a turn's, and has art on it.
+const END_LEAVE: Duration = Duration::from_millis(260);
 
 /// How far something that began at `since` is, 0 to 1: fast, then settling.
 pub(super) fn eased(since: Instant, over: Duration, now: Instant, motion: bool) -> f32 {
@@ -19,6 +21,16 @@ pub(super) fn eased(since: Instant, over: Duration, now: Instant, motion: bool) 
     }
     let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
     1.0 - (1.0 - t).powi(3)
+}
+
+/// How far a banner that began to leave at `gone` is.
+fn left(says: Announcement, gone: Instant, now: Instant, motion: bool) -> f32 {
+    if !says.ends_battle() || !motion {
+        return eased(gone, LEAVE, now, motion);
+    }
+    // (Slow at both its ends.)
+    let t = (now.saturating_duration_since(gone).as_secs_f32() / END_LEAVE.as_secs_f32()).min(1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The strip at the top (the gauge and the turn on it): it sweeps out as a banner comes and in again after.
@@ -104,6 +116,11 @@ pub fn tone(says: Announcement) -> BandTone {
 }
 
 impl Bands {
+    /// What the last banner up says.
+    pub fn last(&self) -> Option<Announcement> {
+        self.0.last().filter(|up| up.gone.is_none()).map(|up| up.says)
+    }
+
     /// The banners to draw, from the back, and the lit edges on their way, as `says` is announced at `now`.
     pub fn follow(&mut self, says: Option<Announcement>, now: Instant, motion: bool) -> (Vec<Band>, Vec<BandEdge>) {
         match (self.0.last_mut().filter(|up| up.gone.is_none()), says) {
@@ -120,14 +137,14 @@ impl Bands {
         if let Some(over) = self.0.iter().rposition(|up| come(up) >= 1.0) {
             self.0.drain(..over);
         }
-        self.0.retain(|up| up.gone.is_none_or(|gone| eased(gone, LEAVE, now, motion) < 1.0));
+        self.0.retain(|up| up.gone.is_none_or(|gone| left(up.says, gone, now, motion) < 1.0));
 
         let (mut bands, mut edges) = (Vec::<Band>::new(), Vec::new());
         for up in &self.0 {
             let end = up.says.ends_battle();
             let mut edge = |at: f32, right: bool, tone| edges.push(BandEdge { at, right, tone, end });
             let t = come(up);
-            let gone = up.gone.map_or(0.0, |gone| eased(gone, LEAVE, now, motion));
+            let gone = up.gone.map_or(0.0, |gone| left(up.says, gone, now, motion));
             // (A result comes from its winner's side.)
             let right = tone(up.says) != BandTone::Theirs;
             let judge = matches!(up.says, Announcement::Judge { .. });
@@ -199,6 +216,22 @@ mod tests {
         let (whole, edges) = still.follow(turn, start, false);
         assert_eq!(((whole[0].from, whole[0].to), edges.len()), ((0.0, 1.0), 0));
         assert_eq!(still.follow(None, start, false), (vec![], vec![]));
+    }
+
+    /// A result leaves slower than a turn's banner, from its winner's side.
+    #[test]
+    fn a_result_takes_its_time_to_leave() {
+        let start = Instant::now();
+        let mut bands = Bands::default();
+        let says = Announcement::Result(ResultWords::EnemyDeleted);
+        bands.follow(Some(says), start, true);
+        assert_eq!(bands.last(), Some(says));
+        let end = start + SWEEP * 4;
+        bands.follow(None, end, true);
+        assert_eq!(bands.last(), None);
+        let (leaves, _) = bands.follow(None, end + END_LEAVE / 2, true);
+        assert!((leaves[0].from - 0.5).abs() < 0.01 && leaves[0].to == 1.0, "{leaves:?}");
+        assert_eq!(bands.follow(None, end + END_LEAVE, true), (vec![], vec![]));
     }
 
     /// The judge's halves close over what was up and stay until the result, which is there under them as the loser's goes.

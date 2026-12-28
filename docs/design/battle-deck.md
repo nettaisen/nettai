@@ -121,13 +121,17 @@ says what is announced (`Battle::announcement_for`), and a band is up within the
 holds the battle up. How they are drawn on their way is `crates/nettai/src/battle/bands.rs`.
 
 - **Each sweeps in** as the app's own sweeps do (200 ms, a lit edge, its color soft behind it), its words where they
-  stay, over the one before it. A turn's sweeps out the same way (120 ms).
+  stay, over the one before it. A turn's sweeps out the same way (120 ms); a
+  round's end, far higher and with art on it, in 260 ms, slow at both ends, its art going with it.
 - **The judge**: red comes from the left and blue from the right over Time up, and meet at an edge that leans. Each side's
   number is the damage it took, as a tab at the top says, by its navi's art at its end. What is on a half moves with
   its edge, which has no line, as a cut in's hasn't. They stay until the result: then the loser's half goes out to its
   side and the result's words are there under it, in the one sweep, the winner's art staying where it is. On a draw
   both halves go, each to its side.
-- **A result** has the winner's art (the collection's, of its navi or the form it is in) at the winner's side, gone by
+- **A match's last result stays up** until the match's own result has come over it from the same side
+  (`Battle::result_told`; docs/design/app-ui.md §6, "After a match"): there is no bare field and no black between them.
+- **A result** has the winner's art (the collection's, of its navi or the form it is in: its head and shoulders, of the
+  same drawing the match's result shows whole, where the game's own set has one: `[party]` in `portraits.toml`) at the winner's side, gone by
   degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
   field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the
   words alone.
@@ -136,6 +140,7 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
   with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
   Custom button, which no band is over.
+- **The emotion window stays** on the plate after a round is decided, where the game's goes with its result.
 - With **Reduce motion** they are there and gone at once.
 
 ## 2.0.1 The dimming band

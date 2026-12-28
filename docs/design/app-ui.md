@@ -2067,7 +2067,7 @@ What moves:
 | what moves on the field, in the battle (§2.55) | with Smooth motion on, a sprite whose place is between whole pixels (a thrown bomb's arc) is drawn there at the window's resolution instead of in uneven whole-pixel steps; its pixel art is the game's. With it off, it steps as the game's does |
 | the Cross window's opening, in the battle (§2.55) | with Smooth motion on, EXE6's Cross window rises from its CROSSSELECT tab a few pixels every tick, through the places the game's steps put it on the same ticks, instead of jumping up in three steps every 3 ticks. With it off, it steps as the game's does |
 | the custom gauge's fill, in the battle (§2.55) | with Smooth motion on, the fill's end is where the gauge's counter is, at the window's resolution, instead of stepping a pixel every 2, 4 or 8 ticks. With it off, it steps as the game's does |
-| a match's result (§2.49) | the picture dims (200) as the winner's art comes in over it from their side (350), WIN or LOSE stamps in beside it with what is under it, then the rounds' score and the match's time count up one after another, the cursor's sound at each tick and the confirm sound at the last, all in under 700; a press settles it |
+| a match's result (§2.49) | as the battle's last banner would leave (it stays under it), the picture dims (200) as the winner's art comes in over it from their side (350), WIN or LOSE stamps in beside it with what is under it, then the rounds' score and the match's time count up one after another, the cursor's sound at each tick and the confirm sound at the last, all in under 700; a press settles it |
 | the lobby | the opponent's card slides in as they join; READY stamps with a flash |
 | an error | a field's message fades in; a failure's dialog shakes once |
 
@@ -2597,6 +2597,9 @@ DUPLICATE and DELETE.
   bindings as Settings does (§2.83).
 
 ### After a match
+
+The result comes as soon as the battle's last banner has said it (`Battle::result_told`), about a second before the battle's
+own end, which plays on under it. CONTINUE pressed before then goes on once the set is over.
 The mockups show no screen for this; it is decided here.
 - **Online:** the game's own end plays on the picture (who won, in the game's own way), then nettai's result
   over it (§2.49): the winner's half flooded with their color, WIN or LOSE on the player's half, the rounds'

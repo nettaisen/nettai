@@ -1523,6 +1523,14 @@ impl Battle {
         self.outcome = Some(RoundEnd::Over(result));
     }
 
+    /// The set's result for the simulation's local side, once no round left can change it.
+    pub(crate) fn set_result(&self) -> Option<BattleResult> {
+        match self.set_standing() {
+            SetStanding::Decided(result) => Some(result),
+            SetStanding::Undecided => None,
+        }
+    }
+
     /// `sub_800AF50`: a set of `n` rounds (the original's three: a triple
     /// battle, best of three, first to 2; a match's set first to `k` round
     /// wins has `2k − 1`) is decided once one side can no longer be caught,

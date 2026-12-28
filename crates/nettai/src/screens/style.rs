@@ -140,6 +140,7 @@ impl Style {
                     bindings: &shell.bindings,
                     party: Default::default(),
                     opponent: &rival,
+                    result_follows: false,
                     held: Buttons::empty(),
                     now: Instant::now(),
                     motion: false,

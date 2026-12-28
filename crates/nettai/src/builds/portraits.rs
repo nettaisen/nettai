@@ -39,7 +39,7 @@ pub enum Whose<'a> {
     /// Its head.
     AlternateFace(&'a str),
     Button(&'a str, &'a str),
-    /// The whole navi, in a party.
+    /// The whole navi, as the battle's banners and a match's result have it.
     Member(&'a str),
     /// The whole form.
     MemberForm(&'a str),
@@ -154,8 +154,17 @@ impl Portraits {
         }))?
     }
 
-    /// A party together (`figures::party`), `front` before `behind`, in shades of `tint`; none: `front` or all of `behind`
-    /// have no whole picture.
+    /// A whole figure's head and shoulders on a band across the window, in the shade of `tint`; none: it has no whole
+    /// picture.
+    pub fn bust(&self, whose: Whose, tint: u32, width: u32, height: u32) -> Option<Image> {
+        self.with(whose, |source| {
+            let Source::Whole(headed) = source else { return None };
+            Some(figures::bust(headed, 1.0 / FACE, tint, width.max(1), height.max(1)))
+        })?
+    }
+
+    /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint`; none: it has no whole
+    /// picture. Those of `behind` that have none are left out.
     pub fn party(&self, front: Whose, behind: &[Whose], tint: u32, width: u32, height: u32) -> Option<Image> {
         self.with(front, |front| {
             fn whole(source: &Source) -> Option<&Headed> {
@@ -163,7 +172,7 @@ impl Portraits {
             }
             let slots: Vec<Slot> = behind.iter().map(|&whose| self.slot(whose)).collect::<Option<_>>()?;
             let behind: Vec<&Headed> = slots.iter().filter_map(|s| whole(s.get()?.as_ref()?)).collect();
-            (!behind.is_empty()).then(|| Some(figures::party(whole(front)?, &behind, tint, width.max(1), height.max(1))))?
+            Some(figures::party(whole(front)?, &behind, tint, width.max(1), height.max(1)))
         })?
     }
 

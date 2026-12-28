@@ -345,14 +345,35 @@ pub struct Headed {
     pub tall: f32,
 }
 
+/// The dark shade of `tint` (0xRRGGBB) that figures shown in it are on.
+fn shade(tint: u32) -> u32 {
+    let [_, tint @ ..] = tint.to_be_bytes();
+    tint.map(|v| f32::from(v) / 255.0).map(|v| (112.0 * v * v) as u32).into_iter().fold(0, |all, v| all << 8 | v)
+}
+
+/// Stripes of the shade of `tint` with nothing on them.
+pub fn stripes(tint: u32, w: u32, h: u32) -> Image {
+    on_stripes(&Image { width: w, height: h, rgba: vec![0; 4 * (w * h) as usize] }, shade(tint))
+}
+
+/// A figure's head and shoulders, the head in the middle and `share` of the height, on stripes of the shade of `tint`.
+pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
+    let ph = f.tall / share;
+    let pw = ph * w as f32 / h.max(1) as f32;
+    let at = |middle: f32, of: f32| (middle - of / 2.0).round() as i32;
+    let part = part(&f.image, at(f.middle[0], pw), at(f.middle[1], ph), pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
+    striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
+}
+
 /// A party's picture, `w` by `h`: `front` in its own colors, and up to two of `behind` it in shades of `tint`
-/// (0xRRGGBB), on stripes of a dark one.
+/// (0xRRGGBB), on stripes of a dark one. With none behind it, it is larger.
 pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
     /// Where the heads are, of the width and of the height, and how tall, of the lesser: the front one's, and those behind
     /// it at the left and, or alone, at the right.
     const FRONT: ([f32; 2], f32) = ([0.40, 0.335], 0.30);
     const LEFT: ([f32; 2], f32) = ([0.185, 0.135], 0.18);
     const RIGHT: ([f32; 2], f32) = ([0.70, 0.215], 0.165);
+    const ALONE: ([f32; 2], f32) = ([0.42, 0.36], 0.38);
     const LARGE: u32 = 1000;
     let place = |f: &Headed, ([x, y], tall): ([f32; 2], f32), w: u32, h: u32| {
         let scale = tall * w.min(h) as f32 / f.tall;
@@ -361,12 +382,11 @@ pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> I
         let part = part(&f.image, at(f.middle[0], x, pw), at(f.middle[1], y, ph), pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
         scaled(&part, w as usize, h as usize)
     };
+    let mut out = stripes(tint, w, h);
     let [_, tint @ ..] = tint.to_be_bytes();
     let full = tint.map(|v| f32::from(v) / 255.0);
     // (Darker, it is purer.)
     let shades = [full.map(|v| 56.0 * v * v), full.map(|v| 166.0 * v * v), full.map(|v| 255.0 * (v + 0.3 * (1.0 - v)))];
-    let ground = full.map(|v| (112.0 * v * v) as u32).into_iter().fold(0, |all, v| all << 8 | v);
-    let mut out = on_stripes(&Image { width: w, height: h, rgba: vec![0; 4 * (w * h) as usize] }, ground);
     let spots: &[_] = if behind.len() > 1 { &[RIGHT, LEFT] } else { &[RIGHT] };
     // (The first of them is at the left, over the other.)
     // (In a large window they are far larger than in their pictures: half of it has all there is of them, far quicker.)
@@ -382,7 +402,7 @@ pub fn party(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> I
         }
         over(&mut out, &placed);
     }
-    let front = place(front, FRONT, w, h);
+    let front = place(front, if behind.is_empty() { ALONE } else { FRONT }, w, h);
     // A dark glow about it, to stand out from them.
     // (It is soft: a quarter as large is enough of it.)
     let (gw, gh) = (w.div_ceil(4) as usize, h.div_ceil(4) as usize);

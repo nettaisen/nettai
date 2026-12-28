@@ -26,7 +26,11 @@ const DIMMING_KEPT: usize = 16;
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
 
-/// The emotion a dark MegaMan starts with, and whose art is his.
+/// The colors of the viewer's side and of the other's (the theme's `p1` and `p2`).
+pub const MINE: u32 = 0xFF5D50;
+pub const THEIRS: u32 = 0x4A93FF;
+
+/// The emotion a dark MegaMan starts with, and whose art is his, where the game has it.
 const DARK: &str = "evil";
 pub const DARK_MEGAMAN: Whose = Whose::Navi("dark_megaman");
 
@@ -195,7 +199,12 @@ impl Pictures {
         if let Some(kept) = self.placed.borrow().get(&key) {
             return kept.clone();
         }
-        let made = self.portraits.band(whose, shape).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))));
+        // (The same as the match's result has, which comes over it.)
+        let whole = match whose {
+            Whose::Navi(navi) => self.portraits.bust(Whose::Member(navi), if mine { MINE } else { THEIRS }, width, height),
+            _ => None,
+        };
+        let made = whole.or_else(|| self.portraits.band(whose, shape)).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))));
         let mut kept = self.placed.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();
@@ -228,16 +237,17 @@ impl Pictures {
                 other => other,
             };
             let behind: Vec<Whose> = others.iter().map(|&n| Whose::Member(local(&content.defs.navi(n).key))).collect();
-            let together = (!behind.is_empty()).then(|| portraits.party(front, &behind, tint, width, height)).flatten();
+            // (A form alone is on its own color, as on the banners.)
+            let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, tint, width, height)).flatten();
             let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
             let art = if mine { art } else { figures::mirrored(&art) };
             Some(image(Some(figures::poster(&art, leans, by, tint))))
         }
     }
 
-    /// The art of both sides' parties, where they have partners, unpacked before it is shown.
+    /// The whole art of both sides' navis, their partners among them, unpacked before it is shown.
     pub fn want_parties(&self, b: &Battle) {
-        let members = b.party.iter().filter(|p| p.has_partners()).flat_map(|p| p.members());
+        let members = b.party.iter().flat_map(|p| p.members()).chain(&b.stats);
         let navis: Vec<String> = members.map(|m| nettai_content_api::keys::local(&b.content.defs.navi(m.navi).key).to_string()).collect();
         self.portraits.want_party(navis);
     }
@@ -449,8 +459,8 @@ impl Pictures {
     fn wears<'a>(&self, navi: Whose<'a>, form: Whose<'a>, dark: bool) -> Whose<'a> {
         match dark {
             _ if self.has_portrait(form) => form,
-            true => DARK_MEGAMAN,
-            false => navi,
+            true if self.has_portrait(DARK_MEGAMAN) => DARK_MEGAMAN,
+            _ => navi,
         }
     }
 

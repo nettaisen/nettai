@@ -1944,7 +1944,8 @@ pub struct WindowCount {
 
 /// The emotion window of side `side`'s console on its own, 48x16
 /// (`Renderer::emotion_window`): its face and the box beside it as the
-/// original draws them, while the HUD has the window.
+/// original draws them, while the HUD has the window. (The original's goes with a
+/// round's result; a plate of the host's stays, and so does its face.)
 pub(crate) fn emotion_window(
     b: &Battle,
     assets: &Bundle,
@@ -1953,8 +1954,7 @@ pub(crate) fn emotion_window(
     layer: Option<&nettai_battle::custom::Layer>,
     side: u8,
 ) -> Option<EmotionWindow> {
-    let window = b.consoles[side as usize & 1].emotion_window;
-    let r = b.player(side).filter(|_| !b.hud_hidden.emotion_window && !(state.was_over && !window.running))?;
+    let r = b.player(side).filter(|_| !b.hud_hidden.emotion_window)?;
     let shared = SharedGlyphs::default();
     let text = TextSink::new(crate::Enhancements::NONE, None);
     let mut parts = Vec::new();

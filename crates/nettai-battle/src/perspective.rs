@@ -379,6 +379,24 @@ impl Battle {
         self.banner_announces(viewer).filter(|_| self.banner_block_for(viewer).step < 8)
     }
 
+    /// The set's result for `viewer`, once its last banner has said it and slides out: the battle has only its end left
+    /// to play. The banner is up longer than a netplay peer runs ahead of the other's inputs, so none of it is a
+    /// prediction by then.
+    pub fn result_told(&self, viewer: u8) -> Option<BattleResult> {
+        let f = &self.fight;
+        let said = match self.round.mode {
+            mode::FIGHTING => {
+                let ends = matches!(f.state, fight::WIN | fight::LOSE | fight::DRAW) && f.init != 0;
+                // (A drawn round that decides the set has the set's result after it.)
+                let more = f.state == fight::DRAW && self.set_result().is_some_and(|r| r != BattleResult::Drawn);
+                ends && !more && self.banner_announces(viewer).is_some() && self.banner_block_for(viewer).step >= 8
+            }
+            m => m == mode::FADE_OUT,
+        };
+        let result = self.set_result().filter(|_| said)?;
+        Some(if viewer & 1 == self.round.local_side & 1 { result } else { result.for_other_side() })
+    }
+
     /// The round is decided, or its time is up: nothing more is played in it.
     /// It stays so once it has ended, when its mode is the first again.
     pub fn is_decided(&self) -> bool {
@@ -515,6 +533,31 @@ mod tests {
         let navi = b.content.navi(b.content.navi_by_key(testing::MEGAMAN)).clone();
         b.start_banner(navi.win_banner);
         assert_eq!((b.banner_for(0), b.banner_for(1)), (Some(navi.win_banner), Some(navi.lose_banner)));
+    }
+
+    /// The set's result is told once its banner slides out, to each side its own, and well past what a netplay peer
+    /// predicts; a round that leaves the set open tells none.
+    #[test]
+    fn the_result_is_told_as_its_banner_slides_out() {
+        const PREDICTED: u32 = 30;
+        for (later, told) in [(0, true), (2, false)] {
+            let mut b = battle();
+            let stage = crate::setup::Stage { stage: b.content.stage_by_key(testing::ROCK_BATTLE), background: crate::content::BackgroundId(3) };
+            b.setup.later_stages = vec![stage; later];
+            (b.round.mode, b.round.init) = (mode::FIGHTING, 4);
+            (b.round.round, b.round.wins, b.round.losses) = (1, 1, 0);
+            b.fight.state = fight::WIN;
+            let mut ticks = 0;
+            while b.round.mode == mode::FIGHTING && b.result_told(0).is_none() {
+                b.tick(&[crate::input::PlayerTick::default(); 2], Default::default());
+                ticks += 1;
+                assert!(ticks < 600);
+            }
+            assert_eq!(b.round.mode == mode::FIGHTING, told);
+            let results = told.then_some((BattleResult::Won, BattleResult::Lost)).unzip();
+            assert_eq!((b.result_told(0), b.result_told(1)), results);
+            assert!(ticks > PREDICTED && b.announcement_for(0).is_none(), "{ticks}");
+        }
     }
 
     /// A Program Advance's banner runs on its player's own custom screen:

@@ -213,6 +213,8 @@ export global PlayView {
     // its value. The app puts them back as it shows a result.
     in-out property <int> result-ticks;
     in-out property <bool> result-done;
+    // CONTINUE is there, and so is the cursor on it.
+    in-out property <bool> result-ready;
 
     // ---- Words the app needs -----------------------------------------------------------------------------
     out property <string> you: I18n.upper(@tr("You"));
@@ -2286,8 +2288,14 @@ export component MatchResult inherits Rectangle {
         opacity: stamp.linear;
     }
 
+    property <bool> ready: stamp.linear >= 1;
+    changed ready => {
+        PlayView.result-ready = self.ready;
+    }
+
     // (Where it is there at once, its last number is too.)
     init => {
+        PlayView.result-ready = root.ready;
         if time.done {
             PlayView.result-done = true;
         }

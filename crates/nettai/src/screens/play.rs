@@ -86,6 +86,7 @@ use nettai_frontend::replay::Recorder;
 use nettai_match::Side;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Rulesets;
+use crate::builds::pictures::{MINE, THEIRS};
 use nettai_render::figures::Leans;
 use nettai_signaling::{ALPHABET, CODE_LENGTH};
 use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, MatchPage, PadButton, PlayBuild, PlayPart, PlayView, VersusCard};
@@ -254,7 +255,7 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     view.set_result_time((time * 100.0).round().min(i32::MAX as f64) as i32);
     // (As large as the window has it now, and made again as that changes.)
     let winner = if outcome == MatchOutcome::Won { b.viewer } else { b.viewer ^ 1 } as usize & 1;
-    let tint = if outcome == MatchOutcome::Won { 0xFF5D50 } else { 0x4A93FF };
+    let tint = if outcome == MatchOutcome::Won { MINE } else { THEIRS };
     let poster = builds::kit(shell).filter(|_| outcome != MatchOutcome::Drawn).zip(shell.redrawn_chips()).map(|(kit, factor)| (kit.pictures.poster(b.stage.player.battle(), winner, outcome == MatchOutcome::Won, tint), factor));
     view.on_result_art(move |width, height, by, foot, won| {
         let Some((poster, factor)) = &poster else { return Default::default() };
@@ -265,6 +266,7 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     view.set_result_settled(false);
     view.set_result_ticks(0);
     view.set_result_done(false);
+    view.set_result_ready(false);
     view.set_result_shown(true);
     true
 }
@@ -274,6 +276,8 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
 struct Ended {
     since: Instant,
     shown: bool,
+    /// The player goes on as soon as the battle's own end has played under it.
+    go: bool,
 }
 
 /// What the result's sounds have played: the numbers' ticks the UI had counted, when the last one played, and
@@ -905,7 +909,7 @@ impl Play {
         matches!(self.stage, Stage::Match { result: Some(Ended { shown: true, .. }) })
     }
 
-    /// CONTINUE: the result settles where it still moves; settled, the player goes on to the lobby.
+    /// CONTINUE: the result settles where it still moves; settled, the player goes on to the lobby, once the set is over.
     fn go_on(&mut self, shell: &mut Shell) {
         if !self.result_shown() {
             return;
@@ -916,7 +920,9 @@ impl Play {
             view.set_result_settled(true);
             return;
         }
-        self.reopen(shell, None);
+        if let Stage::Match { result: Some(ended) } = &mut self.stage {
+            ended.go = true;
+        }
     }
 
     fn hide_result(&mut self, shell: &mut Shell) {
@@ -2320,16 +2326,20 @@ impl Screen for Play {
             (Stands::Lobby | Stands::Loading(_) | Stands::Start(_), _) => {}
             (Stands::Playing, Stage::Match { result }) => {
                 let over = shell.battle.as_ref().and_then(|b| b.stage.player.result());
+                // (Its last banner has said it, a second before the battle's end.)
+                let told = over.or_else(|| shell.battle.as_ref().and_then(|b| b.stage.player.battle().result_told(b.viewer)));
                 let ended = *result;
                 let their_back = session.lobby().is_some_and(|l| l.their_reopened());
-                match (over, ended) {
-                    // The set is over, and the game has shown its result: nettai's, over the picture, until the
-                    // player goes on or a few seconds pass; then the lobby.
+                match (told, ended) {
+                    // The set is decided, and the game has shown its result: nettai's, over the picture, until the
+                    // player goes on or a few seconds pass; then, with the set over, the lobby.
                     (Some(over), None) => {
                         let shown = self.show_result(shell, over);
-                        self.stage = Stage::Match { result: Some(Ended { since: now, shown }) };
+                        self.stage = Stage::Match { result: Some(Ended { since: now, shown, go: false }) };
                     }
-                    (Some(_), Some(Ended { since, shown })) if now.saturating_duration_since(since) >= if shown { RESULT_STAYS } else { RESULT_SHOWN } => self.reopen(shell, None),
+                    (Some(_), Some(Ended { since, shown, go })) if (over.is_some() || their_back) && (go || now.saturating_duration_since(since) >= if shown { RESULT_STAYS } else { RESULT_SHOWN }) => {
+                        self.reopen(shell, None)
+                    }
                     (Some(_), Some(Ended { shown: true, .. })) => self.result_sounds(shell, now),
                     // The other player is back in the lobby and this one's set isn't over: they ended the
                     // match on their side.
