@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-content"
-version = "0.31.0"
+version = "0.32.0"
 dependencies = [
  "flate2",
  "hound",
@@ -646,6 +646,7 @@ dependencies = [
  "nettai-content-api",
  "nettai-extract",
  "nettai-files",
+ "nettai-remix",
  "png 0.17.16",
  "serde",
  "serde_json",
@@ -666,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-extract"
-version = "0.30.0"
+version = "0.32.0"
 dependencies = [
  "log",
  "m4a",
@@ -674,6 +675,7 @@ dependencies = [
  "nettai-content-api",
  "nettai-files",
  "nettai-luau",
+ "png 0.17.16",
  "steamlocate",
  "toml",
  "zip",
@@ -739,6 +741,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nettai-remix"
+version = "0.1.0"
+dependencies = [
+ "m4a",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "nettai-threads"
 version = "0.1.0"
 dependencies = [
@@ -752,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.34.13"
+version = "0.34.14"
 dependencies = [
  "nettai-ai",
  "nettai-battle",
