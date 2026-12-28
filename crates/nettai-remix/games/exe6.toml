@@ -7,7 +7,7 @@ square_0 = { program = 60, shift = -12, role = "lead" }
 square_1 = { program = 60, shift = -12, role = "lead" }
 square_2 = { program = 60, shift = -12, role = "lead" }
 square_3 = { program = 60, shift = -12, role = "lead" }
-sample_64 = { program = 62 }
+sample_64 = { program = 68, shift = 11 } # an open chord: its like there, 62, has a major third
 sample_65 = { program = 63 }
 sample_67 = { program = 68 }
 sample_68 = { program = 60 }
@@ -68,8 +68,11 @@ parts.t0v3 = { program = 71, shift = -12 } # held lines, which the pluck can't h
 # Boss battle.
 [songs.22]
 pad = true
-levels = { t0v2 = 58, t0v3 = 57, t0v4 = 55, t0v10 = 59, t1v5 = 93, t1v6 = 107, t1v7 = 105, t1v8 = 114, t2v16 = 79, t4v22 = 104, t4v29 = 101, t4v36 = 97, t4v39 = 87, t4v48 = 87, t5v21 = 110, t5v36 = 100, t5v45 = 88, t5v46 = 122, drums = 86, pad = 43 }
+levels = { t0v2 = 58, t0v3 = 57, t0v4 = 55, t0v10 = 59, t1v5 = 70, t1v6 = 80, t1v7 = 105, t1v8 = 114, t2v16 = 79, t4v22 = 104, t4v29 = 101, t4v36 = 97, t4v39 = 87, t4v48 = 87, t5v21 = 123, t5v36 = 100, t5v45 = 88, t5v46 = 122, drums = 86, pad = 43 }
 parts.t0 = { program = 6, shift = -12 }
+# The riff it opens with, which t0 takes over, and a figure: no melodies, so no copies behind them.
+parts.t1v6 = { program = 6, shift = -12 }
+parts.t1v5 = { program = 60, shift = -12 }
 
 # Final battle.
 [songs.23]
