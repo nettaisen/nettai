@@ -1164,6 +1164,65 @@ fn slashcross_beast_lunge_strikes_from_beside_its_target() {
     assert_eq!(act(&b, p0), IDLE);
 }
 
+/// A trap that catches a hit while the Beast Out rush fires GunDelSol: the
+/// counter runs where the rush warped the navi, its home kept reserved, and
+/// brings it home as it ends (AntiDmg's and BodyGrd's while it is hidden).
+/// The original left it in the other side's area.
+#[test]
+fn a_trap_sprung_in_the_rush_brings_the_navi_home() {
+    use crate::object::ObjectFlags;
+    const HOME: PanelPos = PanelPos { x: 2, y: 2 };
+    const AWAY: PanelPos = PanelPos { x: 4, y: 2 };
+    let visible = |b: &Battle, r: ObjectRef| b.objects.get(r).flags.contains(ObjectFlags::VISIBLE);
+    for (request, hides) in
+        [(Requests::ANTI_DAMAGE_TRIGGERED, true), (Requests::BODY_GUARD_TRIGGERED, true), (Requests::ANTI_SWORD_TRIGGERED, false)]
+    {
+        let (mut b, p0, p1) = fight_on_content(testing::with_trap_counters());
+        crate::kinds::target_marker::spawn(&mut b, p0);
+        // The target steps back to the far column.
+        for t in 0..14 {
+            ai_mut(&mut b, p0).pad.update(Keys::PRESENT);
+            ai_mut(&mut b, p1).pad.update(if t == 0 { Keys::LEFT | Keys::PRESENT } else { Keys::PRESENT });
+            b.run_objects();
+        }
+        assert_eq!(b.objects.get(p1).panel, PanelPos { x: 6, y: 2 });
+        let chip = testing::chip_in(&b.content, "gun_del_sol_3");
+        use_chip_handle(&mut b, p0, p1, chip);
+        ai_mut(&mut b, p0).attack.wrapped = 1;
+        for _ in 0..40 {
+            tick(&mut b, p0, p1, Keys::empty());
+        }
+        assert_eq!((b.objects.get(p0).panel, runs(&b, p0).as_str()), (AWAY, "gun_del_sol_3/action"));
+        ai_mut(&mut b, p0).requests.insert(request);
+        let (mut hidden, mut ticks) = (0, 0);
+        while act(&b, p0) != IDLE {
+            let (was, was_visible) = (b.objects.get(p0).panel, visible(&b, p0));
+            tick(&mut b, p0, p1, Keys::empty());
+            ticks += 1;
+            assert!(ticks < 200, "{request:?}: the counter ends");
+            let at = b.objects.get(p0).panel;
+            if at == AWAY {
+                assert_eq!(b.field.panel(2, 2).unwrap().reserver, Some(p0), "{request:?}: its home kept");
+                hidden += u32::from(!visible(&b, p0));
+            } else if was != at {
+                assert_eq!((at, was_visible), (HOME, !hides), "{request:?}: home, unseen where it hides");
+            }
+        }
+        assert_eq!(hidden > 0, hides, "{request:?}");
+        let o = b.objects.get(p0);
+        assert_eq!((o.panel, o.future_panel), (HOME, HOME), "{request:?}");
+        assert_eq!((o.pos.x, o.pos.y), super::super::panel_coordinates(2, 2), "{request:?}");
+        assert!(!f1_of(&b, p0).contains(StatusFlags::MOVING), "{request:?}");
+        assert_eq!(b.field.panel(2, 2).unwrap().reserver, None, "{request:?}");
+        assert_eq!(b.field.panel(4, 2).unwrap().reserver, None, "{request:?}");
+        // It steps from there.
+        for t in 0..14 {
+            tick(&mut b, p0, p1, if t == 0 { Keys::LEFT } else { Keys::empty() });
+        }
+        assert_eq!(b.objects.get(p0).panel, PanelPos { x: 1, y: 2 }, "{request:?}");
+    }
+}
+
 /// With no opponent to target and the battle not over (none on the other
 /// side's alive list), the marker is on none: hidden where it was, and no
 /// panel to lock on to. (It used to stop the battle.)
@@ -2256,7 +2315,12 @@ fn a_cross_change_lands_changes_and_settles_while_paused() {
 /// A fight on the test content with the test pack's definitions
 /// (`testing::with_test_pack`).
 fn fight_on_test_pack() -> (Battle, ObjectRef, ObjectRef) {
-    let content = std::sync::Arc::new(testing::with_test_pack());
+    fight_on_content(testing::with_test_pack())
+}
+
+/// The same on `content`, the content set with other scripts.
+fn fight_on_content(content: crate::content::Content) -> (Battle, ObjectRef, ObjectRef) {
+    let content = std::sync::Arc::new(content);
     // Its own handles: the pack's definitions come first.
     let stats = NaviStats {
         weapons: NaviWeapons {

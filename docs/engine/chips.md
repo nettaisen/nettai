@@ -858,6 +858,11 @@ already set up (Beat first); Tango every idle frame before any request:
     faces that object (`sub_800F2FC`). If it moved, two afterimages (T4#0x28 via `sub_80EAFC2`): at the old panel's
     coordinates with lifetime 12, then halfway between old and new position (arithmetic mean) with lifetime 20.
     Then `object_setAnimation(0)`, phase 8.
+  - **A trap sprung in the rush (nettai differs, on purpose).** GunDelSol checks for a sprung trap each tick
+    (`sub_801056A`), whose `object_setAttack0` clears the wrapper, so the original never warps home: AntiDmg's and
+    BodyGrd's counters reserve the panel the navi stands on and leave it in the other side's area. nettai keeps its
+    home reserved through the counter and brings it there as the counter ends: AntiDmg's and BodyGrd's while it is
+    still hidden, AntiSwrd's, which never hides it, after the last swing (content/exe6/lib/traps/home.luau).
   - **`ho_8026554(x, y, mode)`**: a target panel off the field means mode 0 (`sub_802661C`: the navi's own panel).
     Most modes search (`sub_80265D0`): try a mode-specific list of offsets next to the target (dx toward the navi's
     front, so negative is between the navi and the target); if none fits, shift the reference column by −1..−4

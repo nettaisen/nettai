@@ -401,6 +401,21 @@ pub fn with_test_pack() -> Content {
     c
 }
 
+/// The content set with EXE6's trap counters in their roles (the content
+/// set's own roles leave them unfilled).
+pub fn with_trap_counters() -> Content {
+    let mut c = make();
+    let roles = c.scripts.module_mut(ROOT, "rules/roles").expect("the test content's roles");
+    let counters = "    actions = {
+        anti_damage_counter = require(\"../chips/anti_damage/counter\").action,
+        anti_sword_counter = require(\"../chips/anti_sword/counter\").action,
+        body_guard_counter = require(\"../chips/body_guard/counter\").action,\n";
+    assert!(roles.contains("    actions = {\n"), "rules/roles.luau has its actions");
+    *roles = roles.replacen("    actions = {\n", counters, 1);
+    c.define().unwrap_or_else(|e| panic!("content error: {e}"));
+    c
+}
+
 /// The content set with stage `stage` changed by `f` (its music, say).
 pub fn restaged(stage: &str, f: impl FnOnce(&mut StageData)) -> Content {
     let mut c = build();

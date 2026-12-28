@@ -3,7 +3,8 @@
 -- overlay's chips name them): made-up modes for the tests. `cannon` is next
 -- to the target with the column shifts; `thunder` beside the target or
 -- diagonally behind it; `beast_lunge` a panel or two in front of it (only
--- two away in the far column); `beast_claw` next to it; the rest stay.
+-- two away in the far column); `beast_claw` next to it; `gun_del_sol_1` two
+-- in front of it; the rest stay.
 -- `search`: the column shifts toward the user tried when no panel next to
 -- the target fits, and what every panel between the chosen one and the
 -- target must be for a clear path (free); `panel`, EXE6's search
@@ -27,7 +28,7 @@ local lockon = {
     dark_sword = stay("dark_sword"),
     crack_shot = stay("crack_shot"),
     double_shot = stay("double_shot"),
-    gun_del_sol_1 = stay("gun_del_sol_1"),
+    gun_del_sol_1 = new.record(LOCKON, { id = "gun_del_sol_1", rule = "near", offsets = { { -2, 0 } } }),
     train_arrow_1 = stay("train_arrow_1"),
     beast_lunge = new.record(LOCKON, {
         id = "beast_lunge",
