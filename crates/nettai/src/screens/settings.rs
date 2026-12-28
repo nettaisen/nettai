@@ -165,7 +165,7 @@ pub fn set_full_screen(shell: &mut Shell, on: bool) {
 
 /// The controls' rows (bindings.slint's groups, `SettingsView.acts`' names): what each binds. The hand's chips by number,
 /// last, are the number row's and bind nothing.
-const ROWS: [Acts; 16] = [
+const ROWS: [Acts; 15] = [
     Acts::WAYS,
     Acts::SWITCH_LEFT,
     Acts::SWITCH_RIGHT,
@@ -180,7 +180,6 @@ const ROWS: [Acts; 16] = [
     Acts::DETAILS,
     Acts::CROSSES,
     Acts::SPECIAL,
-    Acts::RUN,
     Acts::empty(),
 ];
 

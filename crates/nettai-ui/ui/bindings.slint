@@ -246,9 +246,9 @@ export component Bindings inherits Rectangle {
     property <[{title: string, first: int, count: int}]> groups: [
         { title: @tr("Any time"), first: 0, count: 4 },
         { title: @tr("In the fight"), first: 4, count: 4 },
-        { title: @tr("Custom screen"), first: 8, count: 8 },
+        { title: @tr("Custom screen"), first: 8, count: 7 },
     ];
-    height: 3 * root.head + 16 * root.pitch + 16px;
+    height: 3 * root.head + 15 * root.pitch + 16px;
     for group[g] in root.groups: Rectangle {
         x: 0;
         y: g * (root.head + 8px) + group.first * root.pitch;

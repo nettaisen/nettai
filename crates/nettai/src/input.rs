@@ -81,13 +81,14 @@ bitflags::bitflags! {
         const CROSSES = 1 << 15;
         /// The button beside the cards (Beast Out, Unite).
         const SPECIAL = 1 << 16;
-        const RUN = 1 << 17;
+        /// The menus' alone: the tab or the game before ([`Action::Previous`]). The controls don't show it.
+        const PREVIOUS = 1 << 17;
 
         const WAYS = Self::UP.bits() | Self::DOWN.bits() | Self::LEFT.bits() | Self::RIGHT.bits();
         const SWITCHES = Self::SWITCH_LEFT.bits() | Self::SWITCH_RIGHT.bits();
         /// All the custom screen hears but the switches.
         const ON_CUSTOM = Self::WAYS.bits() | Self::CHOOSE.bits() | Self::TAKE_BACK.bits() | Self::OK.bits() | Self::DETAILS.bits()
-            | Self::CROSSES.bits() | Self::SPECIAL.bits() | Self::RUN.bits();
+            | Self::CROSSES.bits() | Self::SPECIAL.bits();
     }
 }
 
@@ -104,7 +105,7 @@ impl Acts {
             (Acts::SWITCH_RIGHT, Buttons::SWITCH_RIGHT),
         ];
         let own: &[(Acts, Buttons)] = match custom {
-            true => &[(Acts::CHOOSE, Buttons::A), (Acts::TAKE_BACK, Buttons::B), (Acts::OK, Buttons::START), (Acts::DETAILS, Buttons::R), (Acts::RUN, Buttons::L)],
+            true => &[(Acts::CHOOSE, Buttons::A), (Acts::TAKE_BACK, Buttons::B), (Acts::OK, Buttons::START), (Acts::DETAILS, Buttons::R)],
             false => &[(Acts::USE_CHIP, Buttons::A), (Acts::BUSTER, Buttons::B), (Acts::OPEN_CUSTOM, Buttons::L), (Acts::MENU, Buttons::START)],
         };
         BOTH.iter().chain(own).filter(|(act, _)| self.contains(*act)).map(|(_, button)| *button).collect()
@@ -135,7 +136,7 @@ impl Bound for Acts {
         Acts::DETAILS,
         Acts::CROSSES,
         Acts::SPECIAL,
-        Acts::RUN,
+        Acts::PREVIOUS,
     ];
 
     fn name(self) -> &'static str {
@@ -157,7 +158,7 @@ impl Bound for Acts {
             Acts::DETAILS => "details",
             Acts::CROSSES => "crosses",
             Acts::SPECIAL => "special",
-            Acts::RUN => "run",
+            Acts::PREVIOUS => "previous",
             _ => unreachable!("{self:?} isn't one act"),
         }
     }
@@ -193,7 +194,7 @@ impl Bound for Acts {
             Acts::DETAILS => both("KeyS", Button::RightShoulder),
             Acts::CROSSES => both("Minus", Button::North),
             Acts::SPECIAL => both("Equal", Button::West),
-            Acts::RUN => both("KeyA", Button::LeftShoulder),
+            Acts::PREVIOUS => both("KeyA", Button::LeftShoulder),
             _ => Vec::new(),
         }
     }
@@ -300,7 +301,7 @@ mod gba {
             Acts::BUSTER => &["b"],
             Acts::TAKE_BACK => &["b", "select"],
             Acts::OPEN_CUSTOM => &["l", "r"],
-            Acts::RUN => &["l"],
+            Acts::PREVIOUS => &["l"],
             Acts::DETAILS => &["r"],
             Acts::MENU | Acts::OK => &["start"],
             Acts::BUILDS => &["select"],
@@ -427,8 +428,8 @@ impl Bindings {
         })
     }
 
-    /// What a pad's button asks of the menus: the D-pad moves; the buttons bound to Choose, Take back, Ask to run,
-    /// Chip details and the menu are confirm, back, previous, next and the menu (`Action::Menu`); of the rest, north is a screen's second
+    /// What a pad's button asks of the menus: the D-pad moves; the buttons bound to Choose, Take back, Chip details
+    /// and the menu are confirm, back, next and the menu, that of [`Acts::PREVIOUS`] previous (`Action::Menu`); of the rest, north is a screen's second
     /// action and the face button left of the first two deletes.
     pub fn pad_action(&self, button: Button) -> Option<Action> {
         if let Some(dir) = direction(button) {
@@ -457,10 +458,9 @@ fn move_of(dir: Direction) -> Action {
     }
 }
 
-/// What an input bound to `acts` asks of the menus: what the custom screen has on the GBA's L and R (Ask to run, Chip
-/// details) is previous and next.
+/// What an input bound to `acts` asks of the menus: Chip details, on the GBA's R, is next, and its L previous.
 fn menu_of(acts: Acts) -> Option<Action> {
-    let of = [(Acts::RUN, Action::Previous), (Acts::DETAILS, Action::Next), (Acts::MENU, Action::Menu)];
+    let of = [(Acts::DETAILS, Action::Next), (Acts::PREVIOUS, Action::Previous), (Acts::MENU, Action::Menu)];
     of.into_iter().find(|(act, _)| acts.contains(*act)).map(|(_, action)| action)
 }
 
@@ -1166,7 +1166,7 @@ mod tests {
         assert_eq!((at(&enter, KeyCode::Enter), at(&enter, KeyCode::KeyZ)), (Some(Action::Confirm), None));
         // L on an arrow: the arrow moves.
         let mut up = Bindings::default();
-        up.add(Acts::RUN, Input::key("ArrowUp"));
+        up.add(Acts::PREVIOUS, Input::key("ArrowUp"));
         assert_eq!(at(&up, KeyCode::ArrowUp), Some(Action::Up));
     }
 
@@ -1217,11 +1217,11 @@ mod tests {
     #[test]
     fn triggers_and_sticks_act_in_the_menus() {
         let (mut bindings, now) = (Bindings::default(), Instant::now());
-        bindings.add(Acts::RUN, Input::Axis { axis: Axis::LeftTrigger, dir: Dir::Positive });
+        bindings.add(Acts::PREVIOUS, Input::Axis { axis: Axis::LeftTrigger, dir: Dir::Positive });
         let mut pad = Pad::default();
         let mut moved = |axis, to| pad.take(vec![anypad::Event { pad: Id(1), kind: EventKind::Moved(axis, to) }], &bindings, now);
         let pulled = moved(Axis::LeftTrigger, 0.9);
-        assert_eq!((pulled.actions, pulled.pressed), (vec![Action::Previous], Acts::RUN | Acts::OPEN_CUSTOM));
+        assert_eq!((pulled.actions, pulled.pressed), (vec![Action::Previous], Acts::PREVIOUS | Acts::OPEN_CUSTOM));
         assert!(moved(Axis::LeftTrigger, 1.0).actions.is_empty(), "pulled further");
         assert_eq!(moved(Axis::LeftY, -0.9).actions, [Action::Up]);
     }
@@ -1280,9 +1280,9 @@ mod tests {
         let b = read(&format!("a = [{}, {}]\nl = [{}]\n", key("KeyJ"), pad("west"), key("Equal")));
         let j = [Input::key("KeyJ"), Input::Button(Button::West)];
         assert_eq!((b.of(Acts::USE_CHIP), b.of(Acts::CHOOSE)), (&j[..], &j[..]));
-        assert_eq!(b.of(Acts::RUN), [Input::key("Equal")]);
+        assert_eq!(b.of(Acts::PREVIOUS), [Input::key("Equal")]);
         assert_eq!(b.of(Acts::OPEN_CUSTOM), [Input::key("Equal"), Input::key("KeyS"), Input::Button(Button::RightShoulder)]);
-        assert_eq!(b.of(Acts::SPECIAL), [], "both of its own choose or run");
+        assert_eq!(b.of(Acts::SPECIAL), [Input::key("Equal")], "its button chooses");
         assert_eq!(b.of(Acts::CROSSES), Acts::CROSSES.usual());
         assert_eq!(b.of(Acts::SWITCH_LEFT), Acts::SWITCH_LEFT.usual());
         // Written, they are of the acts, and read back the same.
@@ -1296,7 +1296,6 @@ mod tests {
         for (key, pad, button) in [
             (KeyCode::KeyZ, Button::East, Buttons::A),
             (KeyCode::KeyX, Button::South, Buttons::B),
-            (KeyCode::KeyA, Button::LeftShoulder, Buttons::L),
             (KeyCode::Enter, Button::Start, Buttons::START),
             (KeyCode::ArrowUp, Button::DPadUp, Buttons::UP),
         ] {
@@ -1305,6 +1304,10 @@ mod tests {
             }
         }
         assert_eq!(b.of_key(KeyCode::KeyS).buttons(true), Buttons::R);
+        // (There is no running: L does nothing on the custom screen.)
+        for l in [b.of_key(KeyCode::KeyA), b.of_pad(Button::LeftShoulder)] {
+            assert_eq!((l.buttons(false), l.buttons(true)), (Buttons::L, Buttons::empty()));
+        }
         assert_eq!((b.of_key(KeyCode::Minus).hand_key(), b.of_pad(Button::West).hand_key()), (Some(10), Some(11)));
     }
 

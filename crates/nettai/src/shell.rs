@@ -628,7 +628,7 @@ impl Shell {
     fn show_bindings(&self) {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
-        shell.set_key_l(self.bindings.key_cap(Acts::RUN).into());
+        shell.set_key_l(self.bindings.key_cap(Acts::PREVIOUS).into());
         shell.set_key_r(self.bindings.key_cap(Acts::DETAILS).into());
         // (The keys that confirm and go back are Enter and Esc; the pad's, the buttons bound to A and B.)
         shell.set_key_a("Enter".into());

@@ -266,9 +266,6 @@ msgstr "クロス一覧"
 msgid "Beast Out or Unite"
 msgstr "ビーストアウト・ユニゾン"
 
-msgid "Ask to run"
-msgstr "逃げる"
-
 msgid "Chips by number"
 msgstr "番号でチップを選ぶ"
 
