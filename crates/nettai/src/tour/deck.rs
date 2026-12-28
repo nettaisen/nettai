@@ -26,6 +26,11 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
         let lines = if game == "exe5" { "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n" } else { lines };
         return (lines, if trap == "anti_sword" { &[("invisible", "*"), ("anti_sword", "*")] } else { &[("invisible", "*"), ("anti_damage", "*")] });
     }
+    // (`NETTAI_TOUR_DECK=cuts`: navis that dim the battle, on both sides.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts") {
+        let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
+        return (lines, &[("protoman", "B"), ("roll", "R"), ("invisible", "*")]);
+    }
     // (`NETTAI_TOUR_DECK=chaos`: dark chips, which EXE5's souls take as Chaos Unison.)
     if game == "exe5" && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "chaos") {
         return ("", &[("recovery_30", "*"), ("dark_sword", "Z"), ("dark_circle", "R"), ("dark_thunder", "M")]);
@@ -332,6 +337,50 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                 }),
             );
         }
+        return;
+    }
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts") {
+        // (Each cuts in on the other as long as they have a chip to: a shot of every few frames there is a band.)
+        add(
+            SETTLE,
+            Box::new(|ui, app, _| {
+                ui.global::<Theme>().set_motion(true);
+                let mut app = app.borrow_mut();
+                let Some(live) = app.shell.battle.as_mut().and_then(|b| b.stage.player.live_mut()) else { return };
+                live.set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
+            }),
+        );
+        let shots = std::rc::Rc::new(std::cell::Cell::new(0));
+        for step in 0..500 {
+            let shots = shots.clone();
+            add(
+                20,
+                Box::new(move |ui, app, tour| {
+                    let mut a = app.borrow_mut();
+                    let Some(b) = a.shell.battle.as_mut() else { return };
+                    let player = &mut b.stage.player;
+                    let items = player.deck_items().to_vec();
+                    // (Some way into the other's telop.)
+                    let late = |kind| items.iter().any(|i| i.kind == kind && i.value > 0 && i.value < i.most * 3 / 5);
+                    let up = items.iter().any(|i| matches!(i.kind, Kind::Dimming(_) | Kind::CutIn(_)));
+                    let mine = late(Kind::Dimming(1)) || !up && step % 100 == 0;
+                    if mine || late(Kind::Dimming(0)) {
+                        for held in [Keys::A, Keys::empty()] {
+                            if let Some(live) = player.live_mut() {
+                                live.set_second_pad(Some(if mine { Keys::empty() } else { held }));
+                            }
+                            player.tick(if mine { held } else { Keys::empty() });
+                        }
+                    }
+                    drop(a);
+                    if step % 2 == 0 && shots.get() < 60 && up {
+                        drop(write(ui, tour, &format!("deck-cut{:02}-{lang}-{size}", shots.get())));
+                        shots.set(shots.get() + 1);
+                    }
+                }),
+            );
+        }
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }
     add(7000, Box::new(|_, _, _| {}));

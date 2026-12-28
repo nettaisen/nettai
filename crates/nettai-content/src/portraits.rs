@@ -22,6 +22,8 @@ pub struct Portraits {
     pub alternates: HashMap<String, Portrait>,
     /// The custom screen's buttons', by name and then by the version each is drawn for.
     pub buttons: HashMap<String, HashMap<String, Portrait>>,
+    /// How far down a chip's picture the part is that the dimming band shows of it, 0 to 1, by the chip's key.
+    pub dimming: HashMap<String, f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -99,6 +101,14 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
         for key in portraits.forms.keys().chain(portraits.alternates.keys()) {
             if !c.defs.forms.iter().any(|f| nettai_content_api::keys::local(&f.key) == key) {
                 r.error(&at, format!("no form has the key {key}"));
+            }
+        }
+        for (key, focus) in &portraits.dimming {
+            if !c.defs.chips.iter().any(|chip| nettai_content_api::keys::local(&chip.key) == key) {
+                r.error(&at, format!("no chip has the key {key}"));
+            }
+            if !(0.0..=1.0).contains(focus) {
+                r.error(&at, format!("{key}: its focus {focus} is not from 0 to 1"));
             }
         }
         let all = portraits.navis.iter().chain(&portraits.forms).chain(&portraits.alternates).chain(portraits.buttons.values().flatten());

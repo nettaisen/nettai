@@ -930,7 +930,7 @@ fn the_players_telop_has_the_switches_place() {
     panel.follow(Some(&party(&p)));
     let (member, active) = (panel.member(0).unwrap(), party(&p).active);
     let switches = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Switch(_))).count();
-    let telop = |p: &Player| item(p, |i| i.kind == Kind::Telop(0)).is_some();
+    let telop = |p: &Player| item(p, |i| i.kind == Kind::Dimming(0)).is_some();
     press(&mut p, Keys::A);
     until(&mut p, "the telop", telop);
     while telop(&p) {
@@ -992,20 +992,25 @@ fn the_next_chip_says_it_cuts_in() {
         click(&mut p, Target::Slot(OK_SLOT));
         let next = |p: &Player| item(p, |i| i.kind == Kind::Next).is_some_and(|i| i.on);
         until(&mut p, "the other's telop", |p| {
-            let up = item(p, |i| i.kind == Kind::Telop(1) && i.most > 0).is_some();
+            let up = item(p, |i| i.kind == Kind::Dimming(1) && i.most > 0).is_some();
             assert!(up || !next(p), "not before it");
             up
         });
         // (The bar's room is there with it, and stays once the time to is over.)
-        let bar = |p: &Player| item(p, |i| i.kind == Kind::Telop(1)).map(|i| i.on);
+        let bar = |p: &Player| item(p, |i| i.kind == Kind::Dimming(1)).map(|i| i.on);
         assert_eq!(bar(&p), Some(true));
         assert_eq!(next(&p), cuts);
         press(&mut p, Keys::A);
         let used = p.battle().hands[0].remaining() == 0;
         assert_eq!(used, cuts, "a press cuts in where it says so");
+        // (The cut-in taken shows from the press until its own telop is up, and never else.)
+        let taken = |p: &Player| p.deck_items().iter().any(|i| matches!(i.kind, Kind::CutIn(_)));
+        let mine = |p: &Player| item(p, |i| i.kind == Kind::CutIn(0)).is_some();
+        assert_eq!((mine(&p), taken(&p)), (cuts, cuts));
         assert!(!next(&p));
         while let Some(on) = bar(&p) {
             assert!(on);
+            assert_eq!(mine(&p), cuts);
             p.tick(Keys::empty());
         }
     }
@@ -1024,8 +1029,8 @@ fn a_telop_with_no_cut_in_has_no_bar() {
     until(&mut p, "the custom screen", chooses);
     click(&mut p, Target::Slot(0));
     click(&mut p, Target::Slot(OK_SLOT));
-    let telop = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::Telop(k)));
-    until(&mut p, "the trap's telop", |p| item(p, |i| i.kind == Kind::Telop(1) && i.on).is_some());
+    let telop = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::Dimming(k)));
+    until(&mut p, "the trap's telop", |p| item(p, |i| i.kind == Kind::Dimming(1) && i.on).is_some());
     until(&mut p, "the trap set", |p| telop(p).is_none() && fights(p) && !p.battle().is_dimmed());
     press(&mut p, Keys::A);
     until(&mut p, "the trap springing", |p| p.battle().is_dimmed() && telop(p).is_some());
@@ -1054,15 +1059,15 @@ fn a_trap_is_named_to_its_player_alone() {
         };
         let of = |items: &[Item], kind: Kind| items.iter().find(|i| i.kind == kind).copied();
         press(&mut p, Keys::A);
-        until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Telop(0)).is_some());
+        until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Dimming(0)).is_some());
         let [mine, theirs] = both(&p);
-        assert_eq!(of(&mine, Kind::Telop(0)).unwrap().chip, trap);
-        assert_eq!(of(&theirs, Kind::Telop(1)).unwrap().chip, None, "hidden from the other player");
+        assert_eq!(of(&mine, Kind::Dimming(0)).unwrap().chip, trap);
+        assert_eq!(of(&theirs, Kind::Dimming(1)).unwrap().chip, None, "hidden from the other player");
         apart(&mine, room);
         // (The other player's time to cut in runs out as the telop goes, a tick at a time.)
-        let mut left = of(&theirs, Kind::Telop(1)).unwrap().value;
+        let mut left = of(&theirs, Kind::Dimming(1)).unwrap().value;
         assert!(left > 30, "{left}");
-        while let Some(t) = { p.tick(Keys::empty()); of(&both(&p)[1], Kind::Telop(1)) } {
+        while let Some(t) = { p.tick(Keys::empty()); of(&both(&p)[1], Kind::Dimming(1)) } {
             assert_eq!((t.value, t.most > 0, t.on), (left - 1, true, true));
             left = t.value;
         }

@@ -38,6 +38,7 @@ use web_time::Instant;
 
 mod bands;
 pub(crate) mod deck;
+mod dimming;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
@@ -526,7 +527,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips() };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),
@@ -628,6 +629,13 @@ impl Shell {
     /// The battle deck's room in a battle of `width` by `height` units, in the window's layout.
     fn deck_room(&self, width: f32, height: f32) -> nettai_frontend::deck::Room {
         deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app())
+    }
+
+    /// Where the field starts in a deck's `room` of `width` by `height` units, from its top.
+    fn field_top(&self, width: f32, height: f32, room: nettai_frontend::deck::Room) -> f32 {
+        let factor = self.scale.os * self.scale.unit;
+        let fit = self.deck_fit(width * factor, height * factor, 0.0, room);
+        room.foot().1 - stage::FIELD_PANELS * fit.scale as f32 / factor
     }
 
     /// How the picture fits a space of `width` by `height` display pixels round which the deck is, in `room`, which

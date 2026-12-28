@@ -3,6 +3,7 @@
 //! mouse's and a finger's presses on it; and the places of the keys of the fight's pad for the fingers.
 
 use super::bands::{Band, Bands, Strip, judged, tone};
+use super::dimming::{DimmingBand, Shown};
 use crate::builds::Kit;
 use crate::builds::portraits::Whose;
 use crate::games::Names;
@@ -20,7 +21,7 @@ use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{BandKind, BandTone, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
+use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -38,6 +39,9 @@ pub struct DeckState {
     bands: Bands,
     /// The banners as the window has them.
     banded: Vec<Band>,
+    dimming: DimmingBand,
+    /// The band as the window has it, and how high it is.
+    dimmed: Option<(Shown, f32)>,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
@@ -69,9 +73,14 @@ pub struct Made<'a> {
     pub now: Instant,
     /// Things move (the player's Reduce motion is off).
     pub motion: bool,
+    /// Where the field starts, from the deck's top.
+    pub field: f32,
     /// The chips' pictures are the redrawn ones, at this many display pixels a unit; none: the game's.
     pub redrawn: Option<f32>,
 }
+
+/// The least the dimming band is high, where the field is up to the plates.
+const LEAST_BAND: f32 = 64.0;
 
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
@@ -231,8 +240,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Telop(k) => Some(REST + 4 + k as usize),
             Kind::Description => Some(REST + 6),
             Kind::SwitchesLeft => Some(REST + 7),
-            // (Its own list: `bands`.)
-            Kind::Banner(_) => None,
+            // (Their own lists: `bands`, `dimming`.)
+            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) => None,
         })
         .collect()
 }
@@ -277,6 +286,7 @@ impl DeckState {
             view.set_stack(ModelRc::default());
             view.set_bands(ModelRc::default());
             view.set_band_edges(ModelRc::default());
+            view.set_dimming(false);
             touch.forget();
             *self = DeckState::default();
         }
@@ -336,6 +346,7 @@ impl DeckState {
         let emotion = self.emotion(player, side);
         let part = self.strip.follow(&mut items, made.now, made.motion);
         self.banner(view, player.battle(), side, &items, &made);
+        self.dim(view, player.battle(), &items, &made);
         let focus = !room.touch || self.keyed;
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
@@ -431,6 +442,53 @@ impl DeckState {
         self.banded = bands;
     }
 
+    /// Tell the window the dimming band as it is drawn now.
+    fn dim(&mut self, view: &DeckView, b: &Battle, items: &[Item], made: &Made) {
+        let shown = self.dimming.follow(items, made.now, made.motion);
+        let Some(shown) = shown else {
+            if self.dimmed.take().is_some() {
+                view.set_dimming(false);
+                view.set_dimming_mine(DimmingSide::default());
+                view.set_dimming_theirs(DimmingSide::default());
+            }
+            return;
+        };
+        // (Down to the field, where there is room over it.)
+        let at = shown.sides.iter().flatten().next().map_or(Place::default(), |s| s.item.at);
+        let height = (made.field - at.y).min(at.h).max(at.h.min(LEAST_BAND));
+        if self.dimmed == Some((shown, height)) {
+            return;
+        }
+        let names = Names::of(&b.content, made.graphics);
+        let side = |k: usize| {
+            let Some(s) = shown.sides[k] else { return DimmingSide { wedge: shown.wedges[k], ..Default::default() } };
+            let i = &s.item;
+            // (Three times as wide as it is high: most of the art's width, and enough of its height for a face.)
+            let factor = made.redrawn;
+            let high = (height * factor.unwrap_or(1.0)).round().max(1.0) as u32;
+            DimmingSide {
+                shown: true,
+                name: i.chip.map_or("????".into(), |c| names.chip_long(c).into()),
+                damage: damage(i).into(),
+                art: i.chip.map(|c| made.kit.pictures.dimming(c, factor.is_some(), high, k == 0)).unwrap_or_default(),
+                open: i.on,
+                left: if i.most > 0 { (i.value as f32 / i.most as f32).clamp(0.0, 1.0) } else { 0.0 },
+                share: s.share,
+                flash: s.flash,
+                wedge: shown.wedges[k],
+            }
+        };
+        view.set_dimming_mine(side(0));
+        view.set_dimming_theirs(side(1));
+        view.set_dimming_edge(shown.edge);
+        view.set_dimming_mine_newer(shown.newer == 0);
+        view.set_dimming_gone(shown.gone);
+        view.set_dimming_y(at.y);
+        view.set_dimming_height(height);
+        view.set_dimming(true);
+        self.dimmed = Some((shown, height));
+    }
+
     /// The emotion window drawn anew, where it changed.
     fn emotion(&mut self, player: &mut Player, side: u8) -> bool {
         let Some(now) = player.emotion_window(side) else { return self.emotion.take().is_some() };
@@ -481,8 +539,8 @@ impl DeckState {
             out.text = names.chip(chip).into();
             // (Three units in from the card's sides, or the button's.)
             let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Telop(_))).and_then(|factor| {
-                // (A telop's is as high as the telop, or as it is over its bar.)
-                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - if i.on { 19.0 } else { 10.0 }) * 8.0 / 7.0 } else { i.at.w - 6.0 };
+                // (A telop's is as high as the telop.)
+                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - 10.0) * 8.0 / 7.0 } else { i.at.w - 6.0 };
                 pictures.redrawn(chip, (wide * factor).round() as u32)
             });
             out.redrawn = redrawn.is_some();
@@ -531,7 +589,7 @@ impl DeckState {
                 DeckKind::Foe
             }
             Kind::Telop(k) => {
-                (out.on, out.open) = (k == 1, i.on);
+                out.on = k == 1;
                 // (Its whole name: a line has the room.)
                 out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
                 DeckKind::Telop
@@ -591,7 +649,7 @@ impl DeckState {
             }
             Kind::Menu => DeckKind::Menu,
             // (It has no row: `banner`.)
-            Kind::Banner(_) => DeckKind::Nothing,
+            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) => DeckKind::Nothing,
             Kind::Description => {
                 let run = || names.run_message(b.stats[side as usize & 1].navi);
                 // (Of neither, it is the navi's word on running, or empty: the cursor is on nothing.)

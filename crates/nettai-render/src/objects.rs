@@ -38,6 +38,9 @@ pub struct View {
     /// Whether the perspective view has things between whole pixels (the
     /// smooth motion).
     pub smooth: bool,
+    /// Whether the host says what the game's cut-in flash does (a bare
+    /// frame's, `Renderer::bare`): it is left out.
+    pub bare: bool,
 }
 
 impl View {
@@ -554,7 +557,8 @@ pub fn queue_objects<'a>(
             // explosion of a deletion) has memory addresses for X and Y:
             // far off the screen. (Its sprite still takes its tiles and
             // its palette's slot.)
-            let nowhere = nettai_battle::kinds::effect::xy_unknown(b, r);
+            // Nor is the cut-in flash drawn where the host has its own.
+            let nowhere = nettai_battle::kinds::effect::xy_unknown(b, r) || view.bare && nettai_battle::kinds::effect::is_cut_in_flash(b, r);
             let s = b.objects.sprite(r);
             let Some(id) = s.id else { continue };
             let kind = || format!("of kind {:?}", b.content.defs.kind(o.kind).key);

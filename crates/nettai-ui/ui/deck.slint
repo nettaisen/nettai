@@ -87,8 +87,6 @@ export struct DeckItem {
     count-ground: color,
     value: int,
     most: int,
-    // A telop's: its chip can be cut in on.
-    open: bool,
     // OK's: the seconds left to press it (0: no limit). The turn's: those left of the last turn's fight.
     seconds: int,
     tone: int,
@@ -163,6 +161,24 @@ export struct BandEdge {
     tone: BandTone,
 }
 
+// A side's chip on the dimming band.
+export struct DimmingSide {
+    shown: bool,
+    name: string,
+    damage: string,
+    // Three times as wide as it is high, gone at its inner end.
+    art: image,
+    // It can be cut in on: the part of the time that is left.
+    open: bool,
+    left: float,
+    // The part of the width it comes to have.
+    share: float,
+    // The light over it as it comes.
+    flash: float,
+    // How far in the mark of its user's cut-in is, whose telop is to come.
+    wedge: float,
+}
+
 // The deck, as the app says it each frame.
 export global DeckView {
     in property <bool> shown;
@@ -176,6 +192,16 @@ export global DeckView {
     in property <[BandEdge]> band-edges;
     in property <length> band-y;
     in property <length> band-height;
+    // The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
+    // newer, how far its parts are out again, and where it goes.
+    in property <bool> dimming;
+    in property <DimmingSide> dimming-mine;
+    in property <DimmingSide> dimming-theirs;
+    in property <float> dimming-edge;
+    in property <bool> dimming-mine-newer;
+    in property <float> dimming-gone;
+    in property <length> dimming-y;
+    in property <length> dimming-height;
     // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
     in property <[StackIcon]> stack;
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
@@ -1155,12 +1181,10 @@ component Status inherits Rectangle {
 // on it (the next chip's button says when the player can).
 component Telop inherits Rectangle {
     in property <DeckItem> item;
-    // (Its chip can be cut in on: a bar has the time left to, at its foot. The others have no room for one.)
-    property <bool> open: root.item.open;
     property <color> side: root.item.on ? Theme.bad : Theme.action;
     // (With no second line the name has both.)
     property <bool> two: root.item.damage != "";
-    property <length> foot: root.open ? root.height - 11px : root.height - 2px;
+    property <length> foot: root.height - 2px;
     property <length> words: art.width > 0 ? art.x + art.width + 9px : 12px;
     // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
     // chip's in its place comes as it did.)
@@ -1243,20 +1267,6 @@ component Telop inherits Rectangle {
         font-size: root.height * 0.28;
         font-weight: 700;
         vertical-alignment: center;
-    }
-
-    Rectangle {
-        x: 9px;
-        y: root.foot;
-        width: parent.width - 24px;
-        height: 6px;
-        visible: root.open;
-        background: Theme.inset;
-        Rectangle {
-            x: 0;
-            width: parent.width * (root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0);
-            background: root.side;
-        }
     }
 
     // (White, then its side's color, off it.)
@@ -1581,6 +1591,10 @@ export global BandColors {
     public pure function lit(tone: BandTone) -> color {
         return tone == BandTone.mine ? Theme.p1 : tone == BandTone.theirs ? Theme.p2 : tone == BandTone.even ? Theme.muted : tone == BandTone.last ? Theme.bad : Theme.action;
     }
+    // A chip's as it comes.
+    public pure function light(tone: BandTone) -> color {
+        return BandColors.lit(tone).mix(white, 0.4);
+    }
     public pure function ground(tone: BandTone) -> color {
         return tone == BandTone.mine ? Theme.p1.mix(Theme.inset, 0.38).with-alpha(0.94)
             : tone == BandTone.theirs ? Theme.p2.mix(Theme.inset, 0.2).with-alpha(0.94)
@@ -1785,6 +1799,231 @@ export component DeckBands inherits Rectangle {
         at: edge.at * root.width;
         right: edge.right;
         tone: BandColors.lit(edge.tone);
+    }
+}
+
+// A slanted end, leaning right: `falls` its left part (a side's own at its right), else its right.
+component Slant inherits Path {
+    in property <bool> falls;
+    property <float> wide: root.width / 1px;
+    property <float> high: root.height / 1px;
+    // (A path keeps its view box's proportions: this one has its place's.)
+    viewbox-width: root.wide;
+    viewbox-height: root.high;
+    MoveTo { x: root.falls ? 0 : root.wide; y: 0; }
+    LineTo { x: root.wide; y: root.falls ? 0 : root.high; }
+    LineTo { x: 0; y: root.high; }
+    Close { }
+}
+
+// A side's chip on the dimming band, across the whole band; what shows of it is its caller's.
+component DimmingChip inherits Rectangle {
+    in property <DimmingSide> side;
+    in property <bool> mine;
+    in property <length> slant;
+    // How much of it shows, from its side; where its end is the slanted one, its art is gone into its ground there.
+    in property <length> reach;
+    in property <bool> slanted;
+    property <BandTone> tone: root.mine ? BandTone.mine : BandTone.theirs;
+    property <length> margin: max(12px, root.width - DeckView.foe-x - DeckView.foe-width);
+    property <length> room: root.side.share * root.width - root.margin - (root.side.share < 1 ? root.slant : 0px) - 8px;
+    property <length> size: clamp(root.height * 0.25, 18px, 52px);
+    // (Its name alone, where both would be too small to read.)
+    property <bool> hurts: root.side.damage != "" && root.room > (name.preferred-width + damage.preferred-width) * 0.7;
+    property <float> fits: min(1, root.room / max(1px, name.preferred-width + (root.hurts ? damage.preferred-width + 10px : 0px)));
+    background: BandColors.ground(root.tone).with-alpha(1);
+    Image {
+        x: root.mine ? 0px : root.width - self.width;
+        width: root.height * 3;
+        height: root.height;
+        source: root.side.art;
+        image-fit: fill;
+        image-rendering: pixelated;
+    }
+
+    // (Dark at the foot, for the words.)
+    Rectangle {
+        y: root.height * 0.45;
+        height: root.height - self.y;
+        background: @linear-gradient(180deg, Theme.inset.with-alpha(0) 0%, Theme.inset.with-alpha(0.8) 100%);
+    }
+
+    if root.slanted && root.reach < root.width: Rectangle {
+        property <color> ground: root.background;
+        width: root.height * 0.8;
+        x: root.mine ? root.reach - self.width : root.width - root.reach;
+        background: @linear-gradient(90deg, self.ground.with-alpha(root.mine ? 0 : 1) 0%, self.ground.with-alpha(root.mine ? 1 : 0) 100%);
+    }
+
+    // (Measured at their whole size, drawn at the one that fits.)
+    name := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: root.side.name;
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: root.size;
+    }
+
+    damage := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: root.side.damage;
+        font-family: Theme.mono;
+        font-weight: 700;
+        font-size: root.size * 0.7;
+    }
+
+    words := Rectangle {
+        property <length> gap: root.hurts ? 10px * root.fits : 0px;
+        width: (name.preferred-width + (root.hurts ? damage.preferred-width : 0px)) * root.fits + self.gap + 4px;
+        height: root.size * 1.3;
+        x: root.mine ? root.margin : root.width - root.margin - self.width;
+        y: root.height - self.height - 10px;
+        Text {
+            x: 0;
+            width: parent.width;
+            height: parent.height;
+            text: root.side.name;
+            color: Theme.text;
+            font-family: Theme.display;
+            font-weight: Theme.display-bold;
+            font-size: root.size * root.fits;
+            vertical-alignment: center;
+        }
+
+        if root.hurts: Text {
+            x: name.preferred-width * root.fits + words.gap;
+            width: parent.width - self.x;
+            height: parent.height;
+            text: root.side.damage;
+            color: Theme.code;
+            font-family: Theme.mono;
+            font-weight: 700;
+            font-size: root.size * 0.7 * root.fits;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        y: 0;
+        height: 3px;
+        background: BandColors.lit(root.tone);
+    }
+
+    // (The time left to cut in on it, from its user's side.)
+    if root.side.open: Rectangle {
+        y: root.height - 6px;
+        height: 6px;
+        background: Theme.inset;
+        Rectangle {
+            x: root.mine ? 0px : root.width - self.width;
+            width: root.side.left * root.side.share * root.width;
+            background: BandColors.lit(root.tone);
+        }
+    }
+
+    if root.side.flash > 0: Rectangle {
+        background: BandColors.light(root.tone);
+        opacity: root.side.flash * 0.85;
+    }
+}
+
+// The band of the chips that dim the battle. The newer chip is over the one that waits, its inner end slanted: in its ground's color, which its art is
+// gone into there.
+export component DimmingBand inherits Rectangle {
+    property <length> slant: root.height * 0.45;
+    // (The edge's middle: past the window's side where one has it all.)
+    property <length> edge: DeckView.dimming-edge * (root.width + root.slant) - root.slant / 2;
+    property <bool> both: DeckView.dimming-mine.shown && DeckView.dimming-theirs.shown;
+    clip: true;
+    for over in [false, true]: Rectangle {
+        property <bool> mine: DeckView.dimming-mine-newer == over;
+        property <DimmingSide> side: self.mine ? DeckView.dimming-mine : DeckView.dimming-theirs;
+        // (Whole to the slant's near end, or under the other's to its far one.)
+        property <length> end: root.edge + (self.mine == over ? -root.slant / 2 : root.slant / 2);
+        visible: self.side.shown;
+        x: DeckView.dimming-gone * (self.mine ? -root.width : root.width);
+        width: root.width;
+        part := Rectangle {
+            property <bool> mine: parent.mine;
+            property <DimmingSide> side: parent.side;
+            x: parent.mine ? 0px : clamp(parent.end, 0px, root.width);
+            width: parent.mine ? clamp(parent.end, 0px, root.width) : root.width - self.x;
+            clip: true;
+            DimmingChip {
+                x: -parent.x;
+                width: root.width;
+                side: part.side;
+                mine: part.mine;
+                slant: root.slant;
+                reach: part.width;
+                slanted: over;
+            }
+        }
+
+        if over: Slant {
+            x: root.edge - root.slant / 2;
+            width: root.slant;
+            height: root.height;
+            falls: parent.mine;
+            // (Under the light the rest of it is under, `DimmingChip`.)
+            fill: BandColors.light(parent.mine ? BandTone.mine : BandTone.theirs).mix(BandColors.ground(parent.mine ? BandTone.mine : BandTone.theirs).with-alpha(1), parent.side.flash * 0.85);
+        }
+
+        if over && DeckView.dimming-mine-newer: Rectangle {
+            x: root.edge - root.slant / 2;
+            y: 0;
+            width: root.slant;
+            height: 3px;
+            background: BandColors.lit(BandTone.mine);
+        }
+    }
+
+    if DeckView.dimming-gone == 0 && root.edge > 1px - root.slant / 2 && root.edge < root.width + root.slant / 2 - 1px: Path {
+        x: root.edge - root.slant / 2 - 3px;
+        width: root.slant + 6px;
+        height: root.height;
+        viewbox-width: self.width / 1px;
+        viewbox-height: self.height / 1px;
+        fill: white;
+        MoveTo { x: root.slant / 1px; y: 0; }
+        LineTo { x: root.slant / 1px + 6; y: 0; }
+        LineTo { x: 6; y: root.height / 1px; }
+        LineTo { x: 0; y: root.height / 1px; }
+        Close { }
+    }
+
+    // (A cut-in is taken: its user's mark, till its telop comes.)
+    for theirs in [false, true]: Rectangle {
+        property <float> in: theirs ? DeckView.dimming-theirs.wedge : DeckView.dimming-mine.wedge;
+        property <length> wide: self.in * max(root.width, 520px);
+        property <color> tone: BandColors.lit(theirs ? BandTone.theirs : BandTone.mine);
+        visible: self.in > 0;
+        x: theirs ? root.width - self.wide : 0px;
+        width: self.wide;
+        background: self.tone;
+        Slant {
+            x: theirs ? -root.slant : parent.width;
+            width: root.slant;
+            height: root.height;
+            falls: !theirs;
+            fill: parent.tone;
+        }
+
+        Text {
+            x: theirs ? -root.slant / 2 : 0px;
+            width: parent.width + root.slant / 2;
+            height: root.height;
+            text: I18n.upper(@tr("Cut in"));
+            color: white;
+            font-family: Theme.display;
+            font-weight: Theme.display-bold;
+            font-size: clamp(root.height * 0.2, 14px, 38px);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: clip;
+        }
     }
 }
 

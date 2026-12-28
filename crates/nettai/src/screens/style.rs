@@ -142,6 +142,7 @@ impl Style {
                     held: Buttons::empty(),
                     now: Instant::now(),
                     motion: false,
+                    field: 0.0,
                     redrawn: enhancements.chips.then_some(*shown as f32 / width),
                 };
                 player.hide_deck_focus(true);

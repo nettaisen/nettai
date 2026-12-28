@@ -111,6 +111,13 @@ pub fn look(b: &Battle, r: ObjectRef) -> Option<EffectHandle> {
     }
 }
 
+/// Whether `r` is the flash of a cut-in taken (the role
+/// `effects.cut_in_flash`).
+pub fn is_cut_in_flash(b: &Battle, r: ObjectRef) -> bool {
+    let crate::kinds::Vars::Effect(v) = &b.objects.get(r).vars else { return false };
+    v.look == Some(b.roles().effect(crate::content::EffectRole::CutInFlash))
+}
+
 /// Whether `r` is an effect whose X and Y the engine doesn't know.
 pub fn xy_unknown(b: &Battle, r: ObjectRef) -> bool {
     matches!(&b.objects.get(r).vars, crate::kinds::Vars::Effect(v) if v.xy_unknown)

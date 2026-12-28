@@ -126,6 +126,8 @@ fn density(scale: u32, factor: f32, sharp: bool, enhancements: Enhancements) -> 
 /// in view over a deck: the sky over the navis' heads can go.
 const FIELD_FOOT: f32 = 150.0;
 const FIELD_ROWS: f32 = 128.0;
+/// The panels' own rows of them.
+pub const FIELD_PANELS: f32 = 78.0;
 
 /// The picture round which a battle deck is, in a space of `width` by `height` display pixels: `foot` where the
 /// field's foot goes over the deck, `head` where the deck's plates at the top end (display pixels from the space's

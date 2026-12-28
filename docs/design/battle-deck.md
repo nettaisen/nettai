@@ -57,10 +57,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   again (R, a right-click, a finger held) and sending the hand close it.
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's as a "?" and
   no more, as the game tells it. `Deck::items` never gives the opponent's chip.
-- **A telop** is under the plate of whoever used the chip, with its art, its whole name and its damage; "????" where the
-  game hides it. The bar at its foot is the time left to cut in on it, by the engine's own test
-  (`Battle::cut_in_left`); there is none, nor room for one, on a chip that can't be cut in on (`Battle::telop_takes_cut_in`). It comes lit in its side's color, down onto its place, with a ring going out from
-  it (Reduce motion: at once).
+- **A telop** of a chip that doesn't dim the battle is under the opponent's plate, with its art, its whole name and its
+  damage, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
+  onto its place, with a ring going out from it (Reduce motion: at once). A chip that dims the battle has the band of 2.0.1.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
@@ -68,7 +67,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
-- **HD chip art** (Settings, Enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
+- **HD chip art** (Settings, Enhancements): a chip's picture on its card, in a telop and on the dimming band is the Legacy Collection's
   redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`; the game's recipe says which is which chip's: `extract/redrawn.luau`), read from the install and scaled to the size
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
@@ -121,6 +120,26 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
   with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
   Custom button, which no band is over.
 - With **Reduce motion** they are there and gone at once.
+
+## 2.0.1 The dimming band
+
+The telop of a chip that dims the battle is a band across the whole window, from under the plates down to the field
+(`Kind::Dimming`; `crates/nettai/src/battle/dimming.rs`), red for the left side and blue for the right, as the panels
+are. It is up as long as the game's own telop is: nothing of it holds the battle up. "Cut in" is only what a chip does
+that is played into another's dimming.
+
+- **A chip that dims the battle** sweeps its band in from its user's side: its art at that side, gone into the band's
+  ground, its whole name and its damage at the foot. "????" and no art where the game hides it. The bar at its foot is
+  the time left to cut in on it, by the engine's own test (`Battle::cut_in_left`); there is none on a chip that can't be
+  cut in on (`Battle::telop_takes_cut_in`).
+- **A cut-in taken** (`Battle::cutting_in`, `Kind::CutIn`) shows at once as a slanted CUT IN from its player's side; the
+  game shows its telop only once the first's ends. Then the band's edge goes over from there, and the cut-in has the
+  greater part, the chip it cut in on the rest, in its colors still (it attacks after).
+- **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
+  There are never more than two. The one that waited attacks last, with no telop of its own, as in the game.
+- The part of a chip's picture shown is `[dimming]`'s in the game's `portraits.toml`: how far down it, by chip.
+- Held sideways, a phone has no room over the field: there the band is low, over the field's first row.
+- With **Reduce motion** it is there and gone at once.
 
 ## 2.1 Motion and text
 

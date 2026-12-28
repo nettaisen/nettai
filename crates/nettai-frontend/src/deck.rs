@@ -103,11 +103,17 @@ pub enum Kind {
     /// The other player's: who they are and their HP; `on` while something of
     /// theirs is set (never which: the player isn't told).
     Foe,
-    /// The chip just used, under its user's plate, as the game's telop names
-    /// it (0 the player's, 1 the other's): no `chip` where it is hidden. Its
-    /// `value` of `most`: the ticks left to cut in on it (`most` 0: nobody
-    /// can now); `on` while it is of a chip that can be cut in on at all.
+    /// The chip just used that doesn't dim the battle, under its user's
+    /// plate, as the game names the other player's (0 the player's, 1 the
+    /// other's).
     Telop(u8),
+    /// The telop of a chip that dims the battle, over the field (0 the
+    /// player's, 1 the other's): no `chip` where it is hidden. Its `value` of
+    /// `most`: the ticks left to cut in on it (`most` 0: nobody can now); `on`
+    /// while it is of a chip that can be cut in on at all.
+    Dimming(u8),
+    /// Whose cut-in is taken, while its telop waits for the other's to end.
+    CutIn(u8),
     /// The turn, written on the gauge.
     Clock,
     /// The custom gauge, the strip at the top (`most` 0: it has nothing to
@@ -345,6 +351,8 @@ struct Places {
     description: Place,
     /// Where a banner goes, over the field: a host has it across its window.
     banner: Place,
+    /// Where the band of a chip that dims goes, across the window as well, down to the field at most.
+    dimming: Place,
 }
 
 impl Room {
@@ -378,6 +386,7 @@ impl Room {
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                     // (In a low window nearer the plates.)
                     banner: at(0.0, (h * 0.17).max(76.0), w, (h * 0.12).clamp(60.0, 96.0)),
+                    dimming: at(0.0, (h * 0.1).max(76.0), w, (h * 0.22).clamp(96.0, 260.0)),
                 }
             }
             Shape::Sideways => {
@@ -408,6 +417,8 @@ impl Room {
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                     banner: at(0.0, 56.0, w, (h * 0.115).clamp(44.0, 60.0)),
+                    // (The field is up to the plates here: over its first row.)
+                    dimming: at(0.0, 54.0, w, 68.0),
                 }
             }
             Shape::Upright => {
@@ -432,6 +443,7 @@ impl Room {
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                     banner: at(0.0, 92.0, w, 64.0),
+                    dimming: at(0.0, 86.0, w, 120.0),
                 }
             }
         }
@@ -674,7 +686,7 @@ impl Deck {
         self.telops(b, side, &places, &mut out);
         // (No switch is made while the player's own chip dims the battle, the
         // time its telop is up: but upright, the telop has their place.)
-        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| i.kind == Kind::Telop(0));
+        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| i.kind == Kind::Dimming(0));
         if party && !covered {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
@@ -740,27 +752,29 @@ impl Deck {
     /// The chips just used, as the game's telops name them for side `side`'s
     /// player.
     fn telops(&self, b: &Battle, side: u8, places: &Places, out: &mut Vec<Item>) {
-        let [me, foe] = places.telops;
-        let mut say = |remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool, on: bool| {
-            let (k, at) = if remote { (1, foe) } else { (0, me) };
-            if out.iter().any(|i| i.kind == Kind::Telop(k)) {
+        let mut say = |kind: Kind, at: Place, remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool, on: bool| {
+            if out.iter().any(|i| i.kind == kind) {
                 return;
             }
             let shows = if damage == 0 { ShownDamage::None } else { ShownDamage::Of(damage) };
             // (Who can cut in is the other than its user.)
             let (left, all) = b.cut_in_left(if remote { side } else { side ^ 1 }).unwrap_or_default();
-            out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, on, ..Item::new(Kind::Telop(k), at) });
+            out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, on, ..Item::new(kind, at) });
         };
         for (t, _) in b.telops_for(side).into_iter().flatten() {
             let on = b.telop_takes_cut_in(if t.remote { side ^ 1 } else { side });
+            let kind = Kind::Dimming(u8::from(t.remote));
             match t.name {
-                TelopName::Chip(chip) => say(t.remote, Some(chip), t.damage, t.bonus, t.doubled, on),
-                TelopName::Hidden => say(t.remote, None, t.damage, t.bonus, t.doubled, on),
+                TelopName::Chip(chip) => say(kind, places.dimming, t.remote, Some(chip), t.damage, t.bonus, t.doubled, on),
+                TelopName::Hidden => say(kind, places.dimming, t.remote, None, t.damage, t.bonus, t.doubled, on),
                 TelopName::Unknown => {}
             }
         }
         if let Some(used) = b.used_chip_for(side) {
-            say(true, Some(used.chip), used.damage, used.bonus, used.doubled, false);
+            say(Kind::Telop(1), places.telops[1], true, Some(used.chip), used.damage, used.bonus, used.doubled, false);
+        }
+        if let Some(who) = b.cutting_in() {
+            out.push(Item::new(Kind::CutIn(u8::from(who != side & 1)), places.dimming));
         }
     }
 

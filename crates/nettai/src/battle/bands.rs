@@ -9,11 +9,11 @@ use std::time::Duration;
 use web_time::Instant;
 
 /// How long a sweep takes, and one that leaves (the theme's `settle` and `leave`).
-const SWEEP: Duration = Duration::from_millis(200);
-const LEAVE: Duration = Duration::from_millis(120);
+pub(super) const SWEEP: Duration = Duration::from_millis(200);
+pub(super) const LEAVE: Duration = Duration::from_millis(120);
 
 /// How far something that began at `since` is, 0 to 1: fast, then settling.
-fn eased(since: Instant, over: Duration, now: Instant, motion: bool) -> f32 {
+pub(super) fn eased(since: Instant, over: Duration, now: Instant, motion: bool) -> f32 {
     if !motion {
         return 1.0;
     }

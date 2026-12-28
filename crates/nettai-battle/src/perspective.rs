@@ -399,6 +399,20 @@ impl Battle {
         self.setup.settings.effects.contains(crate::setup::BattleEffects::LINK) && !of.no_cut_in && matches!(of.state, DimmingState::ShowingName | DimmingState::Waiting)
     }
 
+    /// The side whose cut-in is taken and whose telop is still to come: it waits for the other's to end.
+    pub fn cutting_in(&self) -> Option<u8> {
+        use crate::dimming::DimmingState;
+        let side = self.dimming[0].owner & 1;
+        let (own, other) = (&self.dimming[side as usize], &self.dimming[side as usize ^ 1]);
+        // (Its controller's telop starts as its phase does.)
+        let to_come = match own.state {
+            DimmingState::Registered => true,
+            DimmingState::ShowingName => own.controller.is_some_and(|c| self.objects.get(c).phase_init == 0),
+            _ => false,
+        };
+        (self.is_dimmed() && to_come && matches!(other.state, DimmingState::ShowingName | DimmingState::Waiting)).then_some(side)
+    }
+
     /// The ticks `side`'s player still has to cut in on the other side's chip,
     /// of all its telop gave; none while a cut-in isn't taken (its chip can't
     /// be cut in on, or its telop isn't up). Whether the player's next chip

@@ -26,6 +26,39 @@ pub fn part(i: &Image, left: i32, top: i32, width: u32, height: u32) -> Image {
     Image { width, height, rgba }
 }
 
+/// The strip of a picture that is the shape of a place `width` by `height`, all its width, `focus` of the way down what
+/// is over; at the place's size (a small picture by its nearest pixels, as the game's is drawn).
+pub fn strip(i: &Image, width: u32, height: u32, focus: f32) -> Image {
+    let high = (i.width * height).div_ceil(width).clamp(1, i.height);
+    let top = ((i.height - high) as f32 * focus).round() as i32;
+    let strip = part(i, 0, top, i.width, high);
+    if i.width >= 200 {
+        return scaled(&strip, width as usize, height as usize);
+    }
+    let mut out = Image { width, height, rgba: Vec::with_capacity(4 * (width * height) as usize) };
+    for y in 0..height {
+        for x in 0..width {
+            let (x, y) = (x * strip.width / width, y * strip.height / height);
+            out.rgba.extend_from_slice(&strip.rgba[4 * (y * strip.width + x) as usize..][..4]);
+        }
+    }
+    out
+}
+
+/// A picture on the dimming band: clear by degrees over the last of it, at its right where it is the player's (`mine`), else at its
+/// left.
+pub fn faded(i: &Image, mine: bool) -> Image {
+    /// The part of the width that isn't whole.
+    const FADES: f32 = 0.3;
+    let mut out = i.clone();
+    for (n, p) in out.rgba.chunks_exact_mut(4).enumerate() {
+        let x = ((n as u32 % i.width) as f32 + 0.5) / i.width as f32;
+        let inner = if mine { 1.0 - x } else { x };
+        p[3] = (f32::from(p[3]) * (inner / FADES).min(1.0)).round() as u8;
+    }
+    out
+}
+
 /// An illustration without the black it is in: its left, top, width and height.
 fn paper(i: &Image) -> (usize, usize, usize, usize) {
     let (w, h) = (i.width as usize, i.height as usize);

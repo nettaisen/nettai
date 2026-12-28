@@ -17,6 +17,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// How far from its top a chip's picture is cut where its place is wider.
 const CHIP_FOCUS: f32 = 0.12;
 
+/// How far down a chip's picture the dimming band's part of it is, where the table doesn't say.
+const DIMMING_FOCUS: f32 = 0.35;
+
 /// How many times as wide as it is tall a figure's place is at most.
 const WIDEST: u32 = 4;
 
@@ -83,6 +86,11 @@ impl Portraits {
             Shown::Figure { ground, .. } => Some(ground),
             Shown::Scene { .. } => None,
         }
+    }
+
+    /// How far down chip `key`'s picture the part the dimming band shows is, 0 to 1.
+    pub fn dimming_focus(&self, key: &str) -> f32 {
+        self.table.dimming.get(key).copied().unwrap_or(DIMMING_FOCUS)
     }
 
     /// Whether there is one.

@@ -262,7 +262,7 @@ pub struct Renderer {
     /// picture (the battle deck, docs/design/battle-deck.md): the custom
     /// screen's window, with the camera left where the fight has it, its
     /// chatbox, and the HUD's HP box, emotion window, gauge, time limit,
-    /// wait for the other player, next chip, and the banners that announce
+    /// wait for the other player, next chip, the cut-in flash, and the banners that announce
     /// something with the judge's numbers (`Battle::announcement_for`). The
     /// field, what is over it (the navis' chips, HP numbers, the Program
     /// Advance's banner and names) and the screen's fades stay.
@@ -491,7 +491,7 @@ impl Renderer {
     /// bare frame.
     fn seen(&self, b: &Battle, layers: Layers) -> View {
         let perspective = self.camera.unwrap_or(if self.enhancements.perspective { 1.0 } else { 0.0 });
-        let mut view = View { perspective, size: self.frame_size(), smooth: self.motion(), ..Self::view_for(b, self.consoles, layers) };
+        let mut view = View { perspective, size: self.frame_size(), smooth: self.motion(), bare: self.bare, ..Self::view_for(b, self.consoles, layers) };
         if self.bare {
             let field = crate::seat::field_side(self.consoles, b);
             view.camera.1 -= crate::custom::camera_y(b, layers[field as usize & 1], field);
