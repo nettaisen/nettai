@@ -146,12 +146,17 @@ impl ChipPictures {
         .clone()
     }
 
+    /// Unpack the elements' icons, before they are shown.
+    pub fn unpack_elements(&self) {
+        self.elements.keys().for_each(|&e| drop(self.element(e)));
+    }
+
     /// Unpack the pictures of `keys` and the elements' icons on a thread of their own, before they are shown.
     pub fn want(self: &Arc<Self>, keys: Vec<String>) {
         let pictures = self.clone();
         if let Err(why) = nettai_threads::spawn("chip pictures", move || {
             keys.iter().for_each(|k| drop(pictures.get(k)));
-            pictures.elements.keys().for_each(|&e| drop(pictures.element(e)));
+            pictures.unpack_elements();
         }) {
             log::warn!("unpacking the chips' pictures: {why}");
         }

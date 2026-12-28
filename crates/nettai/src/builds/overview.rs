@@ -104,16 +104,17 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
 }
 
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
-/// in the language shown.
-pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> BuildSheet {
+/// in the language shown. `pictured`: with its faces and its chips' elements (without, their places are empty).
+pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side, pictured: bool) -> BuildSheet {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
-    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) };
+    let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0).filter(|_| pictured) };
     let mut checked = Checked::of(kit.content(), &kit.game, side);
     let (words, names) = (&words, &names);
     // (How wide a face's art is.)
-    let art = |units: f32| shell.face_width(units);
+    let art = |units: f32| shell.face_width(units).filter(|_| pictured);
+    let there = |i: slint::Image| if pictured { i } else { Default::default() };
     let content = kit.content();
     let navi = side.navi(content);
     let folder = side.folder(content);
@@ -141,12 +142,12 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
             .form_choices(content, side)
             .iter()
             .flat_map(|c| kit.builds.chosen_forms(content, side, &c.fact))
-            .map(|f| SheetForm { face: kit.pictures.face(f, art(32.0)), version: kit.version_tag_of(names, Registry::Form, &Item::of(f.0)) })
+            .map(|f| SheetForm { face: there(kit.pictures.face(f, art(32.0))), version: kit.version_tag_of(names, Registry::Form, &Item::of(f.0)) })
             .collect(),
         false => Vec::new(),
     };
     // Its partners (a party battle's: EXE5's), a row each under the forms.
-    let party = crate::builds::party::sheet_rows(kit, names, side, art(32.0));
+    let party: Vec<_> = crate::builds::party::sheet_rows(kit, names, side, art(32.0)).into_iter().map(|p| nettai_ui::SheetPartner { face: there(p.face), ..p }).collect();
     // The presets of its choices, after the navi (EXE4's and EXE5's MegaMan's Light or Dark).
     let presets: Vec<String> = kit.builds.choices_of(content, side).iter().filter_map(|c| kit.builds.preset_of(content, side, &c.id).map(|p| crate::builds::preset_name(names, c, p))).collect();
     // What is the game's own navi's alone (its NaviCust, patch cards and auto battle data: the editor's tabs that are)
@@ -177,8 +178,8 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
         }
         None => Vec::new(),
     };
-    let face = kit.pictures.shown(navi, checked.face().as_ref(), art(64.0));
-    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(words, &folder, i, false)).collect();
+    let face = there(kit.pictures.shown(navi, checked.face().as_ref(), art(64.0)));
+    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(words, &folder, i, false)).map(|c| ChipCell { element: there(c.element), ..c }).collect();
     let one_line = |(name, extent): &(String, String)| if extent.is_empty() { name.clone() } else { format!("{name} {extent}") };
     BuildSheet {
         label: label.into(),

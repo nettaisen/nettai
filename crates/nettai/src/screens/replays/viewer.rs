@@ -633,7 +633,7 @@ impl Watching {
         let left = self.viewer.view();
         let sheet = |of: u8| {
             let label = if of == info.side { view.get_you() } else { view.get_opponent() };
-            crate::builds::overview::sheet(shell, &kit, &label, &name(&view, info, of), &sides[of as usize])
+            crate::builds::overview::sheet(shell, &kit, &label, &name(&view, info, of), &sides[of as usize], true)
         };
         view.set_left_build(sheet(left));
         view.set_right_build(sheet(left ^ 1));

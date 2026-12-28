@@ -320,8 +320,8 @@ pub struct Play {
     their_ready_seq: i32,
     copied_seq: i32,
     /// The build the overview beside the list was made of (its name and side), in which language, and with how wide art
-    /// of its faces.
-    sheet_of: Option<(String, Option<Side>, &'static str, Option<u32>)>,
+    /// of its faces, and whether it has them.
+    sheet_of: Option<(String, Option<Side>, &'static str, Option<u32>, bool)>,
     /// The screen is shown anew (from another): the focus starts on the chosen build.
     fresh: bool,
     /// The result's sounds.
@@ -470,17 +470,19 @@ impl Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_readable(self.build().is_some_and(|b| b.build.is_some()));
-        let key = self.build().map(|b| (b.name().to_string(), b.side().cloned(), shell.i18n.code, shell.face_width(64.0)));
+        let kit = builds::kit(shell);
+        // (The collection's art is long to unpack: the overview has it once it is, `Play::frame`.)
+        let pictured = kit.as_ref().filter(|_| shell.redrawn_chips().is_some()).is_none_or(|kit| {
+            kit.pictures.want_portraits();
+            kit.pictures.portraits_unpacked()
+        });
+        let key = self.build().map(|b| (b.name().to_string(), b.side().cloned(), shell.i18n.code, shell.face_width(64.0), pictured));
         if key == self.sheet_of {
             return;
         }
         self.sheet_of = key;
-        // (The editor's cards have the collection's art too, unpacked by the time it opens.)
-        if let Some(kit) = builds::kit(shell).filter(|_| shell.redrawn_chips().is_some()) {
-            kit.pictures.want_portraits();
-        }
-        let sheet = match (builds::kit(shell), self.build().and_then(|b| Some((b.name(), b.side()?)))) {
-            (Some(kit), Some((name, side))) => overview::sheet(shell, &kit, "", name, side),
+        let sheet = match (kit, self.build().and_then(|b| Some((b.name(), b.side()?)))) {
+            (Some(kit), Some((name, side))) => overview::sheet(shell, &kit, "", name, side, pictured),
             _ => BuildSheet::default(),
         };
         view.set_sheet(sheet);
@@ -1215,9 +1217,9 @@ impl Play {
         // (The agreement's sides are as the match plays them: without their patch cards where those are off.
         // Where the setups aren't open the other player's isn't shown, and isn't made.)
         let (me, other) = (agreed.side, 1 - agreed.side);
-        view.set_mine(overview::sheet(shell, &kit, &view.get_you(), &shell.settings.name, &agreed.sides[me]));
+        view.set_mine(overview::sheet(shell, &kit, &view.get_you(), &shell.settings.name, &agreed.sides[me], true));
         view.set_theirs(match agreed.open_setups() {
-            true => overview::sheet(shell, &kit, &view.get_opponent(), &agreed.names[other], &agreed.sides[other]),
+            true => overview::sheet(shell, &kit, &view.get_opponent(), &agreed.names[other], &agreed.sides[other], true),
             false => BuildSheet::default(),
         });
         view.set_open_match(agreed.open_setups());
@@ -2209,8 +2211,13 @@ impl Screen for Play {
     }
 
     /// The loop's first half: what the link brought, to the lobby.
-    fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
+    fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
         tour::frame(shell, now);
+        // The overview waits for its pictures.
+        if shown && self.sheet_of.as_ref().is_some_and(|(.., pictured)| !pictured) {
+            self.show_sheet(shell);
+            shell.ui().window().request_redraw();
+        }
         let fed = match &mut self.session {
             Some(session) => session.feed(now).map(|heard| (heard, session.reconnecting().is_some())),
             None => return,

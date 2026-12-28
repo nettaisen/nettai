@@ -11,6 +11,7 @@ use nettai_render::figures::{self, Shape};
 use nettai_render::pictures::Image;
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 /// How far from its top a chip's picture is cut where its place is wider.
@@ -126,11 +127,13 @@ pub struct Portraits {
     gallery: Option<Arc<Gallery>>,
     chips: Option<Arc<ChipPictures>>,
     sources: Mutex<HashMap<String, Slot>>,
+    /// [`Portraits::want`]'s thread is done.
+    unpacked: AtomicBool,
 }
 
 impl Portraits {
     pub fn new(game: &str, gallery: Option<Arc<Gallery>>, chips: Option<Arc<ChipPictures>>) -> Portraits {
-        Portraits { game: game.to_string(), gallery, chips, sources: Default::default() }
+        Portraits { game: game.to_string(), gallery, chips, sources: Default::default(), unpacked: Default::default() }
     }
 
     /// Whether there is one.
@@ -157,7 +160,13 @@ impl Portraits {
         })
     }
 
-    /// Unpack every form's and button's picture and those of `navis` on a thread of their own, before they are shown.
+    /// Whether all that [`Portraits::want`] unpacks is: what is asked for before then may take the asker a while.
+    pub fn unpacked(&self) -> bool {
+        self.gallery.is_none() || self.unpacked.load(Ordering::Acquire)
+    }
+
+    /// Unpack every form's and button's picture, those of `navis` and the elements' icons on a thread of their own,
+    /// before they are shown.
     pub fn want(self: &Arc<Self>, navis: Vec<String>) {
         if self.gallery.is_none() {
             return;
@@ -167,22 +176,28 @@ impl Portraits {
             for navi in &navis {
                 portraits.has(Whose::Navi(navi));
             }
-            let Some(entries) = ENTRIES.get(&portraits.game) else { return };
-            for form in entries.forms.keys() {
+            if let Some(chips) = &portraits.chips {
+                chips.unpack_elements();
+            }
+            let entries = ENTRIES.get(&portraits.game);
+            for form in entries.iter().flat_map(|e| e.forms.keys()) {
                 portraits.has(Whose::Form(form));
                 portraits.has(Whose::Face(form));
             }
-            for form in entries.alternates.keys() {
+            for form in entries.iter().flat_map(|e| e.alternates.keys()) {
                 portraits.has(Whose::Alternate(form));
             }
-            for (button, versions) in &entries.buttons {
+            for (button, versions) in entries.iter().flat_map(|e| &e.buttons) {
                 for version in versions.keys() {
                     portraits.has(Whose::Button(button, version));
                 }
             }
+            portraits.unpacked.store(true, Ordering::Release);
         };
         if let Err(why) = nettai_threads::spawn("portraits", unpack) {
             log::warn!("unpacking the portraits: {why}");
+            // (Each is unpacked as it is asked for.)
+            self.unpacked.store(true, Ordering::Release);
         }
     }
 

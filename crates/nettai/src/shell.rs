@@ -2371,6 +2371,10 @@ impl App {
                     // revision of it, may state another (the same look changes nothing).
                     self.shell.looks.show(&ui, Some(&id), 0);
                     self.shell.refresh();
+                    // (Its builds' portraits, before a screen shows them.)
+                    if self.shell.redrawn_chips().is_some() && let Some(kit) = crate::builds::kit(&self.shell) {
+                        kit.pictures.want_portraits();
+                    }
                     // The others' parts, behind it.
                     for other in self.shell.games.playable() {
                         self.shell.load(&other);

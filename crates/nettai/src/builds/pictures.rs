@@ -169,6 +169,11 @@ impl Pictures {
         self.portraits.want(navis.map(|n| nettai_content_api::keys::local(&content.defs.navi(n).key).to_string()).collect());
     }
 
+    /// Whether that art is unpacked ([`Portraits::unpacked`]).
+    pub fn portraits_unpacked(&self) -> bool {
+        self.portraits.unpacked()
+    }
+
     /// Whether the collection has art of a navi or a form.
     pub fn has_portrait(&self, whose: Whose) -> bool {
         self.portraits.has(whose)
