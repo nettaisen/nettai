@@ -155,7 +155,7 @@ export struct DeckBand {
     // The part of the window's width that shows of it, as it sweeps in or out or another does over it.
     from: float,
     to: float,
-    // The judge's: how far its halves are in, and how far the winner's is over the other's.
+    // The judge's: how far its halves are in, and how far the loser's is out again, over the result.
     halves: float,
     push: float,
 }
@@ -1700,7 +1700,8 @@ export global BandColors {
 // A banner's ground: its color between two lines.
 component BandGround inherits Rectangle {
     in property <BandTone> tone;
-    background: BandColors.ground(root.tone);
+    in property <bool> solid;
+    background: root.solid ? BandColors.ground(root.tone).with-alpha(1) : BandColors.ground(root.tone);
     Rectangle {
         y: 0;
         height: 3px;
@@ -1749,6 +1750,8 @@ component BandWords inherits Rectangle {
 
     BandGround {
         tone: root.band.tone;
+        // (As the judge's halves are, that it is under.)
+        solid: root.band.end && root.band.kind != BandKind.time-up;
     }
 
     if root.pictured: Image {
@@ -1800,6 +1803,7 @@ component JudgeHalf inherits Rectangle {
     property <length> gap: clamp(root.width * 0.045, root.height * 0.225 + 6px, 58px);
     BandGround {
         tone: JudgeColors.of(root.band, root.mine);
+        solid: true;
     }
 
     if root.art.width > 0: Image {
@@ -1840,85 +1844,73 @@ global JudgeColors {
     }
 }
 
-// The damage judge: each side's half comes from its own side, to an edge that leans; once it has ruled the winner's
-// pushes the other's out.
-component Judge inherits Rectangle {
+// One side's half with the slanted end it has at `end`, `offset` from its place: what is on it goes with it.
+component JudgeSide inherits Rectangle {
     in property <DeckBand> band;
-    property <length> slant: root.height * 0.45;
-    property <bool> won: root.band.tone == BandTone.mine;
-    // The middles of the halves' ends: past the window's side as they start, the same once they meet.
-    property <length> reach: root.width / 2 + root.slant / 2;
-    property <length> pushed: root.band.push * root.reach * (root.won ? 1 : -1);
-    property <length> mine-end: root.band.halves * root.reach - root.slant / 2 + root.pushed;
-    property <length> theirs-end: root.width + root.slant / 2 - root.band.halves * root.reach + root.pushed;
-    property <color> mine-ground: BandColors.ground(JudgeColors.of(root.band, true));
-    property <bool> met: root.band.halves >= 1;
-    // How far each half is from its place yet: what is on it goes with its edge.
-    property <length> away: (1 - root.band.halves) * root.reach;
-    // (Under the slant of the other's, to its near end.)
+    in property <bool> mine;
+    in property <length> slant;
+    // The middle of its end.
+    in property <length> end;
+    in property <length> offset;
+    property <BandTone> tone: JudgeColors.of(root.band, root.mine);
     Rectangle {
-        x: clamp(root.theirs-end + (root.met ? -root.slant / 2 : root.slant / 2), 0px, root.width);
-        width: root.width - self.x;
+        x: root.mine ? 0px : clamp(root.end + root.slant / 2, 0px, root.width);
+        width: root.mine ? clamp(root.end - root.slant / 2, 0px, root.width) : root.width - self.x;
         clip: true;
         JudgeHalf {
-            x: root.away + max(0px, root.pushed) - parent.x;
+            x: root.offset - parent.x;
             width: root.width;
             band: root.band;
-        }
-    }
-
-    if !root.met: Slant {
-        x: root.theirs-end - root.slant / 2;
-        width: root.slant;
-        height: root.height;
-        fill: BandColors.ground(JudgeColors.of(root.band, false));
-    }
-
-    Rectangle {
-        width: clamp(root.mine-end - root.slant / 2, 0px, root.width);
-        x: 0;
-        clip: true;
-        JudgeHalf {
-            x: min(0px, root.pushed) - root.away;
-            width: root.width;
-            band: root.band;
-            mine: true;
+            mine: root.mine;
         }
     }
 
     Slant {
-        x: root.mine-end - root.slant / 2;
+        x: root.end - root.slant / 2;
         width: root.slant;
         height: root.height;
-        falls: true;
-        fill: root.mine-ground.with-alpha(1);
+        falls: root.mine;
+        fill: BandColors.ground(root.tone).with-alpha(1);
     }
 
+    // (Its lines, to the slant's ends.)
     Rectangle {
-        x: root.mine-end - root.slant / 2;
-        y: 0;
+        x: root.end - root.slant / 2;
+        y: root.mine ? 0px : root.height - self.height;
         width: root.slant;
         height: 3px;
-        background: BandColors.lit(JudgeColors.of(root.band, true));
+        background: BandColors.lit(root.tone);
+    }
+}
+
+// The damage judge: each side's half comes from its own side, to an edge that leans. As the result comes the loser's is
+// pushed out over it.
+component Judge inherits Rectangle {
+    in property <DeckBand> band;
+    property <length> slant: root.height * 0.45;
+    property <bool> won: root.band.tone == BandTone.mine;
+    property <bool> pushes: root.band.push > 0;
+    // From where the halves' ends start, past the window's side, to where they meet.
+    property <length> reach: root.width / 2 + root.slant / 2;
+    // How far each half is from its place, to its own side.
+    property <length> away: (root.pushes ? root.band.push : 1 - root.band.halves) * root.reach;
+    if !root.pushes || root.won: JudgeSide {
+        band: root.band;
+        slant: root.slant;
+        end: root.width / 2 + root.away;
+        offset: root.away;
     }
 
-    // The edges, lit.
-    for mine in [true, false]: Path {
-        x: (mine ? root.mine-end : root.theirs-end) - root.slant / 2;
-        y: 0;
-        width: root.slant;
-        height: root.height;
-        visible: mine || !root.met;
-        viewbox-width: root.slant / 1px;
-        viewbox-height: root.height / 1px;
-        stroke: root.met && root.band.push <= 0 ? Theme.text : BandColors.light(root.met ? root.band.tone : mine ? BandTone.mine : BandTone.theirs);
-        stroke-width: 4px;
-        MoveTo { x: root.slant / 1px; y: 0; }
-        LineTo { x: 0; y: root.height / 1px; }
+    if !root.pushes || !root.won: JudgeSide {
+        band: root.band;
+        mine: true;
+        slant: root.slant;
+        end: root.width / 2 - root.away;
+        offset: -root.away;
     }
 
-    // What the numbers are.
-    if root.met && root.band.push <= 0: Rectangle {
+    // What the numbers are. (Gone with the winner's at once as the result comes, whose words are there then.)
+    if root.band.halves >= 1 && !root.pushes: Rectangle {
         property <length> size: clamp(root.height * 0.12, 12px, 22px);
         x: (root.width - self.width) / 2;
         y: 0;

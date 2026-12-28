@@ -63,7 +63,7 @@ pub struct Band {
     pub says: Announcement,
     pub from: f32,
     pub to: f32,
-    /// The judge's: how far its halves are in, to the middle; and how far the winner's is over the other's.
+    /// The judge's: how far its halves are in, to the middle; and how far the loser's is out again, over the result.
     pub halves: f32,
     pub push: f32,
 }
@@ -71,7 +71,6 @@ pub struct Band {
 struct Up {
     says: Announcement,
     since: Instant,
-    ruled: Option<Instant>,
     gone: Option<Instant>,
 }
 
@@ -113,12 +112,7 @@ impl Bands {
                     up.gone = Some(now);
                 }
             }
-            (_, Some(says)) => self.0.push(Up { says, since: now, ruled: None, gone: None }),
-        }
-        if let Some(up) = self.0.last_mut()
-            && matches!(up.says, Announcement::Judge { ruled: true, .. })
-        {
-            up.ruled.get_or_insert(now);
+            (_, Some(says)) => self.0.push(Up { says, since: now, gone: None }),
         }
         // (What the last one is wholly over is gone, and what has swept out.)
         let come = |up: &Up| eased(up.since, SWEEP, now, motion);
@@ -136,6 +130,16 @@ impl Bands {
             // (A result comes from its winner's side.)
             let right = tone(up.says) != BandTone::Theirs;
             let judge = matches!(up.says, Announcement::Judge { .. });
+            // The winner's result is under the judge at once, whose other half goes off it.
+            if let (Announcement::Result(_), Some(under)) = (up.says, bands.last_mut())
+                && gone == 0.0
+                && judged(under.says).is_some()
+            {
+                under.push = t;
+                let at = bands.len() - 1;
+                bands.insert(at, Band { says: up.says, from: 0.0, to: 1.0, halves: 1.0, push: 0.0 });
+                continue;
+            }
             // What was up is left where this one isn't yet. (Under the judge, whose halves have slanted ends, all of it.)
             for under in bands.iter_mut().filter(|_| !judge) {
                 let (from, to) = if right { (t, 1.0) } else { (0.0, 1.0 - t) };
@@ -144,9 +148,6 @@ impl Bands {
             let mut band = Band { says: up.says, from: 0.0, to: 1.0, halves: 1.0, push: 0.0 };
             if judge {
                 band.halves = t;
-                if let (Some(ruled), true) = (up.ruled, judged(up.says).is_some()) {
-                    band.push = eased(ruled, SWEEP, now, motion);
-                }
             } else {
                 (band.from, band.to) = if right { (gone, t) } else { (1.0 - t, 1.0 - gone) };
                 let at = match (gone > 0.0, right) {
@@ -199,10 +200,9 @@ mod tests {
         assert_eq!(still.follow(None, start, false), (vec![], vec![]));
     }
 
-    /// The judge's halves close over what was up; the winner's goes over the other's, and the result over both from the
-    /// winner's side, the judge showing only where that isn't.
+    /// The judge's halves close over what was up and stay until the result, which is there under them as the loser's goes.
     #[test]
-    fn the_judge_is_swept_by_the_winner() {
+    fn the_loser_goes_as_the_result_comes() {
         for won in [true, false] {
             let of = |says| match says {
                 Announcement::Judge { taken: [a, b], rolls, ruled } if !won => Some(Announcement::Judge { taken: [b, a], rolls, ruled }),
@@ -218,29 +218,29 @@ mod tests {
             assert!((both[0].from, both[0].to) == (0.0, 1.0) && both[1].halves > 0.5 && both[1].halves < 1.0);
             at += SWEEP * 2;
             assert_eq!(bands.follow(of(JUDGE), at, true).0.len(), 1);
-            bands.follow(of(RULED), at, true);
-            let (pushed, _) = bands.follow(of(RULED), at + SWEEP / 2, true);
-            assert!(pushed[0].push > 0.5 && pushed[0].push < 1.0);
+            assert_eq!(bands.follow(of(RULED), at + SWEEP, true).0[0].push, 0.0);
             at += SWEEP * 2;
-            assert_eq!(bands.follow(of(RULED), at, true).0[0].push, 1.0);
             let result = Some(Announcement::Result(if won { ResultWords::NaviWins } else { ResultWords::YouLose }));
             bands.follow(result, at, true);
-            let (both, _) = bands.follow(result, at + SWEEP / 2, true);
-            assert_eq!(both.len(), 2);
-            let (under, over) = if won { (both[0].from, both[1].to) } else { (both[0].to, both[1].from) };
-            assert_eq!(under, over);
+            let (both, edges) = bands.follow(result, at + SWEEP / 2, true);
+            assert_eq!((both.len(), edges.len(), Some(both[0].says)), (2, 0, result));
+            assert_eq!((both[0].from, both[0].to), (0.0, 1.0));
+            assert!(both[1].push > 0.5 && both[1].push < 1.0);
             assert_eq!(bands.follow(result, at + SWEEP, true).0.len(), 1);
         }
     }
 
-    /// On even damage nobody's half is over the other's.
+    /// On even damage nobody's half goes: the draw sweeps over both.
     #[test]
-    fn a_draw_pushes_nothing() {
+    fn a_draw_sweeps_over_the_judge() {
         let start = Instant::now();
         let mut bands = Bands::default();
-        let even = Some(Announcement::Judge { taken: [340, 340], rolls: false, ruled: true });
-        bands.follow(even, start, true);
-        assert_eq!(bands.follow(even, start + SWEEP * 2, true).0[0].push, 0.0);
+        bands.follow(Some(Announcement::Judge { taken: [340, 340], rolls: false, ruled: true }), start, true);
+        let at = start + SWEEP * 2;
+        bands.follow(Some(Announcement::Draw), at, true);
+        let (both, edges) = bands.follow(Some(Announcement::Draw), at + SWEEP / 2, true);
+        assert_eq!((both.len(), both[0].push, edges.len()), (2, 0.0, 1));
+        assert_eq!(both[0].from, both[1].to);
     }
 
     /// The strip is there from the start, leaves saying what it said, and comes back with what it says then.
