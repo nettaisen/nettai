@@ -3,25 +3,14 @@ use crate::recipe::Role;
 use m4a::bank::*;
 use sdat::seq::Command as Ds;
 
-/// Every game's recipe reads, and names songs, volumes and parts as the arranger looks them up.
+/// A recipe's songs name volumes and parts as the arranger looks them up, or it is refused.
 #[test]
-fn the_games_recipes_read() {
-    for game in ["exe4", "exe5", "exe6"] {
-        let recipe = Recipe::of(game).expect("a recipe");
-        assert!(!recipe.songs.is_empty() && !recipe.kit.is_empty() && !recipe.voices.is_empty(), "{game}");
-        for (id, song) in &recipe.songs {
-            let part = |name: &str| {
-                let rest = name.strip_prefix('t')?;
-                let (track, program) = rest.split_once('v').unwrap_or((rest, "0"));
-                Some(track.parse::<u8>().is_ok() && program.parse::<u8>().is_ok())
-            };
-            assert!(song.parts.keys().all(|name| part(name) == Some(true)), "{game} {id}: {:?}", song.parts.keys());
-            for (name, &level) in &song.levels {
-                assert!(level <= 127 && (name == "drums" || name == "pad" || part(name) == Some(true)), "{game} {id}: {name}");
-            }
-        }
+fn a_recipe_is_checked() {
+    let with = |song: &str| Recipe::parse(&format!("[voices]\n[kit]\n[songs.1]\n{song}"), "g/remix.toml");
+    assert!(with("levels = { t0v2 = 127, drums = 80, pad = 43 }\nparts.t1 = { program = 6 }\nparts.t1v7 = { program = 6 }").is_ok());
+    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "level = 1"] {
+        assert!(with(wrong).unwrap_err().starts_with("g/remix.toml: "), "{wrong}");
     }
-    assert!(Recipe::of("exe1").is_none());
 }
 
 const KIT: VoicegroupId = VoicegroupId(1);
@@ -147,15 +136,27 @@ fn a_beat_takes_the_songs_drums() {
     assert_eq!(kicks("backbeat"), [0, 6, 10]);
 }
 
-/// Only the DS game's ROM is taken: another's, or a file that is no ROM, is refused.
+/// nettai's own instruments have every program and drum the recipes name, each with a sound that starts, ends and loops cleanly.
 #[test]
-fn another_file_is_not_the_ds_games() {
-    let mut rom = vec![0; 0x200];
-    assert!(sound_archive(&rom).is_err() && sound_archive(&[]).is_err());
-    rom[0xC..0x10].copy_from_slice(b"BR6E");
-    assert!(sound_archive(&rom).is_err());
-    // (Its code, but nothing in it.)
-    rom[0xC..0x10].copy_from_slice(b"A5TE");
-    assert!(sound_archive(&rom).is_err());
-    assert!(Remixer::new(&rom).is_err());
+fn the_instruments_play_every_recipe() {
+    let bank = instruments::bank();
+    for game in ["exe4", "exe5", "exe6"] {
+        let file = nettai_content::index::content().join(game).join("remix.toml");
+        let recipe = Recipe::parse(&std::fs::read_to_string(file).expect("the recipe reads"), game).expect("a recipe");
+        let instruments = recipe.voices.values().chain(recipe.songs.values().flat_map(|s| s.parts.values()));
+        for i in instruments {
+            assert!(bank.region(i.program, 60).is_some(), "{game}: {}", i.program);
+        }
+        for drum in recipe.kit.values() {
+            let recipe::Drum::Key(key) = *drum else { continue };
+            assert!(bank.instruments[0].as_ref().is_some_and(|kit| kit.regions.iter().any(|r| r.0 == key)), "{game}: drum {key}");
+        }
+    }
+    for wave in &bank.waves {
+        assert!(wave.data.iter().all(|x| x.is_finite()) && wave.data.iter().any(|x| x.abs() > 0.05));
+        if let Some(start) = wave.loop_start {
+            let (seam, before) = (wave.data[start] - wave.data[wave.data.len() - 1], wave.data[start] - wave.data[start - 1]);
+            assert!((seam - before).abs() < 0.02, "{seam} {before}");
+        }
+    }
 }

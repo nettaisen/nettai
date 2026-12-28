@@ -1,4 +1,4 @@
-//! What plays what: a game's recipe (`games/<game>.toml`).
+//! What plays what: a game's recipe (its content's `remix.toml`).
 
 use crate::beat::Beat;
 use serde::Deserialize;
@@ -102,13 +102,33 @@ where
     named.into_iter().map(number).collect()
 }
 
-const GAMES: [(&str, &str); 3] =
-    [("exe4", include_str!("../games/exe4.toml")), ("exe5", include_str!("../games/exe5.toml")), ("exe6", include_str!("../games/exe6.toml"))];
-
 impl Recipe {
-    /// `game`'s, if it has one.
-    pub fn of(game: &str) -> Option<Recipe> {
-        let (_, text) = GAMES.iter().find(|(g, _)| *g == game)?;
-        Some(toml::from_str(text).unwrap_or_else(|e| panic!("{game}'s remix recipe: {e}")))
+    /// Parse a game's recipe (`file` names it in messages).
+    pub fn parse(text: &str, file: &str) -> Result<Recipe, String> {
+        let recipe: Recipe = toml::from_str(text).map_err(|e| format!("{file}: {}", e.message()))?;
+        recipe.check().map_err(|e| format!("{file}: {e}"))?;
+        Ok(recipe)
+    }
+
+    /// Its songs name volumes and parts as the arranger looks them up.
+    fn check(&self) -> Result<(), String> {
+        let part = |name: &str| {
+            let (track, program) = name.strip_prefix('t').map(|rest| rest.split_once('v').unwrap_or((rest, "0")))?;
+            Some((track.parse::<u8>().ok()?, program.parse::<u8>().ok()?))
+        };
+        for (id, song) in &self.songs {
+            if let Some(name) = song.parts.keys().find(|name| part(name).is_none()) {
+                return Err(format!("song {id}: {name} is no part (t1, t1v7)"));
+            }
+            for (name, &level) in &song.levels {
+                if name != "drums" && name != "pad" && part(name).is_none() {
+                    return Err(format!("song {id}: {name} is no part, drums or pad"));
+                }
+                if level > 127 {
+                    return Err(format!("song {id}: {name}'s level {level} is over 127"));
+                }
+            }
+        }
+        Ok(())
     }
 }

@@ -112,14 +112,8 @@ msgstr "音效"
 msgid "5DS-style music"
 msgstr "5DS风格音乐"
 
-msgid "Music with Double Team DS instruments."
-msgstr "使用《洛克人EXE 5 DS》音色的音乐。"
-
-msgid "Music with Double Team DS instruments. Requires a ROM."
-msgstr "使用《洛克人EXE 5 DS》音色的音乐。需要 ROM。"
-
-msgid "Double Team DS ROM"
-msgstr "《洛克人EXE 5 DS》ROM"
+msgid "Music in the style of Double Team DS."
+msgstr "《洛克人EXE 5 DS》风格的音乐。"
 
 msgid "Input delay"
 msgstr "输入延迟"

@@ -59,6 +59,7 @@ impl Screen for Style {
             shell.settings.style_chosen = true;
             shell.settings.battle_deck = style.deck();
             shell.set_enhancements(style.enhancements(perspective));
+            crate::remix::set(shell, style.ds_music());
             shell.go(ScreenId::Menu);
         }
     }

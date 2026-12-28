@@ -1,6 +1,6 @@
 //! Render games' songs as remixed, into WAV files:
 //!
-//!     render_remix <exe5.nds> <out folder> <game>:<song>... [--seconds S] [--recipe FILE] [--solos]
+//!     render_remix <out folder> <game>:<song>... [--seconds S] [--recipe FILE] [--solos]
 //!
 //! `--recipe FILE` arranges by that recipe, not the game's own (to try one).
 //! With `--solos`, each track of the remix and of the game's own song is a file
@@ -35,24 +35,23 @@ fn main() {
         toml::from_str(&std::fs::read_to_string(args.remove(i)).expect("the recipe reads")).expect("a recipe")
     });
     let n = (seconds * RATE as f64) as usize;
-    let remixer = nettai_remix::sound_archive(&std::fs::read(&args[0]).expect("the DS ROM reads")).and_then(nettai_remix::Remixer::new).expect("a DS ROM with its music");
     let roms = nettai_extract::RomSource::from_env().expect("the games' ROMs");
     let mut games = std::collections::BTreeMap::<&str, Vec<u16>>::new();
-    for a in &args[2..] {
+    for a in &args[1..] {
         let (game, song) = a.split_once(':').expect("game:song");
         games.entry(game).or_default().push(song.parse().expect("a song's number"));
     }
     for (game, songs) in games {
         let (_, extracted) = nettai_content::load::extract(&nettai_content::index::content(), game, &roms).expect("the game's sound");
         let sound = Arc::new(extracted.sound);
-        let recipe: nettai_remix::Recipe = tried.clone().or_else(|| nettai_remix::Recipe::of(game)).expect("a game with a recipe");
-        let remixes = remixer.remix_by(&recipe, &sound);
+        let recipe: nettai_remix::Recipe = tried.clone().or_else(|| nettai_content::remix::of(&nettai_content::index::content(), game).expect("the recipe reads")).expect("a game with a recipe");
+        let remixes = nettai_remix::remix(&recipe, &sound);
         for song in songs {
             let Some(sequence) = remixes.songs.get(&song) else {
                 eprintln!("{game}:{song}: no remix");
                 continue;
             };
-            let base = format!("{}/{game}-{song}", args[1]);
+            let base = format!("{}/{game}-{song}", args[0]);
             let render = |solo| {
                 let mut player = sdat::Player::new(remixes.bank.clone(), sequence.clone(), RATE);
                 player.set_solo(solo);

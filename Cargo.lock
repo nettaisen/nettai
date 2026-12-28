@@ -3898,6 +3898,7 @@ dependencies = [
  "nettai-content-api",
  "nettai-extract",
  "nettai-files",
+ "nettai-remix",
  "png 0.17.16",
  "serde",
  "serde_json",

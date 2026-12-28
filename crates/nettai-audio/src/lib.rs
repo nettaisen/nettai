@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 pub use nettai_battle::cues::CueAction;
 pub use nettai_battle::sound::{SoundCue, SoundId};
-pub use nettai_remix::{Remixer, Remixes, sound_archive};
+pub use nettai_remix::{Remixes, remix};
 
 /// The game's "no music" song: `PlayMusic` of it stops the music (its
 /// battle settings name it for a battle without music). A song, not a

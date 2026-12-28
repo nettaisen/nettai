@@ -39,8 +39,15 @@ opt-level = 1
 opt-level = 0
 debug = false
 
+# (Its build script makes the instruments: seconds of arithmetic, minutes unoptimized.)
+[profile.dev.package.nettai-remix]
+opt-level = 3
+
 [profile.release]
 debug = 1
+
+[profile.release.package.nettai-remix]
+opt-level = 3
 
 [patch.crates-io]
 # Supply the file API stubs that stock mlua needs on bare Wasm.

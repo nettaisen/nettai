@@ -3,13 +3,17 @@ name = "nettai-remix"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "The games' music rescored for the DS as Rockman EXE 5 DS rescores its own: on that game's instruments, read from its ROM"
+build = "build/main.rs"
+description = "The games' music rescored for the DS as Rockman EXE 5 DS rescores its own: on instruments of nettai's own that sound like that game's"
 
 [dependencies]
 m4a.workspace = true
 sdat.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+
+[build-dependencies]
+sdat.workspace = true
 
 [dev-dependencies]
 # The examples read a game's sound out of its ROMs, by its recipe in the content.

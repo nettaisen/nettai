@@ -1165,17 +1165,13 @@ impl App {
         let bindings = settings.bindings.clone();
         // (The screenshot pass leaves the player's data folder as it is.)
         let games = Games::find(settings.legacy_collection.as_deref(), !still);
-        let mut remixing = crate::remix::Remixing::default();
-        if settings.ds_music {
-            remixing.read();
-        }
         let looks = crate::look::Looks::new(ui, games.list.iter().map(|g| g.id.as_str()));
         let shell = Shell {
             ui: ui.as_weak(),
             games,
             settings,
             sound,
-            remixing,
+            remixing: Default::default(),
             clipboard: Default::default(),
             nav: Nav::new(),
             keys: Keys::default(),
@@ -1420,7 +1416,6 @@ impl App {
                 self.call(owner, |s, shell| s.answered(shell, asked.tag, choice));
             }
             None if asked.tag == SOURCE && choice == 0 => self.choose_source(),
-            None if asked.tag == crate::remix::DIALOG => crate::remix::answered(&self.shell, choice),
             None if asked.tag == crate::experimental::DIALOG => crate::experimental::read(&mut self.shell),
             None => {}
         }

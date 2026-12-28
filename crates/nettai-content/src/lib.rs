@@ -29,6 +29,8 @@
 //!   Legacy Collection has none of ([`chip_art`]).
 //! - Portraits: a game's `portraits.toml`, which of the Legacy Collection's
 //!   pictures is each navi's and form's ([`portraits`]).
+//! - The remix recipe: a game's `remix.toml`, which of Rockman EXE 5 DS's
+//!   instruments plays each part of its songs ([`remix`]).
 //! - Bundles: a game's content as it is published, one deterministic tar
 //!   named by its SHA-256 ([`bundle`]), and an app's store of them,
 //!   unpacked ([`store`]; docs/design/content-deployment.md).
@@ -51,5 +53,6 @@ pub mod locale;
 pub mod look;
 pub mod portraits;
 pub mod presentation;
+pub mod remix;
 pub mod report;
 pub mod store;

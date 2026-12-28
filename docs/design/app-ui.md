@@ -2171,8 +2171,8 @@ and, outside the browser, the perspective view (but upright, where battles are a
 game's own screens with none. The words under them are short and plain. Each card's picture is the window in small, at
 the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
 Battle layout and the enhancements (all of them in Settings after, one by one) and goes to the menu; Back does nothing.
-The cards are side by side, and upright on a phone one under the other, the picture at the left. 5DS-style music isn't
-part of a style: it needs the player's ROM.
+The cards are side by side, and upright on a phone one under the other, the picture at the left. Modern turns
+the 5DS-style music on too, and the others off.
 
 ### Main menu
 - Left: PLAY, REPLAYS, SETTINGS and EXIT (§2.50), each the word alone, 48 (`Theme.menu-word`, tracked 0.075em), in

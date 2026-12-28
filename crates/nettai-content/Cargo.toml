@@ -16,6 +16,8 @@ nettai-battle.workspace = true
 nettai-content-api = { path = "../nettai-content-api" }
 # A game's assets, extracted from its ROMs, which `nettai-content check` checks against its content.
 nettai-extract = { path = "../nettai-extract" }
+# The remix recipes, read for the app and checked.
+nettai-remix = { path = "../nettai-remix" }
 # Custom assets' pictures (custom/): indexed PNGs.
 png = "0.17"
 # Custom songs (custom/song.rs): standard MIDI files, made into the M4A driver's songs.

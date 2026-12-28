@@ -109,6 +109,8 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     nettai_content::chip_art::check_games(dir, &five, &mut r);
     nettai_content::portraits::check_games(dir, &c, &mut r);
     nettai_content::portraits::check_games(dir, &five, &mut r);
+    nettai_content::remix::check_games(dir, &c, &mut r);
+    nettai_content::remix::check_games(dir, &five, &mut r);
     let listed = |game, form: &str, lang: &str| nettai_content::portraits::of(dir, game).unwrap().forms[form].name.get(lang).cloned();
     assert_eq!(listed("exe6", "tomahawk_cross", "en").as_deref(), Some("Tomahawk"));
     assert_eq!(listed("exe5", "tomahawk_soul", "ja").as_deref(), Some("トマホーク"));

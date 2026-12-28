@@ -66,8 +66,7 @@ pub struct Settings {
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
-    /// 5DS-style music: the games' music on Rockman EXE 5 DS's instruments, from the player's ROM of it
-    /// (`crate::remix`).
+    /// 5DS-style music: the games' music as Rockman EXE 5 DS would play it (`crate::remix`).
     pub ds_music: bool,
     /// What presses each of the battle's buttons, by the button's name; left out while they are the usual ones.
     #[serde(skip_serializing_if = "Bindings::are_usual")]
@@ -85,7 +84,7 @@ fn asked() -> bool {
 /// each its own setting after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Style {
-    /// The battle deck, with every enhancement.
+    /// The battle deck, with every enhancement and the 5DS-style music.
     Modern,
     /// The game's own screens, enhanced.
     Classic,
@@ -97,6 +96,11 @@ impl Style {
     pub const ALL: [Style; 3] = [Style::Modern, Style::Classic, Style::Original];
 
     pub fn deck(self) -> bool {
+        self == Style::Modern
+    }
+
+    /// The music is the 5DS-style's.
+    pub fn ds_music(self) -> bool {
         self == Style::Modern
     }
 
