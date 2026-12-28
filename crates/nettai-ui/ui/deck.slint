@@ -380,9 +380,9 @@ component Card inherits Rectangle {
     property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
     property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
     property <length> head: 3px + root.icon + 3px;
-    // (The art is as wide as the card, or as tall as the lines leave it; in the middle of what they leave.)
+    // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
-    property <length> art-height: root.item.picture.width > 0 ? min(root.most, (self.width - 6px) * root.item.picture.height / root.item.picture.width) : root.most;
+    property <length> art-height: root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
     property <length> art-y: root.head + (root.most - root.art-height) / 2;
     opacity: root.item.dim ? 0.45 : 1;
     animate opacity {
@@ -411,9 +411,9 @@ component Card inherits Rectangle {
     }
 
     Image {
-        x: 3px;
+        x: 1px;
         y: root.art-y;
-        width: parent.width - 6px;
+        width: parent.width - 2px;
         height: root.art-height;
         visible: !root.blank;
         source: root.item.picture;
@@ -423,9 +423,9 @@ component Card inherits Rectangle {
 
     // (The class's edge along the art's foot.)
     Rectangle {
-        x: 3px;
+        x: 1px;
         y: root.art-y + root.art-height;
-        width: parent.width - 6px;
+        width: parent.width - 2px;
         height: 2px;
         visible: !root.blank && root.item.class != DeckClass.standard;
         background: root.class;
@@ -917,13 +917,13 @@ component Main inherits Rectangle {
 
     if ((root.custom && root.lit) || root.cuts) && !root.item.held: Breath { }
 
-    // (The chip to use: its art, as far from the sides as from the top, under its icon and
+    // (The chip to use: its art, up to the line round it at both sides, under its icon and
     // its name as on a card, over its code, its element and its
     // damage.)
     Image {
-        x: 3px + root.dx;
+        x: 1px + root.dx;
         y: 27px + root.dy;
-        width: parent.width - 6px;
+        width: parent.width - 2px;
         height: parent.height - 48px;
         visible: root.next;
         opacity: root.item.dim ? 0.45 : 1;
@@ -1296,8 +1296,8 @@ component Slant inherits Path {
     Close { }
 }
 
-// The chip just used, under its user's plate: its art, its name and its damage, and at the foot the time left to cut in
-// on it (the next chip's button says when the player can).
+// The chip just used, under its user's plate: its art at that side, and beside it its name and its damage, in its side's
+// color, as the dimming band has them.
 component Telop inherits Rectangle {
     in property <DeckItem> item;
     // (One that was cut in on is here till it attacks, and is no news: it comes with no light.)
@@ -1306,7 +1306,9 @@ component Telop inherits Rectangle {
     // (With no second line the name has both.)
     property <bool> two: root.item.damage != "";
     property <length> foot: root.height - 2px;
-    property <length> words: art.width > 0 ? art.x + art.width + 9px : 12px;
+    property <bool> theirs: root.item.on;
+    // (From its side: by the art, which is gone there.)
+    property <length> words: art.width > 0 ? art.width : 14px;
     // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
     // chip's in its place comes as it did.)
     property <string> said: root.item.text;
@@ -1337,7 +1339,7 @@ component Telop inherits Rectangle {
 
     Cut {
         cut: 12px;
-        background: Theme.panel;
+        background: BandColors.ground(root.item.on ? BandTone.theirs : BandTone.mine).with-alpha(1);
         line: root.side;
     }
 
@@ -1351,27 +1353,22 @@ component Telop inherits Rectangle {
         line: root.side;
     }
 
-    // (Its user's side, down the edge.)
-    Rectangle {
-        x: 0;
-        width: 4px;
-        background: root.side;
-    }
-
+    // Its art, up to the border at its user's side and gone into the ground toward the words, as the dimming band's.
     art := Image {
-        x: 9px;
-        y: 5px;
-        height: root.foot - 8px;
-        width: root.item.picture.width > 0 ? self.height * 8 / 7 : 0px;
+        x: root.theirs ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        height: parent.height - 4px;
+        width: root.item.picture.width > 0 ? self.height * 2.1 : 0px;
         source: root.item.picture;
-        image-fit: contain;
+        image-fit: fill;
         image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
     Line {
-        x: root.words;
+        x: root.theirs ? 12px : root.words;
         y: 3px;
-        width: parent.width - self.x - 10px;
+        width: parent.width - root.words - 12px;
+        horizontal-alignment: root.theirs ? right : left;
         height: root.two ? (root.foot - 3px) * 0.56 : root.foot - 3px;
         text: root.item.text;
         size: root.height * 0.37;
@@ -1379,7 +1376,9 @@ component Telop inherits Rectangle {
     }
 
     damage := Text {
-        x: root.words;
+        x: root.theirs ? 12px : root.words;
+        width: parent.width - root.words - 12px;
+        horizontal-alignment: root.theirs ? right : left;
         y: 3px + (root.foot - 3px) * 0.54;
         height: (root.foot - 3px) * 0.46;
         text: root.item.damage;
@@ -2011,17 +2010,23 @@ component DimmingChip inherits Rectangle {
     in property <bool> slanted;
     property <BandTone> tone: root.mine ? BandTone.mine : BandTone.theirs;
     property <length> margin: max(12px, root.width - DeckView.foe-x - DeckView.foe-width);
-    property <length> room: root.side.share * root.width - root.margin - (root.side.share < 1 ? root.slant : 0px) - 8px;
-    property <length> size: clamp(root.height * 0.25, 18px, 52px);
-    // (Its name alone, where both would be too small to read.)
-    property <bool> hurts: root.side.damage != "" && root.room > (name.preferred-width + damage.preferred-width) * 0.7;
-    // (As large all the time it is there, cut in on or not: its name fits what it has then, about a third, nearly at
-    // least. What is past that the other's edge goes over.)
-    property <length> waits: 0.36 * root.width - root.margin - root.slant - 8px;
-    property <float> fits: min(max(0.75, root.waits / max(1px, name.preferred-width)), min(1, root.room / max(1px, name.preferred-width + (root.hurts ? damage.preferred-width + 10px : 0px))));
+    property <length> size: clamp(root.height * 0.33, 18px, 64px);
+    property <bool> pictured: root.side.art.width > 0;
+    // Its words are beside its art, toward the middle: how far in from its side. Where the other's edge comes they go
+    // out over the art before it, to where the art still tells what it is; past that the edge is over them. They keep
+    // their size.
+    property <length> least: root.pictured ? max(root.margin, min(root.height * 1.15, root.room * 0.34)) : root.margin;
+    // (What it came to have, up to the slant's far end.)
+    property <length> room: root.side.share * root.width - (root.side.share < 1 ? root.slant : root.margin) - 8px;
+    property <length> now: root.slanted ? root.room : min(root.room, root.reach >= root.width ? root.room : root.reach - root.slant - 8px);
+    property <float> fits: min(1, max(0.5, (root.room - root.least) / max(1px, name.preferred-width)));
+    property <length> beside: root.pictured ? root.height * 2.65 : root.margin;
+    property <length> at: max(root.least, min(root.beside, root.now - name.preferred-width * root.fits));
     background: BandColors.ground(root.tone).with-alpha(1);
     Image {
-        x: root.mine ? 0px : root.width - self.width;
+        // (Half as far out as the words go, so that its middle stays in what is left of it.)
+        property <length> out: (root.beside - root.at) / 2;
+        x: root.mine ? -self.out : root.width - self.width + self.out;
         width: root.height * 3;
         height: root.height;
         source: root.side.art;
@@ -2029,11 +2034,17 @@ component DimmingChip inherits Rectangle {
         image-rendering: pixelated;
     }
 
-    // (Dark at the foot, for the words.)
-    Rectangle {
-        y: root.height * 0.45;
-        height: root.height - self.y;
-        background: @linear-gradient(180deg, Theme.inset.with-alpha(0) 0%, Theme.inset.with-alpha(0.8) 100%);
+    // (Gone into the ground by where the words are.)
+    if root.pictured && root.at < root.beside: Rectangle {
+        property <color> ground: root.background;
+        width: root.height * 0.8;
+        x: root.mine ? root.at - self.width : root.width - root.at;
+        background: @linear-gradient(90deg, self.ground.with-alpha(root.mine ? 0 : 1) 0%, self.ground.with-alpha(root.mine ? 1 : 0) 100%);
+        Rectangle {
+            x: root.mine ? parent.width : -self.width;
+            width: root.width;
+            background: parent.ground;
+        }
     }
 
     if root.slanted && root.reach < root.width: Rectangle {
@@ -2043,7 +2054,7 @@ component DimmingChip inherits Rectangle {
         background: @linear-gradient(90deg, self.ground.with-alpha(root.mine ? 0 : 1) 0%, self.ground.with-alpha(root.mine ? 1 : 0) 100%);
     }
 
-    // (Measured at their whole size, drawn at the one that fits.)
+    // (Measured at its whole size, drawn at the one that fits.)
     name := Text {
         visible: false;
         width: self.preferred-width;
@@ -2053,49 +2064,37 @@ component DimmingChip inherits Rectangle {
         font-size: root.size;
     }
 
-    damage := Text {
-        visible: false;
-        width: self.preferred-width;
-        text: root.side.damage;
-        font-family: Theme.mono;
-        font-weight: 700;
-        font-size: root.size * 0.7;
-    }
-
     words := Rectangle {
-        property <length> gap: root.hurts ? 10px * root.fits : 0px;
-        width: (name.preferred-width + (root.hurts ? damage.preferred-width : 0px)) * root.fits + self.gap + 4px;
-        height: root.size * 1.3;
-        // (The other's edge pushes them out to the side as it comes to them, the damage going first.)
-        property <length> whole: root.width - root.margin - self.width;
-        x: root.mine ? root.margin : root.slanted ? self.whole
-            : max(self.whole, min(root.width - root.reach + root.slant * 0.35 + 4px, root.width - root.margin - name.preferred-width * root.fits));
-        y: root.height - self.height - 10px;
+        property <bool> hurts: root.side.damage != "";
+        property <length> line: root.size * root.fits * 1.1;
+        x: root.mine ? root.at : 0px;
+        width: root.width - root.at;
+        height: self.line * (self.hurts ? 1.7 : 1);
+        // (Over the bar at the foot.)
+        y: (root.height - 6px - self.height) / 2;
         Text {
-            x: 0;
+            y: 0;
             width: parent.width;
-            height: parent.height;
+            height: parent.line;
             text: root.side.name;
             color: Theme.text;
             font-family: Theme.display;
             font-weight: Theme.display-bold;
             font-size: root.size * root.fits;
+            horizontal-alignment: root.mine ? left : right;
             vertical-alignment: center;
         }
 
-        // (On the name's baseline. A font's descent is below 0.)
-        if root.hurts: Text {
-            // (Gone as the edge comes to it.)
-            visible: root.slanted || (root.mine ? root.margin + words.width <= root.reach - root.slant : words.x <= words.whole + 1px);
-            x: name.preferred-width * root.fits + words.gap;
-            y: (name.font-metrics.ascent + name.font-metrics.descent - damage.font-metrics.ascent - damage.font-metrics.descent) / 2 * root.fits;
-            width: parent.width - self.x;
-            height: parent.height;
+        Text {
+            y: parent.line;
+            width: parent.width;
+            height: parent.line * 0.7;
             text: root.side.damage;
             color: Theme.code;
             font-family: Theme.mono;
             font-weight: 700;
-            font-size: root.size * 0.7 * root.fits;
+            font-size: root.size * root.fits * 0.62;
+            horizontal-alignment: root.mine ? left : right;
             vertical-alignment: center;
         }
     }

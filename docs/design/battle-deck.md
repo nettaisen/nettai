@@ -60,14 +60,14 @@ netplay and the games' content know nothing of it: two players can each have eit
   EXE4's random trap, `Battle::trap_set`). `Deck::items` never gives the opponent's chip. As it is set,
   in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
   color with a ring going out from it (Reduce motion: at once).
-- **A telop** of a chip that doesn't dim the battle is under the opponent's plate, with its art, its whole name and its
-  damage, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
+- **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is: its art
+  up to the border at its user's side and gone into the side's color toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
   onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
   at once). A chip that dims the battle has the band of 2.0.1.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked.
+  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
@@ -151,12 +151,13 @@ are. It is up as long as the game's own telop is: nothing of it holds the battle
 that is played into another's dimming.
 
 - **A chip that dims the battle** sweeps its band in from its user's side: its art at that side, gone into the band's
-  ground, its whole name and its damage at the foot. "????" and no art where the game hides it. The bar at its foot is
+  ground, and beside it, toward the middle and clear of it, its whole name with its damage under it. "????" and no art where the game hides it. The bar at its foot is
   the time left to cut in on it, by the engine's own test (`Battle::cut_in_left`); there is none on a chip that can't be
   cut in on (`Battle::telop_takes_cut_in`).
 - **A cut-in taken** (`Battle::cutting_in`, `Kind::CutIn`) shows at once as a slanted CUT IN from its player's side; the
   game shows its telop only once the first's ends. Then the band's edge goes over from there, and the cut-in has the
-  greater part, the chip it cut in on the rest, in its colors still (it attacks after).
+  greater part, the chip it cut in on the rest, in its colors still (it attacks after). Its words
+  keep their size: they go out toward its side before the edge as far as its art can spare, and the edge cuts off what is left of them.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
 - **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is under its

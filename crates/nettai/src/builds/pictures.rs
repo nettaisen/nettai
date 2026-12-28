@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// How many of the dimming band's pictures are kept: a battle's last few.
+/// How many of the telops' pictures are kept: a battle's last few.
 const DIMMING_KEPT: usize = 16;
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
@@ -48,8 +48,8 @@ pub struct Pictures {
     cards: RefCell<HashMap<(u8, u32), Option<slint::Image>>>,
     /// The collection's art of the navis and their forms, and what was made of it, by place.
     portraits: Arc<Portraits>,
-    /// The chips' on the dimming band, by whether redrawn, how high, and whose.
-    dimming: RefCell<HashMap<(ChipHandle, bool, u32, bool), slint::Image>>,
+    /// The chips' on their telops, the dimming band's and the small ones', by whether redrawn, the place, and whose.
+    dimming: RefCell<HashMap<(ChipHandle, bool, [u32; 3], bool), slint::Image>>,
     wanted: Cell<bool>,
     placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
     /// The forms' faces of the custom screen, by how high.
@@ -154,22 +154,23 @@ impl Pictures {
         made
     }
 
-    /// A chip's picture on the dimming band, `high` pixels high and three times as wide, gone into the band's ground at its inner
-    /// end; `mine`: the player's, at the left. `redrawn`: the redrawn one, where it has one.
-    pub fn dimming(&self, chip: ChipHandle, redrawn: bool, high: u32, mine: bool) -> slint::Image {
-        let key = (chip, redrawn, high, mine);
+    /// A chip's picture on its telop, the dimming band or a small one, `width` by `height` pixels, gone into the ground at its
+    /// inner end, and without `corner` of it at the bottom right; `mine`: the player's, at the left. `redrawn`: the
+    /// redrawn one, where it has one.
+    pub fn telop(&self, chip: ChipHandle, redrawn: bool, [width, height, corner]: [u32; 3], mine: bool) -> slint::Image {
+        let key = (chip, redrawn, [width, height, corner], mine);
         if self.dimming.borrow().len() >= DIMMING_KEPT {
             self.dimming.borrow_mut().clear();
         }
         kept(&self.dimming, key, || {
             let content = self.ready.content();
-            let (w, h) = (3 * high.max(1), high.max(1));
+            let (w, h) = (width.max(1), height.max(1));
             let view = self.graphics.view();
             let of = self.pictured(chip);
             let key = nettai_content_api::keys::local(&content.defs.chip(of.unwrap_or(chip)).key);
             let drawn = of.filter(|_| redrawn).and_then(|c| view.chip_picture(&content.defs.chip(c).key));
             // (A soul's chip is its soul's art, cut to the place by its own entry.)
-            let form = || self.portraits.get(Whose::Form(key), Shape { width: w, height: h, ..Default::default() }).filter(|_| redrawn);
+            let form = || self.portraits.get(Whose::Form(key), Shape { width: w, height: h, corner, ..Default::default() }).filter(|_| redrawn);
             let whole = match drawn {
                 Some(p) => Some((*p.image).clone()),
                 None => match form() {
@@ -177,7 +178,7 @@ impl Pictures {
                     None => pictures::chip_art(&view, content, of?),
                 },
             }?;
-            Some(figures::faded(&figures::strip(&whole, w, h, self.portraits.dimming_focus(key)), mine))
+            Some(figures::faded(&figures::cornered(figures::strip(&whole, w, h, self.portraits.dimming_focus(key)), corner), mine))
         })
     }
 

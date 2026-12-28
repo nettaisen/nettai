@@ -586,7 +586,7 @@ impl DeckState {
                 shown: true,
                 name: i.chip.map_or("????".into(), |c| names.chip_long(c).into()),
                 damage: damage(i).into(),
-                art: i.chip.map(|c| made.kit.pictures.dimming(c, factor.is_some(), high, k == 0)).unwrap_or_default(),
+                art: i.chip.map(|c| made.kit.pictures.telop(c, factor.is_some(), [3 * high, high, 0], k == 0)).unwrap_or_default(),
                 open: i.on,
                 left: if i.most > 0 { (i.value as f32 / i.most as f32).clamp(0.0, 1.0) } else { 0.0 },
                 share: s.share,
@@ -687,12 +687,8 @@ impl DeckState {
         if let Some(chip) = i.chip {
             let data = content.chip(chip);
             out.text = names.chip(chip).into();
-            // (Three units in from the card's sides, or the button's.)
-            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Telop(_))).and_then(|factor| {
-                // (A telop's is as high as the telop.)
-                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - 10.0) * 8.0 / 7.0 } else { i.at.w - 6.0 };
-                pictures.redrawn(chip, (wide * factor).round() as u32)
-            });
+            // (Up to the line round the card, or the button.)
+            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 2.0) * factor).round() as u32));
             out.redrawn = redrawn.is_some();
             out.picture = redrawn.unwrap_or_else(|| pictures.art(chip));
             out.icon = pictures.icon(chip);
@@ -746,6 +742,11 @@ impl DeckState {
                 out.on = k == 1;
                 // (Its whole name: a line has the room.)
                 out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
+                // (Within its frame, two units wide, whose corner is off it where it is at the right.)
+                let factor = made.redrawn.unwrap_or(1.0);
+                let size = [2.1 * (i.at.h - 4.0), i.at.h - 4.0, if k == 1 { 11.0 } else { 0.0 }].map(|v| (v * factor).round().max(0.0) as u32);
+                out.picture = i.chip.map(|c| pictures.telop(c, made.redrawn.is_some(), size, k == 0)).unwrap_or_default();
+                out.redrawn = made.redrawn.is_some();
                 DeckKind::Telop
             }
             Kind::Clock => DeckKind::Clock,

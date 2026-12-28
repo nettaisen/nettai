@@ -57,7 +57,12 @@ pub fn strip(i: &Image, width: u32, height: u32, focus: f32) -> Image {
     out
 }
 
-/// A picture on the dimming band: clear by degrees over the last of it, at its right where it is the player's (`mine`), else at its
+/// An opaque picture without its bottom right corner, `corner` of it, at 45 degrees.
+pub fn cornered(i: Image, corner: u32) -> Image {
+    cut(i, Shape { corner, ..Default::default() })
+}
+
+/// A picture on a chip's telop: clear by degrees over the last of it, at its right where it is the player's (`mine`), else at its
 /// left.
 pub fn faded(i: &Image, mine: bool) -> Image {
     /// The part of the width that isn't whole.
