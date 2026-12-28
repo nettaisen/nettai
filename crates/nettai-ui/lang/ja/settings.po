@@ -10,12 +10,6 @@ msgstr "設定"
 msgid "Move"
 msgstr "移動"
 
-msgid "A · Pad confirms"
-msgstr "A · パッドの決定"
-
-msgid "B · Pad goes back"
-msgstr "B · パッドのもどる"
-
 msgid "Next"
 msgstr "次へ"
 
@@ -138,24 +132,6 @@ msgstr "マウスとタッチ操作"
 msgid "Choose chips on the custom screen by clicking or tapping."
 msgstr "カスタム画面のチップをクリックやタップで選びます。"
 
-msgid "Up"
-msgstr "上"
-
-msgid "Down"
-msgstr "下"
-
-msgid "Left"
-msgstr "左"
-
-msgid "Right"
-msgstr "右"
-
-msgid "Press a key or button"
-msgstr "キーかボタンを押してください"
-
-msgid "Add a key or button"
-msgstr "キーかボタンを追加"
-
 msgid "Remove {}"
 msgstr "{} を外す"
 
@@ -249,3 +225,73 @@ msgstr "ナビチェンジ（左）"
 
 msgid "Navi change right"
 msgstr "ナビチェンジ（右）"
+
+# The controls: what a battle asks of the player.
+msgid "Any time"
+msgstr "いつでも"
+
+msgid "In the fight"
+msgstr "バトル中"
+
+msgid "Custom screen"
+msgstr "カスタム画面"
+
+msgid "Keyboard"
+msgstr "キーボード"
+
+msgid "Controller"
+msgstr "コントローラー"
+
+msgid "Show both builds"
+msgstr "両者の構築を見る"
+
+msgid "Use chip"
+msgstr "チップを使う"
+
+msgid "Open custom screen"
+msgstr "カスタム画面を開く"
+
+msgid "Open menu"
+msgstr "メニューを開く"
+
+msgid "Take back"
+msgstr "選択を取り消す"
+
+msgid "Chip details"
+msgstr "チップの説明"
+
+msgid "Cross list"
+msgstr "クロス一覧"
+
+msgid "Beast Out or Unite"
+msgstr "ビーストアウト・ユニゾン"
+
+msgid "Ask to run"
+msgstr "逃げる"
+
+msgid "Chips by number"
+msgstr "番号でチップを選ぶ"
+
+msgid "Press Up"
+msgstr "上を押してください"
+
+msgid "Press Down"
+msgstr "下を押してください"
+
+msgid "Press Left"
+msgstr "左を押してください"
+
+msgid "Press Right"
+msgstr "右を押してください"
+
+msgid "Press a key"
+msgstr "キーを押してください"
+
+msgid "Press a button"
+msgstr "ボタンを押してください"
+
+msgid "Add a key"
+msgstr "キーを追加"
+
+msgid "Add a button"
+msgstr "ボタンを追加"

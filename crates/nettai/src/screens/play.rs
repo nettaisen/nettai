@@ -61,7 +61,7 @@ mod tour {
 use nettai_ui::Control;
 use crate::control::{CODE_BOXES, ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play as Played};
-use crate::input::Buttons;
+use crate::input::{Acts, Buttons};
 use crate::builds::{self, overview, shelf, words};
 use crate::rulesets::page::{self as rules_page, Outcome, Page as RulesPage};
 use crate::rulesets::{self, Pickable};
@@ -2353,7 +2353,7 @@ impl Screen for Play {
         // In a match: both builds while Tab (Select on a pad) is held, over the match and over its menu; the menu
         // opens on its first page.
         if matches!(self.stage, Stage::Match { .. }) {
-            let held = shell.keys.tab || (shell.pad.held(&shell.bindings) | shell.touch.held()).contains(Buttons::SELECT);
+            let held = (shell.keys.held | shell.pad.held(&shell.bindings)).contains(Acts::BUILDS) || shell.touch.held().contains(Buttons::SELECT);
             let shown = shell.battle_has_keys() || (self.menu_open(shell) && shell.dialog.is_none());
             self.set_peek(shell, held && shown);
             if self.page != MatchPage::Menu && !shell.battle.as_ref().is_some_and(|b| b.menu_open()) {
@@ -2407,33 +2407,31 @@ impl Play {
 }
 
 /// The match's own controls as `shell`'s bindings have them, for the match menu's footer (the user: "the menu footer
-/// should show in-game controls"): moving, by the four directions' keys and the D-pad where the pad's are it; A and
-/// B; L and R, one hint where the pad's are the shoulders (the footer draws them as a pair); the builds, Tab and the
-/// pad's button bound to SELECT; the menu, Esc and the key bound to START, and the pad's.
+/// should show in-game controls"): moving, by the four directions' keys and the D-pad where the pad's are it; what the
+/// fight has; the builds; the menu, Esc and the key bound to it, and the pad's.
 fn match_keys(shell: &Shell, view: &PlayView) -> Vec<Hint> {
     let bindings = &shell.bindings;
-    let one = |button: Buttons, text: &str| Hint { key: bindings.key_cap(button).into(), pad: bindings.pad_face(button), text: text.into(), ..Default::default() };
-    let ways = [Buttons::UP, Buttons::DOWN, Buttons::LEFT, Buttons::RIGHT];
-    let caps = ways.map(|b| bindings.key_cap(b));
+    let one = |act: Acts, text: slint::SharedString| Hint { key: bindings.key_cap(act).into(), pad: bindings.pad_face(act), text, ..Default::default() };
+    let ways = [Acts::UP, Acts::DOWN, Acts::LEFT, Acts::RIGHT];
+    let caps = ways.map(|act| bindings.key_cap(act));
     let moving = Hint {
         // (Single glyphs together, "↑↓←→"; longer names apart.)
         key: caps.join(if caps.iter().all(|c| c.chars().count() == 1) { "" } else { " " }).into(),
-        pad: match ways.iter().all(|&b| bindings.pad_face(b) == PadButton::Move) {
+        pad: match ways.iter().all(|&act| bindings.pad_face(act) == PadButton::Move) {
             true => PadButton::Move,
             false => PadButton::None,
         },
         text: view.get_move_word(),
         ..Default::default()
     };
-    let mut out = vec![moving, one(Buttons::A, "A"), one(Buttons::B, "B")];
-    let shoulders = [Buttons::L, Buttons::R].iter().all(|&b| bindings.pad_face(b) == PadButton::Shoulders);
-    match shoulders {
-        true => out.push(Hint { key2: bindings.key_cap(Buttons::R).into(), text: "L R".into(), ..one(Buttons::L, "") }),
-        false => out.extend([one(Buttons::L, "L"), one(Buttons::R, "R")]),
-    }
-    out.push(Hint { key: "Tab".into(), pad: bindings.pad_face(Buttons::SELECT), text: view.get_show_builds_word(), ..Default::default() });
-    out.push(Hint { key: "Esc".into(), key2: bindings.key_cap(Buttons::START).into(), pad: bindings.pad_face(Buttons::START), text: view.get_menu_word(), ..Default::default() });
-    out
+    vec![
+        moving,
+        one(Acts::USE_CHIP, view.get_use_chip_word()),
+        one(Acts::BUSTER, view.get_buster_word()),
+        one(Acts::OPEN_CUSTOM, view.get_custom_word()),
+        one(Acts::BUILDS, view.get_show_builds_word()),
+        Hint { key: "Esc".into(), key2: bindings.key_cap(Acts::MENU).into(), ..one(Acts::MENU, view.get_menu_word()) },
+    ]
 }
 
 #[cfg(test)]

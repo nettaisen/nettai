@@ -12,7 +12,7 @@
 
 use nettai_ui::Control;
 use super::session::Net;
-use crate::input::Buttons;
+use crate::input::Acts;
 use crate::input::Action;
 use crate::screens::ScreenId;
 use crate::shell::{App, Shell};
@@ -61,7 +61,7 @@ struct Rig {
     /// comes to its end.
     shoots: bool,
     /// The buttons the rig holds for the app's player.
-    held: Buttons,
+    held: Acts,
     /// The player has no build of the game.
     no_builds: bool,
     /// The other player is another app on this machine ([`apart`]): no server, a port both know.
@@ -71,7 +71,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
-        Rig { server: nettai_signaling::testing::Server::start(), peer: None, shoots: false, held: Buttons::empty(), no_builds: false, apart: false, watch: None }
+        Rig { server: nettai_signaling::testing::Server::start(), peer: None, shoots: false, held: Acts::empty(), no_builds: false, apart: false, watch: None }
     }
 }
 
@@ -262,14 +262,14 @@ pub fn frame(shell: &mut Shell, now: Instant) {
                     if let Some(choice) = bot_tick(battle, b.viewer as usize, tick).choice {
                         b.stage.player.choose(choice);
                     }
-                    Buttons::empty()
+                    Acts::empty()
                 } else if tick % 8 < 2 {
-                    Buttons::B
+                    Acts::BUSTER
                 } else {
-                    Buttons::empty()
+                    Acts::empty()
                 }
             }
-            _ => Buttons::empty(),
+            _ => Acts::empty(),
         };
         (was, rig.held)
     });
@@ -815,7 +815,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     reach(add, |_, ui| ui.global::<nettai_ui::Shell>().get_connection_down() >= 0);
     shot(add, "play-match-reconnecting", Pair::None);
     reach(add, |_, ui| ui.global::<nettai_ui::Shell>().get_connection_down() < 0);
-    add(SETTLE, step(|app| app.shell.keys.tab = true));
+    add(SETTLE, step(|app| app.shell.keys.held.insert(Acts::BUILDS)));
     shot(add, "play-match-builds", Pair::None);
     // Builds whose abilities and bugs run long: each sheet as tall as they make it.
     add(SETTLE, step(crowd));
@@ -823,7 +823,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(
         SETTLE,
         step(|app| {
-            app.shell.keys.tab = false;
+            app.shell.keys.held.remove(Acts::BUILDS);
             app.shell.open_menu();
         }),
     );
@@ -838,7 +838,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     fn peek_y(ui: &AppWindow) -> f32 {
         ui.global::<PlayView>().get_peek_y()
     }
-    add(SETTLE, step(|app| app.shell.keys.tab = true));
+    add(SETTLE, step(|app| app.shell.keys.held.insert(Acts::BUILDS)));
     reach(add, |_, ui| ui.global::<PlayView>().get_peek());
     shot(add, "play-match-menu-builds", Pair::None);
     add(SETTLE, act(Action::Down));
@@ -850,7 +850,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     shot(add, "play-match-menu-builds-end", Pair::None);
     add(SETTLE, act(Action::Home));
     reach(add, |_, ui| peek_y(ui) == 0.0);
-    add(SETTLE, step(|app| app.shell.keys.tab = false));
+    add(SETTLE, step(|app| app.shell.keys.held.remove(Acts::BUILDS)));
     // The set played to its end (the app's player shoots; the other has 1 HP): the result stays on the
     // picture, then both are back in the lobby, neither ready.
     add(
@@ -909,12 +909,12 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, peer(|p| p.wishes.ready = true));
     add(SETTLE, press(Control::LobbyReady));
     reach(add, |app, _| app.shell.battle.as_ref().is_some_and(|b| b.kind == BattleKind::Online));
-    add(3000, step(|app| app.shell.keys.tab = true));
+    add(3000, step(|app| app.shell.keys.held.insert(Acts::BUILDS)));
     shot(add, "play-match-setups-hidden", Pair::None);
     add(
         SETTLE,
         step(|app| {
-            app.shell.keys.tab = false;
+            app.shell.keys.held.remove(Acts::BUILDS);
             app.shell.open_menu();
         }),
     );

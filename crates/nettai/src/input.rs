@@ -53,62 +53,147 @@ impl Buttons {
     }
 }
 
-impl Bound for Buttons {
-    const ALL: &'static [Buttons] = &[
-        Buttons::UP,
-        Buttons::DOWN,
-        Buttons::LEFT,
-        Buttons::RIGHT,
-        Buttons::A,
-        Buttons::B,
-        Buttons::L,
-        Buttons::R,
-        Buttons::START,
-        Buttons::SELECT,
-        Buttons::SWITCH_LEFT,
-        Buttons::SWITCH_RIGHT,
+bitflags::bitflags! {
+    /// What the player binds: each thing a battle asks of them, one in the fight and one on the custom screen though the
+    /// GBA has the same button for both ([`Acts::buttons`]).
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub struct Acts: u32 {
+        const UP = 1 << 0;
+        const DOWN = 1 << 1;
+        const LEFT = 1 << 2;
+        const RIGHT = 1 << 3;
+        /// A party battle's switches ([`Buttons::SWITCHES`]), in the fight and on the custom screen.
+        const SWITCH_LEFT = 1 << 4;
+        const SWITCH_RIGHT = 1 << 5;
+        /// Both builds show while it is held, in an online match.
+        const BUILDS = 1 << 6;
+        // In the fight.
+        const USE_CHIP = 1 << 7;
+        const BUSTER = 1 << 8;
+        const OPEN_CUSTOM = 1 << 9;
+        const MENU = 1 << 10;
+        // On the custom screen.
+        const CHOOSE = 1 << 11;
+        const TAKE_BACK = 1 << 12;
+        const OK = 1 << 13;
+        const DETAILS = 1 << 14;
+        /// The form list opened or closed; the button beside the cards, where the game has no list.
+        const CROSSES = 1 << 15;
+        /// The button beside the cards (Beast Out, Unite).
+        const SPECIAL = 1 << 16;
+        const RUN = 1 << 17;
+
+        const WAYS = Self::UP.bits() | Self::DOWN.bits() | Self::LEFT.bits() | Self::RIGHT.bits();
+        const SWITCHES = Self::SWITCH_LEFT.bits() | Self::SWITCH_RIGHT.bits();
+        /// All the custom screen hears but the switches.
+        const ON_CUSTOM = Self::WAYS.bits() | Self::CHOOSE.bits() | Self::TAKE_BACK.bits() | Self::OK.bits() | Self::DETAILS.bits()
+            | Self::CROSSES.bits() | Self::SPECIAL.bits() | Self::RUN.bits();
+    }
+}
+
+impl Acts {
+    /// The battle's buttons they are, on the custom screen (`custom`) or in the fight. (The form list's and the one
+    /// beside the cards are no button of the GBA's: `Player::press_key`.)
+    pub fn buttons(self, custom: bool) -> Buttons {
+        const BOTH: [(Acts, Buttons); 6] = [
+            (Acts::UP, Buttons::UP),
+            (Acts::DOWN, Buttons::DOWN),
+            (Acts::LEFT, Buttons::LEFT),
+            (Acts::RIGHT, Buttons::RIGHT),
+            (Acts::SWITCH_LEFT, Buttons::SWITCH_LEFT),
+            (Acts::SWITCH_RIGHT, Buttons::SWITCH_RIGHT),
+        ];
+        let own: &[(Acts, Buttons)] = match custom {
+            true => &[(Acts::CHOOSE, Buttons::A), (Acts::TAKE_BACK, Buttons::B), (Acts::OK, Buttons::START), (Acts::DETAILS, Buttons::R), (Acts::RUN, Buttons::L)],
+            false => &[(Acts::USE_CHIP, Buttons::A), (Acts::BUSTER, Buttons::B), (Acts::OPEN_CUSTOM, Buttons::L), (Acts::MENU, Buttons::START)],
+        };
+        BOTH.iter().chain(own).filter(|(act, _)| self.contains(*act)).map(|(_, button)| *button).collect()
+    }
+
+    /// The key of the custom screen's (`Player::press_key`) one of them is, past the hand's ten cells.
+    pub fn hand_key(self) -> Option<u8> {
+        [(Acts::CROSSES, 10), (Acts::SPECIAL, 11)].into_iter().find(|(act, _)| self.contains(*act)).map(|(_, key)| key)
+    }
+}
+
+impl Bound for Acts {
+    const ALL: &'static [Acts] = &[
+        Acts::UP,
+        Acts::DOWN,
+        Acts::LEFT,
+        Acts::RIGHT,
+        Acts::SWITCH_LEFT,
+        Acts::SWITCH_RIGHT,
+        Acts::BUILDS,
+        Acts::USE_CHIP,
+        Acts::BUSTER,
+        Acts::OPEN_CUSTOM,
+        Acts::MENU,
+        Acts::CHOOSE,
+        Acts::TAKE_BACK,
+        Acts::OK,
+        Acts::DETAILS,
+        Acts::CROSSES,
+        Acts::SPECIAL,
+        Acts::RUN,
     ];
 
     fn name(self) -> &'static str {
         match self {
-            Buttons::UP => "up",
-            Buttons::DOWN => "down",
-            Buttons::LEFT => "left",
-            Buttons::RIGHT => "right",
-            Buttons::A => "a",
-            Buttons::B => "b",
-            Buttons::L => "l",
-            Buttons::R => "r",
-            Buttons::START => "start",
-            Buttons::SELECT => "select",
-            Buttons::SWITCH_LEFT => "switch_left",
-            Buttons::SWITCH_RIGHT => "switch_right",
-            _ => unreachable!("{self:?} isn't one button"),
+            Acts::UP => "up",
+            Acts::DOWN => "down",
+            Acts::LEFT => "left",
+            Acts::RIGHT => "right",
+            Acts::SWITCH_LEFT => "switch_left",
+            Acts::SWITCH_RIGHT => "switch_right",
+            Acts::BUILDS => "builds",
+            Acts::USE_CHIP => "use_chip",
+            Acts::BUSTER => "buster",
+            Acts::OPEN_CUSTOM => "open_custom",
+            Acts::MENU => "menu",
+            Acts::CHOOSE => "choose",
+            Acts::TAKE_BACK => "take_back",
+            Acts::OK => "ok",
+            Acts::DETAILS => "details",
+            Acts::CROSSES => "crosses",
+            Acts::SPECIAL => "special",
+            Acts::RUN => "run",
+            _ => unreachable!("{self:?} isn't one act"),
         }
     }
 
-    /// The arrows move; Z is A, X is B, A is L, S is R; Enter is START, Backspace is SELECT; C and V switch to the
-    /// party panel's left and right buttons' members (EXE5 DS's Y and X: X is B's here). On a pad, as a Nintendo
-    /// pad's face buttons lie: the D-pad and the left stick, the east button A, the south button B, the shoulders,
-    /// Start and Back; the west and north buttons switch, left and right (the DS's Y and X; the user: "A should be
-    /// gamepad east, B should be gamepad south, navi change left should be gamepad west, navi change right be gamepad
-    /// north").
+    /// Z is A, X is B, A is L, S is R, Enter is START as each screen of the battle has them, and C and V switch navis
+    /// (EXE5 DS's Y and X: X is B's here). On a pad, as a Nintendo pad's face buttons lie: the east button A, the south
+    /// button B, the west and north buttons the switches, or beside the custom screen's cards the button there and the
+    /// form list.
     fn usual(self) -> Vec<Input> {
         let both = |key, button| vec![Input::key(key), Input::Button(button)];
         let way = |key, button, dir| vec![Input::key(key), Input::Button(button), Input::left_stick(dir)];
+        let trigger = |axis| Input::Axis { axis, dir: Dir::Positive };
         match self {
-            Buttons::UP => way("ArrowUp", Button::DPadUp, Direction::Up),
-            Buttons::DOWN => way("ArrowDown", Button::DPadDown, Direction::Down),
-            Buttons::LEFT => way("ArrowLeft", Button::DPadLeft, Direction::Left),
-            Buttons::RIGHT => way("ArrowRight", Button::DPadRight, Direction::Right),
-            Buttons::A => both("KeyZ", Button::East),
-            Buttons::B => both("KeyX", Button::South),
-            Buttons::L => both("KeyA", Button::LeftShoulder),
-            Buttons::R => both("KeyS", Button::RightShoulder),
-            Buttons::START => both("Enter", Button::Start),
-            Buttons::SELECT => both("Backspace", Button::Back),
-            Buttons::SWITCH_LEFT => both("KeyC", Button::West),
-            Buttons::SWITCH_RIGHT => both("KeyV", Button::North),
+            Acts::UP => way("ArrowUp", Button::DPadUp, Direction::Up),
+            Acts::DOWN => way("ArrowDown", Button::DPadDown, Direction::Down),
+            Acts::LEFT => way("ArrowLeft", Button::DPadLeft, Direction::Left),
+            Acts::RIGHT => way("ArrowRight", Button::DPadRight, Direction::Right),
+            Acts::SWITCH_LEFT => both("KeyC", Button::West),
+            Acts::SWITCH_RIGHT => both("KeyV", Button::North),
+            Acts::BUILDS => both("Tab", Button::Back),
+            Acts::USE_CHIP | Acts::CHOOSE => both("KeyZ", Button::East),
+            Acts::BUSTER => both("KeyX", Button::South),
+            Acts::OPEN_CUSTOM => vec![
+                Input::key("KeyA"),
+                Input::key("KeyS"),
+                Input::Button(Button::LeftShoulder),
+                Input::Button(Button::RightShoulder),
+                trigger(Axis::LeftTrigger),
+                trigger(Axis::RightTrigger),
+            ],
+            Acts::MENU | Acts::OK => both("Enter", Button::Start),
+            Acts::TAKE_BACK => vec![Input::key("KeyX"), Input::key("Backspace"), Input::Button(Button::South), Input::Button(Button::Back)],
+            Acts::DETAILS => both("KeyS", Button::RightShoulder),
+            Acts::CROSSES => both("Minus", Button::North),
+            Acts::SPECIAL => both("Equal", Button::West),
+            Acts::RUN => both("KeyA", Button::LeftShoulder),
             _ => Vec::new(),
         }
     }
@@ -186,14 +271,79 @@ pub fn key_name(code: KeyCode) -> String {
     format!("{code:?}")
 }
 
-/// What presses each of the battle's buttons: any keys and pads' inputs, as the player has them (tayne's, which Tango
+/// What does each of a battle's acts: any keys and pads' inputs, as the player has them (tayne's, which Tango
 /// has too), and what the menus make of them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
-pub struct Bindings(tayne::input::Bindings<Buttons>);
+pub struct Bindings(tayne::input::Bindings<Acts>);
+
+/// The GBA's buttons as settings before 0.34.15 bound them, with what they had at first, and what each act was of them.
+mod gba {
+    use super::*;
+
+    pub fn usual(button: &str) -> Vec<Input> {
+        let (key, pad) = match button {
+            "a" => ("KeyZ", Button::East),
+            "b" => ("KeyX", Button::South),
+            "l" => ("KeyA", Button::LeftShoulder),
+            "r" => ("KeyS", Button::RightShoulder),
+            "start" => ("Enter", Button::Start),
+            "select" => ("Backspace", Button::Back),
+            _ => return Vec::new(),
+        };
+        vec![Input::key(key), Input::Button(pad)]
+    }
+
+    pub fn of(act: Acts) -> &'static [&'static str] {
+        match act {
+            Acts::USE_CHIP | Acts::CHOOSE => &["a"],
+            Acts::BUSTER => &["b"],
+            Acts::TAKE_BACK => &["b", "select"],
+            Acts::OPEN_CUSTOM => &["l", "r"],
+            Acts::RUN => &["l"],
+            Acts::DETAILS => &["r"],
+            Acts::MENU | Acts::OK => &["start"],
+            Acts::BUILDS => &["select"],
+            _ => &[],
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Bindings {
+    /// An act the settings lack has what the GBA's button for it was bound to, if they are of before the acts and it was
+    /// bound anew; else its usual inputs, but for those that do something else where it is heard.
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let kept = std::collections::HashMap::<String, Vec<Input>>::deserialize(from)?;
+        let was = |act: Acts| {
+            let of = gba::of(act);
+            let now = |button: &str| kept.get(button).cloned().unwrap_or_else(|| gba::usual(button));
+            if of.iter().all(|button| now(button) == gba::usual(button)) {
+                return None;
+            }
+            // (Tab showed the builds whatever was bound; SELECT's own key didn't.)
+            let own = (act == Acts::BUILDS).then(|| Input::key("Tab"));
+            let inputs = of.iter().flat_map(|button| now(button)).filter(|input| act != Acts::BUILDS || !input.is_key());
+            Some(own.into_iter().chain(inputs).collect::<Vec<_>>())
+        };
+        let known: Vec<Option<Vec<Input>>> = Acts::ALL.iter().map(|act| kept.get(act.name()).cloned().or_else(|| was(*act))).collect();
+        let mut out = Bindings::default();
+        for (act, inputs) in Acts::ALL.iter().zip(&known) {
+            let taken = |input: &Input| {
+                let others = Acts::ALL.iter().zip(&known).filter(|(other, _)| (**other | *act).difference(Acts::ON_CUSTOM).is_empty());
+                others.filter_map(|(_, inputs)| inputs.as_ref()).any(|inputs| inputs.contains(input))
+            };
+            let inputs = inputs.clone().unwrap_or_else(|| act.usual().into_iter().filter(|input| !gba::of(*act).is_empty() || !taken(input)).collect());
+            while out.remove(*act, 0) {}
+            for input in inputs {
+                out.add(*act, input);
+            }
+        }
+        Ok(out)
+    }
+}
 
 impl std::ops::Deref for Bindings {
-    type Target = tayne::input::Bindings<Buttons>;
+    type Target = tayne::input::Bindings<Acts>;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -212,45 +362,49 @@ impl Bindings {
         *self == Bindings::default()
     }
 
-    /// The buttons a key presses.
-    pub fn of_key(&self, key: KeyCode) -> Buttons {
+    /// What a key does.
+    pub fn of_key(&self, key: KeyCode) -> Acts {
         self.pressed_by(&Input::Key(key_name(key))).collect()
     }
 
-    /// The buttons a pad's button presses.
-    pub fn of_pad(&self, button: Button) -> Buttons {
+    /// What a pad's button does.
+    pub fn of_pad(&self, button: Button) -> Acts {
         self.pressed_by(&Input::Button(button)).collect()
     }
 
-    /// The cap of the first key that presses a button; empty if none does.
-    pub fn key_cap(&self, bit: Buttons) -> String {
-        let key = self.of(bit).iter().find_map(|input| match input {
+    /// The cap of the first key that does `act`; empty if none does.
+    pub fn key_cap(&self, act: Acts) -> String {
+        let key = self.of(act).iter().find_map(|input| match input {
             Input::Key(name) => Some(tayne::input::key_cap(name)),
             _ => None,
         });
         key.unwrap_or_default()
     }
 
-    /// The cap of the key at a place of the number row ([`row_place`]); empty where the player has bound it to a button.
+    /// The cap of a key of the custom screen's (`Player::press_key`): the number row's for the hand's cells, empty where
+    /// the player has bound it ([`row_place`]), then those of the acts that are the others' ([`Acts::hand_key`]).
     pub fn row_cap(&self, place: u8) -> String {
+        if let Some(act) = hand_act(place) {
+            return self.key_cap(act);
+        }
         let key = NUMBER_ROW.get(place as usize).filter(|&&key| self.of_key(key).is_empty());
         key.map(|&key| tayne::input::key_cap(&key_name(key))).unwrap_or_default()
     }
 
-    /// How the hints draw the first of a pad's inputs that presses a button.
-    pub fn pad_face(&self, bit: Buttons) -> nettai_ui::PadButton {
-        self.of(bit).iter().find(|input| !input.is_key()).map_or(nettai_ui::PadButton::None, input_face)
+    /// How the hints draw the first of a pad's inputs that does `act`.
+    pub fn pad_face(&self, act: Acts) -> nettai_ui::PadButton {
+        self.of(act).iter().find(|input| !input.is_key()).map_or(nettai_ui::PadButton::None, input_face)
     }
 
-    /// The pad's button that confirms in the menus: the first bound to A alone that isn't a direction of the D-pad (the
-    /// menus' own); else the east button (A's at first).
+    /// The pad's button that confirms in the menus: the first bound to the custom screen's Choose, and to nothing else there, that isn't a direction of the D-pad (the
+    /// menus' own); else the east button (its at first).
     pub fn confirm_button(&self) -> Button {
-        self.menu_button(Buttons::A).unwrap_or(Button::East)
+        self.menu_button(Acts::CHOOSE).unwrap_or(Button::East)
     }
 
-    /// The pad's button that goes back in the menus: the first bound to B alone, else the south button (B's at first).
+    /// The pad's button that goes back in the menus: the first bound so to Take back, else the south button (its at first).
     pub fn back_button(&self) -> Button {
-        self.menu_button(Buttons::B).unwrap_or(Button::South)
+        self.menu_button(Acts::TAKE_BACK).unwrap_or(Button::South)
     }
 
     /// The pad's button that deletes in the menus (a build, a chip from its slot): the west or the east face
@@ -260,16 +414,16 @@ impl Bindings {
         if taken.contains(&Button::East) { Button::West } else { Button::East }
     }
 
-    fn menu_button(&self, bit: Buttons) -> Option<Button> {
-        self.of(bit).iter().find_map(|input| match input {
-            Input::Button(button) if direction(*button).is_none() && self.of_pad(*button) == bit => Some(*button),
+    fn menu_button(&self, act: Acts) -> Option<Button> {
+        self.of(act).iter().find_map(|input| match input {
+            Input::Button(button) if direction(*button).is_none() && self.of_pad(*button) & Acts::ON_CUSTOM == act => Some(*button),
             _ => None,
         })
     }
 
-    /// What a pad's button asks of the menus: the D-pad moves; the buttons bound to A, B, L, R and START are
-    /// confirm, back, previous, next and the menu (`Action::Menu`); of the rest, north is a screen's second
-    /// action and the face button left of A and B deletes.
+    /// What a pad's button asks of the menus: the D-pad moves; the buttons bound to Choose, Take back, Ask to run,
+    /// Chip details and the menu are confirm, back, previous, next and the menu (`Action::Menu`); of the rest, north is a screen's second
+    /// action and the face button left of the first two deletes.
     pub fn pad_action(&self, button: Button) -> Option<Action> {
         if let Some(dir) = direction(button) {
             return Some(move_of(dir));
@@ -297,10 +451,16 @@ fn move_of(dir: Direction) -> Action {
     }
 }
 
-/// What a pad's input bound to `buttons` asks of the menus, for being bound to L, R or START.
-fn menu_of(buttons: Buttons) -> Option<Action> {
-    let of = [(Buttons::L, Action::Previous), (Buttons::R, Action::Next), (Buttons::START, Action::Menu)];
-    of.into_iter().find(|(bit, _)| buttons.contains(*bit)).map(|(_, action)| action)
+/// What an input bound to `acts` asks of the menus: what the custom screen has on the GBA's L and R (Ask to run, Chip
+/// details) is previous and next.
+fn menu_of(acts: Acts) -> Option<Action> {
+    let of = [(Acts::RUN, Action::Previous), (Acts::DETAILS, Action::Next), (Acts::MENU, Action::Menu)];
+    of.into_iter().find(|(act, _)| acts.contains(*act)).map(|(_, action)| action)
+}
+
+/// The act that is key `key` of the custom screen's ([`Acts::hand_key`]).
+pub fn hand_act(key: u8) -> Option<Acts> {
+    [Acts::CROSSES, Acts::SPECIAL].into_iter().find(|act| act.hand_key() == Some(key))
 }
 
 /// A key pressed, as a screen may want it for itself (`Screen::key`): where it is on the keyboard, what it
@@ -336,6 +496,51 @@ pub fn pad_face(button: Button) -> nettai_ui::PadButton {
         Button::LeftShoulder | Button::RightShoulder => PadButton::Shoulders,
         Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight => PadButton::Move,
         _ => PadButton::None,
+    }
+}
+
+/// How the controls draw a pad's input.
+pub fn pad_input(input: &Input) -> nettai_ui::PadInput {
+    use nettai_ui::{PadIcon, PadInput};
+    let of = |icon, way, text: &str| PadInput { icon, way, text: text.into() };
+    let side = |left| if left { "L" } else { "R" };
+    match input {
+        Input::Key(_) => PadInput::default(),
+        Input::Button(button) => match button {
+            Button::North => of(PadIcon::Face, 0, ""),
+            Button::East => of(PadIcon::Face, 1, ""),
+            Button::South => of(PadIcon::Face, 2, ""),
+            Button::West => of(PadIcon::Face, 3, ""),
+            Button::DPadUp => of(PadIcon::Dpad, 0, ""),
+            Button::DPadRight => of(PadIcon::Dpad, 1, ""),
+            Button::DPadDown => of(PadIcon::Dpad, 2, ""),
+            Button::DPadLeft => of(PadIcon::Dpad, 3, ""),
+            Button::LeftShoulder | Button::RightShoulder => of(PadIcon::Shoulder, -1, side(*button == Button::LeftShoulder)),
+            Button::LeftStick | Button::RightStick => of(PadIcon::StickPress, -1, side(*button == Button::LeftStick)),
+            Button::Start => of(PadIcon::Start, -1, ""),
+            Button::Back => of(PadIcon::Select, -1, ""),
+            Button::Guide => of(PadIcon::Home, -1, ""),
+            Button::LeftPaddle1 => of(PadIcon::Other, -1, "P1"),
+            Button::RightPaddle1 => of(PadIcon::Other, -1, "P2"),
+            Button::LeftPaddle2 => of(PadIcon::Other, -1, "P3"),
+            Button::RightPaddle2 => of(PadIcon::Other, -1, "P4"),
+            Button::Misc1 => of(PadIcon::Other, -1, "M1"),
+            Button::Misc2 => of(PadIcon::Other, -1, "M2"),
+            Button::Misc3 => of(PadIcon::Other, -1, "M3"),
+            Button::Misc4 => of(PadIcon::Other, -1, "M4"),
+            Button::Misc5 => of(PadIcon::Other, -1, "M5"),
+            Button::Misc6 => of(PadIcon::Other, -1, "M6"),
+            Button::Touchpad => of(PadIcon::Other, -1, "TP"),
+        },
+        Input::Axis { axis, dir } => {
+            let plus = *dir == Dir::Positive;
+            match axis {
+                Axis::LeftX | Axis::RightX => of(PadIcon::Stick, if plus { 1 } else { 3 }, side(*axis == Axis::LeftX)),
+                Axis::LeftY | Axis::RightY => of(PadIcon::Stick, if plus { 2 } else { 0 }, side(*axis == Axis::LeftY)),
+                Axis::LeftTrigger => of(PadIcon::Trigger, -1, "L2"),
+                Axis::RightTrigger => of(PadIcon::Trigger, -1, "R2"),
+            }
+        }
     }
 }
 
@@ -409,9 +614,8 @@ fn fixed_action(code: KeyCode, shift: bool) -> Option<Action> {
     })
 }
 
-/// The number row's keys as the custom screen takes them (`Player::press_key`): 1 to 0 for the hand's ten cells, then two
-/// for the buttons beside it.
-const NUMBER_ROW: [KeyCode; 12] = [
+/// The number row's keys as the custom screen takes them (`Player::press_key`): 1 to 0 for the hand's ten cells.
+const NUMBER_ROW: [KeyCode; 10] = [
     KeyCode::Digit1,
     KeyCode::Digit2,
     KeyCode::Digit3,
@@ -422,8 +626,6 @@ const NUMBER_ROW: [KeyCode; 12] = [
     KeyCode::Digit8,
     KeyCode::Digit9,
     KeyCode::Digit0,
-    KeyCode::Minus,
-    KeyCode::Equal,
 ];
 
 /// A key's place in the number row; none: it isn't one of its.
@@ -442,26 +644,21 @@ pub fn menu_action(code: KeyCode, shift: bool, bindings: &Bindings) -> Option<Ac
     menu_of(bindings.of_key(code)).filter(|action| *action != Action::Menu)
 }
 
-/// The keys held, as GBA buttons, and when each press came (for the latency figures).
+/// What the keys held do, and when each press came (for the latency figures).
 #[derive(Default)]
 pub struct Keys {
-    pub held: Buttons,
+    pub held: Acts,
     down: Down,
     /// The presses since the last tick, when each came.
     pub pressed: Vec<Instant>,
-    /// Tab is held: in an online match, both builds show while it is (no button is bound to it).
-    pub tab: bool,
     /// The key held that repeats in the menus (a move, a scroll), on the app's clock (`App::repeat_key`).
     pub moving: Held<KeyCode>,
 }
 
 impl Keys {
-    /// A key of the window, pressed or let go: the buttons it is bound to follow it. (Whatever has the keys, so none
+    /// A key of the window, pressed or let go: what it is bound to follows it. (Whatever has the keys, so none
     /// sticks.)
     pub fn key(&mut self, bindings: &Bindings, code: KeyCode, pressed: bool, at: Instant) {
-        if code == KeyCode::Tab {
-            self.tab = pressed;
-        }
         self.down.key(key_name(code), pressed);
         let was = self.held;
         self.held = bindings.held(&self.down).collect();
@@ -472,9 +669,8 @@ impl Keys {
 
     /// Every key let go (the window lost the keyboard, the bindings changed).
     pub fn release(&mut self) {
-        self.held = Buttons::empty();
+        self.held = Acts::empty();
         self.down.clear();
-        self.tab = false;
         self.moving.stop();
     }
 }
@@ -493,8 +689,8 @@ pub struct PadEvents {
     pub buttons: Vec<Button>,
     /// What was pressed, or moved far enough to be meant, for a binding that is asked for.
     pub meant: Vec<Input>,
-    /// The GBA buttons newly pressed, as bound.
-    pub pressed: Buttons,
+    /// What was newly pressed does, as bound.
+    pub pressed: Acts,
     /// When the first press came.
     pub at: Option<Instant>,
 }
@@ -529,13 +725,13 @@ impl Pad {
     }
 
     /// What the pad `id` holds, as `bindings` has it.
-    fn held_on(&self, bindings: &Bindings, id: Id) -> Buttons {
+    fn held_on(&self, bindings: &Bindings, id: Id) -> Acts {
         bindings.pressed(|input| self.down.pad_has(id, input)).collect()
     }
 
-    /// The GBA buttons the player's pads hold, as `bindings` has them.
-    pub fn held(&self, bindings: &Bindings) -> Buttons {
-        self.pads.iter().filter(|id| !self.dummys(**id)).fold(Buttons::empty(), |held, id| held | self.held_on(bindings, *id))
+    /// What the player's pads hold does, as `bindings` has them.
+    pub fn held(&self, bindings: &Bindings) -> Acts {
+        self.pads.iter().filter(|id| !self.dummys(**id)).fold(Acts::empty(), |held, id| held | self.held_on(bindings, *id))
     }
 
     /// How fast the player's pads' right sticks scroll, in units a second (down positive; the one tilted
@@ -546,8 +742,8 @@ impl Pad {
         (past > 0.0).then(|| tilt.signum() * past * past * TILT_SPEED)
     }
 
-    /// The GBA buttons practice's dummy's pad holds, while there is one (the second used, while it is apart).
-    pub fn second(&self, bindings: &Bindings) -> Option<Buttons> {
+    /// What practice's dummy's pad holds does, while there is one (the second used, while it is apart).
+    pub fn second(&self, bindings: &Bindings) -> Option<Acts> {
         let id = *self.pads.get(1).filter(|_| self.apart)?;
         Some(self.held_on(bindings, id))
     }
@@ -960,11 +1156,11 @@ mod tests {
         assert_eq!(at(&b, KeyCode::Backspace), Some(Action::Delete));
         // A bound to Enter too: Enter still confirms, and Z is nothing to the menus.
         let mut enter = Bindings::default();
-        enter.add(Buttons::A, Input::key("Enter"));
+        enter.add(Acts::CHOOSE, Input::key("Enter"));
         assert_eq!((at(&enter, KeyCode::Enter), at(&enter, KeyCode::KeyZ)), (Some(Action::Confirm), None));
         // L on an arrow: the arrow moves.
         let mut up = Bindings::default();
-        up.add(Buttons::L, Input::key("ArrowUp"));
+        up.add(Acts::RUN, Input::key("ArrowUp"));
         assert_eq!(at(&up, KeyCode::ArrowUp), Some(Action::Up));
     }
 
@@ -988,12 +1184,12 @@ mod tests {
             b.add(bit, Input::Button(button));
         };
         let mut south = Bindings::default();
-        only(&mut south, Buttons::A, Button::South);
-        only(&mut south, Buttons::B, Button::East);
+        only(&mut south, Acts::CHOOSE, Button::South);
+        only(&mut south, Acts::TAKE_BACK, Button::East);
         assert_eq!((at(&south, Button::South), at(&south, Button::East), at(&south, Button::West)), (Some(Action::Confirm), Some(Action::Back), Some(Action::Delete)));
         // A on the D-pad: it moves, and east confirms.
         let mut pad = Bindings::default();
-        only(&mut pad, Buttons::A, Button::DPadUp);
+        only(&mut pad, Acts::CHOOSE, Button::DPadUp);
         assert_eq!((at(&pad, Button::DPadUp), pad.confirm_button()), (Some(Action::Up), Button::East));
     }
 
@@ -1001,25 +1197,25 @@ mod tests {
     #[test]
     fn two_keys_hold_one_button() {
         let (mut b, now) = (Bindings::default(), Instant::now());
-        b.add(Buttons::A, Input::key("Space"));
+        b.add(Acts::SWITCH_LEFT, Input::key("Space"));
         let mut keys = Keys::default();
-        keys.key(&b, KeyCode::KeyZ, true, now);
+        keys.key(&b, KeyCode::KeyC, true, now);
         keys.key(&b, KeyCode::Space, true, now);
-        keys.key(&b, KeyCode::KeyZ, false, now);
-        assert_eq!((keys.held, keys.pressed.len()), (Buttons::A, 1));
+        keys.key(&b, KeyCode::KeyC, false, now);
+        assert_eq!((keys.held, keys.pressed.len()), (Acts::SWITCH_LEFT, 1));
         keys.key(&b, KeyCode::Space, false, now);
-        assert_eq!(keys.held, Buttons::empty());
+        assert_eq!(keys.held, Acts::empty());
     }
 
     /// A trigger bound to L is the menus' previous, once each pull; the left stick moves in them.
     #[test]
     fn triggers_and_sticks_act_in_the_menus() {
         let (mut bindings, now) = (Bindings::default(), Instant::now());
-        bindings.add(Buttons::L, Input::Axis { axis: Axis::LeftTrigger, dir: Dir::Positive });
+        bindings.add(Acts::RUN, Input::Axis { axis: Axis::LeftTrigger, dir: Dir::Positive });
         let mut pad = Pad::default();
         let mut moved = |axis, to| pad.take(vec![anypad::Event { pad: Id(1), kind: EventKind::Moved(axis, to) }], &bindings, now);
         let pulled = moved(Axis::LeftTrigger, 0.9);
-        assert_eq!((pulled.actions, pulled.pressed), (vec![Action::Previous], Buttons::L));
+        assert_eq!((pulled.actions, pulled.pressed), (vec![Action::Previous], Acts::RUN | Acts::OPEN_CUSTOM));
         assert!(moved(Axis::LeftTrigger, 1.0).actions.is_empty(), "pulled further");
         assert_eq!(moved(Axis::LeftY, -0.9).actions, [Action::Up]);
     }
@@ -1053,14 +1249,57 @@ mod tests {
             let pressed = pad.take(events, &bindings, now).pressed;
             (pressed, pad.held(&bindings), pad.second(&bindings))
         };
-        let none = Buttons::empty();
+        let none = Acts::empty();
+        let (a, b) = (Acts::USE_CHIP | Acts::CHOOSE, Acts::BUSTER | Acts::TAKE_BACK);
         let came = [idle, second, first].map(|id| (id, EventKind::Connected));
         assert_eq!(take(&came), (none, none, None));
         assert_eq!(take(&[(idle, EventKind::Moved(Axis::LeftX, 0.1))]), (none, none, None), "its stick stirs");
-        assert_eq!(take(&[(first, EventKind::Pressed(Button::East))]), (Buttons::A, Buttons::A, None));
-        assert_eq!(take(&[(second, EventKind::Moved(Axis::LeftX, -1.0))]), (none, Buttons::A, Some(Buttons::LEFT)));
-        assert_eq!(take(&[(first, EventKind::Released(Button::East)), (second, EventKind::Pressed(Button::South))]), (none, none, Some(Buttons::LEFT | Buttons::B)));
-        assert_eq!(take(&[(first, EventKind::Disconnected)]), (none, Buttons::LEFT | Buttons::B, None), "the only one left is the player's");
+        assert_eq!(take(&[(first, EventKind::Pressed(Button::East))]), (a, a, None));
+        assert_eq!(take(&[(second, EventKind::Moved(Axis::LeftX, -1.0))]), (none, a, Some(Acts::LEFT)));
+        assert_eq!(take(&[(first, EventKind::Released(Button::East)), (second, EventKind::Pressed(Button::South))]), (none, none, Some(Acts::LEFT | b)));
+        assert_eq!(take(&[(first, EventKind::Disconnected)]), (none, Acts::LEFT | b, None), "the only one left is the player's");
+    }
+
+    /// Settings of the GBA's buttons play as they did: what was bound anew is what each act of that button has, and an
+    /// act that is new gives way to it.
+    #[test]
+    fn settings_of_the_gbas_buttons_are_kept() {
+        let read = |text: &str| toml::from_str::<Bindings>(text).unwrap();
+        let key = |name: &str| format!("{{ kind = \"key\", value = \"{name}\" }}");
+        let pad = |name: &str| format!("{{ kind = \"button\", value = \"{name}\" }}");
+        assert_eq!(read(""), Bindings::default());
+        let usual = format!("a = [{}, {}]\nselect = [{}, {}]\n", key("KeyZ"), pad("east"), key("Backspace"), pad("select"));
+        assert_eq!(read(&usual), Bindings::default());
+
+        let b = read(&format!("a = [{}, {}]\nl = [{}]\n", key("KeyJ"), pad("west"), key("Equal")));
+        let j = [Input::key("KeyJ"), Input::Button(Button::West)];
+        assert_eq!((b.of(Acts::USE_CHIP), b.of(Acts::CHOOSE)), (&j[..], &j[..]));
+        assert_eq!(b.of(Acts::RUN), [Input::key("Equal")]);
+        assert_eq!(b.of(Acts::OPEN_CUSTOM), [Input::key("Equal"), Input::key("KeyS"), Input::Button(Button::RightShoulder)]);
+        assert_eq!(b.of(Acts::SPECIAL), [], "both of its own choose or run");
+        assert_eq!(b.of(Acts::CROSSES), Acts::CROSSES.usual());
+        assert_eq!(b.of(Acts::SWITCH_LEFT), Acts::SWITCH_LEFT.usual());
+        // Written, they are of the acts, and read back the same.
+        assert_eq!(read(&toml::to_string(&b).unwrap()), b);
+    }
+
+    /// At first the keys and the pad's buttons are the GBA's on both of the battle's screens.
+    #[test]
+    fn the_usual_inputs_are_the_gbas_buttons() {
+        let b = Bindings::default();
+        for (key, pad, button) in [
+            (KeyCode::KeyZ, Button::East, Buttons::A),
+            (KeyCode::KeyX, Button::South, Buttons::B),
+            (KeyCode::KeyA, Button::LeftShoulder, Buttons::L),
+            (KeyCode::Enter, Button::Start, Buttons::START),
+            (KeyCode::ArrowUp, Button::DPadUp, Buttons::UP),
+        ] {
+            for custom in [false, true] {
+                assert_eq!((b.of_key(key).buttons(custom), b.of_pad(pad).buttons(custom)), (button, button), "{key:?}");
+            }
+        }
+        assert_eq!(b.of_key(KeyCode::KeyS).buttons(true), Buttons::R);
+        assert_eq!((b.of_key(KeyCode::Minus).hand_key(), b.of_pad(Button::West).hand_key()), (Some(10), Some(11)));
     }
 
     /// The right stick scrolls past its dead zone, up negative, faster the further it is tilted; the dummy's pad's

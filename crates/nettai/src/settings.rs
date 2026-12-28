@@ -210,7 +210,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::Buttons;
+    use crate::input::Acts;
     use tayne::input::Input;
 
     /// The UI's scale is one of those offered, whatever the file says, and at first the window's fit.
@@ -238,8 +238,8 @@ mod tests {
             ..Settings::default()
         };
         s.remembered.insert("play.build.exe6".into(), "Falzar heat".into());
-        s.bindings.add(Buttons::A, Input::key("KeyJ"));
-        s.bindings.remove(Buttons::SWITCH_LEFT, 1);
+        s.bindings.add(Acts::USE_CHIP, Input::key("KeyJ"));
+        s.bindings.remove(Acts::SWITCH_LEFT, 1);
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();

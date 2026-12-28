@@ -18,7 +18,7 @@
 use nettai_ui::Control;
 use crate::control;
 use crate::errors::UserError;
-use crate::input::Buttons;
+use crate::input::{Acts, Buttons};
 use crate::nav::Key;
 use crate::screens::ScreenId;
 use crate::shell::Shell;
@@ -160,6 +160,17 @@ impl Battle {
     /// Whether the battle has the keys: it runs, and nothing is over it.
     pub fn playing(&self) -> bool {
         !self.menu && !self.over && !self.covered
+    }
+
+    /// The player's custom screen is up: the keys and the pads do what they do there ([`Acts::buttons`]).
+    pub fn on_custom(&self) -> bool {
+        let battle = self.stage.player.battle();
+        battle.round.mode == nettai_battle::battle::mode::CUSTOM || battle.presented(self.viewer).is_some()
+    }
+
+    /// The player has partners to switch to.
+    pub fn has_partners(&self) -> bool {
+        nettai_frontend::party::view(self.stage.player.battle(), self.viewer).is_some()
     }
 
     pub fn menu_open(&self) -> bool {
@@ -485,7 +496,7 @@ impl Shell {
     pub(crate) fn run_battle(&mut self, now: Instant, samples: &mut Vec<[f32; 2]>) -> (Option<u32>, Option<(ScreenId, BattleEvent)>) {
         let Some(mut b) = self.battle.take() else { return (None, None) };
         b.hold.before(b.menu, &mut b.stage.player);
-        let held = if b.playing() && !b.kept && self.dialog.is_none() { self.keys.held | self.pad.held(&self.bindings) | self.touch.held() } else { Buttons::empty() };
+        let held = if b.playing() && !b.kept && self.dialog.is_none() { (self.keys.held | self.pad.held(&self.bindings)).buttons(b.on_custom()) | self.touch.held() } else { Buttons::empty() };
         // The deck round it, where it is played on one.
         let ui = self.ui();
         let deck = ui.global::<nettai_ui::DeckView>();
@@ -515,9 +526,9 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
-        let keys = [Buttons::SWITCH_LEFT, Buttons::SWITCH_RIGHT].map(|bit| nettai_ui::Hint {
-            key: self.bindings.key_cap(bit).into(),
-            pad: self.bindings.pad_face(bit),
+        let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| nettai_ui::Hint {
+            key: self.bindings.key_cap(act).into(),
+            pad: self.bindings.pad_face(act),
             ..Default::default()
         });
         // (As wide as the widest place of one: the classic layout's.)

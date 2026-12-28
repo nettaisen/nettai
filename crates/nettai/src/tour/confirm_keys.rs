@@ -9,7 +9,7 @@
 
 use nettai_ui::Control;
 use super::{Pair, SETTLE, Step, Tour};
-use crate::input::Buttons;
+use crate::input::Acts;
 use crate::errors::UserError;
 use crate::input::Bindings;
 use tayne::input::Input;
@@ -140,9 +140,9 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
         SETTLE,
         step(|app| {
             let mut bindings = Bindings::default();
-            while bindings.remove(Buttons::A, 0) {}
-            while bindings.remove(Buttons::SWITCH_LEFT, 0) {}
-            bindings.add(Buttons::A, Input::Button(Button::West));
+            while bindings.remove(Acts::CHOOSE, 0) {}
+            while bindings.remove(Acts::SPECIAL, 0) {}
+            bindings.add(Acts::CHOOSE, Input::Button(Button::West));
             app.shell.set_bindings(bindings);
         }),
     );

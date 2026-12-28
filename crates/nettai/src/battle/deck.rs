@@ -7,7 +7,7 @@ use super::dimming::{DimmingBand, Shown};
 use crate::builds::Kit;
 use crate::builds::portraits::Whose;
 use crate::games::Names;
-use crate::input::{Bindings, Buttons, TouchPad};
+use crate::input::{Acts, Bindings, Buttons, TouchPad, hand_act};
 use crate::nav::Rect;
 use nettai_battle::Battle;
 use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
@@ -594,9 +594,9 @@ impl DeckState {
         let content = &b.content;
         let names = Names::of(content, made.graphics);
         let pictures = &made.kit.pictures;
-        let hint = |bit: Buttons| match room.touch {
+        let hint = |act: Acts| match room.touch {
             true => Hint::default(),
-            false => Hint { key: made.bindings.key_cap(bit).into(), pad: made.bindings.pad_face(bit), ..Default::default() },
+            false => Hint { key: made.bindings.key_cap(act).into(), pad: made.bindings.pad_face(act), ..Default::default() },
         };
         let mut out = DeckItem {
             x: i.at.x,
@@ -659,6 +659,7 @@ impl DeckState {
         // (Its key of the number row, in a window.)
         if let (Outline::Wide, false, Some(place)) = (room.shape, room.touch, i.key) {
             out.hint.key = made.bindings.row_cap(place).into();
+            out.hint.pad = hand_act(place).map(|act| made.bindings.pad_face(act)).unwrap_or_default();
         }
         out.kind = match i.kind {
             Kind::Me => {
@@ -705,16 +706,16 @@ impl DeckState {
             Kind::FormTab => DeckKind::FormTab,
             Kind::Form => DeckKind::Form,
             Kind::Ok => {
-                out.hint = hint(Buttons::START);
+                out.hint = hint(Acts::OK);
                 DeckKind::Ok
             }
             Kind::Waiting => DeckKind::Waiting,
             Kind::Custom => {
-                out.hint = hint(Buttons::L);
+                out.hint = hint(Acts::OPEN_CUSTOM);
                 DeckKind::Custom
             }
             Kind::Next => {
-                out.hint = hint(Buttons::A);
+                out.hint = hint(Acts::USE_CHIP);
                 DeckKind::Next
             }
             Kind::Buster => DeckKind::Buster,
@@ -783,7 +784,7 @@ impl DeckState {
     }
 
     /// The keys or a gamepad hold something: they are what is played with.
-    pub fn keyed(&mut self, keys: Buttons, pad: Buttons) {
+    pub fn keyed(&mut self, keys: Acts, pad: Acts) {
         self.keyed |= !(keys | pad).is_empty();
         self.padded = !pad.is_empty() || (self.padded && keys.is_empty());
     }

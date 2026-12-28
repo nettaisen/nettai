@@ -21,7 +21,7 @@ import { MenuOverlay } from "battle.slint";
 import { DeckView } from "../deck.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { BindingRow } from "@tayne/bindings.slint";
+import { Bindings } from "../bindings.slint";
 import { SettingsView } from "settings.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
@@ -225,6 +225,9 @@ export global PlayView {
     out property <string> connecting: @tr("Connecting…");
     // The match menu's footer's words (`match-keys`).
     out property <string> move-word: @tr("Move");
+    out property <string> use-chip-word: @tr("Use chip");
+    out property <string> buster-word: @tr("Buster");
+    out property <string> custom-word: @tr("Custom screen");
     out property <string> show-builds-word: @tr("Show builds");
     out property <string> menu-word: @tr("Menu");
     out property <string> new-name: @tr("New build");
@@ -1671,7 +1674,6 @@ export component JoinedNotice inherits Rectangle {
 // "the menu footer should show in-game controls"), and Tab (Select on a pad) shows both builds over it as in the
 // match.
 export component MatchMenu inherits MenuOverlay {
-    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), "A", "B", "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right")];
     title: PlayView.page == MatchPage.controls ? I18n.upper(@tr("Controls")) : PlayView.page == MatchPage.settings ? I18n.upper(@tr("Settings")) : I18n.upper(@tr("Menu"));
     note: PlayView.page == MatchPage.menu ? @tr("The match keeps running") : "";
     side: PlayView.page != MatchPage.menu;
@@ -1732,19 +1734,17 @@ export component MatchMenu inherits MenuOverlay {
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
             nav: Control.menu-keys-page;
-            content-height: root.actions.length * 44px;
-            for action[i] in root.actions: BindingRow {
+            content-height: rows.height;
+            rows := Bindings {
                 x: 0;
-                y: i * 44px;
+                y: 0;
                 width: root.inner-width;
                 nav: Control.menu-keys-binding;
-                nav-index: i;
-                name: action;
-                caps: SettingsView.bindings[i].caps;
-                held: SettingsView.held[i];
-                asking: SettingsView.asking == i;
-                ask: @tr("Press a key or button");
-                column: root.inner-width - 232px;
+                names: SettingsView.acts;
+                bindings: SettingsView.bindings;
+                asking: SettingsView.asking;
+                ask: SettingsView.ask;
+                column: 200px;
             }
         }
 

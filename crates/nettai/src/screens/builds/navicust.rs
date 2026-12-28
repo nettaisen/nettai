@@ -64,7 +64,7 @@
 use nettai_ui::Control;
 use crate::control::Part;
 use crate::builds::grid::{self, Edit, GridData, Held, tone};
-use crate::input::Buttons;
+use crate::input::Acts;
 use crate::builds::overview;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
@@ -1104,8 +1104,8 @@ impl Tab for Navicust {
         }
         let bound = shell.bindings.of_key(key.code);
         match key.code {
-            _ if bound.contains(Buttons::L) => self.turn(shell, draft, false),
-            _ if bound.contains(Buttons::R) => self.turn(shell, draft, true),
+            _ if bound.contains(Acts::RUN) => self.turn(shell, draft, false),
+            _ if bound.contains(Acts::DETAILS) => self.turn(shell, draft, true),
             KeyCode::KeyC if !key.repeat => self.compress(shell, draft),
             KeyCode::KeyC => {}
             _ => return false,

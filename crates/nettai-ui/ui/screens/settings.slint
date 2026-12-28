@@ -5,16 +5,11 @@
 
 import { Theme, Audit, I18n } from "../theme.slint";
 import { Control } from "../nav.slint";
-import { BindingCap, BindingRow } from "@tayne/bindings.slint";
+import { Binding, Bindings } from "../bindings.slint";
 import { Shell, Page, PadButton } from "../shell.slint";
 import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
-
-// What presses one of the battle's buttons.
-export struct Binding {
-    caps: [BindingCap],
-}
 
 // What the settings show: src/screens/settings.rs sets these.
 export global SettingsView {
@@ -42,13 +37,20 @@ export global SettingsView {
     // The custom screen takes the mouse and touch.
     in property <bool> battle-deck;
     in property <bool> custom-pointer;
-    // What presses each of the battle's buttons, in their order, and which of them are held.
+    // What a battle's acts are called, in the controls' order (settings.rs's `ROWS`), and what each is bound to.
+    out property <[string]> acts: [
+        @tr("Move"), @tr("Navi change left"), @tr("Navi change right"), @tr("Show both builds"),
+        @tr("Use chip"), @tr("Buster"), @tr("Open custom screen"), @tr("Open menu"),
+        @tr("Choose"), @tr("Take back"), "OK", @tr("Chip details"), @tr("Cross list"), @tr("Beast Out or Unite"), @tr("Ask to run"), @tr("Chips by number"),
+    ];
     in property <[Binding]> bindings;
-    in property <[bool]> held;
-    // The one a key or a pad's button is being asked for, or -1.
+    // The cell a key or a pad's button is being asked for, or -1, and which way of Move's it is for, or -1.
     in property <int> asking: -1;
-    // The words of a binding's list, and of a pad's inputs that have no cap of their own.
-    out property <string> add-binding: @tr("Add a key or button");
+    in property <int> asking-way: -1;
+    out property <string> ask: root.asking-way == 0 ? @tr("Press Up") : root.asking-way == 1 ? @tr("Press Down") : root.asking-way == 2 ? @tr("Press Left") : root.asking-way == 3 ? @tr("Press Right") : mod(root.asking, 2) == 0 ? @tr("Press a key") : @tr("Press a button");
+    // The words of a binding's list, and of a pad's inputs.
+    out property <string> add-key: @tr("Add a key");
+    out property <string> add-button: @tr("Add a button");
     out property <string> south: @tr("Bottom button");
     out property <string> east: @tr("Right button");
     out property <string> west: @tr("Left button");
@@ -129,8 +131,6 @@ component SettingLabel inherits Rectangle {
 
 component SettingsPage inherits Page {
     property <[string]> groups: [@tr("General"), @tr("Video"), @tr("Enhancements"), @tr("Audio"), @tr("Online"), @tr("Controls"), @tr("About")];
-    // (A pad's A and B are the menus' confirm and back too: they say so. The keyboard's are Enter and Esc.)
-    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), @tr("A · Pad confirms"), @tr("B · Pad goes back"), "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right")];
     // (A phone has the page alone.)
     property <[string]> shown-groups: Theme.phone ? [] : root.groups;
     property <length> list-width: Theme.phone ? 0px : Theme.sideways ? 172px : 260px;
@@ -545,15 +545,14 @@ component SettingsPage inherits Page {
                     text: I18n.upper(@tr("Controls"));
                 }
 
-                for action[i] in root.actions: BindingRow {
+                Bindings {
                     nav: Control.set-binding;
-                    nav-index: i;
-                    name: action;
-                    caps: SettingsView.bindings[i].caps;
-                    held: SettingsView.held[i];
-                    asking: SettingsView.asking == i;
-                    ask: @tr("Press a key or button");
-                    column: root.control-x;
+                    names: SettingsView.acts;
+                    bindings: SettingsView.bindings;
+                    asking: SettingsView.asking;
+                    ask: SettingsView.ask;
+                    // (What a cell shows is 8 in from its side.)
+                    column: root.control-x - 8px;
                 }
 
                 // (The modern layout is always played by them.)

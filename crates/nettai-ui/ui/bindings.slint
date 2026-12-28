@@ -1,0 +1,300 @@
+// The controls: what each of a battle's acts is bound to, the keyboard's and a pad's beside each other. Settings and the
+// match's menu both have them (src/screens/settings.rs sets what they show).
+
+import { Theme, I18n } from "theme.slint";
+import { Control, Focusable } from "nav.slint";
+import { GroupTitle, Value } from "widgets.slint";
+import { FaceButton, PadButton } from "@tayne/hints.slint";
+import { KeyCap } from "@tayne/controls.slint";
+import { RowBack } from "@tayne/rows.slint";
+
+// What a pad's input is drawn as.
+export enum PadIcon {
+    // One of the four face buttons, by its place (`way`).
+    face,
+    dpad,
+    // Leant, or pressed in.
+    stick,
+    stick-press,
+    shoulder,
+    trigger,
+    start,
+    select,
+    home,
+    // Another, by the letters on it.
+    other,
+}
+
+// One of a pad's inputs: what it is drawn as; which way, 0 up, 1 right, 2 down, 3 left, or -1 all of them; its letters
+// (a stick's and a shoulder's say which side it is on).
+export struct PadInput {
+    icon: PadIcon,
+    way: int,
+    text: string,
+}
+
+// What an act is bound to: its keys' caps, the pad's inputs, and whether one of each is held.
+export struct Binding {
+    keys: [string],
+    pads: [PadInput],
+    key-held: bool,
+    pad-held: bool,
+}
+
+component Letters inherits Text {
+    color: Theme.text;
+    font-family: Theme.mono;
+    font-size: 10px;
+    font-weight: 700;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// A line drawing on a 24 by 24 ground: its outline, and the part of it that is meant.
+component Drawing inherits Rectangle {
+    in property <string> outline;
+    in property <string> meant;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.outline;
+        stroke: Theme.muted;
+        stroke-width: 1.4px;
+    }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.meant;
+        fill: Theme.text;
+        visible: root.meant != "";
+    }
+}
+
+export component PadGlyph inherits Rectangle {
+    in property <PadInput> input;
+    property <int> way: root.input.way;
+    property <bool> side: root.input.icon == PadIcon.shoulder || root.input.icon == PadIcon.trigger;
+    property <bool> stick: root.input.icon == PadIcon.stick || root.input.icon == PadIcon.stick-press;
+    property <bool> right: root.input.text == "R" || root.input.text == "R2";
+    width: root.input.icon == PadIcon.other ? max(24px, letters.preferred-width + 10px) : root.side ? 28px : 24px;
+    height: 24px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    if root.input.icon == PadIcon.face: FaceButton {
+        x: 2px;
+        y: 2px;
+        button: root.way == 0 ? PadButton.north : root.way == 1 ? PadButton.east : root.way == 2 ? PadButton.south : PadButton.west;
+    }
+
+    if root.input.icon == PadIcon.dpad: Drawing {
+        outline: "M8.5 2H15.5V8.5H22V15.5H15.5V22H8.5V15.5H2V8.5H8.5Z";
+        meant: root.way == 0 ? "M8.5 2H15.5V8.5L12 12L8.5 8.5Z" : root.way == 1 ? "M22 8.5V15.5H15.5L12 12L15.5 8.5Z" : root.way == 2 ? "M8.5 22H15.5V15.5L12 12L8.5 15.5Z" : root.way == 3 ? "M2 8.5V15.5H8.5L12 12L8.5 8.5Z" : "M8.5 2H15.5V8.5H22V15.5H15.5V22H8.5V15.5H2V8.5H8.5Z";
+    }
+
+    if root.stick: Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1.4px;
+        border-color: Theme.muted;
+        background: root.input.icon == PadIcon.stick-press ? Theme.text : transparent;
+    }
+
+    // (The ways it leans, round it.)
+    if root.input.icon == PadIcon.stick: Drawing {
+        meant: root.way == 0 ? "M12 0L15 3H9Z" : root.way == 1 ? "M24 12L21 9V15Z" : root.way == 2 ? "M12 24L15 21H9Z" : root.way == 3 ? "M0 12L3 9V15Z" : "M12 0L15 3H9ZM24 12L21 9V15ZM12 24L15 21H9ZM0 12L3 9V15Z";
+    }
+
+    // (A shoulder is a bar round at its outer corner, a trigger as tall as it is.)
+    if root.side: Rectangle {
+        y: root.input.icon == PadIcon.trigger ? 1px : 4px;
+        height: root.input.icon == PadIcon.trigger ? 22px : 16px;
+        border-width: 1.4px;
+        border-color: Theme.muted;
+        border-top-left-radius: root.right ? 3px : 10px;
+        border-top-right-radius: root.right ? 10px : 3px;
+        border-bottom-left-radius: 3px;
+        border-bottom-right-radius: 3px;
+    }
+
+    if root.input.icon == PadIcon.start: Drawing {
+        outline: "M4 6.5H20M4 12H20M4 17.5H20";
+    }
+
+    if root.input.icon == PadIcon.select: Drawing {
+        outline: "M4 4H15V15H4ZM15 9H20V20H9V15";
+    }
+
+    if root.input.icon == PadIcon.home: Drawing {
+        outline: "M3 12L12 4L21 12M6 10V20H18V10";
+    }
+
+    if root.input.icon == PadIcon.other: Rectangle {
+        y: 3px;
+        height: 18px;
+        border-radius: 4px;
+        border-width: 1.4px;
+        border-color: Theme.muted;
+    }
+
+    letters := Letters {
+        text: root.input.text;
+        color: root.input.icon == PadIcon.stick-press ? Theme.inset : Theme.text;
+    }
+}
+
+// What an act has on the keyboard, or on a pad: Enter on it is the app's to answer (a list, to add one or take one
+// away). While the app waits for the one to add, `ask` is in their place.
+component BindingCell inherits Rectangle {
+    in property <string> name;
+    in property <[string]> keys;
+    in property <[PadInput]> pads;
+    in property <bool> held;
+    in property <string> ask;
+    in property <Control> nav;
+    in property <int> nav-index;
+    accessible-role: button;
+    accessible-label: root.name;
+    RowBack {
+        chosen: root.held;
+        hover: hit.has-hover;
+    }
+
+    hit := Focusable {
+        nav: root.nav;
+        nav-index: root.nav-index;
+    }
+
+    Text {
+        x: 8px;
+        width: parent.width - 8px;
+        text: root.ask != "" ? root.ask : root.keys.length + root.pads.length == 0 ? "—" : "";
+        color: root.ask != "" ? Theme.cursor : Theme.dim;
+        font-family: Theme.body;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: 8px;
+        width: parent.width - 8px;
+        clip: true;
+        visible: root.ask == "";
+        HorizontalLayout {
+            x: 0;
+            width: self.preferred-width;
+            spacing: 6px;
+            for key in root.keys: VerticalLayout {
+                alignment: center;
+                KeyCap {
+                    text: key;
+                }
+            }
+            for input in root.pads: VerticalLayout {
+                alignment: center;
+                PadGlyph {
+                    input: input;
+                }
+            }
+        }
+    }
+}
+
+// The acts in their three groups. A row's cells are `nav`'s, two a row. Where it is narrow a row's cells are under its
+// name.
+export component Bindings inherits Rectangle {
+    in property <[string]> names;
+    in property <[Binding]> bindings;
+    // The cell a key or a pad's button is being asked for, or -1; and the words it is asked in.
+    in property <int> asking: -1;
+    in property <string> ask;
+    in property <Control> nav;
+    // Where the keys are, where it is wide.
+    in property <length> column;
+    property <bool> narrow: self.width < 560px;
+    property <length> pitch: root.narrow ? 62px : 40px;
+    property <length> head: 36px;
+    property <length> keys-x: root.narrow ? 0px : root.column;
+    property <length> cell: (self.width - root.keys-x) / 2;
+    // Each group's first row, as settings.rs has them (`ROWS`).
+    property <[{title: string, first: int, count: int}]> groups: [
+        { title: @tr("Any time"), first: 0, count: 4 },
+        { title: @tr("In the fight"), first: 4, count: 4 },
+        { title: @tr("Custom screen"), first: 8, count: 8 },
+    ];
+    height: 3 * root.head + 16 * root.pitch + 16px;
+    for group[g] in root.groups: Rectangle {
+        x: 0;
+        y: g * (root.head + 8px) + group.first * root.pitch;
+        height: root.head + group.count * root.pitch;
+        GroupTitle {
+            y: 4px;
+            first: true;
+            text: I18n.upper(group.title);
+        }
+
+        if !root.narrow: GroupTitle {
+            x: root.keys-x + 8px;
+            y: 4px;
+            width: parent.width - self.x;
+            first: true;
+            text: I18n.upper(@tr("Keyboard"));
+        }
+
+        if !root.narrow: GroupTitle {
+            x: root.keys-x + root.cell + 8px;
+            y: 4px;
+            width: parent.width - self.x;
+            first: true;
+            text: I18n.upper(@tr("Controller"));
+        }
+
+        for k in group.count: Rectangle {
+            property <int> at: group.first + k;
+            x: 0;
+            y: root.head + k * root.pitch;
+            height: root.pitch;
+            Value {
+                x: 0;
+                y: 0;
+                width: root.narrow ? parent.width : root.column - 12px;
+                height: root.narrow ? 24px : parent.height;
+                text: root.names[parent.at];
+            }
+
+            BindingCell {
+                x: root.keys-x;
+                y: root.narrow ? 24px : 2px;
+                width: root.cell - 8px;
+                height: 36px;
+                name: root.names[parent.at];
+                keys: root.bindings[parent.at].keys;
+                held: root.bindings[parent.at].key-held;
+                ask: root.asking == 2 * parent.at ? root.ask : "";
+                nav: root.nav;
+                nav-index: 2 * parent.at;
+            }
+
+            BindingCell {
+                x: root.keys-x + root.cell;
+                y: root.narrow ? 24px : 2px;
+                width: root.cell - 8px;
+                height: 36px;
+                name: root.names[parent.at];
+                pads: root.bindings[parent.at].pads;
+                held: root.bindings[parent.at].pad-held;
+                ask: root.asking == 2 * parent.at + 1 ? root.ask : "";
+                nav: root.nav;
+                nav-index: 2 * parent.at + 1;
+            }
+        }
+    }
+}

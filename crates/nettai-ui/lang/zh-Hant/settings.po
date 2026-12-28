@@ -11,12 +11,6 @@ msgstr "設定"
 msgid "Move"
 msgstr "移動"
 
-msgid "A · Pad confirms"
-msgstr "A · 手把確認"
-
-msgid "B · Pad goes back"
-msgstr "B · 手把返回"
-
 msgid "Next"
 msgstr "下一個"
 
@@ -139,24 +133,6 @@ msgstr "滑鼠和觸控"
 msgid "Choose chips on the custom screen by clicking or tapping."
 msgstr "在改裝畫面中點擊或輕觸來選擇晶片。"
 
-msgid "Up"
-msgstr "上"
-
-msgid "Down"
-msgstr "下"
-
-msgid "Left"
-msgstr "左"
-
-msgid "Right"
-msgstr "右"
-
-msgid "Press a key or button"
-msgstr "請按下按鍵或手把按鈕"
-
-msgid "Add a key or button"
-msgstr "新增按鍵或手把按鈕"
-
 msgid "Remove {}"
 msgstr "移除 {}"
 
@@ -248,3 +224,73 @@ msgstr "領航員變更（左）"
 
 msgid "Navi change right"
 msgstr "領航員變更（右）"
+
+# The controls: what a battle asks of the player.
+msgid "Any time"
+msgstr "隨時"
+
+msgid "In the fight"
+msgstr "戰鬥中"
+
+msgid "Custom screen"
+msgstr "改裝畫面"
+
+msgid "Keyboard"
+msgstr "鍵盤"
+
+msgid "Controller"
+msgstr "手把"
+
+msgid "Show both builds"
+msgstr "顯示雙方配置"
+
+msgid "Use chip"
+msgstr "使用晶片"
+
+msgid "Open custom screen"
+msgstr "開啟改裝畫面"
+
+msgid "Open menu"
+msgstr "開啟選單"
+
+msgid "Take back"
+msgstr "撤回選擇"
+
+msgid "Chip details"
+msgstr "晶片說明"
+
+msgid "Cross list"
+msgstr "交錯列表"
+
+msgid "Beast Out or Unite"
+msgstr "野獸出籠或共鳴"
+
+msgid "Ask to run"
+msgstr "逃跑"
+
+msgid "Chips by number"
+msgstr "按數字選晶片"
+
+msgid "Press Up"
+msgstr "請按上"
+
+msgid "Press Down"
+msgstr "請按下"
+
+msgid "Press Left"
+msgstr "請按左"
+
+msgid "Press Right"
+msgstr "請按右"
+
+msgid "Press a key"
+msgstr "請按下按鍵"
+
+msgid "Press a button"
+msgstr "請按下手把按鈕"
+
+msgid "Add a key"
+msgstr "新增按鍵"
+
+msgid "Add a button"
+msgstr "新增手把按鈕"

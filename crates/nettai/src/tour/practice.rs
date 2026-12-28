@@ -13,7 +13,7 @@
 
 use nettai_ui::Control;
 use super::{Burst, SETTLE, Step, Tour, compare, flush_burst, write};
-use crate::input::Buttons;
+use crate::input::Acts;
 use crate::input::Action;
 use crate::nav::Rect;
 use crate::screens::ScreenId;
@@ -361,7 +361,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
             app.shell.close_menu();
-            app.shell.keys.held = Buttons::LEFT | Buttons::B | Buttons::R;
+            app.shell.keys.held = Acts::LEFT | Acts::BUSTER | Acts::OPEN_CUSTOM;
         }),
     );
     shot(add, "practice-inputs", lang, size, Differs::Unheld, false);
@@ -374,7 +374,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
-            app.shell.keys.held = Buttons::empty();
+            app.shell.keys.held = Acts::empty();
             app.shell.open_menu();
         }),
     );
@@ -393,9 +393,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     // Through the custom screen to the fight (START to OK, A on it), and the menu opened there: the battle held
     // behind it, no PAUSED banner, and a moment later still held, its background moved on.
     for n in 0..16 {
-        add(150, Box::new(move |_, app, _| app.borrow_mut().shell.keys.held = if n % 2 == 0 { Buttons::START } else { Buttons::A }));
+        add(150, Box::new(move |_, app, _| app.borrow_mut().shell.keys.held = if n % 2 == 0 { Acts::MENU | Acts::OK } else { Acts::USE_CHIP | Acts::CHOOSE }));
     }
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held = Buttons::empty()));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held = Acts::empty()));
     add(1500, Box::new(|_, app, _| app.borrow_mut().shell.open_menu()));
     shot(add, "practice-menu-paused", lang, size, Differs::Unheld, false);
     add(700, Box::new(|_, _, _| {}));
@@ -405,26 +405,26 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
 
     // What the Battle rows set, driven and drawn: the dummy shot (a charged shot and three more), its HP down;
     // a rest, its HP full again; the gauge full the while; L, and the custom screen deals the folder from its top.
-    let hold = |held: Buttons| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.keys.held = held) };
-    add(SETTLE, hold(Buttons::B));
-    add(1500, hold(Buttons::empty()));
+    let hold = |held: Acts| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.keys.held = held) };
+    add(SETTLE, hold(Acts::TAKE_BACK));
+    add(1500, hold(Acts::empty()));
     for _ in 0..3 {
-        add(250, hold(Buttons::B));
-        add(120, hold(Buttons::empty()));
+        add(250, hold(Acts::TAKE_BACK));
+        add(120, hold(Acts::empty()));
     }
     add(150, tell(lang, size, "after the shots"));
     shot(add, "practice-refill-hit", lang, size, Differs::Unheld, false);
     add(2000, tell(lang, size, "after a rest"));
     shot(add, "practice-refill-full", lang, size, Differs::Unheld, false);
-    add(SETTLE, hold(Buttons::L));
-    add(150, hold(Buttons::empty()));
+    add(SETTLE, hold(Acts::OPEN_CUSTOM));
+    add(150, hold(Acts::empty()));
     add(1200, tell(lang, size, "the custom screen"));
     shot(add, "practice-draw-deal", lang, size, Differs::Unheld, false);
     // (Its OK: START to it, and A.)
-    add(SETTLE, hold(Buttons::START));
-    add(200, hold(Buttons::empty()));
-    add(150, hold(Buttons::A));
-    add(150, hold(Buttons::empty()));
+    add(SETTLE, hold(Acts::OK));
+    add(200, hold(Acts::empty()));
+    add(150, hold(Acts::CHOOSE));
+    add(150, hold(Acts::empty()));
     add(2000, tell(lang, size, "the fight again"));
 
     // EXIT: where Practice was entered from (the editor on the build; the pass's own, with no file, Play).
@@ -432,7 +432,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
-            app.shell.keys.held = Buttons::empty();
+            app.shell.keys.held = Acts::empty();
             app.shell.open_menu();
         }),
     );

@@ -6,7 +6,7 @@
 
 import { Theme, I18n } from "theme.slint";
 import { Shell } from "shell.slint";
-import { Hint, HintView, PadButton } from "@tayne/hints.slint";
+import { FaceButton, Hint, HintView, PadButton } from "@tayne/hints.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { CodeText, Face } from "@tayne-battlenetwork/parts.slint";
@@ -741,6 +741,20 @@ component DeckButton inherits Rectangle {
             font-family: Theme.mono;
             font-size: 12px;
             font-weight: 700;
+        }
+    }
+
+    // (A pad's button for it.)
+    if Nav.pad && !root.tall && root.item.hint.pad != PadButton.none: Rectangle {
+        x: parent.width - self.width - 4px;
+        y: 4px;
+        width: 22px;
+        height: 22px;
+        background: root.filled ? Theme.shade : transparent;
+        FaceButton {
+            x: 1px;
+            y: 1px;
+            button: root.item.hint.pad;
         }
     }
 

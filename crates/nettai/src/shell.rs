@@ -10,7 +10,7 @@
 use nettai_ui::Control;
 use crate::control::{ControlExt, Part};
 use crate::battle::{Battle, Loading};
-use crate::input::Buttons;
+use crate::input::{Acts, Buttons};
 use crate::errors::UserError;
 use crate::when;
 use crate::games::{Games, Notice, Ready, State};
@@ -628,8 +628,8 @@ impl Shell {
     fn show_bindings(&self) {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
-        shell.set_key_l(self.bindings.key_cap(Buttons::L).into());
-        shell.set_key_r(self.bindings.key_cap(Buttons::R).into());
+        shell.set_key_l(self.bindings.key_cap(Acts::RUN).into());
+        shell.set_key_r(self.bindings.key_cap(Acts::DETAILS).into());
         // (The keys that confirm and go back are Enter and Esc; the pad's, the buttons bound to A and B.)
         shell.set_key_a("Enter".into());
         shell.set_key_b("Esc".into());
@@ -1142,8 +1142,8 @@ pub struct App {
     drawn_at: Option<Instant>,
     /// When the pad's right stick last scrolled, while it is tilted.
     tilted: Option<Instant>,
-    /// The buttons whose rows of the controls are lit ([`App::light_bindings`]).
-    lit: Buttons,
+    /// What the keys and the pads hold as the controls' rows show it ([`App::light_bindings`]).
+    lit: [Acts; 2],
     /// A battle's slow frames, for the log: when the last frame began and how long the app's part of it took,
     /// when the one before was drawn, and how many have been logged (a few, then no more).
     slow: SlowFrames,
@@ -1221,7 +1221,7 @@ impl App {
             pending: Vec::new(),
             drawn_at: None,
             tilted: None,
-            lit: Buttons::empty(),
+            lit: [Acts::empty(); 2],
             slow: SlowFrames::default(),
             first_frame_after: None,
             clock_stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| (Instant::now(), 0, 0)),
@@ -1850,7 +1850,7 @@ impl App {
         let (shift, bindings) = (self.shell.shift, &self.shell.bindings);
         scroll_key(code, shift).is_some()
             || menu_action(code, shift, bindings).is_some_and(Action::repeats)
-            || (self.shell.battle_has_keys() && self.shell.keys_kept() && bindings.of_key(code).intersects(Buttons::UP | Buttons::DOWN))
+            || (self.shell.battle_has_keys() && self.shell.keys_kept() && bindings.of_key(code).intersects(Acts::UP | Acts::DOWN))
     }
 
     /// The move key held, repeated on the app's clock (`Keys::moving`), while no text field is being edited.
@@ -1881,20 +1881,25 @@ impl App {
                     return true;
                 }
                 let action = match self.shell.bindings.of_key(code) {
-                    bound if bound.contains(Buttons::UP) => Some(Action::Up),
-                    bound if bound.contains(Buttons::DOWN) => Some(Action::Down),
+                    bound if bound.contains(Acts::UP) => Some(Action::Up),
+                    bound if bound.contains(Acts::DOWN) => Some(Action::Down),
                     _ => menu_action(code, self.shell.shift, &self.shell.bindings),
                 };
                 if let Some(action) = action {
                     self.scroll_kept(action);
                 }
-            } else if self.shell.bindings.of_key(code).is_empty() && !repeat {
-                // (The number row picks the hand's chips, and presses the buttons beside them.)
-                if let Some(place) = crate::input::row_place(code)
+            } else if !repeat {
+                // (The number row picks the hand's chips, but for a key of it that is bound.)
+                let acts = self.shell.bindings.of_key(code);
+                let place = acts.hand_key().or_else(|| crate::input::row_place(code).filter(|_| acts.is_empty()));
+                if let Some(place) = place
                     && let Some(b) = &mut self.shell.battle
                     && b.stage.player.press_key(place)
                 {
                     self.shell.keys.pressed.push(now);
+                    return true;
+                }
+                if !acts.is_empty() {
                     return true;
                 }
                 let hearer = self.hearer();
@@ -2126,10 +2131,10 @@ impl App {
 
     /// The rows of what presses each button, where they are shown, lit as their buttons are held.
     fn light_bindings(&mut self) {
-        let held = self.shell.keys.held | self.shell.pad.held(&self.shell.bindings);
+        let held = [self.shell.keys.held, self.shell.pad.held(&self.shell.bindings)];
         if self.lit != held {
             self.lit = held;
-            crate::screens::settings::show_held(&self.shell, held);
+            crate::screens::settings::show_bindings(&self.shell, held);
         }
     }
 
@@ -2150,6 +2155,12 @@ impl App {
                 for action in events.actions {
                     self.scroll_kept(action);
                 }
+            } else if let Some(key) = events.pressed.hand_key()
+                && let Some(b) = &mut self.shell.battle
+                // (A party battle's switch goes before what else its button does.)
+                && !(b.has_partners() && events.pressed.intersects(Acts::SWITCHES))
+            {
+                b.stage.player.press_key(key);
             }
             // (The guide button is nettai's menu, as Esc is; a button bound to nothing may be the owner's.)
             for button in events.buttons {
@@ -2409,12 +2420,12 @@ impl App {
             return;
         }
         if down {
-            if !self.shell.keys.held.contains(Buttons::RIGHT) {
+            if !self.shell.keys.held.contains(Acts::RIGHT) {
                 self.shell.keys.pressed.push(Instant::now());
             }
-            self.shell.keys.held.insert(Buttons::RIGHT);
+            self.shell.keys.held.insert(Acts::RIGHT);
         } else {
-            self.shell.keys.held.remove(Buttons::RIGHT);
+            self.shell.keys.held.remove(Acts::RIGHT);
         }
     }
 
