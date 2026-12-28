@@ -121,9 +121,9 @@ fn another_instrument_takes_a_part_over() {
     assert!(sequence.tracks[0].commands.contains(&Ds::Program(74)));
 }
 
-/// A lead's echoes are held through, or struck far quieter.
+/// A note's echoes are as far under it as the DS game's, or held through.
 #[test]
-fn a_leads_echoes_are_held_or_quiet() {
+fn echoes_fall_away_or_are_held() {
     let mut sound = sound();
     let song = sound.songs[0].as_mut().expect("the song");
     let note = |key, velocity| Command::Note { gate: 6, key: Some(key), velocity: Some(velocity) };
@@ -131,15 +131,15 @@ fn a_leads_echoes_are_held_or_quiet() {
     [(60, 100), (60, 80), (60, 60), (62, 100)].into_iter().for_each(|(k, v)| commands.extend([note(k, v), Command::Wait(6)]));
     commands.push(Command::Fine);
     song.tracks[0].commands = commands;
-    let play = |echoes| {
-        let recipe = recipe(&format!(", parts = {{ t0 = {{ program = 74, echoes = \"{echoes}\" }} }}"));
+    let play = |held| {
+        let recipe = recipe(&format!(", parts = {{ t0 = {{ program = 74, held = {held} }} }}"));
         arrange_named(&recipe, 0, &sound).expect("an arrangement").0.tracks.swap_remove(0)
     };
-    assert_eq!(read(&play("held")).0, [(0, 60, 34), (36, 62, 12)]);
-    let quiet = play("quiet");
-    assert_eq!(read(&quiet).0, [(0, 60, 12), (12, 60, 12), (24, 60, 12), (36, 62, 12)]);
+    assert_eq!(read(&play(true)).0, [(0, 60, 34), (36, 62, 12)]);
+    let track = play(false);
+    assert_eq!(read(&track).0, [(0, 60, 12), (12, 60, 12), (24, 60, 12), (36, 62, 12)]);
     let hard: Vec<u32> =
-        quiet.commands.iter().filter_map(|c| if let Ds::Note { velocity, .. } = *c { Some(velocity.into()) } else { None }).collect();
+        track.commands.iter().filter_map(|c| if let Ds::Note { velocity, .. } = *c { Some(velocity.into()) } else { None }).collect();
     assert_eq!(hard.iter().map(|v| (v * 100 + hard[0] / 2) / hard[0]).collect::<Vec<_>>(), [100, 80, 60, 100], "the DS's own");
 }
 
@@ -154,7 +154,7 @@ fn a_held_lead_is_clipped() {
     }
     commands.push(Command::Fine);
     song.tracks[0].commands = commands;
-    let recipe = recipe(", parts = { t0 = { program = 71, echoes = \"held\" } }");
+    let recipe = recipe(", parts = { t0 = { program = 71, held = true } }");
     let track = &arrange_named(&recipe, 0, &sound).expect("an arrangement").0.tracks[0];
     assert_eq!(read(track).0, [(0, 60, 22), (24, 62, 12), (48, 64, 60), (120, 65, 24), (168, 67, 12), (192, 69, 240)]);
     let volumes: Vec<u8> = track.commands.iter().filter_map(|c| if let Ds::Volume(v) = c { Some(*v) } else { None }).collect();

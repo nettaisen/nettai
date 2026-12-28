@@ -18,18 +18,6 @@ pub enum Role {
     Backing,
 }
 
-/// How the DS game's leads play a note's echo, its quieter repeats at once after it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Echoes {
-    /// The note is held through them, clipped: off the beat, an 8th or a
-    /// quarter is half as long, and a long note rests before the next. One
-    /// longer than a bar fades out.
-    Held,
-    /// They're struck, much quieter than the game's.
-    Quiet,
-}
-
 /// The DS instrument that plays a part.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,9 +31,12 @@ pub struct Instrument {
     /// Whether a 16th struck again at once becomes one note.
     #[serde(default)]
     pub join: bool,
-    /// What becomes of a note's echo, its quieter repeats (none: they stay as the game has them).
+    /// Whether its notes are held through their echoes, the quieter repeats at
+    /// once after them, and clipped: off the beat, an 8th or a quarter is half
+    /// as long, and a long note rests before the next. One longer than a bar
+    /// fades out.
     #[serde(default)]
-    pub echoes: Option<Echoes>,
+    pub held: bool,
 }
 
 /// What a kit's key becomes.

@@ -1,7 +1,7 @@
 //! A game's song written for the DS game's instruments.
 
 use crate::beat::RUSH;
-use crate::recipe::{Drum, Echoes, Instrument, Recipe, Role, Song};
+use crate::recipe::{Drum, Instrument, Recipe, Role, Song};
 use crate::score::{self, Control, Note, Part, Score};
 use crate::seq::{self, Command, Sequence, Track};
 use m4a::SongId;
@@ -129,7 +129,7 @@ impl Writer {
     }
 }
 
-/// The game's volumes and velocities are amplitudes; the DS's, their roots.
+/// The game's volumes are amplitudes; the DS's, their roots.
 fn root(value: u8) -> u8 {
     (127.0 * (value.min(127) as f32 / 127.0).sqrt()).round() as u8
 }
@@ -161,39 +161,26 @@ fn joined(notes: &[Note], role: Role, lead_in: u32) -> Vec<Note> {
     out
 }
 
-/// `notes` with their echoes as the DS game's leads play them. Quiet ones are
-/// twice as many decibels under their note: that game's have the same
-/// velocities, 80, 60 and 40 to its 100, and its are squared.
-fn echoed(notes: &[Note], echoes: Echoes, lead_in: u32) -> Vec<Note> {
+/// `notes` held through their echoes and clipped, as the DS game's title has its lead.
+fn held(notes: &[Note], lead_in: u32) -> Vec<Note> {
     let mut out: Vec<Note> = Vec::new();
-    // How hard the note was struck that an echo is of.
-    let mut struck = 0u8;
     for &note in notes {
-        let last = out.last_mut().filter(|last| last.key == note.key && last.at + last.length + GAP >= note.at && note.velocity < struck);
-        match (last, echoes) {
-            (Some(last), Echoes::Held) => last.length = note.at + note.length - last.at,
-            (Some(_), Echoes::Quiet) => {
-                let velocity = (struck as f32 * (note.velocity as f32 / struck as f32).powi(2)).round().max(1.0) as u8;
-                out.push(Note { velocity, ..note });
-            }
-            (None, _) => {
-                struck = note.velocity;
-                out.push(note);
-            }
+        let echo = |last: &&mut Note| last.key == note.key && last.at + last.length + GAP >= note.at && note.velocity < last.velocity;
+        match out.last_mut().filter(echo) {
+            Some(last) => last.length = note.at + note.length - last.at,
+            None => out.push(note),
         }
     }
-    if echoes == Echoes::Held {
-        for n in 1..out.len() {
-            let (from, room) = (out[n - 1].at, out[n].at.saturating_sub(out[n - 1].at));
-            // (To the nearest 8th: a song's notes may be a tick off its bars.)
-            let off_beat = (from + BEAT + SIXTEENTH - lead_in % BEAT) / EIGHTH % 2 == 1;
-            let most = match out[n - 1].length {
-                length @ (EIGHTH | BEAT) if off_beat => length / 2,
-                length @ BEAT.. => length - SIXTEENTH,
-                length => length,
-            };
-            out[n - 1].length = most.min(room.saturating_sub(GAP).max(1));
-        }
+    for n in 1..out.len() {
+        let (from, room) = (out[n - 1].at, out[n].at.saturating_sub(out[n - 1].at));
+        // (To the nearest 8th: a song's notes may be a tick off its bars.)
+        let off_beat = (from + BEAT + SIXTEENTH - lead_in % BEAT) / EIGHTH % 2 == 1;
+        let most = match out[n - 1].length {
+            length @ (EIGHTH | BEAT) if off_beat => length / 2,
+            length @ BEAT.. => length - SIXTEENTH,
+            length => length,
+        };
+        out[n - 1].length = most.min(room.saturating_sub(GAP).max(1));
     }
     out
 }
@@ -234,7 +221,7 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
             let slides: Vec<u32> = plan.slides.get(&name).into_iter().flatten().map(|at| at * score::TICKS).collect();
             let level = if instrument.role == Role::Bass { own } else { behind(own) };
             let notes = if instrument.join { joined(&notes, instrument.role, plan.lead_in * 2) } else { notes };
-            let notes = instrument.echoes.map_or_else(|| notes.clone(), |echoes| echoed(&notes, echoes, plan.lead_in * 2));
+            let notes = if instrument.held { held(&notes, plan.lead_in * 2) } else { notes };
             if instrument.role == Role::Backing {
                 chords.extend(notes.iter().filter(|n| n.length >= BEAT).map(|n| (n.at, n.at + n.length)));
             }
@@ -317,7 +304,7 @@ fn voice(part: &Part, notes: &[Note], slides: &[u32], instrument: Instrument, le
         let under = SLIDE.map(|semitones| bend + (semitones * 128.0 / range.max(1) as f32) as i16);
         (at..).zip(under.into_iter().chain([bend])).for_each(|(at, bend)| w.add(at, bent(bend, range)));
     }
-    for note in notes.iter().filter(|n| instrument.echoes == Some(Echoes::Held) && n.length > BAR) {
+    for note in notes.iter().filter(|n| instrument.held && n.length > BAR) {
         let end = note.at + note.length;
         for at in (0..FADE).step_by(GAP as usize) {
             let left = 1.0 - (1.0 - FADE_TO) * at as f32 / FADE as f32;
@@ -326,9 +313,14 @@ fn voice(part: &Part, notes: &[Note], slides: &[u32], instrument: Instrument, le
         // (Back once it's silent.)
         w.add(end + GAP, Command::Volume(level));
     }
+    // Its loudest is as loud as the game's; the rest are as far under it as
+    // the DS game has them, which gives the same velocities though its curve
+    // makes twice the decibels of them.
+    let loudest = notes.iter().map(|n| n.velocity).max().unwrap_or(127).clamp(1, 127);
+    let struck = |velocity: u8| (velocity as f32 * root(loudest) as f32 / loudest as f32).round().max(1.0) as u8;
     for note in notes {
         let key = (note.key as i16 + instrument.shift as i16).clamp(0, 127) as u8;
-        w.add(note.at, Command::Note { key, velocity: root(note.velocity), length: note.length.max(1) });
+        w.add(note.at, Command::Note { key, velocity: struck(note.velocity), length: note.length.max(1) });
     }
     w
 }
