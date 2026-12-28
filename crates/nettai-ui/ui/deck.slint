@@ -167,6 +167,8 @@ export global DeckView {
     in property <[DeckItem]> items;
     // The battle is stopped for the custom screen: the field is dark under the deck.
     in property <bool> paused;
+    // What goes on by itself does: the light over what waits, the stripes, the arrows.
+    in property <bool> motion;
     // The banners, from the back, their edges, and where they go.
     in property <[DeckBand]> bands;
     in property <[BandEdge]> band-edges;
@@ -291,7 +293,7 @@ component Breath inherits Rectangle {
         cut: root.cut;
         background: white;
         line: transparent;
-        opacity: Theme.motion ? 0.17 + 0.17 * sin(mod(animation-tick(), 1.1s) / 1.1s * 360deg) : 0;
+        opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(animation-tick(), 1.1s) / 1.1s * 360deg) : 0;
     }
 }
 
@@ -1288,7 +1290,7 @@ component Gauge inherits Rectangle {
         // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
         if root.ready: Path {
             property <length> stripe: parent.height * 1.5;
-            x: Theme.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
+            x: DeckView.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
             y: 0;
             width: self.stripe * 41;
             height: parent.height;
@@ -1328,7 +1330,7 @@ component Gauge inherits Rectangle {
                 viewbox-width: 7;
                 viewbox-height: 12;
                 fill: Theme.action;
-                opacity: root.item.dim ? 0.25 : Theme.motion ? max(0.25, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.25, 1 - self.out * 0.12);
+                opacity: root.item.dim ? 0.25 : DeckView.motion ? max(0.25, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.25, 1 - self.out * 0.12);
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
         }

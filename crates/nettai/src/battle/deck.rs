@@ -290,6 +290,7 @@ impl DeckState {
             view.set_items(ModelRc::from(self.shown.clone()));
             view.set_shown(true);
         }
+        view.set_motion(made.motion);
         view.set_foot(room.foot().0);
         let (right, top) = room.corner();
         view.set_corner_right(right);
