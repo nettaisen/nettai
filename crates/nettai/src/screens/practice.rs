@@ -52,7 +52,6 @@ use web_time::Instant;
 
 pub(crate) mod ai;
 mod thumbs;
-mod viz;
 mod weights;
 
 // ---- A practice session, which any screen may start ----------------------------------------------------------
@@ -725,7 +724,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         .with_input_delay(shell.settings.input_delay);
     ai::replug(&mut driver, &mut session, &mut shell.practice.weights);
     view.set_getting_ready(GettingReady::default());
-    view.set_ai_viz(Default::default());
     shell.start_battle(BattleStart {
         owner: ScreenId::Practice,
         kind: BattleKind::Practice,
@@ -826,8 +824,6 @@ fn forget(shell: &Shell) {
     view.set_held_yours(0);
     view.set_held_dummys(0);
     view.set_getting_ready(GettingReady::default());
-    view.set_ai_viz(Default::default());
-    view.set_ai_viz_open(false);
 }
 
 /// The practice battle's set again from its start, if one is being played (not under its menu).

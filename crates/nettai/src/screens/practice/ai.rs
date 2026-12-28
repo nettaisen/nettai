@@ -2,16 +2,12 @@
 //! backed by downloadable `nettai-ai` weights (`weights.rs`), plugged into `LivePlayer`.
 //! While weights are downloading (or unavailable), Practice mode waits cleanly.
 
-use super::viz::{self, AiVizState};
 use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
 use nettai_ai::ai::{AiFailure, Difficulty, PendingWeights, WaitingController};
-use nettai_ai::viz::Telemetry;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
-use nettai_ui::PracticeView;
-use slint::ComponentHandle;
 
 pub(super) const LEVELS: [Difficulty; LEVEL_COUNT] = [Difficulty::Easy, Difficulty::Normal, Difficulty::Hard];
 
@@ -21,8 +17,6 @@ pub(crate) struct Plugged {
     pub(crate) open_custom: bool,
     pub(crate) stopped: AiFailure,
     pub(crate) local_stopped: Option<AiFailure>,
-    pub(crate) telemetry: Telemetry,
-    pub(crate) viz: AiVizState,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -52,7 +46,6 @@ pub(crate) fn plug(
     }
     let dummy_ai = WaitingController::new(weights(), LEVELS[level], seed as u64).with_open_custom(open_custom);
     let stopped = dummy_ai.stopped();
-    let telemetry = dummy_ai.telemetry();
     live.set_ai(Some(Box::new(dummy_ai)));
 
     let local_stopped = if let Some(yl) = want_local {
@@ -71,8 +64,6 @@ pub(crate) fn plug(
         open_custom,
         stopped,
         local_stopped,
-        telemetry,
-        viz: AiVizState::default(),
     })
 }
 
@@ -91,14 +82,9 @@ pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut
 }
 
 /// If a plugged-in AI stopped (download failed, incompatible spec, or worker error), log it and unplug.
-/// Otherwise, sync the dummy AI's live neural-network telemetry into the `PracticeAiViz` overlay.
 pub(super) fn watch(shell: &mut Shell) {
-    let ui = shell.ui();
     let Some(session) = shell.practice.session.as_mut() else { return };
-    let Some(plugged) = session.ai.as_mut() else {
-        viz::hide(&ui);
-        return;
-    };
+    let Some(plugged) = session.ai.as_ref() else { return };
     let failure = plugged.stopped.why().or_else(|| plugged.local_stopped.as_ref().and_then(AiFailure::why));
     if let Some(why) = failure {
         crate::errors::log("the practice AI", &why);
@@ -109,11 +95,7 @@ pub(super) fn watch(shell: &mut Shell) {
             live.set_ai(None);
             live.set_local_ai(None);
         }
-        viz::hide(&ui);
-        return;
     }
-    let view = ui.global::<PracticeView>();
-    plugged.viz.sync(&view, &plugged.telemetry);
 }
 
 #[cfg(test)]

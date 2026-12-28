@@ -816,7 +816,6 @@ pub struct WaitingController {
     live: Option<AiController>,
     error: Option<String>,
     stopped: AiFailure,
-    telemetry: Telemetry,
 }
 
 impl WaitingController {
@@ -829,7 +828,6 @@ impl WaitingController {
             live: None,
             error: None,
             stopped: AiFailure::default(),
-            telemetry: Telemetry::default(),
         }
     }
 
@@ -842,10 +840,6 @@ impl WaitingController {
         self.stopped.clone()
     }
 
-    pub fn telemetry(&self) -> Telemetry {
-        self.telemetry.clone()
-    }
-
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref().or_else(|| self.live.as_ref().and_then(|ai| ai.error()))
     }
@@ -855,7 +849,7 @@ impl WaitingController {
             if let Some(res) = self.arriving.get() {
                 match res {
                     Ok(net) => match AiController::of(net.clone(), self.level, self.seed) {
-                        Ok(ai) => self.live = Some(ai.with_open_custom(self.open_custom).with_telemetry(self.telemetry.clone())),
+                        Ok(ai) => self.live = Some(ai.with_open_custom(self.open_custom)),
                         Err(e) => {
                             self.stopped.set(e.clone());
                             self.error = Some(e);

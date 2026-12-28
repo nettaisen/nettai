@@ -1,4 +1,5 @@
-//! Zero-overhead-when-off live neural-network telemetry for the in-game AI visualizer.
+//! Zero-overhead-when-off live neural-network telemetry, for measuring decisions
+//! (`examples/decision_latency.rs`).
 //!
 //! Captures real activations, 4-head pooled Transformer attention mapped onto the 6×3
 //! battle arena, raw policy priors vs. post-search Q-values, opponent movement
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex};
 pub const ARENA_CELLS: usize = 18;
 /// Number of pooled activation cells in the live `z` heatmap strip.
 pub const ACT_CELLS: usize = 32;
-/// Number of top candidate actions exported to the HUD.
+/// Number of top candidate actions in a snapshot.
 pub const TOP_ACTIONS: usize = 5;
 
 /// Which decision phase produced a [`TelemetrySnapshot`].
@@ -40,7 +41,7 @@ pub struct VizAction {
     pub searched: bool,
 }
 
-/// One immutable frame of live neural network and search telemetry for the UI.
+/// One immutable frame of live neural network and search telemetry.
 #[derive(Clone, Debug)]
 pub struct TelemetrySnapshot {
     /// Monotonically increasing decision sequence number.
@@ -109,10 +110,10 @@ struct Inner {
     latest: Mutex<Option<TelemetrySnapshot>>,
 }
 
-/// Cloneable handle shared between [`crate::ai::WaitingController`] and the host UI.
+/// Cloneable handle shared between [`crate::ai::WaitingController`] and what reads it.
 ///
 /// When disabled (`enabled == false`), [`Telemetry::is_enabled`] is a single relaxed
-/// atomic load, so live telemetry adds zero work unless the visualizer is active.
+/// atomic load, so live telemetry adds zero work unless it is asked for.
 #[derive(Clone, Default)]
 pub struct Telemetry(Arc<Inner>);
 

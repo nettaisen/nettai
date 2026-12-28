@@ -15,7 +15,7 @@ import { VersusScreen } from "screens/versus.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
 import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
-import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeAiViz, PracticeView } from "screens/practice.slint";
+import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
@@ -141,12 +141,6 @@ export component AppWindow inherits Window {
         // while it is.)
         PracticeGettingReady {
             visible: root.in-battle && Shell.battle == BattleKind.practice && PracticeView.getting-ready.shown;
-
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        // (Live neural network and search visualizer badge and expandable panel, in the same corner once ready.)
-        PracticeAiViz {
-            visible: root.in-battle && Shell.battle == BattleKind.practice && PracticeView.ai-viz.shown && !PracticeView.getting-ready.shown;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
