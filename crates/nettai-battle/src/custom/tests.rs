@@ -1683,8 +1683,9 @@ fn the_cursor_goes_on_a_pick_by_pointer_only() {
     assert_eq!(given.choice, Some(CustomScreenChoice::TakeBack));
     p.step(Keys::empty());
     assert_eq!((p.screen().selection(), p.layer.pick_cursor, p.layer.cursor), (&[][..], None, 0));
-    // The pointer over another target or away: on nothing, silently, its
-    // slot kept; over a slot: there.
+    // The pointer over the form list's tab: on none of the slots, with the
+    // cursor's sound, once; away: on nothing, silently, its slot kept; over a
+    // slot: there.
     choose(&mut p, CustomScreenChoice::Pick(0));
     for (off, cursor, away) in [(Gesture::Over(Target::FormTab), 0, true), (Gesture::Away, 0, true), (Gesture::Over(Target::Slot(2)), 2, false)] {
         p.layer.point(Gesture::Over(Target::Pick(0)));
@@ -1693,7 +1694,16 @@ fn the_cursor_goes_on_a_pick_by_pointer_only() {
         p.layer.point(off);
         p.step(Keys::empty());
         assert_eq!((p.layer.pick_cursor, p.layer.cursor, p.layer.away), (None, cursor, away), "{off:?}");
-        assert_eq!(p.sounds().contains(&look::ScreenSound::Cursor), !away, "{off:?}");
+        assert_eq!(p.sounds().contains(&look::ScreenSound::Cursor), off != Gesture::Away, "{off:?}");
+        p.layer.point(off);
+        p.step(Keys::empty());
+        assert!(!p.sounds().contains(&look::ScreenSound::Cursor), "{off:?} again");
+    }
+    // From nothing too.
+    for (on, sounds) in [(Gesture::Away, false), (Gesture::Over(Target::FormTab), true), (Gesture::Away, false), (Gesture::Over(Target::FormTab), true)] {
+        p.layer.point(on);
+        p.step(Keys::empty());
+        assert_eq!(p.sounds().contains(&look::ScreenSound::Cursor), sounds, "{on:?}");
     }
 }
 

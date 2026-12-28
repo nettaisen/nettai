@@ -50,7 +50,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.
 - **A Program Advance** made of the hand is in the queue for its chips.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot, and stays: it follows
-  the cursor from card to card and into the form list, its text alone changing, and chips are picked under it. With the cursor
+  the cursor from card to card, into the form list and onto its button, which has the form chosen's, its text alone
+  changing, and chips are picked under it. With the cursor
   on nothing that has one it is empty (a moment after, so that a pointer crossing from card to card doesn't blank it; by
   touch it keeps what was held). Only the same
   again (R, a right-click, a finger held) and sending the hand close it.

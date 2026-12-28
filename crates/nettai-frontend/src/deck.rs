@@ -1081,7 +1081,10 @@ impl Deck {
                 }
             } else if pressed.contains(Keys::R) {
                 self.moved = true;
-                let on = if layer.away && mode == Mode::Cards { Target::Slot(layer.cursor) } else { on.unwrap_or(Target::Slot(layer.cursor)) };
+                // (On nothing, or the form list's button with no form chosen,
+                // it is of what the keys were last on.)
+                let has = |&t: &Target| mode == Mode::List || !layer.away || described(&p, t).is_some();
+                let on = on.filter(has).unwrap_or(Target::Slot(layer.cursor));
                 self.describe(on, b, layer, side);
                 return Keys::empty();
             }
@@ -1170,7 +1173,9 @@ fn described(p: &Presented, t: Target) -> Option<Read> {
         Target::Slot(s) => s,
         Target::Pick(k) => *p.screen.selection().get(k as usize)?,
         Target::Form(k) => return p.form_list.and_then(|l| l.forms.get(k as usize).copied().flatten()).map(Read::Form),
-        Target::FormTab | Target::FormExit => return None,
+        // (The form chosen, which the button shows.)
+        Target::FormTab => return p.form_list.and_then(|l| l.forms.get(l.chosen? as usize).copied().flatten()).map(Read::Form),
+        Target::FormExit => return None,
     };
     let chip = p.screen.chip_in(slot, p.folder).map(|c| nettai_battle::custom::screen::checked(c, &p.view).id);
     chip.or(p.screen.slots.get(slot as usize)?.face).map(Read::Chip)

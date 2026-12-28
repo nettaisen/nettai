@@ -250,6 +250,8 @@ pub struct Layer {
     /// (`cursor`, which it keeps). It lasts from a screen to the next: a
     /// pointer that went away in the fight is away as the screen opens.
     pub away: bool,
+    /// It is on nothing for being on the form list's tab, which is no slot.
+    on_tab: bool,
     /// What it has up over the chips.
     pub sub: Sub,
     /// The form list's cursor: the entry under it (`form_list.cursor`),
@@ -292,6 +294,7 @@ impl Layer {
             cursor: 0,
             pick_cursor: None,
             away: false,
+            on_tab: false,
             sub: Sub::None,
             list_cursor: 0,
             chip_window: ChipWindow::default(),
@@ -730,6 +733,7 @@ impl Layer {
         }
         self.pick_cursor = None;
         self.away = true;
+        self.on_tab = false;
     }
 
     /// The cursor back on its slot from nothing, by a key (as a move: its
@@ -813,8 +817,17 @@ impl Layer {
                 self.point_pick(k, screen);
                 Pointed::Nothing
             }
-            // (Over another target, the form list's tab: on nothing, as
-            // off the targets.)
+            // (Over the form list's tab: on none of the slots, but it sounds
+            // as they do.)
+            Gesture::Over(Target::FormTab) => {
+                if !(self.away && self.on_tab) {
+                    self.play(ScreenSound::Cursor);
+                }
+                self.go_away();
+                self.on_tab = true;
+                Pointed::Nothing
+            }
+            // (Over another target: on nothing, as off the targets.)
             Gesture::Over(_) => {
                 self.go_away();
                 Pointed::Nothing

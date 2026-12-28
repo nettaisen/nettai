@@ -330,6 +330,49 @@ fn a_description_of_nothing_is_empty() {
     }
 }
 
+/// The Cross chosen is described on its button: by R there, by a right-click,
+/// and by an open description as the cursor comes over it.
+#[test]
+fn the_chosen_form_is_described_on_its_button() {
+    for by in BOTH {
+        let mut p = player("exe6", &PLAIN, "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        let read = |p: &Player| item(p, |i| i.kind == Kind::Description).map(|i| (i.chip, i.form));
+        let over = |p: &mut Player, t: Target| match by {
+            By::Keys => go(p, t),
+            By::Pointer => {
+                let at = middle_of(p, t);
+                point(p, PointerKind::Moved, PointerButton::Primary, at);
+                for _ in 0..4 {
+                    p.tick(Keys::empty());
+                }
+            }
+        };
+        click(&mut p, Target::FormTab);
+        until(&mut p, "the list", |p| matches!(p.layers()[0].unwrap().list_stage(), Some(ListStage::Up(n)) if n > 2));
+        click(&mut p, Target::Form(1));
+        until(&mut p, "the Cross", chooses);
+        let cross = item(&p, |i| i.kind == Kind::FormTab).unwrap().form;
+        assert!(cross.is_some() && read(&p).is_none(), "{by:?}");
+        over(&mut p, Target::FormTab);
+        match by {
+            By::Keys => press(&mut p, Keys::R),
+            By::Pointer => {
+                let at = middle_of(&p, Target::FormTab);
+                point(&mut p, PointerKind::Down, PointerButton::Secondary, at);
+                point(&mut p, PointerKind::Up, PointerButton::Secondary, at);
+                p.tick(Keys::empty());
+            }
+        }
+        assert_eq!(read(&p), Some((None, cross)), "{by:?}");
+        over(&mut p, Target::Slot(0));
+        assert!(read(&p).unwrap().0.is_some(), "{by:?}: the card's");
+        over(&mut p, Target::FormTab);
+        assert_eq!(read(&p), Some((None, cross)), "{by:?}: and the Cross's again");
+        assert_eq!(item(&p, |i| i.kind == Kind::FormTab).unwrap().form, cross, "{by:?}: it is kept");
+    }
+}
+
 /// A finger held on a card describes it, and its letting go picks nothing.
 #[test]
 fn a_long_press_describes() {
