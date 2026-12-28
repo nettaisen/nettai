@@ -114,9 +114,9 @@ pub enum Kind {
     Dimming(u8),
     /// Whose cut-in is taken, while its telop waits for the other's to end.
     CutIn(u8),
-    /// The chip that was cut in on, which attacks after the cut-in, under its
-    /// user's plate (0 the player's, 1 the other's): `on` as it does. Which
-    /// it is its telop said (`Dimming`).
+    /// The chip that was cut in on, till it attacks after the cut-in, under its
+    /// user's plate (0 the player's, 1 the other's). Which it is its telop said
+    /// (`Dimming`).
     AttacksAfter(u8),
     /// The turn, written on the gauge.
     Clock,
@@ -736,7 +736,10 @@ impl Deck {
         let turns_left = if begun && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
         let says = b.announcement_for(side);
         let hidden = says.is_some() || b.is_decided() || bare;
-        out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, hidden, ..Item::new(Kind::Gauge, places.strip) });
+        // (Not there at all while a beast plays: a banner's sweep isn't for it.)
+        if !bare {
+            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, hidden, ..Item::new(Kind::Gauge, places.strip) });
+        }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
         // (Upright the button is clear of a banner.)
@@ -747,7 +750,9 @@ impl Deck {
         // (The count goes up as a custom screen opens: before the first it is
         // the first turn already.)
         let seconds = if timed { b.fight.turn_timer / 60 } else { 0 };
-        out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
+        if !bare {
+            out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
+        }
         // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
             let strip = places.strip;
@@ -792,10 +797,10 @@ impl Deck {
         if let Some(who) = b.cutting_in() {
             out.push(Item::new(Kind::CutIn(u8::from(who != side & 1)), places.dimming));
         }
-        // (Not while a beast plays: it comes as it attacks.)
-        if let Some((who, now)) = b.attacks_after().filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
+        // (Not while a beast plays.)
+        if let Some(who) = b.attacks_after().filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
             let k = u8::from(who != side & 1);
-            out.push(Item { on: now, ..Item::new(Kind::AttacksAfter(k), places.telops[k as usize]) });
+            out.push(Item::new(Kind::AttacksAfter(k), places.telops[k as usize]));
         }
     }
 
@@ -980,8 +985,7 @@ impl Deck {
         let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
         let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
         let card = |s: usize, k: usize, at: Place| {
-            let regular = own(s, k).is_some() && self.hand_of.0[s].regular;
-            Item { slot: Some(s as u8), regular, code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)

@@ -2,7 +2,7 @@
 //! (`nettai_frontend::deck`), with the names, the pictures and the controls the window draws each item with; the
 //! mouse's and a finger's presses on it; and the places of the keys of the fight's pad for the fingers.
 
-use super::bands::{Band, Bands, Strip, judged, tone};
+use super::bands::{self, Band, Bands, Strip, judged, tone};
 use super::dimming::{DimmingBand, Shown};
 use crate::builds::Kit;
 use crate::builds::portraits::Whose;
@@ -44,6 +44,7 @@ pub struct DeckState {
     dimmed: Option<(Shown, f32)>,
     /// What each side's telop said while the battle is dimmed, the player's first.
     told: [Option<Item>; 2],
+    telops: Telops,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
@@ -201,6 +202,30 @@ impl Glides {
     }
 }
 
+/// The telops under the plates: one that goes leaves the way it came, up under its plate, over [`bands::LEAVE`].
+#[derive(Default)]
+struct Telops([Option<(Item, Option<Instant>)>; 2]);
+
+impl Telops {
+    /// Keeps in `items` a telop on its way out, and says how far out each side's is.
+    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 2] {
+        std::array::from_fn(|k| {
+            if let Some(i) = items.iter().find(|i| i.kind == Kind::Telop(k as u8)) {
+                self.0[k] = Some((*i, None));
+                return 0.0;
+            }
+            let Some((was, since)) = &mut self.0[k] else { return 0.0 };
+            let gone = bands::eased(*since.get_or_insert(now), bands::LEAVE, now, motion);
+            if gone < 1.0 {
+                items.push(*was);
+            } else {
+                self.0[k] = None;
+            }
+            gone
+        })
+    }
+}
+
 /// The window's rows, one to a piece for the whole battle: a piece that comes or goes moves no other's row, so what
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
 const CARDS: usize = 8;
@@ -248,8 +273,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
         .collect()
 }
 
-/// The chip that attacks after the one that cut in on it, as a telop under its user's plate that waits (`dim`) until it
-/// does: as its own telop told it (`told`, kept while the battle is dimmed).
+/// The chip that attacks after the one that cut in on it, as a telop under its user's plate until it does, which doesn't
+/// come as one just used does (`dim`): as its own telop told it (`told`, kept while the battle is dimmed).
 fn attack_after(items: &mut [Item], told: &mut [Option<Item>; 2], dimmed: bool) {
     if !dimmed {
         *told = [None; 2];
@@ -259,7 +284,7 @@ fn attack_after(items: &mut [Item], told: &mut [Option<Item>; 2], dimmed: bool) 
             Kind::Dimming(k) => told[k as usize] = Some(*i),
             Kind::AttacksAfter(k) => {
                 if let Some(was) = told[k as usize] {
-                    *i = Item { at: i.at, kind: Kind::Telop(k), dim: !i.on, tone: k + 1, value: 0, most: 0, ..was };
+                    *i = Item { at: i.at, kind: Kind::Telop(k), dim: true, tone: 0, value: 0, most: 0, ..was };
                 }
             }
             _ => {}
@@ -369,11 +394,16 @@ impl DeckState {
         self.banner(view, player.battle(), side, &items, &made);
         self.dim(view, player.battle(), &items, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
+        let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
         let focus = !room.touch || self.keyed;
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
             .iter()
             .zip(moved)
+            .map(|(i, moved)| match i.kind {
+                Kind::Telop(k) => (i, (0.0, -14.0 * gone[k as usize], 1.0 - gone[k as usize])),
+                _ => (i, moved),
+            })
             .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, part: if matches!(i.kind, Kind::Gauge | Kind::Clock) { part } else { (0.0, 1.0) }, over: !room.touch && on(self.over, i), down: on(self.down, i) })
             .collect();
         let of = (items, moved, made.held, made.lang, focus);
@@ -756,6 +786,28 @@ fn damage(i: &Item) -> String {
 mod tests {
     use super::*;
     use nettai_battle::input::Keys;
+
+    /// A telop leaves once it is gone, and one in its place doesn't wait for it; with Reduce motion at once.
+    #[test]
+    fn a_telop_leaves() {
+        let telop = |value| Item { value, ..Item::of(Kind::Telop(1)) };
+        let (start, mut telops) = (Instant::now(), Telops::default());
+        let mut at = |items: &[Item], after: Duration, motion: bool| {
+            let mut items = items.to_vec();
+            let gone = telops.follow(&mut items, start + after, motion);
+            (items, gone[1])
+        };
+        assert_eq!(at(&[], Duration::ZERO, true), (vec![], 0.0));
+        assert_eq!(at(&[telop(1)], Duration::ZERO, true), (vec![telop(1)], 0.0));
+        assert_eq!(at(&[], bands::LEAVE, true), (vec![telop(1)], 0.0));
+        let (there, gone) = at(&[], bands::LEAVE * 3 / 2, true);
+        assert!(there == [telop(1)] && gone > 0.0 && gone < 1.0);
+        assert_eq!(at(&[telop(2)], bands::LEAVE * 3 / 2, true), (vec![telop(2)], 0.0));
+        at(&[], bands::LEAVE * 2, true);
+        assert!(at(&[], bands::LEAVE * 3, true).0.is_empty());
+        at(&[telop(3)], bands::LEAVE * 4, true);
+        assert!(at(&[], bands::LEAVE * 4, false).0.is_empty());
+    }
 
     /// A finger's or the mouse's press goes to the item's own button.
     #[test]

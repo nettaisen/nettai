@@ -62,7 +62,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, with its art, its whole name and its
   damage, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
-  onto its place, with a ring going out from it (Reduce motion: at once). A chip that dims the battle has the band of 2.0.1.
+  onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
+  at once). A chip that dims the battle has the band of 2.0.1.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
@@ -94,7 +95,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   known only as printed in a guide, and OmegaRkt only from a small scan of a guide's page: they are restored from the
   scans, laid over them to match, and the first three given the game's colors. Its Bass is BassAnly's in Bass's colors.
 - **The Cross chosen**: its button has it, lit as a pick is, with a cross in its corner: a press takes it back.
-- **The Regular chip** has a REG tag on its card's top edge.
+- **The Regular chip** has a REG tag on its card's top edge on the custom screen, and none in the queue.
 - **A soul's chip** (EXE4's, first in the hand of who unites) has the soul's own art, there being no other of it.
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
@@ -141,11 +142,11 @@ that is played into another's dimming.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
 - **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is under its
-  user's plate as a telop is (`Battle::attacks_after`, `Kind::AttacksAfter`), plain while the cut-in attacks; as its own
-  attack starts it comes as a telop does, lit with a ring going out, and it stays until that attack is over.
+  user's plate as a telop is (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
+  the band does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom
-  button, the hand and a chip that attacks after. The number under a navi stays, and by touch the buttons do.
+  button, the hand and a chip that attacks after, all at once and back at once. The number under a navi stays, and by touch the buttons do.
 - **It sweeps out** as a turn's banner does, the way its newer chip came in (120 ms), as the attack starts.
 - The part of a chip's picture shown is `[dimming]`'s in the game's `portraits.toml`: how far down it, by chip.
 - Held sideways, a phone has no room over the field: there the band is low, over the field's first row.

@@ -27,6 +27,10 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
         return (lines, if trap == "anti_sword" { &[("invisible", "*"), ("anti_sword", "*")] } else { &[("invisible", "*"), ("anti_damage", "*")] });
     }
     // (`NETTAI_TOUR_DECK=cuts`: navis that dim the battle, on both sides.)
+    // (`NETTAI_TOUR_DECK=used`: the other player uses chips that don't dim the battle.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used") {
+        return (if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" }, &[("cannon", "*")]);
+    }
     // (`NETTAI_TOUR_DECK=beasts`: EXE6's Gregar and Falzar, as `cuts`.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "beasts") {
         return ("cybeast = \"falzar_beast\"\n", &[("gregar", "X"), ("falzar", "X")]);
@@ -348,7 +352,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }
         return;
     }
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "cuts" || d == "traps" || d == "beasts") {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| ["cuts", "traps", "beasts", "used"].contains(&d.as_str())) {
         // (Each cuts in on the other as long as they have a chip to: a shot of every few frames there is a band.)
         add(
             SETTLE,
@@ -372,8 +376,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     // (Some way into the other's telop.)
                     let late = |kind| items.iter().any(|i| i.kind == kind && i.value > 0 && i.value < i.most * 3 / 5);
                     let up = items.iter().any(|i| matches!(i.kind, Kind::Dimming(_) | Kind::CutIn(_)));
-                    let mine = late(Kind::Dimming(1)) || !up && step % 100 == 0;
-                    if mine || late(Kind::Dimming(0)) {
+                    let theirs = step % 100 == 0 && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used");
+                    let mine = !theirs && (late(Kind::Dimming(1)) || !up && step % 100 == 0);
+                    if mine || theirs || late(Kind::Dimming(0)) {
                         for held in [Keys::A, Keys::empty()] {
                             if let Some(live) = player.live_mut() {
                                 live.set_second_pad(Some(if mine { Keys::empty() } else { held }));
@@ -384,7 +389,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     let bare = player.battle().hud_hidden.gauge;
                     drop(a);
                     // (And its way out, the traps set, a chip that attacks after, and a beast.)
-                    let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::AttacksAfter(_)));
+                    let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::AttacksAfter(_) | Kind::Telop(_)));
                     let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
                     let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming();
                     if step % 2 == 0 && shots.get() < 90 && up {

@@ -1208,10 +1208,9 @@ component Status inherits Rectangle {
 // on it (the next chip's button says when the player can).
 component Telop inherits Rectangle {
     in property <DeckItem> item;
-    // (One that was cut in on waits here to attack, plain and in its side's color, and comes as it does.)
+    // (One that was cut in on is here till it attacks, and is no news: it comes with no light.)
     property <bool> waits: root.item.dim;
-    property <color> side: root.item.tone == 1 ? BandColors.lit(BandTone.mine) : root.item.tone == 2 ? BandColors.lit(BandTone.theirs) : root.item.on ? Theme.bad : Theme.action;
-    opacity: root.waits ? 0.8 : 1;
+    property <color> side: BandColors.lit(root.item.on ? BandTone.theirs : BandTone.mine);
     // (With no second line the name has both.)
     property <bool> two: root.item.damage != "";
     property <length> foot: root.height - 2px;
@@ -1222,11 +1221,6 @@ component Telop inherits Rectangle {
     property <int> nth;
     changed said => {
         root.nth += 1;
-    }
-    changed waits => {
-        if (!root.waits) {
-            root.nth += 1;
-        }
     }
     comes := Pulse {
         at-start: !root.waits;
