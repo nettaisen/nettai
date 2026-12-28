@@ -144,9 +144,10 @@ export struct DeckBand {
     number: int,
     navi: string,
     // One of the battle's end (time up, the judge, the result): those have a place of their own, higher than the
-    // others', and each covers the one before it. A result has the winner's art, at the winner's side.
+    // others', and each covers the one before it. The judge has each side's art, a result the winner's.
     end: bool,
-    art: image,
+    art-mine: image,
+    art-theirs: image,
     // The judge's: the damage each side took, and that it is even.
     mine: int,
     theirs: int,
@@ -1717,10 +1718,11 @@ component BandGround inherits Rectangle {
 // two lines where it is narrow.
 component BandWords inherits Rectangle {
     in property <DeckBand> band;
-    property <bool> pictured: root.band.art.width > 0;
     property <bool> mine: root.band.tone == BandTone.mine;
+    property <image> art: root.mine ? root.band.art-mine : root.band.art-theirs;
+    property <bool> pictured: root.art.width > 0;
     property <bool> narrow: root.pictured && root.width < 500px;
-    property <length> art-width: root.pictured ? root.height * root.band.art.width / root.band.art.height : 0px;
+    property <length> art-width: root.pictured ? root.height * root.art.width / root.art.height : 0px;
     property <length> margin: root.narrow ? 18px : root.pictured ? root.width * 0.06 : 16px;
     // (Over the clear part of the art's end.)
     property <length> room: root.width - root.art-width * 0.85 - root.margin * (root.pictured ? 1 : 2);
@@ -1753,7 +1755,7 @@ component BandWords inherits Rectangle {
         x: root.mine ? 0px : root.width - self.width;
         width: root.art-width;
         height: root.height;
-        source: root.band.art;
+        source: root.art;
         image-fit: fill;
     }
 
@@ -1787,104 +1789,154 @@ component BandWords inherits Rectangle {
     }
 }
 
-// One side's half of the judge's banner, `mine` the left: the damage it took, by the plate in the middle.
+// One side's half of the judge's banner, `mine` the left, in the whole band: its art at its end, and the damage it took
+// by the edge.
 component JudgeHalf inherits Rectangle {
     in property <DeckBand> band;
     in property <bool> mine;
-    // Half the plate and the room beside it.
-    in property <length> middle;
+    property <image> art: root.mine ? root.band.art-mine : root.band.art-theirs;
     property <bool> lost: root.band.tone == (root.mine ? BandTone.theirs : BandTone.mine);
+    // How far from the middle its number is: clear of the edge, all its lean.
+    property <length> gap: clamp(root.width * 0.045, root.height * 0.225 + 6px, 58px);
     BandGround {
-        tone: root.band.even ? BandTone.even : root.mine ? BandTone.mine : BandTone.theirs;
+        tone: JudgeColors.of(root.band, root.mine);
+    }
+
+    if root.art.width > 0: Image {
+        x: root.mine ? 0px : root.width - self.width;
+        y: 3px;
+        width: root.height * root.art.width / root.art.height;
+        height: root.height - 6px;
+        source: root.art;
+        image-fit: fill;
     }
 
     Text {
-        x: root.mine ? 0px : root.middle;
-        width: root.width - root.middle;
+        x: root.mine ? 0px : root.width / 2 + root.gap;
+        y: root.height * 0.08;
+        width: root.width / 2 - root.gap;
         height: root.height;
         text: root.mine ? root.band.mine : root.band.theirs;
         color: root.lost ? Theme.muted : Theme.text;
         font-family: Theme.mono;
         font-weight: 700;
-        // (Four digits, at 0.6 of its size each, in what the plate leaves.)
-        font-size: min(root.height * 0.45, (root.width - root.middle - 8px) / 2.5);
+        // (Four digits, at 0.6 of its size each, by the art.)
+        font-size: min(root.height * 0.48, root.width * 0.1);
         horizontal-alignment: root.mine ? right : left;
         vertical-alignment: center;
     }
 }
 
-// The damage judge: each side's half comes from its own side; once it has ruled the winner's goes over the other's.
+global JudgeColors {
+    public pure function of(band: DeckBand, mine: bool) -> BandTone {
+        return band.even ? BandTone.even : mine ? BandTone.mine : BandTone.theirs;
+    }
+}
+
+// The damage judge: each side's half comes from its own side, to an edge that leans; once it has ruled the winner's goes
+// over the other's.
 component Judge inherits Rectangle {
     in property <DeckBand> band;
-    property <length> half: root.width / 2;
-    property <length> plate: clamp(root.width * 0.22, 160px, 280px);
-    property <length> middle: root.plate / 2 + clamp(root.width * 0.0625, 14px, 80px);
+    property <length> slant: root.height * 0.45;
     property <bool> won: root.band.tone == BandTone.mine;
-    property <length> pushed: root.band.push * root.half;
-    // (Each clipped to its part, what is in it staying where it is.)
+    // The middles of the halves' ends: past the window's side as they start, the same once they meet.
+    property <length> reach: root.width / 2 + root.slant / 2;
+    property <length> pushed: root.band.push * root.reach * (root.won ? 1 : -1);
+    property <length> mine-end: root.band.halves * root.reach - root.slant / 2 + root.pushed;
+    property <length> theirs-end: root.width + root.slant / 2 - root.band.halves * root.reach + root.pushed;
+    property <color> mine-ground: BandColors.ground(JudgeColors.of(root.band, true));
+    property <bool> met: root.band.halves >= 1;
+    // (Under the slant of the other's, to its near end.)
     Rectangle {
+        x: clamp(root.theirs-end + (root.met ? -root.slant / 2 : root.slant / 2), 0px, root.width);
+        width: root.width - self.x;
+        clip: true;
+        JudgeHalf {
+            x: -parent.x;
+            width: root.width;
+            band: root.band;
+        }
+    }
+
+    if !root.met: Slant {
+        x: root.theirs-end - root.slant / 2;
+        width: root.slant;
+        height: root.height;
+        fill: BandColors.ground(JudgeColors.of(root.band, false));
+    }
+
+    Rectangle {
+        width: clamp(root.mine-end - root.slant / 2, 0px, root.width);
         x: 0;
-        width: max(0px, root.band.halves * root.half - (root.won ? 0px : root.pushed));
         clip: true;
         JudgeHalf {
             x: 0;
-            width: root.half;
+            width: root.width;
             band: root.band;
             mine: true;
-            middle: root.middle;
         }
+    }
+
+    Slant {
+        x: root.mine-end - root.slant / 2;
+        width: root.slant;
+        height: root.height;
+        falls: true;
+        fill: root.mine-ground.with-alpha(1);
     }
 
     Rectangle {
-        x: root.width - root.band.halves * root.half + (root.won ? root.pushed : 0px);
-        width: max(0px, root.width - self.x);
-        clip: true;
-        JudgeHalf {
-            x: root.half - parent.x;
-            width: root.half;
-            band: root.band;
-            middle: root.middle;
-        }
+        x: root.mine-end - root.slant / 2;
+        y: 0;
+        width: root.slant;
+        height: 3px;
+        background: BandColors.lit(JudgeColors.of(root.band, true));
     }
 
-    if root.band.push > 0: BandGround {
-        x: root.won ? root.half : root.half - root.pushed;
-        width: root.pushed;
-        tone: root.band.tone;
+    // The edges, lit.
+    for mine in [true, false]: Path {
+        x: (mine ? root.mine-end : root.theirs-end) - root.slant / 2;
+        y: 0;
+        width: root.slant;
+        height: root.height;
+        visible: mine || !root.met;
+        viewbox-width: root.slant / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: root.met && root.band.push <= 0 ? Theme.text : BandColors.light(root.met ? root.band.tone : mine ? BandTone.mine : BandTone.theirs);
+        stroke-width: 4px;
+        MoveTo { x: root.slant / 1px; y: 0; }
+        LineTo { x: 0; y: root.height / 1px; }
     }
 
-    if root.band.halves >= 1 && root.band.push <= 0: Rectangle {
-        x: (root.width - root.plate) / 2;
-        y: (root.height - self.height) / 2;
-        width: root.plate;
-        height: min(root.height * 0.78, root.plate * 0.38);
-        Cut {
-            cut: min(12px, parent.height / 6);
-            background: Theme.panel;
-            line: Theme.line;
+    // What the numbers are.
+    if root.met && root.band.push <= 0: Rectangle {
+        property <length> size: clamp(root.height * 0.12, 12px, 22px);
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: said.preferred-width + 2 * self.height + 8px;
+        height: self.size * 1.75;
+        tab-shape := Path {
+            property <float> w: self.width / 1px;
+            property <float> h: self.height / 1px;
+            viewbox-width: self.w;
+            viewbox-height: self.h;
+            fill: Theme.inset;
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: tab-shape.w; y: 0; }
+            LineTo { x: tab-shape.w - tab-shape.h * 0.5; y: tab-shape.h; }
+            LineTo { x: tab-shape.h * 0.5; y: tab-shape.h; }
+            Close { }
         }
 
-        Line {
-            x: 8px;
-            y: parent.height * 0.1;
-            width: parent.width - 16px;
-            height: parent.height * 0.44;
-            text: I18n.upper(@tr("Damage judge"));
-            size: min(24px, parent.height * 0.29, parent.width * 0.09);
+        said := Text {
+            text: I18n.upper(@tr("Damage taken"));
+            color: Theme.text;
+            font-family: Theme.display;
             font-weight: Theme.display-bold;
+            font-size: parent.size;
+            letter-spacing: 0.5px;
             horizontal-alignment: center;
-        }
-
-        Line {
-            x: 8px;
-            y: parent.height * 0.52;
-            width: parent.width - 16px;
-            height: parent.height * 0.34;
-            text: @tr("Least damage taken wins");
-            color: Theme.muted;
-            size: clamp(parent.height * 0.19, 10px, 14px);
-            font-family: Theme.body;
-            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }
@@ -1931,7 +1983,10 @@ component DimmingChip inherits Rectangle {
     property <length> size: clamp(root.height * 0.25, 18px, 52px);
     // (Its name alone, where both would be too small to read.)
     property <bool> hurts: root.side.damage != "" && root.room > (name.preferred-width + damage.preferred-width) * 0.7;
-    property <float> fits: min(1, root.room / max(1px, name.preferred-width + (root.hurts ? damage.preferred-width + 10px : 0px)));
+    // (As large all the time it is there, cut in on or not: its name fits what it has then, about a third, nearly at
+    // least. What is past that the other's edge goes over.)
+    property <length> waits: 0.36 * root.width - root.margin - root.slant - 8px;
+    property <float> fits: min(max(0.75, root.waits / max(1px, name.preferred-width)), min(1, root.room / max(1px, name.preferred-width + (root.hurts ? damage.preferred-width + 10px : 0px))));
     background: BandColors.ground(root.tone).with-alpha(1);
     Image {
         x: root.mine ? 0px : root.width - self.width;
@@ -1979,7 +2034,10 @@ component DimmingChip inherits Rectangle {
         property <length> gap: root.hurts ? 10px * root.fits : 0px;
         width: (name.preferred-width + (root.hurts ? damage.preferred-width : 0px)) * root.fits + self.gap + 4px;
         height: root.size * 1.3;
-        x: root.mine ? root.margin : root.width - root.margin - self.width;
+        // (The other's edge pushes them out to the side as it comes to them, the damage going first.)
+        property <length> whole: root.width - root.margin - self.width;
+        x: root.mine ? root.margin : root.slanted ? self.whole
+            : max(self.whole, min(root.width - root.reach + root.slant * 0.35 + 4px, root.width - root.margin - name.preferred-width * root.fits));
         y: root.height - self.height - 10px;
         Text {
             x: 0;
@@ -1995,6 +2053,8 @@ component DimmingChip inherits Rectangle {
 
         // (On the name's baseline. A font's descent is below 0.)
         if root.hurts: Text {
+            // (Gone as the edge comes to it.)
+            visible: root.slanted || (root.mine ? root.margin + words.width <= root.reach - root.slant : words.x <= words.whole + 1px);
             x: name.preferred-width * root.fits + words.gap;
             y: (name.font-metrics.ascent + name.font-metrics.descent - damage.font-metrics.ascent - damage.font-metrics.descent) / 2 * root.fits;
             width: parent.width - self.x;

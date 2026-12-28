@@ -86,8 +86,6 @@ msgstr "{} 已删除"
 msgid "You lose"
 msgstr "你输了"
 
-msgid "Damage judge"
-msgstr "伤害判定"
+msgid "Damage taken"
+msgstr "受到的伤害"
 
-msgid "Least damage taken wins"
-msgstr "受到伤害较少者获胜"

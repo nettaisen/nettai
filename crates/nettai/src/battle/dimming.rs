@@ -23,6 +23,8 @@ struct Up {
     since: Instant,
     /// Its telop is up.
     named: bool,
+    /// The part of the width it came to have.
+    share: f32,
 }
 
 /// What the window keeps of it, by side: the player's, on the left, and the other's.
@@ -44,7 +46,7 @@ pub struct Side {
     pub item: Item,
     /// The light over it, 1 as it comes.
     pub flash: f32,
-    /// The part of the width it comes to have: what is written on it fits that.
+    /// The part of the width it came to have: what is written on it fits that, and stays as large when it is cut in on.
     pub share: f32,
 }
 
@@ -86,8 +88,7 @@ impl DimmingBand {
         let (from, to, since) = self.edge?;
         let sides = std::array::from_fn(|k| {
             let up = self.sides[k]?;
-            let share = if k == 0 { to } else { 1.0 - to };
-            Some(Side { item: up.item, flash: 1.0 - eased(up.since, FLASH, now, motion), share })
+            Some(Side { item: up.item, flash: 1.0 - eased(up.since, FLASH, now, motion), share: up.share })
         });
         let wedges = self.taken.map(|since| since.map_or(0.0, |since| WEDGE * eased(since, WEDGE_IN, now, motion)));
         Some(Shown { sides, edge: from + (to - from) * eased(since, SWEEP, now, motion), newer: self.newer, wedges, gone })
@@ -101,7 +102,7 @@ impl DimmingBand {
             match (telop, &mut self.sides[k]) {
                 (Some(item), Some(up)) if up.named && up.item.chip == item.chip => up.item = *item,
                 (Some(item), side) => {
-                    *side = Some(Up { item: *item, since: now, named: true });
+                    *side = Some(Up { item: *item, since: now, named: true, share: 1.0 });
                     self.newer = k as u8;
                     came = true;
                 }
@@ -121,6 +122,9 @@ impl DimmingBand {
                 Some(up) if up.named => 0.5,
                 Some(_) => NEWER,
             };
+            if let Some(up) = &mut self.sides[self.newer as usize] {
+                up.share = newer;
+            }
             let to = if self.newer == 0 { newer } else { 1.0 - newer };
             let from = match self.edge {
                 Some((from, to, since)) if !alone => from + (to - from) * eased(since, SWEEP, now, motion),
@@ -190,6 +194,8 @@ mod tests {
         at += SWEEP;
         let there = band.follow(&[telop(1, 40), Item::of(Kind::CutIn(0))], at, true).unwrap();
         assert!((there.edge - (1.0 - NEWER)).abs() < 1e-6);
+        // (What is written on the first stays as it came.)
+        assert_eq!(there.sides.map(|s| s.unwrap().share), [1.0, NEWER]);
         let back = band.follow(&[telop(0, 58)], at + SWEEP, true).unwrap();
         assert_eq!((back.newer, back.sides[0].unwrap().flash, back.sides[0].unwrap().item.value), (0, 1.0, 58));
         assert!(!back.sides[1].unwrap().item.on && back.sides[0].unwrap().item.on);

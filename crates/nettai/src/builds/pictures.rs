@@ -186,11 +186,22 @@ impl Pictures {
         self.wears(of, Whose::Form(local(&b.content.defs.form(stats.form).key)), emotion_name(b, side as u8) == DARK)
     }
 
-    /// That art on a result's band, `width` by `height` pixels, gone into the band's ground at its inner end; `mine`: at
+    /// That art on the judge's or a result's band, `width` by `height` pixels, gone into the band's ground at its inner end; `mine`: at
     /// the left, else mirrored, as the other side's navi is on the field. None: it has none.
-    pub fn winner(&self, b: &Battle, side: usize, width: u32, height: u32, mine: bool) -> Option<slint::Image> {
+    pub fn on_band(&self, b: &Battle, side: usize, width: u32, height: u32, mine: bool) -> Option<slint::Image> {
+        let whose = self.fights_as(b, side);
         let shape = Shape { width, height, ..Default::default() };
-        self.portraits.band(self.fights_as(b, side), shape).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))))
+        let key = (format!("{whose:?} on a band, {mine}"), shape);
+        if let Some(kept) = self.placed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let made = self.portraits.band(whose, shape).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))));
+        let mut kept = self.placed.borrow_mut();
+        if kept.len() >= REDRAWN_KEPT {
+            kept.clear();
+        }
+        kept.insert(key, made.clone());
+        made
     }
 
     /// That art as a match's result has it (`figures::poster`), at whatever size it is asked for; `mine` as

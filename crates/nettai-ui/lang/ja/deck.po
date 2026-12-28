@@ -86,8 +86,6 @@ msgstr "{}デリート"
 msgid "You lose"
 msgstr "あなたの負け"
 
-msgid "Damage judge"
-msgstr "ダメージ判定"
+msgid "Damage taken"
+msgstr "受けたダメージ"
 
-msgid "Least damage taken wins"
-msgstr "受けたダメージが少ない方の勝ち"

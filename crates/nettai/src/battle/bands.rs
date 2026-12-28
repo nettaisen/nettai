@@ -136,28 +136,16 @@ impl Bands {
             // (A result comes from its winner's side.)
             let right = tone(up.says) != BandTone::Theirs;
             let judge = matches!(up.says, Announcement::Judge { .. });
-            // What was up is left where this one isn't yet.
-            for under in &mut bands {
-                let (from, to) = match (judge, right) {
-                    (true, _) => (t / 2.0, 1.0 - t / 2.0),
-                    (false, true) => (t, 1.0),
-                    (false, false) => (0.0, 1.0 - t),
-                };
+            // What was up is left where this one isn't yet. (Under the judge, whose halves have slanted ends, all of it.)
+            for under in bands.iter_mut().filter(|_| !judge) {
+                let (from, to) = if right { (t, 1.0) } else { (0.0, 1.0 - t) };
                 (under.from, under.to) = (under.from.max(from), under.to.min(to));
             }
             let mut band = Band { says: up.says, from: 0.0, to: 1.0, halves: 1.0, push: 0.0 };
             if judge {
                 band.halves = t;
-                if t < 1.0 {
-                    edge(t / 2.0, true, BandTone::Mine);
-                    edge(1.0 - t / 2.0, false, BandTone::Theirs);
-                }
-                if let (Some(ruled), Some(won)) = (up.ruled, judged(up.says)) {
+                if let (Some(ruled), true) = (up.ruled, judged(up.says).is_some()) {
                     band.push = eased(ruled, SWEEP, now, motion);
-                    if band.push < 1.0 {
-                        let out = band.push / 2.0;
-                        edge(if won { 0.5 + out } else { 0.5 - out }, won, if won { BandTone::Mine } else { BandTone::Theirs });
-                    }
                 }
             } else {
                 (band.from, band.to) = if right { (gone, t) } else { (1.0 - t, 1.0 - gone) };
@@ -212,7 +200,7 @@ mod tests {
     }
 
     /// The judge's halves close over what was up; the winner's goes over the other's, and the result over both from the
-    /// winner's side, each banner showing only where the next isn't.
+    /// winner's side, the judge showing only where that isn't.
     #[test]
     fn the_judge_is_swept_by_the_winner() {
         for won in [true, false] {
@@ -226,14 +214,13 @@ mod tests {
             let mut at = start + SWEEP * 2;
             bands.follow(of(JUDGE), at, true);
             let (both, edges) = bands.follow(of(JUDGE), at + SWEEP / 2, true);
-            assert_eq!((both.len(), edges.len()), (2, 2));
-            assert_eq!((both[0].from, both[0].to), (both[1].halves / 2.0, 1.0 - both[1].halves / 2.0));
+            assert_eq!((both.len(), edges.len()), (2, 0));
+            assert!((both[0].from, both[0].to) == (0.0, 1.0) && both[1].halves > 0.5 && both[1].halves < 1.0);
             at += SWEEP * 2;
             assert_eq!(bands.follow(of(JUDGE), at, true).0.len(), 1);
             bands.follow(of(RULED), at, true);
-            let (pushed, edges) = bands.follow(of(RULED), at + SWEEP / 2, true);
+            let (pushed, _) = bands.follow(of(RULED), at + SWEEP / 2, true);
             assert!(pushed[0].push > 0.5 && pushed[0].push < 1.0);
-            assert_eq!((edges[0].right, edges[0].at > 0.5), (won, won));
             at += SWEEP * 2;
             assert_eq!(bands.follow(of(RULED), at, true).0[0].push, 1.0);
             let result = Some(Announcement::Result(if won { ResultWords::NaviWins } else { ResultWords::YouLose }));
