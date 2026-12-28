@@ -851,6 +851,14 @@ export component BattleScreen inherits Rectangle {
             warns: Shell.connection-shown && Shell.connection-warns && Shell.connection-down < 0;
         }
         if DeckView.acts && Nav.pad: DeckActs { }
+        // (The battle is over: it is dark under what says so.)
+        if DeckView.end-shade > 0: Rectangle {
+            x: picture.x;
+            y: picture.y;
+            width: picture.width;
+            height: picture.height;
+            background: Theme.inset.with-alpha(DeckView.end-shade * 0.5);
+        }
         DeckBands {
             x: picture.x;
             width: picture.width;

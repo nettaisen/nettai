@@ -205,6 +205,8 @@ export global DeckView {
     in property <length> band-height;
     in property <length> end-y;
     in property <length> end-height;
+    // How far in the shade is that is over the battle under one of those, 0 to 1.
+    in property <float> end-shade;
     // The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
     // newer, how far it is swept out again, and where it goes.
     in property <bool> dimming;
@@ -1310,8 +1312,8 @@ component Telop inherits Rectangle {
     // (From its side: by the art, which is gone there.)
     property <length> words: art.width > 0 ? art.width : 14px;
     // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
-    // chip's in its place comes as it did.)
-    property <string> said: root.item.text;
+    // chip's in its place comes as it did, the same chip's again too: its `value`.)
+    property <string> said: root.item.text + root.item.value;
     property <int> nth;
     changed said => {
         root.nth += 1;
@@ -1732,6 +1734,10 @@ export global BandColors {
             : tone == BandTone.even ? Theme.muted.mix(Theme.inset, 0.25).with-alpha(0.94)
             : Theme.inset.with-alpha(0.88);
     }
+    // The dark of a result's stripes (`figures::shade`, of the same colors).
+    public pure function deep(tone: BandTone) -> color {
+        return tone == BandTone.mine ? #700e0b : tone == BandTone.theirs ? #092570 : Theme.muted.mix(Theme.inset, 0.3).with-alpha(1);
+    }
 }
 
 // A banner's ground: its color between two lines.
@@ -1752,20 +1758,37 @@ component BandGround inherits Rectangle {
     }
 }
 
-// A banner's words in its middle, or by the winner's art on a result's; smaller where the window needs it, and there on
-// two lines where it is narrow.
+// The stripes a result's banner has, as its screen after a match has them.
+component BandStripes inherits Rectangle {
+    in property <BandTone> tone;
+    property <length> pitch: root.height * 0.75;
+    background: BandColors.deep(root.tone);
+    clip: true;
+    for i in ceil((root.width + root.height) / max(1px, root.pitch)): stripe := Path {
+        property <float> lean: root.height / 1px;
+        property <float> thick: root.pitch * 0.45 / 1px;
+        x: i * root.pitch - root.height;
+        y: 0;
+        width: (self.lean + self.thick) * 1px;
+        height: root.height;
+        viewbox-width: self.lean + self.thick;
+        viewbox-height: self.lean;
+        fill: BandColors.deep(root.tone).mix(white, 0.87);
+        MoveTo { x: stripe.lean; y: 0; }
+        LineTo { x: stripe.lean + stripe.thick; y: 0; }
+        LineTo { x: stripe.thick; y: stripe.lean; }
+        LineTo { x: 0; y: stripe.lean; }
+        Close { }
+    }
+}
+
+// A banner's words in its middle; smaller where the window needs it.
 component BandWords inherits Rectangle {
     in property <DeckBand> band;
-    property <bool> mine: root.band.tone == BandTone.mine;
-    property <image> art: root.mine ? root.band.art-mine : root.band.art-theirs;
-    property <bool> pictured: root.art.width > 0;
-    property <bool> narrow: root.pictured && root.width < 500px;
-    property <length> art-width: root.pictured ? root.height * root.art.width / root.art.height : 0px;
-    property <length> margin: root.narrow ? 18px : root.pictured ? root.width * 0.06 : 16px;
-    // (Over the clear part of the art's end.)
-    property <length> room: root.width - root.art-width * 0.85 - root.margin * (root.pictured ? 1 : 2);
-    property <length> size: root.height * (root.narrow ? 0.27 : root.pictured ? 0.46 : root.band.end ? 0.45 : 0.667);
-    property <float> fits: min(1, root.room * (root.narrow ? 1.15 : 1) / max(1px, measure.preferred-width));
+    property <bool> result: root.band.end && root.band.kind != BandKind.time-up;
+    property <length> room: root.width - 2 * max(16px, root.width * 0.03);
+    property <length> size: root.height * (root.band.end ? 0.6 : 0.667);
+    property <float> fits: min(1, root.room / max(1px, measure.preferred-width));
     property <string> words: I18n.upper(root.band.kind == BandKind.round ? @tr("Battle {} start", root.band.number)
         : root.band.kind == BandKind.turn ? @tr("Turn {} start", root.band.number)
         : root.band.kind == BandKind.final-turn ? @tr("Final turn")
@@ -1785,47 +1808,43 @@ component BandWords inherits Rectangle {
         font-size: root.size;
     }
 
-    BandGround {
+    if !root.result: BandGround {
         tone: root.band.tone;
-        // (As the judge's halves are, that it is under.)
-        solid: root.band.end && root.band.kind != BandKind.time-up;
     }
 
-    if root.pictured: Image {
-        x: root.mine ? 0px : root.width - self.width;
-        width: root.art-width;
+    if root.result: BandStripes {
+        tone: root.band.tone;
+        for bottom in [false, true]: Rectangle {
+            y: bottom ? parent.height - self.height : 0px;
+            height: 3px;
+            background: BandColors.lit(root.band.tone);
+        }
+    }
+
+    // (Its shade, which keeps it clear of the stripes.)
+    if root.result: Text {
+        y: max(2px, root.size * root.fits * 0.04);
+        width: root.width;
         height: root.height;
-        source: root.art;
-        image-fit: fill;
-    }
-
-    // (Its lines again, over the art.)
-    if root.pictured: Rectangle {
-        y: 0;
-        height: 3px;
-        background: BandColors.lit(root.band.tone);
-    }
-
-    if root.pictured: Rectangle {
-        y: parent.height - 3px;
-        height: 3px;
-        background: BandColors.lit(root.band.tone);
+        text: root.words;
+        color: Theme.inset.with-alpha(0.6);
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: root.size * root.fits;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     Text {
-        // (A little wider than its room: the size is what makes it fit.)
-        property <length> spare: root.pictured && !root.narrow ? 4px : 0px;
-        x: !root.pictured ? 0px : root.mine ? root.width - root.margin - self.width : root.margin;
-        width: root.pictured ? root.room + self.spare : root.width;
+        width: root.width;
         height: root.height;
         text: root.words;
         color: Theme.text;
         font-family: Theme.display;
         font-weight: Theme.display-bold;
         font-size: root.size * root.fits;
-        horizontal-alignment: !root.pictured ? center : root.mine ? right : left;
+        horizontal-alignment: center;
         vertical-alignment: center;
-        wrap: root.narrow ? word-wrap : no-wrap;
     }
 }
 
@@ -1845,7 +1864,6 @@ component JudgeHalf inherits Rectangle {
 
     if root.art.width > 0: Image {
         x: root.mine ? 0px : root.width - self.width;
-        // (As a result has it, which comes in its place.)
         width: root.height * root.art.width / root.art.height;
         height: root.height;
         source: root.art;
@@ -1914,8 +1932,8 @@ component JudgeSide inherits Rectangle {
     }
 }
 
-// The damage judge: each side's half comes from its own side, to an edge that leans. As the result comes the loser's goes
-// out again, over it, and on a draw both.
+// The damage judge: each side's half comes from its own side, to an edge that leans. As the result comes they go
+// out again, over it.
 component Judge inherits Rectangle {
     in property <DeckBand> band;
     property <length> slant: root.height * 0.45;
@@ -1924,14 +1942,14 @@ component Judge inherits Rectangle {
     property <length> reach: root.width / 2 + root.slant / 2;
     // How far each half is from its place, to its own side.
     property <length> away: (root.pushes ? root.band.push : 1 - root.band.halves) * root.reach;
-    if !root.pushes || root.band.tone != BandTone.theirs: JudgeSide {
+    JudgeSide {
         band: root.band;
         slant: root.slant;
         end: root.width / 2 + root.away;
         offset: root.away;
     }
 
-    if !root.pushes || root.band.tone != BandTone.mine: JudgeSide {
+    JudgeSide {
         band: root.band;
         mine: true;
         slant: root.slant;
@@ -1939,7 +1957,7 @@ component Judge inherits Rectangle {
         offset: -root.away;
     }
 
-    // What the numbers are. (Gone with the winner's at once as the result comes, whose words are there then.)
+    // What the numbers are. (Gone at once as the result comes.)
     if root.band.halves >= 1 && !root.pushes: Rectangle {
         property <length> size: clamp(root.height * 0.12, 12px, 22px);
         x: (root.width - self.width) / 2;

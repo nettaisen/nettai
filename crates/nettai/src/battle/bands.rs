@@ -11,7 +11,7 @@ use web_time::Instant;
 /// How long a sweep takes, and one that leaves (the theme's `settle` and `leave`).
 pub(super) const SWEEP: Duration = Duration::from_millis(200);
 pub(super) const LEAVE: Duration = Duration::from_millis(120);
-/// How long a round's end takes to: it is far higher than a turn's, and has art on it.
+/// How long a round's end takes to: it is far higher than a turn's.
 const END_LEAVE: Duration = Duration::from_millis(260);
 
 /// How far something that began at `since` is, 0 to 1: fast, then settling.
@@ -75,8 +75,7 @@ pub struct Band {
     pub says: Announcement,
     pub from: f32,
     pub to: f32,
-    /// The judge's: how far its halves are in, to the middle; and how far the loser's is out again, or both on
-    /// a draw, over the result.
+    /// The judge's: how far its halves are in, to the middle; and how far they are out again, over the result.
     pub halves: f32,
     pub push: f32,
 }
@@ -148,7 +147,7 @@ impl Bands {
             // (A result comes from its winner's side.)
             let right = tone(up.says) != BandTone::Theirs;
             let judge = matches!(up.says, Announcement::Judge { .. });
-            // The result is under the judge at once, whose loser's half goes off it, or both on a draw.
+            // The result is under the judge at once, whose halves go off it.
             if let (Announcement::Result(_) | Announcement::Draw, Some(under)) = (up.says, bands.last_mut())
                 && gone == 0.0
                 && matches!(under.says, Announcement::Judge { .. })

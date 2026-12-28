@@ -41,6 +41,8 @@ pub struct DeckState {
     banded: Vec<Band>,
     /// Where the last one was, which its art still goes by as it leaves.
     band_at: Place,
+    /// How high the banners at a battle's end are.
+    end_high: f32,
     /// Since when the match's result has been told, whose own screen comes over the last one.
     told_at: Option<Instant>,
     dimming: DimmingBand,
@@ -90,6 +92,8 @@ pub struct Made<'a> {
 
 /// The least the dimming band is high, where the field is up to the plates.
 const LEAST_BAND: f32 = 64.0;
+/// How high the banners at a battle's end are, of the field's height.
+const END_BAND: f32 = 0.57;
 
 /// How long the match's result takes to come over the last banner, from when it is told.
 const RESULT_COMES: Duration = Duration::from_millis(600);
@@ -235,22 +239,40 @@ impl Glides {
 
 /// The telops under the plates: one that goes leaves the way it came, up under its plate, over [`bands::LEAVE`].
 #[derive(Default)]
-struct Telops([Option<(Item, Option<Instant>)>; 2]);
+struct Telops {
+    up: [Option<(Item, Option<Instant>)>; 2],
+    /// The ticks the chip just used has left of its showing, and how many have come over another still up: each comes
+    /// as the first did, the same chip again too.
+    left: u8,
+    again: i32,
+}
 
 impl Telops {
+    /// Tells in `items` a chip just used from the one it came over: `left`, its ticks left.
+    fn count(&mut self, items: &mut [Item], left: u8) {
+        // (A few more are a rollback's.)
+        if self.left > 0 && left > self.left.saturating_add(4) {
+            self.again += 1;
+        }
+        self.left = left;
+        if let Some(i) = items.iter_mut().find(|i| i.kind == Kind::Telop(1) && !i.dim) {
+            i.value = self.again;
+        }
+    }
+
     /// Keeps in `items` a telop on its way out, and says how far out each side's is.
     fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 2] {
         std::array::from_fn(|k| {
             if let Some(i) = items.iter().find(|i| i.kind == Kind::Telop(k as u8)) {
-                self.0[k] = Some((*i, None));
+                self.up[k] = Some((*i, None));
                 return 0.0;
             }
-            let Some((was, since)) = &mut self.0[k] else { return 0.0 };
+            let Some((was, since)) = &mut self.up[k] else { return 0.0 };
             let gone = bands::eased(*since.get_or_insert(now), bands::LEAVE, now, motion);
             if gone < 1.0 {
                 items.push(*was);
             } else {
-                self.0[k] = None;
+                self.up[k] = None;
             }
             gone
         })
@@ -434,6 +456,7 @@ impl DeckState {
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
+        self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
         let focus = !room.touch || self.keyed;
         let moved = self.glides.follow(&items, room, made.now, made.motion);
@@ -480,8 +503,11 @@ impl DeckState {
         if let Some((_, at)) = found {
             self.band_at = at;
             if found.is_some_and(|(says, _)| says.ends_battle()) {
-                view.set_end_y(at.y);
-                view.set_end_height(over_field(at, made));
+                // (Over the middle of the field: the battle there is over.)
+                let field = room.foot().1 - made.field;
+                self.end_high = (field * END_BAND).max(LEAST_BAND);
+                view.set_end_y(made.field + (field - self.end_high) / 2.0);
+                view.set_end_height(self.end_high);
             } else {
                 // (On the dimming band's middle line, which ends at the field.)
                 let dimming = room.dimming();
@@ -500,18 +526,19 @@ impl DeckState {
             return;
         }
         view.set_band_edges(ModelRc::new(VecModel::from(edges)));
+        let over = |band: &Band| if band.says.ends_battle() { (band.to - band.from) * band.halves } else { 0.0 };
+        view.set_end_shade(bands.iter().map(over).sum::<f32>().min(1.0));
         if bands == self.banded {
             return;
         }
         let names = Names::of(&b.content, made.graphics);
-        // (A side's art at its end.)
+        // (A side's art at its end of the judge's.)
         let art = |mine: bool| {
             let Some(f) = made.redrawn else { return Default::default() };
-            let at = self.band_at;
-            let high = over_field(at, made);
+            let high = self.end_high;
             let size = |units: f32| (units * f).round().max(1.0) as u32;
             let whose = if mine { side } else { side ^ 1 } as usize & 1;
-            made.kit.pictures.on_band(b, whose, size((3.0 * high).min(at.w * ART)), size(high), mine).unwrap_or_default()
+            made.kit.pictures.on_band(b, whose, size((3.0 * high).min(self.band_at.w * ART)), size(high), mine).unwrap_or_default()
         };
         let shown: Vec<DeckBand> = bands
             .iter()
@@ -537,11 +564,6 @@ impl DeckState {
                     }
                     Announcement::Result(words) => {
                         out.navi = names.navi_long(b.stats[side as usize & 1].navi).into();
-                        // (The winner's.)
-                        match words.won() {
-                            true => out.art_mine = art(true),
-                            false => out.art_theirs = art(false),
-                        }
                         match words {
                             ResultWords::NaviWins => BandKind::NaviWins,
                             ResultWords::YouWin => BandKind::YouWin,
@@ -915,6 +937,21 @@ mod tests {
         assert!(at(&[], bands::LEAVE * 3, true).0.is_empty());
         at(&[telop(3)], bands::LEAVE * 4, true);
         assert!(at(&[], bands::LEAVE * 4, false).0.is_empty());
+    }
+
+    /// A chip used while another's telop is up comes as that did, the same chip again too; its ticks running out, or a
+    /// rollback's few more, are no other chip.
+    #[test]
+    fn a_chip_used_again_is_told_again() {
+        let mut telops = Telops::default();
+        let mut at = |left: u8| {
+            let mut items = [Item::of(Kind::Telop(1))];
+            telops.count(&mut items, left);
+            items[0].value
+        };
+        assert_eq!([60, 59, 40, 42, 41].map(&mut at), [0; 5]);
+        assert_eq!([60, 59].map(&mut at), [1; 2]);
+        assert_eq!([0, 60, 30, 60].map(&mut at), [1, 1, 1, 2]);
     }
 
     /// A finger's or the mouse's press goes to the item's own button.

@@ -61,7 +61,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is: its art
-  up to the border at its user's side and gone into the side's color toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. It comes lit in its side's color, down
+  up to the border at its user's side and gone into the side's color toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up takes its
+  place at once and comes the same way, the same chip again too (`Telops::count`). It comes lit in its side's color, down
   onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
   at once). A chip that dims the battle has the band of 2.0.1.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
@@ -122,21 +123,18 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 
 - **Each sweeps in** as the app's own sweeps do (200 ms, a lit edge, its color soft behind it), its words where they
   stay, over the one before it. A turn's sweeps out the same way (120 ms); a
-  round's end, far higher and with art on it, in 260 ms, slow at both ends, its art going with it.
+  round's end, far higher, in 260 ms, slow at both ends.
 - **The judge**: red comes from the left and blue from the right over Time up, and meet at an edge that leans. Each side's
   number is the damage it took, as a tab at the top says, by its navi's art at its end. What is on a half moves with
-  its edge, which has no line, as a cut in's hasn't. They stay until the result: then the loser's half goes out to its
-  side and the result's words are there under it, in the one sweep, the winner's art staying where it is. On a draw
-  both halves go, each to its side.
+  its edge, which has no line, as a cut in's hasn't. They stay until the result: then each goes
+  out to its side, and the result's words are there under them.
 - **A match's last result stays up** until the match's own result has come over it from the same side
   (`Battle::result_told`; docs/design/app-ui.md §6, "After a match"): there is no bare field and no black between them.
-- **A result** has the winner's art (the collection's, of its navi or the form it is in: its head and shoulders, of the
-  same drawing the match's result shows whole, where there is one: `[party]` in `portraits.toml`, from the game's own set, or another game's for a navi it has none of) at the winner's side, gone by
-  degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
-  field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the
-  words alone.
-- **Time up, the judge and the result have one place** (`Announcement::ends_battle`), a dimming chip's, higher than the
-  other banners', so each covers the one before it.
+- **A result** is its words alone, large, on the stripes its winner's half of the match's own result has (gray on a draw).
+  It has no art: with some at one end it looked like a chip's telop (picked from mockups on 2026-12-28), and the
+  winner's comes with the match's result.
+- **Time up, the judge and the result have one place** (`Announcement::ends_battle`): across the middle of the field, a
+  little over half as high as it is, each over the one before it. The battle is dark behind them (`DeckView.end-shade`), as nobody plays any more.
 - **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
   with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
   Custom button, which no band is over.
