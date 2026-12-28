@@ -242,10 +242,10 @@ fn a_turn_is_played() {
                     press(&mut p, Keys::LEFT);
                 }
                 match by {
-                    By::Keys => press(&mut p, Keys::B),
+                    By::Keys => press(&mut p, Keys::R),
                     By::Pointer => {
-                        point(&mut p, PointerKind::Down, PointerButton::Primary, (1.0, 1.0));
-                        point(&mut p, PointerKind::Up, PointerButton::Primary, (1.0, 1.0));
+                        let at = middle_of(&p, Target::Slot(0));
+                        point(&mut p, PointerKind::Down, PointerButton::Secondary, at);
                     }
                 }
                 for _ in 0..12 {
@@ -282,6 +282,50 @@ fn a_turn_is_played() {
                 assert_eq!(p.battle().round.turn, 2, "{label}");
             }
         }
+    }
+}
+
+/// The open description is empty with the pointer on nothing, but not as it
+/// crosses from card to card; by touch it keeps what was held. Only its own
+/// button closes it.
+#[test]
+fn a_description_of_nothing_is_empty() {
+    for room in [WIDE, UPRIGHT] {
+        let mut p = player("exe6", &PLAIN, "", room);
+        until(&mut p, "the custom screen", chooses);
+        let read = |p: &Player| item(p, |i| i.kind == Kind::Description).expect("it stays open").chip;
+        let goes = |p: &mut Player, at: (f32, f32), ticks: u8| {
+            point(p, PointerKind::Moved, PointerButton::Primary, at);
+            for _ in 0..ticks {
+                p.tick(Keys::empty());
+            }
+        };
+        let (one, two) = (middle_of(&p, Target::Slot(0)), middle_of(&p, Target::Slot(1)));
+        let chip = |p: &Player, s: u8| item(p, |i| i.kind == Kind::Chip && i.slot == Some(s)).unwrap().chip;
+        point(&mut p, PointerKind::Down, PointerButton::Secondary, one);
+        goes(&mut p, one, 4);
+        assert_eq!(read(&p), chip(&p, 0));
+        goes(&mut p, (1.0, 1.0), LINGERS / 2);
+        assert_eq!(read(&p), chip(&p, 0), "on its way");
+        goes(&mut p, two, 4);
+        assert_eq!(read(&p), chip(&p, 1));
+        goes(&mut p, (1.0, 1.0), 2 * LINGERS);
+        assert_eq!(read(&p), if room.touch { chip(&p, 1) } else { None });
+        goes(&mut p, one, 4);
+        assert_eq!(read(&p), chip(&p, 0), "on a card again");
+        // Its own button closes it and nothing else does: B takes a pick
+        // back, and a click on nothing does nothing.
+        click(&mut p, Target::Slot(0));
+        assert_eq!(picks(&p), [0]);
+        press(&mut p, Keys::B);
+        assert!(picks(&p).is_empty(), "B is the picks'");
+        for kind in [PointerKind::Down, PointerKind::Up] {
+            point(&mut p, kind, PointerButton::Primary, (1.0, 1.0));
+        }
+        goes(&mut p, (1.0, 1.0), 4);
+        read(&p);
+        press(&mut p, Keys::R);
+        assert!(item(&p, |i| i.kind == Kind::Description).is_none());
     }
 }
 

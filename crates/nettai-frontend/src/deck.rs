@@ -288,11 +288,17 @@ pub struct Deck {
     /// and the pointer or the number row was last used.
     pub hides: bool,
     pub moved: bool,
-    /// The description is open: of what the cursor is on, or of the last thing
-    /// it was on that has one. It stays as the cursor moves and chips are
-    /// picked, until it is closed or the hand is sent.
+    /// The description is open: of what the cursor is on, or was last on that
+    /// has one. It stays whatever the player does there, until its own button
+    /// closes it or the hand is sent.
     reads: Option<Read>,
+    /// The ticks since the cursor left what it is of for nothing that has one.
+    left: u8,
 }
+
+/// The ticks the description keeps what the cursor left before it is empty: the
+/// time a pointer takes over the gap from one card to the next.
+const LINGERS: u8 = 10;
 
 /// What the description is of.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -541,7 +547,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None }
+        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0 }
     }
 
     /// Another round: nothing dealt.
@@ -567,8 +573,11 @@ impl Deck {
             }
             return;
         };
-        if !(matches!(p.screen.phase, Phase::Opening { .. }) || p.screen.phase.chooses()) {
-            self.reads = None;
+        if !still_chooses(&p) {
+            // (A party's switch comes back to the cards.)
+            if !matches!(p.screen.phase, Phase::Switching { .. }) {
+                self.reads = None;
+            }
             return;
         }
         self.ended = at_the_end(&p);
@@ -798,13 +807,17 @@ impl Deck {
         }
         // What is being read, over the field's foot.
         match layer.sub {
-            Sub::RunMessage { chatbox: Some(chatbox) } if chatbox.is_open() => out.push(Item::new(Kind::Description, places.description)),
+            Sub::RunMessage { chatbox: Some(chatbox) } if chatbox.is_open() => out.push(Item { on: true, ..Item::new(Kind::Description, places.description) }),
             _ => {
                 if let Some(read) = self.reads {
                     let item = Item::new(Kind::Description, places.description);
-                    out.push(match self.on(p, layer).and_then(|t| described(p, t)).unwrap_or(read) {
-                        Read::Chip(chip) => Item { chip: Some(chip), ..item },
-                        Read::Form(form) => Item { form: Some(form), ..item },
+                    // (By touch the cursor is on nothing once the finger is
+                    // off: it is of what was held.)
+                    let last = Some(read).filter(|_| self.room.touch || self.left < LINGERS);
+                    out.push(match self.on(p, layer).and_then(|t| described(p, t)).or(last) {
+                        Some(Read::Chip(chip)) => Item { chip: Some(chip), ..item },
+                        Some(Read::Form(form)) => Item { form: Some(form), ..item },
+                        None => item,
                     });
                 }
             }
@@ -944,12 +957,12 @@ impl Deck {
     }
 
     /// The pointer's gesture goes to the player's layer, but what is the
-    /// description's: a right-click or a finger held opens it on its target, a
-    /// right-click closes it again, and so does a click on nothing.
+    /// description's: a right-click or a finger held opens it on its target,
+    /// and closes it again.
     pub fn gesture(&mut self, g: Gesture, b: &Battle, layer: &mut Layer, side: u8) {
         self.moved = false;
         match g {
-            Gesture::Describe(_) | Gesture::Click(None) if self.reads.is_some() => self.close(layer),
+            Gesture::Describe(_) if self.reads.is_some() => self.close(layer),
             Gesture::Describe(t) => self.describe(t, b, layer, side),
             g => self.send(g, layer),
         }
@@ -959,6 +972,7 @@ impl Deck {
     pub fn describe(&mut self, t: Target, b: &Battle, layer: &mut Layer, side: u8) {
         let Some(p) = b.presented(side).filter(|p| p.screen.phase == Phase::Choosing) else { return };
         let Some(read) = described(&p, t) else { return };
+        self.left = 0;
         if self.reads.replace(read).is_none() {
             layer.point(Gesture::Read(true));
         }
@@ -987,7 +1001,7 @@ impl Deck {
     /// The buttons held this tick as the battle and the layer get them:
     /// in the fight as they are; on the custom screen the directions go from
     /// item to item by where they are, A clicks the one in focus, R opens
-    /// the description and R or B closes it, and UP from the top opens the form list, as gestures;
+    /// the description and closes it, and UP from the top opens the form list, as gestures;
     /// the other keys do what the game has them do.
     pub fn keys(&mut self, held: Keys, b: &Battle, layer: &mut Layer, side: u8, items: &[Item]) -> Keys {
         let p = b.presented(side).filter(|p| p.screen.phase == Phase::Choosing);
@@ -1014,10 +1028,13 @@ impl Deck {
         if matches!(mode, Mode::Cards | Mode::List) {
             let on = self.on(&p, layer);
             if self.reads.is_some() {
-                self.reads = on.and_then(|t| described(&p, t)).or(self.reads);
-                if pressed.intersects(Keys::R | Keys::B) {
+                match on.and_then(|t| described(&p, t)) {
+                    Some(read) => (self.reads, self.left) = (Some(read), 0),
+                    None => self.left = self.left.saturating_add(1),
+                }
+                if pressed.contains(Keys::R) {
                     // (The press is the description's until it is let go.)
-                    self.latched |= pressed & (Keys::R | Keys::B);
+                    self.latched |= Keys::R;
                     self.close(layer);
                     return Keys::empty();
                 }

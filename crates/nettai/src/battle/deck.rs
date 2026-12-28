@@ -156,6 +156,8 @@ impl Glides {
                 };
                 let one = match was.remove(&key) {
                     Some(one) if one.chip == i.chip && one.at == at => one,
+                    // (The description stays there as what it says changes.)
+                    Some(one) if key == Followed::Description => Seen { chip: i.chip, at, from: (0.0, 0.0), ..one },
                     // (On its way already, it goes on from where it is drawn.)
                     Some(one) if one.chip == i.chip && motion => {
                         let left = ease(one.since, GLIDE);
@@ -506,7 +508,8 @@ impl DeckState {
             Kind::Menu => DeckKind::Menu,
             Kind::Description => {
                 let run = || names.run_message(b.stats[side as usize & 1].navi);
-                let text = i.chip.map(|c| names.chip_description(c)).or_else(|| i.form.map(|f| names.form_description(f))).unwrap_or_else(run);
+                // (Of neither, it is the navi's word on running, or empty: the cursor is on nothing.)
+                let text = i.chip.map(|c| names.chip_description(c)).or_else(|| i.form.map(|f| names.form_description(f))).or_else(|| i.on.then(run)).flatten();
                 out.more = text.unwrap_or_default().into();
                 // (The whole name, where the deck has the game's short one.)
                 if let Some(name) = i.chip.map(|c| names.chip_long(c)).or_else(|| i.form.map(|f| names.form_long(f))) {
@@ -602,6 +605,20 @@ mod tests {
 
     fn chip(kind: Kind, slot: u8, x: f32) -> Item {
         Item { slot: Some(slot), at: nettai_frontend::deck::Place::new(x, 600.0, 100.0, 100.0), ..Item::of(kind) }
+    }
+
+    /// The description shows as it opens, and is there at once of whatever it is of next.
+    #[test]
+    fn a_description_shows_once() {
+        let start = Instant::now();
+        let mut g = Glides::default();
+        g.follow(&[], ROOM, start, true);
+        let of = |chip| Item { chip, ..Item::of(Kind::Description) };
+        assert_eq!(g.follow(&[of(Some(ChipHandle(1)))], ROOM, start, true)[0].2, 0.0, "it opens");
+        let later = start + SHOW * 2;
+        for chip in [Some(ChipHandle(2)), None, Some(ChipHandle(1))] {
+            assert_eq!(g.follow(&[of(chip)], ROOM, later, true), [(0.0, 0.0, 1.0)], "{chip:?}");
+        }
     }
 
     /// A chip that changes its place is drawn where it was and goes to where it is; one that wasn't there shows in
