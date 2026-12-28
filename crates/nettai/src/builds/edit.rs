@@ -181,6 +181,27 @@ pub fn folder_after(content: &Content, f: &nettai_match::Folder, edit: FolderEdi
     (f != before).then_some(f)
 }
 
+/// `f` with its entries in another order, `order[i]` being the entry that goes to place `i`: the Regular and tag marks
+/// go with their chips. None: it changes nothing, or `order` doesn't name every entry once.
+pub fn folder_in_order(f: &nettai_match::Folder, order: &[usize]) -> Option<nettai_match::Folder> {
+    let size = f.chips.len();
+    let mut places = vec![None; size];
+    for (to, &from) in order.iter().enumerate() {
+        if places.get_mut(from)?.replace(to as u8).is_some() {
+            return None;
+        }
+    }
+    let places: Vec<u8> = places.into_iter().collect::<Option<_>>()?;
+    let mut after = *f;
+    for (entry, &from) in after.chips.iter_mut().zip(order) {
+        *entry = f.chips[from];
+    }
+    let at = |i: u8| places.get(i as usize).copied();
+    after.regular = f.regular.and_then(at);
+    after.tags = f.tags.and_then(|(a, b)| Some((at(a)?, at(b)?))).map(|(a, b)| (a.min(b), a.max(b)));
+    (after != *f).then_some(after)
+}
+
 /// Apply `edit` to the side's folder: whether it changed.
 pub fn folder(content: &Content, side: &mut Side, edit: FolderEdit) -> bool {
     folder_after(content, &side.folder(content), edit).is_some_and(|f| side.set_folder(content, &f).is_ok())
@@ -218,6 +239,15 @@ mod tests {
         assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (Some(0), Some((0, 3))));
         assert!(folder(&six, side, FolderEdit::Move(3, 0)) && !folder(&six, side, FolderEdit::Move(2, 2)));
         assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (Some(1), Some((0, 1))));
+        // (So they do in another order; one that leaves an entry out is none.)
+        let before = side.folder(&six);
+        let mut order: Vec<usize> = (0..before.chips.len()).collect();
+        assert!(folder_in_order(&before, &order).is_none() && folder_in_order(&before, &order[1..]).is_none());
+        order.swap(1, 5);
+        let after = folder_in_order(&before, &order).unwrap();
+        assert_eq!((after.chips[5], after.chips[1], after.regular, after.tags), (before.chips[1], None, Some(5), Some((0, 5))));
+        order[1] = 0;
+        assert!(folder_in_order(&before, &order).is_none(), "an entry twice");
         assert!(folder(&six, side, FolderEdit::Clear(1)));
         assert_eq!((side.folder(&six).regular, side.folder(&six).tags), (None, None));
         let cards = of_game(&six, "exe6", Registry::Entry, Some("patch_cards"));

@@ -1297,18 +1297,39 @@ pub fn sorted(content: &Content, chips: &[ChipInfo], sort: Sort, descending: boo
     let names: HashMap<ChipHandle, String> = if sort == Sort::Name { chips.iter().map(|c| (c.chip, name(c.chip).to_lowercase())).collect() } else { HashMap::new() };
     let mut rows: Vec<(&ChipInfo, ChipCode)> = chips.iter().flat_map(|c| c.codes.iter().map(move |&code| (c, code))).collect();
     rows.sort_by(|(a, x), (b, y)| {
-        let first = match sort {
-            Sort::Library => by_library(content, a, b),
-            Sort::Name => names[&a.chip].cmp(&names[&b.chip]),
-            Sort::Code => x.0.cmp(&y.0),
-            Sort::Mb => a.mb.cmp(&b.mb),
-            Sort::Element => a.family.cmp(&b.family),
-            Sort::Attack => a.attack.cmp(&b.attack),
-        };
-        let first = if descending { first.reverse() } else { first };
-        first.then_with(|| by_library(content, a, b)).then_with(|| x.0.cmp(&y.0))
+        by_sort(content, sort, descending, &names, (a, *x), (b, *y))
     });
     rows.into_iter().map(|(c, code)| FolderChip::new(c.chip, code)).collect()
+}
+
+/// The order `sort` puts a folder's entries in: at each place, the entry (as
+/// it stands) that goes there. Its empty ones are last; the same chip in the
+/// same code stays in the order it was in. Attack is the most first. `rank`:
+/// [`chip_info`]'s; `name`: [`sorted`]'s.
+pub fn folder_order(content: &Content, folder: &Folder, sort: Sort, rank: LibraryRank, name: &dyn Fn(ChipHandle) -> String) -> Vec<usize> {
+    let entries: Vec<Option<(ChipInfo, ChipCode)>> = folder.chips.iter().map(|entry| entry.map(|c| (chip_info(content, c.id, rank), c.code))).collect();
+    let names: HashMap<ChipHandle, String> = if sort == Sort::Name { folder.chips().map(|c| (c.id, name(c.id).to_lowercase())).collect() } else { HashMap::new() };
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by(|&i, &j| match (&entries[i], &entries[j]) {
+        (Some((a, x)), Some((b, y))) => by_sort(content, sort, sort == Sort::Attack, &names, (a, *x), (b, *y)),
+        (a, b) => a.is_none().cmp(&b.is_none()),
+    });
+    order
+}
+
+/// Two chips, each in a code, by `sort` (`names`: theirs, for
+/// [`Sort::Name`]), then in the library's order and then by code.
+fn by_sort(content: &Content, sort: Sort, descending: bool, names: &HashMap<ChipHandle, String>, (a, x): (&ChipInfo, ChipCode), (b, y): (&ChipInfo, ChipCode)) -> std::cmp::Ordering {
+    let first = match sort {
+        Sort::Library => by_library(content, a, b),
+        Sort::Name => names[&a.chip].cmp(&names[&b.chip]),
+        Sort::Code => x.0.cmp(&y.0),
+        Sort::Mb => a.mb.cmp(&b.mb),
+        Sort::Element => a.family.cmp(&b.family),
+        Sort::Attack => a.attack.cmp(&b.attack),
+    };
+    let first = if descending { first.reverse() } else { first };
+    first.then_with(|| by_library(content, a, b)).then_with(|| x.0.cmp(&y.0))
 }
 
 #[cfg(test)]
@@ -1923,6 +1944,15 @@ mod tests {
         assert!(by(Sort::Code, false).windows(2).all(|w| w[0].code.0 <= w[1].code.0));
         assert!(by(Sort::Element, false).windows(2).all(|w| content.chip(w[0].id).family <= content.chip(w[1].id).family));
         assert!(by(Sort::Name, false).windows(2).all(|w| name(w[0].id).to_lowercase() <= name(w[1].id).to_lowercase()));
+        // A folder put in order: the most attack first, its empty entries last, the same chips as they stood.
+        let mut held = Folder::EMPTY;
+        let code = |key: &str| content.chip(chip(key)).codes[0];
+        for (i, key) in [(1, "cannon"), (3, "mega_cannon"), (4, "cannon"), (6, "high_cannon")] {
+            held.chips[i] = Some(FolderChip::new(chip(key), code(key)));
+        }
+        assert_eq!(folder_order(&content, &held, Sort::Attack, &rank, &name)[..5], [3, 6, 1, 4, 0]);
+        assert_eq!(folder_order(&content, &held, Sort::Library, &rank, &name)[..5], [1, 4, 6, 3, 0]);
+        assert_eq!(folder_order(&content, &held, Sort::Name, &rank, &name).len(), held.chips.len());
         // The marks of a folder's entries.
         let folder = Folder { regular: Some(4), tags: Some((7, 2)), ..side.folder(&content) };
         assert_eq!([2, 4, 7, 9].map(|e| mark(&folder, e)), [Some(Mark::Tag2), Some(Mark::Regular), Some(Mark::Tag1), None]);

@@ -2981,7 +2981,8 @@ list, the library of a place in each list held to one class (`tabs-auto-mega`, `
 (`tabs-auto-advance-put`); on a desktop, a click on one of the build's rows in each tab, shot with the pointer gone
 on to another row (`tabs-folder-clicked`,
 `tabs-cards-clicked`, `tabs-auto-clicked`: the cursor hidden, the row clicked marked, the other lit by the
-pointer), and the keys after the clicks (`clicks`); last, a new build made beside the walk's with a chip of
+pointer), and the keys after the clicks (`clicks`), then the folder's SORT (`tabs-folder-sort`, its list;
+`tabs-folder-sorted`, by attack: the marks with their chips, the entry emptied last); last, a new build made beside the walk's with a chip of
 another class in each list held to one (`wrong_classes`: `tabs-auto-wrong-list`, Play's list counting its
 problems; `tabs-auto-wrong`, its tab flagged, the places' names red, the strip saying
 why), then two builds of their own with a problem on another tab (design §2.66): the walk's build with its first

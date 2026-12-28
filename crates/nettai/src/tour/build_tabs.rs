@@ -1305,6 +1305,27 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         let there = ui.global::<FolderView>().get_slots().row_data(6).map(|s| s.there);
         (there != Some(false)).then(|| "Del after a click and Down: entry 7 isn't emptied".to_string())
     }));
+    // SORT, by attack: the entry emptied is last, and the marks are with the chips they were on.
+    fn marked(ui: &nettai_ui::AppWindow) -> Vec<(String, String, bool)> {
+        let slots = ui.global::<FolderView>().get_slots();
+        let mut marked: Vec<_> = slots.iter().filter(|s| s.mark != ChipMark::None).map(|s| (s.name.to_string(), s.code.to_string(), s.mark == ChipMark::Regular)).collect();
+        marked.sort();
+        marked
+    }
+    let before = Rc::new(std::cell::RefCell::new(vec![]));
+    let kept = before.clone();
+    add(SETTLE, Box::new(move |ui, _, _| *kept.borrow_mut() = marked(ui)));
+    add(SETTLE, press(Control::FolderSort, 0));
+    shot(add, "tabs-folder-sort", Pair::None);
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::FolderSort, 0, 5)));
+    shot(add, "tabs-folder-sorted", Pair::None);
+    add(SETTLE, expect(move |ui, _| {
+        let slots = ui.global::<FolderView>().get_slots();
+        let last = slots.row_data(slots.row_count().saturating_sub(1)).map(|s| s.there);
+        let (was, is) = (before.borrow().clone(), marked(ui));
+        (last != Some(false) || was.is_empty() || was != is).then(|| format!("SORT by attack: the last entry's chip is there: {last:?}; the marks were on {was:?} and are on {is:?}"))
+    }));
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, out_of_library());
     fn cards(ui: &nettai_ui::AppWindow) -> usize {

@@ -2408,8 +2408,9 @@ DUPLICATE and DELETE.
   art, name and code, the game's description, element, class, MB, attack, how many are in the folder). At the left,
   the page's whole height:
   the framed folder, its header its title and Chips 30/30, Mega, Giga, Reg and Tag memory (on a line under the title
-  where the language leaves them no room beside it; one past its limit in the error red) and CLEAR at its right end,
-  which empties every entry and its marks, asked first (X; §2.71); then the overview's own 2
+  where the language leaves them no room beside it; one past its limit in the error red) and SORT and CLEAR at its right end:
+  SORT puts the folder in the order picked from a list of the library's sorts (Attack the most first, empty entries last), once,
+  its marks with their chips; CLEAR empties every entry and its marks, asked first (X; §2.71); then the overview's own 2
   by 15 block, its rows spread to fill the frame (up to 36 apart) (a phone's counts' box keeps its last line for what the game's rules have against the folder). Under the strip: LIBRARY, a search field, Sort and its direction, then rows of one chip in one code (icon, name,
   a note, MB, attack, element, code) (both panes run down to the tab's
   foot, as the other tabs' do, and are taller in a taller window). The pointer on an entry or a row shows its chip in the strip

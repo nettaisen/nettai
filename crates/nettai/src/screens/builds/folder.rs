@@ -17,7 +17,8 @@
 //! one entry and the second its pair, and the two are the build's tag chips once the rules take them. **Del**
 //! takes the entry's chip out. A mark the rules refuse isn't made, and the strip says why. **CLEAR** at the right end of
 //! the folder's header (or **X**; docs/design/app-ui.md §2.71) empties every entry, the Regular and tag marks with
-//! them, as one change, asked first (`editor::ask_clear`).
+//! them, as one change, asked first (`editor::ask_clear`). **SORT** beside it puts the folder in the order picked from
+//! its list (the library's sorts), once: its entries can be moved about after, and its marks go with their chips.
 //!
 //! **The mouse:** a click on an entry marks it (the focus stays on it); a right click takes its chip out, as Del does.
 //! An entry dragged to another place moves there, those between shifting toward where it was, its Regular and tag
@@ -50,7 +51,7 @@ use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashMap;
 
-/// The sorts, in the order the library's select lists them (the UI's `FolderWords.sorts`).
+/// The sorts, in the order the library's select and the folder's SORT list them (the UI's `FolderWords.sorts`).
 const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort::Element, Sort::Attack];
 
 /// The most letters a search has.
@@ -214,6 +215,7 @@ impl Folder {
             view.set_memories(ModelRc::new(VecModel::from(memories)));
             view.set_has_tags(tagged);
             view.set_holds(chips > 0);
+            view.set_can_sort(true);
             ui.global::<FolderWords>().set_chips(chips);
         }
     }
@@ -560,6 +562,25 @@ impl Folder {
         shell.nav.focus(Control::Slot, self.slot as i32);
     }
 
+    /// SORT, answered: the folder put in the order of the sort at `sort`, as one change (the entry tagged first, waiting
+    /// for its pair, goes with its chip).
+    fn sort_folder(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
+        let Some(&sort) = SORTS.get(sort) else { return };
+        let content = draft.content().clone();
+        let before = draft.side().folder(&content);
+        let kit = &draft.kit;
+        let order = draft.with_words(shell, |words| build::folder_order(&content, &before, sort, &|key| kit.order.chip_rank(key), &|chip| words.names.chip(chip)));
+        self.notice = None;
+        if let Some(after) = edit::folder_in_order(&before, &order) {
+            if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
+                return shell.sound.play(Cue::Refused);
+            }
+            self.tagging = self.tagging.and_then(|t| order.iter().position(|&from| from == t));
+            shell.sound.play(Cue::Pick);
+        }
+        self.changed(shell, draft);
+    }
+
     /// Where entry `from` dragged to `at` (the window's point) would land: the entry under the pointer; none off the
     /// folder.
     fn drop_at(shell: &Shell, at: i32) -> Option<usize> {
@@ -681,6 +702,10 @@ impl Tab for Folder {
                 self.leave_library(shell, self.slot);
             }
             Control::LibClose => self.leave_library(shell, self.slot),
+            Control::FolderSort => {
+                let options = ui.global::<FolderWords>().get_sorts().iter().map(|s| s.to_string()).collect();
+                shell.pick_menu(id, 0, &crate::nav::Key::new(id, 0), options, None);
+            }
             Control::Clear => {
                 let empty = draft.side().folder(draft.content()).chips().next().is_none();
                 editor::ask_clear(shell, ui.global::<FolderWords>().get_clear_question(), empty);
@@ -698,6 +723,7 @@ impl Tab for Folder {
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
             Control::LibSort => self.sort_by(shell, draft, choice.max(0) as usize),
+            Control::FolderSort if choice >= 0 => self.sort_folder(shell, draft, choice as usize),
             // An entry dragged: where it would land; let go there, it moves (over the library, its chip is taken
             // out; elsewhere off the folder, it goes back).
             Control::DragOver if editor::over_library(shell, choice) => editor::show_remove(shell),
