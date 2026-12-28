@@ -113,9 +113,15 @@ impl ChipPictures {
 }
 
 /// A picture at `width` by `height`, each pixel the mean of what it covers (what is clear of it with no color): a large picture drawn small by its
-/// nearest pixels, or the four about each, would shimmer.
+/// nearest pixels, or the four about each, would shimmer. Made larger both ways, see [`enlarged`].
 pub fn scaled(i: &Image, width: usize, height: usize) -> Image {
     let (w, h) = (i.width as usize, i.height as usize);
+    if (w, h) == (width, height) {
+        return i.clone();
+    }
+    if width >= w && height >= h && w > 0 && h > 0 {
+        return enlarged(i, width, height);
+    }
     let across = shares(w, width);
     // Each row narrowed, then the rows brought together.
     let narrow: Vec<[f32; 4]> = (0..h)
@@ -133,6 +139,100 @@ pub fn scaled(i: &Image, width: usize, height: usize) -> Image {
             let sum: [f32; 4] = s.iter().fold([0.0; 4], |sum, &(y, k)| std::array::from_fn(|c| sum[c] + k * narrow[y * width + x][c]));
             let a = sum[3];
             rgba.extend([0, 1, 2, 3].map(|c| if c == 3 { a * 255.0 } else { sum[c] / a.max(1.0 / 512.0) }.round() as u8));
+        }
+    }
+    Image { width: width as u32, height: height as u32, rgba }
+}
+
+/// How far from a pixel's middle [`round_weights`] reach: the third zero of the jinc.
+const REACH: f32 = 3.238_315_5;
+
+/// How much a pixel of the picture counts for by its distance: by the square of that, `TABLE` steps to `REACH`'s.
+const TABLE: usize = 1024;
+
+/// A jinc in a wider one (a round Lanczos filter, a little sharpened).
+fn round_weights() -> &'static [f32] {
+    static WEIGHTS: OnceLock<Vec<f32>> = OnceLock::new();
+    /// The first zero, in pixels, and what sharpens it.
+    const ZERO: f64 = 1.219_669_891_266_504_5;
+    const SHARP: f64 = 0.981_250_564_426_935_6;
+    // 2 J1(pi x) / (pi x), the Bessel function by its integral.
+    fn jinc(x: f64) -> f64 {
+        const STEPS: usize = 128;
+        let z = std::f64::consts::PI * x;
+        if z < 1e-6 {
+            return 1.0;
+        }
+        let at = |n: usize| std::f64::consts::PI * (n as f64 + 0.5) / STEPS as f64;
+        2.0 * (0..STEPS).map(|n| (at(n) - z * at(n).sin()).cos()).sum::<f64>() / STEPS as f64 / z
+    }
+    WEIGHTS.get_or_init(|| {
+        let reach = f64::from(REACH);
+        (0..=TABLE)
+            .map(|n| {
+                let r = reach * (n as f64 / TABLE as f64).sqrt();
+                (jinc(r / SHARP) * jinc(r * ZERO / reach)) as f32
+            })
+            .collect()
+    })
+}
+
+/// A picture larger. Each pixel is of all those about its place, by how far they are and not which way, so that a slanted
+/// line has no steps; and it is within the four nearest, so that a dark line has no light beside it.
+fn enlarged(i: &Image, width: usize, height: usize) -> Image {
+    /// How much of 255 four pixels differ by at most that are alike.
+    const ALIKE: f32 = 6.0;
+    let (w, h) = (i.width as usize, i.height as usize);
+    let weights = round_weights();
+    let from: Vec<[f32; 4]> = i
+        .rgba
+        .chunks_exact(4)
+        .map(|p| {
+            let a = f32::from(p[3]) / 255.0;
+            [a * f32::from(p[0]), a * f32::from(p[1]), a * f32::from(p[2]), a]
+        })
+        .collect();
+    // Where a pixel's middle is in the picture: the pixel before it, and how far past that one's middle.
+    let place = |n: usize, to: usize, of: usize| {
+        let at = (n as f32 + 0.5) * of as f32 / to as f32 - 0.5;
+        (at.floor() as isize, at - at.floor())
+    };
+    let within = |n: isize, of: usize| n.clamp(0, of as isize - 1) as usize;
+    let put = |rgba: &mut Vec<u8>, [r, g, b, a]: [f32; 4]| {
+        let [r, g, b] = [r, g, b].map(|v| (v / a.max(1.0 / 512.0)).round() as u8);
+        rgba.extend([r, g, b, (a * 255.0).round() as u8]);
+    };
+    let mut rgba = Vec::with_capacity(4 * width * height);
+    for y in 0..height {
+        let (top, down) = place(y, height, h);
+        for x in 0..width {
+            let (left, along) = place(x, width, w);
+            let four = [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(dy, dx)| from[within(top + dy, h) * w + within(left + dx, w)]);
+            let least: [f32; 4] = std::array::from_fn(|c| four.iter().fold(f32::MAX, |v, p| v.min(p[c])));
+            let most: [f32; 4] = std::array::from_fn(|c| four.iter().fold(f32::MIN, |v, p| v.max(p[c])));
+            // (Between four nearly alike there is no line to draw: most of a picture, and far quicker.)
+            if (0..3).all(|c| most[c] - least[c] <= ALIKE) && most[3] - least[3] <= ALIKE / 255.0 {
+                put(&mut rgba, std::array::from_fn(|c| (four[0][c] * (1.0 - along) + four[1][c] * along) * (1.0 - down) + (four[2][c] * (1.0 - along) + four[3][c] * along) * down));
+                continue;
+            }
+            let (mut sum, mut all) = ([0.0f32; 4], 0.0);
+            for dy in -3..=4isize {
+                let row = &from[within(top + dy, h) * w..][..w];
+                let far = (dy as f32 - down).powi(2);
+                for dx in -3..=4isize {
+                    let far = (far + (dx as f32 - along).powi(2)) / (REACH * REACH);
+                    if far >= 1.0 {
+                        continue;
+                    }
+                    let k = weights[(far * TABLE as f32) as usize];
+                    let p = row[within(left + dx, w)];
+                    all += k;
+                    for c in 0..4 {
+                        sum[c] += k * p[c];
+                    }
+                }
+            }
+            put(&mut rgba, std::array::from_fn(|c| (sum[c] / all).clamp(least[c], most[c])));
         }
     }
     Image { width: width as u32, height: height as u32, rgba }
@@ -179,6 +279,10 @@ mod tests {
         for (w, h) in [(4, 3), (9, 6), (20, 13)] {
             assert_eq!(scaled(&flat, w, h).rgba, [90, 91, 92, 255].repeat(w * h));
         }
+        // Black beside white: no lighter or darker larger, and from the one to the other.
+        let halves = Image { width: 8, height: 4, rgba: (0..32).flat_map(|n| if n % 8 < 4 { [20, 20, 20, 255] } else { [220, 220, 220, 255] }).collect() };
+        let row: Vec<u8> = scaled(&halves, 40, 20).rgba[..160].iter().step_by(4).copied().collect();
+        assert!(row.is_sorted() && row[0] == 20 && row[39] == 220, "{row:?}");
         let four = Image { width: 2, height: 2, rgba: [0u8, 100, 40, 60].iter().flat_map(|&v| [v, v, v, 255]).collect() };
         assert_eq!(scaled(&four, 1, 1).rgba, [50, 50, 50, 255]);
         let edge = Image { width: 2, height: 1, rgba: vec![200, 100, 40, 255, 9, 9, 9, 0] };

@@ -68,6 +68,8 @@ pub enum Shown {
         ground: u32,
         #[serde(default)]
         solid: bool,
+        #[serde(default)]
+        smoke: bool,
     },
 }
 

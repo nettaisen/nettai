@@ -9,6 +9,12 @@ use crate::pictures::Image;
 const LIGHT: f32 = 110.0;
 const SOLID: f32 = 243.0;
 
+/// The same of a figure in dark smoke: the smoke is as clear as it is light, nearly down to black. It is told from the
+/// figure by having no lines: over `LIT`, or no more than `SMOOTH` from any pixel beside it.
+const SMOKE: f32 = 12.0;
+const LIT: f32 = 60.0;
+const SMOOTH: f32 = 24.0;
+
 /// The least of an enclosed piece of paper (between an arm and the body) taken out, in pixels.
 const PIECE: usize = 250;
 
@@ -75,9 +81,14 @@ fn paper(i: &Image) -> (usize, usize, usize, usize) {
 }
 
 /// The figure of an illustration, where it is in it: clear where its paper was, and part clear where the paper showed
-/// through (a glow, smoke, the edge of a line), unless it is `solid`. The paper is white, or gray by rows.
-pub fn figure(i: &Image, solid: bool) -> Image {
-    let light = if solid { SOLID } else { LIGHT };
+/// through (a glow, smoke, the edge of a line), unless it is `solid`; `smoke`: it is in dark smoke. The paper is white, or
+/// gray by rows.
+pub fn figure(i: &Image, solid: bool, smoke: bool) -> Image {
+    let light = match (solid, smoke) {
+        (true, _) => SOLID,
+        (_, true) => SMOKE,
+        _ => LIGHT,
+    };
     let (left, top, w, h) = paper(i);
     let width = i.width as usize;
     let mut out = Image { width: i.width, height: i.height, rgba: vec![0; i.rgba.len()] };
@@ -110,6 +121,11 @@ pub fn figure(i: &Image, solid: bool) -> Image {
         let (x, y) = (at % w, at / w);
         [(x > 0).then(|| at - 1), (x + 1 < w).then_some(at + 1), (y > 0).then(|| at - w), (y + 1 < h).then_some(at + w)].into_iter().flatten()
     };
+    let least = |at: usize| pixel(at).into_iter().fold(f32::MAX, f32::min);
+    let smooth = |at: usize| {
+        let (x, y, p) = (at % w, at / w, pixel(at));
+        (y.saturating_sub(1)..=(y + 1).min(h - 1)).flat_map(|y| (x.saturating_sub(1)..=(x + 1).min(w - 1)).map(move |x| y * w + x)).all(|n| pixel(n).iter().zip(p).all(|(a, b)| (a - b).abs() <= SMOOTH))
+    };
     let mut seen = vec![false; w * h];
     let mut cover = vec![1.0f32; w * h];
     let flood = |from: Vec<usize>, seen: &mut Vec<bool>, cover: &mut Vec<f32>| {
@@ -119,11 +135,25 @@ pub fn figure(i: &Image, solid: bool) -> Image {
                 continue;
             }
             let Some(c) = covers(at) else { continue };
+            if smoke && least(at) <= LIT && !smooth(at) {
+                seen[at] = false;
+                continue;
+            }
             cover[at] = c;
             next.extend(beside(at).filter(|&n| !seen[n]));
         }
     };
     flood((0..w).chain((h - 1) * w..h * w).chain((0..h).flat_map(|y| [y * w, y * w + w - 1])).collect(), &mut seen, &mut cover);
+    if smoke {
+        // (And up to the line beside it, which is darker by each pixel.)
+        for _ in 0..3 {
+            let more: Vec<usize> = (0..w * h).filter(|&at| !seen[at] && beside(at).any(|n| seen[n] && cover[n] < 1.0 && least(at) <= least(n) + 2.0)).collect();
+            for at in more {
+                seen[at] = true;
+                cover[at] = covers(at).unwrap_or(1.0);
+            }
+        }
+    }
     // The paper within the figure's lines: bare, and with dark lines about most of it (white of the figure's own is
     // shaded somewhere).
     let mut looked = seen.clone();
@@ -163,16 +193,26 @@ pub fn figure(i: &Image, solid: bool) -> Image {
     out
 }
 
+/// A figure as large as `shape`, on stripes of `ground` and cut to it. (The stripes are drawn at that size: made larger
+/// with the figure, their edges would have steps.)
+pub fn striped(i: &Image, ground: u32, shape: Shape) -> Image {
+    cut(on_stripes(&scaled(i, shape.width.max(1) as usize, shape.height.max(1) as usize), ground), shape)
+}
+
 /// `i` on diagonal stripes of `ground` (0xRRGGBB) and a lighter one, opaque.
-pub fn on_stripes(i: &Image, ground: u32) -> Image {
+fn on_stripes(i: &Image, ground: u32) -> Image {
     let dark: [f32; 3] = [ground >> 16, ground >> 8, ground].map(|v| (v & 0xFF) as f32);
     let light = dark.map(|v| (v + 30.0).min(255.0));
-    let pitch = (i.height as usize * 11 / 20).max(2);
+    let pitch = (i.height as f32 * 0.55).max(2.0);
+    // (A pixel on an edge is partly of each: along x + y, one is the root of two wide.)
+    let edge = |far: f32| (far / std::f32::consts::SQRT_2 + 0.5).clamp(0.0, 1.0);
     let rgba = i.rgba.chunks_exact(4).enumerate().flat_map(|(at, p)| {
         let (x, y) = (at % i.width as usize, at / i.width as usize);
-        let under = if (x + y) % pitch * 9 < pitch * 4 { light } else { dark };
+        let along = (x + y + 1) as f32 % pitch;
+        let lit = pitch * 4.0 / 9.0;
+        let share = if along < (lit + pitch) / 2.0 { edge(along).min(edge(lit - along)) } else { edge(along - pitch) };
         let a = f32::from(p[3]) / 255.0;
-        let [r, g, b] = std::array::from_fn(|c| (f32::from(p[c]) * a + under[c] * (1.0 - a)).round() as u8);
+        let [r, g, b] = std::array::from_fn(|c| (f32::from(p[c]) * a + (dark[c] + (light[c] - dark[c]) * share) * (1.0 - a)).round() as u8);
         [r, g, b, 0xFF]
     });
     Image { width: i.width, height: i.height, rgba: rgba.collect() }
@@ -193,8 +233,11 @@ pub struct Shape {
 
 /// An opaque picture as large as `shape` and cut to it.
 pub fn shaped(i: &Image, shape: Shape) -> Image {
-    let (w, h) = (shape.width.max(1), shape.height.max(1));
-    let mut out = scaled(i, w as usize, h as usize);
+    cut(scaled(i, shape.width.max(1) as usize, shape.height.max(1) as usize), shape)
+}
+
+fn cut(mut out: Image, shape: Shape) -> Image {
+    let (w, h) = (out.width, out.height);
     for (at, p) in out.rgba.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((at as u32 % w) as f32 + 0.5, (at as u32 / w) as f32 + 0.5);
         if shape.faint {
@@ -279,12 +322,31 @@ mod tests {
     /// The paper is clear about the figure and within it, its lines aren't, and light on the paper is in part.
     #[test]
     fn a_figure_is_without_its_paper() {
-        let f = figure(&ring(), false);
+        let f = figure(&ring(), false, false);
         assert_eq!((at(&f, 30, 20)[3], at(&f, 80, 60)[3], at(&f, 2, 2)[3]), (0, 0, 0));
         assert_eq!(at(&f, 80 + 23, 60), [10, 10, 10, 255]);
         let glow = at(&f, 80 + 29, 60);
         assert!((100..160).contains(&glow[3]) && glow[0] == 255 && glow[1] < 120, "{glow:?}");
-        assert_eq!(at(&figure(&ring(), true), 80 + 29, 60), [255, 180, 180, 255]);
+        assert_eq!(at(&figure(&ring(), true, false), 80 + 29, 60), [255, 180, 180, 255]);
+    }
+
+    /// Dark smoke about a figure is as clear as it is light, and the figure in it is whole.
+    #[test]
+    fn smoke_is_clear_as_it_is_light() {
+        let (w, h) = (200usize, 200usize);
+        let gray = |at: usize| {
+            let far = ((at % w) as f32 - 100.0).hypot((at / w) as f32 - 100.0);
+            match far {
+                f if f < 20.0 => 90.0,
+                f if f < 26.0 => 5.0,
+                f => (40.0 + (f - 26.0) * 5.0).min(255.0),
+            }
+        };
+        let i = Image { width: w as u32, height: h as u32, rgba: (0..w * h).flat_map(|at| [gray(at) as u8, gray(at) as u8, gray(at) as u8, 255]).collect() };
+        let f = figure(&i, false, true);
+        assert_eq!((at(&f, 100, 100), at(&f, 100 + 23, 100)), ([90, 90, 90, 255], [5, 5, 5, 255]));
+        let (dark, light) = (at(&f, 100 + 32, 100)[3], at(&f, 100 + 55, 100)[3]);
+        assert!((180..250).contains(&dark) && (20..110).contains(&light), "{dark} {light}");
     }
 
     /// Mirrored, a picture's rows are the other way about and in their order.
@@ -310,7 +372,7 @@ mod tests {
     /// A place's shape: clear past its slant and its corner, opaque between.
     #[test]
     fn a_picture_is_cut_to_its_place() {
-        let s = shaped(&on_stripes(&figure(&ring(), false), 0x804020), Shape { width: 60, height: 30, slant: 12, corner: 8, faint: false });
+        let s = striped(&figure(&ring(), false, false), 0x804020, Shape { width: 60, height: 30, slant: 12, corner: 8, faint: false });
         assert_eq!((s.width, s.height), (60, 30));
         assert_eq!((at(&s, 0, 0)[3], at(&s, 59, 29)[3], at(&s, 30, 15)[3], at(&s, 59, 0)[3]), (0, 0, 255, 255));
     }

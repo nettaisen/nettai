@@ -314,7 +314,7 @@ impl Pictures {
             let inner = Shape { width: shape.width.saturating_sub(left).max(1), ..shape };
             let width = (face.height * inner.width / inner.height.max(1)).max(1);
             let shown = figures::part(&face, 0, 0, width, face.height);
-            image(Some(figures::part(&figures::shaped(&figures::on_stripes(&shown, ground), inner), -(left as i32), 0, shape.width, shape.height)))
+            image(Some(figures::part(&figures::striped(&shown, ground, inner), -(left as i32), 0, shape.width, shape.height)))
         });
         let mut kept = self.placed.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {

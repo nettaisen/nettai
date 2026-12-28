@@ -142,7 +142,7 @@ impl Portraits {
                 let pw = (image.height * w / h).clamp(1, image.width);
                 let aside = if h > w { *face } else { 0 };
                 let shown = figures::part(image, (image.width - pw) as i32 / 2 + aside, 0, pw, image.height);
-                figures::shaped(&figures::on_stripes(&shown, *ground), shape)
+                figures::striped(&shown, *ground, shape)
             }
         })
     }
@@ -212,11 +212,11 @@ impl Portraits {
                 Source::Scene { image: Arc::new(figures::part(&image, x - tall as i32, y - tall as i32 / 2, 2 * tall, tall)), focus: 0.5 }
             }
             Shown::Scene { r#box: [l, t, r, b], focus } => Source::Scene { image: Arc::new(figures::part(&image, l as i32, t as i32, r - l, b - t)), focus },
-            Shown::Figure { middle, tall, ground, solid } => {
+            Shown::Figure { middle, tall, ground, solid, smoke } => {
                 let face = entry.face.filter(|_| head.is_none()).map_or(0, |face| face.middle[0] - middle[0]);
                 let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
                 let wide = WIDEST * tall;
-                Source::Figure { image: figures::part(&figures::figure(&image, solid), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
+                Source::Figure { image: figures::part(&figures::figure(&image, solid, smoke), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
             }
         })
     }
