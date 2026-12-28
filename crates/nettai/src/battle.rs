@@ -248,7 +248,7 @@ impl Shell {
                     false => self.fit(width, height),
                 };
                 let size = fit.presented();
-                let enhancements = self.settings.enhancements();
+                let enhancements = self.enhancements();
                 let graphics = ready.graphics(self.i18n.code);
                 let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
                 let renderer = graphics.renderer(enhancements, font.clone());
@@ -490,8 +490,8 @@ impl Shell {
         let deck = ui.global::<nettai_ui::DeckView>();
         let room = (self.settings.battle_deck && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
         b.stage.player.set_deck(room);
-        // (Upright the battle is in the flat view, whatever the settings say.)
-        let perspective = self.settings.perspective && !self.scale.phone;
+        // (The window may have turned since.)
+        let perspective = self.enhancements().perspective;
         if b.stage.player.renderer().enhancements().perspective != perspective {
             b.stage.set_perspective(perspective, false);
         }
@@ -638,6 +638,12 @@ impl Shell {
         // (Upright the picture ends where the deck starts.)
         let height = if room.shape == nettai_frontend::deck::Shape::Upright { height.min(past + top * factor) } else { height };
         stage::deck_fit(width, height, past + foot * factor, past + room.head() * factor, self.settings.picture_size, self.scale.os, self.sharp, self.settings.enhancements())
+    }
+
+    /// The graphics enhancements a battle is drawn with now: the settings', but upright always in the flat view.
+    pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
+        let set = self.settings.enhancements();
+        nettai_frontend::game::Enhancements { perspective: set.perspective && !self.scale.phone, ..set }
     }
 
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'

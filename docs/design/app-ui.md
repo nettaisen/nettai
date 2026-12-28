@@ -2167,7 +2167,7 @@ Each is in the mockups under the same name.
 ### Battle style
 Asked once, the first time the app starts (no settings file yet), when the first game has loaded and before the menu:
 CHOOSE YOUR BATTLE STYLE over three cards, each the button itself. **Modern**, the battle deck with every enhancement
-and, on a desktop, the perspective view (which a window in the upright layout shows none of: battles there are always flat); **Classic**, the game's own screens with the enhancements; **Original**, the
+and, outside the browser, the perspective view (but upright, where battles are always flat); **Classic**, the game's own screens with the enhancements; **Original**, the
 game's own screens with none. The words under them are short and plain. Each card's picture is the window in small, at
 the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
 Battle layout and the enhancements (all of them in Settings after, one by one) and goes to the menu; Back does nothing.

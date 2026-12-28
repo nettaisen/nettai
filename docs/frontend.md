@@ -1326,9 +1326,10 @@ an output row shows it at one distance and reads its pixels at even steps;
 which pixel each output pixel shows is kept from frame to frame, until the
 picture's size, the panels or the camera change. `Renderer::camera` puts the
 camera part of the way there: the app moves it over in 0.36 s when the setting
-is changed. The setting is a desktop's alone (`Theme.has-perspective`): a GPU
-version of this view was too slow on a phone, and this one isn't timed on one
-yet.
+is changed. The setting is the app's, on a desktop and on a phone held
+sideways (`Theme.has-perspective`); upright a battle is always flat. It isn't
+in the browser. A GPU version of this view was too slow on a phone, and this
+one isn't timed on one yet.
 
 The smooth motion smooths only motion the original has, over the same frames,
 and adds none: nothing comes in with an animation the game doesn't have.
