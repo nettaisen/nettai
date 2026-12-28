@@ -2085,13 +2085,19 @@ export component MatchResult inherits Rectangle {
     property <length> dash-width: root.digits * 1.2;
     property <length> time-x: root.wins-width + root.dash-width + root.losses-width + root.digits * 0.9;
     property <length> stats-width: root.time-x + root.digits * 4.6;
-    // One after another, by the theme's table: the art, the word, the score, then the time to the set piece's end.
+    // One after another: the battle's picture fades under it as the art comes in, then the word with what is under it,
+    // the score, and the time to a set piece's end after the art's start of it.
+    dim := Tween {
+        settled: PlayView.result-settled;
+    }
+
     flood := Tween {
+        duration: Theme.settle + Theme.brisk;
         settled: PlayView.result-settled;
     }
 
     stamp := Tween {
-        delay: Theme.quick;
+        delay: Theme.settle;
         duration: Theme.brisk;
         settled: PlayView.result-settled;
     }
@@ -2106,6 +2112,7 @@ export component MatchResult inherits Rectangle {
         width: root.whole-width;
         height: root.whole-height;
         background: Theme.ground-bottom.with-alpha(0.9);
+        opacity: dim.t;
     }
 
     // The winner's, coming in from its outer edge.
@@ -2136,14 +2143,14 @@ export component MatchResult inherits Rectangle {
             image-fit: fill;
         }
 
-        // Its edge, lit.
+        // Its edge, lit: a little past the art at both ends, since a leaning line's own ends are cut square.
         Path {
             viewbox-width: poster.w;
             viewbox-height: poster.h;
             stroke: root.tone;
             stroke-width: Theme.handheld ? 5px : 8px;
-            MoveTo { x: root.upright ? 0 : root.won ? poster.w : poster.by; y: root.upright ? poster.h : 0; }
-            LineTo { x: root.upright ? poster.w : root.won ? poster.w - poster.by : 0; y: root.upright ? poster.h - poster.by : poster.h; }
+            MoveTo { x: root.upright ? -0.05 * poster.w : root.won ? poster.w + 0.05 * poster.by : 1.05 * poster.by; y: root.upright ? poster.h + 0.05 * poster.by : -0.05 * poster.h; }
+            LineTo { x: root.upright ? 1.05 * poster.w : root.won ? poster.w - 1.05 * poster.by : -0.05 * poster.by; y: root.upright ? poster.h - 1.05 * poster.by : 1.05 * poster.h; }
         }
     }
 
@@ -2179,6 +2186,7 @@ export component MatchResult inherits Rectangle {
         y: root.stats-y;
         width: root.stats-width;
         height: 22px + root.digits * 1.2;
+        opacity: stamp.linear;
         Label {
             x: 0;
             y: 0;
@@ -2195,7 +2203,7 @@ export component MatchResult inherits Rectangle {
             height: root.digits * 1.2;
             value: PlayView.result-wins;
             from-zero: true;
-            delay: Theme.quick + Theme.brisk;
+            delay: Theme.settle + Theme.brisk;
             duration: Theme.quick;
             settled: PlayView.result-settled;
             font-size: root.digits;
@@ -2226,7 +2234,7 @@ export component MatchResult inherits Rectangle {
             height: root.digits * 1.2;
             value: PlayView.result-losses;
             from-zero: true;
-            delay: Theme.quick + Theme.brisk;
+            delay: Theme.settle + Theme.brisk;
             duration: Theme.quick;
             settled: PlayView.result-settled;
             font-size: root.digits;
@@ -2252,8 +2260,8 @@ export component MatchResult inherits Rectangle {
             value: PlayView.result-time;
             clock: true;
             from-zero: true;
-            delay: 2 * Theme.quick + Theme.brisk;
-            duration: Theme.set-piece - 2 * Theme.quick - Theme.brisk;
+            delay: Theme.settle + Theme.brisk + Theme.quick;
+            duration: Theme.set-piece - Theme.brisk - Theme.quick;
             settled: PlayView.result-settled;
             font-size: root.digits;
             horizontal-alignment: left;
@@ -2275,6 +2283,7 @@ export component MatchResult inherits Rectangle {
         nav: Control.result-go;
         text: I18n.upper(@tr("Continue"));
         kind: ButtonKind.main;
+        opacity: stamp.linear;
     }
 
     // (Where it is there at once, its last number is too.)
