@@ -9,7 +9,7 @@
 //! kept while the colors hold. A drawing is laid at whole output pixels.
 
 use nettai_assets::shapes::Drawing;
-use nettai_assets::shapes::{Parsed, Raster};
+use nettai_assets::shapes::{Parsed, Raster, Share};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -196,15 +196,27 @@ impl Rasters {
 fn tint(r: &Raster, colors: &[u32], (hflip, vflip): (bool, bool)) -> Image {
     let mut px = vec![(0u32, 0u8); r.w * r.h];
     let [ax, ay, aw, ah] = r.area;
+    let mut whole: Option<(&Share, u32)> = None;
     for y in ay..ay + ah {
         for x in ax..ax + aw {
             let a = r.alpha[(y - ay) * aw + x - ax];
             if a == 0 {
                 continue;
             }
+            let (ox, oy) = (if hflip { r.w - 1 - x } else { x }, if vflip { r.h - 1 - y } else { y });
+            // (All of the entry the last such pixel was, as most are: its color.)
+            if let Some((share, c)) = whole
+                && share.at(x, y) == 255
+            {
+                px[oy * r.w + ox] = (c & 0xFF_FFFF, a);
+                continue;
+            }
             let (mut rr, mut gg, mut bb) = (0u32, 0u32, 0u32);
             for (share, &c) in r.shares.iter().zip(colors) {
                 let w = share.at(x, y) as u32;
+                if w == 255 {
+                    whole = Some((share, c));
+                }
                 if w != 0 {
                     rr += w * ((c >> 16) & 0xFF);
                     gg += w * ((c >> 8) & 0xFF);
@@ -215,7 +227,6 @@ fn tint(r: &Raster, colors: &[u32], (hflip, vflip): (bool, bool)) -> Image {
             // color under it.)
             let a32 = a as u32;
             let un = |v: u32| ((v + a32 / 2) / a32).min(255);
-            let (ox, oy) = (if hflip { r.w - 1 - x } else { x }, if vflip { r.h - 1 - y } else { y });
             px[oy * r.w + ox] = ((un(rr) << 16) | (un(gg) << 8) | un(bb), a);
         }
     }
