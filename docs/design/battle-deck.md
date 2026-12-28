@@ -1,7 +1,7 @@
 # The battle deck
 
 A battle's controls round its picture, always there: the custom screen's chips and buttons, OK, the custom gauge, each
-side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out. The user chose it from
+side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out but the strip at the top, for a banner. The user chose it from
 mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Controls →
 Battle layout (`battle_deck`) calls it Modern, and Classic has the game's own screens in its place, as they were (with
 Mouse and touch, a setting of theirs alone: the deck always takes both).
@@ -19,7 +19,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   item in its place.
 - **The picture** leaves out what the deck shows (`Renderer::bare`): the custom screen's window, the HP box, the
   gauge, the next chip's name, the emotion window, the time limit, the chatbox, the telops and the "????" of a trap
-  that is set. It keeps what belongs to the field: the banners, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
+  that is set. It keeps what belongs to the field: a Program Advance's banner, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
 
 ## 2. The items
 
@@ -33,7 +33,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
   or upright a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
-  A match's last turn is Final turn, in red: the strip is then the time left in its fight, with the seconds on it, and
+  Until a turn has begun it says how many are left with it ("13 turns left", the last in red), its banner saying its
+  number next. A match's last turn is Final turn, in red: the strip is then the time left in its fight, with the seconds on it, and
   empties to Time up. The fight has no Custom, as the game's gauge opens nothing there.
 - **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
   the turn read as another turn), dark and red for the last ten seconds.
@@ -100,6 +101,24 @@ netplay and the games' content know nothing of it: two players can each have eit
   the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
+
+## 2.0 The banners
+
+A turn's start, the last turn, the time up, the damage judge, a round's start in a set and a result are bands across the
+whole window, over the navis' heads (`Kind::Banner`), in the app's words; the picture leaves the game's out. The engine
+says what is announced (`Battle::announcement_for`), and a band is up within the game's own banner's time: nothing of it
+holds the battle up. How they are drawn on their way is `crates/nettai/src/battle/bands.rs`.
+
+- **Each sweeps in** as the app's own sweeps do (200 ms, a lit edge, its color soft behind it), its words where they
+  stay, over the one before it. A turn's sweeps out the same way (120 ms).
+- **The judge**: red comes from the left and blue from the right over Time up, and meet at the plate. Each side's number
+  is the damage it took. Ruled, the winner's color goes over the other's half, and the result sweeps in over both from
+  the winner's side. Even damage is gray.
+- **A result** has the player's navi's face, in the winner's side's color.
+- **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
+  with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
+  Custom button, which no band is over.
+- With **Reduce motion** they are there and gone at once.
 
 ## 2.1 Motion and text
 
