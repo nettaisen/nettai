@@ -63,8 +63,8 @@ msgstr "フルスクリーン"
 msgid "Reduce motion"
 msgstr "動きを減らす"
 
-msgid "Graphics enhancements"
-msgstr "グラフィック強化"
+msgid "Enhancements"
+msgstr "強化機能"
 
 msgid "Sharp text"
 msgstr "くっきりした文字"

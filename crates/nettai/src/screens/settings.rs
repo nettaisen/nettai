@@ -1,4 +1,4 @@
-//! Settings (docs/design/app-ui.md §6): General, Video, Audio, Online, Controls, About, on one scrolling page.
+//! Settings (docs/design/app-ui.md §6): General, Video, Enhancements, Audio, Online, Controls, About, on one scrolling page.
 //! Every change is applied and kept at once (`crate::settings`). The About group's SHOW LICENSES opens About in
 //! the page's place (`about`), and Back there comes back to the page.
 //!
@@ -28,7 +28,7 @@ pub(crate) use about::place_of;
 
 /// Each group's first control, and the room over it for what the group has above it (its title; in
 /// About the version's row): where the list at the left jumps to.
-const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetDeck, 40.0), (Control::SetFolder, 92.0)];
+const GROUPS: [(Control, f32); 7] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetDeck, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 40.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -37,11 +37,12 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => 1,
-        Control::SetMusic | Control::SetEffects | Control::SetDsMusic => 2,
-        Control::SetDelay => 3,
-        Control::SetDeck | Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
-        Control::SetFolder | Control::SetAbout => 5,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion => 1,
+        Control::SetDeck | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective | Control::SetDsMusic => 2,
+        Control::SetMusic | Control::SetEffects => 3,
+        Control::SetDelay => 4,
+        Control::SetPointer | Control::SetBinding | Control::SetReset => 5,
+        Control::SetFolder | Control::SetAbout => 6,
         _ => return None,
     })
 }

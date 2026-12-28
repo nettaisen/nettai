@@ -64,8 +64,8 @@ msgstr "全屏"
 msgid "Reduce motion"
 msgstr "减少动态效果"
 
-msgid "Graphics enhancements"
-msgstr "画面增强"
+msgid "Enhancements"
+msgstr "增强"
 
 msgid "Sharp text"
 msgstr "清晰文字"

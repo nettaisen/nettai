@@ -2,7 +2,7 @@
 
 A battle's controls round its picture, always there: the custom screen's chips and buttons, OK, the custom gauge, each
 side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out but the strip at the top, for a banner. The user chose it from
-mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Controls →
+mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Enhancements →
 Battle layout (`battle_deck`) calls it Modern, and Classic has the game's own screens in its place, as they were (with
 Mouse and touch, a setting of theirs alone: the deck always takes both).
 
@@ -68,7 +68,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
-- **HD chip art** (Settings, Video, Graphics enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
+- **HD chip art** (Settings, Enhancements): a chip's picture on its card and in a telop is the Legacy Collection's
   redrawn one, from its launcher's chip gallery (`nettai_extract::gallery`), read from the install and scaled to the size
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
