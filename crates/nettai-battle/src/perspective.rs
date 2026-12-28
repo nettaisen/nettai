@@ -37,7 +37,7 @@
 //!   simulation runs the local side's console's; the other console's view
 //!   is drawn from it, `kinds::player::entry`).
 
-use crate::battle::{Battle, BattleResult, RoundEnd, fight, mode};
+use crate::battle::{Battle, BattleResult, RoundEnd, fight, mode, top};
 use crate::object::{ObjectFlags, ObjectRef, Sight};
 use crate::content::{BannerId, BannerRole, Telops};
 use crate::setup::SetScore;
@@ -373,8 +373,9 @@ impl Battle {
     }
 
     /// The round is decided, or its time is up: nothing more is played in it.
+    /// It stays so once it has ended, when its mode is the first again.
     pub fn is_decided(&self) -> bool {
-        match self.round.mode {
+        self.round.top == top::END || match self.round.mode {
             mode::FIGHTING => matches!(self.fight.state, fight::WIN | fight::LOSE | fight::DRAW | fight::JUDGE),
             m => m == mode::FADE_OUT,
         }

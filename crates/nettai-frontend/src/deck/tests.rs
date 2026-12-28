@@ -1106,6 +1106,31 @@ fn the_picks_are_over_the_navi() {
     }
 }
 
+/// The strip goes as the round is decided, the last turn's time up, and
+/// doesn't come back with the finished turn once the round has ended.
+#[test]
+fn the_strip_stays_away_once_the_round_is_over() {
+    let mut p = player("exe6", &PLAIN, "", WIDE);
+    let hidden = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Gauge | Kind::Clock)).all(|i| i.hidden);
+    while !p.battle().is_decided() {
+        if chooses(&p) {
+            sends(&mut p);
+        } else if item(&p, |i| i.kind == Kind::Custom).is_some_and(|i| !i.dim) {
+            press(&mut p, Keys::L);
+        } else {
+            assert!(p.tick(Keys::empty()));
+        }
+    }
+    assert!(p.battle().late_turns(), "time ran out");
+    let mut ended = 0;
+    for tick in 0..600 {
+        assert!(hidden(&p), "{tick} ticks after");
+        ended += u32::from(p.battle().round.top == nettai_battle::battle::top::END);
+        p.tick(Keys::empty());
+    }
+    assert!(ended > 0, "the round ended");
+}
+
 /// What the strip says from turn to turn: the turns left up to the turn's
 /// banner, then its number, and neither a tick early or late.
 #[test]
