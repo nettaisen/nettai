@@ -8,7 +8,7 @@ use crate::seq::Command as Ds;
 fn a_recipe_is_checked() {
     let with = |song: &str| Recipe::parse(&format!("[voices]\n[kit]\n[songs.1]\n{song}"), "g/remix.toml");
     assert!(with("levels = { t0v2 = 127, drums = 80, pad = 43 }\nparts.t1 = { program = 6 }\nparts.t1v7 = { program = 6 }").is_ok());
-    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "level = 1"] {
+    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "slides.t1 = [9]", "later.t1 = { from = 9, instrument = { program = 6 }, level = 9 }", "level = 1"] {
         assert!(with(wrong).unwrap_err().starts_with("g/remix.toml: "), "{wrong}");
     }
 }
@@ -94,6 +94,9 @@ fn a_song_keeps_its_notes_and_its_form() {
     assert!(late > 0);
     assert_eq!(copy, melody.iter().map(|&(at, key, length)| (at + late, key, length)).collect::<Vec<_>>());
     assert_eq!(copied, Some((48 + late, 192 + late)));
+    // It's sharp of it, though the song has no bends.
+    let sharp = |n: usize| sequence.tracks[n].commands.iter().any(|c| matches!(c, Ds::Bend(1..)));
+    assert!(sharp(1) && !sharp(0));
     assert_eq!(read(&sequence.tracks[2]).0.iter().map(|n| n.0).collect::<Vec<_>>(), [0, 48, 96, 144]);
 }
 
@@ -105,6 +108,74 @@ fn a_recipe_gives_a_part_its_instrument_and_volume() {
     assert_eq!(names, ["t0v0", "drums"], "only a lead has a copy");
     let commands = &sequence.tracks[0].commands;
     assert!(commands.contains(&Ds::Program(7)) && commands.contains(&Ds::Volume(33)));
+}
+
+/// A part goes to another instrument at the tick its recipe says, each half with the song's loop.
+#[test]
+fn another_instrument_takes_a_part_over() {
+    let recipe = recipe(", later = { t0v0 = { from = 24, instrument = { program = 74, shift = -24 }, level = 50 } }");
+    let (sequence, names) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
+    assert_eq!(names, ["t0v0 later", "t0v0", "t0v0 copy", "drums"]);
+    assert_eq!(read(&sequence.tracks[0]), (vec![(48, 50, 48), (96, 52, 48)], Some((48, 192))));
+    assert_eq!(read(&sequence.tracks[1]), (vec![(0, 60, 48)], Some((48, 192))));
+    assert!(sequence.tracks[0].commands.contains(&Ds::Program(74)));
+}
+
+/// A lead's echoes are held through, or struck far quieter.
+#[test]
+fn a_leads_echoes_are_held_or_quiet() {
+    let mut sound = sound();
+    let song = sound.songs[0].as_mut().expect("the song");
+    let note = |key, velocity| Command::Note { gate: 6, key: Some(key), velocity: Some(velocity) };
+    let mut commands = vec![Command::Voice(0)];
+    [(60, 100), (60, 80), (60, 60), (62, 100)].into_iter().for_each(|(k, v)| commands.extend([note(k, v), Command::Wait(6)]));
+    commands.push(Command::Fine);
+    song.tracks[0].commands = commands;
+    let play = |echoes| {
+        let recipe = recipe(&format!(", parts = {{ t0 = {{ program = 74, echoes = \"{echoes}\" }} }}"));
+        arrange_named(&recipe, 0, &sound).expect("an arrangement").0.tracks.swap_remove(0)
+    };
+    assert_eq!(read(&play("held")).0, [(0, 60, 34), (36, 62, 12)]);
+    let quiet = play("quiet");
+    assert_eq!(read(&quiet).0, [(0, 60, 12), (12, 60, 12), (24, 60, 12), (36, 62, 12)]);
+    let hard: Vec<u32> =
+        quiet.commands.iter().filter_map(|c| if let Ds::Note { velocity, .. } = *c { Some(velocity.into()) } else { None }).collect();
+    assert_eq!(hard.iter().map(|v| (v * 100 + hard[0] / 2) / hard[0]).collect::<Vec<_>>(), [100, 80, 60, 100], "the DS's own");
+}
+
+/// Held notes off the beat are short, and long ones rest before the next.
+#[test]
+fn a_held_lead_is_clipped() {
+    let mut sound = sound();
+    let song = sound.songs[0].as_mut().expect("the song");
+    let mut commands = vec![Command::Voice(0)];
+    for (gate, key) in [(12, 60), (12, 62), (36, 64), (24, 65), (12, 67), (120, 69)] {
+        commands.extend([Command::Note { gate, key: Some(key), velocity: Some(127) }, Command::Wait(gate)]);
+    }
+    commands.push(Command::Fine);
+    song.tracks[0].commands = commands;
+    let recipe = recipe(", parts = { t0 = { program = 71, echoes = \"held\" } }");
+    let track = &arrange_named(&recipe, 0, &sound).expect("an arrangement").0.tracks[0];
+    assert_eq!(read(track).0, [(0, 60, 22), (24, 62, 12), (48, 64, 60), (120, 65, 24), (168, 67, 12), (192, 69, 240)]);
+    let volumes: Vec<u8> = track.commands.iter().filter_map(|c| if let Ds::Volume(v) = c { Some(*v) } else { None }).collect();
+    assert!(volumes.len() > 9 && volumes[volumes.len() - 1] < volumes[0] / 2, "the last fades: {volumes:?}");
+}
+
+/// A slide is under its note as it starts, and gone two ticks later.
+#[test]
+fn a_part_slides_up_into_a_note() {
+    let recipe = recipe(", slides = { t0v0 = [24] }");
+    let (sequence, _) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
+    let (mut now, mut bends) = (0, Vec::new());
+    for command in &sequence.tracks[0].commands {
+        match *command {
+            Ds::Wait(n) => now += n,
+            Ds::Bend(bend) => bends.push((now, bend)),
+            _ => {}
+        }
+    }
+    // (As far as the song's own range goes.)
+    assert_eq!(bends, [(48, -128), (49, -96), (50, 0)]);
 }
 
 /// A 16th struck again at once is one note where the recipe joins them; of a bass's, only those on the beat.
@@ -143,9 +214,10 @@ fn the_instruments_play_every_recipe() {
     for game in ["exe4", "exe5", "exe6"] {
         let file = nettai_content::index::content().join(game).join("remix.toml");
         let recipe = Recipe::parse(&std::fs::read_to_string(file).expect("the recipe reads"), game).expect("a recipe");
-        let instruments = recipe.voices.values().chain(recipe.songs.values().flat_map(|s| s.parts.values()));
-        for i in instruments {
-            assert!(bank.region(i.program, 60).is_some(), "{game}: {}", i.program);
+        let songs = || recipe.songs.values();
+        let instruments = recipe.voices.values().chain(songs().flat_map(|s| s.parts.values().chain(s.later.values().map(|l| &l.instrument))));
+        for program in instruments.map(|i| i.program) {
+            assert!(bank.region(program, 60).is_some(), "{game}: {program}");
         }
         for drum in recipe.kit.values() {
             let recipe::Drum::Key(key) = *drum else { continue };

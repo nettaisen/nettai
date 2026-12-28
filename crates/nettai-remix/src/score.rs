@@ -5,7 +5,7 @@ use m4a::bank::{Command, SoundBank, Song, Track, Voice, VoiceKind, VoicegroupId}
 use std::collections::HashMap;
 
 /// DS ticks to one of the game's.
-const TICKS: u32 = 2;
+pub const TICKS: u32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Note {

@@ -1,7 +1,7 @@
 //! A game's song written for the DS game's instruments.
 
 use crate::beat::RUSH;
-use crate::recipe::{Drum, Instrument, Recipe, Role, Song};
+use crate::recipe::{Drum, Echoes, Instrument, Recipe, Role, Song};
 use crate::score::{self, Control, Note, Part, Score};
 use crate::seq::{self, Command, Sequence, Track};
 use m4a::SongId;
@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 const BEAT: u32 = seq::QUARTER;
 const SIXTEENTH: u32 = BEAT / 4;
+const EIGHTH: u32 = BEAT / 2;
 const BAR: u32 = 4 * BEAT;
 /// Full: the parts' own volumes set how loud a song is.
 const VOLUME: u8 = 127;
@@ -16,6 +17,10 @@ const VOLUME: u8 = 127;
 const DELAY: u32 = 30;
 const DELAY_VOLUME: f32 = 0.56;
 const DELAY_PAN: u8 = 112;
+/// How sharp it is, in 128ths of a semitone: a step of the DS game's bends, which go an octave each way.
+const DELAY_SHARP: i16 = 12;
+/// How far a part's bends go before it says, in semitones.
+const BEND_RANGE: u8 = 2;
 /// A part's volume before its recipe gives one.
 const LEVEL: u8 = 80;
 /// What the melodies and chords keep of theirs: the DS game's mixes have the
@@ -59,6 +64,13 @@ const GROOVE_FROM: usize = 6;
 const PAD: u16 = 77;
 const PAD_LOW: u8 = 55;
 const PAD_LEVEL: u8 = 50;
+/// How long a held note fades out for, if it's longer than a bar, and what of its volume it ends at.
+const FADE: u32 = 2 * BEAT;
+const FADE_TO: f32 = 0.32;
+/// A slide up into a note: semitones under it, a tick each.
+const SLIDE: [f32; 2] = [-3.0, -1.5];
+/// A held note's end before the next one's start.
+const GAP: u32 = 2;
 
 /// A track being written: commands by when they run.
 #[derive(Default)]
@@ -149,13 +161,50 @@ fn joined(notes: &[Note], role: Role, lead_in: u32) -> Vec<Note> {
     out
 }
 
+/// `notes` with their echoes as the DS game's leads play them. Quiet ones are
+/// twice as many decibels under their note: that game's have the same
+/// velocities, 80, 60 and 40 to its 100, and its are squared.
+fn echoed(notes: &[Note], echoes: Echoes, lead_in: u32) -> Vec<Note> {
+    let mut out: Vec<Note> = Vec::new();
+    // How hard the note was struck that an echo is of.
+    let mut struck = 0u8;
+    for &note in notes {
+        let last = out.last_mut().filter(|last| last.key == note.key && last.at + last.length + GAP >= note.at && note.velocity < struck);
+        match (last, echoes) {
+            (Some(last), Echoes::Held) => last.length = note.at + note.length - last.at,
+            (Some(_), Echoes::Quiet) => {
+                let velocity = (struck as f32 * (note.velocity as f32 / struck as f32).powi(2)).round().max(1.0) as u8;
+                out.push(Note { velocity, ..note });
+            }
+            (None, _) => {
+                struck = note.velocity;
+                out.push(note);
+            }
+        }
+    }
+    if echoes == Echoes::Held {
+        for n in 1..out.len() {
+            let (from, room) = (out[n - 1].at, out[n].at.saturating_sub(out[n - 1].at));
+            // (To the nearest 8th: a song's notes may be a tick off its bars.)
+            let off_beat = (from + BEAT + SIXTEENTH - lead_in % BEAT) / EIGHTH % 2 == 1;
+            let most = match out[n - 1].length {
+                length @ (EIGHTH | BEAT) if off_beat => length / 2,
+                length @ BEAT.. => length - SIXTEENTH,
+                length => length,
+            };
+            out[n - 1].length = most.min(room.saturating_sub(GAP).max(1));
+        }
+    }
+    out
+}
+
 /// Song `id` of `sound` arranged by `recipe`; `None` if either lacks it.
 pub fn arrange(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<Sequence> {
     arrange_named(recipe, id, sound).map(|(sequence, _)| sequence)
 }
 
 /// The same, with what each of its tracks is: a part (`t1v7`), its delayed copy
-/// (`t1v7 copy`), `drums` or `pad`.
+/// (`t1v7 copy`), what takes it over (`t1v7 later`), `drums` or `pad`.
 pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<(Sequence, Vec<String>)> {
     let plan = recipe.songs.get(&id)?;
     let score = score::read(sound, sound.song(SongId(id))?);
@@ -167,21 +216,33 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
         for note in part.notes.iter().filter(|n| n.kit_key.is_none()) {
             programs.entry(note.program).or_default().push(*note);
         }
-        for (program, notes) in programs {
+        let mut played: Vec<(String, Vec<Note>, Instrument, u8)> = Vec::new();
+        for (program, mut notes) in programs {
             let name = format!("t{n}v{program}");
+            // What another instrument takes over is a part of its own too.
+            if let Some(later) = plan.later.get(&name) {
+                let rest = notes.split_off(notes.partition_point(|note| note.at < later.from * score::TICKS));
+                played.push((format!("{name} later"), rest, later.instrument, later.level));
+            }
             let named = plan.parts.get(&name).or_else(|| plan.parts.get(&format!("t{n}")));
-            let Some(&instrument) = named.or_else(|| recipe.voices.get(&score::voice_name(&notes[0].voice))) else { continue };
+            let Some(first) = notes.first() else { continue };
+            let Some(&instrument) = named.or_else(|| recipe.voices.get(&score::voice_name(&first.voice))) else { continue };
             let own = plan.levels.get(&name).copied().unwrap_or(LEVEL);
+            played.push((name, notes, instrument, own));
+        }
+        for (name, notes, instrument, own) in played {
+            let slides: Vec<u32> = plan.slides.get(&name).into_iter().flatten().map(|at| at * score::TICKS).collect();
             let level = if instrument.role == Role::Bass { own } else { behind(own) };
             let notes = if instrument.join { joined(&notes, instrument.role, plan.lead_in * 2) } else { notes };
+            let notes = instrument.echoes.map_or_else(|| notes.clone(), |echoes| echoed(&notes, echoes, plan.lead_in * 2));
             if instrument.role == Role::Backing {
                 chords.extend(notes.iter().filter(|n| n.length >= BEAT).map(|n| (n.at, n.at + n.length)));
             }
-            tracks.push(voice(part, &notes, instrument, level, false).finish());
+            tracks.push(voice(part, &notes, &slides, instrument, level, false).finish());
             names.push(name.clone());
             if instrument.role == Role::Lead {
                 let level = (level as f32 * DELAY_VOLUME).round() as u8;
-                tracks.push(voice(part, &notes, instrument, level, true).delayed(DELAY).finish());
+                tracks.push(voice(part, &notes, &slides, instrument, level, true).delayed(DELAY).finish());
                 names.push(format!("{name} copy"));
             }
         }
@@ -202,8 +263,10 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
     Some((Sequence { volume: VOLUME, tracks }, names))
 }
 
-fn voice(part: &Part, notes: &[Note], instrument: Instrument, level: u8, copy: bool) -> Writer {
+fn voice(part: &Part, notes: &[Note], slides: &[u32], instrument: Instrument, level: u8, copy: bool) -> Writer {
     let mut w = Writer::new(part);
+    // Its bends and their ranges, for what slides from them.
+    let mut set: Vec<(u32, i16, u8)> = vec![(0, 0, BEND_RANGE)];
     // (The vibrato and bends as the DS game sets its leads' and basses'.)
     let vibrato = match instrument.role {
         Role::Lead | Role::Echo => Some((6, 31)),
@@ -220,15 +283,48 @@ fn voice(part: &Part, notes: &[Note], instrument: Instrument, level: u8, copy: b
     if copy {
         w.add(0, Command::Pan(DELAY_PAN));
     }
+    // (A little sharp, a copy rubs against the melody.)
+    let (mut bend, mut range) = (0, BEND_RANGE);
+    let bent = |bend: i16, range: u8| {
+        let sharp = if copy { (DELAY_SHARP / range.max(1) as i16).max(1) } else { 0 };
+        Command::Bend((bend + sharp).clamp(-128, 127) as i8)
+    };
+    if copy {
+        w.add(0, bent(bend, range));
+    }
     for &(at, control) in &part.controls {
         match control {
             Control::Volume(v) => w.add(at, Command::Expression(root(v))),
             Control::Pan(_) if copy => {}
             Control::Pan(v) => w.add(at, Command::Pan(v)),
-            // (One step sharp, a copy is beside the melody, not on it.)
-            Control::Bend(v) => w.add(at, Command::Bend(((v as i16 - 64) * 2 + copy as i16).clamp(-128, 127) as i8)),
-            Control::BendRange(v) => w.add(at, Command::BendRange(v)),
+            Control::Bend(v) => {
+                bend = (v as i16 - 64) * 2;
+                set.push((at, bend, range));
+                w.add(at, bent(bend, range));
+            }
+            Control::BendRange(v) => {
+                range = v;
+                set.push((at, bend, range));
+                w.add(at, Command::BendRange(v));
+                if copy {
+                    w.add(at, bent(bend, range));
+                }
+            }
         }
+    }
+    for &at in slides.iter().filter(|&&at| notes.iter().any(|n| n.at == at)) {
+        let &(_, bend, range) = set.iter().rev().find(|s| s.0 <= at).unwrap_or(&set[0]);
+        let under = SLIDE.map(|semitones| bend + (semitones * 128.0 / range.max(1) as f32) as i16);
+        (at..).zip(under.into_iter().chain([bend])).for_each(|(at, bend)| w.add(at, bent(bend, range)));
+    }
+    for note in notes.iter().filter(|n| instrument.echoes == Some(Echoes::Held) && n.length > BAR) {
+        let end = note.at + note.length;
+        for at in (0..FADE).step_by(GAP as usize) {
+            let left = 1.0 - (1.0 - FADE_TO) * at as f32 / FADE as f32;
+            w.add(end - FADE + at, Command::Volume((level as f32 * left).round() as u8));
+        }
+        // (Back once it's silent.)
+        w.add(end + GAP, Command::Volume(level));
     }
     for note in notes {
         let key = (note.key as i16 + instrument.shift as i16).clamp(0, 127) as u8;

@@ -89,6 +89,8 @@ struct Tone {
     /// Whether each voice is a whole cycle of its shape, as a synth's oscillator
     /// makes it, or its overtones line up any way.
     whole: bool,
+    /// Whether its voices start in step, and part the same way at every note.
+    together: bool,
     /// How far out of line a whole cycle's overtones start, in turns: 0 is one
     /// hard edge in each cycle, a loud buzz; 1 spreads it all through.
     scatter: f32,
@@ -151,6 +153,7 @@ const HELD: Tone = Tone {
     stacked: false,
     pulse: 2.0,
     wobble: (0.0, 1.0),
+    together: false,
     scatter: 0.0,
     swells: &[],
     bends: &[],
@@ -660,6 +663,41 @@ fn tone(program: u16) -> Option<Tone> {
             level: -7.5,
             ..HELD
         },
+        // The title screen's: a glassy pluck that strikes again, and a square, thin and clear.
+        10 => Tone {
+            shape: Shape::Organ(&[-1.5, 0.0, -11.0, -19.5, -26.5, -38.5, -48.5, -70.0, -47.0, -46.5, -16.5, -41.5, -16.5, -54.0, -34.0, -49.5, -48.0]),
+            notes: &[(12.0, 0.0)],
+            cents: 0.8,
+            voices: &[(0.00, 0.0), (0.80, -12.0)],
+            phases: 982,
+            drift: 0.20,
+            pulse: 2.000,
+            rise: (0.0002, -30.0),
+            balance: &[(0.0, 0.5), (0.0, 2.0), (0.0, 5.0), (0.0, 5.5), (0.0, 8.0), (0.0, 1.0), (0.0, 8.5), (0.0, 3.5), (0.0, -5.0), (0.0, 5.5), (0.0, 12.5), (0.0, 12.0), (0.0, 13.0), (0.0, 19.5), (0.0, 23.0), (0.0, 18.5), (0.0, 24.0)],
+            opening: 0.042,
+            bed: -90.0,
+            hiss: const { &[hiss(53.0, 267.0, (-31.5, -58.5), 0.013), hiss(267.0, 624.0, (-34.0, -58.5), 0.013), hiss(624.0, 1247.0, (-18.5, -58.5), 0.013), hiss(1247.0, 2138.0, (-23.0, -40.0), 0.013), hiss(2138.0, 3385.0, (-24.5, -42.5), 0.013), hiss(3385.0, 5167.0, (-20.0, -35.0), 0.013), hiss(5167.0, 8909.0, (-20.5, -36.0), 0.013)] },
+            swells: &[(107.0, &[(0.017, 4.0), (0.051, 7.5), (0.090, 8.0), (0.135, 0.5), (0.180, -6.0), (0.224, 5.0), (0.281, -2.0), (0.337, -3.5), (0.404, 11.0), (0.483, -22.0), (0.561, -8.5), (0.673, -2.0), (0.808, -9.0), (0.965, 2.5), (1.000, 7.0)]), (312.0, &[(0.017, 14.0), (0.051, 6.5), (0.090, -11.0), (0.135, -16.5), (0.180, -13.5), (0.224, -1.0), (0.281, 1.0), (0.337, -24.0), (0.404, -11.0), (0.483, 9.0), (0.561, 6.5), (0.673, 4.0), (0.808, 12.5), (0.965, -3.5), (1.000, -0.5)]), (802.0, &[(0.017, 1.5), (0.051, 3.5), (0.090, 14.0), (0.135, 14.0), (0.180, 10.0), (0.224, -3.0), (0.281, -5.5), (0.337, 8.0), (0.404, 8.5), (0.483, -2.0), (0.561, -10.0), (0.673, -4.5), (0.808, -7.0), (0.965, 4.5), (1.000, -3.5)]), (1782.0, &[(0.017, -2.0), (0.051, 6.5), (0.090, -2.0), (0.135, -0.5), (0.180, 1.0), (0.224, 7.0), (0.281, 0.0), (0.337, 1.0), (0.404, -8.0), (0.483, -9.0), (0.561, 4.0), (0.673, 5.5), (0.808, -5.0), (0.965, -0.5), (1.000, 0.5)]), (3207.0, &[(0.017, -2.5), (0.051, 2.5), (0.090, 5.0), (0.135, 1.5), (0.180, 4.5), (0.224, -5.5), (0.281, 4.0), (0.337, 7.5), (0.404, -3.5), (0.483, 4.0), (0.561, -2.0), (0.673, -2.5), (0.808, -1.0), (0.965, -0.5), (1.000, -8.5)]), (5345.0, &[(0.017, 3.0), (0.051, 8.5), (0.090, 6.5), (0.135, 5.5), (0.180, 1.5), (0.224, -0.5), (0.281, 1.5), (0.337, 2.0), (0.404, -3.5), (0.483, 0.0), (0.561, -1.5), (0.673, -3.0), (0.808, -7.0), (0.965, -2.5), (1.000, 0.5)])],
+            level: -6.5,
+            ..HELD
+        },
+        74 => Tone {
+            // (Two squares a hair apart, that part from the same start at every note.)
+            shape: Shape::Organ(&[0.0, -38.0, -8.5, -37.5, -11.5, -35.0, -14.0, -32.5, -16.5, -34.0, -15.5, -32.0, -15.5, -43.0]),
+            notes: &[(18.0, 0.0)],
+            cents: 2.7,
+            stacked: true,
+            whole: true,
+            together: true,
+            scatter: 0.0,
+            voices: &[(0.0, 0.0), (0.158, 0.0)],
+            pulse: 2.188,
+            swells: &[(1000.0, &[(0.020, 0.0), (0.060, 1.5), (0.100, 1.0), (0.150, -0.5), (0.200, -0.5), (0.270, 0.5), (0.350, -1.0), (0.450, -1.0), (0.550, -1.5), (0.700, -0.5), (0.850, -1.5)])],
+            rise: (0.0002, -30.0),
+            bed: -90.0,
+            level: -6.0,
+            ..HELD
+        },
         // An orchestra's hit.
         _ => return None,
     })
@@ -757,7 +795,7 @@ impl Tone {
         let mut lined = Noise(0x9E37_79B9 ^ self.phases.wrapping_mul(0x0101_0101));
         let voices: f32 = self.voices.iter().map(|v| gain(v.1).powi(2)).sum::<f32>().sqrt();
         for &(semitones, db) in self.notes {
-            let starts: Vec<f32> = self.voices.iter().map(|_| lined.next()).collect();
+            let starts: Vec<f32> = self.voices.iter().map(|_| if self.together { 0.0 } else { lined.next() }).collect();
             let pitch = MADE_AT * 2f32.powf((semitones + self.cents / 100.0) / 12.0);
             for harmonic in (1..).take_while(|&h| pitch * h as f32 <= TOP) {
                 let level = self.shape.level(harmonic) * gain(db) / voices;
@@ -795,7 +833,8 @@ impl Tone {
             if let Some((hertz, fall, db)) = self.thump {
                 *x += (t * hertz * TAU).sin() * tones * gain(db + 3.0) * (-t / fall).exp();
             }
-            *x *= (t / 0.001).min(1.0) * self.fall.map_or(1.0, |f| f.at(t));
+            // (A hard start is the sound's own, not a click to smooth over.)
+            *x *= (t / self.rise.0.min(0.001)).min(1.0) * self.fall.map_or(1.0, |f| f.at(t));
         }
         Wave { rate: (RATE as f32 * MIDDLE_C / MADE_AT).round() as u32, loop_start: (self.fall.is_none() && len > RATE).then_some(RATE), data: leveled(data, RATE, self.level) }
     }
@@ -1334,7 +1373,7 @@ pub fn bank() -> Bank {
             let release = match program {
                 22 => 100,
                 77 => 110,
-                21 | 75 => 120,
+                21 | 74 | 75 => 120,
                 34 => 122,
                 59 | 60 | 62 | 63 | 67 => 123,
                 78 | 84 => 125,
@@ -1347,7 +1386,11 @@ pub fn bank() -> Bank {
                 _ => 127,
             };
             let envelope = Envelope { attack, release, ..HOLD };
-            let base_key = if program == 59 { KEY - 12 } else { KEY };
+            let base_key = match program {
+                59 => KEY - 12,
+                74 => KEY - 6,
+                _ => KEY,
+            };
             let region = Region { source: Source::Wave(bank.waves.len()), base_key, envelope, pan: 64 };
             bank.instruments[program] = Some(Instrument { low: 0, regions: vec![(127, region)] });
             bank.waves.push(wave);

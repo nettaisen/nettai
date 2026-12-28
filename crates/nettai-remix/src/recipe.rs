@@ -18,6 +18,18 @@ pub enum Role {
     Backing,
 }
 
+/// How the DS game's leads play a note's echo, its quieter repeats at once after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Echoes {
+    /// The note is held through them, clipped: off the beat, an 8th or a
+    /// quarter is half as long, and a long note rests before the next. One
+    /// longer than a bar fades out.
+    Held,
+    /// They're struck, much quieter than the game's.
+    Quiet,
+}
+
 /// The DS instrument that plays a part.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,6 +43,9 @@ pub struct Instrument {
     /// Whether a 16th struck again at once becomes one note.
     #[serde(default)]
     pub join: bool,
+    /// What becomes of a note's echo, its quieter repeats (none: they stay as the game has them).
+    #[serde(default)]
+    pub echoes: Option<Echoes>,
 }
 
 /// What a kit's key becomes.
@@ -45,6 +60,17 @@ pub enum Drum {
     /// A key of the DS's kit.
     #[serde(untagged)]
     Key(u8),
+}
+
+/// The instrument a part changes to.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Later {
+    /// The tick (the game's) it plays from.
+    pub from: u32,
+    pub instrument: Instrument,
+    /// Its volume (0 to 127).
+    pub level: u8,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -64,6 +90,12 @@ pub struct Song {
     /// program (`t1v7`), before the game's own.
     #[serde(default)]
     pub parts: BTreeMap<String, Instrument>,
+    /// Parts another instrument takes over partway, by track and program.
+    #[serde(default)]
+    pub later: BTreeMap<String, Later>,
+    /// The notes a part slides up into, by the ticks (the game's) they start at, by track and program.
+    #[serde(default)]
+    pub slides: BTreeMap<String, Vec<u32>>,
     /// Each part's volume (0 to 127), by track and program; `drums`, `pad`.
     #[serde(default)]
     pub levels: BTreeMap<String, u8>,
@@ -119,6 +151,17 @@ impl Recipe {
         for (id, song) in &self.songs {
             if let Some(name) = song.parts.keys().find(|name| part(name).is_none()) {
                 return Err(format!("song {id}: {name} is no part (t1, t1v7)"));
+            }
+            if let Some(name) = song.slides.keys().find(|name| !name.contains('v') || part(name).is_none()) {
+                return Err(format!("song {id}: {name} is no part of a program (t1v7)"));
+            }
+            for (name, later) in &song.later {
+                if !name.contains('v') || part(name).is_none() {
+                    return Err(format!("song {id}: {name} is no part of a program (t1v7)"));
+                }
+                if later.level > 127 {
+                    return Err(format!("song {id}: {name}'s later level {} is over 127", later.level));
+                }
             }
             for (name, &level) in &song.levels {
                 if name != "drums" && name != "pad" && part(name).is_none() {
