@@ -23,15 +23,20 @@
 #![forbid(unsafe_code)]
 
 mod arrange;
+pub mod bank;
 pub mod beat;
 mod instruments;
+pub mod player;
 pub mod recipe;
 mod score;
+pub mod seq;
 
 pub use arrange::{arrange, arrange_named};
+pub use bank::Bank;
+pub use player::Player;
 pub use recipe::Recipe;
+pub use seq::Sequence;
 
-use sdat::{Bank, Sequence};
 use std::collections::HashMap;
 use std::sync::Arc;
 

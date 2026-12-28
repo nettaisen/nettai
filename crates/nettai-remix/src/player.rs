@@ -1,4 +1,8 @@
-//! Plays a sequence on a bank: the DS sound driver's sequencer and voices.
+//! Plays a [`Sequence`] on a [`Bank`] as the DS's sound driver does: its 192 Hz update, tempo counter, envelopes, volume
+//! and pan curves, vibrato, sweep and portamento.
+//!
+//! It mixes in floating point with interpolated samples and as many voices as a song asks for, where the DS has 16
+//! channels and no interpolation.
 
 use crate::bank::{Bank, Envelope, Region, Source, Wave};
 use crate::seq::{Command, Sequence};
@@ -577,3 +581,6 @@ fn sample(wave: &Wave, at: &mut f64) -> Option<f32> {
     let bend = (d - a) / 2.0 + 1.5 * (b - c);
     Some(((bend * f + curve) * f + slope) * f + b)
 }
+
+#[cfg(test)]
+mod tests;

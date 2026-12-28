@@ -2,7 +2,7 @@
 //! in them. Their settings are tuned by measurement to sound like the DS
 //! game's: how loud each is by band and moment, and its overtones.
 
-use sdat::{Bank, Envelope, Instrument, Region, Source, Wave};
+use crate::bank::{Bank, Envelope, Instrument, Region, Source, Wave};
 use std::f32::consts::TAU;
 
 /// The tones' rate. The DS game's are at 22 kHz too, and the grit of playing

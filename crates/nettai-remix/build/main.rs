@@ -1,13 +1,17 @@
 //! Makes the instruments (`synth`) as the crate is built, since it takes seconds, and hands them to `src/instruments.rs`:
 //! `waves.pcm`, every wave's samples one after another (16 bits, little-endian), and `bank.rs`, which says what each is.
 
+#[allow(dead_code)]
+#[path = "../src/bank.rs"]
+mod bank;
 mod synth;
 
-use sdat::Source;
+use bank::Source;
 use std::fmt::Write;
 
 fn main() {
     println!("cargo::rerun-if-changed=build");
+    println!("cargo::rerun-if-changed=src/bank.rs");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo says where to write"));
     let bank = synth::bank();
     let mut pcm = Vec::new();

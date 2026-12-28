@@ -285,7 +285,7 @@ going on and its scenery moving as the game's pause moves it (§15).
   once the opening effects end; at 50 the music's peak is half (0.30 to 0.39 against 0.6 to 0.7).
 
 **5DS-style music** (`remix.rs`; Settings, off at first, on with the Modern battle style) plays the games' battle, result
-and title music as Rockman EXE 5 DS would (`crates/nettai-remix`, on `crates/sdat`, the DS's sound player). It needs
+and title music as Rockman EXE 5 DS would (`crates/nettai-remix`, which plays them as the DS's sound driver does). It needs
 nothing from the player: the instruments are nettai's own, made from sines and noise to sound like that game's, with none
 of its samples. Making them takes seconds, so the crate's build script does it (`build/synth.rs`) and they are embedded.
 What plays each part is the game's content's (`remix.toml`, docs/content.md); its songs are arranged as they are first

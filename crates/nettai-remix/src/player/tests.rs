@@ -1,6 +1,6 @@
 use crate::bank::{Bank, Envelope, Instrument, Region, Source};
-use crate::seq::Command;
-use crate::{Archive, Player, Sequence, Track, ds_file};
+use crate::player::Player;
+use crate::seq::{Command, Sequence, Track};
 use std::sync::Arc;
 
 const RATE: u32 = 32768;
@@ -81,15 +81,4 @@ fn a_solo_track_is_heard_alone() {
     };
     assert_eq!(solo(0), 0.0);
     assert!(solo(1) > 0.0);
-}
-
-/// What isn't a DS sound archive, or stops short, is refused, not read past.
-#[test]
-fn other_files_are_refused() {
-    assert!(Archive::new(&[]).is_err());
-    assert!(Archive::new(&[0; 64]).is_err());
-    let mut short = b"SDAT".to_vec();
-    short.resize(0x40, 0xFF);
-    assert!(Archive::new(&short).and_then(|a| a.sequences()).is_err());
-    assert!(ds_file(&[0; 0x20], "data/sound_data.sdat").is_err());
 }

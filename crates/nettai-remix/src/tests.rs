@@ -1,7 +1,7 @@
 use super::*;
 use crate::recipe::Role;
 use m4a::bank::*;
-use sdat::seq::Command as Ds;
+use crate::seq::Command as Ds;
 
 /// A recipe's songs name volumes and parts as the arranger looks them up, or it is refused.
 #[test]
@@ -66,7 +66,7 @@ fn recipe(song: &str) -> Recipe {
 type Played = (u32, u8, u32);
 
 /// A track's notes, and its loop's start and end.
-fn read(track: &sdat::Track) -> (Vec<Played>, Option<(u32, u32)>) {
+fn read(track: &crate::seq::Track) -> (Vec<Played>, Option<(u32, u32)>) {
     let (mut now, mut start, mut notes) = (0, None, Vec::new());
     for command in &track.commands {
         match *command {

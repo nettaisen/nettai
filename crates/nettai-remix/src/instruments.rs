@@ -1,7 +1,7 @@
 //! The instruments the songs are arranged on: nettai's own, by the DS game's program numbers, with no sample of any game
 //! in them. `build/synth.rs` makes them from sines and noise as the crate is built.
 
-use sdat::{Bank, Envelope, Instrument, Region, Source, Wave};
+use crate::bank::{Bank, Envelope, Instrument, Region, Source, Wave};
 use std::sync::{Arc, LazyLock};
 
 /// A wave as built: its samples are the next `len` of [`PCM`], full scale being `peak`.
