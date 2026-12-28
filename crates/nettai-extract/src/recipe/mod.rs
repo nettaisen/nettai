@@ -107,7 +107,7 @@ impl Recipe {
                     if name.starts_with('.') {
                         continue;
                     }
-                    if path.is_dir() {
+                    if nettai_files::is_dir(&path) {
                         dirs.push(path);
                         continue;
                     }

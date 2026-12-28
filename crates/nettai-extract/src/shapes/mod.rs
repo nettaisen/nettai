@@ -56,7 +56,7 @@ impl Drawings {
             while let Some(dir) = dirs.pop() {
                 let Ok(entries) = nettai_files::read_dir(&dir) else { continue };
                 for path in entries.flatten().map(|e| e.path()) {
-                    if path.is_dir() {
+                    if nettai_files::is_dir(&path) {
                         dirs.push(path);
                     } else if path.extension().is_some_and(|x| x == "svg" || x == "same") {
                         let rel = path.strip_prefix(&root).expect("walked under the root");
