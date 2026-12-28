@@ -69,38 +69,38 @@ msgstr "強化機能"
 msgid "Sharp text"
 msgstr "くっきりした文字"
 
-msgid "Chip names and messages drawn at full resolution."
-msgstr "チップ名やメッセージを高解像度で描きます。"
+msgid "High-resolution text."
+msgstr "高解像度の文字。"
 
 msgid "Sharp HUD"
 msgstr "くっきりしたHUD"
 
-msgid "Frames, banners and numbers redrawn at full resolution."
-msgstr "枠やバナー、数字を高解像度で描き直します。"
+msgid "High-resolution HUD."
+msgstr "高解像度のHUD。"
 
 msgid "Smooth motion"
 msgstr "なめらかな動き"
 
-msgid "Scrolling, gauges and banners move between the game's pixels."
-msgstr "スクロールやゲージ、バナーをドットの間までなめらかに動かします。"
+msgid "Smoother scrolling and gauges."
+msgstr "スクロールとゲージをなめらかに。"
 
 msgid "Fill the window"
 msgstr "ウィンドウいっぱいに表示"
 
-msgid "The stage reaches the window's edges, the HUD with it."
-msgstr "ステージをウィンドウの端まで広げ、HUDも端に寄せます。"
+msgid "No borders around the battle."
+msgstr "バトルの周りの余白をなくします。"
 
 msgid "HD chip art"
 msgstr "HDチップ画像"
 
-msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
-msgstr "レガシーコレクションのギャラリーにあるチップの画像を使います。"
+msgid "Chip art from the Legacy Collection."
+msgstr "レガシーコレクションのチップ画像。"
 
 msgid "Perspective view"
 msgstr "立体視点"
 
-msgid "The battlefield seen in depth, not from the game's flat view."
-msgstr "原作の平らな視点ではなく、奥行きのある視点で戦場を表示します。"
+msgid "Shows the field at an angle."
+msgstr "フィールドを斜めから表示します。"
 
 msgid "Music"
 msgstr "BGM"
@@ -111,11 +111,11 @@ msgstr "効果音"
 msgid "5DS-style music"
 msgstr "5DS風BGM"
 
-msgid "Battle and title music on the instruments of Double Team DS."
-msgstr "バトルとタイトルのBGMを「ツインリーダーズ」の音源で演奏します。"
+msgid "Music with Double Team DS instruments."
+msgstr "「ツインリーダーズ」の音源のBGM。"
 
-msgid "Battle and title music on the instruments of Double Team DS. Needs your ROM of that game."
-msgstr "バトルとタイトルのBGMを「ツインリーダーズ」の音源で演奏します。「ツインリーダーズ」のROMが必要です。"
+msgid "Music with Double Team DS instruments. Requires a ROM."
+msgstr "「ツインリーダーズ」の音源のBGM。ROMが必要です。"
 
 msgid "Double Team DS ROM"
 msgstr "ツインリーダーズのROM"
@@ -129,8 +129,8 @@ msgstr "フレーム単位。小さいほど反応が速く、大きいほど巻
 msgid "Battle layout"
 msgstr "バトル画面の配置"
 
-msgid "Modern: chips and buttons always around the battle. Classic: the game's own screens."
-msgstr "モダン:チップとボタンを常にバトルの周りに表示。クラシック:ゲーム本来の画面。"
+msgid "The new layout or the original one."
+msgstr "新しいレイアウトか、元のレイアウト。"
 
 msgid "Modern"
 msgstr "モダン"

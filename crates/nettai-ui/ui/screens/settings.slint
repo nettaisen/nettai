@@ -334,7 +334,7 @@ component SettingsPage inherits Page {
                     height: row22.height;
                     row22 := SettingLabel {
                         label: @tr("Battle layout");
-                        note: @tr("Modern: chips and buttons always around the battle. Classic: the game's own screens.");
+                        note: @tr("The new layout or the original one.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -353,7 +353,7 @@ component SettingsPage inherits Page {
                     height: row5.height;
                     row5 := SettingLabel {
                         label: @tr("Sharp text");
-                        note: @tr("Chip names and messages drawn at full resolution.");
+                        note: @tr("High-resolution text.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -372,7 +372,7 @@ component SettingsPage inherits Page {
                     height: row17.height;
                     row17 := SettingLabel {
                         label: @tr("Sharp HUD");
-                        note: @tr("Frames, banners and numbers redrawn at full resolution.");
+                        note: @tr("High-resolution HUD.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -391,7 +391,7 @@ component SettingsPage inherits Page {
                     height: row18.height;
                     row18 := SettingLabel {
                         label: @tr("Smooth motion");
-                        note: @tr("Scrolling, gauges and banners move between the game's pixels.");
+                        note: @tr("Smoother scrolling and gauges.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -410,7 +410,7 @@ component SettingsPage inherits Page {
                     height: row19.height;
                     row19 := SettingLabel {
                         label: @tr("Fill the window");
-                        note: @tr("The stage reaches the window's edges, the HUD with it.");
+                        note: @tr("No borders around the battle.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -429,7 +429,7 @@ component SettingsPage inherits Page {
                     height: row-chips.height;
                     row-chips := SettingLabel {
                         label: @tr("HD chip art");
-                        note: @tr("Chip pictures from the Legacy Collection's gallery, where it has them.");
+                        note: @tr("Chip art from the Legacy Collection.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -449,7 +449,7 @@ component SettingsPage inherits Page {
                     height: row-perspective.height;
                     row-perspective := SettingLabel {
                         label: @tr("Perspective view");
-                        note: @tr("The battlefield seen in depth, not from the game's flat view.");
+                        note: @tr("Shows the field at an angle.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -468,7 +468,7 @@ component SettingsPage inherits Page {
                     height: row-ds-music.height;
                     row-ds-music := SettingLabel {
                         label: @tr("5DS-style music");
-                        note: SettingsView.ds-rom-known ? @tr("Battle and title music on the instruments of Double Team DS.") : @tr("Battle and title music on the instruments of Double Team DS. Needs your ROM of that game.");
+                        note: SettingsView.ds-rom-known ? @tr("Music with Double Team DS instruments.") : @tr("Music with Double Team DS instruments. Requires a ROM.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }

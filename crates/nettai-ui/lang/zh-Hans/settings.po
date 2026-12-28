@@ -70,38 +70,38 @@ msgstr "增强"
 msgid "Sharp text"
 msgstr "清晰文字"
 
-msgid "Chip names and messages drawn at full resolution."
-msgstr "以高分辨率绘制芯片名称和消息。"
+msgid "High-resolution text."
+msgstr "高分辨率文字。"
 
 msgid "Sharp HUD"
 msgstr "清晰 HUD"
 
-msgid "Frames, banners and numbers redrawn at full resolution."
-msgstr "以高分辨率重绘边框、横幅和数字。"
+msgid "High-resolution HUD."
+msgstr "高分辨率 HUD。"
 
 msgid "Smooth motion"
 msgstr "流畅动作"
 
-msgid "Scrolling, gauges and banners move between the game's pixels."
-msgstr "卷动、计量表和横幅在游戏像素之间平滑移动。"
+msgid "Smoother scrolling and gauges."
+msgstr "更流畅的卷动和计量表。"
 
 msgid "Fill the window"
 msgstr "填满窗口"
 
-msgid "The stage reaches the window's edges, the HUD with it."
-msgstr "场景延伸到窗口边缘，HUD 也随之靠边。"
+msgid "No borders around the battle."
+msgstr "去除战斗画面周围的边框。"
 
 msgid "HD chip art"
 msgstr "高清芯片图"
 
-msgid "Chip pictures from the Legacy Collection's gallery, where it has them."
-msgstr "使用经典合集图鉴中的芯片图（如有）。"
+msgid "Chip art from the Legacy Collection."
+msgstr "经典合集的芯片图。"
 
 msgid "Perspective view"
 msgstr "透视视角"
 
-msgid "The battlefield seen in depth, not from the game's flat view."
-msgstr "以有纵深感的视角显示战场，而非原作的平面视角。"
+msgid "Shows the field at an angle."
+msgstr "以倾斜视角显示战场。"
 
 msgid "Music"
 msgstr "音乐"
@@ -112,11 +112,11 @@ msgstr "音效"
 msgid "5DS-style music"
 msgstr "5DS风格音乐"
 
-msgid "Battle and title music on the instruments of Double Team DS."
-msgstr "用《洛克人EXE 5 DS》的音色演奏战斗和标题音乐。"
+msgid "Music with Double Team DS instruments."
+msgstr "使用《洛克人EXE 5 DS》音色的音乐。"
 
-msgid "Battle and title music on the instruments of Double Team DS. Needs your ROM of that game."
-msgstr "用《洛克人EXE 5 DS》的音色演奏战斗和标题音乐。需要你自己的该游戏ROM。"
+msgid "Music with Double Team DS instruments. Requires a ROM."
+msgstr "使用《洛克人EXE 5 DS》音色的音乐。需要 ROM。"
 
 msgid "Double Team DS ROM"
 msgstr "《洛克人EXE 5 DS》ROM"
@@ -130,8 +130,8 @@ msgstr "单位为帧。越低反应越快，越高回滚越少。"
 msgid "Battle layout"
 msgstr "战斗画面布局"
 
-msgid "Modern: chips and buttons always around the battle. Classic: the game's own screens."
-msgstr "现代：芯片和按钮始终显示在战斗周围。经典：游戏原本的画面。"
+msgid "The new layout or the original one."
+msgstr "新布局或原版布局。"
 
 msgid "Modern"
 msgstr "现代"
