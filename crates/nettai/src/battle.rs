@@ -37,7 +37,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 mod bands;
-mod deck;
+pub(crate) mod deck;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
@@ -490,6 +490,11 @@ impl Shell {
         let deck = ui.global::<nettai_ui::DeckView>();
         let room = (self.settings.battle_deck && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
         b.stage.player.set_deck(room);
+        // (Upright the battle is in the flat view, whatever the settings say.)
+        let perspective = self.settings.perspective && !self.scale.phone;
+        if b.stage.player.renderer().enhancements().perspective != perspective {
+            b.stage.set_perspective(perspective, false);
+        }
         b.deck.keyed(self.keys.held, self.pad.held(&self.bindings));
         b.stage.player.hide_deck_focus(!b.deck.padded());
         // (A party battle's switches are asked of the player; the battle's buttons alone go on.)
