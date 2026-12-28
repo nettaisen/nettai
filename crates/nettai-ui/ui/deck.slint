@@ -1150,8 +1150,10 @@ component Status inherits Rectangle {
     // (A trap or the like that is set: the player's own by its icon, the other player's as the game has it, unnamed.)
     mark := Rectangle {
         property <length> after: count.shown ? count.x + count.width : emotion.x + emotion.width;
-        property <length> room: hp.x - self.after - 6px;
-        x: root.mine ? self.after + (self.room + 6px - self.width) / 2 : hp.x - self.width - (root.narrow ? 5px : 7px);
+        // (As far from the HP on either plate.)
+        property <length> gap: root.narrow ? 5px : 7px;
+        property <length> room: hp.x - self.gap - self.after - 1px;
+        x: hp.x - self.gap - self.width;
         y: (parent.height - 5px - self.height) / 2;
         width: !root.mine ? (root.narrow ? 16px : 24px) : self.room >= 32px ? 32px : 16px;
         height: self.width;
