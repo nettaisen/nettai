@@ -106,7 +106,7 @@ pub enum Kind {
     /// The chip just used, under its user's plate, as the game's telop names
     /// it (0 the player's, 1 the other's): no `chip` where it is hidden. Its
     /// `value` of `most`: the ticks left to cut in on it (`most` 0: nobody
-    /// can).
+    /// can now); `on` while it is of a chip that can be cut in on at all.
     Telop(u8),
     /// The turn, written on the gauge.
     Clock,
@@ -741,7 +741,7 @@ impl Deck {
     /// player.
     fn telops(&self, b: &Battle, side: u8, places: &Places, out: &mut Vec<Item>) {
         let [me, foe] = places.telops;
-        let mut say = |remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool| {
+        let mut say = |remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool, on: bool| {
             let (k, at) = if remote { (1, foe) } else { (0, me) };
             if out.iter().any(|i| i.kind == Kind::Telop(k)) {
                 return;
@@ -749,17 +749,18 @@ impl Deck {
             let shows = if damage == 0 { ShownDamage::None } else { ShownDamage::Of(damage) };
             // (Who can cut in is the other than its user.)
             let (left, all) = b.cut_in_left(if remote { side } else { side ^ 1 }).unwrap_or_default();
-            out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, ..Item::new(Kind::Telop(k), at) });
+            out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, on, ..Item::new(Kind::Telop(k), at) });
         };
         for (t, _) in b.telops_for(side).into_iter().flatten() {
+            let on = b.telop_takes_cut_in(if t.remote { side ^ 1 } else { side });
             match t.name {
-                TelopName::Chip(chip) => say(t.remote, Some(chip), t.damage, t.bonus, t.doubled),
-                TelopName::Hidden => say(t.remote, None, t.damage, t.bonus, t.doubled),
+                TelopName::Chip(chip) => say(t.remote, Some(chip), t.damage, t.bonus, t.doubled, on),
+                TelopName::Hidden => say(t.remote, None, t.damage, t.bonus, t.doubled, on),
                 TelopName::Unknown => {}
             }
         }
         if let Some(used) = b.used_chip_for(side) {
-            say(true, Some(used.chip), used.damage, used.bonus, used.doubled);
+            say(true, Some(used.chip), used.damage, used.bonus, used.doubled, false);
         }
     }
 

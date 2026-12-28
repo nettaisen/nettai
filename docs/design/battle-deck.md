@@ -59,7 +59,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   no more, as the game tells it. `Deck::items` never gives the opponent's chip.
 - **A telop** is under the plate of whoever used the chip, with its art, its whole name and its damage; "????" where the
   game hides it. The bar at its foot is the time left to cut in on it, by the engine's own test
-  (`Battle::cut_in_left`); there is none on a chip that can't be cut in on. It comes lit in its side's color, down onto its place, with a ring going out from
+  (`Battle::cut_in_left`); there is none, nor room for one, on a chip that can't be cut in on (`Battle::telop_takes_cut_in`). It comes lit in its side's color, down onto its place, with a ring going out from
   it (Reduce motion: at once).
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.

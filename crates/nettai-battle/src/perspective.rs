@@ -390,6 +390,15 @@ impl Battle {
         Announcement::Judge { taken: [of(viewer), of(viewer ^ 1)], rolls, ruled }
     }
 
+    /// Whether the chip `side`'s telop names is one that can be cut in on, for as long as the telop is up (whether there
+    /// is time to now is [`Battle::cut_in_left`]).
+    pub fn telop_takes_cut_in(&self, side: u8) -> bool {
+        use crate::dimming::DimmingState;
+        let of = &self.dimming[side as usize & 1];
+        // (One named while a chip's effect runs is past it.)
+        self.setup.settings.effects.contains(crate::setup::BattleEffects::LINK) && !of.no_cut_in && matches!(of.state, DimmingState::ShowingName | DimmingState::Waiting)
+    }
+
     /// The ticks `side`'s player still has to cut in on the other side's chip,
     /// of all its telop gave; none while a cut-in isn't taken (its chip can't
     /// be cut in on, or its telop isn't up). Whether the player's next chip

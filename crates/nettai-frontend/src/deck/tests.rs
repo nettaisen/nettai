@@ -996,11 +996,42 @@ fn the_next_chip_says_it_cuts_in() {
             assert!(up || !next(p), "not before it");
             up
         });
+        // (The bar's room is there with it, and stays once the time to is over.)
+        let bar = |p: &Player| item(p, |i| i.kind == Kind::Telop(1)).map(|i| i.on);
+        assert_eq!(bar(&p), Some(true));
         assert_eq!(next(&p), cuts);
         press(&mut p, Keys::A);
         let used = p.battle().hands[0].remaining() == 0;
         assert_eq!(used, cuts, "a press cuts in where it says so");
         assert!(!next(&p));
+        while let Some(on) = bar(&p) {
+            assert!(on);
+            p.tick(Keys::empty());
+        }
+    }
+}
+
+/// A telop that can't be cut in on (a trap's that springs) has no bar from its first tick to its last.
+#[test]
+fn a_telop_with_no_cut_in_has_no_bar() {
+    let content = content_of("exe6");
+    let side = |chip: &str| format!("navi = \"megaman\"\ncybeast = \"falzar_beast\"\nfolder = [{}]\n", format!("{{ chip = \"{chip}\", code = \"*\" }},").repeat(30));
+    let text = format!("game = \"exe6\"\nseed = 7\n[[round]]\n[left]\n{}[right]\n{}", side("recovery_30"), side("anti_recovery"));
+    let m = nettai_match::parse(&content, &text).unwrap();
+    let live = LivePlayer::against(nettai_match::Set::of(&content, &m, 7), Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+    let mut p = Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+    p.set_deck(Some(WIDE));
+    until(&mut p, "the custom screen", chooses);
+    click(&mut p, Target::Slot(0));
+    click(&mut p, Target::Slot(OK_SLOT));
+    let telop = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::Telop(k)));
+    until(&mut p, "the trap's telop", |p| item(p, |i| i.kind == Kind::Telop(1) && i.on).is_some());
+    until(&mut p, "the trap set", |p| telop(p).is_none() && fights(p) && !p.battle().is_dimmed());
+    press(&mut p, Keys::A);
+    until(&mut p, "the trap springing", |p| p.battle().is_dimmed() && telop(p).is_some());
+    while let Some(t) = telop(&p) {
+        assert_eq!((t.on, t.most), (false, 0));
+        p.tick(Keys::empty());
     }
 }
 
@@ -1032,7 +1063,7 @@ fn a_trap_is_named_to_its_player_alone() {
         let mut left = of(&theirs, Kind::Telop(1)).unwrap().value;
         assert!(left > 30, "{left}");
         while let Some(t) = { p.tick(Keys::empty()); of(&both(&p)[1], Kind::Telop(1)) } {
-            assert_eq!((t.value, t.most > 0), (left - 1, true));
+            assert_eq!((t.value, t.most > 0, t.on), (left - 1, true, true));
             left = t.value;
         }
         assert_eq!(left, 1);

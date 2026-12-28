@@ -87,6 +87,8 @@ export struct DeckItem {
     count-ground: color,
     value: int,
     most: int,
+    // A telop's: its chip can be cut in on.
+    open: bool,
     // OK's: the seconds left to press it (0: no limit). The turn's: those left of the last turn's fight.
     seconds: int,
     tone: int,
@@ -1153,11 +1155,12 @@ component Status inherits Rectangle {
 // on it (the next chip's button says when the player can).
 component Telop inherits Rectangle {
     in property <DeckItem> item;
-    property <bool> open: root.item.most > 0;
+    // (Its chip can be cut in on: a bar has the time left to, at its foot. The others have no room for one.)
+    property <bool> open: root.item.open;
     property <color> side: root.item.on ? Theme.bad : Theme.action;
     // (With no second line the name has both.)
     property <bool> two: root.item.damage != "";
-    property <length> foot: root.height - 11px;
+    property <length> foot: root.open ? root.height - 11px : root.height - 2px;
     property <length> words: art.width > 0 ? art.x + art.width + 9px : 12px;
     // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
     // chip's in its place comes as it did.)
@@ -1251,7 +1254,7 @@ component Telop inherits Rectangle {
         background: Theme.inset;
         Rectangle {
             x: 0;
-            width: parent.width * (root.open ? clamp(root.item.value / root.item.most, 0, 1) : 0);
+            width: parent.width * (root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0);
             background: root.side;
         }
     }

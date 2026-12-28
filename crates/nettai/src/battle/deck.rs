@@ -481,8 +481,8 @@ impl DeckState {
             out.text = names.chip(chip).into();
             // (Three units in from the card's sides, or the button's.)
             let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Telop(_))).and_then(|factor| {
-                // (A telop's is as high as the telop is over its bar.)
-                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - 19.0) * 8.0 / 7.0 } else { i.at.w - 6.0 };
+                // (A telop's is as high as the telop, or as it is over its bar.)
+                let wide = if let Kind::Telop(_) = i.kind { (i.at.h - if i.on { 19.0 } else { 10.0 }) * 8.0 / 7.0 } else { i.at.w - 6.0 };
                 pictures.redrawn(chip, (wide * factor).round() as u32)
             });
             out.redrawn = redrawn.is_some();
@@ -531,7 +531,7 @@ impl DeckState {
                 DeckKind::Foe
             }
             Kind::Telop(k) => {
-                out.on = k == 1;
+                (out.on, out.open) = (k == 1, i.on);
                 // (Its whole name: a line has the room.)
                 out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
                 DeckKind::Telop
