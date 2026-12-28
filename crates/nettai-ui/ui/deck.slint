@@ -1273,10 +1273,9 @@ component Gauge inherits Rectangle {
     property <bool> ready: root.full >= 1 && !root.item.last;
     property <color> lit: #7bf58c;
     property <color> deep: #0f8f46;
-    // (A bar: its corners are square, its ends being what it counts between.)
     Ground {
-        cut: 0px;
-        line-now: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
+        cut: 6px;
+        line-now: transparent;
     }
 
     Rectangle {
@@ -1344,6 +1343,28 @@ component Gauge inherits Rectangle {
             background: white;
             opacity: full-now.v;
         }
+
+        // (What fills it goes to the cut corner, and is cut as it is: 3 in from its line. By touch the gear is there.)
+        if !DeckView.menu && root.item.most > 0: Path {
+            x: parent.width - self.width;
+            y: parent.height - self.height;
+            width: 4.25px;
+            height: 4.25px;
+            viewbox-width: 1;
+            viewbox-height: 1;
+            fill: Theme.inset;
+            commands: "M 1 0 L 1 1 L 0 1 Z";
+        }
+    }
+
+    // (Over what fills it, which reaches it at the cut corner.)
+    Cut {
+        cut: 6px;
+        background: transparent;
+        line: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
+        animate line {
+            duration: Theme.quick;
+        }
     }
 }
 
@@ -1371,7 +1392,7 @@ component Clock inherits Rectangle {
         width: parent.width - (DeckView.menu ? 40px : 12px);
         height: parent.height;
         text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : (root.item.last ? Theme.bad : Theme.action);
+        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
         size: 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
@@ -1396,12 +1417,12 @@ component Buster inherits Rectangle {
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
     if root.item.alone: Cut {
-        cut: 0px;
+        cut: 6px;
         background: Theme.shade;
         line: Theme.line;
     }
     Cut {
-        cut: 0px;
+        cut: 6px;
         background: Theme.text.with-alpha(root.item.down ? 0.2 : 0.12);
         line: Theme.cursor;
         opacity: root.item.over || root.item.down ? 1 : 0;

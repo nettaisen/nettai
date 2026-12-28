@@ -35,7 +35,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
   Until a turn has begun it says how many are left with it ("13 turns left", the last in red), its banner saying its
   number next. A match's last turn is Final turn, in red: the strip fills with its fight's time, the seconds left on it, up to
-  Time up. Its corners are square. The fight has no Custom, as the game's gauge opens nothing there.
+  Time up. What fills the strip goes to its cut corner, and is cut with it. The fight has no Custom, as the game's gauge opens nothing there.
 - **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
   the turn read as another turn), dark and red for the last ten seconds.
 - **The menu** opens from the strip by touch: all of it is the button, a little past its edges too, with a gear at its end.

@@ -167,6 +167,8 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         add(SETTLE, to(true));
         add(3000, Box::new(|_, _, _| {}));
         shot(add, "last-fight");
+        add(5200, Box::new(|_, _, _| {}));
+        shot(add, "last-full");
         add(SETTLE, told(|says| says == Announcement::TimeUp));
         shot(add, "last-time-up");
         add(SETTLE, told(|says| matches!(says, Announcement::Judge { rolls: false, .. })));
