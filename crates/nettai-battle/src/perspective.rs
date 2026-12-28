@@ -540,12 +540,13 @@ mod tests {
     #[test]
     fn the_result_is_told_as_its_banner_slides_out() {
         const PREDICTED: u32 = 30;
-        for (later, told) in [(0, true), (2, false)] {
+        for (set, later, told) in [(false, 0, true), (true, 0, true), (true, 2, false)] {
             let mut b = battle();
             let stage = crate::setup::Stage { stage: b.content.stage_by_key(testing::ROCK_BATTLE), background: crate::content::BackgroundId(3) };
             b.setup.later_stages = vec![stage; later];
             (b.round.mode, b.round.init) = (mode::FIGHTING, 4);
-            (b.round.round, b.round.wins, b.round.losses) = (1, 1, 0);
+            b.setup.settings.effects.set(crate::setup::BattleEffects::SET, set);
+            (b.round.round, b.round.wins, b.round.losses) = (set as u8, 1, 0);
             b.fight.state = fight::WIN;
             let mut ticks = 0;
             while b.round.mode == mode::FIGHTING && b.result_told(0).is_none() {

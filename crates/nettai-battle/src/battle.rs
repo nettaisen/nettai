@@ -1523,8 +1523,17 @@ impl Battle {
         self.outcome = Some(RoundEnd::Over(result));
     }
 
-    /// The set's result for the simulation's local side, once no round left can change it.
+    /// The set's result for the simulation's local side, once no round left can change it; a single battle's, which
+    /// counts no rounds, is its one round's.
     pub(crate) fn set_result(&self) -> Option<BattleResult> {
+        if !self.setup.settings.effects.contains(BattleEffects::SET) {
+            return match self.fight.state {
+                fight::WIN => Some(BattleResult::Won),
+                fight::LOSE => Some(BattleResult::Lost),
+                fight::DRAW => Some(BattleResult::Drawn),
+                _ => None,
+            };
+        }
         match self.set_standing() {
             SetStanding::Decided(result) => Some(result),
             SetStanding::Undecided => None,
