@@ -63,7 +63,8 @@ pub struct Band {
     pub says: Announcement,
     pub from: f32,
     pub to: f32,
-    /// The judge's: how far its halves are in, to the middle; and how far the loser's is out again, over the result.
+    /// The judge's: how far its halves are in, to the middle; and how far the loser's is out again, or both on
+    /// a draw, over the result.
     pub halves: f32,
     pub push: f32,
 }
@@ -130,10 +131,10 @@ impl Bands {
             // (A result comes from its winner's side.)
             let right = tone(up.says) != BandTone::Theirs;
             let judge = matches!(up.says, Announcement::Judge { .. });
-            // The winner's result is under the judge at once, whose other half goes off it.
-            if let (Announcement::Result(_), Some(under)) = (up.says, bands.last_mut())
+            // The result is under the judge at once, whose loser's half goes off it, or both on a draw.
+            if let (Announcement::Result(_) | Announcement::Draw, Some(under)) = (up.says, bands.last_mut())
                 && gone == 0.0
-                && judged(under.says).is_some()
+                && matches!(under.says, Announcement::Judge { .. })
             {
                 under.push = t;
                 let at = bands.len() - 1;
@@ -230,17 +231,18 @@ mod tests {
         }
     }
 
-    /// On even damage nobody's half goes: the draw sweeps over both.
+    /// On even damage both halves go off the draw.
     #[test]
-    fn a_draw_sweeps_over_the_judge() {
+    fn both_go_as_a_draw_comes() {
         let start = Instant::now();
         let mut bands = Bands::default();
         bands.follow(Some(Announcement::Judge { taken: [340, 340], rolls: false, ruled: true }), start, true);
-        let at = start + SWEEP * 2;
-        bands.follow(Some(Announcement::Draw), at, true);
-        let (both, edges) = bands.follow(Some(Announcement::Draw), at + SWEEP / 2, true);
-        assert_eq!((both.len(), both[0].push, edges.len()), (2, 0.0, 1));
-        assert_eq!(both[0].from, both[1].to);
+        let (at, draw) = (start + SWEEP * 2, Some(Announcement::Draw));
+        bands.follow(draw, at, true);
+        let (both, edges) = bands.follow(draw, at + SWEEP / 2, true);
+        assert_eq!((both.len(), edges.len(), Some(both[0].says)), (2, 0, draw));
+        assert!(both[1].push > 0.5 && both[1].push < 1.0);
+        assert_eq!(bands.follow(draw, at + SWEEP, true).0.len(), 1);
     }
 
     /// The strip is there from the start, leaves saying what it said, and comes back with what it says then.

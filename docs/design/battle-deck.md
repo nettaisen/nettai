@@ -119,8 +119,8 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **The judge**: red comes from the left and blue from the right over Time up, and meet at an edge that leans. Each side's
   number is the damage it took, as a tab at the top says, by its navi's art at its end. What is on a half moves with
   its edge, which has no line, as a cut in's hasn't. They stay until the result: then the loser's half goes out to its
-  side and the result's words are there under it, in the one sweep, the winner's art staying where it is. Even damage is
-  gray, and a draw sweeps over it.
+  side and the result's words are there under it, in the one sweep, the winner's art staying where it is. On a draw
+  both halves go, each to its side.
 - **A result** has the winner's art (the collection's, of its navi or the form it is in) at the winner's side, gone by
   degrees into that side's color, and the words beside it. The other player's is mirrored, as their navi is on the
   field: most matches are MegaMan against MegaMan, and each faces the middle. Without HD chip art, or a collection that has it, it is the

@@ -148,14 +148,14 @@ export struct DeckBand {
     end: bool,
     art-mine: image,
     art-theirs: image,
-    // The judge's: the damage each side took, and that it is even.
+    // The judge's: the damage each side took.
     mine: int,
     theirs: int,
-    even: bool,
     // The part of the window's width that shows of it, as it sweeps in or out or another does over it.
     from: float,
     to: float,
-    // The judge's: how far its halves are in, and how far the loser's is out again, over the result.
+    // The judge's: how far its halves are in, and how far the loser's is out again, or both on a draw, over
+    // the result.
     halves: float,
     push: float,
 }
@@ -1802,7 +1802,7 @@ component JudgeHalf inherits Rectangle {
     // How far from the middle its number is: clear of the edge, all its lean.
     property <length> gap: clamp(root.width * 0.045, root.height * 0.225 + 6px, 58px);
     BandGround {
-        tone: JudgeColors.of(root.band, root.mine);
+        tone: root.mine ? BandTone.mine : BandTone.theirs;
         solid: true;
     }
 
@@ -1819,7 +1819,7 @@ component JudgeHalf inherits Rectangle {
     for bottom in [false, true]: Rectangle {
         y: bottom ? root.height - self.height : 0px;
         height: 3px;
-        background: BandColors.lit(JudgeColors.of(root.band, root.mine));
+        background: BandColors.lit(root.mine ? BandTone.mine : BandTone.theirs);
     }
 
     Text {
@@ -1838,12 +1838,6 @@ component JudgeHalf inherits Rectangle {
     }
 }
 
-global JudgeColors {
-    public pure function of(band: DeckBand, mine: bool) -> BandTone {
-        return band.even ? BandTone.even : mine ? BandTone.mine : BandTone.theirs;
-    }
-}
-
 // One side's half with the slanted end it has at `end`, `offset` from its place: what is on it goes with it.
 component JudgeSide inherits Rectangle {
     in property <DeckBand> band;
@@ -1852,7 +1846,7 @@ component JudgeSide inherits Rectangle {
     // The middle of its end.
     in property <length> end;
     in property <length> offset;
-    property <BandTone> tone: JudgeColors.of(root.band, root.mine);
+    property <BandTone> tone: root.mine ? BandTone.mine : BandTone.theirs;
     Rectangle {
         x: root.mine ? 0px : clamp(root.end + root.slant / 2, 0px, root.width);
         width: root.mine ? clamp(root.end - root.slant / 2, 0px, root.width) : root.width - self.x;
@@ -1883,25 +1877,24 @@ component JudgeSide inherits Rectangle {
     }
 }
 
-// The damage judge: each side's half comes from its own side, to an edge that leans. As the result comes the loser's is
-// pushed out over it.
+// The damage judge: each side's half comes from its own side, to an edge that leans. As the result comes the loser's goes
+// out again, over it, and on a draw both.
 component Judge inherits Rectangle {
     in property <DeckBand> band;
     property <length> slant: root.height * 0.45;
-    property <bool> won: root.band.tone == BandTone.mine;
     property <bool> pushes: root.band.push > 0;
     // From where the halves' ends start, past the window's side, to where they meet.
     property <length> reach: root.width / 2 + root.slant / 2;
     // How far each half is from its place, to its own side.
     property <length> away: (root.pushes ? root.band.push : 1 - root.band.halves) * root.reach;
-    if !root.pushes || root.won: JudgeSide {
+    if !root.pushes || root.band.tone != BandTone.theirs: JudgeSide {
         band: root.band;
         slant: root.slant;
         end: root.width / 2 + root.away;
         offset: root.away;
     }
 
-    if !root.pushes || !root.won: JudgeSide {
+    if !root.pushes || root.band.tone != BandTone.mine: JudgeSide {
         band: root.band;
         mine: true;
         slant: root.slant;

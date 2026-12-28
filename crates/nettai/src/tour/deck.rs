@@ -115,9 +115,9 @@ fn film_anti_navi(add: &mut dyn FnMut(u64, Step)) {
     });
 }
 
-/// Film the damage judge (`NETTAI_TOUR_DECK=judge`, `judge_lost`), both players having shot at each other all the
+/// Film the damage judge (`NETTAI_TOUR_DECK=judge`, `judge_lost`, `judge_draw`), both players having shot at each other all the
 /// battle: from a little before its time is up till its result is gone.
-fn film_judge(add: &mut dyn FnMut(u64, Step), wins: bool) {
+fn film_judge(add: &mut dyn FnMut(u64, Step), wins: Option<bool>) {
     add(
         SETTLE,
         Box::new(move |ui, app, _| {
@@ -138,11 +138,20 @@ fn film_judge(add: &mut dyn FnMut(u64, Step), wins: bool) {
                 if since.is_some_and(|s| tick - s >= 540) {
                     break;
                 }
-                // (The loser of it shoots every other time.)
-                let shoots = |often: bool| if tick % 8 < 2 && (often || tick % 16 < 8) { Keys::B } else { Keys::empty() };
-                let mine = if choosing { Keys::START } else if tick % 64 < 2 { Keys::L } else { shoots(wins) };
+                // (The loser of it shoots every other time. For a draw the one behind shoots, and nobody once they are
+                // even: a shot at a time, till it has hit.)
+                let taken = |side: u8| player.battle().player_actor(side).map_or(0, |a| player.battle().actors.get(a).total_damage_taken);
+                let (hurt, foe) = (taken(0), taken(1));
+                let shoots = |mine: bool| {
+                    let now = match wins {
+                        Some(wins) => tick % 8 < 2 && (wins == mine || tick % 16 < 8),
+                        None => tick % 64 < 2 && if hurt == foe { mine && hurt < 30 } else { (hurt > foe) == mine },
+                    };
+                    if now { Keys::B } else { Keys::empty() }
+                };
+                let mine = if choosing { Keys::START } else if tick % 64 < 2 && wins.is_some() || tick % 64 == 32 { Keys::L } else { shoots(true) };
                 if let Some(live) = player.live_mut() {
-                    live.set_second_pad(Some(shoots(!wins)));
+                    live.set_second_pad(Some(shoots(false)));
                 }
                 player.tick(if tick % 8 < 2 { mine } else { Keys::empty() });
             }
@@ -154,7 +163,7 @@ fn film_judge(add: &mut dyn FnMut(u64, Step), wins: bool) {
     let told = std::cell::Cell::new(false);
     film(add, 600, move |player| {
         let says = player.battle().announcement_for(0);
-        told.set(told.get() || matches!(says, Some(Announcement::Result(_))));
+        told.set(told.get() || matches!(says, Some(Announcement::Result(_) | Announcement::Draw)));
         !told.get() || says.is_some()
     });
 }
@@ -304,7 +313,13 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     add(9000, Box::new(|_, _, _| {}));
-    if let Some(wins) = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| (d == "judge").then_some(true).or((d == "judge_lost").then_some(false))) {
+    let judge = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
+        "judge" => Some(Some(true)),
+        "judge_lost" => Some(Some(false)),
+        "judge_draw" => Some(None),
+        _ => None,
+    });
+    if let Some(wins) = judge {
         film_judge(add, wins);
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;

@@ -486,9 +486,8 @@ impl DeckState {
                     Announcement::FinalTurn => BandKind::FinalTurn,
                     Announcement::TimeUp => BandKind::TimeUp,
                     Announcement::Draw => BandKind::Draw,
-                    Announcement::Judge { taken: [mine, theirs], rolls, .. } => {
+                    Announcement::Judge { taken: [mine, theirs], .. } => {
                         (out.mine, out.theirs) = (mine.min(9999) as i32, theirs.min(9999) as i32);
-                        out.even = !rolls && mine == theirs;
                         out.tone = judged(band.says).map_or(BandTone::Even, |won| if won { BandTone::Mine } else { BandTone::Theirs });
                         (out.art_mine, out.art_theirs) = (art(true), art(false));
                         BandKind::Judge
