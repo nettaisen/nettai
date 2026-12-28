@@ -85,7 +85,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   capsules are from White Capsule's. EXE4's and EXE5's DeltaRay, and EXE5's BigHook, MetrKnuk, CrossDiv and WhiCapsl, have
   the picture EXE6's have, which is the same.
   EXE4's other Giga chips, and EXE5's with the same pictures (BugCharge, BugCurse, HolyDrem), are our own copies
-  (`chip_pictures::bundled`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
+  (the games' `chip_art/` folders: `nettai_content::chip_art`): their official art, which is known only at 230 by 197, made 504 by 432 by a network taught
   on the gallery's pictures made as small, and into JPEGs, as that art was. EXE5's ChaosLrd and LeadRaid are our own copies too,
   from the item cards that give them (the collection has the cards), without the cards' captions. Its BassAnly, Phoenix and DethPhnx are
   known only as printed in a guide, and OmegaRkt only from a small scan of a guide's page: they are restored from the

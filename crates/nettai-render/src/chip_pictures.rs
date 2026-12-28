@@ -1,5 +1,6 @@
 //! The chips' pictures redrawn at a high resolution, beside a game's graphics: the Legacy Collection's, where its
-//! install is what the game was loaded from (`nettai_extract::gallery`). A chip it has none of, whose picture in the game is
+//! install is what the game was loaded from (`nettai_extract::gallery`), and the content's own of chips that has none of
+//! (`nettai_content::chip_art`). A chip with neither, whose picture in the game is
 //! another's in other colors (a dark chip's), has the other's redrawn in them ([`Recolor`]), and those whose are not
 //! quite have theirs made (`crate::likenesses`); else it keeps the game's own.
 //!
@@ -17,38 +18,6 @@ const ART: [usize; 2] = [504, 432];
 /// The element's icon in that bar: its left and top, and how large it is; and how round its frame's corners are.
 const ELEMENT: [usize; 3] = [138, 438, 108];
 const ELEMENT_CORNER: f32 = 13.0;
-
-/// The PNG file of the picture we have ourselves of chip `key` of `game`; none: we have none. They are Giga chips'
-/// official art, which the Legacy Collection hasn't, made as large as its own (`docs/design/battle-deck.md`).
-pub fn bundled(game: &str, key: &str) -> Option<&'static [u8]> {
-    macro_rules! art {
-        ($name:literal) => {
-            include_bytes!(concat!("../art/", $name, ".png"))
-        };
-    }
-    Some(match (game, key) {
-        // (EXE5 has these with the same pictures.)
-        ("exe4" | "exe5", "bug_charge") => art!("bug_charge"),
-        ("exe4" | "exe5", "bug_curse") => art!("bug_curse"),
-        ("exe4" | "exe5", "holy_dream") => art!("holy_dream"),
-        ("exe4", "bass") => art!("bass"),
-        ("exe4", "bass_anomaly") => art!("bass_anomaly"),
-        ("exe4", "black_barrier") => art!("black_barrier"),
-        ("exe4", "blue_moon") => art!("blue_moon"),
-        ("exe4", "duo") => art!("duo"),
-        ("exe4", "prix_power") => art!("prix_power"),
-        ("exe4", "red_sun") => art!("red_sun"),
-        ("exe4", "signal_red") => art!("signal_red"),
-        ("exe5", "bass") => art!("exe5_bass"),
-        ("exe5", "bass_anomaly") => art!("exe5_bass_anomaly"),
-        ("exe5", "chaos_lord") => art!("chaos_lord"),
-        ("exe5", "death_phoenix") => art!("death_phoenix"),
-        ("exe5", "leader_raid") => art!("leader_raid"),
-        ("exe5", "omega_rocket") => art!("omega_rocket"),
-        ("exe5", "phoenix") => art!("phoenix"),
-        _ => return None,
-    })
-}
 
 /// How many are kept: two folders' and more.
 const KEPT: usize = 64;
@@ -139,7 +108,7 @@ impl ChipPictures {
     pub fn element(&self, element: u8) -> Option<Picture> {
         let (keys, slot) = self.elements.get(&element)?;
         slot.get_or_init(|| {
-            // (Those we have ourselves are without the bar it is in.)
+            // (The content's own are without the bar it is in.)
             let icon = keys.iter().find_map(|key| icon(&(self.read)(key)?.ok()?).ok())?;
             Some(Picture { key: format!("element {element}").into(), image: Arc::new(icon) })
         })
@@ -346,17 +315,6 @@ fn shares(from: usize, to: usize) -> Vec<Vec<(usize, f32)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The pictures we have ourselves are of the gallery's size, and are only the game's that has them.
-    #[test]
-    fn the_bundled_pictures_are_chips() {
-        for key in ["bass", "bug_charge", "duo", "red_sun"] {
-            let art = unpacked(bundled("exe4", key).unwrap()).unwrap();
-            assert_eq!([art.width as usize, art.height as usize], ART, "{key}");
-        }
-        assert_ne!(bundled("exe5", "bass"), bundled("exe4", "bass"), "EXE5's is another picture");
-        assert!(bundled("exe4", "cannon").is_none());
-    }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
         let mut out = Vec::new();

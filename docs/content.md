@@ -100,6 +100,13 @@ envelope = { release = 200 }
 
 where `key` is the note the recording sounds at (60 is middle C) and `loop` the sample it loops back to. The details are in [design/asset-formats.md](design/asset-formats.md) §7 and §8.
 
+## Chip art
+
+The HD chip art setting draws the Legacy Collection's pictures of the chips. For a chip the collection has none of, a
+game can have its own: `chip_art/<chip's key>.png` in its folder (`content/exe5/chip_art/phoenix.png`), 504 by 432, in
+full color. Nothing else names it, and adding or changing one is a patch version. `nettai-content check` checks that
+each is a chip's and of that size.
+
 ## Editing in Zed
 
 Install the [Luau extension](https://github.com/4teapo/zed-luau), open the repository root, and generate the

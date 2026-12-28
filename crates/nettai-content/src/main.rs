@@ -107,6 +107,8 @@ fn main() {
                     nettai_content::library::check_games(&a.content, &c, &mut r);
                     // The look the app draws the game's menus in.
                     nettai_content::look::check_games(&a.content, &c, &mut r);
+                    // Its own chip art, against the definitions.
+                    nettai_content::chip_art::check_games(&a.content, &c, &mut r);
                     if let Some(assets) = &assets {
                         check_assets(&c, assets, &mut r);
                     }

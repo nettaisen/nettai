@@ -25,6 +25,8 @@
 //!   patch cards' orders, which menus list things in ([`library`]).
 //! - The look: a game's `look.toml`, the colors the app's menus are drawn
 //!   in while it is selected and the pattern of their backdrop ([`look`]).
+//! - Chip art: a game's `chip_art/`, HD pictures of its chips that the
+//!   Legacy Collection has none of ([`chip_art`]).
 //! - Bundles: a game's content as it is published, one deterministic tar
 //!   named by its SHA-256 ([`bundle`]), and an app's store of them,
 //!   unpacked ([`store`]; docs/design/content-deployment.md).
@@ -37,6 +39,7 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod bundle;
+pub mod chip_art;
 pub mod custom;
 pub mod index;
 pub mod library;

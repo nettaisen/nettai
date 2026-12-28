@@ -22,6 +22,7 @@
 use nettai_assets::{Background, Bundle};
 use nettai_battle::Content;
 use nettai_battle::content::AssetNumbers;
+use nettai_content::chip_art;
 use nettai_content::locale::{self, Strings};
 pub use nettai_content::report::Report;
 use nettai_content_api::AssetIndex;
@@ -237,7 +238,7 @@ impl ContentLoaded {
         }
         let Extraction { graphics, sound, index, .. } = own;
         let gallery = gallery(roms).map(Arc::new);
-        let chip_pictures = gallery.clone().map(|g| Arc::new(chip_pictures(&name, g, &graphics, &content)));
+        let chip_pictures = gallery.clone().map(|g| Arc::new(chip_pictures(&dir, &name, g, &graphics, &content)));
         Ok(Game {
             name,
             content: Arc::new(content),
@@ -320,24 +321,21 @@ fn form_portraits(name: &str, gallery: Arc<Gallery>, content: &Content) -> FormP
     })
 }
 
-/// The chips' pictures we or `gallery` have, of game `name` with these graphics; and in their colors, those of the chips whose
+/// The chips' pictures the content of folder `dir` or `gallery` has, of game `name` with these graphics; and in their colors, those of the chips whose
 /// pictures in the game are theirs recolored.
-fn chip_pictures(name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: &Content) -> ChipPictures {
+fn chip_pictures(dir: &Path, name: &str, gallery: Arc<Gallery>, graphics: &Bundle, content: &Content) -> ChipPictures {
     // (A game's graphics have its chips' pictures in the original's order.)
     let ids: std::collections::HashMap<String, usize> = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| (art.key.clone(), id)).collect();
     let of = {
-        let (name, gallery, ids) = (name.to_string(), gallery.clone(), ids.clone());
-        move |key: &str| match nettai_render::chip_pictures::bundled(&name, key) {
-            Some(png) => Some(Ok(png.to_vec())),
-            None => gallery.chip(&name, *ids.get(key)?),
-        }
+        let (dir, name, gallery, ids) = (dir.to_path_buf(), name.to_string(), gallery.clone(), ids.clone());
+        move |key: &str| chip_art::read(&dir, &name, key).or_else(|| gallery.chip(&name, *ids.get(key)?))
     };
     // (Each as the game shows it: a chip may have a palette of its own for it.)
     let palettes: std::collections::HashMap<&str, _> = content.defs.chips.iter().filter_map(|c| Some((nettai_content_api::keys::local(&c.key), c.record.art_palette?))).collect();
     let own = graphics.custom.chip_art.iter().enumerate().map(|(id, art)| {
         let mut picture = art.picture.clone();
         picture.palette = palettes.get(art.key.as_str()).copied().unwrap_or(picture.palette);
-        let has = nettai_render::chip_pictures::bundled(name, &art.key).is_some() || gallery.has_chip(name, id);
+        let has = chip_art::has(dir, name, &art.key) || gallery.has_chip(name, id);
         (art.key.clone(), picture, has)
     });
     let own: Vec<_> = own.collect();
