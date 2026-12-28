@@ -35,7 +35,17 @@ FILE = "nettai-ai.safetensors"
 REPO = "nettaisen/nettai-ai"
 
 # Metadata nettai reads to play a network (provenance stripped before publishing).
-PLAYED = ("format_version", "spec_hash", "architecture", "levels", "k", "screen_decisions")
+PLAYED = (
+    "format_version",
+    "spec_hash",
+    "graphs",
+    "architecture",
+    "levels",
+    "k",
+    "screen_decisions",
+    "leaf_has_lt",
+    "pure_hp_value_scale",
+)
 
 CHECKS = [
     ["cargo", "test", "-p", "nettai-ai", "--features", "live", "--lib", "net::tests::weights_to_publish", "--", "--ignored"],
@@ -80,7 +90,7 @@ def prepare_weights(src: Path, exported: Path) -> None:
             meta = f.metadata()
         if "format_version" not in meta or "spec_hash" not in meta:
             raise SystemExit(f"publish: missing format_version/spec_hash metadata in {src}")
-        save_file(load_file(str(src)), str(exported), metadata={k: meta[k] for k in PLAYED})
+        save_file(load_file(str(src)), str(exported), metadata={k: meta[k] for k in PLAYED if k in meta})
         return
 
     ckpt_path = src
