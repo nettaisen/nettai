@@ -31,6 +31,11 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used") {
         return (if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" }, &[("cannon", "*")]);
     }
+    // (`NETTAI_TOUR_DECK=anti_navi`: a navi chip into the other player's AntiNavi, `anti_navi_mine`: theirs into the
+    // player's, `anti_navi_both`: the player's with one set on each side. Filmed: `film.rgba`.)
+    if let Some(mine) = anti_navi() {
+        return (if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" }, if mine { &[("anti_navi", "*")] } else { &[("protoman", "B")] });
+    }
     // (`NETTAI_TOUR_DECK=beasts`: EXE6's Gregar and Falzar, as `cuts`.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "beasts") {
         return ("cybeast = \"falzar_beast\"\n", &[("gregar", "X"), ("falzar", "X")]);
@@ -63,6 +68,89 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     }
 }
 
+/// Whether the tour is of AntiNavi, and whether it is the player's alone.
+fn anti_navi() -> Option<bool> {
+    std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
+        "anti_navi" | "anti_navi_both" => Some(false),
+        "anti_navi_mine" => Some(true),
+        _ => None,
+    })
+}
+
+/// AntiNavi's tour: who uses a chip, one after another once the last one's dimming is over.
+fn anti_navi_uses() -> &'static [bool] {
+    match std::env::var("NETTAI_TOUR_DECK").as_deref() {
+        Ok("anti_navi") => &[false, true],
+        Ok("anti_navi_mine") => &[true, false],
+        _ => &[false, true, true],
+    }
+}
+
+/// Film AntiNavi at work: each frame half size, one after another in `film.rgba`, and its milliseconds in `film.txt`.
+fn film(add: &mut dyn FnMut(u64, Step)) {
+    use std::io::Write;
+    let began = std::rc::Rc::new(std::cell::Cell::new(None::<web_time::Instant>));
+    let state = std::rc::Rc::new(std::cell::Cell::new((0usize, 0u32, web_time::Instant::now())));
+    let files = std::rc::Rc::new(std::cell::RefCell::new(None));
+    for _ in 0..1400 {
+        let (began, state, files) = (began.clone(), state.clone(), files.clone());
+        add(
+            10,
+            Box::new(move |ui, app, tour| {
+                let start = began.get().unwrap_or_else(web_time::Instant::now);
+                if began.get().is_none() {
+                    began.set(Some(start));
+                    state.set((0, 0, start));
+                }
+                let (mut used, _, mut still) = state.get();
+                let uses = anti_navi_uses();
+                {
+                    let mut a = app.borrow_mut();
+                    let Some(b) = a.shell.battle.as_mut() else { return };
+                    let player = &mut b.stage.player;
+                    if player.battle().is_dimmed() {
+                        still = web_time::Instant::now();
+                    }
+                    let rest = still.elapsed().as_millis();
+                    if used == uses.len() && rest > 1500 {
+                        return;
+                    }
+                    if used < uses.len() && rest > 900 {
+                        for held in [Keys::A, Keys::empty()] {
+                            let none = Keys::empty();
+                            if let Some(live) = player.live_mut() {
+                                live.set_second_pad(Some(if uses[used] { none } else { held }));
+                            }
+                            player.tick(if uses[used] { held } else { none });
+                        }
+                        used += 1;
+                        still = web_time::Instant::now();
+                    }
+                    state.set((used, 0, still));
+                }
+                let ms = start.elapsed().as_millis();
+                let Ok(shot) = ui.window().take_snapshot() else { return };
+                let (w, h) = (shot.width() as usize, shot.height() as usize);
+                let from = shot.as_bytes();
+                let mut half = Vec::with_capacity(w * h);
+                for y in (0..h).step_by(2) {
+                    for x in (0..w).step_by(2) {
+                        let at = |x: usize, y: usize, c: usize| u32::from(from[(y * w + x) * 4 + c]);
+                        half.extend((0..4).map(|c| ((at(x, y, c) + at(x + 1, y, c) + at(x, y + 1, c) + at(x + 1, y + 1, c)) / 4) as u8));
+                    }
+                }
+                let mut files = files.borrow_mut();
+                let (film, times) = files.get_or_insert_with(|| {
+                    let open = |name: &str| nettai_files::File::create(&tour.dir.join(name)).expect("the film's file");
+                    (open("film.rgba"), open("film.txt"))
+                });
+                let _ = film.write_all(&half);
+                let _ = writeln!(times, "{ms}");
+            }),
+        );
+    }
+}
+
 fn start(app: &mut App) {
     let Some((game, ready)) = app.shell.ready() else { return };
     let (lines, chips) = build(&game);
@@ -74,12 +162,21 @@ fn start(app: &mut App) {
         "exe5" if full => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
         _ => "",
     };
+    // (The Regular chip starts the hand: the player's trap, then the navi chips.)
+    let both = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "anti_navi_both");
+    let navis = folder.clone();
+    let folder = if both { folder.replacen("chip = \"protoman\", code = \"B\"", "chip = \"anti_navi\", code = \"*\"", 1) } else { folder };
     let side = format!("navi = \"megaman\"\n{lines}{more}regular_chip = 0\nfolder = [{folder}]\n");
     // (`NETTAI_TOUR_DECK=foe`: an opponent of traps alone, which uses them.)
     let foe = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe");
     let trap = if game.to_string() == "exe4" { "anti_sword" } else { "anti_damage" };
     let traps = format!("{{ chip = \"{trap}\", code = \"*\" }},").repeat(30);
     let other = if foe { format!("navi = \"megaman\"\n{lines}folder = [{traps}]\n") } else { side.clone() };
+    let other = match anti_navi() {
+        Some(true) => side.replace("anti_navi", "protoman").replace("\"*\"", "\"B\""),
+        Some(false) => side.replace(&folder, &navis).replace("protoman", "anti_navi").replace("\"B\"", "\"*\""),
+        None => other,
+    };
     let in_fight = if foe { InFight::AttacksAtRandom } else { InFight::StandsStill };
     let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{other}");
     let content = ready.content().clone();
@@ -350,6 +447,20 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                 }),
             );
         }
+        return;
+    }
+    if anti_navi().is_some() {
+        add(
+            SETTLE,
+            Box::new(|ui, app, _| {
+                ui.global::<Theme>().set_motion(true);
+                let mut app = app.borrow_mut();
+                let Some(live) = app.shell.battle.as_mut().and_then(|b| b.stage.player.live_mut()) else { return };
+                live.set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
+            }),
+        );
+        film(add);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| ["cuts", "traps", "beasts", "used"].contains(&d.as_str())) {
