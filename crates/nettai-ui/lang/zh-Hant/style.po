@@ -1,0 +1,26 @@
+# Traditional Chinese: the battle style asked at the first start (ui/screens/style.slint).
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh-Hant\n"
+
+msgid "Choose your battle style"
+msgstr "選擇你的戰鬥風格"
+
+msgid "New layout, sharp graphics and perspective view."
+msgstr "新版面、高清畫面和透視視角。"
+
+msgid "New layout, sharp graphics."
+msgstr "新版面、高清畫面。"
+
+msgid "Original layout, sharp graphics."
+msgstr "原版版面、高清畫面。"
+
+msgid "Original layout and graphics."
+msgstr "原版版面和畫面。"
+
+msgid "Original"
+msgstr "原版"
+
+msgid "You can change this in Settings."
+msgstr "可在設定中變更。"

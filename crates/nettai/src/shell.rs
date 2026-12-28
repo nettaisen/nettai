@@ -1266,10 +1266,13 @@ impl App {
             }
             None => shell.set_no_games(true),
         }
-        shell.set_screen(ScreenId::Menu.view());
-        let main = self.screen(ScreenId::Menu).map_or(Control::Back, |s| s.main());
-        self.shell.nav.enter(ScreenId::Menu.name(), main);
-        self.call(ScreenId::Menu, |s, shell| s.show(shell));
+        // (The first start asks how battles look, before the menu.)
+        let home = if self.shell.settings.style_chosen || self.shell.still { ScreenId::Menu } else { ScreenId::Style };
+        self.shell.screen = home;
+        shell.set_screen(home.view());
+        let main = self.screen(home).map_or(Control::Back, |s| s.main());
+        self.shell.nav.enter(home.name(), main);
+        self.call(home, |s, shell| s.show(shell));
         self.settle();
     }
 
@@ -1485,10 +1488,12 @@ impl App {
         } else {
             let shown = self.shell.screen;
             let within = self.call(shown, |s, shell| s.back(shell)).unwrap_or(false);
-            if !within && shown != ScreenId::Menu {
+            // (There is nothing behind the menu, nor behind the style the first start asks for.)
+            let first = matches!(shown, ScreenId::Menu | ScreenId::Style);
+            if !within && !first {
                 self.shell.go(ScreenId::Menu);
             }
-            if within || shown != ScreenId::Menu {
+            if within || !first {
                 self.shell.sound.play(Cue::Back);
             }
         }

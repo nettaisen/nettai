@@ -8,6 +8,7 @@ import { Theme, Audit } from "theme.slint";
 import { Nav, NavKind, Control } from "nav.slint";
 import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, Fx, JackIn } from "shell.slint";
 import { Pulse } from "motion.slint";
+import { StyleScreen } from "screens/style.slint";
 import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
 import { SettingsScreen, SettingsOverlay } from "screens/settings.slint";
@@ -30,6 +31,7 @@ export { ButtonKind } from "widgets.slint";
 export { BuildWords } from "build.slint";
 // What each screen's Rust module sets: its view.
 export { MenuView } from "screens/menu.slint";
+export { StyleView, StylePicture } from "screens/style.slint";
 export { SettingsView } from "screens/settings.slint";
 export { PlayView } from "screens/play.slint";
 export { PracticeView } from "screens/practice.slint";
@@ -81,6 +83,9 @@ export component AppWindow inherits Window {
         // conditional each, as each conditional is a component of its own in what Slint generates. (A screen's
         // overlay is over it; only one screen is shown at a time, so it is over every screen.)
         if !root.covered && Shell.screen == Screen.menu: MenuScreen {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if !root.covered && Shell.screen == Screen.style: StyleScreen {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         // (A ruleset's page opened over the lobby or the build editor takes the screen's place as another screen would:

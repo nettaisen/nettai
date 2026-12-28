@@ -58,6 +58,9 @@ pub struct Settings {
     /// Battles are played on the battle deck (docs/design/battle-deck.md): the cards and the buttons round the picture,
     /// always there. Off, the game's own screens, over the picture.
     pub battle_deck: bool,
+    /// The player was asked for a battle style ([`Style`]), as the app does once, the first time it starts.
+    #[serde(default = "asked")]
+    pub style_chosen: bool,
     /// The custom screen takes the mouse and touch (docs/design/custom-screen-actions.md §5).
     pub custom_pointer: bool,
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
@@ -71,6 +74,37 @@ pub struct Settings {
     pub bindings: Bindings,
     /// What screens remember, by their own keys (`play.build.<game>`).
     pub remembered: BTreeMap<String, String>,
+}
+
+/// (Settings that say nothing of it are a player's who has been playing.)
+fn asked() -> bool {
+    true
+}
+
+/// How battles look, as the first start offers it: what it sets is [`Settings::battle_deck`] and the enhancements,
+/// each its own setting after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// The battle deck, with every enhancement.
+    Modern,
+    /// The game's own screens, enhanced.
+    Classic,
+    /// The game's own screens, as it draws them.
+    Original,
+}
+
+impl Style {
+    pub const ALL: [Style; 3] = [Style::Modern, Style::Classic, Style::Original];
+
+    pub fn deck(self) -> bool {
+        self == Style::Modern
+    }
+
+    /// `perspective`: the perspective view is offered here.
+    pub fn enhancements(self, perspective: bool) -> nettai_frontend::game::Enhancements {
+        let on = self != Style::Original;
+        nettai_frontend::game::Enhancements { text: on, hud: on, motion: on, fill: on, chips: on, perspective: self == Style::Modern && perspective }
+    }
 }
 
 impl Default for Settings {
@@ -94,6 +128,7 @@ impl Default for Settings {
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
             battle_deck: true,
+            style_chosen: false,
             custom_pointer: false,
             ds_music: false,
             bindings: Bindings::default(),
@@ -204,7 +239,8 @@ mod tests {
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();
-        assert_eq!(other, Settings { music: 40, ..Settings::default() });
+        assert_eq!(other, Settings { music: 40, style_chosen: true, ..Settings::default() });
+        assert!(!Settings::default().style_chosen, "without a file, the first start asks for a style");
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");
         assert!(!Settings::default().custom_pointer, "the custom screen takes no pointer until the player turns it on");
     }

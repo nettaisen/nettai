@@ -2164,6 +2164,16 @@ Each is in the mockups under the same name.
   carries their name alone (§2.16). The battle then begins under the jack-in (§2.49): the set piece is drawn over
   its first frames, and nothing waits on it.
 
+### Battle style
+Asked once, the first time the app starts (no settings file yet), when the first game has loaded and before the menu:
+CHOOSE YOUR BATTLE STYLE over three cards, each the button itself. **Modern**, the battle deck with every enhancement
+and, on a desktop, the perspective view (which a window in the upright layout shows none of: battles there are always flat); **Classic**, the game's own screens with the enhancements; **Original**, the
+game's own screens with none. The words under them are short and plain. Each card's picture is the window in small, at
+the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
+Battle layout and the enhancements (all of them in Settings after, one by one) and goes to the menu; Back does nothing.
+The cards are side by side, and upright on a phone one under the other, the picture at the left. 5DS-style music isn't
+part of a style: it needs the player's ROM.
+
 ### Main menu
 - Left: PLAY, REPLAYS, SETTINGS and EXIT (§2.50), each the word alone, 48 (`Theme.menu-word`, tracked 0.075em), in
   a column 416 wide, rows 96 tall 8 apart, centered in the body's height, about as tall as the reel beside

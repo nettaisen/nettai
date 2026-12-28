@@ -410,6 +410,11 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // (`NETTAI_TOUR_ONLY=play`, `replays`, `queue` or `keys`: those steps alone. `play-away-host` and `play-away-join`:
     // two apps on one machine, the host's window taken away from under their link.)
     match std::env::var("NETTAI_TOUR_ONLY").as_deref() {
+        // (`style`: what the first start asks alone.)
+        Ok("style") => {
+            add(SETTLE * 3, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Style)));
+            return shot(&mut add, "style", Pair::First);
+        }
         Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, handheld(size)),
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),
