@@ -36,6 +36,8 @@ pub enum Whose<'a> {
     /// The form's head, for a small place.
     Face(&'a str),
     Alternate(&'a str),
+    /// Its head.
+    AlternateFace(&'a str),
     Button(&'a str, &'a str),
 }
 
@@ -75,7 +77,7 @@ impl Portraits {
         match whose {
             Whose::Navi(key) => self.table.navis.get(key),
             Whose::Form(key) | Whose::Face(key) => self.table.forms.get(key),
-            Whose::Alternate(key) => self.table.alternates.get(key),
+            Whose::Alternate(key) | Whose::AlternateFace(key) => self.table.alternates.get(key),
             Whose::Button(name, version) => self.table.buttons.get(name)?.get(version),
         }
     }
@@ -171,6 +173,7 @@ impl Portraits {
             }
             for form in table.alternates.keys() {
                 portraits.has(Whose::Alternate(form));
+                portraits.has(Whose::AlternateFace(form));
             }
             for (button, versions) in &table.buttons {
                 for version in versions.keys() {
@@ -203,7 +206,7 @@ impl Portraits {
         let Numbered { set, number } = &entry.picture;
         let file = gallery.picture(*self.illustrations.get(set)?, *number)?;
         let image = file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()?;
-        let head = entry.face.filter(|_| matches!(whose, Whose::Face(_)));
+        let head = entry.face.filter(|_| matches!(whose, Whose::Face(_) | Whose::AlternateFace(_)));
         Some(match entry.shown {
             Shown::Scene { .. } if let Some(Head { middle: [x, y], tall }) = head => {
                 Source::Scene { image: Arc::new(figures::part(&image, x - tall as i32, y - tall as i32 / 2, 2 * tall, tall)), focus: 0.5 }

@@ -112,10 +112,11 @@ fn button_shape(place: Place, factor: f32) -> Shape {
 
 /// Whose art a form's button at `place` has: a low one has room for its head alone.
 fn on_button(key: &str, alternate: bool, place: Place) -> Whose<'_> {
-    match alternate {
-        true => Whose::Alternate(key),
-        false if is_tall(place) => Whose::Form(key),
-        false => Whose::Face(key),
+    match (alternate, is_tall(place)) {
+        (true, true) => Whose::Alternate(key),
+        (true, false) => Whose::AlternateFace(key),
+        (false, true) => Whose::Form(key),
+        (false, false) => Whose::Face(key),
     }
 }
 
