@@ -36,6 +36,7 @@ use slint::ComponentHandle;
 use std::time::Duration;
 use web_time::Instant;
 
+mod bands;
 mod deck;
 mod hold;
 pub(crate) mod link;

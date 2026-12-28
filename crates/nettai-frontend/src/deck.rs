@@ -11,14 +11,14 @@
 //! draw; the pointer finds its target among them ([`Deck::target_at`]), and
 //! the keys go from one to the next by where they are ([`Deck::keys`]).
 
-use nettai_battle::battle::mode;
+use nettai_battle::battle::{fight, mode};
 use nettai_battle::content::ButtonHandle;
 use nettai_battle::custom::layer::{Gesture, Layer, Presented, Sub, Target};
 use nettai_battle::custom::screen::MAX_SELECTIONS;
 use nettai_battle::custom::{ButtonCell, FolderChip, Phase, SlotKind, SlotState};
 use nettai_battle::input::{Joypad, Keys};
 use nettai_battle::Battle;
-use nettai_battle::perspective::TelopName;
+use nettai_battle::perspective::{Announcement, TelopName};
 use nettai_battle::content::ChipFlags;
 use nettai_content_api::{ChipHandle, FormHandle};
 use nettai_render::custom::{ShownDamage, chip_damage, code_letter};
@@ -143,6 +143,8 @@ pub enum Kind {
     Menu,
     /// What R says of a chip or a form, or L's message (neither).
     Description,
+    /// What a banner of the game's or the damage judge says, over the field.
+    Banner(Announcement),
 }
 
 /// A piece of the deck, and where.
@@ -199,6 +201,12 @@ pub struct Item {
     /// fight, once it is timed (the clock's `most`), the gauge is the time
     /// left, and the clock's `seconds` say it.
     pub last: bool,
+    /// The clock's and the gauge's: the turn hasn't begun, and with it this
+    /// many are left (0: it has, or there is no last turn).
+    pub turns_left: u8,
+    /// The clock's and the gauge's: they don't show, a banner is up or the
+    /// round is decided. The menu's: it is its gear alone.
+    pub hidden: bool,
 }
 
 impl Item {
@@ -234,6 +242,8 @@ impl Item {
             seconds: 0,
             tone: 0,
             last: false,
+            turns_left: 0,
+            hidden: false,
         }
     }
 }
@@ -296,6 +306,9 @@ pub struct Deck {
     left: u8,
 }
 
+/// How wide the menu's gear is at the strip's end, where it is there alone.
+const GEAR: f32 = 34.0;
+
 /// The ticks the description keeps what the cursor left before it is empty: the
 /// time a pointer takes over the gap from one card to the next.
 const LINGERS: u8 = 10;
@@ -330,6 +343,8 @@ struct Places {
     /// The chip just used, under each plate.
     telops: [Place; 2],
     description: Place,
+    /// Where a banner goes, over the field: a host has it across its window.
+    banner: Place,
 }
 
 impl Room {
@@ -361,6 +376,8 @@ impl Room {
                     switches_left: at(x + 216.0, 76.0, 16.0, 34.0),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
+                    // (In a low window nearer the plates.)
+                    banner: at(0.0, (h * 0.17).max(76.0), w, (h * 0.12).clamp(60.0, 96.0)),
                 }
             }
             Shape::Sideways => {
@@ -390,6 +407,7 @@ impl Room {
                     switches_left: at(m + 192.0, 56.0, 16.0, 44.0),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
+                    banner: at(0.0, 56.0, w, (h * 0.115).clamp(44.0, 60.0)),
                 }
             }
             Shape::Upright => {
@@ -413,6 +431,7 @@ impl Room {
                     switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
+                    banner: at(0.0, 92.0, w, 64.0),
                 }
             }
         }
@@ -675,23 +694,40 @@ impl Deck {
             false => (0, 0),
         };
         let sent = p.as_ref().is_some_and(|p| !still_chooses(p));
-        out.push(Item { value, most, on: p.is_some(), dim: sent, last, ..Item::new(Kind::Gauge, places.strip) });
+        // (A turn begins with its banner: till then the strip says how many
+        // are left with it.)
+        let turn = b.round.turn.max(1);
+        let begun = match b.round.mode {
+            mode::FIGHTING => b.fight.state != fight::SETUP,
+            m => m == mode::FADE_OUT,
+        };
+        let turns_left = if begun && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
+        let says = b.announcement_for(side);
+        let hidden = says.is_some() || b.is_decided();
+        out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, hidden, ..Item::new(Kind::Gauge, places.strip) });
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
-        if p.is_none() && (ready || !self.room.tabbed()) {
+        // (Upright the button is clear of a banner.)
+        let covered = hidden && self.room.shape != Shape::Upright;
+        if p.is_none() && !covered && (ready || !self.room.tabbed()) {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
         // (The count goes up as a custom screen opens: before the first it is
         // the first turn already.)
         let seconds = if timed { b.fight.turn_timer / 60 } else { 0 };
-        out.push(Item { value: b.round.turn.max(1) as i32, on: p.is_some(), dim: sent, last, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
+        out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
         // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
-            out.push(Item::new(Kind::Menu, places.strip));
+            let strip = places.strip;
+            let at = if hidden { Place::new(strip.right() - GEAR, strip.y, GEAR, strip.h) } else { strip };
+            out.push(Item { hidden, ..Item::new(Kind::Menu, at) });
         }
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),
             None => self.fight(b, side, fighting, &places, &mut out),
+        }
+        if let Some(says) = says {
+            out.push(Item::new(Kind::Banner(says), places.banner));
         }
         out
     }

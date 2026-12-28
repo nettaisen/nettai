@@ -6,6 +6,7 @@ use crate::player::Player;
 use crate::pointer::{LONG_PRESS, PointerButton, PointerEvent, PointerKind};
 use nettai_battle::Content;
 use nettai_battle::custom::layer::ListStage;
+use nettai_battle::perspective::ResultWords;
 use std::sync::Arc;
 
 const WIDE: Room = Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false };
@@ -544,15 +545,25 @@ fn the_strip_says_the_turn() {
     let turn = |p: &Player| item(p, |i| i.kind == Kind::Clock).unwrap().value;
     let clock = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.on, i.dim)).unwrap();
     until(&mut p, "the strip", |p| item(p, |i| i.kind == Kind::Clock).is_some());
-    assert_eq!((p.battle().round.turn, turn(&p)), (0, 1), "before the first custom screen");
+    let left = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.turns_left, i.hidden)).unwrap();
+    assert_eq!((p.battle().round.turn, turn(&p), left(&p)), (0, 1, (15, false)), "before the first custom screen");
     until(&mut p, "the custom screen", chooses);
     assert_eq!((clock(&p), turn(&p), gauge(&p)), ((true, false), 1, 0));
     click(&mut p, Target::Slot(OK_SLOT));
     until(&mut p, "the choice sent", |p| item(p, |i| i.kind == Kind::Waiting).is_some());
-    assert_eq!(clock(&p), (true, true));
-    until(&mut p, "the fight", fights);
+    assert_eq!((clock(&p), left(&p)), ((true, true), (15, false)));
+    // (Hidden while the turn's banner is up, and only then the turn has begun.)
+    until(&mut p, "the turn's banner", |p| says(p).is_some());
+    assert_eq!((says(&p), left(&p)), (Some(Announcement::Turn(1)), (0, true)));
+    until(&mut p, "the fight", |p| fights(p) && says(p).is_none());
+    assert_eq!(left(&p), (0, false));
     assert_eq!((clock(&p), turn(&p)), ((false, false), 1));
     assert!(gauge(&p) > 0);
+}
+
+/// What the banner over the field says.
+fn says(p: &Player) -> Option<Announcement> {
+    p.deck_items().iter().find_map(|i| if let Kind::Banner(says) = i.kind { Some(says) } else { None })
 }
 
 /// Sends the hand: START alone on the deck; on the game's own screen it goes
@@ -606,8 +617,9 @@ fn the_last_turn_is_timed() {
             }
         }
         let (clock, gauge) = strip(&p);
-        assert_eq!((clock.last, clock.on, clock.seconds, gauge.most), (true, true, 0, 0), "{game}");
+        assert_eq!((clock.last, clock.on, clock.seconds, gauge.most, clock.turns_left), (true, true, 0, 0, 1), "{game}");
         sends(&mut p);
+        until(&mut p, "the last turn's banner", |p| says(p) == Some(Announcement::FinalTurn));
         // (Not timed till it starts.)
         until(&mut p, "the fight", |p| {
             let (clock, _) = strip(p);
@@ -626,6 +638,30 @@ fn the_last_turn_is_timed() {
             p.tick(Keys::empty());
         }
         assert_eq!((said, left), ((0..=10).rev().collect(), 0), "{game}");
+        // The time up, the judge as its numbers roll and as they stand, and the ruling: one after another, with nothing
+        // between them, and the strip gone.
+        let mut told: Vec<Announcement> = Vec::new();
+        while p.battle().round.mode == mode::FIGHTING {
+            let now = says(&p);
+            assert!(strip(&p).0.hidden && item(&p, |i| i.kind == Kind::Custom).is_none(), "{game}");
+            match (now, told.last_mut()) {
+                (Some(Announcement::Judge { rolls: true, .. }), Some(Announcement::Judge { rolls: true, .. })) => {}
+                (Some(now), last) if last.as_deref() != Some(&now) => told.push(now),
+                (None, _) => assert!(matches!(told.last(), Some(Announcement::Draw | Announcement::Result(_))), "{game}: {told:?}"),
+                _ => {}
+            }
+            if !p.tick(Keys::empty()) {
+                break;
+            }
+        }
+        let taken = [0, 1].map(|side| p.battle().fight.judge.damage[1 - side]);
+        let end = match taken {
+            [a, b] if a == b => Announcement::Draw,
+            [a, b] if a < b => Announcement::Result(if game == "exe6" { ResultWords::NaviWins } else { ResultWords::YouWin }),
+            _ => Announcement::Result(ResultWords::YouLose),
+        };
+        assert!(matches!(told[..], [Announcement::TimeUp, Announcement::Judge { rolls: true, .. }, ..]), "{game}: {told:?}");
+        assert_eq!(told[2..], [Announcement::Judge { taken, rolls: false, ruled: false }, Announcement::Judge { taken, rolls: false, ruled: true }, end], "{game}");
     }
 }
 

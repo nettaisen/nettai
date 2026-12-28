@@ -54,3 +54,36 @@ msgstr "等待中…"
 
 msgid "Cut in"
 msgstr "中斷"
+
+msgid "1 turn left"
+msgstr "剩餘1回合"
+
+msgid "{} turns left"
+msgstr "剩餘{}回合"
+
+msgid "Battle {} start"
+msgstr "第{}戰 開始"
+
+msgid "Turn {} start"
+msgstr "第{}回合 開始"
+
+msgid "{} wins"
+msgstr "{} 勝利"
+
+msgid "You win"
+msgstr "你贏了"
+
+msgid "Enemy deleted"
+msgstr "敵人已刪除"
+
+msgid "{} deleted"
+msgstr "{} 已刪除"
+
+msgid "You lose"
+msgstr "你輸了"
+
+msgid "Damage judge"
+msgstr "傷害判定"
+
+msgid "Least damage taken wins"
+msgstr "受到傷害較少者獲勝"

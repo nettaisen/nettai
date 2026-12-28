@@ -1004,7 +1004,7 @@ pub fn draw<'a>(
     keep_to(seat, Anchor::CENTER, (&mut *layer, &mut *scratch), list, text);
     let step = b.banner_block_for(local).step;
     let judge_shown = if hud.layout.judge_from_hold { step == 4 } else { step < 8 };
-    if seat.draws_shared() && b.banner_for(local).is_some_and(|id| crate::lookups::is_judge(graphics, &b.content, id)) && judge_shown {
+    if seat.draws_shared() && b.banner_for(local).is_some_and(|id| crate::lookups::is_judge(graphics, &b.content, id)) && judge_shown && pieces.own {
         let pal = &hud.hp_palettes[0];
         let j = &b.fight.judge;
         // While the digits roll the numbers are random; then the damage
@@ -1286,6 +1286,8 @@ pub fn draw<'a>(
     let banner = banner_of(b, seat);
     let block = b.banner_block_for(seat.side);
     let telops = telops_of(b, seat);
+    // (What a banner announces a bare frame's host says.)
+    let banner = banner.filter(|_| pieces.own || b.banner_announces(seat.side).is_none());
     if let (Some(id), None) = (banner, telops[0]) {
         let mut group = Vec::new();
         let mut words = Vec::new();

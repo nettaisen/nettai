@@ -2123,10 +2123,20 @@ impl Battle {
         }
     }
 
+    /// The turns a link battle has: the last's fight is timed.
+    const LINK_TURNS: u8 = 15;
+
+    /// The turns left with turn `turn` still to be played, itself among
+    /// them; none where the battle has no last turn.
+    pub fn turns_left(&self, turn: u8) -> Option<u8> {
+        let link = self.setup.settings.effects.contains(BattleEffects::LINK);
+        link.then(|| (Battle::LINK_TURNS + 1).saturating_sub(turn).max(1))
+    }
+
     /// From the 15th custom screen on, netbattles use a turn timer and the
     /// gauge stops arming.
     pub fn late_turns(&self) -> bool {
-        self.setup.settings.effects.contains(BattleEffects::LINK) && self.round.turn >= 15
+        self.turns_left(self.round.turn).is_some_and(|left| left <= 1)
     }
 
     fn fight_fighting(&mut self) {

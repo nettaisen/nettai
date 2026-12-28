@@ -2,6 +2,7 @@
 //! (`nettai_frontend::deck`), with the names, the pictures and the controls the window draws each item with; the
 //! mouse's and a finger's presses on it; and the places of the keys of the fight's pad for the fingers.
 
+use super::bands::{Band, Bands, Strip, judged, tone};
 use crate::builds::Kit;
 use crate::builds::portraits::{self, Whose};
 use crate::games::Names;
@@ -10,6 +11,7 @@ use crate::nav::Rect;
 use nettai_battle::Battle;
 use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
 use nettai_battle::custom::layer::Target;
+use nettai_battle::perspective::{Announcement, ResultWords};
 use nettai_content_api::ChipHandle;
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
@@ -18,7 +20,7 @@ use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
+use nettai_ui::{BandKind, BandTone, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -32,9 +34,15 @@ pub struct DeckState {
     shown: Rc<VecModel<DeckItem>>,
     made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool)>,
     glides: Glides,
+    strip: Strip,
+    bands: Bands,
+    /// The banners as the window has them.
+    banded: Vec<Band>,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
+    /// The navi's face, as the emotion window last had it: a result's banner has it when the window is gone.
+    face: slint::Image,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -84,6 +92,8 @@ struct Moved {
     dx: f32,
     dy: f32,
     shows: f32,
+    /// The part of its width that shows (the strip's).
+    part: (f32, f32),
     over: bool,
     down: bool,
 }
@@ -221,6 +231,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Telop(k) => Some(REST + 4 + k as usize),
             Kind::Description => Some(REST + 6),
             Kind::SwitchesLeft => Some(REST + 7),
+            // (Its own list: `bands`.)
+            Kind::Banner(_) => None,
         })
         .collect()
 }
@@ -263,6 +275,8 @@ impl DeckState {
         if view.get_shown() {
             view.set_shown(false);
             view.set_stack(ModelRc::default());
+            view.set_bands(ModelRc::default());
+            view.set_band_edges(ModelRc::default());
             touch.forget();
             *self = DeckState::default();
         }
@@ -292,7 +306,7 @@ impl DeckState {
         view.set_warning_height(warning.h);
         view.set_warned(room.warned());
         view.set_menu(room.touch);
-        let items = player.deck_items();
+        let mut items = player.deck_items();
         // (Upright a description has the notice's place.)
         let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
         let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_))));
@@ -319,12 +333,14 @@ impl DeckState {
         view.set_hand(items.iter().any(|i| on(self.over, i)));
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
+        let part = self.strip.follow(&mut items, made.now, made.motion);
+        self.banner(view, player.battle(), side, &items, &made);
         let focus = !room.touch || self.keyed;
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
             .iter()
             .zip(moved)
-            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) })
+            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, part: if matches!(i.kind, Kind::Gauge | Kind::Clock) { part } else { (0.0, 1.0) }, over: !room.touch && on(self.over, i), down: on(self.down, i) })
             .collect();
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
@@ -338,6 +354,7 @@ impl DeckState {
             let mut item = self.item(b, side, item, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
+            (item.from, item.to) = moved.part;
             now[row] = item;
         }
         for (row, item) in now.into_iter().enumerate() {
@@ -350,6 +367,69 @@ impl DeckState {
         self.made_of = Some(of);
     }
 
+    /// Tell the window the banners as they are drawn now.
+    fn banner(&mut self, view: &DeckView, b: &Battle, side: u8, items: &[Item], made: &Made) {
+        let found = items.iter().find_map(|i| match i.kind {
+            Kind::Banner(says) => Some((says, i.at)),
+            _ => None,
+        });
+        if let Some((_, at)) = found {
+            view.set_band_y(at.y);
+            view.set_band_height(at.h);
+        }
+        let (bands, edges) = self.bands.follow(found.map(|(says, _)| says), made.now, made.motion);
+        if bands.is_empty() && self.banded.is_empty() {
+            return;
+        }
+        view.set_band_edges(ModelRc::new(VecModel::from(edges)));
+        if bands == self.banded {
+            return;
+        }
+        let names = Names::of(&b.content, made.graphics);
+        let shown: Vec<DeckBand> = bands
+            .iter()
+            .map(|band| {
+                let mut out = DeckBand { tone: tone(band.says), from: band.from, to: band.to, halves: band.halves, push: band.push, ..Default::default() };
+                out.kind = match band.says {
+                    Announcement::Round(n) => {
+                        out.number = n as i32;
+                        BandKind::Round
+                    }
+                    Announcement::Turn(n) => {
+                        out.number = n as i32;
+                        BandKind::Turn
+                    }
+                    Announcement::FinalTurn => BandKind::FinalTurn,
+                    Announcement::TimeUp => BandKind::TimeUp,
+                    Announcement::Draw => BandKind::Draw,
+                    Announcement::Judge { taken: [mine, theirs], rolls, .. } => {
+                        (out.mine, out.theirs) = (mine.min(9999) as i32, theirs.min(9999) as i32);
+                        out.even = !rolls && mine == theirs;
+                        out.tone = judged(band.says).map_or(BandTone::Even, |won| if won { BandTone::Mine } else { BandTone::Theirs });
+                        BandKind::Judge
+                    }
+                    Announcement::Result(words) => {
+                        out.navi = names.navi_long(b.stats[side as usize & 1].navi).into();
+                        // (The face of who the words are of.)
+                        if words != ResultWords::EnemyDeleted {
+                            out.face = self.face.clone();
+                        }
+                        match words {
+                            ResultWords::NaviWins => BandKind::NaviWins,
+                            ResultWords::YouWin => BandKind::YouWin,
+                            ResultWords::EnemyDeleted => BandKind::EnemyDeleted,
+                            ResultWords::NaviDeleted => BandKind::NaviDeleted,
+                            ResultWords::YouLose => BandKind::YouLose,
+                        }
+                    }
+                };
+                out
+            })
+            .collect();
+        view.set_bands(ModelRc::new(VecModel::from(shown)));
+        self.banded = bands;
+    }
+
     /// The emotion window drawn anew, where it changed.
     fn emotion(&mut self, player: &mut Player, side: u8) -> bool {
         let Some(now) = player.emotion_window(side) else { return self.emotion.take().is_some() };
@@ -357,6 +437,7 @@ impl DeckState {
             return false;
         }
         let shown = crate::builds::pictures::image(Some(now.picture.clone()));
+        self.face = shown.clone();
         self.emotion = Some((now, shown));
         true
     }
@@ -390,6 +471,8 @@ impl DeckState {
             seconds: i.seconds as i32,
             tone: i.tone as i32,
             last: i.last,
+            turns_left: i.turns_left as i32,
+            alone: i.kind == Kind::Menu && i.hidden,
             ..Default::default()
         };
         if let Some(chip) = i.chip {
@@ -506,6 +589,8 @@ impl DeckState {
                 DeckKind::SwitchesLeft
             }
             Kind::Menu => DeckKind::Menu,
+            // (It has no row: `banner`.)
+            Kind::Banner(_) => DeckKind::Nothing,
             Kind::Description => {
                 let run = || names.run_message(b.stats[side as usize & 1].navi);
                 // (Of neither, it is the navi's word on running, or empty: the cursor is on nothing.)

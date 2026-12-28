@@ -92,6 +92,13 @@ export struct DeckItem {
     tone: int,
     // It is the battle's last turn (the turn's, and the gauge's, which is the time left in its fight).
     last: bool,
+    // The turn hasn't begun, and this many are left with it (0: it has).
+    turns-left: int,
+    // The menu's: its gear alone, the strip being gone.
+    alone: bool,
+    // The part of its width that shows (the strip's, on its way).
+    from: float,
+    to: float,
     // The control that does it, where the player has a keyboard or a gamepad.
     hint: Hint,
     // How it is drawn on its way: this far from its place, and this much of it showing.
@@ -103,12 +110,68 @@ export struct DeckItem {
     down: bool,
 }
 
+// What a banner says.
+export enum BandKind {
+    round,
+    turn,
+    final-turn,
+    time-up,
+    judge,
+    navi-wins,
+    you-win,
+    enemy-deleted,
+    navi-deleted,
+    you-lose,
+    draw,
+}
+
+// Whose it is, or what of: its color.
+export enum BandTone {
+    turn,
+    last,
+    mine,
+    theirs,
+    even,
+}
+
+// A banner over the field, across the window.
+export struct DeckBand {
+    kind: BandKind,
+    tone: BandTone,
+    // The round's or the turn's number.
+    number: int,
+    navi: string,
+    face: image,
+    // The judge's: the damage each side took, and that it is even.
+    mine: int,
+    theirs: int,
+    even: bool,
+    // The part of the window's width that shows of it, as it sweeps in or out or another does over it.
+    from: float,
+    to: float,
+    // The judge's: how far its halves are in, and how far the winner's is over the other's.
+    halves: float,
+    push: float,
+}
+
+// A lit edge of one that sweeps: where across the window, and that it goes right.
+export struct BandEdge {
+    at: float,
+    right: bool,
+    tone: BandTone,
+}
+
 // The deck, as the app says it each frame.
 export global DeckView {
     in property <bool> shown;
     in property <[DeckItem]> items;
     // The battle is stopped for the custom screen: the field is dark under the deck.
     in property <bool> paused;
+    // The banners, from the back, their edges, and where they go.
+    in property <[DeckBand]> bands;
+    in property <[BandEdge]> band-edges;
+    in property <length> band-y;
+    in property <length> band-height;
     // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
     in property <[StackIcon]> stack;
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
@@ -1251,14 +1314,15 @@ component Gauge inherits Rectangle {
             }
         }
         if root.item.on: Rectangle {
-            // (From 50 off the middle, as many as there is room for.)
-            property <int> each: clamp(floor((self.width / 2 - 52px) / 14px), 0, 12);
+            // (From clear of the words, as many as there is room for.)
+            property <length> clear: root.item.turns-left > 0 ? 76px : 50px;
+            property <int> each: clamp(floor((self.width / 2 - self.clear - 2px) / 14px), 0, 12);
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
             property <float> at: mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1;
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);
                 property <bool> right: mod(i, 2) == 1;
-                x: parent.width / 2 + (self.right ? 50px + self.out * 14px : -57px - self.out * 14px);
+                x: parent.width / 2 + (self.right ? parent.clear + self.out * 14px : -7px - parent.clear - self.out * 14px);
                 y: (parent.height - self.height) / 2;
                 width: 7px;
                 height: 12px;
@@ -1282,14 +1346,30 @@ component Gauge inherits Rectangle {
     }
 }
 
-// The turn, on the gauge.
+// The edge of something that sweeps, as the app's own sweeps have it: a lit line, and its color soft behind it.
+component SweepEdge inherits Rectangle {
+    in property <length> at;
+    in property <bool> right;
+    in property <color> tone;
+    in property <length> reach: 120px;
+    x: root.right ? root.at - root.reach : root.at;
+    width: root.reach;
+    background: root.right ? @linear-gradient(90deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.45) 100%) : @linear-gradient(90deg, root.tone.with-alpha(0.45) 0%, root.tone.with-alpha(0) 100%);
+    Rectangle {
+        x: root.right ? parent.width - self.width : 0px;
+        width: min(3px, parent.width);
+        background: root.tone.mix(white, 0.6);
+    }
+}
+
+// The turn, on the gauge. Before its turn begins, how many are left.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
     Line {
         x: 6px;
         width: parent.width - (DeckView.menu ? 40px : 12px);
         height: parent.height;
-        text: I18n.upper(!root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
+        text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
         color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : Theme.action;
         size: 14px;
         font-weight: Theme.display-bold;
@@ -1314,6 +1394,11 @@ component Buster inherits Rectangle {
 // The menu's button is the strip at the top: a gear at its end, after a line.
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
+    if root.item.alone: Cut {
+        cut: 6px;
+        background: Theme.shade;
+        line: Theme.line;
+    }
     Cut {
         cut: 6px;
         background: Theme.text.with-alpha(root.item.down ? 0.2 : 0.12);
@@ -1325,6 +1410,7 @@ component MenuPiece inherits Rectangle {
     }
 
     Rectangle {
+        visible: !root.item.alone;
         x: parent.width - 31px;
         y: parent.height * 0.25;
         width: 1px;
@@ -1465,6 +1551,217 @@ component Description inherits Rectangle {
     }
 }
 
+export global BandColors {
+    public pure function lit(tone: BandTone) -> color {
+        return tone == BandTone.mine ? Theme.p1 : tone == BandTone.theirs ? Theme.p2 : tone == BandTone.even ? Theme.muted : tone == BandTone.last ? Theme.bad : Theme.action;
+    }
+    public pure function ground(tone: BandTone) -> color {
+        return tone == BandTone.mine ? Theme.p1.mix(Theme.inset, 0.38).with-alpha(0.94)
+            : tone == BandTone.theirs ? Theme.p2.mix(Theme.inset, 0.2).with-alpha(0.94)
+            : tone == BandTone.even ? Theme.muted.mix(Theme.inset, 0.25).with-alpha(0.94)
+            : Theme.inset.with-alpha(0.88);
+    }
+}
+
+// A banner's ground: its color between two lines.
+component BandGround inherits Rectangle {
+    in property <BandTone> tone;
+    background: BandColors.ground(root.tone);
+    Rectangle {
+        y: 0;
+        height: 3px;
+        background: BandColors.lit(root.tone);
+    }
+
+    Rectangle {
+        y: parent.height - 3px;
+        height: 3px;
+        background: BandColors.lit(root.tone);
+    }
+}
+
+// A banner's words in its middle, a navi's face before a result's; smaller where the window needs it.
+component BandWords inherits Rectangle {
+    in property <DeckBand> band;
+    property <bool> faced: root.band.face.width > 0;
+    property <length> size: root.height * (root.faced ? 0.6 : 0.667);
+    property <length> face-height: root.faced ? root.height * 0.55 : 0px;
+    property <length> face-width: root.faced ? root.face-height * root.band.face.width / root.band.face.height : 0px;
+    property <length> gap: root.faced ? root.height * 0.2 : 0px;
+    property <float> fits: min(1, (root.width - 32px - root.face-width - root.gap) / max(1px, measure.preferred-width));
+    property <length> whole: root.face-width + root.gap + measure.preferred-width * root.fits;
+    property <string> words: I18n.upper(root.band.kind == BandKind.round ? @tr("Battle {} start", root.band.number)
+        : root.band.kind == BandKind.turn ? @tr("Turn {} start", root.band.number)
+        : root.band.kind == BandKind.final-turn ? @tr("Final turn")
+        : root.band.kind == BandKind.time-up ? @tr("Time up")
+        : root.band.kind == BandKind.navi-wins ? @tr("{} wins", root.band.navi)
+        : root.band.kind == BandKind.you-win ? @tr("You win")
+        : root.band.kind == BandKind.enemy-deleted ? @tr("Enemy deleted")
+        : root.band.kind == BandKind.navi-deleted ? @tr("{} deleted", root.band.navi)
+        : root.band.kind == BandKind.you-lose ? @tr("You lose")
+        : @tr("Draw"));
+    measure := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: root.words;
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: root.size;
+    }
+
+    BandGround {
+        tone: root.band.tone;
+    }
+
+    Image {
+        x: (root.width - root.whole) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.face-width;
+        height: root.face-height;
+        source: root.band.face;
+        image-rendering: pixelated;
+    }
+
+    Text {
+        // (To the window's edge: the size is what makes it fit.)
+        x: (root.width - root.whole) / 2 + root.face-width + root.gap;
+        width: root.width - self.x;
+        height: root.height;
+        text: root.words;
+        color: Theme.text;
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: root.size * root.fits;
+        vertical-alignment: center;
+    }
+}
+
+// One side's half of the judge's banner, `mine` the left: the damage it took, by the plate in the middle.
+component JudgeHalf inherits Rectangle {
+    in property <DeckBand> band;
+    in property <bool> mine;
+    // Half the plate and the room beside it.
+    in property <length> middle;
+    property <bool> lost: root.band.tone == (root.mine ? BandTone.theirs : BandTone.mine);
+    BandGround {
+        tone: root.band.even ? BandTone.even : root.mine ? BandTone.mine : BandTone.theirs;
+    }
+
+    Text {
+        x: root.mine ? 0px : root.middle;
+        width: root.width - root.middle;
+        height: root.height;
+        text: root.mine ? root.band.mine : root.band.theirs;
+        color: root.lost ? Theme.muted : Theme.text;
+        font-family: Theme.mono;
+        font-weight: 700;
+        // (Four digits, at 0.6 of its size each, in what the plate leaves.)
+        font-size: min(root.height * 0.667, (root.width - root.middle - 8px) / 2.5);
+        horizontal-alignment: root.mine ? right : left;
+        vertical-alignment: center;
+    }
+}
+
+// The damage judge: each side's half comes from its own side; once it has ruled the winner's goes over the other's.
+component Judge inherits Rectangle {
+    in property <DeckBand> band;
+    property <length> half: root.width / 2;
+    property <length> plate: clamp(root.width * 0.22, 160px, 280px);
+    property <length> middle: root.plate / 2 + clamp(root.width * 0.0625, 14px, 80px);
+    property <bool> won: root.band.tone == BandTone.mine;
+    property <length> pushed: root.band.push * root.half;
+    // (Each clipped to its part, what is in it staying where it is.)
+    Rectangle {
+        x: 0;
+        width: max(0px, root.band.halves * root.half - (root.won ? 0px : root.pushed));
+        clip: true;
+        JudgeHalf {
+            x: 0;
+            width: root.half;
+            band: root.band;
+            mine: true;
+            middle: root.middle;
+        }
+    }
+
+    Rectangle {
+        x: root.width - root.band.halves * root.half + (root.won ? root.pushed : 0px);
+        width: max(0px, root.width - self.x);
+        clip: true;
+        JudgeHalf {
+            x: root.half - parent.x;
+            width: root.half;
+            band: root.band;
+            middle: root.middle;
+        }
+    }
+
+    if root.band.push > 0: BandGround {
+        x: root.won ? root.half : root.half - root.pushed;
+        width: root.pushed;
+        tone: root.band.tone;
+    }
+
+    if root.band.halves >= 1 && root.band.push <= 0: Rectangle {
+        x: (root.width - root.plate) / 2;
+        y: root.height * 0.11;
+        width: root.plate;
+        height: root.height * 0.78;
+        Cut {
+            cut: min(12px, parent.height / 6);
+            background: Theme.panel;
+            line: Theme.line;
+        }
+
+        Line {
+            x: 8px;
+            y: parent.height * 0.1;
+            width: parent.width - 16px;
+            height: parent.height * 0.44;
+            text: I18n.upper(@tr("Damage judge"));
+            size: min(20px, parent.height * 0.29);
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+        }
+
+        Line {
+            x: 8px;
+            y: parent.height * 0.52;
+            width: parent.width - 16px;
+            height: parent.height * 0.34;
+            text: @tr("Least damage taken wins");
+            color: Theme.muted;
+            size: clamp(parent.height * 0.19, 10px, 13px);
+            font-family: Theme.body;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// The banners, over the field and across the window: each sweeps in behind a lit edge, its words where they stay.
+export component DeckBands inherits Rectangle {
+    for band in DeckView.bands: Rectangle {
+        x: band.from * root.width;
+        width: max(0, band.to - band.from) * root.width;
+        clip: true;
+        Rectangle {
+            x: -parent.x;
+            width: root.width;
+            if band.kind == BandKind.judge: Judge {
+                band: band;
+            }
+            if band.kind != BandKind.judge: BandWords {
+                band: band;
+            }
+        }
+    }
+    for edge in DeckView.band-edges: SweepEdge {
+        at: edge.at * root.width;
+        right: edge.right;
+        tone: BandColors.lit(edge.tone);
+    }
+}
+
 // The link is poor: four bars, one lit, by the strip. There only then.
 export component LinkWarning inherits Rectangle {
     x: DeckView.warning-x;
@@ -1489,7 +1786,7 @@ export component DeckPiece inherits Rectangle {
     in property <DeckItem> item;
     // The warning of a poor link is there: the strip starts after it.
     in property <bool> warns;
-    property <length> after: root.warns && (root.kind == DeckKind.gauge || root.kind == DeckKind.clock || root.kind == DeckKind.menu) ? DeckView.warned : 0px;
+    property <length> after: root.warns && !root.item.alone && (root.kind == DeckKind.gauge || root.kind == DeckKind.clock || root.kind == DeckKind.menu) ? DeckView.warned : 0px;
     property <DeckKind> kind: root.item.kind;
     // (A dark chip offered in the buttons' column is as wide as they are.)
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
@@ -1525,11 +1822,30 @@ export component DeckPiece inherits Rectangle {
     if root.kind == DeckKind.telop: Telop {
         item: root.item;
     }
-    if root.kind == DeckKind.gauge: Gauge {
-        item: root.item;
-    }
-    if root.kind == DeckKind.clock: Clock {
-        item: root.item;
+    if root.kind == DeckKind.gauge || root.kind == DeckKind.clock: Rectangle {
+        property <bool> part: root.item.from > 0 || root.item.to < 1;
+        Rectangle {
+            x: root.item.from * parent.width;
+            width: max(0, root.item.to - root.item.from) * parent.width;
+            clip: parent.part;
+            Rectangle {
+                x: -parent.x;
+                width: root.width;
+                if root.kind == DeckKind.gauge: Gauge {
+                    item: root.item;
+                }
+                if root.kind == DeckKind.clock: Clock {
+                    item: root.item;
+                }
+            }
+        }
+
+        if self.part && root.kind == DeckKind.clock: SweepEdge {
+            at: (root.item.from > 0 ? root.item.from : root.item.to) * root.width;
+            right: true;
+            tone: root.item.last ? Theme.bad : Theme.cursor;
+            reach: min(60px, self.at);
+        }
     }
     if root.kind == DeckKind.direction: CrossKey {
         button: root.item.value;

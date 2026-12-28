@@ -54,3 +54,36 @@ msgstr "待機中…"
 
 msgid "Cut in"
 msgstr "カットイン"
+
+msgid "1 turn left"
+msgstr "あと1ターン"
+
+msgid "{} turns left"
+msgstr "あと{}ターン"
+
+msgid "Battle {} start"
+msgstr "バトル{} スタート"
+
+msgid "Turn {} start"
+msgstr "ターン{} スタート"
+
+msgid "{} wins"
+msgstr "{}の勝利"
+
+msgid "You win"
+msgstr "あなたの勝ち"
+
+msgid "Enemy deleted"
+msgstr "エネミーデリート"
+
+msgid "{} deleted"
+msgstr "{}デリート"
+
+msgid "You lose"
+msgstr "あなたの負け"
+
+msgid "Damage judge"
+msgstr "ダメージ判定"
+
+msgid "Least damage taken wins"
+msgstr "受けたダメージが少ない方の勝ち"

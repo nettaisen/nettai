@@ -262,9 +262,10 @@ pub struct Renderer {
     /// picture (the battle deck, docs/design/battle-deck.md): the custom
     /// screen's window, with the camera left where the fight has it, its
     /// chatbox, and the HUD's HP box, emotion window, gauge, time limit,
-    /// wait for the other player and next chip. The field, what is over it
-    /// (the navis' chips, HP numbers, telops, banners, the Program
-    /// Advance's names) and the screen's fades stay.
+    /// wait for the other player, next chip, and the banners that announce
+    /// something with the judge's numbers (`Battle::announcement_for`). The
+    /// field, what is over it (the navis' chips, HP numbers, the Program
+    /// Advance's banner and names) and the screen's fades stay.
     pub bare: bool,
     /// How far the camera is from the flat view (0) to the perspective one
     /// (1), while a host moves it from one to the other: none, where the

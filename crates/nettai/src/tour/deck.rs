@@ -9,6 +9,7 @@ use crate::battle::{BattleMusic, BattleStart, Play};
 use crate::screens::ScreenId;
 use crate::shell::App;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
+use nettai_battle::perspective::Announcement;
 use nettai_battle::custom::layer::Target;
 use nettai_battle::input::Keys;
 use nettai_frontend::deck::{Item, Kind};
@@ -145,11 +146,40 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         };
         add(SETTLE, to(false));
         shot(add, "last-custom");
+        // (Played on to a banner, for its picture.)
+        let told = |is: fn(Announcement) -> bool| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                let player = &mut b.stage.player;
+                for tick in 0..4_000 {
+                    if player.deck_items().iter().any(|i| matches!(i.kind, Kind::Banner(says) if is(says))) {
+                        break;
+                    }
+                    // (The hand sent, and the buster in the fight: the judge has a winner.)
+                    let key = if player.deck_items().iter().any(|i| i.kind == Kind::Ok) { Keys::START } else { Keys::B };
+                    player.tick(if tick % 8 < 2 { key } else { Keys::empty() });
+                }
+            })
+        };
+        add(SETTLE, told(|says| says == Announcement::FinalTurn));
+        shot(add, "last-banner");
         add(SETTLE, to(true));
         add(3000, Box::new(|_, _, _| {}));
         shot(add, "last-fight");
-        add(12_000, Box::new(|_, _, _| {}));
-        shot(add, "last-over");
+        add(SETTLE, told(|says| says == Announcement::TimeUp));
+        shot(add, "last-time-up");
+        add(SETTLE, told(|says| matches!(says, Announcement::Judge { rolls: false, .. })));
+        shot(add, "last-judge");
+        // (On their way, one after another: the winner's half over the other's, and the result over both.)
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        add(SETTLE, told(|says| matches!(says, Announcement::Judge { ruled: true, .. })));
+        for name in ["last-sweep0", "last-sweep1", "last-sweep2", "last-sweep3", "last-sweep4", "last-sweep5", "last-sweep6", "last-sweep7"] {
+            add(40, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-{name}-{lang}-{size}")))));
+        }
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
+        add(SETTLE, told(|says| matches!(says, Announcement::Draw | Announcement::Result(_))));
+        shot(add, "last-result");
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

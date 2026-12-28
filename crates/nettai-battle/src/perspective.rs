@@ -37,13 +37,52 @@
 //!   simulation runs the local side's console's; the other console's view
 //!   is drawn from it, `kinds::player::entry`).
 
-use crate::battle::{Battle, BattleResult, RoundEnd, fight};
+use crate::battle::{Battle, BattleResult, RoundEnd, fight, mode};
 use crate::object::{ObjectFlags, ObjectRef, Sight};
-use crate::content::{BannerId, Telops};
+use crate::content::{BannerId, BannerRole, Telops};
 use crate::setup::SetScore;
 use crate::dimming::telop_banner;
 use crate::hud::{Banner, Telop, TelopHidden};
 use nettai_content_api::ChipHandle;
+
+/// What the flow tells a player between its fights: what its banners and the
+/// damage judge say, for a host that says it its own way
+/// ([`Battle::announcement_for`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Announcement {
+    /// A later round of a set starts: its number.
+    Round(u8),
+    /// A turn starts, and the last.
+    Turn(u8),
+    FinalTurn,
+    /// The last turn's time is up: the judge comes.
+    TimeUp,
+    /// The damage judge: the damage the viewer's side took and the other's.
+    /// While it `rolls` they are any numbers; once it has `ruled` the numbers
+    /// have been read, and the result is next.
+    Judge { taken: [u16; 2], rolls: bool, ruled: bool },
+    Result(ResultWords),
+    Draw,
+}
+
+/// What a round's result says to a player.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultWords {
+    /// The viewer won: by their navi's name, or on the judge's ruling, or by
+    /// the other navi's deletion.
+    NaviWins,
+    YouWin,
+    EnemyDeleted,
+    /// The viewer lost: their navi deleted, or on the judge's ruling.
+    NaviDeleted,
+    YouLose,
+}
+
+impl ResultWords {
+    pub fn won(self) -> bool {
+        matches!(self, ResultWords::NaviWins | ResultWords::YouWin | ResultWords::EnemyDeleted)
+    }
+}
 
 /// A telop as one player's console shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +326,67 @@ impl Battle {
         let id = self.banner_for(viewer)?;
         let decided = matches!(self.fight.state, fight::WIN | fight::LOSE);
         (decided && id == self.result_banner(viewer, self.round.winner == viewer)).then_some(id)
+    }
+
+    /// What the banner on `viewer`'s console announces, from its first tick
+    /// to its last; none where there is none, or it is no announcement (a
+    /// telop's, a Program Advance's). The judge's is its own state's.
+    pub fn banner_announces(&self, viewer: u8) -> Option<Announcement> {
+        let id = self.banner_for(viewer)?;
+        let is = |role| self.roles().try_banner(role) == Some(id);
+        if self.result_banner_for(viewer).is_some() {
+            let navi = self.content.navi(self.stats[viewer as usize & 1].navi);
+            return Some(Announcement::Result(match self.round.winner == viewer {
+                true if id == navi.win_banner => ResultWords::NaviWins,
+                true if is(BannerRole::WinJudged) => ResultWords::YouWin,
+                true => ResultWords::EnemyDeleted,
+                false if id == navi.lose_banner => ResultWords::NaviDeleted,
+                false => ResultWords::YouLose,
+            }));
+        }
+        [
+            (BannerRole::RoundStart, Announcement::Round(self.round.round)),
+            (BannerRole::TurnStart, Announcement::Turn(self.round.turn)),
+            (BannerRole::FinalTurn, Announcement::FinalTurn),
+            (BannerRole::Draw, Announcement::Draw),
+            (BannerRole::Judge, self.judge_for(viewer)),
+        ]
+        .into_iter()
+        .find_map(|(role, says)| is(role).then_some(says))
+    }
+
+    /// What `viewer` is told now: the banner's, until it slides out, or while
+    /// the time is up and the judge runs, theirs, up to the result's banner.
+    pub fn announcement_for(&self, viewer: u8) -> Option<Announcement> {
+        let f = &self.fight;
+        if self.round.mode == mode::FIGHTING {
+            if f.state == fight::JUDGE {
+                let starts = f.sub == 0 || f.init == 0 || (f.judge.state <= 4 && f.judge.step == 0);
+                return Some(if starts { Announcement::TimeUp } else { self.judge_for(viewer) });
+            }
+            // (The tick between the judge and the result it rules.)
+            if matches!(f.state, fight::WIN | fight::LOSE | fight::DRAW) && f.init == 0 && self.banner.id == self.roles().try_banner(BannerRole::Judge) {
+                return Some(self.judge_for(viewer));
+            }
+        }
+        self.banner_announces(viewer).filter(|_| self.banner_block_for(viewer).step < 8)
+    }
+
+    /// The round is decided, or its time is up: nothing more is played in it.
+    pub fn is_decided(&self) -> bool {
+        match self.round.mode {
+            mode::FIGHTING => matches!(self.fight.state, fight::WIN | fight::LOSE | fight::DRAW | fight::JUDGE),
+            m => m == mode::FADE_OUT,
+        }
+    }
+
+    fn judge_for(&self, viewer: u8) -> Announcement {
+        let j = &self.fight.judge;
+        let ruled = j.state == 8 || j.step == 8;
+        let rolls = !ruled && (j.sub != 8 || !j.sub_init);
+        // (`Judge::damage` has side 1's first.)
+        let of = |side: u8| if rolls { j.rolled[side as usize & 1] } else { j.damage[1 - (side as usize & 1)] };
+        Announcement::Judge { taken: [of(viewer), of(viewer ^ 1)], rolls, ruled }
     }
 
     /// The ticks `side`'s player still has to cut in on the other side's chip,
