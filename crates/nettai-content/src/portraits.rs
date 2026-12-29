@@ -31,7 +31,7 @@ pub struct Portraits {
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Portrait {
-    pub picture: Numbered,
+    pub picture: Picture,
     #[serde(flatten)]
     pub shown: Shown,
     /// Of a figure, pixels in white parts of its own with lines about them, which would be taken for its paper.
@@ -56,7 +56,7 @@ pub struct Portrait {
 #[serde(deny_unknown_fields, default)]
 pub struct Plate {
     /// The picture it is in, where it isn't the entry's, and the head there as it is.
-    pub picture: Option<Numbered>,
+    pub picture: Option<Picture>,
     pub head: Option<Head>,
     /// What that picture is.
     pub kind: PlateKind,
@@ -102,12 +102,14 @@ pub enum EyeColor {
     Red,
 }
 
-/// One of the collection's pictures: its set and its number there (`nettai_extract::gallery`).
+/// Where a picture is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Numbered {
-    pub set: String,
-    pub number: usize,
+#[serde(untagged, deny_unknown_fields)]
+pub enum Picture {
+    /// One of the collection's: its set and its number there (`nettai_extract::gallery`).
+    Numbered { set: String, number: usize },
+    /// A PNG file of the game's pack, by its path in the pack's folder: one the collection's second volume lacks.
+    File { file: String },
 }
 
 /// The middle of a head in its picture, and how many pixels are as tall as its place (a whole figure's: as it is).
@@ -201,6 +203,15 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
                 r.error(&at, format!("{key}: its focus {focus} is not from 0 to 1"));
             }
         }
+        let pictures = portraits.plates.iter().filter_map(|(key, plate)| Some((key, plate.picture.as_ref()?)));
+        let own = portraits.navis.iter().chain(&portraits.forms).chain(&portraits.alternates).chain(portraits.buttons.values().flatten());
+        for (key, picture) in pictures.chain(own.map(|(key, portrait)| (key, &portrait.picture))) {
+            if let Picture::File { file } = picture
+                && !nettai_files::is_file(&dir.join(&game).join(file))
+            {
+                r.error(&at, format!("{key}: there is no {game}/{file}"));
+            }
+        }
         let all = portraits.navis.iter().chain(&portraits.forms).chain(&portraits.alternates).chain(portraits.buttons.values().flatten());
         for (key, portrait) in all {
             if let Err(e) = portrait.check() {
@@ -240,5 +251,7 @@ mod tests {
             assert!(of(wrong).unwrap().is_err(), "{wrong}");
         }
         assert!(of("tall = 3").is_err());
+        let file = parse("[navis]\nx = { picture = { file = \"portraits/x.png\" }, head = { middle = [5, 4], tall = 2 }, ground = 0 }", FILE).unwrap();
+        assert_eq!(file.navis["x"].picture, Picture::File { file: "portraits/x.png".into() });
     }
 }

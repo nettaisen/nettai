@@ -6,12 +6,13 @@
 //! ([`Portraits::want`]), and what its places show of it is kept.
 
 use crate::builds::pictures::DARK_MEGAMAN;
-use nettai_content::portraits::{EyeColor, Head, Numbered, Plate, PlateKind, Portrait, Shown, FACE};
+use nettai_content::portraits::{EyeColor, Head, Picture, Plate, PlateKind, Portrait, Shown, FACE};
 use nettai_extract::gallery::Gallery;
 use nettai_render::chip_pictures::ChipPictures;
 use nettai_render::figures::{self, Drawn, Headed, Shape};
 use nettai_render::pictures::Image;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -69,6 +70,8 @@ type Unpack = Box<dyn Fn(&Portraits) + Send + Sync>;
 
 /// A game's portraits.
 pub struct Portraits {
+    /// The game's pack, whose files some of the pictures are.
+    pack: PathBuf,
     /// Which picture is whose.
     table: nettai_content::portraits::Portraits,
     gallery: Option<Arc<Gallery>>,
@@ -86,7 +89,7 @@ impl Portraits {
             log::warn!("{}'s portraits: {why}", game.name);
             Default::default()
         });
-        Portraits { table, gallery: game.gallery.clone(), illustrations: game.graphics.collection.illustrations.clone(), chips: game.chip_pictures.clone(), sources: Default::default(), unpacked: Default::default() }
+        Portraits { pack: game.dir.join(&game.name), table, gallery: game.gallery.clone(), illustrations: game.graphics.collection.illustrations.clone(), chips: game.chip_pictures.clone(), sources: Default::default(), unpacked: Default::default() }
     }
 
     fn entry(&self, whose: Whose) -> Option<&Portrait> {
@@ -320,10 +323,13 @@ impl Portraits {
         sources.entry(format!("{whose:?}")).or_default().clone()
     }
 
-    /// The collection's picture, whole.
-    fn picture(&self, gallery: &Gallery, Numbered { set, number }: &Numbered) -> Option<Image> {
-        let file = gallery.picture(*self.illustrations.get(set)?, *number)?;
-        file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("picture {number} of {set}: {why}")).ok()
+    /// The collection's picture, or the pack's, whole.
+    fn picture(&self, gallery: &Gallery, picture: &Picture) -> Option<Image> {
+        let file = match picture {
+            Picture::Numbered { set, number } => gallery.picture(*self.illustrations.get(set)?, *number)?,
+            Picture::File { file } => nettai_files::read(self.pack.join(file)).map_err(|e| e.to_string()),
+        };
+        file.and_then(|f| nettai_extract::chip_art::whole(&f)).map_err(|why| log::warn!("{picture:?}: {why}")).ok()
     }
 
     fn source(&self, gallery: &Gallery, whose: Whose) -> Option<Source> {
