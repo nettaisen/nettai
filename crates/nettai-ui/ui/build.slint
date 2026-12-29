@@ -40,6 +40,13 @@ export struct SheetProgram {
     copies: int,
 }
 
+// A patch card a build has: its name, and the card as it was printed (empty: the collection's pictures aren't there, or
+// aren't shown).
+export struct SheetCard {
+    name: string,
+    picture: image,
+}
+
 // A build's NaviCust board as its editor draws it (`NavicustView`): the square drawn, the board's own cells in it, and the
 // command line's row (-1: none).
 export struct SheetBoard {
@@ -109,7 +116,7 @@ export struct BuildSheet {
     // The patch cards' names, in the list's order (EXE4's in their slots') (`patch-cards`: the build has them, as it
     // has a NaviCust).
     patch-cards: bool,
-    cards: [string],
+    cards: [SheetCard],
     // The auto battle data's lists, in the game's order (none: the build has no such data).
     auto-battle: [SheetList],
     // How many of the folder's entries have a chip, and its chips, each code of one once, in the folder's order.
@@ -698,6 +705,53 @@ component PartLines inherits VerticalLayout {
     }
 }
 
+// A build's patch cards, `columns` to a row, each as it was printed with its name under it; the names alone where there
+// are no pictures.
+component PrintedCards inherits Rectangle {
+    in property <[SheetCard]> cards;
+    in property <int> columns;
+    property <bool> printed: root.cards.length > 0 && root.cards[0].picture.width > 0;
+    property <length> column: (self.width + 10px) / root.columns;
+    property <length> picture-height: !root.printed ? 0px : (root.column - 10px) * root.cards[0].picture.height / max(1, root.cards[0].picture.width);
+    property <length> pitch: root.printed ? root.picture-height + 28px : 23px;
+    out property <length> shown-height: root.cards.length == 0 ? 19px : ceil(root.cards.length / root.columns) * root.pitch - 4px;
+    if root.cards.length == 0: Text {
+        x: 0;
+        text: @tr("None");
+        color: Theme.dim;
+        font-family: Theme.body;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    for card[i] in root.cards: Rectangle {
+        x: mod(i, root.columns) * root.column;
+        y: floor(i / root.columns) * root.pitch;
+        width: root.column - 10px;
+        height: root.pitch - 4px;
+        Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: root.picture-height;
+            source: card.picture;
+        }
+
+        Text {
+            x: 0;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 19px;
+            text: card.name;
+            color: Theme.text;
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 // The chosen build on Play (docs/design/app-ui.md §6, "The build overview"): its navi as a poster at the left, the
 // build's name over it and its HP at its foot; at the right its forms beside the buttons the screen puts there
 // (`tools`), its other stats in a line of boxes, and under them its folder, its partners, and its NaviCust, abilities, bugs,
@@ -739,20 +793,17 @@ export component BuildPoster inherits Rectangle {
     property <length> parts-top: root.party-top + root.party-height;
     // (With nothing on the board it isn't there: "None" says so.)
     property <bool> has-board: root.build.navicust && root.build.programs.length > 0;
-    // The parts, two wide columns: the NaviCust and the abilities, then the bugs and the patch cards, each in the first
-    // place free where one before it isn't there.
+    // The parts: the NaviCust beside the abilities and the bugs under them, two wide columns (without a NaviCust the
+    // bugs are beside the abilities), and the patch cards under both.
     property <length> half: (root.room - 8px - 20px) / 2;
     property <length> second: root.half + 20px;
     property <bool> has-bugs: root.build.bugs.length > 0;
     property <length> navicust-height: !root.build.navicust ? 0px : !root.has-board ? 19px : max(122px, programs.preferred-height);
-    property <length> first-height: max(root.navicust-height, abilities.preferred-height, !root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px);
-    property <length> next-y: root.first-height + 24px + 16px;
-    property <bool> has-next: root.build.patch-cards || (root.build.navicust && root.has-bugs);
     property <length> abilities-x: root.build.navicust ? root.second : 0px;
-    property <length> bugs-x: root.build.navicust ? 0px : root.second;
-    property <length> bugs-y: root.build.navicust ? root.next-y : 0px;
-    property <length> cards-x: root.build.navicust && root.has-bugs ? root.second : 0px;
-    property <length> parts-height: root.first-height + (!root.has-next ? 0px : 40px + max(root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px, root.build.patch-cards ? cards.preferred-height : 0px));
+    property <length> bugs-y: root.build.navicust ? abilities.preferred-height + 38px : 0px;
+    property <length> first-height: max(root.navicust-height, abilities.preferred-height, !root.has-bugs ? 0px : root.bugs-y + bugs.preferred-height);
+    property <length> cards-y: root.first-height + 40px;
+    property <length> parts-height: root.first-height + (root.build.patch-cards ? 40px + cards.shown-height : 0px);
     property <length> auto-top: root.parts-top + 24px + root.parts-height + 14px;
     property <length> auto-height: root.build.auto-battle.length == 0 ? -6px : 22px + lists.preferred-height + 8px;
     // What there is but the rows, and with them.
@@ -1109,7 +1160,7 @@ export component BuildPoster inherits Rectangle {
             }
 
             Label {
-                x: root.bugs-x;
+                x: root.second;
                 y: root.parts-top + root.bugs-y;
                 width: root.half;
                 height: 14px;
@@ -1118,7 +1169,7 @@ export component BuildPoster inherits Rectangle {
             }
 
             bugs := PartLines {
-                x: root.bugs-x;
+                x: root.second;
                 y: root.parts-top + root.bugs-y + 24px;
                 width: root.half;
                 height: self.preferred-height;
@@ -1128,21 +1179,22 @@ export component BuildPoster inherits Rectangle {
             }
 
             Label {
-                x: root.cards-x;
-                y: root.parts-top + root.next-y;
+                x: 0;
+                y: root.parts-top + root.cards-y;
                 width: root.half;
                 height: 14px;
                 visible: root.build.patch-cards;
                 text: I18n.upper(@tr("Patch cards"));
             }
 
-            cards := PartLines {
-                x: root.cards-x;
-                y: root.parts-top + root.next-y + 24px;
-                width: root.half;
-                height: self.preferred-height;
+            cards := PrintedCards {
+                x: 0;
+                y: root.parts-top + root.cards-y + 24px;
+                width: root.room - 8px;
+                height: self.shown-height;
                 visible: root.build.patch-cards;
-                items: root.build.cards;
+                columns: 4;
+                cards: root.build.cards;
             }
 
             Label {
@@ -1256,7 +1308,9 @@ export component BuildOverview inherits Rectangle {
     property <length> bugs-top: root.abilities-top + root.part-height(abilities.height);
     property <length> navicust-top: root.bugs-top + root.part-height(bugs.height);
     property <length> cards-top: root.navicust-top + (root.build.navicust ? root.part-height(root.build.programs.length == 0 ? 16px : programs.height) : 0px);
-    property <length> auto-top: root.cards-top + (root.build.patch-cards ? root.part-height(cards.height) : 0px);
+    property <length> auto-top: root.cards-top + (root.build.patch-cards ? root.part-height(root.printed ? 22px + printed-cards.shown-height : max(16px, cards.shown-height)) : 0px);
+    // (With pictures the cards have the column's width, under their name.)
+    property <bool> printed: root.build.cards.length > 0 && root.build.cards[0].picture.width > 0;
     // (The auto battle data: its name, a line of its own, then its lists, a line each, and 4 more under the last.)
     property <length> auto-height: root.build.auto-battle.length == 0 ? 0px : 23px + lists.height;
     out property <length> column-height: root.auto-top + root.auto-height;
@@ -1502,12 +1556,24 @@ export component BuildOverview inherits Rectangle {
             label: @tr("Patch cards");
         }
 
-        cards := PartWords {
+        cards := PrintedCards {
             x: root.words-x;
-            y: root.cards-top;
+            y: root.cards-top - 1px;
             width: root.column-width - root.words-x;
-            visible: root.build.patch-cards;
-            items: root.build.cards;
+            height: self.shown-height;
+            visible: root.build.patch-cards && !root.printed;
+            columns: 1;
+            cards: root.build.cards;
+        }
+
+        printed-cards := PrintedCards {
+            x: 0;
+            y: root.cards-top + 22px;
+            width: root.column-width;
+            height: self.shown-height;
+            visible: root.printed;
+            columns: root.single ? 2 : 3;
+            cards: root.build.cards;
         }
 
         // (The auto battle data's lists, each its name in the game's words and its chips, a line each.)
