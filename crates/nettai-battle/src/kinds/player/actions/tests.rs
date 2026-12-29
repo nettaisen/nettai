@@ -649,6 +649,8 @@ fn a_counter_hit_takes_no_mood() {
             tick(&mut b, p0, p1, Keys::empty());
         }
         assert_eq!(b.objects.get(p1).hp, 920);
+        // (Told of a counter hit alone, as the attacker's.)
+        assert_eq!(b.message.map(|m| m.message), in_window.then_some(crate::hud::Message::CounterHit(0)));
         (b.stats[0].mood, b.stats[1].mood)
     };
     // An ordinary hit wears the target's mood by the hit parameter.

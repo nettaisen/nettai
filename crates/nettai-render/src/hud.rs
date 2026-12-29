@@ -1079,7 +1079,7 @@ pub fn draw<'a>(
     let one_line = late && !text.lays_out_strings();
     let message = b.message.map(|m| {
         let line = match m.message {
-            nettai_battle::hud::Message::CounterHit => TEXT_COUNTER_HIT,
+            nettai_battle::hud::Message::CounterHit(_) => TEXT_COUNTER_HIT,
         };
         (line, m.ticks == nettai_battle::hud::MessageLine::SHOWN_TICKS - 1)
     });
@@ -1100,8 +1100,9 @@ pub fn draw<'a>(
         keep_to(seat, Anchor::TOP, (&mut *layer, &mut *scratch), list, text);
     }
     // The message under the gauge (`sub_801E270`: 17 glyphs from column 7;
-    // the game's place), which every console shows.
-    if let Some((line, first)) = message.filter(|_| seat.draws_shared()) {
+    // the game's place), which every console shows. (A bare frame's host
+    // says it.)
+    if let Some((line, first)) = message.filter(|_| seat.draws_shared() && pieces.own) {
         let (column, row, width) = hud.layout.message;
         let over = (one_line && !first).then_some(timer_line);
         draw_text_under(layer, text, hud, text_palette, line, over, (column as i32, row as i32, width as usize), problems);

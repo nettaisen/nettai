@@ -347,7 +347,7 @@ fn counter_hit_bookkeeping(b: &mut Battle, r: ObjectRef) {
     coll_mut(b, r).counter_timer = 0;
     // Unless the battle is over: the HUD's "COUNTER HIT!" and a sound.
     if !b.is_battle_over() {
-        b.show_message(crate::hud::Message::CounterHit);
+        b.show_message(crate::hud::Message::CounterHit(opp));
         b.sound(crate::content::SoundRole::CounterHit);
     }
 }

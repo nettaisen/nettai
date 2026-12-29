@@ -237,10 +237,11 @@ impl Glides {
     }
 }
 
-/// The telops under the plates: one that goes leaves the way it came, up under its plate, over [`bands::LEAVE`].
+/// The telops under the plates, and a counter hit's plate: one that goes leaves over [`bands::LEAVE`], a telop the way
+/// it came, up under its plate.
 #[derive(Default)]
 struct Telops {
-    up: [Option<(Item, Option<Instant>)>; 2],
+    up: [Option<(Item, Option<Instant>)>; 3],
     /// The ticks the chip just used has left of its showing, and how many have come over another still up: each comes
     /// as the first did, the same chip again too.
     left: u8,
@@ -248,6 +249,15 @@ struct Telops {
 }
 
 impl Telops {
+    /// Which of them an item is.
+    fn of(kind: Kind) -> Option<usize> {
+        match kind {
+            Kind::Telop(k) => Some(k as usize),
+            Kind::CounterHit(_) => Some(2),
+            _ => None,
+        }
+    }
+
     /// Tells in `items` a chip just used from the one it came over: `left`, its ticks left.
     fn count(&mut self, items: &mut [Item], left: u8) {
         // (A few more are a rollback's.)
@@ -260,10 +270,10 @@ impl Telops {
         }
     }
 
-    /// Keeps in `items` a telop on its way out, and says how far out each side's is.
-    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 2] {
+    /// Keeps in `items` a telop on its way out, and says how far out each is.
+    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 3] {
         std::array::from_fn(|k| {
-            if let Some(i) = items.iter().find(|i| i.kind == Kind::Telop(k as u8)) {
+            if let Some(i) = items.iter().find(|i| Telops::of(i.kind) == Some(k)) {
                 self.up[k] = Some((*i, None));
                 return 0.0;
             }
@@ -286,7 +296,7 @@ const BESIDE: usize = CARDS + 10;
 const FORMS: usize = BESIDE + 6;
 const PAD: usize = FORMS + 8;
 const REST: usize = PAD + 4;
-const ROWS: usize = REST + 9;
+const ROWS: usize = REST + 10;
 
 /// The row each item has: its own, or for the cards and the buttons its slot's, or for the forms and the pad its place among them.
 fn rows(items: &[Item]) -> Vec<Option<usize>> {
@@ -320,6 +330,7 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Telop(k) => Some(REST + 4 + k as usize),
             Kind::Description => Some(REST + 6),
             Kind::SwitchesLeft => Some(REST + 7),
+            Kind::CounterHit(_) => Some(REST + 9),
             // (Their own lists: `bands`, `dimming`.)
             Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) | Kind::AttacksAfter(_) => None,
         })
@@ -465,6 +476,7 @@ impl DeckState {
             .zip(moved)
             .map(|(i, moved)| match i.kind {
                 Kind::Telop(k) => (i, (0.0, -14.0 * gone[k as usize], 1.0 - gone[k as usize])),
+                Kind::CounterHit(_) => (i, (0.0, 0.0, 1.0 - gone[2])),
                 _ => (i, moved),
             })
             .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, part: if matches!(i.kind, Kind::Gauge | Kind::Clock) { part } else { (0.0, 1.0) }, over: !room.touch && on(self.over, i), down: on(self.down, i) })
@@ -770,6 +782,10 @@ impl DeckState {
                 out.picture = i.chip.map(|c| pictures.telop(c, made.redrawn.is_some(), size, k == 0)).unwrap_or_default();
                 out.redrawn = made.redrawn.is_some();
                 DeckKind::Telop
+            }
+            Kind::CounterHit(who) => {
+                out.on = who == 1;
+                DeckKind::CounterHit
             }
             Kind::Clock => DeckKind::Clock,
             Kind::Gauge => DeckKind::Gauge,

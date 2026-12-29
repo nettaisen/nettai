@@ -86,6 +86,9 @@ msgstr "{} 已刪除"
 msgid "You lose"
 msgstr "你輸了"
 
+msgid "Counter hit"
+msgstr "反擊命中"
+
 msgid "Damage taken"
 msgstr "受到的傷害"
 

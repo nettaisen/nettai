@@ -65,6 +65,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   place at once and comes the same way, the same chip again too (`Telops::count`). It comes lit in its side's color, down
   onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
   at once). A chip that dims the battle has the band of 2.0.1.
+- **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
+  of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
+  say). It comes from their side, and a slash goes out to each end of it.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own

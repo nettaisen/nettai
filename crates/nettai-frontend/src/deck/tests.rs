@@ -1370,6 +1370,17 @@ fn the_strip_changes_with_the_banner() {
     }
 }
 
+/// A counter hit is told clear of the other player's telop and of the plates, in every shape.
+#[test]
+fn a_counter_hit_is_clear_of_the_other_players_telop() {
+    for (shape, width, height) in [(Shape::Wide, 1280.0, 800.0), (Shape::Wide, 1920.0, 620.0), (Shape::Sideways, 640.0, 400.0), (Shape::Sideways, 853.0, 533.0), (Shape::Upright, 390.0, 800.0)] {
+        let places = Room { shape, width, height, touch: false }.places(0);
+        let (told, telop) = (places.counter, places.telops[1]);
+        assert!(told.right() <= telop.x || told.y >= telop.bottom(), "{shape:?} {width}");
+        assert!(told.x >= 0.0 && told.right() <= width && told.y >= places.foe.bottom(), "{shape:?} {width}");
+    }
+}
+
 /// A turn's banner is on the middle line of a dimming chip's band, in every shape.
 #[test]
 fn banners_share_a_middle_line() {

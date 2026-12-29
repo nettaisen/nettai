@@ -73,6 +73,11 @@ impl Place {
         Place { y: self.y + (self.h - h) / 2.0, h, ..*self }
     }
 
+    /// A place `w` wide on the same middle.
+    fn widened(&self, w: f32) -> Place {
+        Place { x: self.x + (self.w - w) / 2.0, w, ..*self }
+    }
+
     pub fn holds(&self, x: f32, y: f32) -> bool {
         (self.x..self.right()).contains(&x) && (self.y..self.bottom()).contains(&y)
     }
@@ -123,6 +128,8 @@ pub enum Kind {
     /// user's plate (0 the player's, 1 the other's). Which it is its telop said
     /// (`Dimming`).
     AttacksAfter(u8),
+    /// A counter hit, by who landed it (0 the player, 1 the other).
+    CounterHit(u8),
     /// The turn, written on the gauge.
     Clock,
     /// The custom gauge, the strip at the top (`most` 0: it has nothing to
@@ -360,6 +367,8 @@ struct Places {
     switches_left: Place,
     /// The chip just used, under each plate.
     telops: [Place; 2],
+    /// Where a counter hit is told, between the telops.
+    counter: Place,
     description: Place,
     /// Where a banner goes, over the field: a host has it across its window.
     banner: Place,
@@ -397,6 +406,7 @@ impl Room {
                     switches: [at(x, 76.0, 104.0, 34.0), at(x + 108.0, 76.0, 104.0, 34.0)],
                     switches_left: at(x + 216.0, 76.0, 16.0, 34.0),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
+                    counter: at(w / 2.0, 90.0, 0.0, 50.0).widened(460.0),
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                     dimming,
                     banner: dimming.middle_line((h * 0.12).clamp(60.0, 96.0)),
@@ -410,6 +420,7 @@ impl Room {
                 let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
                 // (The warning has room at its side.)
                 let strip = (w - 2.0 * (m + 188.0 + WARNING + 2.0 * STRIP_GAP)).min(340.0);
+                let counter = (w - 2.0 * (m + 238.0)).clamp(200.0, 340.0);
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
@@ -429,6 +440,8 @@ impl Room {
                     switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
                     switches_left: at(m + 192.0, 56.0, 16.0, 44.0),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
+                    // (Clear of the other player's: left of the middle where there is no room there.)
+                    counter: at((w / 2.0 - counter / 2.0).min(w - m - 238.0 - counter), 62.0, counter, 40.0),
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
                     // (The field is up to the plates here: over its first row.)
                     dimming,
@@ -456,6 +469,8 @@ impl Room {
                     switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
                     switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
+                    // (Under them.)
+                    counter: at(w / 2.0, 150.0, 0.0, 42.0).widened(300.0),
                     description: at(m, h - 548.0, w - 2.0 * m, 92.0),
                     dimming,
                     banner: dimming.middle_line(64.0),
@@ -813,6 +828,9 @@ impl Deck {
         }
         if let Some(used) = b.used_chip_for(side) {
             say(Kind::Telop(1), places.telops[1], true, Some(used.chip), used.damage, used.bonus, used.doubled, false);
+        }
+        if let Some(nettai_battle::hud::MessageLine { message: nettai_battle::hud::Message::CounterHit(who), .. }) = b.message {
+            out.push(Item::new(Kind::CounterHit(u8::from(who != side & 1)), places.counter));
         }
         if let Some(who) = b.cutting_in() {
             out.push(Item::new(Kind::CutIn(u8::from(who != side & 1)), places.dimming));

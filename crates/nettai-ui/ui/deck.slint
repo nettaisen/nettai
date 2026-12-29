@@ -34,6 +34,7 @@ export enum DeckKind {
     menu,
     description,
     telop,
+    counter-hit,
     // A row with no piece now.
     nothing,
 }
@@ -1428,6 +1429,94 @@ component Telop inherits Rectangle {
     }
 }
 
+// A plate whose ends lean, `lean` of its width.
+component Leaning inherits Path {
+    in property <length> lean;
+    property <float> wide: root.width / 1px;
+    property <float> high: root.height / 1px;
+    property <float> in: root.lean / 1px;
+    viewbox-width: root.wide;
+    viewbox-height: root.high;
+    MoveTo { x: root.in; y: 0; }
+    LineTo { x: root.wide; y: 0; }
+    LineTo { x: root.wide - root.in; y: root.high; }
+    LineTo { x: 0; y: root.high; }
+    Close { }
+}
+
+// A counter hit, in the color of who landed it (`on`: the other player): it comes from their side, and a slash goes out
+// to each end of it.
+component CounterHit inherits Rectangle {
+    in property <DeckItem> item;
+    property <bool> theirs: root.item.on;
+    property <color> side: BandColors.lit(root.theirs ? BandTone.theirs : BandTone.mine);
+    property <length> lean: root.height * 0.45;
+    property <length> slash: root.height * 0.22;
+    property <length> gap: root.height * 0.2;
+    property <length> ends: root.slash + root.gap;
+    property <int> nth;
+    changed theirs => {
+        root.nth += 1;
+    }
+    comes := Pulse {
+        at-start: true;
+        seq: root.nth;
+        duration: Theme.set-piece;
+    }
+
+    property <float> early: max(0, comes.v * 2 - 1);
+    x: (root.theirs ? 60px : -60px) * root.early * root.early;
+    for right in [false, true]: Leaning {
+        property <length> out: 26px * comes.v * comes.v;
+        x: right ? root.width - self.width + self.out : -self.out;
+        width: root.slash + root.lean;
+        height: root.height;
+        lean: root.lean;
+        fill: root.side;
+    }
+
+    plate := Leaning {
+        x: root.ends;
+        width: root.width - 2 * root.ends;
+        height: root.height;
+        lean: root.lean;
+        fill: root.side;
+    }
+
+    said := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: I18n.upper(@tr("Counter hit"));
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: root.height * 0.76;
+    }
+
+    Text {
+        x: plate.x;
+        width: plate.width;
+        height: root.height;
+        text: said.text;
+        color: white;
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        font-size: said.font-size * min(1, (plate.width - 2 * root.lean) / max(1px, said.preferred-width));
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    // (White, off it, as a telop's.)
+    Leaning {
+        x: plate.x;
+        width: plate.width;
+        height: root.height;
+        lean: root.lean;
+        visible: comes.v > 0;
+        fill: root.side.mix(white, 1 - root.early);
+        opacity: min(1, comes.v * 1.15);
+    }
+}
+
 // The strip at the top: the custom gauge, lit whole once it is full. The turn is written on it (`Clock`). While the
 // player chooses, arrows light in turn toward the turn; once they have, the arrows are dim and still.
 component Gauge inherits Rectangle {
@@ -2317,6 +2406,9 @@ export component DeckPiece inherits Rectangle {
         item: root.item;
     }
     if root.kind == DeckKind.me || root.kind == DeckKind.foe: Status {
+        item: root.item;
+    }
+    if root.kind == DeckKind.counter-hit: CounterHit {
         item: root.item;
     }
     if root.kind == DeckKind.telop: Telop {

@@ -2854,7 +2854,7 @@ mod tests {
         let hidden_after = |time_up: u8| {
             let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(1000)), testing::content());
             b.round.alive = [1, 1];
-            b.show_message(crate::hud::Message::CounterHit);
+            b.show_message(crate::hud::Message::CounterHit(0));
             for tick in 0..crate::hud::MessageLine::SHOWN_TICKS {
                 assert!(b.message.is_some() && !b.hud_hidden.defensive_marks, "tick {tick}");
                 if tick == 30 {

@@ -155,8 +155,9 @@ pub struct Warning {
 /// more: the multiple deletions of virus battles).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// "COUNTER HIT!" (`sub_801E270`).
-    CounterHit,
+    /// "COUNTER HIT!" (`sub_801E270`), and the side that landed it (which
+    /// the game doesn't say; a host can).
+    CounterHit(u8),
 }
 
 /// A message every console shows for a second (HUD task bit 8).
