@@ -40,7 +40,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   beside the strip, its ends leaning as the strip's and the plate's corner do; HP that goes a little at a time, as a
   worn-out navi's, it keeps up with. The gauge has a line over and under it alone, from the
   player's red to the opponent's blue whatever it shows, and what it shows and its words fade over to the next: full it is
-  a still green, as Custom under it is what pulses. The head is in the emotion's colors, as the game's emotion window has
+  the game's, green with stripes going by, white for a moment as it fills up. The head is in the emotion's colors, as the game's emotion window has
   them, and in Beast Over the strip says so.
 - **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
