@@ -399,6 +399,19 @@ pub fn on_black(i: &Image) -> Image {
     out
 }
 
+/// A figure over `ground`, all of it opaque.
+pub fn grounded(i: &Image, ground: [u8; 3]) -> Image {
+    let mut out = i.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        let cover = f32::from(p[3]) / 255.0;
+        for (v, g) in p.iter_mut().zip(ground) {
+            *v = (f32::from(*v) * cover + f32::from(g) * (1.0 - cover)) as u8;
+        }
+        p[3] = 255;
+    }
+    out
+}
+
 /// A figure without its smoke: what is less than all but there is not.
 pub fn unsmoked(i: &Image) -> Image {
     let mut out = i.clone();

@@ -430,26 +430,50 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             );
             shot(add, name);
         }
-        // (And EXE6's Beast Out, a turn of it and the next: what is left of it is told.)
-        for (custom, name) in [("beast-custom", "beast0"), ("beast-custom1", "beast1")] {
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    // (`NETTAI_TOUR_DECK=beast_out`: EXE6's Beast Out, its turns, and Beast Over after them.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "beast_out") {
+        // (In motion, and the strip's own changes a frame at a time: full, the custom screen's opening, and its close.)
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        let frames = |add: &mut dyn FnMut(u64, Step), name: &'static str, count: usize| {
+            for k in 0..count {
+                add(40, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-{name}{k:02}-{lang}-{size}")))));
+            }
+        };
+        for (turn, (custom, name)) in
+            [("beast-custom", "beast0"), ("beast-custom1", "beast1"), ("beast-custom2", "beast2"), ("beast-custom3", "beast3"), ("beast-custom4", "beast4")].into_iter().enumerate()
+        {
+            let full: Step = Box::new(|_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                b.stage.player.set_training(nettai_frontend::driver::Training { full_gauge: true, ..Default::default() });
+            });
+            add(SETTLE, full);
+            if turn == 1 {
+                frames(add, "full", 12);
+            }
             add(
-                SETTLE,
+                1500,
                 Box::new(|_, app, _| {
                     let mut app = app.borrow_mut();
                     let Some(b) = app.shell.battle.as_mut() else { return };
-                    let player = &mut b.stage.player;
-                    player.set_training(nettai_frontend::driver::Training { full_gauge: true, ..Default::default() });
-                    for tick in 0..2_000 {
-                        if player.deck_items().iter().any(|i| i.kind == Kind::Ok && !i.dim) {
-                            break;
-                        }
-                        player.tick(if tick % 8 < 2 { Keys::L } else { Keys::empty() });
+                    for keys in [Keys::L, Keys::L, Keys::empty()] {
+                        b.stage.player.tick(keys);
                     }
                 }),
             );
+            if turn == 1 {
+                frames(add, "open", 24);
+            }
+            add(2500, Box::new(|_, _, _| {}));
             shot(add, custom);
             add(SETTLE, click(|i| matches!(i.kind, Kind::Button(_)) && !i.dim, 0));
-            add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+            add(3000, click(|i| i.kind == Kind::Ok, 0));
+            if turn == 1 {
+                frames(add, "close", 40);
+            }
             add(9000, Box::new(|_, _, _| {}));
             shot(add, name);
         }

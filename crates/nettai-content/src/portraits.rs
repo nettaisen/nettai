@@ -40,6 +40,9 @@ pub struct Portrait {
     /// Of a figure, pixels in the paper within it that has no lines about it.
     #[serde(default)]
     pub paper: Vec<[u32; 2]>,
+    /// Of a scene, it is a figure drawn for black, which is too light without.
+    #[serde(default)]
+    pub black: bool,
     /// The closer part shown where a small face goes.
     #[serde(default)]
     pub face: Option<Head>,

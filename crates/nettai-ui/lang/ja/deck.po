@@ -16,6 +16,12 @@ msgstr "ダストシュート"
 msgid "Beast Out"
 msgstr "ビーストアウト"
 
+msgid "Beast Over"
+msgstr "ビーストオーバー"
+
+msgid "Beast"
+msgstr "ビースト"
+
 msgid "Arm Change"
 msgstr "アームチェンジ"
 

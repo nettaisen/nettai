@@ -35,7 +35,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   navi's emotion is in the plate: its color on the border and behind the head, its name on a strip under the head. In
   Full Synchro the head is in blues but for its eyes. The opponent's plate shows only what the field does of theirs, Full
   Synchro while its aura is seen. The opponent's name isn't on the battle at all. The turns left in beast form
-  are diamonds by the head, hollow as they are spent, as a party's switches are.
+  are at the strip's end, only while in one (BEAST with no emotion to name), to its last turn's 0; before it they are on
+  Beast Out's button, which is Beast Over's, with its own art, once they are spent. The HP's bar is at the plate's foot
+  beside the strip, its ends leaning as the strip's and the plate's corner do; HP that goes a little at a time, as a
+  worn-out navi's, it keeps up with. The gauge has no line of its own, and what it shows and its words fade over to the
+  next.
 - **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.

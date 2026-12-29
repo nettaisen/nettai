@@ -266,6 +266,7 @@ export global DeckWords {
             : name == "redeal" ? @tr("Shuffle")
             : name == "scrap" ? @tr("Dust chute")
             : name == "beast_out" ? @tr("Beast Out")
+            : name == "beast_over" ? @tr("Beast Over")
             : name == "arm_change" ? @tr("Arm Change")
             : name == "capsule_1" || name == "capsule_2" ? @tr("Capsule")
             : plain;
@@ -1251,41 +1252,63 @@ component Plate inherits Rectangle {
     }
 }
 
-// How much of its HP a navi has left, from its own side's end; the other end leans.
+// A band at a plate's foot, both its ends leaning as the plate's cut corner does, `part` of it from its own side's end.
+component FootBand inherits Path {
+    in property <bool> theirs;
+    in property <float> part: 1;
+    property <float> wide: root.width / 1px;
+    property <float> high: root.height / 1px;
+    property <float> to: (root.wide - root.high) * root.part;
+    // (Its own side's end square: the plate's edge is there.)
+    in property <bool> square;
+    viewbox-width: root.wide;
+    viewbox-height: root.high;
+    MoveTo { x: root.theirs ? root.wide - (root.square ? 0 : root.high) : root.square ? 0 : root.high; y: 0; }
+    LineTo { x: root.theirs ? root.wide - root.high - root.to : root.high + root.to; y: 0; }
+    LineTo { x: root.theirs ? root.wide - root.to : root.to; y: root.high; }
+    LineTo { x: root.theirs ? root.wide : 0; y: root.high; }
+    Close { }
+}
+
+// How much of its HP a navi has left, from its own side's end.
 component HpBar inherits Rectangle {
     in property <DeckItem> item;
     in property <bool> theirs;
-    property <length> left: self.width * (root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0);
-    background: Plates.bar;
+    property <float> left: root.item.value > 0 && root.item.most > 0 ? clamp(root.item.value / root.item.most, 0.004, 1) : 0;
+    // (Both are off at once to where they go: HP that goes a little at a time, as a worn-out navi's, starts them anew each
+    // time, and one slow to start would never get there.)
+    property <float> shown: root.left;
+    animate shown {
+        duration: Theme.quick;
+        easing: ease-out;
+    }
     // (What was just lost, going after it.)
-    Rectangle {
-        x: root.theirs ? parent.width - self.width : 0px;
-        width: root.left;
-        background: Theme.bad;
-        animate width {
-            duration: 3 * Theme.settle;
-            easing: ease-in;
-        }
+    property <float> trail: root.left;
+    animate trail {
+        duration: 3 * Theme.settle;
+        easing: ease-out;
+    }
+    FootBand {
+        width: 100%;
+        height: 100%;
+        theirs: root.theirs;
+        fill: Plates.bar;
     }
 
-    Rectangle {
-        x: root.theirs ? parent.width - self.width : 0px;
-        width: root.left;
-        background: root.item.tone == 2 ? Theme.bad : Theme.good;
-        animate width {
-            duration: Theme.quick;
-        }
+    if root.trail > 0: FootBand {
+        width: 100%;
+        height: 100%;
+        theirs: root.theirs;
+        part: root.trail;
+        fill: Theme.bad;
     }
 
-    Path {
-        x: root.theirs ? 0px : parent.width - self.width;
-        y: 0;
-        width: min(8px, root.height);
-        height: parent.height + 1px;
-        viewbox-width: 8;
-        viewbox-height: 8;
-        fill: Plates.ink;
-        commands: root.theirs ? "M 0 0 L 8 8 L 0 8 Z" : "M 8 0 L 8 8 L 0 8 Z";
+    if root.shown > 0: FootBand {
+        width: 100%;
+        height: 100%;
+        theirs: root.theirs;
+        part: root.shown;
+        fill: root.item.tone == 2 ? Theme.bad : Theme.good;
     }
 }
 
@@ -1322,6 +1345,11 @@ component Status inherits Rectangle {
     property <length> upper: root.height * 0.7;
     property <length> pad: root.small ? 9px : 11px;
     property <length> head-width: (root.height - 3px) * 96 / 51;
+    // (At its foot: the strip under the head, and past it the HP's bar.)
+    property <bool> counts: root.mine && root.item.picked > 0;
+    property <bool> named: (root.item.moody && root.item.more != "") || root.counts;
+    property <length> foot: root.small ? 12px : 15px;
+    property <length> strip: root.head-width;
     Plate {
         theirs: !root.mine;
         cut: root.small ? 8px : 10px;
@@ -1329,7 +1357,7 @@ component Status inherits Rectangle {
         if root.item.moody: Rectangle {
             x: root.mine ? 1px : parent.width - self.width - 1px;
             y: 1px;
-            width: root.head-width * 1.5;
+            width: root.head-width * 1.2;
             height: parent.height - 2px;
             background: root.mine ? @linear-gradient(90deg, root.item.mood-line.with-alpha(0.75) 0%, root.item.mood-line.with-alpha(0) 100%) : @linear-gradient(270deg, root.item.mood-line.with-alpha(0.75) 0%, root.item.mood-line.with-alpha(0) 100%);
         }
@@ -1347,41 +1375,56 @@ component Status inherits Rectangle {
             image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
         }
 
-        if root.item.moody && root.item.more != "": Rectangle {
+        // (The emotion's name; and while the navi is in a form that lasts so many turns, those left, at its end.)
+        if root.named: Rectangle {
+            property <length> cell: root.small ? 15px : 19px;
             x: root.mine ? 1px : parent.width - self.width - 1px;
-            y: root.height - self.height;
-            width: root.head-width * 0.93;
-            height: root.small ? 12px : 15px;
-            Path {
+            y: root.height - self.height - 1px;
+            width: root.strip;
+            height: root.foot;
+            FootBand {
                 width: 100%;
                 height: 100%;
-                viewbox-width: 88;
-                viewbox-height: 14;
-                fill: root.item.mood-line;
-                commands: root.mine ? "M 0 0 L 88 0 L 81 14 L 0 14 Z" : "M 0 0 L 88 0 L 88 14 L 7 14 Z";
+                theirs: !root.mine;
+                square: true;
+                fill: root.item.moody ? root.item.mood-line : Theme.p1;
             }
 
             Line {
-                x: root.mine ? 4px : 9px;
-                width: parent.width - 13px;
+                x: root.mine ? 4px : root.foot * 0.7;
+                width: parent.width - 4px - root.foot * 0.7 - (root.counts ? parent.cell + 1px : 0px);
                 height: parent.height;
-                text: I18n.upper(root.item.more);
-                color: root.item.mood-ink;
+                text: I18n.upper(root.item.moody && root.item.more != "" ? root.item.more : @tr("Beast"));
+                color: root.item.moody ? root.item.mood-ink : white;
                 size: root.small ? 9px : 10.5px;
                 least: 6px;
                 font-weight: Theme.display-bold;
                 horizontal-alignment: center;
             }
-        }
 
-        // (The turns left in a form that has so many, as the party's switches are.)
-        count := SwitchesLeft {
-            item: root.item;
-            visible: root.mine;
-            x: head.x + head.width + (root.item.redrawn ? (root.small ? -4px : 0px) : 3px);
-            y: 3px;
-            width: 12px;
-            height: root.upper - 4px;
+            if root.counts: Rectangle {
+                x: parent.width - self.width - 3px;
+                y: 1.5px;
+                width: parent.cell + self.height;
+                height: parent.height - 3px;
+                FootBand {
+                    width: 100%;
+                    height: 100%;
+                    fill: Plates.ink;
+                }
+
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.item.uses;
+                    color: white;
+                    font-family: Theme.display;
+                    font-size: root.small ? 10px : 12px;
+                    font-weight: Theme.display-bold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
 
         hp := Text {
@@ -1459,11 +1502,11 @@ component Status inherits Rectangle {
         }
 
         HpBar {
-            // (From where the head is gone.)
-            property <length> beside: (root.item.redrawn ? root.head-width * 0.96 : root.pad);
-            x: root.mine ? self.beside : root.pad - 1px;
-            y: root.height * 0.71;
-            width: parent.width - self.beside - root.pad + 1px;
+            // (From where the head is gone, its end along the strip's.)
+            property <length> beside: root.item.redrawn || root.named ? root.strip - self.height + 2px : root.pad;
+            x: root.mine ? self.beside : root.pad;
+            y: root.height - 1px - (root.foot + self.height) / 2;
+            width: parent.width - self.beside - root.pad;
             height: root.small ? 7px : 9px;
             theirs: !root.mine;
             item: root.item;
@@ -1721,69 +1764,94 @@ component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
     property <bool> ready: root.full >= 1 && !root.item.last;
-    property <color> lit: Plates.lit;
-    property <color> deep: #0f8f46;
-    // (Upright, where it is lowest, it touches no plate.)
-    property <bool> apart: root.height < 23px;
-    property <color> line: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : root.item.on ? Theme.line : Plates.edge;
-    animate line {
-        duration: Theme.quick;
+    // (What it had last, for as long as that takes to fade.)
+    property <float> kept;
+    property <bool> kept-ready;
+    property <bool> kept-last;
+    function keep() {
+        if (root.full > 0) {
+            root.kept = root.full;
+            root.kept-ready = root.ready;
+            root.kept-last = root.item.last;
+        }
     }
+    changed full => {
+        root.keep();
+    }
+    init => {
+        root.keep();
+    }
+    property <float> lit: root.full > 0 ? 1 : 0;
+    property <float> green: (root.full > 0 ? root.ready : root.kept-ready) ? 1 : 0;
+    property <float> points: root.item.on ? 1 : 0;
+    property <float> quiet: root.item.dim ? 1 : 0;
+    animate lit, green, points, quiet {
+        duration: DeckView.motion ? Theme.settle : 0ms;
+        easing: ease-in-out;
+    }
+    background: Plates.ink;
+    // (Off the rail's edges, so that its colors don't meet the plates'.)
     Rectangle {
-        y: 0;
-        width: parent.width;
-        height: 100%;
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
         clip: true;
-        background: root.ready ? root.deep : Plates.ink;
-        // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
-        if root.ready: Path {
-            property <length> stripe: parent.height * 1.5;
-            x: DeckView.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
-            y: 0;
-            width: self.stripe * 41;
-            height: parent.height;
-            viewbox-width: 984;
-            viewbox-height: 16;
-            fill: root.lit;
-            commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z";
-        }
-        // (Clear under the turn, leaning as they do.)
-        if root.ready: turn-ground := Path {
-            property <float> lean: self.height / 1px * 0.75;
-            x: (parent.width - self.width) / 2;
-            width: 116px;
-            height: parent.height;
-            viewbox-width: self.width / 1px;
-            viewbox-height: self.height / 1px;
-            fill: root.deep;
-            MoveTo { x: turn-ground.lean; y: 0; }
-            LineTo { x: turn-ground.width / 1px; y: 0; }
-            LineTo { x: turn-ground.width / 1px - turn-ground.lean; y: turn-ground.height / 1px; }
-            LineTo { x: 0; y: turn-ground.height / 1px; }
-            Close { }
-        }
-
-        if !root.ready: Rectangle {
+        if root.lit > 0: Rectangle {
             x: 0;
-            width: parent.width * root.full;
-            background: root.item.last ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
-            Rectangle {
-                x: parent.width - self.width;
-                width: min(2px, parent.width);
-                background: root.item.last ? Theme.bad : #d6fbff;
+            width: parent.width * (root.full > 0 ? root.full : root.kept);
+            opacity: root.lit;
+            clip: true;
+            background: (root.full > 0 ? root.item.last : root.kept-last) ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
+            // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and
+            // round.)
+            if root.green > 0: Rectangle {
+                opacity: root.green;
+                clip: true;
+                background: #0f8f46;
+                Path {
+                    property <length> stripe: parent.height * 1.5;
+                    x: DeckView.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
+                    y: 0;
+                    width: self.stripe * 60;
+                    height: parent.height;
+                    viewbox-width: 1440;
+                    viewbox-height: 16;
+                    fill: Plates.lit;
+                    commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z M984 16 L996 0 L1008 0 L996 16 Z M1008 16 L1020 0 L1032 0 L1020 16 Z M1032 16 L1044 0 L1056 0 L1044 16 Z M1056 16 L1068 0 L1080 0 L1068 16 Z M1080 16 L1092 0 L1104 0 L1092 16 Z M1104 16 L1116 0 L1128 0 L1116 16 Z M1128 16 L1140 0 L1152 0 L1140 16 Z M1152 16 L1164 0 L1176 0 L1164 16 Z M1176 16 L1188 0 L1200 0 L1188 16 Z M1200 16 L1212 0 L1224 0 L1212 16 Z M1224 16 L1236 0 L1248 0 L1236 16 Z M1248 16 L1260 0 L1272 0 L1260 16 Z M1272 16 L1284 0 L1296 0 L1284 16 Z M1296 16 L1308 0 L1320 0 L1308 16 Z M1320 16 L1332 0 L1344 0 L1332 16 Z M1344 16 L1356 0 L1368 0 L1356 16 Z M1368 16 L1380 0 L1392 0 L1380 16 Z M1392 16 L1404 0 L1416 0 L1404 16 Z M1416 16 L1428 0 L1440 0 L1428 16 Z";
+                }
+
+                // (Clear under the turn, leaning as they do.)
+                turn-ground := Path {
+                    property <float> lean: self.height / 1px * 0.75;
+                    x: (parent.width - self.width) / 2;
+                    width: 116px;
+                    height: parent.height;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    fill: #0f8f46;
+                    MoveTo { x: turn-ground.lean; y: 0; }
+                    LineTo { x: turn-ground.width / 1px; y: 0; }
+                    LineTo { x: turn-ground.width / 1px - turn-ground.lean; y: turn-ground.height / 1px; }
+                    LineTo { x: 0; y: turn-ground.height / 1px; }
+                    Close { }
+                }
             }
         }
-        if root.item.on: Rectangle {
-            // (From clear of the words to the bar's ends, as many as there is room for.)
-            property <length> clear: root.item.turns-left > 0 ? 82px : 58px;
-            property <length> room: self.width / 2 - self.clear - 6px;
+
+        if root.points > 0: Rectangle {
+            // (From clear of the words, whatever they are, to the bar's ends, as many as there is room for.)
+            property <length> clear: 82px;
+            property <length> room: self.width / 2 - self.clear - 3px;
             property <int> each: max(0, floor((self.room - 7px) / 14px) + 1);
             property <length> step: self.each > 1 ? (self.room - 7px) / (self.each - 1) : 14px;
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
-            property <float> at: mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1;
+            property <float> at: DeckView.motion ? mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1 : 0;
+            opacity: root.points;
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);
                 property <bool> right: mod(i, 2) == 1;
+                property <float> shine: DeckView.motion ? max(0.25, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.25, 1 - self.out * 0.12);
                 x: parent.width / 2 + (self.right ? parent.clear + self.out * parent.step : -7px - parent.clear - self.out * parent.step);
                 y: (parent.height - self.height) / 2;
                 width: 7px;
@@ -1791,43 +1859,10 @@ component Gauge inherits Rectangle {
                 viewbox-width: 7;
                 viewbox-height: 12;
                 fill: Theme.action;
-                opacity: root.item.dim ? 0.25 : DeckView.motion ? max(0.25, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.25, 1 - self.out * 0.12);
+                opacity: self.shine + (0.25 - self.shine) * root.quiet;
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
         }
-        full-now := Pulse {
-            seq: root.ready ? 1 : 0;
-            duration: Theme.set-piece;
-        }
-
-        Rectangle {
-            visible: root.ready && full-now.v > 0;
-            background: white;
-            opacity: full-now.v;
-        }
-
-    }
-
-    Rectangle {
-        y: 0;
-        width: parent.width;
-        height: 1.5px;
-        background: root.line;
-    }
-
-    Rectangle {
-        y: parent.height - 1.5px;
-        width: parent.width;
-        height: 1.5px;
-        background: root.line;
-    }
-
-    if root.apart: Rectangle {
-        y: 0;
-        width: parent.width;
-        height: 100%;
-        border-width: 1.5px;
-        border-color: root.line;
     }
 }
 
@@ -1850,12 +1885,47 @@ component SweepEdge inherits Rectangle {
 // The turn, on the gauge's tab. Before its turn begins, how many are left.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
+    // (What it says of, whose words change at once as its seconds go.)
+    property <int> of: root.item.turns-left > 0 ? -root.item.turns-left : root.item.last ? (root.item.on || root.item.most == 0 || root.item.seconds > 0 ? 1000 : 1001) : root.item.value;
+    property <string> says: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
+    property <color> ink: root.item.last && root.item.turns-left > 0 ? Theme.bad : Theme.text;
+    // (The words before, which go before these come.)
+    property <int> last-of;
+    property <string> last-says;
+    property <color> last-ink;
+    property <string> was;
+    property <color> was-ink;
+    property <int> times;
+    function told() {
+        if (root.of != root.last-of) {
+            root.was = root.last-says;
+            root.was-ink = root.last-ink;
+            root.last-of = root.of;
+            root.times += 1;
+        }
+        root.last-says = root.says;
+        root.last-ink = root.ink;
+    }
+    init => {
+        root.last-of = root.of;
+        root.told();
+    }
+    changed says => {
+        root.told();
+    }
+    turns := Pulse {
+        seq: root.times;
+        duration: DeckView.motion ? 2 * Theme.settle : 0ms;
+    }
+
     Line {
         x: 6px;
         width: parent.width - 12px;
         height: parent.height;
-        text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
+        // (Till the change is seen, what it said.)
+        text: turns.v > 0.5 || root.of != root.last-of ? (root.of != root.last-of ? root.last-says : root.was) : root.says;
+        color: turns.v > 0.5 || root.of != root.last-of ? (root.of != root.last-of ? root.last-ink : root.was-ink) : root.ink;
+        opacity: turns.v > 0 ? abs(turns.v - 0.5) * 2 : 1;
         size: root.height >= 26px ? 16px : 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
@@ -1968,7 +2038,7 @@ component SwitchPiece inherits Rectangle {
             x: root.from;
             y: root.height - root.bar - 5px;
             width: parent.width - root.from - 9px;
-            height: 100%;
+            height: root.bar;
             visible: root.item.most > 0;
             item: root.item;
         }

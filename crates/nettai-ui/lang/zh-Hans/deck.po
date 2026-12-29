@@ -16,6 +16,12 @@ msgstr "垃圾槽"
 msgid "Beast Out"
 msgstr "野兽出笼"
 
+msgid "Beast Over"
+msgstr "野兽暴走"
+
+msgid "Beast"
+msgstr "野兽"
+
 msgid "Arm Change"
 msgstr "手臂变换"
 

@@ -338,7 +338,10 @@ impl Portraits {
             Shown::Scene { .. } if let Some(Head { middle: [x, y], tall }) = head => {
                 Source::Scene { image: Arc::new(figures::part(image, x - tall as i32, y - tall as i32 / 2, 2 * tall, tall)), focus: 0.5 }
             }
-            Shown::Scene { r#box: [l, t, r, b], focus } => Source::Scene { image: Arc::new(figures::part(image, l as i32, t as i32, r - l, b - t)), focus },
+            Shown::Scene { r#box: [l, t, r, b], focus } => {
+                let part = figures::part(image, l as i32, t as i32, r - l, b - t);
+                Source::Scene { image: Arc::new(if entry.black { figures::grounded(&figures::on_black(&part), INK) } else { part }), focus }
+            }
             Shown::Figure { middle, tall, ground, solid, smoke } => {
                 let face = entry.face.filter(|_| head.is_none()).map_or(0, |face| face.middle[0] - middle[0]);
                 let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
@@ -349,6 +352,9 @@ impl Portraits {
         })
     }
 }
+
+/// The ground of a figure drawn for black: a plate's, the window's `Plates.ink`.
+const INK: [u8; 3] = [0x07, 0x0d, 0x20];
 
 /// Whether a pixel in an eye's oval is the eye's, not the skin's or the helmet's beside it.
 fn is_eye(color: EyeColor, [r, g, b]: [i32; 3]) -> bool {

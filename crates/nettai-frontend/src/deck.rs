@@ -438,8 +438,9 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
-                    switches_left: at(m + 193.0, 56.0, 12.0, 44.0),
+                    switches: [at(m, 56.0, 86.0, 44.0), at(m + 90.0, 56.0, 86.0, 44.0)],
+                    // (No wider than the plate: past it are the picks over the navi.)
+                    switches_left: at(m + 177.0, 56.0, 11.0, 44.0),
                     menu: at(m, 115.0, GEAR, GEAR),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     // (Clear of the other player's: left of the middle where there is no room there.)

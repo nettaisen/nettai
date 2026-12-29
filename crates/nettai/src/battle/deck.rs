@@ -10,7 +10,7 @@ use crate::games::Names;
 use crate::input::{Acts, Bindings, Buttons, TouchPad, hand_act};
 use crate::nav::Rect;
 use nettai_battle::Battle;
-use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
+use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags, FormTraits};
 use nettai_battle::custom::layer::Target;
 use nettai_battle::perspective::{Announcement, ResultWords};
 use nettai_battle::kinds::player::emotion_name;
@@ -60,8 +60,6 @@ pub struct DeckState {
     plates: [Plated; 2],
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
-    /// The most its count has been: the turns the player had in a form that has so many.
-    counted: u8,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -145,6 +143,14 @@ pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
     };
     let stats = &b.stats[side as usize & 1];
     Plated { of: Some((stats.navi, stats.form)), mood: mood.to_string() }
+}
+
+/// Whether side `side`'s navi is in a form that lasts so many turns (EXE6's Beast forms, which have the target's marker), and
+/// didn't start the battle in one.
+fn counted_form(b: &Battle, side: u8) -> bool {
+    let stats = &b.stats[side as usize & 1];
+    let counted = |form| b.content.form(form).traits.contains(FormTraits::SHOWS_TARGET_MARKER);
+    counted(stats.form) && !counted(stats.starting_form)
 }
 
 /// An emotion's color on a plate, and that of its name on it, as the emotion window has it; none: it isn't said.
@@ -844,8 +850,8 @@ impl DeckState {
                 if let Some((window, shown)) = &self.emotion {
                     out.picture = shown.clone();
                     if let Some(count) = window.count {
-                        self.counted = self.counted.max(count);
-                        (out.uses, out.picked) = (self.counted as i32, (self.counted - count) as i32);
+                        // (Its last turn too, with none after it.)
+                        (out.uses, out.picked) = (count.into(), counted_form(b, side).into());
                     }
                 }
                 if let Some(head) = head {
@@ -885,8 +891,12 @@ impl DeckState {
             Kind::Chip => DeckKind::Chip,
             Kind::Button(button) => {
                 // (Its name, as the words go by; what it holds or would unite with is its picture.)
-                let name = &content.defs.button(button).name;
-                (out.text, out.more) = (name.as_str().into(), name.replace('_', " ").into());
+                let name = content.defs.button(button).name.as_str();
+                // (With no turns of Beast Out left it is Beast Over.)
+                let left = self.emotion.as_ref().and_then(|(window, _)| window.count);
+                let over = name == "beast_out" && left == Some(0);
+                let name = if over { "beast_over" } else { name };
+                (out.text, out.more) = (name.into(), name.replace('_', " ").into());
                 // (With nothing to unite with, its word alone.)
                 let nothing = name == "soul" && i.form.is_none();
                 if !nothing && i.form.is_none() && i.chip.is_none() {
@@ -897,6 +907,9 @@ impl DeckState {
                     let art = made.redrawn.and_then(|f| [Some(form), version].into_iter().flatten().find_map(|k| pictures.portrait(Whose::Button(name, k), button_shape(i.at, f))));
                     out.redrawn = art.is_some();
                     out.picture = art.unwrap_or_else(|| self.buttons.entry(button).or_insert_with(|| crate::builds::pictures::image(nettai_render::pictures::button(&made.graphics.game_graphics().view(), b, side, button))).clone());
+                }
+                if name == "beast_out" {
+                    out.uses = left.unwrap_or_default().into();
                 }
                 DeckKind::Button
             }
