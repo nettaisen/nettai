@@ -8,7 +8,7 @@ use crate::seq::Command as Ds;
 fn a_recipe_is_checked() {
     let with = |song: &str| Recipe::parse(&format!("[voices]\n[kit]\n[songs.1]\n{song}"), "g/remix.toml");
     assert!(with("levels = { t0v2 = 127, drums = 80, pad = 43 }\nparts.t1 = { program = 6 }\nparts.t1v7 = { program = 6 }").is_ok());
-    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "level = 1"] {
+    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "looped.t1 = { instrument = { program = 6 }, level = 9 }", "level = 1"] {
         assert!(with(wrong).unwrap_err().starts_with("g/remix.toml: "), "{wrong}");
     }
 }
@@ -110,6 +110,17 @@ fn a_recipe_gives_a_part_its_instrument_and_volume() {
     assert!(commands.contains(&Ds::Program(7)) && commands.contains(&Ds::Volume(33)));
 }
 
+/// A part goes to another instrument where the song's loop starts, each half with the loop.
+#[test]
+fn another_instrument_takes_the_loop() {
+    let recipe = recipe(", looped = { t0v0 = { instrument = { program = 74, shift = -24 }, level = 50 } }");
+    let (sequence, names) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
+    assert_eq!(names, ["t0v0 looped", "t0v0", "t0v0 copy", "drums"]);
+    assert_eq!(read(&sequence.tracks[0]), (vec![(48, 50, 48), (96, 52, 48)], Some((48, 192))));
+    assert_eq!(read(&sequence.tracks[1]), (vec![(0, 60, 48)], Some((48, 192))));
+    assert!(sequence.tracks[0].commands.contains(&Ds::Program(74)));
+}
+
 /// A note's echoes are as far under it as the DS game's, or held through.
 #[test]
 fn echoes_fall_away_or_are_held() {
@@ -187,7 +198,7 @@ fn the_instruments_play_every_recipe() {
         let file = nettai_content::index::content().join(game).join("remix.toml");
         let recipe = Recipe::parse(&std::fs::read_to_string(file).expect("the recipe reads"), game).expect("a recipe");
         let songs = || recipe.songs.values();
-        let instruments = recipe.voices.values().chain(songs().flat_map(|s| s.parts.values()));
+        let instruments = recipe.voices.values().chain(songs().flat_map(|s| s.parts.values().chain(s.looped.values().map(|l| &l.instrument))));
         for program in instruments.map(|i| i.program) {
             assert!(bank.region(program, 60).is_some(), "{game}: {program}");
         }

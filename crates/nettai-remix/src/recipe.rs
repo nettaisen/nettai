@@ -53,6 +53,15 @@ pub enum Drum {
     Key(u8),
 }
 
+/// What plays a part from its song's loop on.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Looped {
+    pub instrument: Instrument,
+    /// Its volume (0 to 127).
+    pub level: u8,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Song {
@@ -70,6 +79,9 @@ pub struct Song {
     /// program (`t1v7`), before the game's own.
     #[serde(default)]
     pub parts: BTreeMap<String, Instrument>,
+    /// Parts another instrument takes over where the song's loop starts, by track and program.
+    #[serde(default)]
+    pub looped: BTreeMap<String, Looped>,
     /// Each part's volume (0 to 127), by track and program; `drums`, `pad`.
     #[serde(default)]
     pub levels: BTreeMap<String, u8>,
@@ -125,6 +137,14 @@ impl Recipe {
         for (id, song) in &self.songs {
             if let Some(name) = song.parts.keys().find(|name| part(name).is_none()) {
                 return Err(format!("song {id}: {name} is no part (t1, t1v7)"));
+            }
+            for (name, looped) in &song.looped {
+                if !name.contains('v') || part(name).is_none() {
+                    return Err(format!("song {id}: {name} is no part of a program (t1v7)"));
+                }
+                if looped.level > 127 {
+                    return Err(format!("song {id}: {name}'s looped level {} is over 127", looped.level));
+                }
             }
             for (name, &level) in &song.levels {
                 if name != "drums" && name != "pad" && part(name).is_none() {

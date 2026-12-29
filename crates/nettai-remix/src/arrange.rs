@@ -189,7 +189,7 @@ pub fn arrange(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<Seque
 }
 
 /// The same, with what each of its tracks is: a part (`t1v7`), its delayed copy
-/// (`t1v7 copy`), `drums` or `pad`.
+/// (`t1v7 copy`), what takes it over (`t1v7 looped`), `drums` or `pad`.
 pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<(Sequence, Vec<String>)> {
     let plan = recipe.songs.get(&id)?;
     let score = score::read(sound, sound.song(SongId(id))?);
@@ -201,12 +201,21 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
         for note in part.notes.iter().filter(|n| n.kit_key.is_none()) {
             programs.entry(note.program).or_default().push(*note);
         }
-        for (program, notes) in programs {
+        let mut played: Vec<(String, Vec<Note>, Instrument, u8)> = Vec::new();
+        for (program, mut notes) in programs {
             let name = format!("t{n}v{program}");
+            // What another instrument takes over is a part of its own too.
+            if let Some((looped, start)) = plan.looped.get(&name).zip(part.loop_start) {
+                let rest = notes.split_off(notes.partition_point(|note| note.at < start));
+                played.push((format!("{name} looped"), rest, looped.instrument, looped.level));
+            }
             let named = plan.parts.get(&name).or_else(|| plan.parts.get(&format!("t{n}")));
             let Some(first) = notes.first() else { continue };
             let Some(&instrument) = named.or_else(|| recipe.voices.get(&score::voice_name(&first.voice))) else { continue };
             let own = plan.levels.get(&name).copied().unwrap_or(LEVEL);
+            played.push((name, notes, instrument, own));
+        }
+        for (name, notes, instrument, own) in played {
             let level = if instrument.role == Role::Bass { own } else { behind(own) };
             let notes = if instrument.join { joined(&notes, instrument.role, plan.lead_in * 2) } else { notes };
             let notes = if instrument.held { held(&notes, plan.lead_in * 2) } else { notes };
