@@ -605,7 +605,7 @@ impl DeckState {
                 _ => (i, moved),
             })
             .map(|(i, (dx, dy, shows))| {
-                // (A card on the button that holds it goes with the button.)
+                // (The pointer is on a held card where it is on its button.)
                 let i = items.iter().find(|b| i.held && b.on && matches!(b.kind, Kind::Button(_))).unwrap_or(i);
                 Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) }
             })
@@ -617,11 +617,30 @@ impl DeckState {
         }
         let b = player.battle();
         let mut now = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
-        for ((item, moved), row) in of.0.iter().zip(&of.1).zip(rows(&of.0)) {
+        // (A card a button holds, and how much of its way there is left.)
+        let held = of.0.iter().zip(&of.1).find(|(i, _)| i.held).map(|(i, moved)| {
+            let from = of.0.iter().find(|b| b.kind == Kind::Blank && b.slot == i.slot).map_or(i.at, |b| b.at).middle();
+            let way = (from.0 - i.at.middle().0).hypot(from.1 - i.at.middle().1);
+            (i, if way > 0.0 { (moved.dx.hypot(moved.dy) / way).min(1.0) } else { 0.0 })
+        });
+        let of_held = |h: &Item, i: &Item| i.held || i.on && i.at == h.at && matches!(i.kind, Kind::Button(_));
+        for ((original, moved), row) in of.0.iter().zip(&of.1).zip(rows(&of.0)) {
             let Some(row) = row else { continue };
-            let mut item = self.item(b, side, item, &made, room, focus);
+            let mut item = self.item(b, side, original, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
+            // (It grows from its size in the hand to the button's, which goes from under it once it is there.)
+            if let Some((held, on_way)) = held.filter(|(h, _)| h.held && of_held(h, original)) {
+                if original.held {
+                    let from = of.0.iter().find(|i| i.kind == Kind::Blank && i.slot == held.slot).map_or(held.at, |i| i.at);
+                    item.width = held.at.w + (from.w - held.at.w) * on_way;
+                    item.x += (held.at.w - item.width) / 2.0;
+                    // (The button's focus is the card's once it is there.)
+                    item.focus = on_way == 0.0 && focus && of.0.iter().any(|i| !i.held && of_held(held, i) && i.focus);
+                } else if on_way == 0.0 {
+                    item.shows = 0.0;
+                }
+            }
             now[row] = item;
         }
         for (row, item) in now.into_iter().enumerate() {
@@ -981,18 +1000,21 @@ impl DeckState {
             Kind::Gauge => DeckKind::Gauge,
             Kind::Blank => DeckKind::Blank,
             Kind::Chip => {
-                // (It lights as it lands.)
+                // (One a button holds is chosen as a pick is. It lights as it lands.)
+                out.on = i.held;
                 out.value = i.slot.and_then(|s| self.glides.landed.get(&s)).map_or(0, |l| l.0);
                 DeckKind::Chip
             }
             Kind::Button(button) => {
-                // (Its name, as the words go by; what it would unite with is its picture. A chip it holds is a card on it.)
+                // (Its name, as the words go by; what it would unite with is its picture.)
                 let name = content.defs.button(button).name.as_str();
                 // (With no turns of Beast Out left it is Beast Over.)
                 let left = self.emotion.as_ref().and_then(|(window, _)| window.count);
                 let over = name == "beast_out" && left == Some(0);
                 let name = if over { "beast_over" } else { name };
                 (out.text, out.more) = (name.into(), name.replace('_', " ").into());
+                // (A chip it holds is a card in its place.)
+                out.on = false;
                 // (With nothing to unite with, its word alone.)
                 let nothing = name == "soul" && i.form.is_none();
                 if name == "soul" {

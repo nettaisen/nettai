@@ -487,6 +487,18 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             add(20, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-deal{k:02}-{lang}-{size}")))));
         }
         add(3000, Box::new(|_, _, _| {}));
+        // (The first key shows what is in focus: the button.)
+        add(
+            SETTLE,
+            Box::new(|_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                for keys in [Keys::RIGHT, Keys::empty()] {
+                    b.stage.player.tick(keys);
+                    b.stage.player.tick(keys);
+                }
+            }),
+        );
         shot(add, "used");
         add(3000, click(|i| i.kind == Kind::Ok, 0));
         add(3000, Box::new(|_, _, _| {}));

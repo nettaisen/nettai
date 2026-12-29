@@ -445,7 +445,8 @@ component Card inherits Rectangle {
     property <color> class: root.item.class == DeckClass.mega ? Theme.mega : root.item.class == DeckClass.giga ? Theme.giga : root.item.class == DeckClass.dark ? Theme.bug : Theme.line;
     property <bool> blank: root.item.kind == DeckKind.blank;
     // (Picked, it is wholly in the picks' color.)
-    property <bool> chosen: root.item.picked > 0;
+    // (And so is one a button holds.)
+    property <bool> chosen: root.item.picked > 0 || root.item.on;
     property <bool> narrow: self.width < 56px;
     // How far up it is (`DeckPiece`'s `lift`).
     in property <length> raised;
@@ -608,7 +609,7 @@ component Card inherits Rectangle {
         y: 3px;
         width: root.icon;
         height: root.icon;
-        visible: root.chosen;
+        visible: root.item.picked > 0;
         background: Theme.action-ink;
         Text {
             text: root.item.picked;
@@ -868,11 +869,7 @@ component DeckButton inherits Rectangle {
     property <bool> holds: root.tab && root.item.text != "";
     property <bool> picked: root.item.picked > 0;
     property <bool> chosen: root.picked || root.item.on || root.holds;
-    // (One that holds a chip is chosen as a pick is.)
-    property <bool> lit: root.picked || root.holds || (root.item.kind == DeckKind.button && root.item.on);
-    // Where what is on it ends: before the card of a chip it holds, which is at its end.
-    property <bool> marked: root.lit && !(root.item.kind == DeckKind.button && root.item.on);
-    property <length> end: root.item.kind == DeckKind.button && root.item.on ? root.width / 2 - 3px : root.width;
+    property <bool> lit: root.picked || root.holds;
     property <color> ink: root.lit ? Theme.action-ink : Theme.text;
     // (As `button_shape` has them: crates/nettai/src/battle/deck.rs.)
     property <bool> tall: self.height > 80px;
@@ -896,8 +893,7 @@ component DeckButton inherits Rectangle {
         over: root.item.over;
     }
 
-    // (With a card on it there is no room, nor need.)
-    if root.marked: Rectangle {
+    if root.lit: Rectangle {
         x: 4px;
         y: (root.head - self.height) / 2 + 0.5px;
         width: root.mark;
@@ -917,9 +913,9 @@ component DeckButton inherits Rectangle {
     }
 
     Line {
-        x: root.marked ? root.mark + 8px : 7px;
+        x: root.lit ? root.mark + 8px : 7px;
         y: 0.5px;
-        width: root.end - self.x - (uses.text != "" ? uses.width + 4px : 0px) - (hint.width > 0 ? hint.width + 9px : 4px);
+        width: parent.width - self.x - (uses.text != "" ? uses.width + 4px : 0px) - (hint.width > 0 ? hint.width + 9px : 4px);
         height: root.head;
         // (A form's and a chip's names as the game has them; the app's own words in capitals.)
         text: root.named ? root.word : I18n.upper(root.word);
@@ -943,7 +939,7 @@ component DeckButton inherits Rectangle {
     }
 
     hint := KeyHint {
-        x: root.end - self.width - 5px;
+        x: parent.width - self.width - 5px;
         y: (root.head - self.height) / 2 + 0.5px;
         size: 16px;
         key: root.item.key;
@@ -976,7 +972,7 @@ component DeckButton inherits Rectangle {
     if root.item.drawn: Sign {
         x: 1px;
         y: root.head;
-        width: min(root.art-width, root.end);
+        width: root.art-width;
         height: root.art-height;
         opacity: root.strength;
         of: root.item.text;

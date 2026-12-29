@@ -235,8 +235,8 @@ pub struct Item {
     /// A chip's: what one of the rules' buttons mixed into it (EXE5's
     /// capsules). That button, a card itself, has the chip's `picked`.
     pub mixed: Option<ChipHandle>,
-    /// A card's: a button holds its chip (EXE5's Arm Change), so it is on
-    /// the button, at its end, and in the hand there is none.
+    /// A card's: a button holds its chip (EXE5's Arm Change), so it is in
+    /// the button's place, all of it, and in the hand there is none.
     pub held: bool,
     /// The gauge's: how many panels of the field are the player's, and the
     /// other's.
@@ -931,10 +931,9 @@ impl Deck {
             let holds = out.iter().find(|i| i.on && matches!(i.kind, Kind::Button(_))).map(|i| i.at);
             let held = screen.hold.and_then(|h| out.iter_mut().find(|i| i.kind == Kind::Chip && i.slot == Some(h.chip)));
             if let Some((to, card)) = holds.zip(held) {
-                let at = Place { x: to.right() - card.at.w, y: to.y, ..card.at };
                 let left = Item { slot: card.slot, focus: card.focus, ..Item::new(Kind::Blank, card.at) };
                 let card = std::mem::replace(card, left);
-                out.push(Item { target: None, dim: false, focus: false, held: true, at, ..card });
+                out.push(Item { target: None, dim: false, focus: false, held: true, at: to, ..card });
             }
         }
         // The buttons at their end, from the foot up.
@@ -974,10 +973,12 @@ impl Deck {
                 Target::Form(k) => pressed_by(p, list.is_some(), Pressed::Form(k)),
                 _ => None,
             },
+            // (A held chip's is its button's.)
+            Kind::Chip if i.held => pressed_by(p, list.is_some(), Pressed::Slot((0..screen.slots.len() as u8).find(|&s| screen.button_slot(s).is_some_and(|b| screen.hold.is_some_and(|h| h.button == b)))?)),
             Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
-        for item in out.iter_mut().filter(|i| (takes || soon) && !i.held) {
+        for item in out.iter_mut().filter(|i| takes || soon) {
             item.key = keyed(item);
         }
         // What is being read, over the field's foot.

@@ -532,7 +532,7 @@ fn the_souls_buttons() {
                         assert!(arm.on && arm.chip == lent.chip, "{label}: {arm:?}");
                         // (Its card went there, and left its place in the hand.)
                         let at = |held: bool| item(&p, |i| i.slot == lent.slot && i.held == held).unwrap();
-                        assert!(at(true).chip == lent.chip && arm.at.holds(at(true).at.middle().0, at(true).at.middle().1), "{label}");
+                        assert!(at(true).chip == lent.chip && at(true).at == arm.at && at(true).key == arm.key, "{label}");
                         assert_eq!((at(false).kind, at(false).at), (Kind::Blank, lent.at), "{label}");
                         by.choose(&mut p, arm.target.unwrap());
                         assert!(!button(&p, "arm_change").unwrap().on, "{label}: released");
