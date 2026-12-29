@@ -3,7 +3,7 @@
 //! game's: how loud each is by band and moment, and its overtones.
 
 use crate::bank::{Bank, Envelope, Instrument, Region, Source, Wave};
-use crate::passages::PASSAGES;
+use crate::passages::{OVERTONES_2, OVERTONES_46, OVERTONES_81, PASSAGES};
 use std::f32::consts::TAU;
 
 /// The tones' rate. The DS game's are at 22 kHz too, and the grit of playing
@@ -94,8 +94,9 @@ struct Tone {
     together: bool,
     /// Where in its cycle each voice starts, in turns, when they aren't together (none listed: anywhere).
     starts: &'static [f32],
-    /// Another that sounds with it, all through.
-    with: Option<&'static Tone>,
+    /// How loud each overtone is on its own: seconds between moments, and each one's decibels from the first up. One
+    /// that has died away and come back the other way up, as two voices that part make it, is [`FLIPPED`] lower.
+    lines: Option<(f32, &'static [&'static [i8]])>,
     /// Where it loops from, in seconds, and how many of its lowest note's cycles a loop is: a short one throbs. (Else
     /// it loops where all its voices meet again.)
     turn: Option<(f32, usize)>,
@@ -148,6 +149,9 @@ const SWARM: &[(f32, f32)] = &[(0.0, 0.0), (-1.2, -1.0), (1.5, -1.0), (-2.8, -3.
 const STACK: &[(f32, f32)] = &[(-0.65, 0.0), (0.65, 0.0), (-1.3, -1.0), (1.3, -1.0), (-2.6, -8.0), (2.6, -8.0), (-3.25, -9.0), (3.25, -9.0)];
 
 /// A tone that holds, before an instrument says otherwise.
+/// (In [`Tone::lines`], where decibels stop at 60 down.)
+const FLIPPED: f32 = 64.0;
+
 const HELD: Tone = Tone {
     shape: Shape::Saw(1.0),
     notes: ONE,
@@ -163,7 +167,7 @@ const HELD: Tone = Tone {
     wobble: (0.0, 1.0),
     together: false,
     starts: &[],
-    with: None,
+    lines: None,
     turn: None,
     scatter: 0.0,
     swells: &[],
@@ -733,18 +737,18 @@ fn tone(program: u16) -> Option<Tone> {
         },
         // A saw, a little thick, that swells in.
         2 => Tone {
-            shape: Shape::Organ(&[0.0, -7.0, -15.0, -11.0, -12.5, -14.0, -17.5, -19.5, -19.5, -24.0, -23.5, -26.5, -24.0, -25.0, -26.0, -27.5, -28.0, -25.5, -28.5, -29.5, -29.5, -32.0, -32.0, -32.5, -35.0, -35.5, -35.0, -36.0, -35.5, -38.5, -40.0, -40.5, -41.5, -42.5, -42.0, -42.5, -44.0, -44.0, -43.5, -44.0, -44.5]),
-            voices: &[(-1.05, 0.0), (-1.62, -10.5), (-2.514, -13.3), (-1.223, -12.1)],
-            starts: &[0.0, 0.465, 0.612, 0.872],
+            shape: Shape::Organ(&[0.0; 41]),
+            voices: &[(0.0, 0.0)],
             stacked: true,
             whole: true,
-            phases: 20109,
+            phases: 7,
             scatter: 0.3,
-            pulse: 2.0,
-            rise: (0.05, -22.0),
-            bed: -70.0,
+            lines: Some((0.01022, OVERTONES_2)),
+            turn: Some((0.940, 110)),
+            rise: (0.002, -3.0),
             hiss: const { &[hiss(47.0, 116.0, (-37.0, -37.0), 1.0), hiss(116.0, 233.0, (-27.0, -27.0), 1.0), hiss(233.0, 466.0, (-36.0, -36.0), 1.0), hiss(466.0, 931.0, (-36.0, -36.0), 1.0), hiss(931.0, 1862.0, (-34.0, -34.0), 1.0), hiss(1862.0, 3725.0, (-28.0, -28.0), 1.0), hiss(3725.0, 7372.0, (-25.0, -25.0), 1.0)] },
-            level: -6.9,
+            bed: -70.0,
+            level: -5.8,
             ..HELD
         },
         // Squares that part and meet again.
@@ -760,35 +764,19 @@ fn tone(program: u16) -> Option<Tone> {
             level: -4.8,
             ..HELD
         },
-        // A distorted lead of two: one an octave under its key, the other an octave over, each parting at its own pace.
+        // A distorted lead, strongest an octave under its key and two over that.
         46 => Tone {
-            shape: Shape::Organ(&[-1.4, -4.5, -13.8, -70.0, -17.6, -19.0, -20.6, -70.0, -22.0, -24.0, -21.5, -70.0, -23.5, -28.5, -24.5, -70.0, -25.0, -29.0, -26.0, -70.0, -28.0, -29.0, -29.0, -70.0, -29.5, -29.5, -30.5, -70.0, -31.0, -30.0, -31.5, -70.0, -31.0, -31.5, -31.0, -70.0, -27.5, -32.0, -31.0, -70.0, -29.5, -33.0, -30.5, -70.0, -30.0, -32.5, -29.5, -70.0, -26.5, -32.5, -30.0, -70.0, -27.5, -33.0, -30.5, -70.0, -24.0, -33.0, -28.5, -70.0, -24.5, -33.5, -28.5, -70.0, -24.5, -34.0, -26.0, -70.0, -25.0, -35.0, -26.5, -70.0, -24.5, -31.5, -25.0, -70.0, -28.5, -34.0, -27.5, -70.0, -25.5, -36.0]),
+            shape: Shape::Organ(&[0.0; 82]),
             notes: &[(-12.0, 0.0)],
-            voices: &[(0.0, 0.0), (-1.376, -1.8), (1.307, -2.7)],
-            starts: &[0.0, 0.824, 0.734],
+            voices: &[(0.0, 0.0)],
             stacked: true,
             whole: true,
             phases: 7,
             scatter: 0.3,
-            bite: (7.5, 0.022),
-            curve: &[(2500.0, 0.0), (5000.0, 2.0)],
-            with: Some(&Tone {
-                shape: Shape::Organ(&[0.0, -7.5, -14.7, -15.0, -15.0, -16.5, -20.5, -20.5, -18.5, -22.0, -21.0, -23.0, -23.0, -21.0, -21.5, -22.5, -23.0, -23.0, -24.0, -24.5]),
-                notes: &[(12.0, 0.0)],
-                voices: &[(0.0, 0.0), (2.442, -3.6), (0.307, -2.7), (2.007, -2.9), (1.619, -7.8)],
-                starts: &[0.0, 0.942, 0.496, 0.704, 0.8],
-                stacked: true,
-                whole: true,
-                phases: 7,
-                scatter: 0.3,
-                bite: (7.5, 0.022),
-                curve: &[(2500.0, 0.0), (5000.0, 2.0)],
-                bed: -90.0,
-                rise: (0.002, -8.0),
-                ..HELD
-            }),
+            lines: Some((0.01022, OVERTONES_46)),
             turn: Some((0.511, 31)),
             rise: (0.002, -8.0),
+            curve: &[(5000.0, 0.0), (7000.0, 4.0)],
             bed: -50.0,
             level: -5.2,
             ..HELD
@@ -811,18 +799,18 @@ fn tone(program: u16) -> Option<Tone> {
         },
         // A thick saw.
         81 => Tone {
-            shape: Shape::Organ(&[0.0, -4.5, -3.0, -6.0, -5.5, -10.0, -11.0, -11.0, -11.0, -13.0, -14.0, -14.5, -16.5, -17.0, -18.5, -19.0, -21.0, -22.5, -24.5, -24.5, -26.5, -27.5, -29.5, -30.5, -30.5, -32.0, -32.5, -32.5, -33.0, -33.0, -33.0]),
-            voices: &[(2.096, 0.0), (1.537, -14.5), (1.052, -10.4), (1.144, -9.3)],
-            starts: &[0.0, 0.289, 0.38, 0.209],
+            shape: Shape::Organ(&[0.0; 33]),
+            voices: &[(0.0, 0.0)],
             stacked: true,
             whole: true,
             phases: 7,
             scatter: 0.3,
-            pulse: 2.0,
-            rise: (0.01, -6.0),
-            bed: -70.0,
+            lines: Some((0.02044, OVERTONES_81)),
+            turn: Some((0.886, 182)),
+            rise: (0.002, -3.0),
             hiss: const { &[hiss(25.0, 62.0, (-36.0, -36.0), 1.0), hiss(62.0, 123.0, (-41.0, -41.0), 1.0), hiss(123.0, 247.0, (-37.0, -37.0), 1.0), hiss(247.0, 493.0, (-36.0, -36.0), 1.0), hiss(493.0, 986.0, (-33.0, -33.0), 1.0), hiss(986.0, 1973.0, (-29.0, -29.0), 1.0), hiss(1973.0, 3904.0, (-22.0, -22.0), 1.0)] },
-            level: -9.5,
+            bed: -70.0,
+            level: -8.9,
             ..HELD
         },
         // An orchestra's hit.
@@ -929,17 +917,8 @@ impl Tone {
     /// Its first `len` samples.
     fn start(&self, len: usize) -> Wave {
         let len = self.fall.map_or(len, |f| len.min((f.end * RATE as f32) as usize));
-        let mut data = self.sound(len, self.turn.is_some());
-        if let Some(with) = self.with {
-            data.iter_mut().zip(with.sound(len, self.turn.is_some())).for_each(|(x, y)| *x += y);
-        }
-        Wave { rate: (RATE as f32 * MIDDLE_C / MADE_AT).round() as u32, loop_start: (self.fall.is_none() && len > RATE).then_some(RATE), data: leveled(data, RATE, self.level) }
-    }
-
-    /// The same before it's brought to its level; `loose`, its voices needn't meet again for a loop.
-    fn sound(&self, len: usize, loose: bool) -> Vec<f32> {
         let round = self.round();
-        let looped = if loose { 60.0 } else { round as f32 / RATE as f32 };
+        let looped = if self.turn.is_some() { 60.0 } else { round as f32 / RATE as f32 };
         let mut data = vec![0f32; len];
         let mut lined = Noise(0x9E37_79B9 ^ self.phases.wrapping_mul(0x0101_0101));
         let voices: f32 = self.voices.iter().map(|v| gain(v.1).powi(2)).sum::<f32>().sqrt();
@@ -961,7 +940,7 @@ impl Tone {
                         ((pitch * harmonic as f32 + off * self.width * (harmonic as f32).powf(self.drift)) * looped).round() / looped
                     };
                     let turns = if self.whole { whole * harmonic as f32 + start * self.scatter } else { lined.next() };
-                    self.partial(&mut data, self.balance.get(harmonic - 1).copied().unwrap_or_default(), hertz, level * gain(db), turns);
+                    self.partial(&mut data, harmonic, hertz, level * gain(db), turns);
                 }
             }
         }
@@ -985,7 +964,7 @@ impl Tone {
             // (A hard start is the sound's own, not a click to smooth over.)
             *x *= (t / self.rise.0.min(0.001)).min(1.0) * self.fall.map_or(1.0, |f| f.at(t));
         }
-        data
+        Wave { rate: (RATE as f32 * MIDDLE_C / MADE_AT).round() as u32, loop_start: (self.fall.is_none() && len > RATE).then_some(RATE), data: leveled(data, RATE, self.level) }
     }
 
     /// Its loudness around a pitch at a moment, in decibels.
@@ -1003,7 +982,19 @@ impl Tone {
     }
 
     /// A partial through the filter (twelve decibels an octave over where it stands) and the tone's curve.
-    fn partial(&self, data: &mut [f32], (hold, open): (f32, f32), hertz: f32, level: f32, turns: f32) {
+    fn partial(&self, data: &mut [f32], harmonic: usize, hertz: f32, level: f32, turns: f32) {
+        let (hold, open) = self.balance.get(harmonic - 1).copied().unwrap_or_default();
+        let line = self.lines.and_then(|(step, lines)| Some((step, *lines.get(harmonic - 1)?)));
+        let own = |t: f32| {
+            line.map_or(1.0, |(step, line)| {
+                let (n, far) = ((t / step) as usize, (t / step).fract());
+                let at = |n: usize| match line[n.min(line.len() - 1)] as f32 {
+                    level if level < -60.0 => -gain(level + FLIPPED),
+                    level => gain(level),
+                };
+                at(n) + (at(n + 1) - at(n)) * far
+            })
+        };
         let (from, to, seconds) = self.filter;
         let level = level * gain(bend(self.curve, hertz));
         let (mut sin, mut cos) = (turns.rem_euclid(1.0) * TAU).sin_cos();
@@ -1020,7 +1011,7 @@ impl Tone {
             let settling = (-t / seconds).exp() * (1.0 - t).max(0.0);
             let over = hertz / (to + (from - to) * settling);
             let bite = self.bite.0 * (hertz / 1000.0).log2().clamp(0.0, 1.0) * (-(t / self.bite.1).powi(2) * hertz / 2500.0).exp();
-            let level = level * gain(self.swell(hertz, t) + bite + hold + open * (-(t / self.opening).powi(2)).exp()) / (1.0 + over.powi(4)).sqrt();
+            let level = level * own(t) * gain(self.swell(hertz, t) + bite + hold + open * (-(t / self.opening).powi(2)).exp()) / (1.0 + over.powi(4)).sqrt();
             for x in block {
                 *x += sin * level;
                 (sin, cos) = (sin * step_cos + cos * step_sin, cos * step_cos - sin * step_sin);
