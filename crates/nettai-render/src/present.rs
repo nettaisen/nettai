@@ -72,17 +72,25 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
     if !frame.overlays.is_empty() {
         crate::smooth::draw_overlays_covering(&frame.overlays, &frame.depth, frame.nudge.as_ref(), frame.lift.as_ref(), &place, out, w, Some(&mut cover));
     }
-    if let Some(t) = text
-        && !frame.text.is_empty()
-    {
+    if let Some(t) = text {
         // (The drawings rasterized at this scale before the first
-        // is drawn: once, or again away from the frames when it changes.)
+        // is drawn: once, or again away from the frames when it changes. With a frame that has no text too, as a
+        // battle's first on the deck: a preload's is made for this.)
         if let Some(d) = &frame.drawings {
             t.rasters.prepare_all(d, place.scale);
         }
-        t.draw_over(&frame.text, &frame.depth, (!cover.is_empty()).then_some(&cover[..]), &place, out, w);
+        if !frame.text.is_empty() {
+            t.draw_over(&frame.text, &frame.depth, (!cover.is_empty()).then_some(&cover[..]), &place, out, w);
+        }
     }
     place
+}
+
+/// What [`present`] needs of `text` for `frame` at `w` by `h`, made on a thread of its own: asked again until it is true,
+/// when the picture has nothing of that to wait for.
+pub fn prepare(frame: &Frame, text: &mut TextRenderer, w: usize, h: usize) -> bool {
+    let scale = Placement::fit(frame.width(), frame.height(), w, h).scale;
+    frame.drawings.as_ref().is_none_or(|d| text.rasters.prepare_away(d, scale))
 }
 
 /// The depth keys a frame row shows, by output column (the nudged frame's

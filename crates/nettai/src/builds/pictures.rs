@@ -69,6 +69,38 @@ pub fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
+/// A navi's art for its player's half of the window, drawn wherever it is asked to be.
+#[derive(Clone)]
+pub struct Half {
+    portraits: Arc<Portraits>,
+    key: String,
+    mine: bool,
+}
+
+impl Half {
+    /// Its head at `spot`; none: the navi has no art.
+    pub fn drawn(&self, width: u32, height: u32, by: u32, leans: Leans, spot: ([f32; 2], f32)) -> Option<Image> {
+        let (key, portraits) = (self.key.as_str(), &self.portraits);
+        let tint = if self.mine { MINE } else { THEIRS };
+        let whole = portraits.alone(Whose::Navi(key), spot, tint, width, height);
+        // (A picture with a ground of its own is kept clear of the names over the half's outer side.)
+        let clear = if width > height { 0.6 } else { 0.8 };
+        let scene = || {
+            let shape = Shape { width: (width as f32 * clear) as u32, height, ..Default::default() };
+            Some(figures::beside(&portraits.large(Whose::Navi(key), shape)?, tint, width))
+        };
+        let art = whole.or_else(scene)?;
+        let art = if self.mine { art } else { figures::mirrored(&art) };
+        Some(figures::poster(&art, leans, by, tint))
+    }
+
+    /// A half with nobody's art.
+    pub fn bare(width: u32, height: u32, by: u32, leans: Leans, mine: bool) -> Image {
+        let tint = if mine { MINE } else { THEIRS };
+        figures::poster(&figures::stripes(tint, width, height), leans, by, tint)
+    }
+}
+
 /// What `make` makes of `key`, made once.
 fn kept<K: std::hash::Hash + Eq>(map: &RefCell<HashMap<K, slint::Image>>, key: K, make: impl FnOnce() -> Option<Image>) -> slint::Image {
     if let Some(i) = map.borrow().get(&key) {
@@ -202,7 +234,7 @@ impl Pictures {
         }
         // (The same as the match's result has, which comes over it.)
         let whole = match whose {
-            Whose::Navi(navi) => self.portraits.bust(Whose::Member(navi), if mine { MINE } else { THEIRS }, width, height),
+            Whose::Navi(_) => self.portraits.bust(whose, if mine { MINE } else { THEIRS }, width, height),
             _ => None,
         };
         let made = whole.or_else(|| self.portraits.band(whose, shape)).map(|art| image(Some(figures::faded(&if mine { art } else { figures::mirrored(&art) }, mine))));
@@ -234,10 +266,9 @@ impl Pictures {
             };
             let front = match whose {
                 Whose::Form(key) => Whose::MemberForm(key),
-                Whose::Navi(key) => Whose::Member(key),
                 other => other,
             };
-            let behind: Vec<Whose> = others.iter().map(|&n| Whose::Member(local(&content.defs.navi(n).key))).collect();
+            let behind: Vec<Whose> = others.iter().map(|&n| Whose::Navi(local(&content.defs.navi(n).key))).collect();
             // (A form alone is on its own color, as on the banners.)
             let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, leans != Leans::Foot, tint, width, height)).flatten();
             let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
@@ -246,38 +277,11 @@ impl Pictures {
         }
     }
 
-    /// A navi's art as its player's half of the window has it before a match (`Halves`), at whatever size it is asked for:
-    /// its head at `spot`; `mine` as [`Pictures::winner`]'s.
-    pub fn half(&self, navi: NaviHandle, mine: bool) -> impl Fn(u32, u32, u32, Leans, ([f32; 2], f32)) -> Option<slint::Image> + use<> + 'static {
+    /// A navi's art as its player's half of the window has it before a match (`battle::halves`); `mine` as
+    /// [`Pictures::winner`]'s.
+    pub fn half(&self, navi: NaviHandle, mine: bool) -> Half {
         let key = nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key).to_string();
-        let portraits = self.portraits.clone();
-        move |width, height, by, leans, spot| {
-            let key = key.as_str();
-            let tint = if mine { MINE } else { THEIRS };
-            let whole = portraits.alone(Whose::Member(key), spot, tint, width, height);
-            // (A picture with a ground of its own is kept clear of the names over the half's outer side.)
-            let clear = if width > height { 0.6 } else { 0.8 };
-            let scene = || {
-                let shape = Shape { width: (width as f32 * clear) as u32, height, ..Default::default() };
-                Some(figures::beside(&portraits.large(Whose::Navi(key), shape)?, tint, width))
-            };
-            let art = whole.or_else(scene)?;
-            let art = if mine { art } else { figures::mirrored(&art) };
-            Some(image(Some(figures::poster(&art, leans, by, tint))))
-        }
-    }
-
-    /// That half with nobody's art.
-    pub fn bare_half(width: u32, height: u32, by: u32, leans: Leans, mine: bool) -> slint::Image {
-        let tint = if mine { MINE } else { THEIRS };
-        image(Some(figures::poster(&figures::stripes(tint, width, height), leans, by, tint)))
-    }
-
-    /// The whole art of both sides' navis, their partners among them, unpacked before it is shown.
-    pub fn want_parties(&self, b: &Battle) {
-        let members = b.party.iter().flat_map(|p| p.members()).chain(&b.stats);
-        let navis: Vec<String> = members.map(|m| nettai_content_api::keys::local(&b.content.defs.navi(m.navi).key).to_string()).collect();
-        self.portraits.want_party(navis);
+        Half { portraits: self.portraits.clone(), key, mine }
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the
@@ -439,7 +443,11 @@ impl Pictures {
     /// The collection's art of a navi or a form where its face goes, `width` display pixels wide and half as high; none:
     /// it has none, or the game's faces are shown (no `width`: `Shell::face_width`). A form's is its head alone.
     fn small(&self, whose: Whose, width: Option<u32>) -> Option<slint::Image> {
-        let whose = if let Whose::Form(key) = whose { Whose::Face(key) } else { whose };
+        let whose = match whose {
+            Whose::Form(key) => Whose::Face(key),
+            Whose::Navi(key) => Whose::NaviFace(key),
+            other => other,
+        };
         width.and_then(|w| self.portrait(whose, Shape { width: w, height: w / 2, ..Default::default() }))
     }
 

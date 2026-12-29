@@ -12,6 +12,14 @@ import { Label, Value, ReadyMark } from "widgets.slint";
 export global HalfLine {
     pure public function lean(width: length) -> length { width * 0.146 }
     pure public function width(width: length) -> length { width * 0.573 }
+    // The line's middle upright: between the lobby's two cards.
+    out property <length> split: Shell.safe-top + Theme.header + 146px;
+    // How far the line leans over its length, and each half's size, in a window of a size.
+    pure public function leans(upright: bool, width: length) -> length { upright ? 28px : HalfLine.lean(width) }
+    pure public function wide(upright: bool, width: length) -> length { upright ? width : HalfLine.width(width) }
+    pure public function tall(upright: bool, left: bool, height: length) -> length {
+        !upright ? height : (left ? HalfLine.split : height - HalfLine.split) + 14px
+    }
 }
 
 export component Halves inherits Rectangle {
@@ -37,13 +45,10 @@ export component Halves inherits Rectangle {
         root.leads = root.leads && !root.there;
     }
     property <bool> upright: Theme.phone;
-    // The line's middle upright: between the lobby's two cards.
-    property <length> split: Shell.safe-top + Theme.header + 146px;
-    // How far the line leans over its length, and each half's size.
-    property <length> lean: root.upright ? 28px : HalfLine.lean(root.width);
-    property <length> half-width: root.upright ? root.width : HalfLine.width(root.width);
-    property <length> left-height: root.upright ? root.split + root.lean / 2 : root.height;
-    property <length> right-height: root.upright ? root.height - root.split + root.lean / 2 : root.height;
+    property <length> lean: HalfLine.leans(root.upright, root.width);
+    property <length> half-width: HalfLine.wide(root.upright, root.width);
+    property <length> left-height: HalfLine.tall(root.upright, true, root.height);
+    property <length> right-height: HalfLine.tall(root.upright, false, root.height);
     property <float> away: max(root.apart, root.comes ? 1 - come.t : 0);
     property <float> across: root.width / 1px;
     clip: true;
@@ -73,7 +78,7 @@ export component Halves inherits Rectangle {
         }
 
         Image {
-            source: Shell.half-art(Shell.half-right, false, root.half-width, root.right-height, root.lean);
+            source: Shell.half-art(Shell.half-right, Shell.halves-drawn, false, root.half-width, root.right-height, root.lean);
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -124,7 +129,7 @@ export component Halves inherits Rectangle {
         }
 
         Image {
-            source: Shell.half-art(Shell.half-left, true, root.half-width, root.left-height, root.lean);
+            source: Shell.half-art(Shell.half-left, Shell.halves-drawn, true, root.half-width, root.left-height, root.lean);
             width: parent.width;
             height: parent.height;
             image-fit: fill;
@@ -142,7 +147,7 @@ export component Halves inherits Rectangle {
     // The line, each half's own as they part (a little past the window at both ends, as its own ends are cut square).
     for side in 2: Path {
         x: root.upright ? 0px : root.width - root.half-width + (side == 0 ? -left.off : right.off);
-        y: root.upright ? root.split - root.lean / 2 + (side == 0 ? -left.off : right.off) : 0px;
+        y: root.upright ? HalfLine.split - root.lean / 2 + (side == 0 ? -left.off : right.off) : 0px;
         width: root.upright ? root.width : root.lean;
         height: root.upright ? root.lean : root.height;
         viewbox-width: root.upright ? root.across : root.lean / 1px;
@@ -166,7 +171,7 @@ export component Halves inherits Rectangle {
         width: Theme.handheld ? 46px : 92px;
         height: Theme.handheld ? 26px : 56px;
         x: (root.upright ? root.width / 2 : root.half-width - root.lean * self.down) - self.width / 2;
-        y: (root.upright ? root.split : root.height * self.down) - self.height / 2;
+        y: (root.upright ? HalfLine.split : root.height * self.down) - self.height / 2;
         background: Theme.inset;
         border-width: 2px;
         border-color: Theme.text;

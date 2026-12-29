@@ -20,8 +20,6 @@ pub struct Portraits {
     pub forms: HashMap<String, Portrait>,
     /// The forms' as Chaos Unison has them.
     pub alternates: HashMap<String, Portrait>,
-    /// The navis', as a party's result shows them together.
-    pub party: HashMap<String, Cutout>,
     /// The custom screen's buttons', by name and then by the form chosen or worn, or the version, each is drawn for.
     pub buttons: HashMap<String, HashMap<String, Portrait>>,
     /// How far down a chip's picture the part is that the dimming band shows of it, 0 to 1, by the chip's key.
@@ -55,27 +53,12 @@ pub struct Numbered {
     pub number: usize,
 }
 
-/// The middle of a head in its picture, and how many pixels are as tall as its place.
+/// The middle of a head in its picture, and how many pixels are as tall as its place (a whole figure's: as it is).
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Head {
     pub middle: [i32; 2],
     pub tall: u32,
-}
-
-/// A whole figure cut out of its paper.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cutout {
-    pub picture: Numbered,
-    /// Its own head, `tall` as the head is.
-    pub head: Head,
-    #[serde(default)]
-    pub solid: bool,
-    #[serde(default)]
-    pub smoke: bool,
-    #[serde(default)]
-    pub white: Vec<[u32; 2]>,
 }
 
 /// How many times as tall as the head a form's `face` is.
@@ -91,6 +74,16 @@ pub enum Shown {
     Figure {
         middle: [i32; 2],
         tall: u32,
+        ground: u32,
+        #[serde(default)]
+        solid: bool,
+        #[serde(default)]
+        smoke: bool,
+    },
+    /// A whole figure cut out of its paper, of which each place shows its own part: as much about `head` as it has room
+    /// for, on stripes of the color `ground` where the place has no color of its own.
+    Whole {
+        head: Head,
         ground: u32,
         #[serde(default)]
         solid: bool,
@@ -131,11 +124,6 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
                 r.error(&at, format!("no form has the key {key}"));
             }
         }
-        for (key, cutout) in &portraits.party {
-            if cutout.head.tall == 0 || cutout.head.middle.iter().any(|&m| m <= 0) {
-                r.error(&at, format!("{key}: its head's middle or height is not in a picture"));
-            }
-        }
         for (key, focus) in &portraits.dimming {
             if !c.defs.chips.iter().any(|chip| nettai_content_api::keys::local(&chip.key) == key) {
                 r.error(&at, format!("no chip has the key {key}"));
@@ -160,7 +148,8 @@ impl Portrait {
             Shown::Scene { r#box: [l, t, r, b], .. } if l >= r || t >= b => Err(format!("its box {:?} holds nothing", [l, t, r, b])),
             Shown::Scene { focus, .. } if !(0.0..=1.0).contains(&focus) => Err(format!("its focus {focus} is not from 0 to 1")),
             Shown::Figure { middle, tall, .. } if !head(Head { middle, tall }) => Err("its middle or its height is not in a picture".into()),
-            Shown::Figure { ground, .. } if ground > 0xFF_FFFF => Err(format!("{ground:#x} is no color (0xRRGGBB)")),
+            Shown::Whole { head: h, .. } if !head(h) => Err("its head's middle or height is not in a picture".into()),
+            Shown::Figure { ground, .. } | Shown::Whole { ground, .. } if ground > 0xFF_FFFF => Err(format!("{ground:#x} is no color (0xRRGGBB)")),
             _ if self.face.is_some_and(|f| !head(f)) => Err("its face's middle or height is not in a picture".into()),
             _ => Ok(()),
         }
@@ -176,6 +165,8 @@ mod tests {
         let of = |shown: &str| parse(&format!("[forms]\nx = {{ picture = {{ set = \"bn6\", number = 1 }}, {shown} }}"), FILE).map(|p| p.forms["x"].check());
         assert_eq!(of("box = [1, 2, 3, 4], focus = 0.5"), Ok(Ok(())));
         assert_eq!(of("middle = [5, 5], tall = 9, ground = 0x102030, face = { middle = [5, 4], tall = 2 }"), Ok(Ok(())));
+        assert_eq!(of("head = { middle = [5, 4], tall = 2 }, ground = 0x102030"), Ok(Ok(())));
+        assert!(of("head = { middle = [5, 4], tall = 0 }, ground = 0x102030").unwrap().is_err());
         for wrong in ["box = [3, 2, 3, 4], focus = 0.5", "box = [1, 2, 3, 4], focus = 2.0", "middle = [5, 5], tall = 0, ground = 0", "middle = [5, 5], tall = 9, ground = 0x1000000"] {
             assert!(of(wrong).unwrap().is_err(), "{wrong}");
         }

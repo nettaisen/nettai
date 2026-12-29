@@ -79,7 +79,12 @@ pub struct Rasters {
     pub late: u64,
     /// The drawings last given (`prepare_all`).
     given: Option<Arc<Vec<Drawing>>>,
+    /// The first drawings being read and rasterized ahead (`prepare_away`).
+    ahead: Option<Receiver<Ahead>>,
 }
+
+/// Drawings read, and rasterized.
+type Ahead = (HashMap<u64, Arc<Parsed>>, Made);
 
 impl Rasters {
     /// Know `drawings` (each file read once, now) and rasterize them at
@@ -113,6 +118,40 @@ impl Rasters {
             }
         }
         self.at_scale(scale);
+    }
+
+    /// [`Rasters::prepare_all`] on a thread of its own, where none are made yet: asked again until it is true, when
+    /// they are ready.
+    pub fn prepare_away(&mut self, drawings: &Arc<Vec<Drawing>>, scale: f32) -> bool {
+        if self.scale != 0.0 {
+            return true;
+        }
+        let Some(ahead) = &self.ahead else {
+            let (send, receive) = std::sync::mpsc::channel();
+            let given = drawings.clone();
+            let work = move || {
+                let parsed: HashMap<_, _> = given.iter().filter_map(|d| Some((d.hash, Arc::new(Parsed::of(d).ok()?)))).collect();
+                let made = parsed.iter().map(|(&h, p)| (h, Arc::new(p.raster(scale, 1.0)))).collect();
+                let _ = send.send((parsed, made));
+            };
+            if let Err(why) = nettai_threads::spawn("rasters", work) {
+                // (The first picture makes them.)
+                log::warn!("rasterizing the drawings: {why}");
+                return true;
+            }
+            self.ahead = Some(receive);
+            return false;
+        };
+        match ahead.try_recv() {
+            Ok((parsed, made)) => {
+                (self.parsed, self.rasters, self.scale) = (parsed, made, scale);
+                self.given = Some(drawings.clone());
+                self.ahead = None;
+                true
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => false,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => true,
+        }
     }
 
     fn know(&mut self, d: &Drawing) -> Option<Arc<Parsed>> {
@@ -347,5 +386,22 @@ mod tests {
         assert_eq!(r.scale, 4.0, "made again away from the frames");
         assert_eq!(r.late, 0);
         assert_eq!(r.parsed.len(), 1, "read once");
+    }
+
+    /// Made ready away from the frames, a drawing is no wait for the first of them.
+    #[test]
+    fn made_ready_ahead_of_the_first_frame() {
+        let d = square();
+        let given = Arc::new(vec![d.clone()]);
+        let mut r = Rasters::default();
+        assert!(!r.prepare_away(&given, 2.0));
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(10);
+        while !r.prepare_away(&given, 2.0) {
+            assert!(web_time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!((r.scale, r.rasters.len(), r.parsed.len()), (2.0, 1, 1));
+        let t = r.tinted(&mut Images::default(), &d, &[0xFF0000, 0x00FF00], (false, false), 2.0, 1.0).unwrap();
+        assert_eq!((t.px[0], r.late), ((0xFF0000, 255), 0));
     }
 }

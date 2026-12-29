@@ -154,6 +154,8 @@ pub struct Preload {
     /// The round's first battle, once made, as the viewer's console shows
     /// it.
     battle: Option<Battle>,
+    /// Its first picture, while what draws it is made.
+    first: Option<nettai_render::render::Frame>,
     steps: Vec<Step>,
     stopped: Option<String>,
 }
@@ -211,7 +213,7 @@ impl Preload {
         if sound.is_some() {
             steps.push(Step { part: Part::Match, share: 2, work: Work::Sound, done: false });
         }
-        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, remixes: Vec::new(), audio: None, battle: None, steps, stopped: None }
+        Preload { content, set: set.clone(), viewer, size, renderer, text, sound, round_music: None, remixes: Vec::new(), audio: None, battle: None, first: None, steps, stopped: None }
     }
 
     /// Run the next step. True while a step is left after it.
@@ -319,10 +321,7 @@ impl Preload {
             Work::Backgrounds => {
                 let backgrounds = nettai_render::graphics::set_backgrounds(self.set.first());
                 if !self.renderer.graphics().backgrounds_ready(&self.content, backgrounds) {
-                    // (Not yet: the step runs again. Off a page, a moment's rest between asks.)
-                    self.steps[i].done = false;
-                    #[cfg(not(target_arch = "wasm32"))]
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    self.wait(i);
                 }
             }
             Work::Picture => {
@@ -332,8 +331,15 @@ impl Preload {
                 let Some(battle) = &self.battle else { return };
                 // The first picture, as the player will draw it: every
                 // lookup it makes, and its text at the host's size.
-                let frame = self.renderer.render(battle, [None, None]);
+                let frame = self.first.take().unwrap_or_else(|| self.renderer.render(battle, [None, None]));
                 let (w, h) = self.size;
+                if let Some(text) = self.text.as_mut()
+                    && !nettai_render::present::prepare(&frame, text, w, h)
+                {
+                    // (Its drawings aren't: the step runs again.)
+                    self.first = Some(frame);
+                    return self.wait(i);
+                }
                 let mut pixels = vec![0u32; w * h];
                 nettai_render::present::present(&frame, self.text.as_mut(), &mut pixels, w, h);
             }
@@ -346,6 +352,13 @@ impl Preload {
             Work::Form(navi, form) => self.look_up_form(navi, form),
             Work::Chip(chip, code) => self.look_up_chip(chip, code),
         }
+    }
+
+    /// What step `i` waits for isn't there yet: it runs again, off a page after a moment's rest.
+    fn wait(&mut self, i: usize) {
+        self.steps[i].done = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 
     /// The round's first battle, as the set starts it, shown from the

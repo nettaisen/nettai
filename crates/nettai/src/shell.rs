@@ -280,6 +280,8 @@ pub struct Shell {
     pub(crate) loading: Option<Loading>,
     /// The practice session on, if one is: any screen may start one (`crate::screens::practice::start`).
     pub practice: screens::practice::Shared,
+    /// The players' halves of the window before a match (`Shell::show_halves`).
+    pub(crate) halves: Rc<crate::battle::halves::Halves>,
     /// The screenshot pass holds things still: the two cards stay up whatever is ready, the loading bar is
     /// shown at a place of its choosing, and the menu's reel stops on one picture (`still`). Its motion probe
     /// lets things move all the same (`probe_motion`).
@@ -1199,6 +1201,7 @@ impl App {
             battle: None,
             loading: None,
             practice: Default::default(),
+            halves: Default::default(),
             hold_cards: false,
             hold_loading: None,
             still,
@@ -2054,6 +2057,7 @@ impl App {
         if awake != self.shell.awake.is_some() {
             self.shell.awake = awake.then(|| tayne::device::Awake::new("a battle is running"));
         }
+        self.shell.follow_halves();
         // The battle: loading behind the cards, or running.
         if let Some((owner, event)) = self.shell.load_battle(now) {
             self.call(owner, |s, shell| s.battle(shell, event));
@@ -2365,6 +2369,11 @@ impl App {
             }
             // (Ready, and shown once the update lets the loading screen go.)
             Some(State::Ready(_)) if update_held => {}
+            // (Its portraits, unpacked before any screen shows them: nothing comes in after its screen has.)
+            Some(State::Ready(_)) if !self.shell.portraits_ready() => {
+                shell.set_loading(true);
+                shell.set_loading_progress(1.0);
+            }
             Some(State::Ready(ready)) => {
                 shell.set_loading(false);
                 shell.set_loading_progress(1.0);
@@ -2377,10 +2386,8 @@ impl App {
                     // revision of it, may state another (the same look changes nothing).
                     self.shell.looks.show(&ui, Some(&id), 0);
                     self.shell.refresh();
-                    // (Its builds' portraits, before a screen shows them.)
-                    if self.shell.redrawn_chips().is_some() && let Some(kit) = crate::builds::kit(&self.shell) {
-                        kit.pictures.want_portraits();
-                    }
+                    // (Practice's places' pictures, made behind the menu: a practice waits for what is left.)
+                    crate::screens::practice::want_pictures(&mut self.shell, &id);
                     // The others' parts, behind it.
                     for other in self.shell.games.playable() {
                         self.shell.load(&other);

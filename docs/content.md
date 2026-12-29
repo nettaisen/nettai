@@ -111,7 +111,8 @@ is a patch version. `nettai-content check` checks that each is a chip's and of t
 ## Portraits
 
 `portraits.toml` in a game's folder says which of the Legacy Collection's illustrations is each navi's and form's, the
-part of it shown, and what a list of Crosses or Souls calls each form. (The recipe says where the groups it
+part of it shown (of a navi's, where its head is: it has one picture, and each place shows as much about the head as it has
+room for), and what a list of Crosses or Souls calls each form. (The recipe says where the groups it
 names are: `extract/redrawn.luau`, with the patch cards' scans and the Crosses' faces.) Its `[dimming]` says which part of a chip's
 picture is shown as the chip dims the battle. Its comments explain the fields. It is the app's
 alone, so a change to it is a patch version.

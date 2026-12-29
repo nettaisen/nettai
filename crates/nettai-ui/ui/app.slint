@@ -13,7 +13,8 @@ import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
 import { SettingsScreen, SettingsOverlay } from "screens/settings.slint";
 import { VersusScreen, JackIn } from "screens/versus.slint";
-import { Halves } from "halves.slint";
+import { Halves, HalfLine } from "halves.slint";
+export { HalfLine }
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
 import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, MatchOutcome, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
@@ -82,7 +83,7 @@ export component AppWindow inherits Window {
         leaving: true;
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
-    if Shell.versus || (!root.covered && Shell.screen == Screen.play && PlayView.part == PlayPart.lobby && !RulesetView.open): Halves {
+    if Shell.versus || (!root.covered && Shell.screen == Screen.play && PlayView.part == PlayPart.lobby && !RulesetView.open && Shell.halves-ready): Halves {
         comes: true;
         both: Shell.versus || PlayView.their-present;
         leads <=> PlayView.result-leads;

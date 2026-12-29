@@ -909,7 +909,8 @@ impl Renderer {
             let pixels = scene.draw_background_wide((-ox, -oy), (width, size.height + 1), backdrop, color);
             Glide { pixels, width, sub: scene.background_sub(), depth: compose::layer_depth(&self.background) }
         });
-        let drawings = (!Vec::is_empty(&text)).then(|| self.drawings.clone());
+        // (With no text too: a battle's first frames on the deck have none, and its next would wait for them.)
+        let drawings = Some(self.drawings.clone());
         let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, arena, drawings };
         if let Some(p) = self.stand_in.as_ref().filter(|_| stand_in) {
             p.borrow_mut().draw(&mut frame);

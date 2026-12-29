@@ -484,6 +484,10 @@ and of whether it stays the match's or becomes each player's own, "Shared, as no
    parts are in, two frames after the bar has shown them, and never later: a link nobody polls for three seconds
    reads as dropped, so it must be over before any lobby exists.
 
+Then the Legacy Collection's art of the game's navis and forms is unpacked, on most of the machine's cores, still behind
+the bar (`Shell::portraits_ready`): every screen has its pictures when it is shown, and none comes in after it. (A navi has one
+picture, which each place shows its part of.)
+
 The game last used loads before the menu appears. The others' parts are read behind the menu; a game takes its
 runtime when the player steps to it, behind the bar again.
 
@@ -501,7 +505,10 @@ the screens and the main menu's reel are shown again in the language when they a
 **Before a battle** the two cards show while the match is made ready (`battle.rs`, the library's
 `preload::Preload`): the round's first battle, its first picture at the size it will be shown, the sound's
 drivers, and each side's navi, forms and chips. Once a game is loaded this is a few milliseconds, so the bars
-fill at once; they show the truth, and the cards stay up half a second so they can be read. A battle made ready
+fill at once; they show the truth, and the cards stay up half a second so they can be read. The cards come up once both players'
+halves of the window are drawn at its size (`battle::halves`, on a thread of their own: at a large window's size they take
+half a second), whole; the page before stays till then. The battle waits behind them for all it shows (`Loading::art`):
+the chips' pictures, the portraits, and Practice's places' pictures. The lobby too shows its halves once they are drawn. A battle made ready
 loads no runtime and reads nothing while it plays, and the app holds itself to that: when a battle ends it asks
 the library what was loaded late (`Player::late`) and writes any runtime or read to the log.
 

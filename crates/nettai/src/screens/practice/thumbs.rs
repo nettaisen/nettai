@@ -2,10 +2,11 @@
 //! §15, "The places' pictures"): each arena a still of its field as its round's opening ends, each background a
 //! still of its first frame, both cropped to the field's band of the battle's picture ([`WIDTH`] by [`HEIGHT`]).
 //!
-//! They are the renderer's, from the games' graphics, made as Practice needs them and kept for the session: nothing is
+//! They are the renderer's, from the games' graphics, made as a game is chosen and kept for the session: nothing is
 //! written anywhere. A game's are made on a thread of their own ([`Thumbs::want`]: an arena's round needs the
 //! content's runtime, which that thread loads for itself, about a second, so the window never waits), and handed
-//! to the window's thread as they come ([`Thumbs::poll`]), where an open grid shows each as it comes. The
+//! to the window's thread as they come ([`Thumbs::poll`]), before Practice opens (its loading waits for them); another
+//! game's, chosen there, are shown in an open grid as they come. The
 //! screenshot pass makes them on the window's thread at once, so that its pictures have them.
 
 use super::{ARENA, Places, new_builds};
@@ -104,6 +105,11 @@ impl Thumbs {
         if now {
             self.poll();
         }
+    }
+
+    /// Whether `game`'s are being made.
+    pub fn is_making(&self, game: &str) -> bool {
+        self.making.contains_key(game)
     }
 
     /// Take what the games' threads have made: each picture kept, and shown in the grid open if it is one of its

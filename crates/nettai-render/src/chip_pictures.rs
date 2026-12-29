@@ -5,6 +5,7 @@
 //! ([`ChipPictures::want`]).
 
 use crate::pictures::Image;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -100,15 +101,21 @@ impl ChipPictures {
         self.elements.keys().for_each(|&e| drop(self.element(e)));
     }
 
-    /// Unpack the pictures of `keys` and the elements' icons on a thread of their own, before they are shown.
-    pub fn want(self: &Arc<Self>, keys: Vec<String>) {
-        let pictures = self.clone();
+    /// Unpack the pictures of `keys` and the elements' icons on a thread of their own, before they are shown: what it
+    /// gives is true once they are.
+    pub fn want(self: &Arc<Self>, keys: Vec<String>) -> Arc<AtomicBool> {
+        let (pictures, done) = (self.clone(), Arc::new(AtomicBool::new(false)));
+        let told = done.clone();
         if let Err(why) = nettai_threads::spawn("chip pictures", move || {
             keys.iter().for_each(|k| drop(pictures.get(k)));
             pictures.unpack_elements();
+            told.store(true, Ordering::Release);
         }) {
+            // (Each is unpacked as it is asked for.)
             log::warn!("unpacking the chips' pictures: {why}");
+            done.store(true, Ordering::Release);
         }
+        done
     }
 }
 

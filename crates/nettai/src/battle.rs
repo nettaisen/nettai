@@ -16,7 +16,6 @@
 //! ([`Shell::play_samples`]).
 
 use nettai_ui::Control;
-use crate::builds::pictures::Pictures;
 use crate::control;
 use crate::errors::UserError;
 use crate::input::{Acts, Buttons};
@@ -32,12 +31,9 @@ use nettai_frontend::preload::{Part, Preload};
 use nettai_frontend::replay::{Recorder, Replay};
 use nettai_frontend::viewer::Viewer;
 use nettai_match::Set;
-use nettai_render::figures::{self, Leans};
 use nettai_render::vfont::TextRenderer;
 use nettai_ui::{BattleKind, VersusCard};
 use slint::ComponentHandle;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
@@ -45,6 +41,7 @@ use web_time::Instant;
 mod bands;
 pub(crate) mod deck;
 mod dimming;
+pub(crate) mod halves;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
@@ -201,9 +198,12 @@ impl Battle {
 /// A battle being made ready.
 pub struct Loading {
     pub(crate) start: BattleStart,
-    began: Instant,
+    /// When the cards came up: once their art is drawn, whole. (What was shown stays till then.)
+    began: Option<Instant>,
     /// Made on the first frame after the cards are up.
     preload: Option<Preload>,
+    /// The art the battle shows, being unpacked: each says when it is.
+    art: Vec<Box<dyn Fn() -> bool>>,
     theirs: f32,
 }
 
@@ -224,6 +224,12 @@ fn pointer_event(kind: i32, button: i32) -> (PointerKind, PointerButton) {
     (kind, button)
 }
 
+/// A half's place in display pixels, `factor` to a unit.
+fn half_place(factor: f32, upright: bool, width: f32, height: f32, by: f32) -> halves::Place {
+    let size = |units: f32| (units * factor).round().max(1.0) as u32;
+    halves::Place { width: size(width), height: size(height), by: size(by), upright }
+}
+
 impl Shell {
     /// Start a battle: the two cards while it is made ready, then the battle. The battle before it, if there
     /// is one, ends unheard.
@@ -241,13 +247,10 @@ impl Shell {
             self.show_halves(navi(start.viewer), navi(start.viewer ^ 1).filter(|_| !hidden), hidden);
             shell.set_versus_left(left.clone());
             shell.set_versus_right(right.clone());
-            shell.set_versus(true);
-            // (The field's hexagons rush as a battle is entered.)
-            shell.set_rush_seq(shell.get_rush_seq() + 1);
         }
         shell.set_battle(BattleKind::None);
         shell.set_battle_menu(false);
-        self.loading = Some(Loading { start, began: Instant::now(), preload: None, theirs: 0.0 });
+        self.loading = Some(Loading { start, began: None, preload: None, art: Vec::new(), theirs: 0.0 });
     }
 
     /// A frame of the cards: the match made ready a few steps at a time, and the battle begun once it is, the
@@ -261,6 +264,19 @@ impl Shell {
         };
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
+        let Some(began) = loading.began else {
+            let cards = loading.start.cards.is_some();
+            if !cards || self.halves_drawn() {
+                loading.began = Some(now);
+                if cards {
+                    shell.set_versus(true);
+                    // (The field's hexagons rush as a battle is entered.)
+                    shell.set_rush_seq(shell.get_rush_seq() + 1);
+                }
+            }
+            self.loading = Some(loading);
+            return None;
+        };
         match &mut loading.preload {
             // (The first frame shows the cards; the work starts on the next.)
             None => {
@@ -282,11 +298,13 @@ impl Shell {
                     let chips = loading.start.set.folders()[loading.start.viewer as usize & 1].chips.iter();
                     if let Some(kit) = crate::builds::kit_of(&loading.start.game, &ready) {
                         kit.pictures.want_portraits();
+                        loading.art.push(Box::new(move || kit.pictures.portraits_unpacked()));
                     }
                     if let Some(portraits) = &graphics.form_portraits {
                         portraits.want();
                     }
-                    pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
+                    let unpacked = pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
+                    loading.art.push(Box::new(move || unpacked.load(std::sync::atomic::Ordering::Acquire)));
                 }
                 // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else
                 // the backgrounds': `crate::music`.)
@@ -324,8 +342,12 @@ impl Shell {
             shell.set_versus_left(left);
             shell.set_versus_right(right);
         }
-        let seen = loading.start.cards.is_none() || now.saturating_duration_since(loading.began) >= CARDS_SHOWN;
-        if !preload.done() || loading.theirs < 1.0 || !seen || self.hold_cards {
+        let seen = loading.start.cards.is_none() || now.saturating_duration_since(began) >= CARDS_SHOWN;
+        // (Nothing of the battle's comes in after it has begun.)
+        // (Practice's menu opens over it, with its places' pictures.)
+        let places = loading.start.owner == ScreenId::Practice && self.practice.thumbs.is_making(&loading.start.game);
+        let whole = !places && loading.art.iter().all(|unpacked| unpacked());
+        if !preload.done() || loading.theirs < 1.0 || !seen || !whole || self.hold_cards {
             self.loading = Some(loading);
             return None;
         }
@@ -384,10 +406,6 @@ impl Shell {
         shell.set_connection_open(false);
         self.keys.pressed.clear();
         self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, opponent: start.opponent, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
-        // (A party's art, unpacked before the match's result shows it.)
-        if let Some((kit, b)) = crate::builds::kit(self).zip(self.battle.as_ref()).filter(|(_, b)| b.kind != BattleKind::Replay) {
-            kit.pictures.want_parties(b.stage.player.battle());
-        }
         Some((start.owner, BattleEvent::Started))
     }
 
@@ -401,39 +419,47 @@ impl Shell {
             (Some((kit, navi)), Some(factor)) => slint::format!("{:p} {navi:?} {factor}", Rc::as_ptr(kit)),
             _ => Default::default(),
         };
-        let keys = (key(&left), key(&right));
-        shell.set_half_hidden(hidden);
-        if keys == (shell.get_half_left(), shell.get_half_right()) {
-            return;
-        }
-        let arts = [(left, true), (right, false)].map(|(half, mine)| half.map(|(kit, navi)| kit.pictures.half(navi, mine)));
-        // (The lobby's and the ones that slide off the battle are asked for alike: each is made once.)
-        let made = RefCell::new(HashMap::new());
-        let theme = ui.as_weak();
-        shell.on_half_art(move |_, left, width, height, by| {
+        let [left_key, right_key] = [key(&left), key(&right)];
+        let half = |of: Option<(Rc<crate::builds::Kit>, NaviHandle)>, mine| of.filter(|_| factor.is_some()).map(|(kit, navi)| kit.pictures.half(navi, mine));
+        self.halves.set(true, left_key.clone(), half(left, true));
+        self.halves.set(false, right_key.clone(), half(right, false));
+        let (halves, theme) = (self.halves.clone(), ui.as_weak());
+        shell.on_half_art(move |_, _, left, width, height, by| {
             let Some(factor) = factor else { return Default::default() };
-            let phone = theme.upgrade().is_some_and(|ui| ui.global::<nettai_ui::Theme>().get_phone());
-            let size = |units: f32| (units * factor).round().max(1.0) as u32;
-            let at = (left, size(width), size(height), size(by), phone);
-            let leans = match (left, phone) {
-                (true, false) => Leans::Right,
-                (false, false) => Leans::Left,
-                (true, true) => Leans::Foot,
-                (false, true) => Leans::Head,
-            };
-            // (Clear of the names over it: upright a half is low and wide, or tall with the settings on it.)
-            let spot = match (phone, left) {
-                (false, _) => figures::HALF,
-                (true, true) => ([0.74, 0.47], 0.36),
-                (true, false) => ([0.26, 0.17], 0.22),
-            };
-            made.borrow_mut().entry(at).or_insert_with(|| {
-                let art = arts[usize::from(!left)].as_ref().and_then(|art| art(at.1, at.2, at.3, leans, spot));
-                art.unwrap_or_else(|| Pictures::bare_half(at.1, at.2, at.3, leans, left))
-            }).clone()
+            let upright = theme.upgrade().is_some_and(|ui| ui.global::<nettai_ui::Theme>().get_phone());
+            halves.get(left, half_place(factor, upright, width, height, by))
         });
-        shell.set_half_left(keys.0);
-        shell.set_half_right(keys.1);
+        shell.set_half_hidden(hidden);
+        shell.set_half_left(left_key);
+        shell.set_half_right(right_key);
+    }
+
+    /// Whether the halves are drawn as the window has them now, both whole (they are asked for where they aren't). With no
+    /// art of the collection's there is nothing to wait for.
+    fn halves_drawn(&self) -> bool {
+        let Some(factor) = self.redrawn_chips() else { return true };
+        let ui = self.ui();
+        let (upright, line) = (ui.global::<nettai_ui::Theme>().get_phone(), ui.global::<nettai_ui::HalfLine>());
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let (width, by) = (line.invoke_wide(upright, size.width), line.invoke_leans(upright, size.width));
+        let drawn = |left| self.halves.is_drawn(left, half_place(factor, upright, width, line.invoke_tall(upright, left, size.height), by));
+        // (Both are asked for.)
+        let both = [true, false].map(drawn);
+        both == [true; 2]
+    }
+
+    /// A frame of those halves: what was drawn is taken, and the lobby has them once both are. There, they stay as one is
+    /// drawn again.
+    pub(crate) fn follow_halves(&self) {
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        if self.halves.frame() {
+            shell.set_halves_drawn(shell.get_halves_drawn() + 1);
+        }
+        let play = ui.global::<nettai_ui::PlayView>();
+        let there = shell.get_versus() || (shell.get_screen() == nettai_ui::Screen::Play && play.get_part() == nettai_ui::PlayPart::Lobby);
+        let ready = !shell.get_half_left().is_empty() && self.halves_drawn();
+        shell.set_halves_ready(ready || there && shell.get_halves_ready());
     }
 
     /// A battle that had its cards begins: it jacks in (docs/design/app-ui.md §4, "Motion"), the set piece drawn
@@ -686,6 +712,15 @@ impl Shell {
         if pressed == Some(deck::Press::Menu) {
             self.open_menu();
         }
+    }
+
+    /// Whether the selected game's portraits are unpacked, where the collection's art is shown; they are asked for.
+    pub(crate) fn portraits_ready(&self) -> bool {
+        self.redrawn_chips().is_none()
+            || crate::builds::kit(self).is_none_or(|kit| {
+                kit.pictures.want_portraits();
+                kit.pictures.portraits_unpacked()
+            })
     }
 
     /// The chips' pictures shown are the redrawn ones, at this many display pixels a unit; none: the game's.

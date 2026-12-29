@@ -233,8 +233,8 @@ fn crowd(app: &mut App) {
     }
     let ui = shell.ui();
     let view = ui.global::<PlayView>();
-    view.set_mine(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side, true));
-    view.set_theirs(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side, true));
+    view.set_mine(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side));
+    view.set_theirs(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side));
 }
 
 /// The connection's figures as the pass shows them in the lobby: what two players of one process measure

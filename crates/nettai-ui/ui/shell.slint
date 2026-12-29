@@ -209,7 +209,10 @@ export global Shell {
     in property <string> half-left;
     in property <string> half-right;
     in property <bool> half-hidden;
-    pure callback half-art(/* key */ string, /* left */ bool, /* width */ length, /* height */ length, /* by */ length) -> image;
+    // (Drawn away from the window, that many times so far; and whether both are there, whole: nothing of them shows before.)
+    in property <int> halves-drawn;
+    in-out property <bool> halves-ready;
+    pure callback half-art(/* key */ string, /* halves-drawn */ int, /* left */ bool, /* width */ length, /* height */ length, /* by */ length) -> image;
 
     // A battle is being entered: the field's hexagons rush (it counts the times), and as the battle begins it
     // jacks in (`JackIn`: it counts those).

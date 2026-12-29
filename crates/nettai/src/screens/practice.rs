@@ -161,7 +161,7 @@ pub struct Shared {
     /// The visit to Practice on, and what it keeps.
     pub visit: Visit,
     /// The places' pictures, for the Arena and Background grids: made as they are needed, kept for the session.
-    thumbs: thumbs::Thumbs,
+    pub(crate) thumbs: thumbs::Thumbs,
     /// What the menu of a session another screen started was left at when that screen stopped it for a while
     /// ([`stop`]: a phone's STOP PRACTICE): its next session in the same wait starts on it. [`end`] forgets it.
     waiting: Option<Kept>,
@@ -884,7 +884,7 @@ fn open_places(shell: &mut Shell, id: Control, index: i32, game: &str, part: usi
 
 /// Make the pictures of `game`'s places for its grids, if they aren't (on a thread of their own; the screenshot
 /// pass's at once).
-fn want_pictures(shell: &mut Shell, game: &str) {
+pub(crate) fn want_pictures(shell: &mut Shell, game: &str) {
     let Some(ready) = shell.games.ready(game) else { return };
     let now = shell.still;
     shell.practice.thumbs.want(game, ready.content(), &ready.loaded.graphics, now);
