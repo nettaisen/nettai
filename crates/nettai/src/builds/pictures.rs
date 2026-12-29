@@ -457,7 +457,7 @@ impl Pictures {
             };
             let behind: Vec<Whose> = others.iter().map(|&n| Whose::Navi(local(&content.defs.navi(n).key))).collect();
             // (A form alone is on its own color, as on the banners.)
-            let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, leans != Leans::Foot, tint, width, height)).flatten();
+            let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, leans != Leans::Foot, Some(tint), width, height)).flatten();
             let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
             let art = if mine { art } else { figures::mirrored(&art) };
             Some(image(Some(figures::poster(&art, leans, by, tint))))
@@ -471,15 +471,15 @@ impl Pictures {
         Half { portraits: self.portraits.clone(), key, mine }
     }
 
-    /// The art of a build's navi that starts its round with `face` as the build's overview has it, `width` by `height`
+    /// The art of a build's navi that starts its round with `face` as the build's overview has it, before its
+    /// `partners`, `width` by `height`
     /// pixels, its right edge in by `by` at the foot and its foot gone toward `tint`; none: it has none.
-    pub fn standing(&self, navi: NaviHandle, face: Option<&Face>, [width, height, by]: [u32; 3], tint: u32) -> Option<slint::Image> {
-        /// Where its head is, and how much of the width it is.
-        const HEAD: ([f32; 2], f32) = ([0.54, 0.34], 0.52);
+    pub fn standing(&self, navi: NaviHandle, face: Option<&Face>, partners: &[NaviHandle], [width, height, by]: [u32; 3], tint: u32) -> Option<slint::Image> {
         let whose = self.starts_as(navi, face);
         let whole = if let Whose::Form(key) = whose { Whose::MemberForm(key) } else { whose };
-        let stood = self.portraits.stood(whole, HEAD, width, height);
-        let art = stood.or_else(|| self.portraits.large(whose, Shape { width, height, ..Default::default() }))?;
+        let content = self.ready.content();
+        let behind: Vec<Whose> = partners.iter().map(|&n| Whose::Navi(nettai_content_api::keys::local(&content.defs.navi(n).key))).collect();
+        let art = self.portraits.sheet(whole, &behind, width, height).or_else(|| self.portraits.large(whose, Shape { width, height, ..Default::default() }))?;
         Some(image(Some(figures::poster(&art, Leans::Right, by, tint))))
     }
 
@@ -559,7 +559,7 @@ impl Pictures {
         self.place(key, self.portraits.get(whose, shape))
     }
 
-    /// A navi before its party's others, `behind`, as a won match's result has them, in a place of this shape; none: it has
+    /// A navi on its own color before its partners, `behind`, placed as a won match's result has them, in a place of this shape; none: it has
     /// no whole picture.
     pub fn together(&self, front: Whose, behind: &[Whose], shape: Shape) -> Option<slint::Image> {
         let key = (format!("{front:?} before {behind:?}"), shape);
@@ -567,7 +567,7 @@ impl Pictures {
             return kept.clone();
         }
         let whole = if let Whose::Form(key) = front { Whose::MemberForm(key) } else { front };
-        let made = self.portraits.party(whole, behind, true, MINE, shape.width, shape.height).map(|i| figures::shaped(&i, shape));
+        let made = self.portraits.party(whole, behind, true, None, shape.width, shape.height).map(|i| figures::shaped(&i, shape));
         self.place(key, made)
     }
 

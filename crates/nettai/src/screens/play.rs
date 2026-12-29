@@ -530,7 +530,7 @@ impl Play {
         let sheet = match (kit, self.build().and_then(|b| Some((b.name(), b.side()?)))) {
             (Some(kit), Some((name, side))) => {
                 let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side);
-                let (navi, factor) = (side.navi(kit.content()), shell.redrawn_chips());
+                let (navi, partners, factor) = (side.navi(kit.content()), builds::party::navis(kit.content(), side), shell.redrawn_chips());
                 // (The last one made is kept: it is asked for again at the same size.)
                 let made = RefCell::new(None);
                 view.on_sheet_art(move |_, width, height, by| {
@@ -539,7 +539,7 @@ impl Play {
                     let mut made = made.borrow_mut();
                     match &*made {
                         Some((of, art)) if *of == at => slint::Image::clone(art),
-                        _ => made.insert((at, kit.pictures.standing(navi, face.as_ref(), at, POSTER_FOOT).unwrap_or_default())).1.clone(),
+                        _ => made.insert((at, kit.pictures.standing(navi, face.as_ref(), &partners, at, POSTER_FOOT).unwrap_or_default())).1.clone(),
                     }
                 });
                 view.set_sheet_seq(view.get_sheet_seq().wrapping_add(1));

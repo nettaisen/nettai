@@ -1976,8 +1976,8 @@ Each is settled unless the user changes it.
     - *Party:* a card for each partner; the navis, a face each, are over the programs always, so that a partner is changed
       without leaving its programs.
     - *The Navi tab's header* has the element's icon beside the name, and its numbers' labels kept off the art (a long one
-      is drawn smaller). In EXE5 the party's partners stand behind the build's navi there, as a won battle's result has
-      them.
+      is drawn smaller). In EXE5 the party's partners stand behind the build's navi there, and on Play's overview, in
+      shades of the navi's own color ("the party should be rendered in the same background color as in the overview").
     - *A chip's strip* (Folder, Auto battle) says its whole name; a card its short one.
     - *The meters move* to a new count: the folder's, the patch cards' MB, the NaviCust's colors and a partner's slots.
 111. **One Latin face, Oxanium** (2026-12-29). The user: "i like chakra petch but it doesn't have tabular numerals which is

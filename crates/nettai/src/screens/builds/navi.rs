@@ -127,10 +127,11 @@ pub(super) fn art_of(shell: &Shell, kit: &crate::builds::Kit, navi: NaviHandle) 
 
 /// The build's partners' art after its navi's: they stand behind it.
 fn with_partners(shell: &Shell, draft: &Draft, front: String) -> String {
-    let content = draft.content();
-    let Some(shape) = party::Shape::of(content).filter(|_| !front.is_empty() && draft.build.own_navi(content)) else { return front };
-    let partners = party::partners(content, draft.side(), &shape);
-    let art = partners.iter().filter_map(|p| p.navi).map(|navi| art_of(shell, &draft.kit, navi)).filter(|art| !art.is_empty());
+    if front.is_empty() {
+        return front;
+    }
+    let partners = party::navis(draft.content(), draft.side());
+    let art = partners.into_iter().map(|navi| art_of(shell, &draft.kit, navi)).filter(|art| !art.is_empty());
     std::iter::once(front).chain(art).collect::<Vec<_>>().join("+")
 }
 

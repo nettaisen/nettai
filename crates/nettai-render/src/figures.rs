@@ -558,6 +558,9 @@ pub type Spot = ([f32; 2], f32);
 pub const HALF: Spot = ([0.56, 0.37], 0.34);
 /// Those behind it there, at the left and, or alone, at the right; and in a picture that is all there is.
 const HALF_BEHIND: [Spot; 2] = [([0.27, 0.15], 0.18), ([0.845, 0.17], 0.165)];
+/// Its navi's in a build's overview, tall and narrow, and those behind it there.
+const SHEET: Spot = ([0.54, 0.34], 0.52);
+const SHEET_BEHIND: [Spot; 2] = [([0.20, 0.215], 0.27), ([0.79, 0.165], 0.27)];
 const BEHIND: [Spot; 2] = [([0.185, 0.135], 0.18), ([0.70, 0.215], 0.165)];
 
 /// A figure alone, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head's middle at `middle`, of the width
@@ -590,6 +593,11 @@ pub fn beside(i: &Image, tint: u32, w: u32) -> Image {
 pub fn party(front: &Headed, behind: &[&Headed], beside: bool, tint: u32, w: u32, h: u32) -> Image {
     let spot = if beside { HALF } else if behind.is_empty() { ([0.42, 0.36], 0.38) } else { ([0.40, 0.335], 0.30) };
     together(front, spot, if beside { HALF_BEHIND } else { BEHIND }, behind, tint, w, h)
+}
+
+/// A build's navi as its overview has it, `w` by `h`, before up to two partners, `behind`, in shades of `tint`.
+pub fn sheet(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
+    together(front, SHEET, SHEET_BEHIND, behind, tint, w, h)
 }
 
 fn together(front: &Headed, spot: Spot, [left, right]: [Spot; 2], behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {

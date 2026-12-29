@@ -81,6 +81,12 @@ pub fn partners(content: &Content, side: &nettai_match::Side, shape: &Shape) -> 
         .collect()
 }
 
+/// The navis of the build's partners, in order (none: the game's setup takes no party).
+pub fn navis(content: &Content, side: &nettai_match::Side) -> Vec<NaviHandle> {
+    let Some(shape) = Shape::of(content) else { return Vec::new() };
+    partners(content, side, &shape).iter().filter_map(|p| p.navi).collect()
+}
+
 /// Write the build's partners: whether the facts took them.
 pub fn write(content: &Content, side: &mut nettai_match::Side, shape: &Shape, partners: &[Partner]) -> bool {
     let records: Vec<Fact> = partners
