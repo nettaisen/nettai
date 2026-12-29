@@ -38,8 +38,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   are at the strip's end, only while in one (BEAST with no emotion to name), to its last turn's 0; before it they are on
   Beast Out's button, which is Beast Over's, with its own art, once they are spent. The HP's bar is at the plate's foot
   beside the strip, its ends leaning as the strip's and the plate's corner do; HP that goes a little at a time, as a
-  worn-out navi's, it keeps up with. The gauge has no line of its own, and what it shows and its words fade over to the
-  next.
+  worn-out navi's, it keeps up with. The gauge has a line over and under it alone, from the
+  player's red to the opponent's blue whatever it shows, and what it shows and its words fade over to the next: full it is
+  a still green, as Custom under it is what pulses. The head is in the emotion's colors, as the game's emotion window has
+  them, and in Beast Over the strip says so.
 - **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
@@ -190,7 +192,7 @@ that is played into another's dimming.
 - A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
   as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
 - A new deal's cards, the forms and a description show in their places, a deal's one after another.
-- What the mouse or the focus is on rises and is lit, goes down as it is pressed, and a pick lights its card. The HP bar
+- What the mouse or the focus is on rises and is lit, goes down as it is pressed (a card goes straight up to where a picked one stands), and a pick lights its card. The HP bar
   leaves what was lost a moment. Custom is lit as the gauge fills and breathes while it waits, and OK is lit at each of
   the last ten seconds.
 - Each piece has its own row in the window's list for the whole battle (`rows`), so one that comes or goes (a telop)

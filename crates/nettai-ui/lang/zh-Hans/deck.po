@@ -14,13 +14,13 @@ msgid "Dust chute"
 msgstr "垃圾槽"
 
 msgid "Beast Out"
-msgstr "野兽出笼"
+msgstr "兽化"
 
 msgid "Beast Over"
-msgstr "野兽暴走"
+msgstr "超兽化"
 
 msgid "Beast"
-msgstr "野兽"
+msgstr "兽化"
 
 msgid "Arm Change"
 msgstr "手臂变换"

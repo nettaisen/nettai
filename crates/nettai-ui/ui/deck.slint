@@ -1215,9 +1215,8 @@ global Plates {
     // What the plates and the gauge between them are on.
     out property <color> ink: #070d20;
     out property <color> bar: #04080f;
-    // The gauge's line, as it fills and full.
+    // A switch left.
     out property <color> edge: #7fe3f5;
-    out property <color> lit: #7bf58c;
     public pure function ground(theirs: bool) -> color {
         return theirs ? #17336a : #5a1f24;
     }
@@ -1394,7 +1393,7 @@ component Status inherits Rectangle {
                 x: root.mine ? 4px : root.foot * 0.7;
                 width: parent.width - 4px - root.foot * 0.7 - (root.counts ? parent.cell + 1px : 0px);
                 height: parent.height;
-                text: I18n.upper(root.item.moody && root.item.more != "" ? root.item.more : @tr("Beast"));
+                text: I18n.upper(root.item.moody && root.item.more != "" ? DeckWords.button(root.item.more, root.item.more) : @tr("Beast"));
                 color: root.item.moody ? root.item.mood-ink : white;
                 size: root.small ? 9px : 10.5px;
                 least: 6px;
@@ -1504,9 +1503,11 @@ component Status inherits Rectangle {
         HpBar {
             // (From where the head is gone, its end along the strip's.)
             property <length> beside: root.item.redrawn || root.named ? root.strip - self.height + 2px : root.pad;
-            x: root.mine ? self.beside : root.pad;
-            y: root.height - 1px - (root.foot + self.height) / 2;
-            width: parent.width - self.beside - root.pad;
+            // (As far from the plate's end as from its foot.)
+            property <length> under: 1px + (root.foot - self.height) / 2;
+            x: root.mine ? self.beside : self.under;
+            y: root.height - self.under - self.height;
+            width: parent.width - self.beside - self.under;
             height: root.small ? 7px : 9px;
             theirs: !root.mine;
             item: root.item;
@@ -1790,12 +1791,11 @@ component Gauge inherits Rectangle {
         easing: ease-in-out;
     }
     background: Plates.ink;
-    // (Off the rail's edges, so that its colors don't meet the plates'.)
     Rectangle {
-        x: 4px;
-        y: 4px;
-        width: parent.width - 8px;
-        height: parent.height - 8px;
+        x: 0;
+        y: 1.5px;
+        width: parent.width;
+        height: parent.height - 3px;
         clip: true;
         if root.lit > 0: Rectangle {
             x: 0;
@@ -1803,46 +1803,17 @@ component Gauge inherits Rectangle {
             opacity: root.lit;
             clip: true;
             background: (root.full > 0 ? root.item.last : root.kept-last) ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
-            // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and
-            // round.)
-            if root.green > 0: Rectangle {
+            // (Full it is green, and still: what is to be pressed under it, Custom, is what pulses.)
+            Rectangle {
+                background: #12884b;
                 opacity: root.green;
-                clip: true;
-                background: #0f8f46;
-                Path {
-                    property <length> stripe: parent.height * 1.5;
-                    x: DeckView.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
-                    y: 0;
-                    width: self.stripe * 60;
-                    height: parent.height;
-                    viewbox-width: 1440;
-                    viewbox-height: 16;
-                    fill: Plates.lit;
-                    commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z M984 16 L996 0 L1008 0 L996 16 Z M1008 16 L1020 0 L1032 0 L1020 16 Z M1032 16 L1044 0 L1056 0 L1044 16 Z M1056 16 L1068 0 L1080 0 L1068 16 Z M1080 16 L1092 0 L1104 0 L1092 16 Z M1104 16 L1116 0 L1128 0 L1116 16 Z M1128 16 L1140 0 L1152 0 L1140 16 Z M1152 16 L1164 0 L1176 0 L1164 16 Z M1176 16 L1188 0 L1200 0 L1188 16 Z M1200 16 L1212 0 L1224 0 L1212 16 Z M1224 16 L1236 0 L1248 0 L1236 16 Z M1248 16 L1260 0 L1272 0 L1260 16 Z M1272 16 L1284 0 L1296 0 L1284 16 Z M1296 16 L1308 0 L1320 0 L1308 16 Z M1320 16 L1332 0 L1344 0 L1332 16 Z M1344 16 L1356 0 L1368 0 L1356 16 Z M1368 16 L1380 0 L1392 0 L1380 16 Z M1392 16 L1404 0 L1416 0 L1404 16 Z M1416 16 L1428 0 L1440 0 L1428 16 Z";
-                }
-
-                // (Clear under the turn, leaning as they do.)
-                turn-ground := Path {
-                    property <float> lean: self.height / 1px * 0.75;
-                    x: (parent.width - self.width) / 2;
-                    width: 116px;
-                    height: parent.height;
-                    viewbox-width: self.width / 1px;
-                    viewbox-height: self.height / 1px;
-                    fill: #0f8f46;
-                    MoveTo { x: turn-ground.lean; y: 0; }
-                    LineTo { x: turn-ground.width / 1px; y: 0; }
-                    LineTo { x: turn-ground.width / 1px - turn-ground.lean; y: turn-ground.height / 1px; }
-                    LineTo { x: 0; y: turn-ground.height / 1px; }
-                    Close { }
-                }
             }
         }
 
         if root.points > 0: Rectangle {
             // (From clear of the words, whatever they are, to the bar's ends, as many as there is room for.)
             property <length> clear: 82px;
-            property <length> room: self.width / 2 - self.clear - 3px;
+            property <length> room: self.width / 2 - self.clear - 7px;
             property <int> each: max(0, floor((self.room - 7px) / 14px) + 1);
             property <length> step: self.each > 1 ? (self.room - 7px) / (self.each - 1) : 14px;
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
@@ -1851,7 +1822,7 @@ component Gauge inherits Rectangle {
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);
                 property <bool> right: mod(i, 2) == 1;
-                property <float> shine: DeckView.motion ? max(0.25, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.25, 1 - self.out * 0.12);
+                property <float> shine: DeckView.motion ? max(0.13, 1 - abs(parent.each - 1 - self.out - parent.at) * 0.3) : max(0.13, 1 - self.out * 0.12);
                 x: parent.width / 2 + (self.right ? parent.clear + self.out * parent.step : -7px - parent.clear - self.out * parent.step);
                 y: (parent.height - self.height) / 2;
                 width: 7px;
@@ -1859,10 +1830,25 @@ component Gauge inherits Rectangle {
                 viewbox-width: 7;
                 viewbox-height: 12;
                 fill: Theme.action;
-                opacity: self.shine + (0.25 - self.shine) * root.quiet;
+                opacity: self.shine + (0.13 - self.shine) * root.quiet;
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
         }
+    }
+
+    // (Its line, over and under it, goes from the one plate's color to the other's, whatever it shows.)
+    for foot in [false, true]: Rectangle {
+        y: foot ? parent.height - self.height : 0px;
+        height: 1.5px;
+        background: @linear-gradient(90deg, Theme.p1 0%, Theme.p2 100%);
+    }
+
+    // (Upright it is a row of its own, away from the plates: closed at its ends.)
+    for right in [false, true]: Rectangle {
+        x: right ? parent.width - self.width : 0px;
+        width: 1.5px;
+        visible: Theme.phone;
+        background: right ? Theme.p2 : Theme.p1;
     }
 }
 
@@ -2037,7 +2023,7 @@ component SwitchPiece inherits Rectangle {
         HpBar {
             x: root.from;
             y: root.height - root.bar - 5px;
-            width: parent.width - root.from - 9px;
+            width: parent.width - root.from - 5px;
             height: root.bar;
             visible: root.item.most > 0;
             item: root.item;
@@ -2663,7 +2649,8 @@ export component DeckPiece inherits Rectangle {
     property <bool> card: root.kind == DeckKind.chip && !root.beside;
     property <length> stands: root.card && root.item.picked > 0 ? 8px : 0px;
     property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.switch);
-    property <length> lift: root.item.down && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px - root.stands : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
+    // (A card pressed doesn't go down: it is on its way up, picked.)
+    property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
     animate lift {
         duration: Theme.quick;
         easing: ease-out;

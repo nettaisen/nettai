@@ -424,10 +424,56 @@ pub fn unsmoked(i: &Image) -> Image {
 /// Where an eye is: the middle of its oval, and half its width and its height.
 pub type Oval = [f32; 4];
 
-/// A plate's head ([`plate`]) in Full Synchro's blues, by how light it is. The eyes in the ovals `eyes`, those of their
+/// The colors of a plate's head by how light it is, from dark to light.
+pub type Ramp = [(f32, [f32; 3])];
+
+/// Full Synchro's blues.
+pub const BLUES: &Ramp = &[(0.0, [16.0, 6.0, 74.0]), (70.0, [10.0, 60.0, 150.0]), (150.0, [24.0, 160.0, 226.0]), (255.0, [214.0, 252.0, 255.0])];
+
+/// A worn-out navi's oranges, the emotion window's own.
+pub const ORANGES: &Ramp = &[
+    (0.0, [24.0, 24.0, 0.0]),
+    (43.0, [74.0, 41.0, 41.0]),
+    (85.0, [107.0, 33.0, 57.0]),
+    (128.0, [165.0, 57.0, 57.0]),
+    (170.0, [206.0, 90.0, 66.0]),
+    (213.0, [239.0, 132.0, 82.0]),
+    (255.0, [247.0, 165.0, 115.0]),
+];
+
+/// A plate's head in the shade of a color, so much of it.
+pub fn shaded(i: &Image, color: [f32; 3], much: f32) -> Image {
+    let mut out = i.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        for c in 0..3 {
+            p[c] = (f32::from(p[c]) * (1.0 - much + much * color[c] / 255.0)).round() as u8;
+        }
+    }
+    out
+}
+
+/// A plate's head turned evil: its skin purple, and the rest a little.
+pub fn evil(i: &Image) -> Image {
+    let mut out = i.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
+        let skin = r > 170.0 && g > 110.0 && g < 235.0 && b > 60.0 && b < 215.0 && r - g > 18.0 && g - b > 12.0 && b > 0.42 * r;
+        let to = if skin {
+            let light = (r + g + b) / 3.0 / 205.0;
+            [196.0 * light, 112.0 * light, 200.0 * light]
+        } else {
+            [r * 0.88 + 16.0, g * 0.76, b * 0.86 + 34.0]
+        };
+        for c in 0..3 {
+            p[c] = to[c].min(255.0) as u8;
+        }
+    }
+    out
+}
+
+/// A plate's head ([`plate`]) in the colors of `ramp`, by how light it is. The eyes in the ovals `eyes`, those of their
 /// pixels that `theirs` takes, keep their colors.
-pub fn synchronized(i: &Image, eyes: &[Oval], theirs: impl Fn([i32; 3]) -> bool) -> Image {
-    const BLUES: [(f32, [f32; 3]); 4] = [(0.0, [16.0, 6.0, 74.0]), (70.0, [10.0, 60.0, 150.0]), (150.0, [24.0, 160.0, 226.0]), (255.0, [214.0, 252.0, 255.0])];
+pub fn ramped(i: &Image, ramp: &Ramp, eyes: &[Oval], theirs: impl Fn([i32; 3]) -> bool) -> Image {
     /// What a head's lightness is raised to at least, and by what power at most: a dark one is to be told from its plate.
     const LEAST: f32 = 105.0;
     let (w, h) = (i.width as usize, i.height as usize);
@@ -483,13 +529,13 @@ pub fn synchronized(i: &Image, eyes: &[Oval], theirs: impl Fn([i32; 3]) -> bool)
     let mut out = i.clone();
     for (at, p) in out.rgba.chunks_exact_mut(4).enumerate().filter(|(_, p)| p[3] > 0) {
         let v = 255.0 * (light(p) / 255.0).powf(power);
-        let k = BLUES[1..3].iter().filter(|(from, _)| v > *from).count();
-        let ((from, a), (to, b)) = (BLUES[k], BLUES[k + 1]);
+        let k = ramp[1..ramp.len() - 1].iter().filter(|(from, _)| v > *from).count();
+        let ((from, a), (to, b)) = (ramp[k], ramp[k + 1]);
         let own = soft(at);
         for c in 0..3 {
-            let blue = a[c] + (b[c] - a[c]) * ((v - from) / (to - from)).clamp(0.0, 1.0);
+            let colored = a[c] + (b[c] - a[c]) * ((v - from) / (to - from)).clamp(0.0, 1.0);
             let kept = (f32::from(p[c]) * 1.12 + 6.0).min(255.0);
-            p[c] = (blue + (kept - blue) * own).round() as u8;
+            p[c] = (colored + (kept - colored) * own).round() as u8;
         }
     }
     out

@@ -379,7 +379,7 @@ impl Tab for Navi {
                         rows = rows.max(row + 1);
                         forms.push(NaviForm {
                             face: kit.pictures.face(f, shell.face_width(64.0)),
-                            name: kit.pictures.listed_name(local(&content.defs.form(f).key), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
+                            name: kit.pictures.listed_name(Whose::Form(local(&content.defs.form(f).key)), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
                             head: if starts { tag } else { Default::default() },
                             column,
                             row,

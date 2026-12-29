@@ -263,7 +263,7 @@ msgid "Cross list"
 msgstr "交錯列表"
 
 msgid "Beast Out or Unite"
-msgstr "野獸出籠或共鳴"
+msgstr "獸化或共鳴"
 
 msgid "Chips by number"
 msgstr "按數字選晶片"

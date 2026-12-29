@@ -220,28 +220,28 @@ impl Pictures {
     }
 
     /// The head of side `side`'s navi as it fights now, for its HP plate, `width` by `height` pixels: `mine`, at the left and
-    /// looking right, else mirrored; `blue`: in Full Synchro's colors; `dark`: a dark MegaMan is shown as one. None: the
+    /// looking right, else mirrored; in the colors of the emotion `mood`; `dark`: a dark MegaMan is shown as one. None: the
     /// collection has none that can be.
-    pub fn plate(&self, b: &Battle, side: usize, (width, height): (u32, u32), mine: bool, blue: bool, dark: bool) -> Option<slint::Image> {
+    pub fn plate(&self, b: &Battle, side: usize, (width, height): (u32, u32), mine: bool, mood: &str, dark: bool) -> Option<slint::Image> {
         let local = nettai_content_api::keys::local;
         let stats = &b.stats[side];
         let form = local(&b.content.defs.form(stats.form).key);
         let navi = local(&b.content.defs.navi(stats.navi).key);
         let dark = if dark && emotion_name(b, side as u8) == DARK { "dark_megaman" } else { navi };
-        [form, dark, navi].into_iter().find_map(|key| self.head(key, (width, height), mine, blue))
+        [form, dark, navi].into_iter().find_map(|key| self.head(key, (width, height), mine, mood))
     }
 
     /// A navi's head, as [`Pictures::plate`]'s.
     pub fn member(&self, navi: NaviHandle, size: (u32, u32)) -> Option<slint::Image> {
-        self.head(nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key), size, true, false)
+        self.head(nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key), size, true, "")
     }
 
-    fn head(&self, key: &str, (width, height): (u32, u32), mine: bool, blue: bool) -> Option<slint::Image> {
-        let kept = (format!("{key} on a plate, {mine}, {blue}"), Shape { width, height, ..Default::default() });
+    fn head(&self, key: &str, (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
+        let kept = (format!("{key} on a plate, {mine}, {mood}"), Shape { width, height, ..Default::default() });
         if let Some(kept) = self.placed.borrow().get(&kept) {
             return kept.clone();
         }
-        let made = self.portraits.plate(key, blue, width, height).map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
+        let made = self.portraits.plate(key, mood, width, height).map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
         let mut placed = self.placed.borrow_mut();
         if placed.len() >= REDRAWN_KEPT {
             placed.clear();
@@ -369,9 +369,9 @@ impl Pictures {
         made
     }
 
-    /// What a list of forms under its own heading calls form `key` in language `lang`; none: its name.
-    pub fn listed_name(&self, key: &str, lang: &str) -> Option<&str> {
-        self.portraits.listed_name(key, lang)
+    /// What a list of forms under its own heading calls the form `of` in language `lang`; none: its name.
+    pub fn listed_name(&self, of: Whose, lang: &str) -> Option<&str> {
+        self.portraits.listed_name(of, lang)
     }
 
     /// A chip's element icon: its family's, as the game's chip window shows it. A Program Advance has no element: an

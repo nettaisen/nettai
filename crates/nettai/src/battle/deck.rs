@@ -43,6 +43,8 @@ pub struct DeckState {
     band_at: Place,
     /// The form chosen on this custom screen.
     chosen: Option<nettai_content_api::FormHandle>,
+    /// A form chosen on it is its own beast: the navi is in Beast Out, or is to be.
+    beast: bool,
     /// How high the banners at a battle's end are.
     end_high: f32,
     /// Since when the match's result has been told, whose own screen comes over the last one.
@@ -55,7 +57,7 @@ pub struct DeckState {
     telops: Telops,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The faces on the Cross button with none chosen, and what they were made of.
-    faces: Option<((Vec<FormHandle>, Shape), ModelRc<slint::Image>, bool)>,
+    faces: Option<((Vec<FormHandle>, Shape, bool), ModelRc<slint::Image>, bool)>,
     /// What the plates show of the navis, the player's first.
     plates: [Plated; 2],
     /// The emotion window as it was drawn last.
@@ -114,6 +116,9 @@ fn over_field(at: Place, made: &Made) -> f32 {
 /// Full Synchro, as every game's rules call it.
 const FULL_SYNCHRO: &str = "full_synchro";
 
+/// What a plate says in an emotion's place while the navi is in a form that acts on its own, EXE6's Beast Over.
+const BEAST_OVER: &str = "beast_over";
+
 /// What an HP plate shows of its navi.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Plated {
@@ -122,18 +127,14 @@ pub(super) struct Plated {
     mood: String,
 }
 
-impl Plated {
-    fn blue(&self) -> bool {
-        self.mood == FULL_SYNCHRO
-    }
-}
-
 /// What the plate of side `side` shows to side `viewer`'s player. Of the other player's emotions the field shows one: Full
 /// Synchro, by the aura round its navi, while that is seen. A navi deleted as the round is decided has none: its plate stays
 /// as it `was`.
 pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
     let mood = if b.player(side).is_none() {
         was.mood.as_str()
+    } else if b.content.form(b.stats[side as usize & 1].form).traits.contains(FormTraits::CONTROLLED) {
+        BEAST_OVER
     } else if side == viewer {
         emotion_name(b, side)
     } else {
@@ -150,7 +151,8 @@ pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
 fn counted_form(b: &Battle, side: u8) -> bool {
     let stats = &b.stats[side as usize & 1];
     let counted = |form| b.content.form(form).traits.contains(FormTraits::SHOWS_TARGET_MARKER);
-    counted(stats.form) && !counted(stats.starting_form)
+    // (Beast Over has the one turn.)
+    counted(stats.form) && !counted(stats.starting_form) && !b.content.form(stats.form).traits.contains(FormTraits::CONTROLLED)
 }
 
 /// An emotion's color on a plate, and that of its name on it, as the emotion window has it; none: it isn't said.
@@ -158,6 +160,7 @@ fn mood_colors(mood: &str) -> Option<(slint::Color, slint::Color)> {
     let (line, ink) = match mood {
         FULL_SYNCHRO => (0x4DF71E, 0x04180A),
         "angry" => (0xFF3A14, 0xFFFFFF),
+        BEAST_OVER => (0xE0261C, 0xFFFFFF),
         "worried" => (0xA3B84A, 0x141A04),
         "evil" => (0xA865FF, 0xFFFFFF),
         "tired" => (0xB89A72, 0x1A1206),
@@ -501,6 +504,13 @@ impl DeckState {
         view.set_warned(room.warned());
         let mut items = player.deck_items();
         self.chosen = items.iter().find(|i| i.kind == Kind::FormTab).and_then(|i| i.form);
+        self.beast = {
+            let side = player.battle().setup.local_side;
+            let b = player.battle();
+            let worn = b.stats[side as usize & 1].form;
+            let picked = |i: &Item| i.picked > 0 && matches!(i.kind, Kind::Button(button) if b.content.defs.button(button).name == "beast_out");
+            b.content.form(worn).traits.contains(FormTraits::SHOWS_TARGET_MARKER) || items.iter().any(picked)
+        };
         let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
         view.set_acts(acts.is_some());
         if let Some((x, y)) = acts {
@@ -719,7 +729,8 @@ impl DeckState {
         let mood = &self.plates[of].mood;
         let Some((line, ink)) = mood_colors(mood) else { return };
         (out.moody, out.mood_line, out.mood_ink) = (true, line, ink);
-        out.more = names.text(nettai_content::locale::EMOTIONS, mood).unwrap_or_default().into();
+        // (The window has the word for Beast Over, as its button's.)
+        out.more = if mood == BEAST_OVER { mood.into() } else { names.text(nettai_content::locale::EMOTIONS, mood).unwrap_or_default().into() };
     }
 
     /// The emotion window drawn anew, where it changed.
@@ -743,7 +754,7 @@ impl DeckState {
     fn faces(&mut self, b: &Battle, side: u8, at: Place, made: &Made) -> (ModelRc<slint::Image>, bool) {
         let forms: Vec<FormHandle> = b.form_list(side).map_or_else(Vec::new, |l| l.forms.iter().take(l.count as usize).copied().flatten().collect());
         let shape = made.redrawn.map(|f| button_shape(at, f)).unwrap_or_default();
-        let of = (forms, shape);
+        let of = (forms, shape, self.beast);
         if self.faces.as_ref().is_none_or(|(was, ..)| *was != of) {
             let pictures = &made.kit.pictures;
             let count = of.0.len();
@@ -756,7 +767,9 @@ impl DeckState {
                     corner: if last { shape.corner } else { 0 },
                     ..shape
                 };
-                pictures.portrait(Whose::Face(nettai_content_api::keys::local(&b.content.defs.form(form).key)), shape)
+                let key = nettai_content_api::keys::local(&b.content.defs.form(form).key);
+                let beast = of.2.then(|| pictures.portrait(Whose::Button("beast_out", key), shape)).flatten();
+                beast.or_else(|| pictures.portrait(Whose::Face(key), shape))
             };
             let drawn = made.redrawn.and_then(|_| of.0.iter().enumerate().map(art).collect::<Option<Vec<_>>>());
             let redrawn = drawn.is_some();
@@ -826,10 +839,13 @@ impl DeckState {
         if let Some(form) = i.form {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
             // (In the list, what tells it from the others; and the collection's art, where there is some.)
-            let listed = (i.kind == Kind::Form).then(|| pictures.listed_name(key, made.lang)).flatten();
+            let beast = Whose::Button("beast_out", key);
+            let beast_name = (self.beast && matches!(i.kind, Kind::Form | Kind::FormTab)).then(|| pictures.listed_name(beast, made.lang)).flatten();
+            let listed = beast_name.or_else(|| (i.kind == Kind::Form).then(|| pictures.listed_name(Whose::Form(key), made.lang)).flatten());
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
             let art = made.redrawn.and_then(|f| match i.kind {
-                Kind::Form => pictures.portrait(Whose::Face(key), listed_shape(i, f)),
+                Kind::Form => pictures.portrait(if beast_name.is_some() { beast } else { Whose::Face(key) }, listed_shape(i, f)),
+                Kind::FormTab if beast_name.is_some() => pictures.portrait(beast, button_shape(i.at, f)),
                 _ => pictures.portrait(on_button(key, i.alternate, i.at), button_shape(i.at, f)),
             });
             out.redrawn = art.is_some();
@@ -844,7 +860,7 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
-                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, plate_head(i.at, f), true, self.plates[0].blue(), true));
+                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, plate_head(i.at, f), true, &self.plates[0].mood, true));
                 out.redrawn = head.is_some();
                 self.mood(&mut out, 0, &names);
                 if let Some((window, shown)) = &self.emotion {
@@ -862,7 +878,7 @@ impl DeckState {
             }
             Kind::Foe => {
                 let other = side as usize ^ 1;
-                let head = made.redrawn.and_then(|f| pictures.plate(b, other, plate_head(i.at, f), false, self.plates[1].blue(), false));
+                let head = made.redrawn.and_then(|f| pictures.plate(b, other, plate_head(i.at, f), false, &self.plates[1].mood, false));
                 out.redrawn = head.is_some();
                 // (Else the game's, as it is with no emotion: that is its player's to know.)
                 out.picture = head.unwrap_or_else(|| pictures.face(b.stats[other].form, None));

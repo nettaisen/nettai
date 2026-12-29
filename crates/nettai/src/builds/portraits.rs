@@ -5,6 +5,7 @@
 //! A picture is unpacked the first time it is asked for, on a thread of its own where it is known before
 //! ([`Portraits::want`]), and what its places show of it is kept.
 
+use crate::builds::pictures::DARK_MEGAMAN;
 use nettai_content::portraits::{EyeColor, Head, Numbered, Plate, PlateKind, Portrait, Shown, FACE};
 use nettai_extract::gallery::Gallery;
 use nettai_render::chip_pictures::ChipPictures;
@@ -98,9 +99,9 @@ impl Portraits {
         }
     }
 
-    /// What a list of forms under its own heading (Crosses, Souls) calls form `key` in language `lang`; none: its name.
-    pub fn listed_name(&self, key: &str, lang: &str) -> Option<&str> {
-        self.entry(Whose::Form(key))?.name.get(lang).map(String::as_str)
+    /// What a list of forms under its own heading (Crosses, Souls) calls the form `of` in language `lang`; none: its name.
+    pub fn listed_name(&self, of: Whose, lang: &str) -> Option<&str> {
+        self.entry(of)?.name.get(lang).map(String::as_str)
     }
 
     /// How far down chip `key`'s picture the part the dimming band shows is, 0 to 1.
@@ -191,8 +192,9 @@ impl Portraits {
     }
 
     /// The head of navi or form `key` for an HP plate, `width` by `height` pixels, looking right and gone at its inner end;
-    /// `blue`: in Full Synchro's colors, its eyes in their own. None: the collection has none that can be cut out.
-    pub fn plate(&self, key: &str, blue: bool, width: u32, height: u32) -> Option<Image> {
+    /// in the colors of the emotion `mood` (its name in the game's rules), as the game's emotion window has them. None: the
+    /// collection has none that can be cut out.
+    pub fn plate(&self, key: &str, mood: &str, width: u32, height: u32) -> Option<Image> {
         let none = Plate::default();
         let own = self.table.plates.get(key).unwrap_or(&none);
         let whose = if own.picture.is_none() && self.table.navis.contains_key(key) { Whose::Navi(key) } else { Whose::Plate(key) };
@@ -210,10 +212,20 @@ impl Portraits {
             if own.mirrored {
                 head = figures::mirrored(&head);
             }
-            if blue {
-                let (color, at) = own.eyes.as_ref().map_or((EyeColor::Any, &[][..]), |e| (e.color, &e.at[..]));
-                head = figures::synchronized(&head, at, |rgb| is_eye(color, rgb));
-            }
+            head = match mood {
+                // (All but the eyes.)
+                "full_synchro" => {
+                    let (color, at) = own.eyes.as_ref().map_or((EyeColor::Any, &[][..]), |e| (e.color, &e.at[..]));
+                    figures::ramped(&head, figures::BLUES, at, |rgb| is_eye(color, rgb))
+                }
+                "worn_out" => figures::ramped(&head, figures::ORANGES, &[], |_| false),
+                "angry" => figures::shaded(&head, [255.0, 120.0, 84.0], 0.75),
+                "worried" => figures::shaded(&head, [150.0, 170.0, 120.0], 0.7),
+                "tired" => figures::shaded(&head, [190.0, 140.0, 104.0], 0.75),
+                // (A dark MegaMan has art of his own.)
+                "evil" if Whose::Navi(key) != DARK_MEGAMAN => figures::evil(&head),
+                _ => head,
+            };
             Some(figures::faded(&nettai_render::chip_pictures::scaled(&head, width.max(1) as usize, height.max(1) as usize), true))
         })?
     }
