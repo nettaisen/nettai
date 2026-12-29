@@ -784,9 +784,9 @@ export component BuildPoster inherits Rectangle {
     Rectangle {
         x: 1px;
         y: 1px;
-        width: root.poster-width - 8px;
-        height: name.height + 54px;
-        background: @linear-gradient(180deg, Theme.panel.with-alpha(0.85) 0%, Theme.panel.with-alpha(0) 100%);
+        width: root.poster-width;
+        height: name.height + 72px;
+        background: @linear-gradient(180deg, Theme.panel.with-alpha(0.9) 0%, Theme.panel.with-alpha(0.65) 55%, Theme.panel.with-alpha(0) 100%);
     }
 
     // (A name too long for its line is on two, smaller.)

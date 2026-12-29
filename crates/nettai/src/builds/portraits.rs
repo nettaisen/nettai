@@ -187,10 +187,14 @@ impl Portraits {
         self.before(front, behind, |headed, behind, ground| figures::sheet(headed, behind, ground, width.max(1), height.max(1)))
     }
 
-    /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint` (none: of its own color);
+    /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint` on a dark one
+    /// (none: of its own color, on that);
     /// none: it has no whole picture.
     pub fn party(&self, front: Whose, behind: &[Whose], beside: bool, tint: Option<u32>, width: u32, height: u32) -> Option<Image> {
-        self.before(front, behind, |headed, behind, ground| figures::party(headed, behind, beside, tint.unwrap_or(ground), width.max(1), height.max(1)))
+        self.before(front, behind, |headed, behind, ground| {
+            let colors = tint.map_or((ground, ground), |tint| (tint, figures::shade(tint)));
+            figures::party(headed, behind, beside, colors, width.max(1), height.max(1))
+        })
     }
 
     /// What `draw` makes of `front`'s figure, the figures of `behind` (those that have none are left out) and `front`'s own

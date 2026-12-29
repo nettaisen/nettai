@@ -36,6 +36,8 @@ const AHEAD_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 /// The colors of the viewer's side and of the other's (the theme's `p1` and `p2`).
 pub const MINE: u32 = 0xFF5D50;
 pub const THEIRS: u32 = 0x4A93FF;
+/// How much of its player's color a result's art has at its foot (`figures::poster`).
+const RESULT_FOOT: f32 = 0.45;
 
 /// The emotion a dark MegaMan starts with, and whose art is his, where the game has it.
 const DARK: &str = "evil";
@@ -194,13 +196,13 @@ impl Half {
         };
         let art = whole.or_else(scene)?;
         let art = if self.mine { art } else { figures::mirrored(&art) };
-        Some(figures::poster(&art, leans, by, tint))
+        Some(figures::poster(&art, leans, by, (tint, RESULT_FOOT)))
     }
 
     /// A half with nobody's art.
     pub fn bare(width: u32, height: u32, by: u32, leans: Leans, mine: bool) -> Image {
         let tint = if mine { MINE } else { THEIRS };
-        figures::poster(&figures::stripes(tint, width, height), leans, by, tint)
+        figures::poster(&figures::stripes(tint, width, height), leans, by, (tint, RESULT_FOOT))
     }
 }
 
@@ -460,7 +462,7 @@ impl Pictures {
             let together = (!formed || !behind.is_empty()).then(|| portraits.party(front, &behind, leans != Leans::Foot, Some(tint), width, height)).flatten();
             let art = together.or_else(|| portraits.large(whose, Shape { width, height, ..Default::default() }))?;
             let art = if mine { art } else { figures::mirrored(&art) };
-            Some(image(Some(figures::poster(&art, leans, by, tint))))
+            Some(image(Some(figures::poster(&art, leans, by, (tint, RESULT_FOOT)))))
         }
     }
 
@@ -480,7 +482,7 @@ impl Pictures {
         let content = self.ready.content();
         let behind: Vec<Whose> = partners.iter().map(|&n| Whose::Navi(nettai_content_api::keys::local(&content.defs.navi(n).key))).collect();
         let art = self.portraits.sheet(whole, &behind, width, height).or_else(|| self.portraits.large(whose, Shape { width, height, ..Default::default() }))?;
-        Some(image(Some(figures::poster(&art, Leans::Right, by, tint))))
+        Some(image(Some(figures::poster(&art, Leans::Right, by, (tint, 0.85)))))
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the

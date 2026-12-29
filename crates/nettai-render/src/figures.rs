@@ -353,7 +353,7 @@ pub struct Headed {
 }
 
 /// The dark shade of `tint` (0xRRGGBB) that figures shown in it are on.
-fn shade(tint: u32) -> u32 {
+pub fn shade(tint: u32) -> u32 {
     let [_, tint @ ..] = tint.to_be_bytes();
     tint.map(|v| f32::from(v) / 255.0).map(|v| (112.0 * v * v) as u32).into_iter().fold(0, |all, v| all << 8 | v)
 }
@@ -566,7 +566,7 @@ const BEHIND: [Spot; 2] = [([0.185, 0.135], 0.18), ([0.70, 0.215], 0.165)];
 /// A figure alone, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head's middle at `middle`, of the width
 /// and of the height, and the head `share` of the lesser tall.
 pub fn alone(f: &Headed, (middle, share): Spot, tint: u32, w: u32, h: u32) -> Image {
-    together(f, (middle, share), BEHIND, &[], tint, w, h)
+    together(f, (middle, share), BEHIND, &[], (tint, shade(tint)), w, h)
 }
 
 /// An opaque picture at the right of stripes of the shade of `tint`, `w` wide, coming out of them by degrees.
@@ -588,19 +588,20 @@ pub fn beside(i: &Image, tint: u32, w: u32) -> Image {
 }
 
 /// A party's picture, `w` by `h`: `front` in its own colors, and up to two of `behind` it in shades of `tint`
-/// (0xRRGGBB), on stripes of a dark one. `beside`: it is a half of the window, where `front` is at [`HALF`] with or without
+/// (0xRRGGBB), on stripes of `ground`. `beside`: it is a half of the window, where `front` is at [`HALF`] with or without
 /// them; else, with none behind it, it is larger.
-pub fn party(front: &Headed, behind: &[&Headed], beside: bool, tint: u32, w: u32, h: u32) -> Image {
+pub fn party(front: &Headed, behind: &[&Headed], beside: bool, (tint, ground): (u32, u32), w: u32, h: u32) -> Image {
     let spot = if beside { HALF } else if behind.is_empty() { ([0.42, 0.36], 0.38) } else { ([0.40, 0.335], 0.30) };
-    together(front, spot, if beside { HALF_BEHIND } else { BEHIND }, behind, tint, w, h)
+    together(front, spot, if beside { HALF_BEHIND } else { BEHIND }, behind, (tint, ground), w, h)
 }
 
-/// A build's navi as its overview has it, `w` by `h`, before up to two partners, `behind`, in shades of `tint`.
+/// A build's navi as its overview has it, `w` by `h`, before up to two partners, `behind`, in shades of `tint`, on stripes
+/// of it.
 pub fn sheet(front: &Headed, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
-    together(front, SHEET, SHEET_BEHIND, behind, tint, w, h)
+    together(front, SHEET, SHEET_BEHIND, behind, (tint, tint), w, h)
 }
 
-fn together(front: &Headed, spot: Spot, [left, right]: [Spot; 2], behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
+fn together(front: &Headed, spot: Spot, [left, right]: [Spot; 2], behind: &[&Headed], (tint, ground): (u32, u32), w: u32, h: u32) -> Image {
     const LARGE: u32 = 1000;
     let place = |f: &Headed, ([x, y], tall): ([f32; 2], f32), w: u32, h: u32| {
         let scale = tall * w.min(h) as f32 / f.tall;
@@ -609,7 +610,7 @@ fn together(front: &Headed, spot: Spot, [left, right]: [Spot; 2], behind: &[&Hea
         let part = part(&f.image, at(f.middle[0], x, pw), at(f.middle[1], y, ph), pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
         scaled(&part, w as usize, h as usize)
     };
-    let mut out = stripes(tint, w, h);
+    let mut out = on_stripes(&Image { width: w, height: h, rgba: vec![0; 4 * (w * h) as usize] }, ground);
     let [_, tint @ ..] = tint.to_be_bytes();
     let full = tint.map(|v| f32::from(v) / 255.0);
     // (Darker, it is purer.)
@@ -717,11 +718,10 @@ pub enum Leans {
 }
 
 /// An opaque picture as a winner's poster: clear past its edge `leans`, which goes `by` pixels over its length, and
-/// colored `tint` (0xRRGGBB) by degrees toward its foot.
-pub fn poster(i: &Image, leans: Leans, by: u32, tint: u32) -> Image {
-    /// The part of the height from the foot that is colored, and how much at the foot.
+/// colored `tint` (0xRRGGBB) by degrees toward its foot, `much` of it there.
+pub fn poster(i: &Image, leans: Leans, by: u32, (tint, much): (u32, f32)) -> Image {
+    /// The part of the height from the foot that is colored.
     const TINTED: f32 = 0.4;
-    const TINT: f32 = 0.45;
     let mut out = i.clone();
     let (w, h, by) = (i.width as f32, i.height as f32, by as f32);
     let [_, tint @ ..] = tint.to_be_bytes();
@@ -733,7 +733,7 @@ pub fn poster(i: &Image, leans: Leans, by: u32, tint: u32) -> Image {
             Leans::Foot => h - by * x / w - y,
             Leans::Head => y - by * (1.0 - x / w),
         };
-        let share = TINT * (1.0 - (h - y) / (TINTED * h)).max(0.0);
+        let share = much * (1.0 - (h - y) / (TINTED * h)).max(0.0);
         for (v, t) in p.iter_mut().zip(tint) {
             *v = (f32::from(*v) * (1.0 - share) + f32::from(t) * share).round() as u8;
         }
@@ -833,7 +833,7 @@ mod tests {
     fn a_party_is_behind_its_front() {
         let of = |color: [u8; 3]| Headed { image: Image { width: 40, height: 40, rgba: (0..1600).flat_map(|_| [color[0], color[1], color[2], 255]).collect() }, middle: [20.0, 20.0], tall: 20.0 };
         let (front, green) = (of([0, 200, 0]), of([0, 200, 0]));
-        let p = party(&front, &[&green, &green], false, 0xFF0000, 200, 200);
+        let p = party(&front, &[&green, &green], false, (0xFF0000, shade(0xFF0000)), 200, 200);
         assert_eq!((p.width, p.height), (200, 200));
         assert!(p.rgba.chunks_exact(4).all(|p| p[3] == 255));
         assert_eq!(at(&p, 80, 67), [0, 200, 0, 255]);
@@ -855,11 +855,11 @@ mod tests {
     fn a_poster_leans() {
         let gray = Image { width: 100, height: 100, rgba: [90, 90, 90, 255].repeat(100 * 100) };
         for (leans, shown, clear) in [(Leans::Right, (95, 2), (95, 97)), (Leans::Left, (5, 97), (5, 2)), (Leans::Foot, (2, 95), (97, 95))] {
-            let made = poster(&gray, leans, 40, 0xFF0000);
+            let made = poster(&gray, leans, 40, (0xFF0000, 0.45));
             assert_eq!((at(&made, shown.0, shown.1)[3], at(&made, clear.0, clear.1)[3]), (255, 0), "{leans:?}");
             assert_eq!(at(&made, 50, 30), [90, 90, 90, 255]);
         }
-        let foot = at(&poster(&gray, Leans::Right, 40, 0xFF0000), 10, 99);
+        let foot = at(&poster(&gray, Leans::Right, 40, (0xFF0000, 0.45)), 10, 99);
         assert!(foot[0] > 150 && foot[1] < 60, "{foot:?}");
     }
 
