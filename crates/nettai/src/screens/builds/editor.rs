@@ -762,6 +762,8 @@ impl Editor {
         self.at = to;
         shell.ui().global::<BuildsView>().set_tab_way(way);
         self.show(shell);
+        // (The cursor stays in the bar, on the tab gone to, however it was: not where it last was in that tab.)
+        shell.nav.focus(Control::Tab, to as i32);
     }
 
     /// The tab before or after the one shown that can be gone to, around from the last to the first.
