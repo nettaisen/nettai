@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.34.16"
+version = "0.34.17"
 dependencies = [
  "nettai-ai",
  "nettai-battle",
