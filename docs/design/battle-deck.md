@@ -97,7 +97,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   used. So have the build editor's tiles. The game's own window alone has the faces of the collection's own Cross
   window (`Gallery::form_portraits`: cut off its bar, by the gray one that says how much of the bar shows through), on its bars,
   under our lettering.
-  A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button, up to the line round it as a card's is (with a Cross chosen, or worn, that Cross's own beast) and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
+  A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button, up to the line round it as a card's is, always the version's own beast (or Beast Over's; a Cross chosen or listed in Beast Out has its beast's art, and on the button its beast's name) and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
   its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture, in the game's own window too. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
   A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, the

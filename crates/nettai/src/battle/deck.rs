@@ -41,8 +41,6 @@ pub struct DeckState {
     banded: Vec<Band>,
     /// Where the last one was, which its art still goes by as it leaves.
     band_at: Place,
-    /// The form chosen on this custom screen.
-    chosen: Option<nettai_content_api::FormHandle>,
     /// A form chosen on it is its own beast: the navi is in Beast Out, or is to be.
     beast: bool,
     /// How high the banners at a battle's end are.
@@ -503,7 +501,6 @@ impl DeckState {
         view.set_warning_height(warning.h);
         view.set_warned(room.warned());
         let mut items = player.deck_items();
-        self.chosen = items.iter().find(|i| i.kind == Kind::FormTab).and_then(|i| i.form);
         self.beast = {
             let side = player.battle().setup.local_side;
             let b = player.battle();
@@ -839,9 +836,14 @@ impl DeckState {
         if let Some(form) = i.form {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
             // (In the list, what tells it from the others; and the collection's art, where there is some.)
+            // (In Beast Out it is the form's own beast, by its art, and by its name where that is all there is to read.)
             let beast = Whose::Button("beast_out", key);
-            let beast_name = (self.beast && matches!(i.kind, Kind::Form | Kind::FormTab)).then(|| pictures.listed_name(beast, made.lang)).flatten();
-            let listed = beast_name.or_else(|| (i.kind == Kind::Form).then(|| pictures.listed_name(Whose::Form(key), made.lang)).flatten());
+            let beast_name = self.beast.then(|| pictures.listed_name(beast, made.lang)).flatten();
+            let listed = match i.kind {
+                Kind::Form => pictures.listed_name(Whose::Form(key), made.lang),
+                Kind::FormTab => beast_name,
+                _ => None,
+            };
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
             let art = made.redrawn.and_then(|f| match i.kind {
                 Kind::Form => pictures.portrait(if beast_name.is_some() { beast } else { Whose::Face(key) }, listed_shape(i, f)),
@@ -917,10 +919,7 @@ impl DeckState {
                 let nothing = name == "soul" && i.form.is_none();
                 if !nothing && i.form.is_none() && i.chip.is_none() {
                     let version = nettai_render::custom::button_version(b, side);
-                    // (What it makes of the form chosen, or else worn, where that has art of its own.)
-                    let form = self.chosen.unwrap_or(b.stats[side as usize & 1].form);
-                    let form = nettai_content_api::keys::local(&content.defs.form(form).key);
-                    let art = made.redrawn.and_then(|f| [Some(form), version].into_iter().flatten().find_map(|k| pictures.portrait(Whose::Button(name, k), button_shape(i.at, f))));
+                    let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
                     out.redrawn = art.is_some();
                     out.picture = art.unwrap_or_else(|| self.buttons.entry(button).or_insert_with(|| crate::builds::pictures::image(nettai_render::pictures::button(&made.graphics.game_graphics().view(), b, side, button))).clone());
                 }
