@@ -71,7 +71,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
+  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (the damage in the original's colors here and on the telops: it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
   and one the pointer or the keys are on a little; the keys under them stay.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK

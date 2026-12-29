@@ -66,7 +66,9 @@ export struct DeckItem {
     // The text of a description.
     more: string,
     code: string,
+    // Its damage and what the navi adds to it; and whether its use now doubles them (`Damage`).
     damage: string,
+    doubled: bool,
     picture: image,
     // The picture is a redrawn one, as large as it is shown, not the game's pixels.
     redrawn: bool,
@@ -178,6 +180,7 @@ export struct DimmingSide {
     shown: bool,
     name: string,
     damage: string,
+    doubled: bool,
     // Three times as wide as it is high, gone at its inner end.
     art: image,
     // It can be cut in on: the part of the time that is left.
@@ -370,6 +373,41 @@ component KeyUnder inherits Text {
     vertical-alignment: center;
 }
 
+// A chip's damage with what is added to it, and the "×2" of one that is doubled: in the original's colors, orange and
+// white. On a lit ground both are in its `ink`.
+component Damage inherits Rectangle {
+    in property <string> damage;
+    in property <bool> doubled;
+    in property <length> size;
+    in property <bool> lit;
+    in property <color> ink: Theme.action-ink;
+    width: own.width + (root.doubled ? times.width : 0px);
+    own := Text {
+        x: 0;
+        width: self.preferred-width;
+        height: 100%;
+        text: root.damage;
+        color: root.lit ? root.ink : Theme.code;
+        font-family: Theme.mono;
+        font-size: root.size;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    times := Text {
+        x: own.width;
+        width: self.preferred-width;
+        height: 100%;
+        visible: root.doubled;
+        text: "×2";
+        color: root.lit ? root.ink : white;
+        font-family: Theme.mono;
+        font-size: root.size;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
 // A chip's card: the icon the game's own screen has for it by its name, to go along the hand by; its art whole under
 // them; its code, element and damage at the foot. Its place in the picks is at the art's corner. A narrow card (a phone's
 // held sideways) has the code by the icon and the name under the art.
@@ -469,16 +507,14 @@ component Card inherits Rectangle {
         image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
-    Text {
+    Damage {
         x: parent.width - self.width - 9px;
         y: parent.height - root.foot - 2px;
         height: root.foot;
-        text: root.item.damage;
-        color: root.chosen ? Theme.action-ink : Theme.text;
-        font-family: Theme.mono;
-        font-size: root.narrow ? 10px : code.font-size;
-        font-weight: 700;
-        vertical-alignment: center;
+        damage: root.item.damage;
+        doubled: root.item.doubled;
+        size: root.narrow ? 10px : code.font-size;
+        lit: root.chosen;
     }
 
     // Regular: the game's tag, a tab down the card's left edge from its top, its corner cut as the card's is (off it by
@@ -988,17 +1024,15 @@ component Main inherits Rectangle {
             image-rendering: self.source.width > 16 ? ImageRendering.smooth : ImageRendering.pixelated;
         }
 
-        figures := Text {
+        Damage {
             // (Clear of the cut corner.)
             x: parent.width - self.width - 6px;
             y: parent.height - 18px;
             height: 20px;
-            text: root.item.damage;
-            color: root.ink;
-            font-family: Theme.mono;
-            font-size: 13px;
-            font-weight: 700;
-            vertical-alignment: center;
+            damage: root.item.damage;
+            doubled: root.item.doubled;
+            size: 13px;
+            lit: root.cuts;
         }
     }
 
@@ -1381,18 +1415,13 @@ component Telop inherits Rectangle {
         font-weight: Theme.display-bold;
     }
 
-    damage := Text {
-        x: root.theirs ? 12px : root.words;
-        width: parent.width - root.words - 12px;
-        horizontal-alignment: root.theirs ? right : left;
+    Damage {
+        x: root.theirs ? parent.width - root.words - self.width : root.words;
         y: 3px + (root.foot - 3px) * 0.54;
         height: (root.foot - 3px) * 0.46;
-        text: root.item.damage;
-        color: Theme.code;
-        font-family: Theme.mono;
-        font-size: root.height * 0.28;
-        font-weight: 700;
-        vertical-alignment: center;
+        damage: root.item.damage;
+        doubled: root.item.doubled;
+        size: root.height * 0.28;
     }
 
     // (One that waits says so, on a flag that hangs from it.)
@@ -2195,17 +2224,13 @@ component DimmingChip inherits Rectangle {
             vertical-alignment: center;
         }
 
-        Text {
+        Damage {
+            x: root.mine ? 0px : parent.width - self.width;
             y: parent.line;
-            width: parent.width;
             height: parent.line * 0.7;
-            text: root.side.damage;
-            color: Theme.code;
-            font-family: Theme.mono;
-            font-weight: 700;
-            font-size: root.size * root.fits * 0.62;
-            horizontal-alignment: root.mine ? left : right;
-            vertical-alignment: center;
+            damage: root.side.damage;
+            doubled: root.side.doubled;
+            size: root.size * root.fits * 0.62;
         }
     }
 

@@ -626,6 +626,7 @@ impl DeckState {
                 shown: true,
                 name: i.chip.map_or("????".into(), |c| names.chip_long(c).into()),
                 damage: damage(i).into(),
+                doubled: doubled(i),
                 art: i.chip.map(|c| made.kit.pictures.telop(c, factor.is_some(), [3 * high, high, 0], k == 0)).unwrap_or_default(),
                 open: i.on,
                 left: if i.most > 0 { (i.value as f32 / i.most as f32).clamp(0.0, 1.0) } else { 0.0 },
@@ -706,6 +707,7 @@ impl DeckState {
             height: i.at.h,
             code: i.code.map(String::from).unwrap_or_default().into(),
             damage: damage(i).into(),
+            doubled: doubled(i),
             beside: i.beside,
             picked: i.picked as i32,
             dim: i.dim,
@@ -926,15 +928,19 @@ fn takes(i: &Item) -> bool {
     !i.dim && (i.target.is_some() || press_of(i).is_some())
 }
 
-/// An item's damage in words: the chip's, twice it where the navi doubles the next, and what the navi adds.
+/// An item's damage in words: the chip's, and what the navi adds.
 fn damage(i: &Item) -> String {
     let own = match i.damage {
         ShownDamage::None => return String::new(),
         ShownDamage::Unknown => "????".to_string(),
         ShownDamage::Of(n) => n.to_string(),
     };
-    let doubled = if i.doubled { "×2" } else { "" };
-    if i.bonus > 0 { format!("{own}+{}{doubled}", i.bonus) } else { format!("{own}{doubled}") }
+    if i.bonus > 0 { format!("{own}+{}", i.bonus) } else { own }
+}
+
+/// Whether an item's damage has the "×2" after it: the navi doubles it. (A chip that does none has none to double.)
+fn doubled(i: &Item) -> bool {
+    i.doubled && i.damage != ShownDamage::None
 }
 
 #[cfg(test)]
