@@ -574,19 +574,27 @@ impl Folder {
     }
 
     /// Make one of line `i`'s the Regular chip, or none. The rules may refuse it (its MB against the Regular
-    /// memory): the strip says why.
+    /// memory): the strip says why. A line with a tag chip has none.
     fn regular(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
         let Some(line) = self.lines.get(i) else { return shell.sound.play(Cue::Refused) };
         let now = line.slots.iter().copied().find(|&e| folder.regular == Some(e as u8));
-        let entry = now.or_else(|| line.slots.iter().copied().find(|&e| !tagged(&folder, e))).unwrap_or(line.slots[0]);
+        if now.is_none() && self.has_tag(&folder, line) {
+            return shell.sound.play(Cue::Refused);
+        }
+        let entry = now.unwrap_or(line.slots[0]);
         let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(entry)) else { return shell.sound.play(Cue::Refused) };
         self.mark(shell, draft, after, |w| matches!(w, Wrong::RegularMemory { .. } | Wrong::RegularEntry | Wrong::TagRegular));
     }
 
+    /// Whether one of `line`'s is a tag chip, or waits for its pair.
+    fn has_tag(&self, folder: &Chips, line: &Line) -> bool {
+        self.tagging == Some(line.chip) || line.slots.iter().any(|&e| tagged(folder, e))
+    }
+
     /// Tag one of line `i`'s: the first of a pair, or the second (the two are then the folder's tag chips; both of one
-    /// line's, tagged twice); a tagged one is untagged.
+    /// line's, tagged twice); a tagged one is untagged. The Regular chip's line has none.
     fn tag(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
@@ -594,11 +602,15 @@ impl Folder {
         if content.defs.fact_field(PlayerFact::TagChips).is_none() {
             return shell.sound.play(Cue::Refused);
         }
+        let regular = |e: &usize| folder.regular == Some(*e as u8);
+        if !self.has_tag(&folder, &line) && line.slots.iter().any(regular) {
+            return shell.sound.play(Cue::Refused);
+        }
         let mut after = folder;
-        // (One that isn't the Regular chip, where there is one: a chip can't be both.)
+        // (One that isn't the Regular chip, where there is one: a build made elsewhere may have both on a line.)
         let free = |line: &Line, not: Option<usize>| {
             let others = || line.slots.iter().copied().filter(move |&e| Some(e) != not);
-            others().find(|&e| folder.regular != Some(e as u8)).or_else(|| others().next())
+            others().find(|e| !regular(e)).or_else(|| others().next())
         };
         if let Some(first) = self.tagging.take() {
             let first = self.lines.iter().find(|l| l.chip == first).and_then(|l| free(l, None));
