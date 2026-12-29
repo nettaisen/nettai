@@ -372,6 +372,116 @@ pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
     striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
 }
 
+/// A plate's head is drawn at this size first: as wide as an HP plate has it for its height.
+pub const PLATE: (u32, u32) = (384, 204);
+
+/// A figure's head and shoulders alone, [`PLATE`] large, `zoom` times as large as a plate has them: in the middle, and
+/// near the top.
+pub fn plate(f: &Headed, zoom: f32) -> Image {
+    let (w, h) = PLATE;
+    let high = f.tall * 51.0 / 36.0 / zoom;
+    let wide = high * w as f32 / h as f32;
+    let part = part(&f.image, (f.middle[0] - wide / 2.0).round() as i32, (f.middle[1] - high * 19.0 / 51.0).round() as i32, wide.round().max(1.0) as u32, high.round().max(1.0) as u32);
+    scaled(&part, w as usize, h as usize)
+}
+
+/// A figure on black: its light is its own, and it is as clear as it is dark.
+pub fn on_black(i: &Image) -> Image {
+    let mut out = i.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        let own: [f32; 3] = std::array::from_fn(|c| 255.0 * (f32::from(p[c]) / 255.0).powf(1.9));
+        let cover = (own.iter().copied().fold(1.0, f32::max) * 2.2).min(255.0);
+        for (v, own) in p.iter_mut().zip(own) {
+            *v = (own * 255.0 / cover).min(255.0) as u8;
+        }
+        p[3] = (cover * f32::from(p[3]) / 255.0) as u8;
+    }
+    out
+}
+
+/// A figure without its smoke: what is less than all but there is not.
+pub fn unsmoked(i: &Image) -> Image {
+    let mut out = i.clone();
+    for p in out.rgba.chunks_exact_mut(4) {
+        p[3] = (((f32::from(p[3]) / 255.0 - 0.9) / 0.1).max(0.0) * 255.0) as u8;
+    }
+    out
+}
+
+/// Where an eye is: the middle of its oval, and half its width and its height.
+pub type Oval = [f32; 4];
+
+/// A plate's head ([`plate`]) in Full Synchro's blues, by how light it is. The eyes in the ovals `eyes`, those of their
+/// pixels that `theirs` takes, keep their colors.
+pub fn synchronized(i: &Image, eyes: &[Oval], theirs: impl Fn([i32; 3]) -> bool) -> Image {
+    const BLUES: [(f32, [f32; 3]); 4] = [(0.0, [16.0, 6.0, 74.0]), (70.0, [10.0, 60.0, 150.0]), (150.0, [24.0, 160.0, 226.0]), (255.0, [214.0, 252.0, 255.0])];
+    /// What a head's lightness is raised to at least, and by what power at most: a dark one is to be told from its plate.
+    const LEAST: f32 = 105.0;
+    let (w, h) = (i.width as usize, i.height as usize);
+    let light = |p: &[u8]| 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in h * 8 / 204..h * 148 / 204 {
+        for p in i.rgba[4 * (y * w + w * 120 / 384)..4 * (y * w + w * 264 / 384)].chunks_exact(4).filter(|p| p[3] > 0) {
+            (sum, count) = (sum + light(p), count + 1.0);
+        }
+    }
+    let power = (sum / f32::max(count, 1.0) / LEAST).clamp(0.62, 1.0);
+    // The eyes' pixels, and the pupil and the shine within them.
+    let mut mask = vec![0.0f32; w * h];
+    let scale = w as f32 / PLATE.0 as f32;
+    for [x, y, rx, ry] in eyes.iter().map(|e| e.map(|v| v * scale)) {
+        for py in (y - ry).max(0.0) as usize..((y + ry) as usize + 1).min(h) {
+            for px in (x - rx).max(0.0) as usize..((x + rx) as usize + 1).min(w) {
+                let p = &i.rgba[4 * (py * w + px)..];
+                let within = ((px as f32 - x) / rx).powi(2) + ((py as f32 - y) / ry).powi(2) <= 1.0;
+                if within && theirs([p[0], p[1], p[2]].map(i32::from)) {
+                    mask[py * w + px] = 1.0;
+                }
+            }
+        }
+    }
+    if !eyes.is_empty() {
+        let about = |m: &[f32], far: usize, of: fn(f32, f32) -> f32| -> Vec<f32> {
+            (0..w * h)
+                .map(|at| {
+                    let (x, y) = (at % w, at / w);
+                    (y.saturating_sub(far)..=(y + far).min(h - 1)).flat_map(|y| (x.saturating_sub(far)..=(x + far).min(w - 1)).map(move |x| y * w + x)).map(|n| m[n]).fold(m[at], of)
+                })
+                .collect()
+        };
+        // (The pupil and the shine have no color; what is beside an eye does.)
+        let own: Vec<bool> = mask.iter().map(|&m| m > 0.0).collect();
+        mask = about(&mask, 2, f32::max);
+        for (at, m) in mask.iter_mut().enumerate() {
+            let p = &i.rgba[4 * at..4 * at + 3];
+            let plain = p.iter().max().unwrap_or(&0) - p.iter().min().unwrap_or(&0) < 60;
+            *m = if own[at] || *m > 0.0 && plain { 1.0 } else { 0.0 };
+        }
+    }
+    // (Its edge soft.)
+    let soft = |at: usize| {
+        let (x, y) = (at % w, at / w);
+        if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
+            return mask[at];
+        }
+        let row = |at: usize| 0.18 * (mask[at - 1] + mask[at + 1]) + 0.64 * mask[at];
+        0.18 * (row(at - w) + row(at + w)) + 0.64 * row(at)
+    };
+    let mut out = i.clone();
+    for (at, p) in out.rgba.chunks_exact_mut(4).enumerate().filter(|(_, p)| p[3] > 0) {
+        let v = 255.0 * (light(p) / 255.0).powf(power);
+        let k = BLUES[1..3].iter().filter(|(from, _)| v > *from).count();
+        let ((from, a), (to, b)) = (BLUES[k], BLUES[k + 1]);
+        let own = soft(at);
+        for c in 0..3 {
+            let blue = a[c] + (b[c] - a[c]) * ((v - from) / (to - from)).clamp(0.0, 1.0);
+            let kept = (f32::from(p[c]) * 1.12 + 6.0).min(255.0);
+            p[c] = (blue + (kept - blue) * own).round() as u8;
+        }
+    }
+    out
+}
+
 /// A figure in a place of this shape, its head `share` of the height and `above` of it above the middle, on stripes
 /// of `ground`.
 pub fn about(f: &Headed, share: f32, above: f32, ground: u32, shape: Shape) -> Image {

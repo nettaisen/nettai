@@ -1932,15 +1932,8 @@ fn mugshot_parts<'a>(
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EmotionWindow {
     pub picture: crate::pictures::Image,
-    pub count: Option<WindowCount>,
-}
-
-/// An emotion window's count: the turns left in the navi's form; and its box's colors.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct WindowCount {
-    pub n: u8,
-    pub frame: [u8; 3],
-    pub ground: [u8; 3],
+    /// The turns left in the navi's form, where its game counts them there.
+    pub count: Option<u8>,
 }
 
 /// The emotion window of side `side`'s console on its own, 48x16
@@ -1983,9 +1976,7 @@ pub(crate) fn emotion_window(
     if !parts.iter().any(|p| p.width > 0) {
         return None;
     }
-    let color = |x: usize, y: usize| -> [u8; 3] { std::array::from_fn(|k| rgba[4 * (y * W + x) + k]) };
-    // (The count's box is the window's last 16 columns: its frame is a pixel wide, and what is in it is plain past that.)
-    let count = count.map(|n| WindowCount { n, frame: color(BOX + 8, 0), ground: color(BOX + 1, 1) });
+    // (The count's box is the window's last 16 columns.)
     let width = if count.is_some() { BOX + 1 } else { W };
     let rgba = rgba.chunks_exact(4 * W).flat_map(|row| &row[..4 * width]).copied().collect();
     Some(EmotionWindow { picture: crate::pictures::Image { width: width as u32, height: H as u32, rgba }, count })

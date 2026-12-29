@@ -85,9 +85,6 @@ export struct DeckItem {
     held: bool,
     regular: bool,
     uses: int,
-    // The colors of the emotion window's count (its number is `code`).
-    count-frame: color,
-    count-ground: color,
     value: int,
     most: int,
     // OK's: the seconds left to press it (0: no limit). The turn's: those left of the last turn's fight.
@@ -99,8 +96,11 @@ export struct DeckItem {
     fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
-    // The menu's: its gear alone, the strip being gone.
-    alone: bool,
+    // A plate's emotion: whether it is one that is said, its name (`more`) and its colors; the next chip's: the color of
+    // the emotion that doubles it.
+    moody: bool,
+    mood-line: color,
+    mood-ink: color,
     // The part of its width that shows (the strip's, on its way).
     from: float,
     to: float,
@@ -244,8 +244,6 @@ export global DeckView {
     in property <length> notice-height;
     // How much later the strip at the top starts while the warning is there.
     in property <length> warned;
-    // The strip is the menu's button, with a gear at its end.
-    in property <bool> menu;
     // What a controller's buttons do on the custom screen, along under the cards: where, while there is one.
     in property <length> acts-x;
     in property <length> acts-y;
@@ -886,6 +884,27 @@ component DeckButton inherits Rectangle {
     }
 }
 
+// A tab that hangs from something, narrower at its foot by `lean` at each side.
+component HangTab inherits Path {
+    in property <length> lean: 14px;
+    in property <length> thick: 0px;
+    in property <brush> background;
+    in property <brush> line: transparent;
+    property <float> w: max(1, (self.width - root.thick) / 1px);
+    property <float> h: max(1, (self.height - root.thick) / 1px);
+    property <float> in: self.lean / 1px;
+    fill: root.background;
+    stroke: root.line;
+    stroke-width: root.thick;
+    viewbox-width: root.w;
+    viewbox-height: root.h;
+    MoveTo { x: 0; y: 0; }
+    LineTo { x: root.w; y: 0; }
+    LineTo { x: root.w - root.in; y: root.h; }
+    LineTo { x: root.in; y: root.h; }
+    Close { }
+}
+
 // The custom screen's button where the player has keys: a tab that drops from the full gauge.
 component CustomTab inherits Rectangle {
     in property <DeckItem> item;
@@ -902,16 +921,15 @@ component CustomTab inherits Rectangle {
             duration: Theme.quick;
             easing: ease-out;
         }
-        Ground {
-            cut: 8px;
-            background-now: root.item.held ? Theme.line : Theme.action;
-            line-now: Theme.action;
-            seq: 0;
-            over: root.item.over;
+        HangTab {
+            lean: 12px;
+            background: root.item.held ? Theme.line : root.item.over ? Theme.action.brighter(0.2) : Theme.action;
         }
 
-        if !root.item.held: Breath {
-            cut: 8px;
+        if !root.item.held: HangTab {
+            lean: 12px;
+            background: white;
+            opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(animation-tick(), 1.1s) / 1.1s * 360deg) : 0;
         }
 
         HorizontalLayout {
@@ -921,7 +939,7 @@ component CustomTab inherits Rectangle {
                 text: I18n.upper(@tr("Custom"));
                 color: Theme.action-ink;
                 font-family: Theme.display;
-                font-size: 16px;
+                font-size: 14px;
                 font-weight: Theme.display-bold;
                 vertical-alignment: center;
             }
@@ -960,11 +978,24 @@ component Main inherits Rectangle {
     property <length> dy: root.next ? root.item.dy : 0px;
     // (What the key takes of the next chip's name's line.)
     property <length> key-room: key.width > 0 ? key.width + 8px : 0px;
+    // (Doubled by the navi's emotion, a light in that one's color about it.)
+    if root.next && root.item.moody && !root.item.dim: Rectangle {
+        for i in 4: Cut {
+            x: -1px - i * 1.5px;
+            y: self.x;
+            width: root.width - 2 * self.x;
+            height: root.height - 2 * self.y;
+            cut: 9px;
+            background: transparent;
+            line: root.item.mood-line.with-alpha(0.55 - i * 0.13);
+            stroke-width: 2px;
+        }
+    }
     Ground {
         // (The next chip is a card, as those beside it.)
         cut: root.next ? 9px : 12px;
         background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
-        line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? Theme.action : Theme.line;
+        line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? (root.item.moody ? root.item.mood-line : Theme.action) : Theme.line;
         // (Lit at a pick, at each of the last seconds, and as Custom can be pressed.)
         seq: root.item.value + (root.custom && root.lit ? 1 : 0) + (root.last ? root.item.seconds * 100 : 0);
         over: root.item.over;
@@ -1156,15 +1187,80 @@ component Main inherits Rectangle {
     }
 }
 
-// How much of its HP a navi has left.
+// A plate's outline: a side's own with its inner corner cut at the foot, the right one the player's (`theirs`: the left one).
+component SideCut inherits Path {
+    in property <bool> theirs;
+    in property <length> cut: 10px;
+    in property <length> thick: 1px;
+    in property <brush> background: transparent;
+    in property <brush> line: transparent;
+    property <float> w: max(1, (self.width - root.thick) / 1px);
+    property <float> h: max(1, (self.height - root.thick) / 1px);
+    property <float> c: self.cut / 1px;
+    fill: root.background;
+    stroke: root.line;
+    stroke-width: root.thick;
+    viewbox-width: root.w;
+    viewbox-height: root.h;
+    MoveTo { x: 0; y: 0; }
+    LineTo { x: root.w; y: 0; }
+    LineTo { x: root.w; y: root.theirs ? root.h : root.h - root.c; }
+    LineTo { x: root.theirs ? root.w : root.w - root.c; y: root.h; }
+    LineTo { x: root.theirs ? root.c : 0; y: root.h; }
+    LineTo { x: 0; y: root.theirs ? root.h - root.c : root.h; }
+    Close { }
+}
+
+global Plates {
+    // What the plates and the gauge between them are on.
+    out property <color> ink: #070d20;
+    out property <color> bar: #04080f;
+    // The gauge's line, as it fills and full.
+    out property <color> edge: #7fe3f5;
+    out property <color> lit: #7bf58c;
+    public pure function ground(theirs: bool) -> color {
+        return theirs ? #17336a : #5a1f24;
+    }
+}
+
+// A side's plate, its color going out of it toward the middle of the window.
+component Plate inherits Rectangle {
+    in property <bool> theirs;
+    in property <length> cut: 10px;
+    in property <color> line: root.theirs ? Theme.p2 : Theme.p1;
+    property <color> from: Plates.ground(root.theirs);
+    SideCut {
+        theirs: root.theirs;
+        cut: root.cut;
+        background: Plates.ink;
+    }
+
+    Rectangle {
+        x: root.theirs ? parent.width * 0.25 : 1px;
+        y: 1px;
+        width: parent.width * 0.75 - 1px;
+        height: parent.height - 2px;
+        background: root.theirs ? @linear-gradient(270deg, root.from 0%, Plates.ink 100%) : @linear-gradient(90deg, root.from 0%, Plates.ink 100%);
+    }
+
+    @children
+    SideCut {
+        theirs: root.theirs;
+        cut: root.cut;
+        thick: 1.5px;
+        line: root.line;
+    }
+}
+
+// How much of its HP a navi has left, from its own side's end; the other end leans.
 component HpBar inherits Rectangle {
     in property <DeckItem> item;
+    in property <bool> theirs;
     property <length> left: self.width * (root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0);
-    height: 3px;
-    background: Theme.inset;
+    background: Plates.bar;
     // (What was just lost, going after it.)
     Rectangle {
-        x: 0;
+        x: root.theirs ? parent.width - self.width : 0px;
         width: root.left;
         background: Theme.bad;
         animate width {
@@ -1174,154 +1270,205 @@ component HpBar inherits Rectangle {
     }
 
     Rectangle {
-        x: 0;
+        x: root.theirs ? parent.width - self.width : 0px;
         width: root.left;
         background: root.item.tone == 2 ? Theme.bad : Theme.good;
         animate width {
             duration: Theme.quick;
         }
     }
+
+    Path {
+        x: root.theirs ? 0px : parent.width - self.width;
+        y: 0;
+        width: min(8px, root.height);
+        height: parent.height + 1px;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        fill: Plates.ink;
+        commands: root.theirs ? "M 0 0 L 8 8 L 0 8 Z" : "M 8 0 L 8 8 L 0 8 Z";
+    }
 }
 
-// The two plates at the top: the player's emotion window and HP, the other player's name and HP.
+// The round's switches, the two members' together: those left lit, from the top down.
+component SwitchesLeft inherits Rectangle {
+    in property <DeckItem> item;
+    property <length> step: min(12px, self.height / max(root.item.uses, 1));
+    for i in root.item.uses: Path {
+        y: (root.height - root.item.uses * root.step) / 2 + i * root.step + (root.step - self.height) / 2;
+        x: (root.width - self.width) / 2;
+        width: min(10px, root.step - 1px);
+        height: self.width;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: Plates.edge;
+        stroke-width: 1px;
+        fill: i < root.item.uses - root.item.picked ? Plates.edge : Plates.ink;
+        commands: "M 5 0.5 L 9.5 5 L 5 9.5 L 0.5 5 Z";
+    }
+}
+
+// The two plates at the top, each other's mirror image: the navi's head at the outer end, its HP, and on a strip under the
+// head its emotion, whose color the plate is in: the player's own, or what the field shows of the other player's.
 component Status inherits Rectangle {
     in property <DeckItem> item;
     property <bool> mine: root.item.kind == DeckKind.me;
-    // (A phone's held upright: the name and what is set are closer.)
-    property <bool> narrow: root.width < 180px;
+    property <bool> small: root.height < 50px;
     property <color> tone: root.item.tone == 1 ? Theme.good : root.item.tone == 2 ? Theme.bad : Theme.text;
-    Cut {
-        cut: 9px;
-        background: Theme.shade;
-        line: root.down ? Theme.bad : root.linked && Shell.connection-open ? Theme.cursor : Theme.line;
-    }
-
     // (Online, a press on the other player's plate opens the connection's panel; while the link is down, how long is in
-    // the name's place.)
+    // the HP's place.)
     property <bool> linked: !root.mine && Shell.connection-shown;
     property <bool> down: root.linked && Shell.connection-down >= 0;
-
-    emotion := Image {
-        x: 6px;
-        y: (parent.height - 5px - self.height) / 2;
-        // (The emotion window is 48 by 16, narrower without a count's box: twice it.)
-        width: root.item.picture.width > 0 ? self.height * self.source.width / self.source.height : 0px;
-        height: min(32px, root.height - 13px);
-        source: root.item.picture;
-        image-fit: contain;
-        image-rendering: pixelated;
-    }
-
-    Line {
-        x: 8px;
-        y: 0;
-        width: (root.item.on && !root.down ? mark.x + (root.narrow ? 4px : 0px) : hp.x) - self.x - 8px;
-        least: 8px;
-        height: parent.height - 5px;
-        // (A player's name as they write it, in any script.)
-        visible: !root.mine;
-        text: root.down ? @tr("Reconnecting {} s", Shell.connection-down) : root.item.text;
-        color: root.down ? Theme.bad : Theme.text;
-        size: 15px;
-    }
-
-    // (The turns left in a form, in the game's colors for them.)
-    count := Rectangle {
-        property <bool> shown: root.mine && root.item.code != "";
-        x: emotion.x + emotion.width + 3px;
-        y: emotion.y;
-        width: self.shown ? emotion.height * 0.75 : 0px;
-        height: emotion.height;
-        visible: self.shown;
-        Cut {
-            cut: emotion.height / 5;
-            background: root.item.count-ground;
-            line: root.item.count-frame;
-            stroke-width: emotion.height / 16;
+    // (Over the bar.)
+    property <length> upper: root.height * 0.7;
+    property <length> pad: root.small ? 9px : 11px;
+    property <length> head-width: (root.height - 3px) * 96 / 51;
+    Plate {
+        theirs: !root.mine;
+        cut: root.small ? 8px : 10px;
+        line: root.down ? Theme.bad : root.linked && Shell.connection-open ? Theme.cursor : root.item.moody ? root.item.mood-line : root.mine ? Theme.p1 : Theme.p2;
+        if root.item.moody: Rectangle {
+            x: root.mine ? 1px : parent.width - self.width - 1px;
+            y: 1px;
+            width: root.head-width * 1.5;
+            height: parent.height - 2px;
+            background: root.mine ? @linear-gradient(90deg, root.item.mood-line.with-alpha(0.75) 0%, root.item.mood-line.with-alpha(0) 100%) : @linear-gradient(270deg, root.item.mood-line.with-alpha(0.75) 0%, root.item.mood-line.with-alpha(0) 100%);
         }
 
-        Text {
-            width: 100%;
-            height: 100%;
-            text: root.item.code;
-            color: root.item.count-frame;
-            font-family: Theme.mono;
-            font-size: emotion.height * 0.72;
-            font-weight: 800;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    // (A trap or the like that is set: the player's own by its icon, the other player's as the game has it, unnamed.)
-    mark := Rectangle {
-        property <length> after: count.shown ? count.x + count.width : emotion.x + emotion.width;
-        // (As far from the HP on either plate.)
-        property <length> gap: root.narrow ? 5px : 7px;
-        property <length> room: hp.x - self.gap - self.after - 1px;
-        x: hp.x - self.gap - self.width;
-        y: (parent.height - 5px - self.height) / 2;
-        width: !root.mine ? (root.narrow ? 16px : 24px) : self.room >= 32px ? 32px : 16px;
-        height: self.width;
-        // (Not before its light: that is a frame or two after it is set.)
-        visible: root.item.on && !root.down && !(DeckView.motion && root.fresh && !root.lit);
-        // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
-        property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
-        comes := Pulse {
-            seq: root.times;
-            duration: DeckView.motion ? Theme.set-piece : 0ms;
+        // (The redrawn head; else the game's: the player's emotion window, twice its size, or the other navi's face.)
+        head := Image {
+            property <length> high: root.item.redrawn ? root.height - 3px : min(32px, root.height - 13px);
+            property <length> off: root.item.redrawn ? 1.5px : 6px;
+            width: root.item.redrawn ? root.head-width : root.item.picture.width > 0 ? self.high * self.source.width / self.source.height : 0px;
+            height: self.high;
+            x: root.mine ? self.off : parent.width - self.width - self.off;
+            y: root.item.redrawn ? 1.5px : (root.upper - self.height) / 2 + 2px;
+            source: root.item.picture;
+            image-fit: fill;
+            image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
         }
 
-        property <bool> shines: comes.v > 0;
-        changed shines => {
-            if (self.shines) {
-                root.lit = true;
+        if root.item.moody && root.item.more != "": Rectangle {
+            x: root.mine ? 1px : parent.width - self.width - 1px;
+            y: root.height - self.height;
+            width: root.head-width * 0.93;
+            height: root.small ? 12px : 15px;
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 88;
+                viewbox-height: 14;
+                fill: root.item.mood-line;
+                commands: root.mine ? "M 0 0 L 88 0 L 81 14 L 0 14 Z" : "M 0 0 L 88 0 L 88 14 L 7 14 Z";
+            }
+
+            Line {
+                x: root.mine ? 4px : 9px;
+                width: parent.width - 13px;
+                height: parent.height;
+                text: I18n.upper(root.item.more);
+                color: root.item.mood-ink;
+                size: root.small ? 9px : 10.5px;
+                least: 6px;
+                font-weight: Theme.display-bold;
+                horizontal-alignment: center;
             }
         }
-        Rectangle {
-            property <length> out: 24px * (1 - comes.v * comes.v);
-            x: -self.out;
-            y: -self.out;
-            width: parent.width + 2 * self.out;
-            height: parent.height + 2 * self.out;
-            visible: comes.v > 0;
-            opacity: comes.v;
-            border-width: 3px;
-            border-color: parent.side;
+
+        // (The turns left in a form that has so many, as the party's switches are.)
+        count := SwitchesLeft {
+            item: root.item;
+            visible: root.mine;
+            x: head.x + head.width + (root.item.redrawn ? (root.small ? -4px : 0px) : 3px);
+            y: 3px;
+            width: 12px;
+            height: root.upper - 4px;
         }
 
-        Image {
-            width: 100%;
-            height: 100%;
-            source: root.item.element;
-            image-rendering: ImageRendering.pixelated;
+        hp := Text {
+            x: root.mine ? parent.width - self.width - root.pad : root.pad;
+            y: 1px;
+            width: self.preferred-width;
+            height: root.upper;
+            visible: !root.down;
+            text: root.item.value < 0 ? "–" : root.item.value;
+            color: root.tone;
+            font-family: Theme.mono;
+            font-size: root.small ? 22px : 28px;
+            font-weight: 700;
+            vertical-alignment: center;
         }
 
-        // (White, then its side's color, off it.)
-        Rectangle {
-            visible: comes.v > 0;
-            background: parent.side.mix(white, 1 - max(0, comes.v * 2 - 1));
-            opacity: min(1, comes.v * 1.15);
+        if root.down: Line {
+            x: root.pad;
+            y: 1px;
+            width: parent.width - root.head-width - root.pad;
+            height: root.upper;
+            text: @tr("Reconnecting {} s", Shell.connection-down);
+            color: Theme.bad;
+            size: 14px;
         }
-    }
 
-    hp := Text {
-        x: parent.width - self.width - 9px;
-        y: 0;
-        height: parent.height - 5px;
-        text: root.item.value < 0 ? "–" : root.item.value;
-        color: root.tone;
-        font-family: Theme.mono;
-        font-size: 22px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
+        // (A trap or the like that is set, as far from the HP on either plate: the player's own by its icon, the other
+        // player's as the game has it, unnamed.)
+        mark := Rectangle {
+            property <length> gap: root.small ? 5px : 8px;
+            x: root.mine ? hp.x - self.gap - self.width : hp.x + hp.width + self.gap;
+            y: (root.upper - self.height) / 2 + 1px;
+            width: root.small ? 16px : 24px;
+            height: self.width;
+            // (Not before its light: that is a frame or two after it is set.)
+            visible: root.item.on && !root.down && !(DeckView.motion && root.fresh && !root.lit);
+            // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
+            property <color> side: root.mine ? BandColors.lit(BandTone.mine) : BandColors.lit(BandTone.theirs);
+            comes := Pulse {
+                seq: root.times;
+                duration: DeckView.motion ? Theme.set-piece : 0ms;
+            }
 
-    HpBar {
-        x: 6px;
-        y: parent.height - 7px;
-        width: parent.width - 20px;
-        item: root.item;
+            property <bool> shines: comes.v > 0;
+            changed shines => {
+                if (self.shines) {
+                    root.lit = true;
+                }
+            }
+            Rectangle {
+                property <length> out: 24px * (1 - comes.v * comes.v);
+                x: -self.out;
+                y: -self.out;
+                width: parent.width + 2 * self.out;
+                height: parent.height + 2 * self.out;
+                visible: comes.v > 0;
+                opacity: comes.v;
+                border-width: 3px;
+                border-color: parent.side;
+            }
+
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.item.element;
+                image-rendering: ImageRendering.pixelated;
+            }
+
+            // (White, then its side's color, off it.)
+            Rectangle {
+                visible: comes.v > 0;
+                background: parent.side.mix(white, 1 - max(0, comes.v * 2 - 1));
+                opacity: min(1, comes.v * 1.15);
+            }
+        }
+
+        HpBar {
+            // (From where the head is gone.)
+            property <length> beside: (root.item.redrawn ? root.head-width * 0.96 : root.pad);
+            x: root.mine ? self.beside : root.pad - 1px;
+            y: root.height * 0.71;
+            width: parent.width - self.beside - root.pad + 1px;
+            height: root.small ? 7px : 9px;
+            theirs: !root.mine;
+            item: root.item;
+        }
     }
 
     property <bool> fresh: root.item.fresh;
@@ -1391,13 +1538,15 @@ component Telop inherits Rectangle {
         border-color: root.side;
     }
 
-    Cut {
+    SideCut {
+        theirs: root.theirs;
         cut: 12px;
         background: BandColors.ground(root.item.on ? BandTone.theirs : BandTone.mine).with-alpha(1);
         line: root.side;
     }
 
-    Cut {
+    SideCut {
+        theirs: root.theirs;
         x: 1px;
         y: 1px;
         width: parent.width - 2px;
@@ -1440,17 +1589,19 @@ component Telop inherits Rectangle {
 
     // (One that waits says so, on a flag that hangs from it.)
     if root.waits: Rectangle {
-        x: 0;
+        x: root.theirs ? parent.width - self.width : 0px;
         y: root.height - 1px;
         width: next.preferred-width + 18px;
         height: 18px;
         background: root.side;
-        Slant {
-            x: parent.width;
+        Path {
+            x: root.theirs ? -8px : parent.width;
             width: 8px;
             height: parent.height;
-            falls: true;
+            viewbox-width: 8;
+            viewbox-height: 18;
             fill: root.side;
+            commands: root.theirs ? "M 0 0 L 8 0 L 8 18 Z" : "M 0 0 L 8 0 L 0 18 Z";
         }
 
         next := Text {
@@ -1466,7 +1617,8 @@ component Telop inherits Rectangle {
     }
 
     // (White, then its side's color, off it.)
-    Cut {
+    SideCut {
+        theirs: root.theirs;
         cut: 12px;
         visible: comes.v > 0;
         background: root.side.mix(white, 1 - root.early);
@@ -1563,27 +1715,28 @@ component CounterHit inherits Rectangle {
     }
 }
 
-// The strip at the top: the custom gauge, lit whole once it is full. The turn is written on it (`Clock`). While the
-// player chooses, arrows light in turn toward the turn; once they have, the arrows are dim and still.
+// The strip at the top: the custom gauge, from one plate to the other (upright in a row of its own), lit whole once it is
+// full, and the tab in its middle on which the turn is written (`Clock`). While the player chooses, arrows light in turn toward
+// the turn; once they have, the arrows are dim and still.
 component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.most > 0 ? clamp(root.item.value / root.item.most, 0, 1) : 0;
     property <bool> ready: root.full >= 1 && !root.item.last;
-    property <color> lit: #7bf58c;
+    property <color> lit: Plates.lit;
     property <color> deep: #0f8f46;
-    Ground {
-        cut: 6px;
-        line-now: transparent;
+    // (Upright it touches no plate.)
+    property <bool> apart: root.height < 28px;
+    property <length> bar: root.height - (root.apart ? 7px : root.height * 0.355);
+    property <color> line: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : root.item.on ? Theme.line : Plates.edge;
+    animate line {
+        duration: Theme.quick;
     }
-
     Rectangle {
-        x: 3px;
-        y: 3px;
-        // (Short of the gear, by touch.)
-        width: parent.width - (DeckView.menu ? 34px : 6px);
-        height: parent.height - 6px;
+        y: 0;
+        width: parent.width;
+        height: root.bar;
         clip: true;
-        background: root.ready ? root.deep : root.item.most > 0 ? Theme.inset : transparent;
+        background: root.ready ? root.deep : Plates.ink;
         // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
         if root.ready: Path {
             property <length> stripe: parent.height * 1.5;
@@ -1596,24 +1749,19 @@ component Gauge inherits Rectangle {
             fill: root.lit;
             commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z";
         }
-        // (Clear under the turn.)
-        if root.ready: Rectangle {
-            width: 100px;
-            background: root.deep;
-        }
         if !root.ready: Rectangle {
             x: 0;
             width: parent.width * root.full;
-            background: (root.item.last ? Theme.bad : Theme.cursor).mix(Theme.inset, 0.5);
+            background: root.item.last ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
             Rectangle {
                 x: parent.width - self.width;
                 width: min(2px, parent.width);
-                background: root.item.last ? Theme.bad : Theme.cursor;
+                background: root.item.last ? Theme.bad : #d6fbff;
             }
         }
         if root.item.on: Rectangle {
             // (From clear of the words, as many as there is room for.)
-            property <length> clear: root.item.turns-left > 0 ? 76px : 50px;
+            property <length> clear: tab.width / 2 + 8px;
             property <int> each: clamp(floor((self.width / 2 - self.clear - 2px) / 14px), 0, 12);
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
             property <float> at: mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1;
@@ -1642,27 +1790,38 @@ component Gauge inherits Rectangle {
             opacity: full-now.v;
         }
 
-        // (What fills it goes to the cut corner, and is cut as it is: 3 in from its line. By touch the gear is there.)
-        if !DeckView.menu && root.item.most > 0: Path {
-            x: parent.width - self.width;
-            y: parent.height - self.height;
-            width: 4.25px;
-            height: 4.25px;
-            viewbox-width: 1;
-            viewbox-height: 1;
-            fill: Theme.inset;
-            commands: "M 1 0 L 1 1 L 0 1 Z";
-        }
     }
 
-    // (Over what fills it, which reaches it at the cut corner.)
-    Cut {
-        cut: 6px;
-        background: transparent;
-        line: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : Theme.line;
-        animate line {
-            duration: Theme.quick;
-        }
+    Rectangle {
+        y: 0;
+        width: parent.width;
+        height: 1.5px;
+        background: root.line;
+    }
+
+    Rectangle {
+        y: root.bar - 1.5px;
+        width: parent.width;
+        height: 1.5px;
+        background: root.line;
+    }
+
+    if root.apart: Rectangle {
+        y: 0;
+        width: parent.width;
+        height: root.bar;
+        border-width: 1.5px;
+        border-color: root.line;
+    }
+
+    tab := HangTab {
+        x: (parent.width - self.width) / 2;
+        width: root.height >= 34px ? 140px : 122px;
+        height: 100%;
+        lean: root.height * 0.41;
+        thick: 1.5px;
+        background: Plates.ink;
+        line: root.line;
     }
 }
 
@@ -1682,16 +1841,17 @@ component SweepEdge inherits Rectangle {
     }
 }
 
-// The turn, on the gauge. Before its turn begins, how many are left.
+// The turn, on the gauge's tab. Before its turn begins, how many are left.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
     Line {
-        x: 6px;
-        width: parent.width - (DeckView.menu ? 40px : 12px);
-        height: parent.height;
+        x: (parent.width - self.width) / 2;
+        // (As wide as the tab is at its foot.)
+        width: root.height >= 34px ? 108px : 94px;
+        height: parent.height - 1px;
         text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
-        size: 14px;
+        color: !root.item.on ? (root.item.fresh ? Plates.lit : Theme.text) : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
+        size: root.height >= 34px ? 17px : 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
     }
@@ -1711,39 +1871,20 @@ component Buster inherits Rectangle {
     }
 }
 
-// The menu's button is the strip at the top: a gear at its end, after a line.
+// The menu's button, by touch.
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
-    if root.item.alone: Cut {
-        cut: 6px;
-        background: Theme.shade;
-        line: Theme.line;
-    }
-    Cut {
-        cut: 6px;
-        background: Theme.text.with-alpha(root.item.down ? 0.2 : 0.12);
-        line: Theme.cursor;
-        opacity: root.item.over || root.item.down ? 1 : 0;
-        animate opacity {
-            duration: Theme.quick;
-        }
-    }
-
-    Rectangle {
-        visible: !root.item.alone;
-        x: parent.width - 31px;
-        y: parent.height * 0.25;
-        width: 1px;
-        height: parent.height * 0.5;
-        background: Theme.line;
+    Ground {
+        background-now: root.item.down ? Theme.line : Theme.shade;
+        over: root.item.over;
     }
 
     // (A gear.)
     Path {
-        x: parent.width - 23px;
+        x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: 15px;
-        height: 15px;
+        width: 20px;
+        height: 20px;
         viewbox-width: 24;
         viewbox-height: 24;
         fill: Theme.muted;
@@ -1752,74 +1893,93 @@ component MenuPiece inherits Rectangle {
     }
 }
 
-// One of a party battle's switches: the member it names, and its HP; under them its key.
+// One of a party battle's switches, a small copy of the player's plate: the member it names, its key and its HP.
 component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
-    // (Over the bar at its foot.)
-    property <length> upper: root.height - 6px;
+    property <length> from: root.width * 0.38;
+    property <length> bar: root.height > 32px ? 6px : 5px;
+    property <length> upper: root.height - root.bar - 6px;
     opacity: root.item.dim ? 0.45 : 1;
-    Ground {
-        background-now: root.item.held ? Theme.line : Theme.shade;
+    Plate {
+        cut: 7px;
+        line: root.item.over || root.item.held ? Theme.cursor : Theme.p1;
+        // (Its head at the outer end, as far in as leaves the HP its room.)
+        if root.item.redrawn: Rectangle {
+            x: 1.5px;
+            y: 1.5px;
+            width: parent.width - 3px;
+            height: parent.height - 3px;
+            clip: true;
+            Image {
+                x: root.from * 0.52 - self.width / 2;
+                y: 0;
+                width: self.height * 96 / 51;
+                height: parent.height;
+                source: root.item.picture;
+                image-fit: fill;
+            }
+        }
+
+        if !root.item.redrawn: Face {
+            x: 5px;
+            y: (root.height - self.height) / 2;
+            width: 32px;
+            height: self.width / 2;
+            source: root.item.picture;
+        }
+
+        // (A key's name on a cap: it is over the art.)
+        if !Nav.pad && root.item.key != "": Rectangle {
+            x: root.from - 1px;
+            y: hint.y + 1px;
+            width: hint.width + 8px;
+            height: 16px;
+            border-radius: 3px;
+            background: #cfd8ea;
+        }
+
+        hint := KeyHint {
+            x: root.from + (Nav.pad ? 0px : 3px);
+            y: (root.upper - self.height) / 2 + 1px;
+            key: root.item.key;
+            pad: root.item.pad;
+            ink: Nav.pad ? Theme.text : #10182c;
+        }
+
+        Text {
+            x: parent.width - self.width - 8px;
+            y: 1px;
+            height: root.upper;
+            text: root.item.value;
+            visible: root.item.most > 0;
+            color: root.item.value > 0 ? Theme.text : Theme.bad;
+            font-family: Theme.mono;
+            font-size: root.width >= 100px ? 17px : 15px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        HpBar {
+            x: root.from;
+            y: root.height - root.bar - 5px;
+            width: parent.width - root.from - 9px;
+            height: root.bar;
+            visible: root.item.most > 0;
+            item: root.item;
+        }
+    }
+
+    // (Lit as it switches.)
+    pulse := Pulse {
         seq: root.item.picked;
-        over: root.item.over;
+        duration: Theme.settle;
     }
 
-    face := Face {
-        x: 6px;
-        y: (root.upper - self.height) / 2;
-        // (Smaller where a controller's button has to fit beside it.)
-        width: root.width < 100px && Nav.pad && hint.width > 0 ? 24px : 32px;
-        height: self.width / 2;
-        source: root.item.picture;
-    }
-
-    hint := KeyHint {
-        x: face.x + face.width + 5px;
-        y: (root.upper - self.height) / 2;
-        key: root.item.key;
-        pad: root.item.pad;
-    }
-
-    Text {
-        x: parent.width - self.width - 8px;
-        y: 0;
-        height: root.upper;
-        text: root.item.value;
-        visible: root.item.most > 0;
-        color: root.item.value > 0 ? Theme.text : Theme.bad;
-        font-family: Theme.mono;
-        font-size: root.width >= 100px ? 16px : 13px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    HpBar {
-        x: 6px;
-        y: parent.height - 7px;
-        width: parent.width - 20px;
-        visible: root.item.most > 0;
-        item: root.item;
-    }
-}
-
-// The round's switches, the two members' together: those left lit, from the bottom up.
-component SwitchesLeft inherits Rectangle {
-    in property <DeckItem> item;
-    property <length> step: min(12px, (self.height - 6px) / max(root.item.uses, 1));
-    Cut {
-        cut: 5px;
-        background: Theme.shade;
-        line: Theme.line;
-    }
-
-    for i in root.item.uses: Rectangle {
-        y: (root.height - root.item.uses * root.step) / 2 + i * root.step + 1px;
-        x: (root.width - self.width) / 2;
-        width: 7px;
-        height: min(7px, root.step - 2px);
-        border-width: i < root.item.picked ? 1px : 0px;
-        border-color: Theme.dim;
-        background: i < root.item.picked ? Theme.shade : Theme.cursor;
+    SideCut {
+        cut: 7px;
+        visible: pulse.v > 0;
+        background: Theme.p1.with-alpha(0.6);
+        opacity: pulse.v;
     }
 }
 
@@ -2417,7 +2577,7 @@ export component DeckPiece inherits Rectangle {
     in property <DeckItem> item;
     // The warning of a poor link is there: the strip starts after it.
     in property <bool> warns;
-    property <length> after: root.warns && !root.item.alone && (root.kind == DeckKind.gauge || root.kind == DeckKind.clock || root.kind == DeckKind.menu) ? DeckView.warned : 0px;
+    property <length> after: root.warns && (root.kind == DeckKind.gauge || root.kind == DeckKind.clock) ? DeckView.warned : 0px;
     property <DeckKind> kind: root.item.kind;
     // (A dark chip offered in the buttons' column is as wide as they are.)
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);

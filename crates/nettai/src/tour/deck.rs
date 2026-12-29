@@ -333,7 +333,6 @@ fn start(app: &mut App) {
         viewer: 0,
         recorder: None,
         cards: None,
-        opponent: "TheOpponentsName".into(),
         music: BattleMusic::None,
         gate: None,
     });
@@ -401,6 +400,36 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     });
     if let Some(wins) = judge {
         film_judge(add, wins);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    // (`NETTAI_TOUR_DECK=moods`: in the fight, each emotion the game has held on both sides.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "moods") {
+        for (k, name) in ["mood0", "mood1", "mood2", "mood3", "mood4"].into_iter().enumerate() {
+            add(
+                SETTLE,
+                Box::new(move |_, app, _| {
+                    let mut app = app.borrow_mut();
+                    let Some(b) = app.shell.battle.as_mut() else { return };
+                    let player = &mut b.stage.player;
+                    for tick in 0..2_000 {
+                        if player.deck_items().iter().any(|i| i.kind == Kind::Next && !i.dim) {
+                            break;
+                        }
+                        let sends = tick % 8 < 2 && player.deck_items().iter().any(|i| i.kind == Kind::Ok);
+                        // (A chip picked first: the next one's card shows what the emotion does to it.)
+                        player.tick(if sends && k == 0 && tick < 160 { Keys::A } else if sends { Keys::START } else { Keys::empty() });
+                    }
+                    let emotions = player.battle().game_rules().emotion.holdable();
+                    let e = emotions.get(k % emotions.len().max(1)).map(|(e, _)| *e);
+                    player.set_training(nettai_frontend::driver::Training { emotions: [e, e], ..Default::default() });
+                    for _ in 0..30 {
+                        player.tick(Keys::empty());
+                    }
+                }),
+            );
+            shot(add, name);
+        }
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

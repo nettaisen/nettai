@@ -13,7 +13,8 @@ use nettai_battle::Battle;
 use nettai_battle::content::{ButtonHandle, ChipClass, ChipFlags};
 use nettai_battle::custom::layer::Target;
 use nettai_battle::perspective::{Announcement, ResultWords};
-use nettai_content_api::{ChipHandle, FormHandle};
+use nettai_battle::kinds::player::emotion_name;
+use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::Player;
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
@@ -56,8 +57,12 @@ pub struct DeckState {
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The faces on the Cross button with none chosen, and what they were made of.
     faces: Option<((Vec<FormHandle>, Shape), ModelRc<slint::Image>, bool)>,
+    /// What the plates show of the navis, the player's first.
+    plates: [Plated; 2],
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
+    /// The most its count has been: the turns the player had in a form that has so many.
+    counted: u8,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -78,8 +83,6 @@ pub struct Made<'a> {
     pub lang: &'static str,
     pub bindings: &'a Bindings,
     pub party: PartyHud,
-    /// Who the player is against, by name.
-    pub opponent: &'a slint::SharedString,
     /// The match's result has a screen of its own (`MatchResult`), which comes over the last banner.
     pub result_follows: bool,
     pub held: Buttons,
@@ -109,6 +112,58 @@ const ART: f32 = 0.4;
 /// How high a band at `at` is that ends at the field, where there is room over it.
 fn over_field(at: Place, made: &Made) -> f32 {
     (made.field - at.y).min(at.h).max(at.h.min(LEAST_BAND))
+}
+
+/// Full Synchro, as every game's rules call it.
+const FULL_SYNCHRO: &str = "full_synchro";
+
+/// What an HP plate shows of its navi.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Plated {
+    of: Option<(NaviHandle, FormHandle)>,
+    /// Its emotion, by its name in the game's rules: the player's own, or what the field shows of the other player's.
+    mood: String,
+}
+
+impl Plated {
+    fn blue(&self) -> bool {
+        self.mood == FULL_SYNCHRO
+    }
+}
+
+/// What the plate of side `side` shows to side `viewer`'s player. Of the other player's emotions the field shows one: Full
+/// Synchro, by the aura round its navi, while that is seen.
+fn plated(b: &Battle, side: u8, viewer: u8) -> Plated {
+    let mood = if side == viewer {
+        emotion_name(b, side)
+    } else {
+        let actor = b.player(side).and_then(|r| b.objects.get(r).actor);
+        let aura = actor.and_then(|a| b.actors.get(a).full_synchro_aura);
+        if aura.is_some_and(|aura| b.visible_to(aura, viewer)) { FULL_SYNCHRO } else { "" }
+    };
+    let stats = &b.stats[side as usize & 1];
+    Plated { of: Some((stats.navi, stats.form)), mood: mood.to_string() }
+}
+
+/// An emotion's color on a plate, and that of its name on it, as the emotion window has it; none: it isn't said.
+fn mood_colors(mood: &str) -> Option<(slint::Color, slint::Color)> {
+    let (line, ink) = match mood {
+        FULL_SYNCHRO => (0x4DF71E, 0x04180A),
+        "angry" => (0xFF3A14, 0xFFFFFF),
+        "worried" => (0xA3B84A, 0x141A04),
+        "evil" => (0xA865FF, 0xFFFFFF),
+        "tired" => (0xB89A72, 0x1A1206),
+        "worn_out" => (0xFF9A63, 0x240D02),
+        _ => return None,
+    };
+    let color = |v: u32| slint::Color::from_argb_encoded(0xFF00_0000 | v);
+    Some((color(line), color(ink)))
+}
+
+/// The size in display pixels of the head on a plate at `place` (the window's `PlateHead`), at `factor` display pixels a unit.
+fn plate_head(place: Place, factor: f32) -> (u32, u32) {
+    let high = (place.h - 3.0) * factor;
+    ((high * 96.0 / 51.0).round() as u32, high.round() as u32)
 }
 
 /// How wide a card's element icon is.
@@ -437,7 +492,6 @@ impl DeckState {
         view.set_warning_width(warning.w);
         view.set_warning_height(warning.h);
         view.set_warned(room.warned());
-        view.set_menu(room.touch);
         let mut items = player.deck_items();
         self.chosen = items.iter().find(|i| i.kind == Kind::FormTab).and_then(|i| i.form);
         let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
@@ -475,6 +529,8 @@ impl DeckState {
         view.set_hand(items.iter().any(|i| on(self.over, i)));
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
+        let plates = [plated(player.battle(), side, side), plated(player.battle(), side ^ 1, side)];
+        let replated = std::mem::replace(&mut self.plates, plates.clone()) != plates;
         let part = self.strip.follow(&mut items, made.now, made.motion);
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
@@ -495,7 +551,7 @@ impl DeckState {
             .collect();
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
-        if self.made_of.as_ref() == Some(&of) && !emotion && !party {
+        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !party {
             return;
         }
         let b = player.battle();
@@ -653,6 +709,14 @@ impl DeckState {
         self.dimmed = Some((shown, height));
     }
 
+    /// Plate `of`'s emotion on its item: its name and its colors.
+    fn mood(&self, out: &mut DeckItem, of: usize, names: &Names) {
+        let mood = &self.plates[of].mood;
+        let Some((line, ink)) = mood_colors(mood) else { return };
+        (out.moody, out.mood_line, out.mood_ink) = (true, line, ink);
+        out.more = names.text(nettai_content::locale::EMOTIONS, mood).unwrap_or_default().into();
+    }
+
     /// The emotion window drawn anew, where it changed.
     fn emotion(&mut self, player: &mut Player, side: u8) -> bool {
         let Some(now) = player.emotion_window(side) else {
@@ -730,7 +794,6 @@ impl DeckState {
             last: i.last,
             fresh: i.fresh,
             turns_left: i.turns_left as i32,
-            alone: i.kind == Kind::Menu && i.hidden,
             ..Default::default()
         };
         if let Some(chip) = i.chip {
@@ -748,6 +811,12 @@ impl DeckState {
                 ChipClass::Giga => DeckClass::Giga,
                 _ => DeckClass::Standard,
             };
+        }
+        if i.kind == Kind::Next && out.doubled {
+            // (In the color of the emotion that doubles it.)
+            let (line, _) = mood_colors(if self.plates[0].mood == "angry" { "angry" } else { FULL_SYNCHRO }).unwrap_or_default();
+            out.mood_line = line;
+            out.moody = true;
         }
         if let Some(form) = i.form {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
@@ -770,19 +839,29 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
+                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, plate_head(i.at, f), true, self.plates[0].blue(), true));
+                out.redrawn = head.is_some();
+                self.mood(&mut out, 0, &names);
                 if let Some((window, shown)) = &self.emotion {
                     out.picture = shown.clone();
                     if let Some(count) = window.count {
-                        let color = |[r, g, b]: [u8; 3]| slint::Color::from_rgb_u8(r, g, b);
-                        out.code = slint::format!("{}", count.n);
-                        (out.count_frame, out.count_ground) = (color(count.frame), color(count.ground));
+                        self.counted = self.counted.max(count);
+                        (out.uses, out.picked) = (self.counted as i32, (self.counted - count) as i32);
                     }
+                }
+                if let Some(head) = head {
+                    out.picture = head;
                 }
                 out.element = i.chip.map_or_else(|| pictures.hidden_icon(), |c| pictures.icon(c));
                 DeckKind::Me
             }
             Kind::Foe => {
-                out.text = made.opponent.clone();
+                let other = side as usize ^ 1;
+                let head = made.redrawn.and_then(|f| pictures.plate(b, other, plate_head(i.at, f), false, self.plates[1].blue(), false));
+                out.redrawn = head.is_some();
+                // (Else the game's, as it is with no emotion: that is its player's to know.)
+                out.picture = head.unwrap_or_else(|| pictures.face(b.stats[other].form, None));
+                self.mood(&mut out, 1, &names);
                 out.element = pictures.hidden_icon();
                 DeckKind::Foe
             }
@@ -790,9 +869,9 @@ impl DeckState {
                 out.on = k == 1;
                 // (Its whole name: a line has the room.)
                 out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
-                // (Within its frame, two units wide, whose corner is off it where it is at the right.)
+                // (Within its frame, two units wide.)
                 let factor = made.redrawn.unwrap_or(1.0);
-                let size = [2.1 * (i.at.h - 4.0), i.at.h - 4.0, if k == 1 { 11.0 } else { 0.0 }].map(|v| (v * factor).round().max(0.0) as u32);
+                let size = [2.1 * (i.at.h - 4.0), i.at.h - 4.0, 0.0].map(|v| (v * factor).round().max(0.0) as u32);
                 out.picture = i.chip.map(|c| pictures.telop(c, made.redrawn.is_some(), size, k == 0)).unwrap_or_default();
                 out.redrawn = made.redrawn.is_some();
                 DeckKind::Telop
@@ -850,7 +929,12 @@ impl DeckState {
             Kind::Switch(k) => {
                 let at = if k == 0 { made.party.left } else { made.party.right };
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
-                    Some(m) => (out.picture, out.value, out.most) = (m.face, m.hp, m.max_hp),
+                    Some(m) => {
+                        let navi = nettai_frontend::party::view(b, side).and_then(|v| Some(v.members.get(usize::try_from(at).ok()?)?.navi));
+                        let head = made.redrawn.zip(navi).and_then(|(f, navi)| pictures.member(navi, plate_head(i.at, f)));
+                        out.redrawn = head.is_some();
+                        (out.picture, out.value, out.most) = (head.unwrap_or(m.face), m.hp, m.max_hp);
+                    }
                     None => out.dim = true,
                 }
                 // (A replay's are nobody's.)
@@ -921,10 +1005,11 @@ impl DeckState {
     }
 }
 
-/// Where a press is an item's: its place, and round the menu's slim strip as much as a finger needs.
+/// Where a press is an item's: its place, and round the menu's small button a little more.
 fn reach(i: &Item) -> Place {
     match i.kind {
-        Kind::Menu => Place::new(i.at.x, i.at.y - 9.0, i.at.w, i.at.h + 18.0),
+        // (As much as a finger needs.)
+        Kind::Menu => Place::new(i.at.x - 4.0, i.at.y - 4.0, i.at.w + 8.0, i.at.h + 8.0),
         _ => i.at,
     }
 }

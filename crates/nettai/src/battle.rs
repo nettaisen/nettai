@@ -100,8 +100,6 @@ pub struct BattleStart {
     /// The two cards shown while it is made ready, left and right; none: it starts with no cards (the practice
     /// battle beside a waiting invite).
     pub cards: Option<[VersusCard; 2]>,
-    /// Who the player is against, as the battle deck's plate names them: the other player, or the dummy's build.
-    pub opponent: slint::SharedString,
     /// Its music.
     pub music: BattleMusic,
     /// Online: called each frame with how far this side is (0 to 1), it tells the other side and says how far
@@ -128,8 +126,6 @@ pub struct Battle {
     pub owner: ScreenId,
     pub kind: BattleKind,
     pub game: String,
-    /// Who the player is against, by name.
-    pub opponent: slint::SharedString,
     /// Its music: with none, the menus' music goes on under it.
     pub music: BattleMusic,
     /// The side whose console is shown.
@@ -405,7 +401,7 @@ impl Shell {
         shell.set_connection_shown(false);
         shell.set_connection_open(false);
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, opponent: start.opponent, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
+        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
         Some((start.owner, BattleEvent::Started))
     }
 
@@ -625,7 +621,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), opponent: &b.opponent, result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),
@@ -899,7 +895,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), opponent: Default::default(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() };
+        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -1162,7 +1158,7 @@ mod tests {
         nettai_frontend::testing::scrolling_background(&mut graphics);
         let audio = nettai_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), opponent: Default::default(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() }
+        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's

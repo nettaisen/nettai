@@ -572,7 +572,7 @@ fn the_hand_is_in_the_games_cells() {
 }
 
 /// The strip at the top says the turn while the player chooses, and is dim
-/// from their OK to the fight; it is clear of the plates and the
+/// from their OK to the fight; it goes from plate to plate, clear of the
 /// warning's place, and the gauge fills it in the fight alone.
 #[test]
 fn the_strip_says_the_turn() {
@@ -582,9 +582,12 @@ fn the_strip_says_the_turn() {
         let at = |kind| item(&p, |i| i.kind == kind).unwrap().at;
         let mut across = vec![at(Kind::Gauge)];
         if room.shape != Shape::Upright {
-            across.extend([at(Kind::Me), at(Kind::Foe), room.warning()]);
+            across.extend([at(Kind::Me), at(Kind::Foe)]);
             across.sort_by(|a, b| a.x.total_cmp(&b.x));
-            assert!(across.windows(2).all(|w| w[0].right() < w[1].x), "{across:?}");
+            assert!(across.windows(2).all(|w| (w[0].right() - w[1].x).abs() < 0.1), "it joins the plates: {across:?}");
+            // (Under the gauge, clear of the turn's tab, 140 wide, and of the plate.)
+            let (warning, strip) = (room.warning(), at(Kind::Gauge));
+            assert!(warning.x > strip.middle().0 + 70.0 && warning.right() < at(Kind::Foe).x && warning.y > strip.y + 0.6 * strip.h, "{warning:?}");
         } else {
             assert!(across[0].y > at(Kind::Me).bottom());
         }

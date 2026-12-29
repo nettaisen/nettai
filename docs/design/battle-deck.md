@@ -26,21 +26,27 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Item | On the custom screen | In the fight |
 |---|---|---|
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there. A cell the game hides (past what the hand can hold) isn't there; one that could hold a chip and has none is an empty frame | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and looking as it did there. The chips not picked are gone |
-| By OK, at the cards' end (upright at OK's left) | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom: with a keyboard, a gamepad or a mouse a tab that drops from the gauge as it is full; by touch a button, dim till then, where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
+| By OK, at the cards' end (upright at OK's left) | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom: with a keyboard, a gamepad or a mouse a tab under the turn's as the gauge is full; by touch a button, dim till then, where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends of the five it can, with a mark for each, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it |
-| Top | The player's emotion window and HP, the opponent's name and HP, the turn | The turn, on the custom gauge |
+| Top | Each player's plate, with the navi's head and HP; the turn | The turn, on the custom gauge |
 
-- **The strip at the top** is the custom gauge with the turn written on it: between the plates, level with their middle,
-  or upright a row of its own under them. The turn stays there on the custom screen, the gauge
+- **The plates** (picked from mockups on 2026-12-28) mirror each other, red the player's and blue the opponent's: the navi's
+  head at the outer end, redrawn (`[plates]` in a game's portraits.toml; with no redrawn art the game's own), a large HP number and its bar. The
+  navi's emotion is in the plate: its color on the border and behind the head, its name on a strip under the head. In
+  Full Synchro the head is in blues but for its eyes. The opponent's plate shows only what the field does of theirs, Full
+  Synchro while its aura is seen. The opponent's name isn't on the battle at all. The turns left in beast form
+  are diamonds by the head, hollow as they are spent, as a party's switches are.
+- **The strip at the top** is the custom gauge, joined to both plates, with the turn on a tab hung from its middle; upright
+  it is a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
   Until a turn has begun it says how many are left with it ("13 turns left", the last in red), its banner saying its
   number next. A match's last turn is Final turn, in red: the strip fills with its fight's time, the seconds left on it, up to
-  Time up. What fills the strip goes to its cut corner, and is cut with it. The fight has no Custom, as the game's gauge opens nothing there.
+  Time up. The fight has no Custom, as the game's gauge opens nothing there.
 - **The battle stopped** for the custom screen: the field is dark under the deck, and the time left is on OK (a number by
   the turn read as another turn), dark and red for the last ten seconds.
-- **The menu** opens from the strip by touch: all of it is the button, a little past its edges too, with a gear at its end.
-- **The connection** of an online match shows only when it matters: a warning by the strip (upright at its start, the strip that much shorter) while it is poor and a moment
-  after (`LinkHistory::warns`), and while the link is down, how long in the opponent's name's place. A press on the
+- **The menu** has by touch a small button of its own with a gear: upright in the bottom left corner under the pad, else at the left, across from Custom.
+- **The connection** of an online match shows only when it matters: a warning under the strip by the opponent's plate (upright over the strip's start) while it is poor and a moment
+  after (`LinkHistory::warns`), and while the link is down, how long in the opponent's HP's place. A press on the
   opponent's plate opens its panel at any time.
 - **A line of the host's** (the wait for an opponent, docs/design/app-ui.md §2.108) goes under the strip, between the
   telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
@@ -60,7 +66,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   EXE4's random trap, `Battle::trap_set`). `Deck::items` never gives the opponent's chip. As it is set,
   in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
   color with a ring going out from it (Reduce motion: at once).
-- **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is: its art
+- **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
   up to the border at its user's side and gone into the side's color toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up takes its
   place at once and comes the same way, the same chip again too (`Telops::count`). It comes lit in its side's color, down
   onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
@@ -108,7 +114,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, each with its navi's face, HP and HP bar, with the round's switches left, which
+- **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's head, HP and HP bar, with the round's switches left, which
   the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
@@ -141,9 +147,9 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **Time up, the judge and the result have one place** (`Announcement::ends_battle`): across the field, a
   little over half as high as it is, on its middle or a little over the window's, whichever is higher; each over the one before it. The battle is dark behind them (`DeckView.end-shade`), as nobody plays any more.
 - **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
-  with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
+  with what the gauge has filled meanwhile. By touch the menu's button stays; upright so does the
   Custom button, which no band is over.
-- **The emotion window stays** on the plate after a round is decided, where the game's goes with its result.
+- **The emotion stays** on the plate after a round is decided, where the game's goes with its result.
 - With **Reduce motion** they are there and gone at once.
 
 ## 2.0.1 The dimming band
@@ -222,7 +228,7 @@ that is played into another's dimming.
 
 Three, by the window (`deck::Shape`): **Wide** (a window), **Sideways** (a phone held sideways, or the UI scaled up)
 and **Upright**. The picture is the largest whole multiple of the game's pixels that has the field over the deck
-(`stage::deck_fit`; the setting for the picture's size still holds it), the field's foot just over the deck: the frame
+(`stage::deck_fit`; the setting for the picture's size still holds it), or the next one up where that cuts eight columns at most off the field's two sides (a phone held upright), the field's foot just over the deck: the frame
 fills its room, the field raised in it (`compose::Size::with_room`). It runs under a phone's notch and home bar to the screen's edges; the deck keeps to the
   safe area. Upright, the picture ends where the deck starts.
 

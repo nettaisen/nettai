@@ -31,6 +31,8 @@ const HAND: usize = 8;
 const STRIP_GAP: f32 = 8.0;
 /// How wide that warning is.
 const WARNING: f32 = 28.0;
+/// How high the gauge is upright, without the turn's tab.
+const BAR_UPRIGHT: f32 = 20.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -40,7 +42,7 @@ const FULL: i32 = 0x4000;
 const TIME_UP: u16 = 59;
 const LAST_TURN: i32 = 600;
 /// How high Custom's tab at the gauge's foot is.
-const TAB: f32 = 26.0;
+const TAB: f32 = 24.0;
 
 /// A box in the host's units, from the room's top left.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -208,6 +210,7 @@ pub struct Item {
     /// chip would cut in on the other player's now.
     pub on: bool,
     /// A plate's: what is set is being set now, in the place of any set before.
+    /// The clock's: the gauge is full.
     pub fresh: bool,
     /// The folder's Regular chip.
     pub regular: bool,
@@ -229,7 +232,7 @@ pub struct Item {
     /// many are left (0: it has, or there is no last turn).
     pub turns_left: u8,
     /// The clock's and the gauge's: they don't show, a banner is up or the
-    /// round is decided. The menu's: it is its gear alone.
+    /// round is decided.
     pub hidden: bool,
 }
 
@@ -331,8 +334,10 @@ pub struct Deck {
     left: u8,
 }
 
-/// How wide the menu's gear is at the strip's end, where it is there alone.
-const GEAR: f32 = 34.0;
+/// How wide and high the menu's button is.
+const GEAR: f32 = 40.0;
+/// Upright, where it is under the pad.
+const LOW_GEAR: f32 = 36.0;
 
 /// The ticks the description keeps what the cursor left before it is empty: the
 /// time a pointer takes over the gap from one card to the next.
@@ -365,6 +370,8 @@ struct Places {
     buster: Place,
     switches: [Place; 2],
     switches_left: Place,
+    /// The menu's button, by touch: across from Custom's, or upright in the corner under the pad.
+    menu: Place,
     /// The chip just used, under each plate.
     telops: [Place; 2],
     /// Where a counter hit is told, between the telops.
@@ -389,9 +396,10 @@ impl Room {
                 // (In a low window nearer the plates.)
                 let dimming = at(0.0, (h * 0.1).max(76.0), w, (h * 0.22).clamp(96.0, 260.0));
                 Places {
-                    me: at(x, 20.0, 212.0, 48.0),
-                    foe: at(x + 1152.0 - 212.0, 20.0, 212.0, 48.0),
-                    strip: at((w - 480.0) / 2.0, 32.0, 480.0, 24.0),
+                    me: at(x, 18.0, 230.0, 54.0),
+                    foe: at(x + 1152.0 - 230.0, 18.0, 230.0, 54.0),
+                    // (From plate to plate, a tab for the turn in its middle.)
+                    strip: at(x + 230.0, 18.0, 1152.0 - 2.0 * 230.0, 34.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
                     cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
@@ -403,8 +411,9 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(x, 76.0, 104.0, 34.0), at(x + 108.0, 76.0, 104.0, 34.0)],
-                    switches_left: at(x + 216.0, 76.0, 16.0, 34.0),
+                    switches: [at(x, 76.0, 113.0, 36.0), at(x + 117.0, 76.0, 113.0, 36.0)],
+                    switches_left: at(x + 235.0, 76.0, 12.0, 36.0),
+                    menu: at(x, 145.0, GEAR, GEAR),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     counter: at(w / 2.0, 90.0, 0.0, 50.0).widened(460.0),
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
@@ -418,13 +427,11 @@ impl Room {
                 let end = if buttons > 0 { 100.0 } else { 0.0 };
                 let column = |y: f32, height: f32| at(w - m - 208.0, h - y, 92.0, height);
                 let cards = at(m, h - 102.0, w - 2.0 * m - 116.0 - end, 88.0);
-                // (The warning has room at its side.)
-                let strip = (w - 2.0 * (m + 188.0 + WARNING + 2.0 * STRIP_GAP)).min(340.0);
                 let counter = (w - 2.0 * (m + 238.0)).clamp(200.0, 340.0);
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
-                    strip: at((w - strip) / 2.0, 19.0, strip, 22.0),
+                    strip: at(m + 188.0, 10.0, w - 2.0 * (m + 188.0), 28.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
                     cards,
                     gap: 5.0,
@@ -438,7 +445,8 @@ impl Room {
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(m, 56.0, 92.0, 44.0), at(m + 96.0, 56.0, 92.0, 44.0)],
-                    switches_left: at(m + 192.0, 56.0, 16.0, 44.0),
+                    switches_left: at(m + 193.0, 56.0, 12.0, 44.0),
+                    menu: at(m, 115.0, GEAR, GEAR),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     // (Clear of the other player's: left of the middle where there is no room there.)
                     counter: at((w / 2.0 - counter / 2.0).min(w - m - 238.0 - counter), 62.0, counter, 40.0),
@@ -454,7 +462,7 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
-                    strip: at(m, 58.0, w - 2.0 * m, 22.0),
+                    strip: at(m, 57.0, w - 2.0 * m, 27.0),
                     // (These three the fight's: `Places::in_fight`.)
                     custom: Place::default(),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
@@ -468,6 +476,7 @@ impl Room {
                     // (On the strip under the field, away from the buster.)
                     switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
                     switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
+                    menu: at(m, h - LOW_GEAR - 14.0, LOW_GEAR, LOW_GEAR),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     // (Under them.)
                     counter: at(w / 2.0, 150.0, 0.0, 42.0).widened(300.0),
@@ -514,13 +523,15 @@ impl Room {
         (right, self.places(0).telops[1].bottom() + 8.0)
     }
 
-    /// Where the host's warning of a poor connection goes: before the strip,
-    /// as high as it; upright, where the strip is a row of its own,
-    /// over its start (`Room::warned`).
+    /// Where the host's warning of a poor connection goes: under the strip, by
+    /// the other player's plate, whose link it is; upright, where the strip is a
+    /// row of its own, over its start (`Room::warned`).
     pub fn warning(&self) -> Place {
         let strip = self.places(0).strip;
-        let x = if self.shape == Shape::Upright { strip.x } else { strip.x - STRIP_GAP - WARNING };
-        Place::new(x, strip.y, WARNING, strip.h)
+        match self.shape {
+            Shape::Upright => Place::new(strip.x, strip.y, WARNING, BAR_UPRIGHT),
+            _ => Place::new(strip.right() - STRIP_GAP - WARNING, strip.bottom() - 7.0, WARNING, 22.0),
+        }
     }
 
     /// Where a line of the host's over the battle goes (the wait for an opponent): under the strip, between the chips
@@ -588,7 +599,7 @@ impl Places {
                 (self.cards.x, self.cards.w) = (from, self.buster.x - 12.0 - from);
             }
             // (A tab at the gauge's foot.)
-            _ => self.custom = Place::new(self.strip.middle().0 - 70.0, self.strip.bottom() + 1.0, 140.0, TAB),
+            _ => self.custom = Place::new(self.strip.middle().0 - 66.0, self.strip.bottom() + 1.0, 132.0, TAB),
         }
         self
     }
@@ -785,13 +796,10 @@ impl Deck {
         // the first turn already.)
         let seconds = if timed { b.fight.turn_timer / 60 } else { 0 };
         if !bare {
-            out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
+            out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, fresh: ready, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
         }
-        // (By touch the strip is the menu's button, with a gear.)
         if self.room.touch {
-            let strip = places.strip;
-            let at = if hidden { Place::new(strip.right() - GEAR, strip.y, GEAR, strip.h) } else { strip };
-            out.push(Item { hidden, ..Item::new(Kind::Menu, at) });
+            out.push(Item::new(Kind::Menu, places.menu));
         }
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),

@@ -823,7 +823,6 @@ impl Replays {
             play: Play::Watch(Box::new(replay), Some(side)),
             viewer: side,
             recorder: None,
-            opponent: cards[1].name.clone(),
             cards: Some(cards),
             music: crate::battle::BattleMusic::Background,
             gate: None,

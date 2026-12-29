@@ -5,7 +5,7 @@
 //! A picture is unpacked the first time it is asked for, on a thread of its own where it is known before
 //! ([`Portraits::want`]), and what its places show of it is kept.
 
-use nettai_content::portraits::{Head, Numbered, Portrait, Shown, FACE};
+use nettai_content::portraits::{EyeColor, Head, Numbered, Plate, PlateKind, Portrait, Shown, FACE};
 use nettai_extract::gallery::Gallery;
 use nettai_render::chip_pictures::ChipPictures;
 use nettai_render::figures::{self, Drawn, Headed, Shape};
@@ -47,6 +47,8 @@ pub enum Whose<'a> {
     Button(&'a str, &'a str),
     /// The whole form, as a match's result has it.
     MemberForm(&'a str),
+    /// The head of a form, or of a navi with a picture for it, on an HP plate.
+    Plate(&'a str),
 }
 
 /// A picture's part that is shown, before it is cut to a place.
@@ -92,6 +94,7 @@ impl Portraits {
             Whose::Form(key) | Whose::Face(key) | Whose::MemberForm(key) => self.table.forms.get(key),
             Whose::Alternate(key) | Whose::AlternateFace(key) => self.table.alternates.get(key),
             Whose::Button(name, version) => self.table.buttons.get(name)?.get(version),
+            Whose::Plate(key) => self.table.forms.get(key).or_else(|| self.table.navis.get(key)),
         }
     }
 
@@ -187,6 +190,34 @@ impl Portraits {
         })?
     }
 
+    /// The head of navi or form `key` for an HP plate, `width` by `height` pixels, looking right and gone at its inner end;
+    /// `blue`: in Full Synchro's colors, its eyes in their own. None: the collection has none that can be cut out.
+    pub fn plate(&self, key: &str, blue: bool, width: u32, height: u32) -> Option<Image> {
+        let none = Plate::default();
+        let own = self.table.plates.get(key).unwrap_or(&none);
+        let whose = if own.picture.is_none() && self.table.navis.contains_key(key) { Whose::Navi(key) } else { Whose::Plate(key) };
+        let smoke = self.table.navis.get(key).is_some_and(|n| matches!(n.shown, Shown::Whole { smoke: true, .. }));
+        let zoom = own.zoom.unwrap_or(1.0);
+        self.with(whose, |source| {
+            let Source::Whole { headed, .. } = source else { return None };
+            let mut head = figures::plate(headed, zoom);
+            if own.kind == PlateKind::Black {
+                head = figures::on_black(&head);
+            }
+            if smoke {
+                head = figures::unsmoked(&head);
+            }
+            if own.mirrored {
+                head = figures::mirrored(&head);
+            }
+            if blue {
+                let (color, at) = own.eyes.as_ref().map_or((EyeColor::Any, &[][..]), |e| (e.color, &e.at[..]));
+                head = figures::synchronized(&head, at, |rgb| is_eye(color, rgb));
+            }
+            Some(figures::faded(&nettai_render::chip_pictures::scaled(&head, width.max(1) as usize, height.max(1) as usize), true))
+        })?
+    }
+
     /// Whether all that [`Portraits::want`] unpacks is: what is asked for before then may take the asker a while.
     pub fn unpacked(&self) -> bool {
         self.gallery.is_none() || self.unpacked.load(Ordering::Acquire)
@@ -203,8 +234,12 @@ impl Portraits {
         // (A preset's, or a dark MegaMan's, among them.)
         let navis: BTreeSet<String> = navis.into_iter().chain(table.navis.keys().cloned()).collect();
         let mut work: Vec<Unpack> = navis.into_iter().map(|navi| Box::new(move |p: &Portraits| _ = p.has(Whose::Navi(&navi))) as Unpack).collect();
-        work.extend(table.forms.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_both(Whose::Form(&form), Whose::Face(&form))) as Unpack));
-        work.extend(table.alternates.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_both(Whose::Alternate(&form), Whose::AlternateFace(&form))) as Unpack));
+        work.extend(table.forms.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_all(&[Whose::Form(&form), Whose::Face(&form), Whose::Plate(&form)])) as Unpack));
+        work.extend(table.alternates.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_all(&[Whose::Alternate(&form), Whose::AlternateFace(&form)])) as Unpack));
+        work.extend(table.plates.iter().filter(|(_, plate)| plate.picture.is_some()).map(|(key, _)| {
+            let key = key.clone();
+            Box::new(move |p: &Portraits| _ = p.has(Whose::Plate(&key))) as Unpack
+        }));
         for (button, versions) in &table.buttons {
             work.extend(versions.keys().cloned().map(|version| {
                 let button = button.clone();
@@ -233,13 +268,16 @@ impl Portraits {
         }
     }
 
-    /// Unpack a form's picture and its head, which are one file's.
-    fn has_both(&self, form: Whose, face: Whose) {
+    /// Unpack what is shown of one form's picture, which is one file: opened, and its figure cut out, once.
+    fn has_all(&self, of: &[Whose]) {
         let Some(gallery) = &self.gallery else { return };
-        let Some(image) = self.entry(form).and_then(|entry| self.picture(gallery, &entry.picture)) else { return };
-        for whose in [form, face] {
-            let slot = self.empty_slot(whose);
-            slot.get_or_init(|| Some(self.shown(whose, self.entry(whose)?, &image)));
+        let Some((entry, image)) = of.first().and_then(|&form| self.entry(form)).and_then(|entry| Some((entry, self.picture(gallery, &entry.picture)?))) else { return };
+        let figure = std::cell::OnceCell::new();
+        for &whose in of {
+            let own = matches!(whose, Whose::Plate(key) if self.table.plates.get(key).is_some_and(|p| p.picture.is_some()));
+            if !own {
+                self.empty_slot(whose).get_or_init(|| self.shown(whose, entry, &image, &figure));
+            }
         }
     }
 
@@ -269,25 +307,34 @@ impl Portraits {
     }
 
     fn source(&self, gallery: &Gallery, whose: Whose) -> Option<Source> {
+        if let Whose::Plate(key) = whose
+            && let Some(Plate { picture: Some(picture), head: Some(head), kind, .. }) = self.table.plates.get(key)
+        {
+            let image = self.picture(gallery, picture)?;
+            let image = if *kind == PlateKind::Figure { figures::figure(&image, Drawn::default()) } else { image };
+            return Some(Source::Whole { headed: near(&image, *head), ground: 0 });
+        }
         let Some(entry) = self.entry(whose) else {
             let (Whose::Navi(key) | Whose::NaviFace(key)) = whose else { return None };
             return Some(Source::Scene { image: self.chips.as_ref()?.get(key)?.image, focus: CHIP_FOCUS });
         };
         let image = self.picture(gallery, &entry.picture)?;
-        if let Whose::MemberForm(_) = whose {
-            // (A scene is no figure.)
-            let Shown::Figure { ground, solid, smoke, .. } = entry.shown else { return None };
-            let Head { middle, tall } = entry.face?;
-            let headed = headed(&cut(entry, &image, solid, smoke), Head { middle, tall: (tall as f32 / FACE) as u32 });
-            return Some(Source::Whole { headed, ground });
-        }
-        Some(self.shown(whose, entry, &image))
+        self.shown(whose, entry, &image, &Default::default())
     }
 
-    /// What is shown of an entry's picture, `image`: its head alone, or as the entry says.
-    fn shown(&self, whose: Whose, entry: &Portrait, image: &Image) -> Source {
+    /// What is shown of an entry's picture, `image`: its head alone, or as the entry says; `figure`: its figure, cut out
+    /// where it is asked for. None: a scene, of what only a figure has.
+    fn shown(&self, whose: Whose, entry: &Portrait, image: &Image, figure: &std::cell::OnceCell<Image>) -> Option<Source> {
+        let cut = |solid: bool, smoke: bool| figure.get_or_init(|| figures::figure(image, Drawn { solid, smoke, white: &entry.white, paper: &entry.paper }));
+        if let Whose::MemberForm(_) | Whose::Plate(_) = whose {
+            let Shown::Figure { ground, solid, smoke, .. } = entry.shown else { return None };
+            let Head { middle, tall } = entry.face?;
+            let head = Head { middle, tall: (tall as f32 / FACE) as u32 };
+            let figure = cut(solid, smoke);
+            return Some(Source::Whole { headed: if let Whose::Plate(_) = whose { near(figure, head) } else { headed(figure, head) }, ground });
+        }
         let head = entry.face.filter(|_| matches!(whose, Whose::Face(_) | Whose::AlternateFace(_)));
-        match entry.shown {
+        Some(match entry.shown {
             Shown::Scene { .. } if let Some(Head { middle: [x, y], tall }) = head => {
                 Source::Scene { image: Arc::new(figures::part(image, x - tall as i32, y - tall as i32 / 2, 2 * tall, tall)), focus: 0.5 }
             }
@@ -296,16 +343,29 @@ impl Portraits {
                 let face = entry.face.filter(|_| head.is_none()).map_or(0, |face| face.middle[0] - middle[0]);
                 let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
                 let wide = WIDEST * tall;
-                Source::Figure { image: figures::part(&cut(entry, image, solid, smoke), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
+                Source::Figure { image: figures::part(cut(solid, smoke), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
             }
-            Shown::Whole { head, ground, solid, smoke } => Source::Whole { headed: headed(&cut(entry, image, solid, smoke), head), ground },
-        }
+            Shown::Whole { head, ground, solid, smoke } => Source::Whole { headed: headed(cut(solid, smoke), head), ground },
+        })
     }
 }
 
-/// An entry's figure, cut out of its paper.
-fn cut(entry: &Portrait, image: &Image, solid: bool, smoke: bool) -> Image {
-    figures::figure(image, Drawn { solid, smoke, white: &entry.white, paper: &entry.paper })
+/// Whether a pixel in an eye's oval is the eye's, not the skin's or the helmet's beside it.
+fn is_eye(color: EyeColor, [r, g, b]: [i32; 3]) -> bool {
+    match color {
+        EyeColor::Any => true,
+        EyeColor::Green => g > r + 14 && g > b - 12,
+        EyeColor::PlainGreen => g > r + 25 && g > b + 4 && r < 135,
+        EyeColor::Teal => g > r + 20 && b > r + 15,
+        EyeColor::Yellow => r > 140 && g > 110 && b < 130,
+        EyeColor::Red => r > g + 45,
+    }
+}
+
+/// A head with no more of its picture than an HP plate has.
+fn near(i: &Image, Head { middle: [x, y], tall }: Head) -> Headed {
+    let (wide, high) = (3 * tall as i32, 2 * tall as i32);
+    Headed { image: figures::part(i, x - wide / 2, y - high / 2, wide as u32, high as u32), middle: [(wide / 2) as f32, (high / 2) as f32], tall: tall.max(1) as f32 }
 }
 
 /// A cut-out figure without the clear pixels about it, and its head.

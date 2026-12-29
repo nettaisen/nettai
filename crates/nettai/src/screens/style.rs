@@ -132,14 +132,12 @@ impl Style {
             });
             pictures.push(StylePicture { image: image.unwrap_or_default(), x: (width - w) / 2.0, y: (high - h) / 2.0, width: w, height: h });
             if let Some(room) = room {
-                let rival = crate::games::Names::of(content, &graphics).navi_long(player.battle().stats[1].navi).into();
                 let made = Made {
                     kit: &kit,
                     graphics: &graphics,
                     lang,
                     bindings: &shell.bindings,
                     party: Default::default(),
-                    opponent: &rival,
                     result_follows: false,
                     held: Buttons::empty(),
                     now: Instant::now(),

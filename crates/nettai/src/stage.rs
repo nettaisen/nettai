@@ -126,6 +126,8 @@ fn density(scale: u32, factor: f32, sharp: bool, enhancements: Enhancements) -> 
 /// in view over a deck: the sky over the navis' heads can go.
 const FIELD_FOOT: f32 = 150.0;
 const FIELD_ROWS: f32 = 128.0;
+/// How many of the frame's columns, both sides together, may be past a deck's window.
+const CUT_COLUMNS: f32 = 8.0;
 /// The panels' own rows of them.
 pub const FIELD_PANELS: f32 = 78.0;
 
@@ -134,7 +136,11 @@ pub const FIELD_PANELS: f32 = 78.0;
 /// top). The largest multiple that has the field over the deck (held to `most`, the settings' picture size, where it
 /// isn't 0), the frame always over the whole space: what its last column and row have past it is cut.
 pub fn deck_fit(width: f32, height: f32, foot: f32, head: f32, most: u32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
-    let scale = ((width / WIDTH as f32).min(foot / FIELD_ROWS).floor() as u32).max(1);
+    // (The next larger, where the window is short of its columns by a few, all of them the edges of the outer panels'
+    // frames: a phone's 1170 pixels are 234 of five.)
+    let across = width / WIDTH as f32;
+    let across = if WIDTH as f32 * across.ceil() - width <= CUT_COLUMNS * across.ceil() { across.ceil() } else { across.floor() };
+    let scale = (across.min((foot / FIELD_ROWS).floor()) as u32).max(1);
     let scale = if most == 0 { scale } else { scale.min(most) };
     let over = |space: f32, least: usize| ((space / scale as f32).ceil() as u32).max(least as u32);
     let (columns, rows) = (over(width, WIDTH), over(height, HEIGHT));
@@ -551,7 +557,8 @@ mod tests {
                 let fit = deck_fit(w, h, foot, head, most, 1.0, false, Enhancements::NONE);
                 let scale = fit.scale as f32;
                 assert!(most == 0 || fit.scale <= most);
-                assert!(fit.columns as f32 * scale >= w && (fit.columns - 1) as f32 * scale < w, "{fit:?} fills {w}");
+                assert!(fit.columns as f32 * scale >= w && (fit.columns as f32 - 1.0 - CUT_COLUMNS) * scale < w, "{fit:?} fills {w}");
+                assert!(w != 1170.0 || most != 0 || fit.scale == 5, "{fit:?}: nearly all of it, larger");
                 let below = (fit.size().rows_above() as f32 + FIELD_FOOT) * scale;
                 assert!((below - foot).abs() <= scale, "{fit:?}: the field's foot at {below}, the deck's {foot}");
                 assert!(fit.size().rows_above() as f32 + (FIELD_FOOT - FIELD_ROWS) >= -1.0, "{fit:?}: the navis are in view");
