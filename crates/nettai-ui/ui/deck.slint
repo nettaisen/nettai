@@ -279,6 +279,13 @@ export global DeckWords {
     }
 }
 
+// A class's color, as its cards' edges and its chips' names have it.
+global DeckTone {
+    public pure function of(class: DeckClass) -> color {
+        return class == DeckClass.mega ? Theme.mega : class == DeckClass.giga ? Theme.giga : class == DeckClass.dark ? Theme.bug : Theme.line;
+    }
+}
+
 // A line of the deck's: the display face at `size`, or as much smaller as its box needs, no less than `least` (cut with
 // an ellipsis past that). It is given its width.
 component Line inherits Text {
@@ -397,7 +404,7 @@ component Damage inherits Rectangle {
         height: 100%;
         text: root.damage;
         color: root.lit ? root.ink : root.own-color;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: root.size;
         font-weight: 700;
         vertical-alignment: center;
@@ -410,9 +417,32 @@ component Damage inherits Rectangle {
         visible: root.doubled;
         text: "×2";
         color: root.lit ? root.ink : white;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: root.size;
         font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// A number that counts, HP: each digit in a place as wide as any other's, so that it stands still as it does. One below 0
+// isn't known.
+component Count inherits Rectangle {
+    in property <int> value;
+    in property <length> size;
+    in property <color> tone;
+    property <length> place: root.size * 0.64;
+    property <int> digits: root.value >= 1000 ? 4 : root.value >= 100 ? 3 : root.value >= 10 ? 2 : 1;
+    width: root.digits * root.place;
+    for i in root.digits: Text {
+        x: root.width - (i + 1) * root.place;
+        width: root.place;
+        height: parent.height;
+        text: root.value < 0 ? "–" : mod(floor(root.value / pow(10, i)), 10);
+        color: root.tone;
+        font-family: Theme.numbers;
+        font-size: root.size;
+        font-weight: 700;
+        horizontal-alignment: center;
         vertical-alignment: center;
     }
 }
@@ -442,7 +472,7 @@ component Mixed inherits Rectangle {
 // held sideways) has the code by the icon and the name under the art.
 component Card inherits Rectangle {
     in property <DeckItem> item;
-    property <color> class: root.item.class == DeckClass.mega ? Theme.mega : root.item.class == DeckClass.giga ? Theme.giga : root.item.class == DeckClass.dark ? Theme.bug : Theme.line;
+    property <color> class: DeckTone.of(root.item.class);
     property <bool> blank: root.item.kind == DeckKind.blank;
     // (Picked, it is wholly in the picks' color.)
     // (And so is one a button holds.)
@@ -520,7 +550,9 @@ component Card inherits Rectangle {
         width: parent.width - self.x - (root.narrow ? 1px : 3px);
         height: root.narrow ? 13px : root.icon;
         text: root.item.text;
-        color: root.chosen ? Theme.action-ink : Theme.text;
+        color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
+        font-family: Theme.display;
+        font-weight: Theme.display-semibold;
         size: parent.width < 70px ? 11px : 12px;
         horizontal-alignment: root.narrow ? center : left;
     }
@@ -531,7 +563,7 @@ component Card inherits Rectangle {
         height: root.narrow ? root.icon : root.foot;
         text: root.item.code;
         color: root.chosen ? Theme.action-ink : Theme.code;
-        font-family: Theme.mono;
+        font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
         font-size: root.narrow ? 12px : parent.width < 70px ? 11px : 13px;
         font-weight: 700;
         vertical-alignment: center;
@@ -586,7 +618,7 @@ component Card inherits Rectangle {
             height: 10px;
             text: letter;
             color: white;
-            font-family: Theme.mono;
+            font-family: Theme.numbers;
             font-size: 10px;
             font-weight: 700;
             horizontal-alignment: center;
@@ -614,7 +646,7 @@ component Card inherits Rectangle {
         Text {
             text: root.item.picked;
             color: Theme.action;
-            font-family: Theme.mono;
+            font-family: Theme.numbers;
             font-size: root.icon < 20px ? 12px : 16px;
             font-weight: 700;
         }
@@ -902,7 +934,7 @@ component DeckButton inherits Rectangle {
         if root.picked: Text {
             text: root.item.picked;
             color: Theme.action;
-            font-family: Theme.mono;
+            font-family: Theme.numbers;
             font-size: 12px;
             font-weight: 700;
         }
@@ -932,7 +964,7 @@ component DeckButton inherits Rectangle {
         text: root.item.uses > 0 ? "×" + root.item.uses : "";
         opacity: root.strength;
         color: root.lit ? Theme.action-ink : Theme.code;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 12px;
         font-weight: 700;
         vertical-alignment: center;
@@ -1003,7 +1035,7 @@ component DeckButton inherits Rectangle {
             height: 100%;
             text: root.item.code;
             color: root.lit ? Theme.action-ink : Theme.code;
-            font-family: Theme.mono;
+            font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
             font-size: 13px;
             font-weight: 700;
             vertical-alignment: center;
@@ -1189,9 +1221,10 @@ component Main inherits Rectangle {
             width: parent.width - 27px - root.key-room;
             height: 21px;
             text: root.item.text;
-            color: root.ink;
+            color: root.cuts || root.item.class == DeckClass.standard ? root.ink : DeckTone.of(root.item.class);
             size: 13px;
-            font-weight: Theme.display-bold;
+            font-family: Theme.display;
+            font-weight: Theme.display-semibold;
         }
 
         letter := Text {
@@ -1200,7 +1233,7 @@ component Main inherits Rectangle {
             height: 20px;
             text: root.item.code;
             color: root.cuts ? root.ink : Theme.code;
-            font-family: Theme.mono;
+            font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
             font-size: 13px;
             font-weight: 700;
             vertical-alignment: center;
@@ -1576,18 +1609,14 @@ component Status inherits Rectangle {
             }
         }
 
-        hp := Text {
+        hp := Count {
             x: root.mine ? parent.width - self.width - root.pad : root.pad;
             y: 1px;
-            width: self.preferred-width;
             height: root.upper;
             visible: !root.down;
-            text: root.item.value < 0 ? "–" : root.item.value;
-            color: root.tone;
-            font-family: Theme.mono;
-            font-size: root.small ? 22px : 28px;
-            font-weight: 700;
-            vertical-alignment: center;
+            value: root.item.value;
+            tone: root.tone;
+            size: root.small ? 21px : 26px;
         }
 
         if root.down: Line {
@@ -1768,6 +1797,7 @@ component Telop inherits Rectangle {
         height: root.two ? (root.foot - 3px) * 0.56 : root.foot - 3px;
         text: root.item.text;
         size: root.height * 0.37;
+        font-family: Theme.display;
         font-weight: Theme.display-bold;
     }
 
@@ -2214,17 +2244,14 @@ component SwitchPiece inherits Rectangle {
             ink: Nav.pad ? Theme.text : #10182c;
         }
 
-        Text {
+        Count {
             x: parent.width - self.width - 8px;
             y: 1px;
             height: root.upper;
-            text: root.item.value;
+            value: root.item.value;
             visible: root.item.most > 0;
-            color: root.item.value > 0 ? Theme.text : Theme.bad;
-            font-family: Theme.mono;
-            font-size: root.width >= 100px ? 17px : 15px;
-            font-weight: 700;
-            vertical-alignment: center;
+            tone: root.item.value > 0 ? Theme.text : Theme.bad;
+            size: root.width >= 100px ? 16px : 14px;
         }
 
         HpBar {
@@ -2447,7 +2474,7 @@ component JudgeHalf inherits Rectangle {
         height: root.height;
         text: root.mine ? root.band.mine : root.band.theirs;
         color: root.lost ? Theme.muted : Theme.text;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-weight: 700;
         // (Four digits, at 0.6 of its size each, by the art.)
         font-size: min(root.height * 0.48, root.width * 0.1);

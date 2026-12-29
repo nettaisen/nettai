@@ -1,44 +1,41 @@
-//! The Folder tab of a build's editor (docs/design/app-ui.md §6, "Folder"; §2 items 11 to 14).
+//! The Folder tab of a build's editor (docs/design/app-ui.md §6, "Folder").
 //!
 //! Everything it says of the folder is the game's rules' (nettai-match): the limits and what the folder holds
 //! against them and why each chip can't go in (`folders::View`, asked once for a folder as it stands and read
-//! for every row), what is wrong with an entry (`folders::about_entry`), whether an entry can be the Regular
+//! for every card), what is wrong with an entry (`folders::about_entry`), whether an entry can be the Regular
 //! chip or a tag chip (`Checked::mark_problems`), the library's chips and their sorts (`build::library`,
 //! `build::sorted`). The build's ruleset keeps out a chip it holds back (docs/design/app-ui.md §2.68): its
-//! library row is greyed and says "Not allowed" at its end, and putting it in is refused as the rules' refusals are.
-//! A build that holds one all the same (made under another ruleset) has each entry of it as its problem
-//! (`Wrong::NotAllowed`, about every copy).
+//! card is dim, and putting it in is refused as the rules' refusals are. A build that holds one all the same (made
+//! under another ruleset) has each entry of it as its problem (`Wrong::NotAllowed`, about every copy).
 //!
-//! **Enter on an entry goes to the library; Enter on a row puts that chip in the entry and goes on to the next
-//! entry.** A chip put in takes the place of the entry's own, so a row's reason is asked of the folder without
-//! the entry being filled: with the folder whole, a row still says only what would keep its chip out.
+//! **The folder is shown gathered** ([`Line`]): a line for each chip in each code, with how many of it, in the order
+//! they first come. **The library** is a card for each chip in each of its codes, in groups by its sort ([`Folder::group`]).
+//! **Enter on a card** (or a click) puts one in, after the others; **Enter on a line** goes to its card. **Del** (or a
+//! right click) takes one out, from its line or its card.
 //!
-//! **R** makes the entry under the cursor the Regular chip (or no longer), **T** tags it: the first T marks
-//! one entry and the second its pair, and the two are the build's tag chips once the rules take them. **Del**
-//! takes the entry's chip out. A mark the rules refuse isn't made, and the strip says why. **CLEAR** at the right end of
-//! the folder's header (or **X**; docs/design/app-ui.md §2.71) empties every entry, the Regular and tag marks with
-//! them, as one change, asked first (`editor::ask_clear`). **SORT** beside it puts the folder in the order picked from
-//! its list (the library's sorts), once: its entries can be moved about after, and its marks go with their chips.
+//! **R** makes one of the line's the Regular chip (or none), **T** tags one: the first T marks one and the second its
+//! pair (two of the same line's, where it is pressed twice there), and the two are the build's tag chips once the rules
+//! take them. A mark the rules refuse isn't made, and the strip says why. **CLEAR** (or **X**; docs/design/app-ui.md
+//! §2.71) empties the folder, as one change, asked first (`editor::ask_clear`). **SORT** puts it in the order picked,
+//! once.
 //!
-//! **The mouse:** a click on an entry marks it (the focus stays on it); a right click takes its chip out, as Del does.
-//! An entry dragged to another place moves there, those between shifting toward where it was, its Regular and tag
-//! marks with it (`FolderEdit::Move`); dragged onto the library, its chip is taken out. A library's row dragged onto an
-//! entry puts its chip in that entry, in place of what it held, as a click would put it in the marked one (refused as
-//! a click's is); the entry is then the one marked.
+//! **The mouse:** a click on a line marks it. A line dragged to another place goes there, all of it; onto the library, it
+//! is taken out, all of it. A card dragged onto the folder goes in.
 
 use nettai_ui::Control;
-use crate::control::{ControlExt, Part};
+use crate::builds::Kit;
 use crate::builds::edit::{self, FolderEdit};
-use crate::builds::overview::chip_cell;
 use crate::builds::words::{Words, kind};
+use crate::control::{ControlExt, Part};
 use crate::games::one_line;
 use crate::input::{Action, KeyPress};
+use crate::nav::Key;
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
-use nettai_battle::content::PlayerFact;
 use nettai_battle::content::strings::Strings;
+use nettai_battle::content::{ChipClass, ChipFlags, PlayerFact};
 use nettai_battle::custom::FolderChip;
 use nettai_content_api::{ChipHandle, Registry};
 use nettai_match::build::{self, ChipInfo, Sort};
@@ -46,10 +43,12 @@ use nettai_match::check::Problem;
 use nettai_match::folders::{self, View};
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder as Chips, Wrong};
-use nettai_ui::{ChipCell, ChipDetail, ChipMark, EditorTab, FolderCount, FolderCountKind, FolderView, FolderWords, LibraryRow};
+use nettai_ui::{EditorTab, FolderCard, FolderCode, FolderCount, FolderCountKind, FolderDetail, FolderGroup, FolderLine, FolderView, FolderWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
+use std::rc::Rc;
+use tayne::Grid;
 
 /// The sorts, in the order the library's select and the folder's SORT list them (the UI's `FolderWords.sorts`).
 const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort::Element, Sort::Attack];
@@ -57,40 +56,96 @@ const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort:
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = 24;
 
+/// The most groups the library is shown in: names that begin with more letters than this (Chinese ones) are in none.
+const MOST_GROUPS: usize = 60;
+
+/// How many MB, and how much damage, the groups of those sorts are; and the damage from which all are in one.
+const MB_STEP: i32 = 10;
+const DAMAGE_STEP: i32 = 50;
+const MOST_DAMAGE: i32 = 300;
+
+/// A line of the folder: a chip in a code, and the entries that hold it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Line {
+    chip: FolderChip,
+    entries: Vec<usize>,
+}
+
+/// `folder` gathered: its lines, in the order their first entries are in.
+fn gathered(folder: &Chips) -> Vec<Line> {
+    let mut lines: Vec<Line> = Vec::new();
+    for (i, chip) in folder.chips.iter().enumerate().filter_map(|(i, c)| Some((i, (*c)?))) {
+        match lines.iter_mut().find(|l| l.chip == chip) {
+            Some(line) => line.entries.push(i),
+            None => lines.push(Line { chip, entries: vec![i] }),
+        }
+    }
+    lines
+}
+
+/// `folder` with its chips in the order of `lines`, its empty entries last; none where it is so already.
+fn in_lines(folder: &Chips, lines: &[Line]) -> Option<Chips> {
+    let mut order: Vec<usize> = lines.iter().flat_map(|l| l.entries.iter().copied()).collect();
+    order.extend((0..folder.chips.len()).filter(|&i| folder.chips[i].is_none()));
+    edit::folder_in_order(folder, &order)
+}
+
+/// Whether entry `i` is one of the tag chips.
+fn tagged(folder: &Chips, i: usize) -> bool {
+    folder.tags.is_some_and(|(a, b)| a as usize == i || b as usize == i)
+}
+
+/// A chip's class, as the library can show it alone: its place in [`CLASSES`].
+fn class_of(chip: &ChipInfo) -> usize {
+    match chip.class {
+        _ if chip.dark => 3,
+        ChipClass::Mega => 1,
+        ChipClass::Giga => 2,
+        _ => 0,
+    }
+}
+
 #[derive(Default)]
 pub struct Folder {
-    /// The entry being filled: the one the cursor was last on.
-    slot: usize,
-    /// The cursor is in the library, and the row it was last on there.
+    /// The folder's line the cursor was last on.
+    line: usize,
+    lines: Vec<Line>,
+    /// The cursor is in the library, and the card it was last on there.
     in_library: bool,
     row: usize,
     search: String,
     sort: usize,
     descending: bool,
-    /// The library's chips, and its rows as sorted and searched.
+    /// The class shown alone: its place among those there are, from 1 (0: all).
+    class: usize,
+    classes: Vec<usize>,
+    /// The library's chips, and its cards as sorted and searched.
     chips: Vec<ChipInfo>,
     rows: Vec<FolderChip>,
-    /// The folder's rules' view of the folder as it stands, and of it without the entry being filled (what a
-    /// row's reason is read from).
+    /// Each group's first card.
+    starts: Vec<i32>,
+    /// The folder's rules' view of the folder as it stands.
     held: Option<View>,
-    offered: Option<View>,
-    /// The entry tagged first, waiting for its pair.
-    tagging: Option<usize>,
-    /// Why the last mark wasn't made, until the cursor moves.
+    /// The chip tagged first, waiting for its pair.
+    tagging: Option<FolderChip>,
+    /// Why the last thing asked wasn't done, until the cursor moves.
     notice: Option<String>,
-    /// The chip the strip describes: an entry's, or a row's; and the entry or row the pointer is on, which it
-    /// describes in its place (`editor::hover`).
+    /// The chip the strip describes: a line's or a card's; and the one the pointer is on, which it describes in its place
+    /// (`editor::hover`).
     described: Option<Described>,
     hovered: Option<Described>,
     landed: i32,
     refused: i32,
-    /// The library's chip being dragged into the folder, as its ghost shows it.
+    /// The library's card being dragged into the folder, as its ghost shows it.
     ghost: Option<FolderChip>,
+    /// What the pictures were last asked for: the game, and how many display pixels a unit is (none: the game's own).
+    art: Option<(Rc<Kit>, Option<f32>)>,
+    arts: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Described {
-    Slot(usize),
+    Line(usize),
     Row(usize),
 }
 
@@ -128,28 +183,61 @@ fn unplaced<'d>(draft: &'d Draft, fields: &[String], folder: &Chips) -> Vec<&'d 
 }
 
 impl Folder {
-    /// The folder as the tab shows it: the build's, with the entry tagged first marked while it waits.
-    fn shown(&self, draft: &Draft) -> Chips {
-        let mut folder = draft.side().folder(draft.content());
-        if let Some(first) = self.tagging.filter(|&i| folder.has(i as u8)) {
-            folder.tags = Some((first as u8, first as u8));
-        }
-        folder
-    }
-
-    /// Ask the rules of the folder again: as it stands, and without the entry being filled.
+    /// Ask the rules of the folder again.
     fn ask(&mut self, draft: &mut Draft) {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
         self.held = draft.checked.folder_view(&content, &folder);
-        let mut without = folder;
-        if let Some(entry) = without.chips.get_mut(self.slot) {
-            *entry = None;
+        self.lines = gathered(&folder);
+        self.line = self.line.min(self.lines.len().saturating_sub(1));
+        if self.tagging.is_some_and(|t| !self.lines.iter().any(|l| l.chip == t)) {
+            self.tagging = None;
         }
-        self.offered = draft.checked.folder_view(&content, &without);
     }
 
-    /// The library's rows, as sorted and searched.
+    /// What the UI asks of the tab as it draws: a chip's picture, and how the library's cards are laid out. The pictures
+    /// are asked for anew where the game or their sharpness changed.
+    fn connect(&mut self, shell: &Shell, draft: &Draft) {
+        let factor = shell.redrawn_chips();
+        if self.art.as_ref().is_some_and(|(kit, f)| Rc::ptr_eq(kit, &draft.kit) && *f == factor) {
+            return;
+        }
+        let kit = draft.kit.clone();
+        self.art = Some((kit.clone(), factor));
+        self.arts += 1;
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        // (The folder's first, then the library's in its order: what is seen first.)
+        let mut all: Vec<ChipHandle> = Vec::new();
+        for chip in self.lines.iter().map(|l| l.chip.id).chain(self.chips.iter().map(|c| c.chip)) {
+            if !all.contains(&chip) {
+                all.push(chip);
+            }
+        }
+        view.on_picture(move |chip, width, _, alone| {
+            let chip = ChipHandle(chip.max(0) as u16);
+            let redrawn = factor.and_then(|f| {
+                let width = (width * f).round().max(1.0) as u32;
+                if !alone {
+                    kit.pictures.want_redrawn(&all, width);
+                }
+                kit.pictures.redrawn(chip, width)
+            });
+            redrawn.unwrap_or_else(|| kit.pictures.art(chip))
+        });
+        view.on_lines(|columns, starts, count| {
+            let lines = Grid::new(columns, starts.iter().collect()).lines(count);
+            ModelRc::new(VecModel::from_iter(lines.iter().enumerate().map(|(above, l)| FolderLine { first: l.first, count: l.count, group: l.group, begins: l.begins, above: above as i32 })))
+        });
+        view.on_group_at(|columns, starts, count, down, pitch, heading| {
+            let lines = Grid::new(columns, starts.iter().collect()).lines(count);
+            let top = |(above, l): &(usize, tayne::GridLine)| *above as f32 * pitch + l.group as f32 * heading;
+            lines.into_iter().enumerate().take_while(|l| top(l) <= down + heading / 2.0).last().map_or(0, |(_, l)| l.group)
+        });
+        view.set_art(self.arts);
+    }
+
+    /// The library's cards, as sorted and searched, of the class shown.
     fn list(&mut self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
         let kit = &draft.kit;
@@ -157,187 +245,249 @@ impl Folder {
             && let Some(view) = &self.held
         {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
+            self.classes = (0..4).filter(|&class| self.chips.iter().any(|c| class_of(c) == class)).collect();
         }
+        let class = self.class.checked_sub(1).and_then(|i| self.classes.get(i)).copied();
         draft.with_words(shell, |words| {
             let wanted = self.search.to_lowercase();
-            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted)).cloned().collect();
+            let shown = |c: &&ChipInfo| class.is_none_or(|class| class_of(c) == class) && (wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted));
+            let found: Vec<ChipInfo> = self.chips.iter().filter(shown).cloned().collect();
             self.rows = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip));
         });
+        self.row = self.row.min(self.rows.len().saturating_sub(1));
     }
 
-    /// The folder's pane: its entries, each marked where the build's problems are about it, its counts (one past its
-    /// limit in the error red), and in a phone's header what the game's rules have against the folder or an entry of
-    /// it (docs/design/app-ui.md §2.66).
+    /// The group a card is in by the library's sort: what tells it from the next, its heading, and what the rail has for it.
+    fn group(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip) -> (i32, FolderGroup) {
+        let record = words.names.content.chip(chip.id);
+        let named = |key: i32, title: String, short: String| (key, FolderGroup { title: title.into(), short: short.into(), ..Default::default() });
+        match SORTS[self.sort.min(SORTS.len() - 1)] {
+            Sort::Library => {
+                let dark = record.flags.contains(ChipFlags::DARK);
+                let class = say.invoke_class(kind(record.class), dark);
+                named(if dark { -1 } else { record.class as i32 }, class.to_string(), String::new())
+            }
+            Sort::Name => {
+                let first = words.names.chip(chip.id).chars().next().filter(|c| c.is_alphabetic()).and_then(|c| c.to_uppercase().next()).unwrap_or('#');
+                named(first as i32, first.to_string(), first.to_string())
+            }
+            Sort::Code => named(chip.code.0 as i32, chip.code.letter().to_string(), chip.code.letter().to_string()),
+            Sort::Mb => {
+                let from = record.mb as i32 / MB_STEP * MB_STEP;
+                named(from, format!("{from}–{} MB", from + MB_STEP - 1), from.to_string())
+            }
+            Sort::Element => (record.family.0 as i32, FolderGroup { icon: words.kit.pictures.chip_element(chip.id, words.element), ..Default::default() }),
+            Sort::Attack => match record.damage as i32 {
+                0 => named(-1, "–".into(), "–".into()),
+                n if n >= MOST_DAMAGE => named(MOST_DAMAGE, format!("{MOST_DAMAGE}+"), format!("{MOST_DAMAGE}+")),
+                n => {
+                    let from = n / DAMAGE_STEP * DAMAGE_STEP;
+                    named(from, format!("{}–{}", from.max(1), from + DAMAGE_STEP - 1), from.max(1).to_string())
+                }
+            },
+        }
+    }
+
+    /// A chip in a code, as a card or a line shows it.
+    fn card(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip, by_mb: bool) -> FolderCard {
+        let record = words.names.content.chip(chip.id);
+        FolderCard {
+            chip: chip.id.0 as i32,
+            icon: words.kit.pictures.icon(chip.id),
+            name: words.names.chip(chip.id).into(),
+            kind: kind(record.class),
+            dark: record.flags.contains(ChipFlags::DARK),
+            code: chip.code.letter().to_string().into(),
+            element: words.kit.pictures.chip_element(chip.id, words.element),
+            fact: match (by_mb, record.damage) {
+                (true, _) => say.invoke_megabytes(record.mb as i32),
+                (_, 0) => Default::default(),
+                (_, n) => n.to_string().into(),
+            },
+            held: self.holds(chip),
+            version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
+            ..Default::default()
+        }
+    }
+
+    /// How many of a chip in a code the folder holds.
+    fn holds(&self, chip: FolderChip) -> i32 {
+        self.lines.iter().find(|l| l.chip == chip).map_or(0, |l| l.entries.len() as i32)
+    }
+
+    /// The folder's pane: its lines, each marked where the build's problems are about it, and its counts (one past its
+    /// limit in the error red).
     fn show_folder(&self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
-        let folder = self.shown(draft);
-        let stood = draft.side().folder(content);
-        let ui = shell.ui();
-        let view = ui.global::<FolderView>();
-        let megabytes = |entry: u8| folder.chips.get(entry as usize).copied().flatten().map_or(0, |c| content.chip(c.id).mb as i32);
-        let fields = self.fields(content);
-        let cells: Vec<ChipCell> = draft.with_words(shell, |words| {
-            (0..folder.chips.len())
-                .map(|i| {
-                    let flagged = stood.chips[i].is_some() && !entry_problems(draft, &fields, &stood, i).is_empty();
-                    let mut cell = chip_cell(words, &folder, i, flagged);
-                    // (A chip of one version's own is marked so: a Giga chip's version.)
-                    if let Some(chip) = folder.chips.get(i).copied().flatten() {
-                        cell.version = words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0));
-                    }
-                    // (The entry tagged first, waiting for its pair.)
-                    if self.tagging == Some(i) {
-                        cell.mark = ChipMark::Tag;
-                    }
-                    cell
-                })
-                .collect()
-        });
-        view.set_slots(ModelRc::new(VecModel::from(cells)));
-        view.set_problems(draft.pane_line(shell, &fields, false).into());
-        view.set_slot(self.slot as i32);
-        if let Some(held) = &self.held {
-            let tags = stood.tags.map_or(0, |(a, b)| megabytes(a) + megabytes(b));
-            // (A limit the build's ruleset lifts is none: -1.)
-            let limit = |l: Option<u32>| l.map_or(-1, |n| n as i32);
-            let tagged = content.defs.fact_name(PlayerFact::TagChips).is_some();
-            let count = |kind, value: i32, limit: i32| FolderCount { kind, value, limit, over: limit >= 0 && value > limit };
-            let (chips, size) = (held.chips as i32, held.size as i32);
-            view.set_counts(ModelRc::new(VecModel::from(vec![
-                FolderCount { kind: FolderCountKind::Chips, value: chips, limit: size, over: chips != size },
-                count(FolderCountKind::Mega, held.mega.used as i32, limit(held.mega.limit)),
-                count(FolderCountKind::Giga, held.giga.used as i32, limit(held.giga.limit)),
-            ])));
-            let mut memories = vec![count(FolderCountKind::Regular, stood.regular.map_or(0, megabytes), limit(held.regular_memory))];
-            if tagged {
-                memories.push(count(FolderCountKind::Tag, tags, limit(held.tag_memory)));
-            }
-            view.set_memories(ModelRc::new(VecModel::from(memories)));
-            view.set_has_tags(tagged);
-            view.set_holds(chips > 0);
-            view.set_can_sort(true);
-            ui.global::<FolderWords>().set_chips(chips);
-        }
-    }
-
-    /// The library's pane: each row with "Not allowed" where the build's ruleset holds its chip back, else
-    /// why its chip can't go in (the game's rules'), greyed either way; else how many the folder holds.
-    fn show_library(&self, shell: &Shell, draft: &Draft) {
-        let content = draft.content();
-        let kit = &draft.kit;
         let folder = draft.side().folder(content);
-        let fact = content.defs.fact_name(PlayerFact::Folder).unwrap_or_default();
-        let mut copies: HashMap<FolderChip, i32> = HashMap::new();
-        for chip in folder.chips() {
-            *copies.entry(chip).or_default() += 1;
-        }
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<nettai_ui::BuildWords>();
-        let rows: Vec<LibraryRow> = draft.with_words(shell, |words| {
-            // (What a row shows of its chip is the same in each of its codes: made once a chip.)
-            let mut parts: HashMap<ChipHandle, LibraryRow> = HashMap::new();
-            self.rows
-                .iter()
-                .map(|row| {
-                    let part = parts.entry(row.id).or_insert_with(|| {
-                        let record = content.chip(row.id);
-                        let refusal = self.offered.as_ref().and_then(|v| v.refusal(row.id));
-                        let banned = !draft.allows(fact, row.id.0);
-                        LibraryRow {
-                            icon: kit.pictures.icon(row.id),
-                            name: words.names.chip(row.id).into(),
-                            kind: kind(record.class),
-                            note: match refusal {
-                                _ if banned => say.invoke_not_allowed_here(),
-                                Some(wrong) => words.refusal(row.id, wrong).into(),
-                                None => Default::default(),
-                            },
-                            refused: banned || refusal.is_some(),
-                            megabytes: say.invoke_megabytes(record.mb as i32),
-                            attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
-                            element: kit.pictures.chip_element(row.id, words.element),
-                            code: Default::default(),
-                            version: kit.version_tag_of(words.names, Registry::Chip, &Item::of(row.id.0)),
-                        }
-                    });
-                    let mut line = part.clone();
-                    line.code = row.code.letter().to_string().into();
-                    if !line.refused
-                        && line.note.is_empty()
-                        && let Some(&n) = copies.get(row)
-                    {
-                        line.note = say.invoke_in_folder(n);
-                    }
-                    line
-                })
-                .collect()
+        let megabytes = |entry: u8| folder.chips.get(entry as usize).copied().flatten().map_or(0, |c| content.chip(c.id).mb as i32);
+        let fields = self.fields(content);
+        let entries: Vec<FolderCard> = draft.with_words(shell, |words| {
+            let line = |l: &Line| FolderCard {
+                regular: folder.regular.is_some_and(|r| l.entries.contains(&(r as usize))),
+                tags: l.entries.iter().filter(|&&i| tagged(&folder, i)).count() as i32 + (self.tagging == Some(l.chip)) as i32,
+                flagged: l.entries.iter().any(|&i| !entry_problems(draft, &fields, &folder, i).is_empty()),
+                ..self.card(words, &say, l.chip, false)
+            };
+            self.lines.iter().map(line).collect()
         });
-        view.set_rows(ModelRc::new(VecModel::from(rows)));
+        view.set_entries(ModelRc::new(VecModel::from(entries)));
+        view.set_problems(draft.pane_line(shell, &fields, false).into());
+        view.set_entry(self.line as i32);
+        let Some(held) = &self.held else { return };
+        // (A limit the build's ruleset lifts is none: -1.)
+        let limit = |l: Option<u32>| l.map_or(-1, |n| n as i32);
+        let has_tags = content.defs.fact_name(PlayerFact::TagChips).is_some();
+        let count = |kind, value: i32, limit: i32| FolderCount { kind, value, limit, over: limit >= 0 && value > limit };
+        let (chips, size) = (held.chips as i32, held.size as i32);
+        let mut counts = vec![
+            FolderCount { kind: FolderCountKind::Chips, value: chips, limit: size, over: chips != size },
+            count(FolderCountKind::Mega, held.mega.used as i32, limit(held.mega.limit)),
+            count(FolderCountKind::Giga, held.giga.used as i32, limit(held.giga.limit)),
+            count(FolderCountKind::Regular, folder.regular.map_or(0, megabytes), limit(held.regular_memory)),
+        ];
+        if has_tags {
+            counts.push(count(FolderCountKind::Tag, folder.tags.map_or(0, |(a, b)| megabytes(a) + megabytes(b)), limit(held.tag_memory)));
+        }
+        view.set_counts(ModelRc::new(VecModel::from(counts)));
+        view.set_has_tags(has_tags);
+        view.set_chips(chips);
+        view.set_size(size);
+    }
+
+    /// Why a chip can't go in now, if it can't: the build's ruleset holds it back, or the game's rules'.
+    fn refusal(&self, shell: &Shell, draft: &Draft, chip: ChipHandle) -> Option<String> {
+        let fact = draft.content().defs.fact_name(PlayerFact::Folder).unwrap_or_default();
+        if !draft.allows(fact, chip.0) {
+            return Some(shell.ui().global::<nettai_ui::BuildWords>().invoke_not_allowed_here().to_string());
+        }
+        let wrong = self.held.as_ref()?.refusal(chip)?;
+        Some(draft.with_words(shell, |words| words.refusal(chip, wrong)))
+    }
+
+    /// The library: its cards in their groups, a card dim whose chip can't go in (not for the folder being whole, when
+    /// none can).
+    fn show_library(&mut self, shell: &Shell, draft: &Draft) {
+        let content = draft.content();
+        let fact = content.defs.fact_name(PlayerFact::Folder).unwrap_or_default();
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        let say = ui.global::<nettai_ui::BuildWords>();
+        let by_mb = SORTS.get(self.sort) == Some(&Sort::Mb);
+        let (cards, groups, starts) = draft.with_words(shell, |words| {
+            let mut groups: Vec<(i32, FolderGroup)> = Vec::new();
+            let mut starts: Vec<i32> = Vec::new();
+            // (What a card shows of its chip is the same in each of its codes: made once a chip.)
+            let mut made: HashMap<ChipHandle, FolderCard> = HashMap::new();
+            let cards: Vec<FolderCard> = self
+                .rows
+                .iter()
+                .enumerate()
+                .map(|(i, &row)| {
+                    let (key, group) = self.group(words, &say, row);
+                    if groups.last().is_none_or(|(last, _)| *last != key) {
+                        groups.push((key, group));
+                        starts.push(i as i32);
+                    }
+                    groups.last_mut().expect("just pushed").1.count += 1;
+                    let same = made.entry(row.id).or_insert_with(|| {
+                        let refused = self.held.as_ref().and_then(|v| v.refusal(row.id)).is_some_and(|w| !matches!(w, Wrong::FolderSize(_)));
+                        FolderCard { refused: refused || !draft.allows(fact, row.id.0), ..self.card(words, &say, row, by_mb) }
+                    });
+                    FolderCard { code: row.code.letter().to_string().into(), held: self.holds(row), ..same.clone() }
+                })
+                .collect();
+            (cards, groups, starts)
+        });
+        let headed = groups.len() <= MOST_GROUPS && !cards.is_empty();
+        self.starts = if headed { starts } else { vec![0] };
+        let groups: Vec<FolderGroup> = if headed { groups.into_iter().map(|(_, g)| g).collect() } else { vec![FolderGroup::default()] };
+        let same = |a: ModelRc<i32>, b: &[i32]| a.iter().eq(b.iter().copied());
+        if !same(view.get_starts(), &self.starts) {
+            view.set_starts(ModelRc::new(VecModel::from(self.starts.clone())));
+        }
+        view.set_headed(headed);
+        view.set_jumps(headed && groups.len() > 2 && SORTS.get(self.sort) != Some(&Sort::Library));
+        view.set_groups(ModelRc::new(VecModel::from(groups)));
+        // (Changed where they are, the cards in view stay as they are made.)
+        let shown = view.get_cards();
+        if shown.row_count() == cards.len() && !cards.is_empty() {
+            for (i, card) in cards.into_iter().enumerate() {
+                if shown.row_data(i).as_ref() != Some(&card) {
+                    shown.set_row_data(i, card);
+                }
+            }
+        } else {
+            view.set_cards(ModelRc::new(VecModel::from(cards)));
+        }
+        let class = |&class: &usize| match class {
+            0 => say.invoke_class(nettai_ui::ChipKind::Standard, false),
+            1 => say.invoke_class(nettai_ui::ChipKind::Mega, false),
+            2 => say.invoke_class(nettai_ui::ChipKind::Giga, false),
+            _ => say.invoke_class(nettai_ui::ChipKind::Standard, true),
+        };
+        view.set_classes(ModelRc::new(VecModel::from_iter(std::iter::once(SharedString::default()).chain(self.classes.iter().map(class)))));
+        view.set_class(self.class as i32);
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
         view.set_in_library(self.in_library);
     }
 
-    /// The strip: the chip under the cursor, an entry's or a row's; while the pointer is on one, that one.
+    /// The strip: the chip under the cursor, a line's or a card's; while the pointer is on one, that one.
     fn show_detail(&self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
-        let kit = &draft.kit;
         let folder = draft.side().folder(content);
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<nettai_ui::BuildWords>();
         let hovered = self.hovered.filter(|h| match *h {
-            Described::Slot(i) => i < folder.chips.len(),
+            Described::Line(i) => i < self.lines.len(),
             Described::Row(r) => r < self.rows.len(),
         });
-        // (Why the last mark wasn't made is the focused entry's.)
+        // (Why the last thing asked wasn't done is the focused one's.)
         let notice = if hovered.is_some_and(|h| Some(h) != self.described) { None } else { self.notice.clone() };
-        let chip = match hovered.or(self.described) {
-            Some(Described::Slot(i)) => folder.chips.get(i).copied().flatten(),
+        let shown = hovered.or(self.described);
+        let chip = match shown {
+            Some(Described::Line(i)) => self.lines.get(i).map(|l| l.chip),
             Some(Described::Row(r)) => self.rows.get(r).copied(),
             None => None,
         };
-        // (What the build's problems have against the entry described, the ruleset's among them, and after them what is
-        // against the folder and said by none of its entries or counts: said where nothing was refused,
-        // docs/design/app-ui.md §2.66.)
-        let fault = match hovered.or(self.described) {
-            Some(Described::Slot(i)) => {
+        // (What the build's problems have against the line described, the ruleset's among them, and after them what is
+        // against the folder and said by none of its entries or counts, docs/design/app-ui.md §2.66; or why the card
+        // described can't go in.)
+        let problem = notice.unwrap_or_else(|| match shown {
+            Some(Described::Line(i)) => {
                 let fields = self.fields(content);
-                draft.line(shell, entry_problems(draft, &fields, &folder, i).into_iter().chain(unplaced(draft, &fields, &folder)))
+                let entry = self.lines.get(i).map(|l| l.entries[0]);
+                let own = entry.map(|e| entry_problems(draft, &fields, &folder, e)).unwrap_or_default();
+                draft.line(shell, own.into_iter().chain(unplaced(draft, &fields, &folder)))
             }
-            _ => String::new(),
-        };
-        let redrawn = shell.redrawn_chips();
-        let detail = draft.with_words(shell, |words| {
-            // (Why the last mark asked of the entry wasn't made: the strip's refusal, said before what is against it.)
-            let problem = notice.unwrap_or_default();
-            let Some(chip) = chip else { return ChipDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
-            let record = content.chip(chip.id);
-            let held = folder.chips().filter(|c| *c == chip).count() as i32;
-            let dark = record.flags.contains(nettai_battle::content::ChipFlags::DARK);
-            let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
-            if record.damage > 0 {
-                facts.push(say.invoke_attack(record.damage as i32));
+            Some(Described::Row(_)) => {
+                let whole = self.held.as_ref().zip(chip).is_some_and(|(v, c)| matches!(v.refusal(c.id), Some(Wrong::FolderSize(_))));
+                chip.filter(|_| !whole).and_then(|c| self.refusal(shell, draft, c.id)).unwrap_or_default()
             }
-            if held > 0 {
-                facts.push(say.invoke_in_folder(held));
-            }
-            ChipDetail {
-                there: true,
-                art: kit.pictures.strip_art(chip.id, redrawn),
-                name: words.names.chip(chip.id).into(),
-                kind: kind(record.class),
-                code: chip.code.letter().to_string().into(),
-                description: description(words, chip.id).into(),
-                element: kit.pictures.chip_element(chip.id, words.element),
-                facts: ModelRc::new(VecModel::from(facts)),
-                problem: problem.into(),
-                fault: fault.into(),
-            }
+            None => String::new(),
         });
-        view.set_detail(detail);
+        let Some(chip) = chip else { return view.set_detail(FolderDetail { problem: problem.into(), ..Default::default() }) };
+        let record = content.chip(chip.id);
+        let codes = record.codes.iter().map(|&code| {
+            let of = FolderChip::new(chip.id, code);
+            FolderCode { code: code.letter().to_string().into(), held: self.holds(of), card: self.rows.iter().position(|r| *r == of).map_or(-1, |i| i as i32) }
+        });
+        let codes = ModelRc::new(VecModel::from_iter(codes));
+        view.set_detail(draft.with_words(shell, |words| FolderDetail {
+            there: true,
+            card: self.card(words, &say, chip, false),
+            description: description(words, chip.id).into(),
+            megabytes: record.mb.to_string().into(),
+            class: say.invoke_class(kind(record.class), record.flags.contains(ChipFlags::DARK)),
+            codes,
+            problem: problem.into(),
+        }));
     }
 
     /// The build's folder changed: the rules are asked again, and everything is shown anew.
@@ -348,170 +498,172 @@ impl Folder {
         self.show_detail(shell, draft);
     }
 
-    /// The cursor is on entry `i`: it is the one being filled.
-    fn on_slot(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
-        let moved = self.slot != i;
-        self.slot = i;
+    /// The cursor is on line `i`.
+    fn on_line(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
+        self.line = i;
         self.in_library = false;
-        self.described = Some(Described::Slot(i));
+        self.described = Some(Described::Line(i));
         self.notice = None;
-        if moved {
-            // (A row's reason is asked of the folder without this entry.)
-            let before = self.offered.take();
-            self.ask(draft);
-            if before != self.offered {
-                self.show_library(shell, draft);
-            }
-        }
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
-        view.set_slot(i as i32);
+        view.set_entry(i as i32);
         view.set_in_library(false);
         self.show_detail(shell, draft);
     }
 
-    /// Put row `row`'s chip in the entry being filled, and go on to the next entry. A chip the rules keep out
-    /// isn't put: its row shakes.
+    /// Put card `row`'s chip in the folder, after the others. A chip the rules keep out, or the build's ruleset, isn't
+    /// put: its card shakes, and the strip says why.
     fn put(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
-        if !self.put_in(shell, draft, row) {
-            return;
-        }
-        let next = (self.slot + 1).min(nettai_battle::custom::folder::FOLDER_SIZE - 1);
-        self.slot = next;
-        self.changed(shell, draft);
-        self.leave_library(shell, next);
-    }
-
-    /// Row `row`'s chip dragged onto entry `to`: put in it, in place of what it held, as a click puts one in the
-    /// marked entry, and the entry is then the one marked. A chip the rules keep out there isn't put (its row shakes,
-    /// the strip says why), and the marked entry stays as it was.
-    fn fill(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize, to: usize) {
-        let was = self.slot;
-        // (A row's reason is asked of the folder without the entry it would go in.)
-        self.slot = to;
-        self.ask(draft);
-        if !self.put_in(shell, draft, row) {
-            self.slot = was;
-            self.ask(draft);
-            return;
-        }
-        self.changed(shell, draft);
-        self.leave_library(shell, to);
-    }
-
-    /// Put row `row`'s chip in the entry being filled: whether it went in. A chip the rules keep out, or the build's
-    /// ruleset, isn't put: its row shakes, and the strip says why.
-    fn put_in(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) -> bool {
-        let Some(&chip) = self.rows.get(row) else { return false };
+        let Some(&chip) = self.rows.get(row) else { return };
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
-        let fact = draft.content().defs.fact_name(PlayerFact::Folder).unwrap_or_default();
-        let banned = !draft.allows(fact, chip.id.0);
-        if banned || self.offered.as_ref().is_none_or(|v| v.refusal(chip.id).is_some()) {
-            shell.sound.play(Cue::Refused);
-            self.refused += 1;
-            view.set_refused(row as i32);
-            view.set_refused_seq(self.refused);
-            let wrong = self.offered.as_ref().and_then(|v| v.refusal(chip.id));
-            self.notice = match banned {
-                true => Some(ui.global::<nettai_ui::BuildWords>().invoke_not_allowed_here().to_string()),
-                false => wrong.map(|wrong| draft.with_words(shell, |words| words.refusal(chip.id, wrong))),
-            };
-            self.show_detail(shell, draft);
-            return false;
-        }
-        let slot = self.slot;
         let content = draft.content().clone();
         let before = draft.side().folder(&content);
-        // (The entry's own chip in its own code put again changes nothing, and still goes on.)
-        let mut after = edit::folder_after(&content, &before, FolderEdit::Put(slot, chip.id, chip.code)).unwrap_or(before);
-        // (An entry that was the Regular chip or a tag chip keeps its mark only if the rules take the new chip
-        // as one.)
-        let marked = after.regular == Some(slot as u8) || after.tags.is_some_and(|(a, b)| a as usize == slot || b as usize == slot);
-        if marked && !draft.checked.mark_problems(&after).is_empty() {
-            if after.regular == Some(slot as u8) {
-                after.regular = None;
+        let empty = before.chips.iter().position(|c| c.is_none());
+        let refusal = self.refusal(shell, draft, chip.id).or_else(|| empty.is_none().then(|| ui.global::<nettai_ui::BuildWords>().invoke_folder_full().to_string()));
+        let after = empty.and_then(|i| edit::folder_after(&content, &before, FolderEdit::Put(i, chip.id, chip.code)));
+        if let (None, Some(after)) = (&refusal, after) {
+            // (It goes after the others, wherever the empty entry was.)
+            let mut lines = gathered(&before);
+            let new = empty.expect("it was put there");
+            match lines.iter_mut().find(|l| l.chip == chip) {
+                Some(line) => line.entries.push(new),
+                None => lines.push(Line { chip, entries: vec![new] }),
             }
-            if after.tags.is_some_and(|(a, b)| a as usize == slot || b as usize == slot) {
-                after.tags = None;
+            let after = in_lines(&after, &lines).unwrap_or(after);
+            if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
+                return;
             }
+            self.notice = None;
+            self.described = Some(Described::Row(row));
+            self.changed(shell, draft);
+            let line = self.lines.iter().position(|l| l.chip == chip).unwrap_or(0);
+            // The chip flies from its card to its line, which flashes.
+            let (icon, name) = draft.with_words(shell, |words| (words.kit.pictures.icon(chip.id), words.names.chip(chip.id)));
+            shell.fly((Control::LibRows, row as i32), (Control::Slot, line as i32), icon, &name);
+            shell.sound.play(Cue::Pick);
+            self.landed += 1;
+            view.set_landed(line as i32);
+            view.set_landed_seq(self.landed);
+            return;
         }
-        if after != before && !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
-            return false;
-        }
-        // The chip flies from its row to its entry, which flashes.
-        let (icon, name) = draft.with_words(shell, |words| (words.kit.pictures.icon(chip.id), words.names.chip(chip.id)));
-        shell.fly((Control::LibRows, row as i32), (Control::Slot, slot as i32), icon, &name);
-        self.landed += 1;
-        view.set_landed(slot as i32);
-        view.set_landed_seq(self.landed);
-        self.notice = None;
-        true
+        shell.sound.play(Cue::Refused);
+        self.refused += 1;
+        view.set_refused(row as i32);
+        view.set_refused_seq(self.refused);
+        self.described = Some(Described::Row(row));
+        self.notice = refusal;
+        self.show_detail(shell, draft);
     }
 
-    /// The ghost of row `row`'s chip, dragged into the folder: as an entry would show it.
+    /// Take one of line `i`'s chips out: one that is neither the Regular chip nor a tag chip, where there is one.
+    fn take_out(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
+        let folder = draft.side().folder(draft.content());
+        let Some(line) = self.lines.get(i) else { return shell.sound.play(Cue::Refused) };
+        let marked = |e: usize| folder.regular == Some(e as u8) || tagged(&folder, e);
+        let entry = line.entries.iter().rev().copied().min_by_key(|&e| marked(e)).unwrap_or(line.entries[0]);
+        if draft.edit(|content, side| edit::folder(content, side, FolderEdit::Clear(entry))) {
+            shell.sound.play(Cue::Back);
+            self.notice = None;
+            self.changed(shell, draft);
+            self.stay(shell);
+        }
+    }
+
+    /// Take the whole of line `i` out.
+    fn take_line(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
+        let Some(line) = self.lines.get(i).cloned() else { return };
+        let changed = draft.edit(|content, side| line.entries.iter().fold(false, |changed, &e| edit::folder(content, side, FolderEdit::Clear(e)) || changed));
+        if changed {
+            shell.sound.play(Cue::Back);
+            self.changed(shell, draft);
+            self.stay(shell);
+        }
+    }
+
+    /// The focus stays in the folder where its line went: on the one there now, or in the library, the folder empty.
+    fn stay(&mut self, shell: &mut Shell) {
+        if Folder::focused_line(shell).is_none() {
+            return;
+        }
+        match self.lines.is_empty() {
+            false => shell.nav.focus(Control::Slot, self.line as i32),
+            true if shell.scale.phone => shell.nav.focus(Control::FolderAdd, 0),
+            true => shell.nav.focus(Control::LibRows, self.row as i32),
+        }
+    }
+
+    /// The ghost of card `row`, dragged into the folder.
     fn show_ghost(&mut self, shell: &Shell, draft: &Draft, row: usize) {
         let Some(&chip) = self.rows.get(row) else { return };
         if self.ghost == Some(chip) {
             return;
         }
         self.ghost = Some(chip);
-        let content = draft.content();
-        let cell = draft.with_words(shell, |words| ChipCell {
-            there: true,
-            icon: words.kit.pictures.icon(chip.id),
-            name: words.names.chip(chip.id).into(),
-            kind: kind(content.chip(chip.id).class),
-            element: words.kit.pictures.chip_element(chip.id, words.element),
-            code: chip.code.letter().to_string().into(),
-            version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
-            ..Default::default()
-        });
-        shell.ui().global::<FolderView>().set_ghost(cell);
+        let ui = shell.ui();
+        let say = ui.global::<nettai_ui::BuildWords>();
+        let card = draft.with_words(shell, |words| self.card(words, &say, chip, false));
+        ui.global::<FolderView>().set_ghost(FolderCard { held: 0, ..card });
     }
 
-    /// Back from the library to entry `to` (a phone's sheet shuts).
-    fn leave_library(&mut self, shell: &mut Shell, to: usize) {
-        let ui = shell.ui();
-        let view = ui.global::<FolderView>();
+    /// Back from the library to the folder (a phone's sheet shuts).
+    fn leave_library(&mut self, shell: &mut Shell) {
         if editor::sheet_open(shell, EditorTab::Folder) {
             editor::show_sheet(shell, EditorTab::None);
             shell.nav.close(Part::Lib);
         }
         self.in_library = false;
-        self.described = Some(Described::Slot(to));
-        view.set_in_library(false);
-        shell.nav.focus(Control::Slot, to as i32);
+        self.described = Some(Described::Line(self.line));
+        shell.ui().global::<FolderView>().set_in_library(false);
+        if !self.lines.is_empty() {
+            shell.nav.focus(Control::Slot, self.line as i32);
+        }
     }
 
-    /// Make entry `i` the Regular chip, or no longer. The rules may refuse it (its MB against the Regular
+    /// Go to card `row` of the library, its group's heading over it.
+    fn to_card(&mut self, shell: &mut Shell, row: usize) {
+        self.in_library = true;
+        self.row = row;
+        shell.ui().global::<FolderView>().set_in_library(true);
+        shell.nav.focus(Control::LibRows, row as i32);
+    }
+
+    /// Make one of line `i`'s the Regular chip, or none. The rules may refuse it (its MB against the Regular
     /// memory): the strip says why.
     fn regular(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
-        let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(i)) else { return shell.sound.play(Cue::Refused) };
+        let Some(line) = self.lines.get(i) else { return shell.sound.play(Cue::Refused) };
+        let now = line.entries.iter().copied().find(|&e| folder.regular == Some(e as u8));
+        let entry = now.or_else(|| line.entries.iter().copied().find(|&e| !tagged(&folder, e))).unwrap_or(line.entries[0]);
+        let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(entry)) else { return shell.sound.play(Cue::Refused) };
         self.mark(shell, draft, after, |w| matches!(w, Wrong::RegularMemory { .. } | Wrong::RegularEntry | Wrong::TagRegular));
     }
 
-    /// Tag entry `i`: the first of a pair, or the second (the two are then the folder's tag chips); a tagged
-    /// one is untagged.
+    /// Tag one of line `i`'s: the first of a pair, or the second (the two are then the folder's tag chips; both of one
+    /// line's, tagged twice); a tagged one is untagged.
     fn tag(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
-        if content.defs.fact_field(PlayerFact::TagChips).is_none() || !folder.has(i as u8) {
+        let Some(line) = self.lines.get(i).cloned() else { return shell.sound.play(Cue::Refused) };
+        if content.defs.fact_field(PlayerFact::TagChips).is_none() {
             return shell.sound.play(Cue::Refused);
         }
-        if self.tagging == Some(i) {
-            self.tagging = None;
-            return self.changed(shell, draft);
-        }
         let mut after = folder;
-        if folder.tags.is_some_and(|(a, b)| a as usize == i || b as usize == i) {
+        // (One that isn't the Regular chip, where there is one: a chip can't be both.)
+        let free = |line: &Line, not: Option<usize>| {
+            let others = || line.entries.iter().copied().filter(move |&e| Some(e) != not);
+            others().find(|&e| folder.regular != Some(e as u8)).or_else(|| others().next())
+        };
+        if let Some(first) = self.tagging.take() {
+            let first = self.lines.iter().find(|l| l.chip == first).and_then(|l| free(l, None));
+            // (The same line again, with no other of its chips: it is untagged.)
+            let Some((first, second)) = first.zip(free(&line, first)) else { return self.changed(shell, draft) };
+            after.tags = Some((first.min(second) as u8, first.max(second) as u8));
+        } else if line.entries.iter().any(|&e| tagged(&folder, e)) {
             after.tags = None;
-        } else if let Some(first) = self.tagging.take() {
-            after.tags = Some((first.min(i) as u8, first.max(i) as u8));
         } else {
-            self.tagging = Some(i);
+            self.tagging = Some(line.chip);
             shell.sound.play(Cue::Pick);
             return self.changed(shell, draft);
         }
@@ -539,19 +691,7 @@ impl Folder {
         }
     }
 
-    /// Take entry `i`'s chip out.
-    fn remove(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
-        if self.tagging == Some(i) {
-            self.tagging = None;
-        }
-        if draft.edit(|content, side| edit::folder(content, side, FolderEdit::Clear(i))) {
-            shell.sound.play(Cue::Back);
-            self.changed(shell, draft);
-        }
-    }
-
-    /// CLEAR, answered: every entry emptied and its marks with it, as one change (`Folder::EMPTY`). The cursor goes to
-    /// the entry being filled.
+    /// CLEAR, answered: every entry emptied and its marks with it, as one change (`Folder::EMPTY`).
     fn clear(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.tagging = None;
         self.notice = None;
@@ -559,11 +699,13 @@ impl Folder {
             shell.sound.play(Cue::Back);
         }
         self.changed(shell, draft);
-        shell.nav.focus(Control::Slot, self.slot as i32);
+        match shell.scale.phone {
+            true => shell.nav.focus(Control::FolderAdd, 0),
+            false => self.to_card(shell, self.row),
+        }
     }
 
-    /// SORT, answered: the folder put in the order of the sort at `sort`, as one change (the entry tagged first, waiting
-    /// for its pair, goes with its chip).
+    /// SORT, answered: the folder put in the order of the sort at `sort`, as one change.
     fn sort_folder(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
         let Some(&sort) = SORTS.get(sort) else { return };
         let content = draft.content().clone();
@@ -575,52 +717,89 @@ impl Folder {
             if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
                 return shell.sound.play(Cue::Refused);
             }
-            self.tagging = self.tagging.and_then(|t| order.iter().position(|&from| from == t));
             shell.sound.play(Cue::Pick);
         }
         self.changed(shell, draft);
     }
 
-    /// Where entry `from` dragged to `at` (the window's point) would land: the entry under the pointer; none off the
-    /// folder.
-    fn drop_at(shell: &Shell, at: i32) -> Option<usize> {
-        let point = editor::pointer_at(at);
-        let size = nettai_battle::custom::folder::FOLDER_SIZE;
-        if shell.scale.handheld() { editor::list_row(shell, Control::Slot, point, size) } else { editor::nearest(shell, Control::Slot, 0..size, point, None) }
+    /// Where a line dragged to `at` (the window's point) would land: the line under the pointer; none off the folder.
+    fn drop_at(&self, shell: &Shell, at: i32) -> Option<usize> {
+        editor::list_row(shell, Control::Slot, editor::pointer_at(at), self.lines.len())
     }
 
-    /// Move entry `from` to `to`, those between shifting toward where it was; its marks go with it (and the entry
-    /// tagged first, waiting for its pair). It lands with a flash, and is the one marked.
+    /// Whether `at` is over the folder, where a library's card let go goes in.
+    fn over_folder(shell: &Shell, at: i32) -> bool {
+        editor::over(shell, &[Control::Slot], editor::pointer_at(at))
+    }
+
+    /// Move line `from` to `to`, those between shifting toward where it was; its marks go with it. It lands with a flash,
+    /// and is the one marked.
     fn reorder(&mut self, shell: &mut Shell, draft: &mut Draft, from: usize, to: usize) {
-        let content = draft.content().clone();
-        let before = draft.side().folder(&content);
-        let Some(after) = edit::folder_after(&content, &before, FolderEdit::Move(from, to)) else { return };
+        if from.max(to) >= self.lines.len() {
+            return;
+        }
+        let before = draft.side().folder(draft.content());
+        let mut lines = self.lines.clone();
+        let line = lines.remove(from);
+        lines.insert(to, line);
+        let Some(after) = in_lines(&before, &lines) else { return };
         if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
             return shell.sound.play(Cue::Refused);
         }
-        self.tagging = self.tagging.map(|t| edit::moved(t, from, to));
         shell.sound.play(Cue::Pick);
         self.landed += 1;
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         view.set_landed(to as i32);
         view.set_landed_seq(self.landed);
-        self.slot = to;
-        self.described = Some(Described::Slot(to));
+        self.line = to;
+        self.described = Some(Described::Line(to));
         self.notice = None;
         self.changed(shell, draft);
         shell.nav.focus(Control::Slot, to as i32);
     }
 
-    /// The entry the cursor is on, if it is on one.
-    fn focused_slot(shell: &Shell) -> Option<usize> {
+    /// The line the cursor is on, if it is on one.
+    fn focused_line(shell: &Shell) -> Option<usize> {
         shell.nav.focused().filter(|k| k.id == Control::Slot).map(|k| k.index.max(0) as usize)
     }
 
-    fn sort_by(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
-        self.sort = sort.min(SORTS.len() - 1);
+    /// The line the keys act on: the one the cursor is on, or the one that holds the card it is on (none: it holds none).
+    fn acted_on(&self, shell: &Shell) -> Option<Option<usize>> {
+        let key = shell.nav.focused()?;
+        match key.id {
+            Control::Slot => Some(Some(key.index.max(0) as usize)),
+            Control::LibRows => {
+                let chip = self.rows.get(key.index.max(0) as usize)?;
+                Some(self.lines.iter().position(|l| l.chip == *chip))
+            }
+            _ => None,
+        }
+    }
+
+    /// The library is sorted, searched or narrowed anew: its cards are shown from its top.
+    fn relist(&mut self, shell: &mut Shell, draft: &mut Draft) {
+        self.row = 0;
         self.list(shell, draft);
         self.show_library(shell, draft);
+        let ui = shell.ui();
+        shell.nav.list_to_top(&ui, Control::LibRows);
+        // (The card described is another chip's now, in its place.)
+        self.hovered = None;
+        if matches!(self.described, Some(Described::Row(_))) {
+            self.described = Some(Described::Row(0));
+        }
+        self.show_detail(shell, draft);
+    }
+
+    fn sort_by(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
+        let sort = sort.min(SORTS.len() - 1);
+        // (The strongest first.)
+        if self.sort != sort {
+            self.descending = SORTS[sort] == Sort::Attack;
+        }
+        self.sort = sort;
+        self.relist(shell, draft);
     }
 }
 
@@ -639,16 +818,16 @@ impl Tab for Folder {
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
-        self.slot = self.slot.min(nettai_battle::custom::folder::FOLDER_SIZE - 1);
         // (A phone turned sideways has the library beside the folder: its sheet shuts.)
         if !shell.scale.phone && editor::sheet_open(shell, EditorTab::Folder) {
-            self.leave_library(shell, self.slot);
+            self.leave_library(shell);
         }
         if self.described.is_none() {
-            self.described = Some(Described::Slot(self.slot));
+            self.described = Some(Described::Line(self.line));
         }
         self.ask(draft);
         self.list(shell, draft);
+        self.connect(shell, draft);
         self.show_folder(shell, draft);
         self.show_library(shell, draft);
         self.show_detail(shell, draft);
@@ -667,48 +846,47 @@ impl Tab for Folder {
 
     fn activate(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         let ui = shell.ui();
-        let view = ui.global::<FolderView>();
         match id {
-            // An entry: on to the library, for a chip to put in it (on a phone, its sheet).
+            // A line: a click marks it, and Enter goes on to its card (the first, where the library shows none of it).
             Control::Slot => {
-                self.on_slot(shell, draft, index.max(0) as usize);
-                self.in_library = true;
-                view.set_in_library(true);
-                // (Its row is the one the cursor was last on there; with no rows, the search that left none.)
-                let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
-                let to = if self.rows.is_empty() { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(Control::LibRows, row) };
-                if shell.scale.phone {
-                    editor::show_sheet(shell, EditorTab::Folder);
-                    shell.nav.open(Part::Lib, to);
-                } else {
-                    shell.nav.focus(to.id, to.index);
+                self.on_line(shell, draft, index.max(0) as usize);
+                if shell.nav.by_keys() && !shell.scale.phone && !self.rows.is_empty() {
+                    let chip = self.lines.get(self.line).map(|l| l.chip);
+                    let row = self.rows.iter().position(|r| Some(*r) == chip).unwrap_or(0);
+                    self.to_card(shell, row);
                 }
             }
+            Control::FolderAdd => {
+                editor::show_sheet(shell, EditorTab::Folder);
+                self.in_library = true;
+                ui.global::<FolderView>().set_in_library(true);
+                let to = if self.rows.is_empty() { Key::new(Control::LibSearch, 0) } else { Key::new(Control::LibRows, self.row as i32) };
+                shell.nav.open(Part::Lib, to);
+            }
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
+            Control::LibClass => {
+                self.class = index.max(0) as usize;
+                self.relist(shell, draft);
+            }
             Control::LibSort => {
                 let options = ui.global::<FolderWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
             Control::LibDirection => {
                 self.descending = !self.descending;
-                self.list(shell, draft);
-                self.show_library(shell, draft);
+                self.relist(shell, draft);
             }
-            // A phone's sheet: what a slot's keys do, and shutting it.
-            Control::LibRegular => self.regular(shell, draft, self.slot),
-            Control::LibTag => self.tag(shell, draft, self.slot),
-            Control::LibRemove => {
-                self.remove(shell, draft, self.slot);
-                self.leave_library(shell, self.slot);
-            }
-            Control::LibClose => self.leave_library(shell, self.slot),
+            // What is on the marked line: what R, T and Del do.
+            Control::LibRegular => self.regular(shell, draft, self.line),
+            Control::LibTag => self.tag(shell, draft, self.line),
+            Control::LibRemove => self.take_out(shell, draft, self.line),
+            Control::LibClose => self.leave_library(shell),
             Control::FolderSort => {
                 let options = ui.global::<FolderWords>().get_sorts().iter().map(|s| s.to_string()).collect();
-                shell.pick_menu(id, 0, &crate::nav::Key::new(id, 0), options, None);
+                shell.pick_menu(id, 0, &Key::new(id, 0), options, None);
             }
             Control::Clear => {
-                let empty = draft.side().folder(draft.content()).chips().next().is_none();
-                editor::ask_clear(shell, ui.global::<FolderWords>().get_clear_question(), empty);
+                editor::ask_clear(shell, ui.global::<FolderWords>().get_clear_question(), self.lines.is_empty());
             }
             _ => {}
         }
@@ -724,29 +902,37 @@ impl Tab for Folder {
         match id {
             Control::LibSort => self.sort_by(shell, draft, choice.max(0) as usize),
             Control::FolderSort if choice >= 0 => self.sort_folder(shell, draft, choice as usize),
-            // An entry dragged: where it would land; let go there, it moves (over the library, its chip is taken
-            // out; elsewhere off the folder, it goes back).
+            // The rail: the group's first card, its heading at the top; a code of the strip's: that card.
+            Control::LibJump => {
+                let row = if choice == 0 { self.starts.get(index.max(0) as usize).copied().unwrap_or(0) } else { index };
+                self.in_library = true;
+                self.row = row.max(0) as usize;
+                shell.ui().global::<FolderView>().set_in_library(true);
+                let heading = if choice == 0 { 30.0 } else { 60.0 };
+                shell.nav.focus_at_top(Control::LibRows, row, heading);
+            }
+            // A line dragged: where it would land; let go there, it moves (over the library, it is taken out; elsewhere
+            // off the folder, it goes back).
             Control::DragOver if editor::over_library(shell, choice) => editor::show_remove(shell),
-            Control::DragOver => editor::show_drop(shell, Folder::drop_at(shell, choice), false),
+            Control::DragOver => editor::show_drop(shell, self.drop_at(shell, choice), false),
             Control::DragDrop => {
                 editor::show_drop(shell, None, false);
                 if index >= 0 && editor::over_library(shell, choice) {
-                    self.remove(shell, draft, index as usize);
-                } else if let Some(to) = Folder::drop_at(shell, choice).filter(|&to| to as i32 != index && index >= 0) {
+                    self.take_line(shell, draft, index as usize);
+                } else if let Some(to) = self.drop_at(shell, choice).filter(|&to| to as i32 != index && index >= 0) {
                     self.reorder(shell, draft, index as usize, to);
                 }
             }
-            // A library's row dragged: the entry it would go in, in place of its chip (none shift); let go there, it
-            // goes in, as a click puts it in the marked one; anywhere else, nothing.
+            // A library's card dragged: over the folder, let go there, it goes in; anywhere else, nothing.
             Control::DragInOver if index >= 0 => {
                 self.show_ghost(shell, draft, index as usize);
-                editor::show_landing(shell, Control::Slot, Folder::drop_at(shell, choice), true);
+                editor::show_landing(shell, Control::Slot, Folder::over_folder(shell, choice).then_some(0), true);
             }
             Control::DragInDrop => {
                 editor::show_drop(shell, None, false);
                 self.ghost = None;
-                if let Some(to) = Folder::drop_at(shell, choice).filter(|_| index >= 0) {
-                    self.fill(shell, draft, index as usize, to);
+                if index >= 0 && Folder::over_folder(shell, choice) {
+                    self.put(shell, draft, index as usize);
                 }
             }
             _ => {}
@@ -758,17 +944,13 @@ impl Tab for Folder {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
-        self.list(shell, draft);
-        self.show_library(shell, draft);
-        // (What the search finds is shown from its top.)
-        let ui = shell.ui();
-        shell.nav.list_to_top(&ui, Control::LibRows);
+        self.relist(shell, draft);
     }
 
-    /// The pointer on an entry or a row of the library: the strip describes its chip.
+    /// The pointer on a line or a card: the strip describes its chip.
     fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let what = match id {
-            Control::Slot => Described::Slot(index.max(0) as usize),
+            Control::Slot => Described::Line(index.max(0) as usize),
             Control::LibRows => Described::Row(index.max(0) as usize),
             _ => return,
         };
@@ -785,7 +967,7 @@ impl Tab for Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         match id {
-            Control::Slot => self.on_slot(shell, draft, index.max(0) as usize),
+            Control::Slot => self.on_line(shell, draft, index.max(0) as usize),
             Control::LibRows => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
@@ -802,48 +984,49 @@ impl Tab for Folder {
         }
     }
 
-    /// R and T on an entry; X, CLEAR.
+    /// R and T on a line, or on a card of one; X, CLEAR.
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
         if editor::clear_key(shell, key) {
             self.activate(shell, draft, Control::Clear, 0);
             return true;
         }
-        if let Some(slot) = Folder::focused_slot(shell) {
-            match key.code {
-                KeyCode::KeyR if !key.repeat => self.regular(shell, draft, slot),
-                KeyCode::KeyT if !key.repeat => self.tag(shell, draft, slot),
-                KeyCode::KeyR | KeyCode::KeyT => {}
-                _ => return false,
-            }
-            return true;
+        let Some(line) = self.acted_on(shell) else { return false };
+        match (key.code, line) {
+            (KeyCode::KeyR | KeyCode::KeyT, _) if key.repeat => {}
+            (KeyCode::KeyR, Some(line)) => self.regular(shell, draft, line),
+            (KeyCode::KeyT, Some(line)) => self.tag(shell, draft, line),
+            (KeyCode::KeyR | KeyCode::KeyT, None) => shell.sound.play(Cue::Refused),
+            _ => return false,
         }
-        false
+        true
     }
 
     /// The pad's Select tags.
     fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: anypad::Button) -> bool {
-        match (button, Folder::focused_slot(shell)) {
-            (anypad::Button::Back, Some(slot)) => self.tag(shell, draft, slot),
+        match (button, self.acted_on(shell)) {
+            (anypad::Button::Back, Some(Some(line))) => self.tag(shell, draft, line),
             _ => return false,
         }
         true
     }
 
-    /// Delete takes the entry's chip out; the pad's north button makes it the Regular chip.
+    /// Delete takes one of the chip out; the pad's north button makes it the Regular chip.
     fn action(&mut self, shell: &mut Shell, draft: &mut Draft, action: Action) -> bool {
-        let Some(slot) = Folder::focused_slot(shell) else { return false };
-        match action {
-            Action::Delete => self.remove(shell, draft, slot),
-            Action::Alternate => self.regular(shell, draft, slot),
+        let Some(line) = self.acted_on(shell) else { return false };
+        match (action, line) {
+            (Action::Delete, Some(line)) => self.take_out(shell, draft, line),
+            (Action::Alternate, Some(line)) => self.regular(shell, draft, line),
+            (Action::Delete | Action::Alternate, None) => shell.sound.play(Cue::Refused),
             _ => return false,
         }
         true
     }
 
-    /// Esc in the library goes back to the entry being filled.
+    /// Esc in the library goes back to the folder.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
-        if shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib)) || editor::sheet_open(shell, EditorTab::Folder) {
-            self.leave_library(shell, self.slot);
+        let sheet = editor::sheet_open(shell, EditorTab::Folder);
+        if sheet || (!self.lines.is_empty() && shell.nav.focused().is_some_and(|k| k.id.part() == Some(Part::Lib))) {
+            self.leave_library(shell);
             return true;
         }
         false

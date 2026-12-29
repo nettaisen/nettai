@@ -15,7 +15,7 @@ import { TabBar, Tab, Rule, Label, Select, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
 import { NaviView, NaviWords, NaviFoot, NaviTab } from "builds/navi.slint";
-import { FolderView, FolderWords } from "builds/folder.slint";
+import { FolderPage, FolderSheet, FolderView, FolderWords } from "builds/folder.slint";
 import { NavicustView, NavicustWords } from "builds/navicust.slint";
 import { PatchCardLarge, PatchCardsView, PatchCardsWords } from "builds/patch_cards.slint";
 import { AutoBattleView, AutoBattleWords } from "builds/auto_battle.slint";
@@ -70,7 +70,10 @@ component EditorBody inherits Rectangle {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         // (The navi's has the ruleset and PRACTICE around it on a phone.)
-        if BuildsView.shown != EditorTab.navi: BuildTab {
+        if BuildsView.shown == EditorTab.folder: FolderPage {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if BuildsView.shown != EditorTab.navi && BuildsView.shown != EditorTab.folder: BuildTab {
             page: BuildsView.shown;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -190,7 +193,10 @@ export component BuildsScreen inherits Page {
 // and the Party tab's sheets. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.
 export component BuildsOverlay inherits Rectangle {
-    if BuildsView.shown == SheetView.open: BuildSheet {
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.folder: FolderSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == SheetView.open && SheetView.open != EditorTab.folder: BuildSheet {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
     // A patch card large.

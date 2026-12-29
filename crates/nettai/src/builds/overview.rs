@@ -23,31 +23,8 @@ use nettai_match::build::{self, Bug, Checked, Face, NamedStat, Overview, Source,
 use nettai_match::facts;
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder, Side};
-use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetChip, SheetForm, SheetList, SheetProgram, StatLine};
+use nettai_ui::{BuildSheet, SheetChip, SheetForm, SheetList, SheetProgram, StatLine};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-
-/// A folder's entry `entry` as a row shows it; `flagged`: the folder's rules have something against it.
-pub fn chip_cell(words: &Words, folder: &Folder, entry: usize, flagged: bool) -> ChipCell {
-    let Some(chip) = folder.chips.get(entry).copied().flatten() else { return ChipCell { flagged, ..Default::default() } };
-    let (kit, names) = (words.kit, words.names);
-    let record = kit.content().chip(chip.id);
-    ChipCell {
-        there: true,
-        icon: kit.pictures.icon(chip.id),
-        name: names.chip(chip.id).into(),
-        kind: kind(record.class),
-        mark: match build::mark(folder, entry) {
-            Some(build::Mark::Regular) => ChipMark::Regular,
-            Some(build::Mark::Tag) => ChipMark::Tag,
-            None => ChipMark::None,
-        },
-        element: kit.pictures.chip_element(chip.id, words.element),
-        code: chip.code.letter().to_string().into(),
-        flagged,
-        // (The editor marks a version's own chips: the overview doesn't.)
-        version: Default::default(),
-    }
-}
 
 /// The line of effect `index` of entry `entry` (a patch card's, as its game's card screen lists it); none: the
 /// screen shows no line for it. An effect that holds effects of its own (a two-part card's half: what it does with

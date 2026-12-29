@@ -84,7 +84,7 @@ fn leave(app: &mut App) {
 }
 
 /// A build of the game's first version, made through Play in an emptied builds folder, and open in the editor.
-fn open_build(add: &mut dyn FnMut(u64, Step)) {
+pub(super) fn open_build(add: &mut dyn FnMut(u64, Step)) {
     add(SETTLE, super::builds::fresh());
     super::builds::make(add, "Tab tour", 0);
     add(SETTLE, press(Control::Edit, 0));
@@ -1185,24 +1185,11 @@ fn pointer_gone() -> Step {
 }
 
 /// The pointer on a row describes what it holds in the strip, the focus staying where it is (docs/design/app-ui.md
-/// §2.64): a chip of the folder's library, a program of the NaviCust's list, a card of the patch cards' library and
+/// §2.64): a program of the NaviCust's list, a card of the patch cards' library and
 /// one of the build's (the cursor on the empty row after it); then the pointer gone, the strip the focused row's
 /// again (a desktop's: a phone has no hover).
 fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
-    use nettai_ui::{FolderView, PatchCardsView};
-    add(SETTLE, to_tab(EditorTab::Folder));
-    add(SETTLE, focus(Control::Slot, 0));
-    add(SETTLE, hover(Control::LibRows, 4));
-    shot(add, "tabs-hover-chip", Pair::None);
-    add(SETTLE, expect(|ui, app| {
-        let (detail, row) = (ui.global::<FolderView>().get_detail(), ui.global::<FolderView>().get_rows().row_data(4));
-        focus_on(app, Control::Slot, 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the library's fifth chip: the strip shows {:?}", detail.name)))
-    }));
-    add(SETTLE, pointer_gone());
-    add(SETTLE, expect(|ui, _| {
-        let (detail, slot) = (ui.global::<FolderView>().get_detail(), ui.global::<FolderView>().get_slots().row_data(0));
-        (Some(&detail.name) != slot.as_ref().map(|s| &s.name)).then(|| format!("the pointer gone: the strip shows {:?}, not the first entry's", detail.name))
-    }));
+    use nettai_ui::PatchCardsView;
     add(SETTLE, to_tab(EditorTab::Navicust));
     add(SETTLE, focus(Control::Programs, 0));
     add(SETTLE, hover(Control::Programs, 3));
@@ -1268,64 +1255,11 @@ fn focus_on(app: &App, id: Control, index: i32) -> Option<String> {
     (at.as_ref().map(|k| (k.id, k.index)) != Some((id, index))).then(|| format!("the focus is on {at:?}, not {id:?} {index}"))
 }
 
-/// A click on one of the build's rows takes the focus there, so the keys after it act on what was clicked: in the
-/// folder, R makes the clicked entry the Regular chip, T tags another clicked one, Down goes on from it, and Del
-/// empties the entry the cursor came to; a patch card clicked and Del (it is taken out), and Down from one; an
-/// auto battle place clicked and Del (it is emptied). Each tab's first click is shot with the pointer gone on to
-/// another row: the cursor is hidden (the pointer was the last thing used), and the row clicked has the chosen
-/// row's mark, the row under the pointer its hover. (A desktop's: a phone's click opens the library's sheet.)
+/// A click on one of the build's rows takes the focus there, so the keys after it act on what was clicked: a patch card
+/// clicked and Del (it is taken out), and Down from one; an auto battle place clicked and Del (it is emptied). (A
+/// desktop's: a phone's click opens the library's sheet. The folder's are [`folder`]'s.)
 fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
-    use nettai_ui::{AutoBattleView, ChipMark, FolderView, PatchCardsView};
-    add(SETTLE, to_tab(EditorTab::Folder));
-    add(SETTLE, focus(Control::Slot, 0));
-    add(SETTLE, click(Control::Slot, 3));
-    add(SETTLE, hover(Control::Slot, 7));
-    shot(add, "tabs-folder-clicked", Pair::None);
-    add(SETTLE, press_key(KeyCode::KeyR, "r"));
-    add(SETTLE, expect(|ui, app| {
-        let mark = ui.global::<FolderView>().get_slots().row_data(3).map(|s| s.mark);
-        focus_on(app, Control::Slot, 3).or_else(|| (mark != Some(ChipMark::Regular)).then(|| format!("R after a click on entry 4: its mark is {mark:?}, not Regular")))
-    }));
-    // (T on two entries makes them the tag chips, where the game has them: each clicked first.)
-    add(SETTLE, click(Control::Slot, 4));
-    add(SETTLE, press_key(KeyCode::KeyT, "t"));
-    add(SETTLE, click(Control::Slot, 5));
-    add(SETTLE, press_key(KeyCode::KeyT, "t"));
-    add(SETTLE, expect(|ui, app| {
-        let view = ui.global::<FolderView>();
-        let mark = |i: usize| view.get_slots().row_data(i).map(|s| s.mark);
-        let tagged = |i: usize| matches!(mark(i), Some(ChipMark::Tag));
-        let wrong = view.get_has_tags() && !(tagged(4) && tagged(5));
-        focus_on(app, Control::Slot, 5).or_else(|| wrong.then(|| format!("T after clicks on entries 5 and 6: their marks are {:?} and {:?}, not the tags", mark(4), mark(5))))
-    }));
-    add(SETTLE, press_key(KeyCode::ArrowDown, ""));
-    add(SETTLE, expect(|_, app| focus_on(app, Control::Slot, 6).map(|s| format!("Down after a click on entry 6: {s}"))));
-    add(SETTLE, press_key(KeyCode::Delete, ""));
-    add(SETTLE, expect(|ui, _| {
-        let there = ui.global::<FolderView>().get_slots().row_data(6).map(|s| s.there);
-        (there != Some(false)).then(|| "Del after a click and Down: entry 7 isn't emptied".to_string())
-    }));
-    // SORT, by attack: the entry emptied is last, and the marks are with the chips they were on.
-    fn marked(ui: &nettai_ui::AppWindow) -> Vec<(String, String, bool)> {
-        let slots = ui.global::<FolderView>().get_slots();
-        let mut marked: Vec<_> = slots.iter().filter(|s| s.mark != ChipMark::None).map(|s| (s.name.to_string(), s.code.to_string(), s.mark == ChipMark::Regular)).collect();
-        marked.sort();
-        marked
-    }
-    let before = Rc::new(std::cell::RefCell::new(vec![]));
-    let kept = before.clone();
-    add(SETTLE, Box::new(move |ui, _, _| *kept.borrow_mut() = marked(ui)));
-    add(SETTLE, press(Control::FolderSort, 0));
-    shot(add, "tabs-folder-sort", Pair::None);
-    add(SETTLE, act(Action::Back));
-    add(SETTLE, screen(|s, shell| s.choose(shell, Control::FolderSort, 0, 5)));
-    shot(add, "tabs-folder-sorted", Pair::None);
-    add(SETTLE, expect(move |ui, _| {
-        let slots = ui.global::<FolderView>().get_slots();
-        let last = slots.row_data(slots.row_count().saturating_sub(1)).map(|s| s.there);
-        let (was, is) = (before.borrow().clone(), marked(ui));
-        (last != Some(false) || was.is_empty() || was != is).then(|| format!("SORT by attack: the last entry's chip is there: {last:?}; the marks were on {was:?} and are on {is:?}"))
-    }));
+    use nettai_ui::{AutoBattleView, PatchCardsView};
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, out_of_library());
     fn cards(ui: &nettai_ui::AppWindow) -> usize {
@@ -1502,157 +1436,203 @@ fn right(id: Control, index: i32) -> Step {
     })
 }
 
-/// What the build's lists hold, as their views show them: the folder's entries by name, the patch cards by name, the
+/// What the build's lists hold, as their views show them: the folder's lines by name, code and count, the patch cards by name, the
 /// auto battle places by name (by place).
 fn names(ui: &nettai_ui::AppWindow) -> (Vec<String>, Vec<String>, Vec<(i32, String)>) {
     use nettai_ui::{AutoBattleView, FolderView, PatchCardsView};
-    let folder = ui.global::<FolderView>().get_slots().iter().map(|s| s.name.to_string()).collect();
+    let folder = ui.global::<FolderView>().get_entries().iter().map(|s| format!("{} {} ×{}", s.name, s.code, s.held)).collect();
     let cards = ui.global::<PatchCardsView>().get_installed().iter().filter(|c| c.there).map(|c| c.name.to_string()).collect();
     let places = ui.global::<AutoBattleView>().get_lines().iter().filter(|l| !l.title).map(|l| (l.place, l.chip.name.to_string())).collect();
     (folder, cards, places)
 }
 
-/// The mouse on the build's lists (docs/app.md §8): clicks on a folder entry, a double click and one more, leave its
-/// chip in (a click removes nothing); an entry dragged three rows down (shot as it is held there, the rows between
-/// shifted up, and let go: it is there, those between one up); a patch card dragged above the one before it; an auto
-/// battle place's chip dragged two places back in its list (those between shift on), then into another list's place
-/// (the two trade), then into the Mega list, which the rules refuse it (it shakes, and nothing changes). On a phone,
-/// the folder's drag alone, with the mouse (the folder is a list of its own there; the pass has no touches to give).
+/// The Folder tab: its six sorts, a class alone, the pointer's strip; a card pressed (one more of its chip), one the rules
+/// refuse; the Regular and tag marks, and SORT, which leaves them on their chips; a chip taken out by Del and by a right
+/// click; a line dragged to another place, a card dragged in, and a line dragged out. On a phone, the folder and the
+/// library's sheet. (`NETTAI_TOUR_ONLY=folder`: these alone.)
+pub(super) fn folder(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
+    use nettai_ui::{FolderCard, FolderView};
+    fn lines(ui: &nettai_ui::AppWindow) -> Vec<FolderCard> {
+        ui.global::<FolderView>().get_entries().iter().collect()
+    }
+    fn cards(ui: &nettai_ui::AppWindow) -> Vec<FolderCard> {
+        ui.global::<FolderView>().get_cards().iter().collect()
+    }
+    fn chips(ui: &nettai_ui::AppWindow) -> i32 {
+        lines(ui).iter().map(|l| l.held).sum()
+    }
+    type Kept = Rc<RefCell<Vec<FolderCard>>>;
+    let kept: Kept = Rc::default();
+    let keep = |kept: &Kept| -> Step {
+        let kept = kept.clone();
+        Box::new(move |ui, _, _| *kept.borrow_mut() = lines(ui))
+    };
+    add(SETTLE, to_tab(EditorTab::Folder));
+    add(SETTLE, out_of_library());
+    add(SETTLE, focus(Control::Slot, 0));
+    shot(add, "folder", Pair::None);
+    if phone {
+        add(SETTLE, press(Control::FolderAdd, 0));
+        shot(add, "folder-sheet", Pair::None);
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 2)));
+        shot(add, "folder-sheet-code", Pair::None);
+        add(SETTLE, act(Action::Back));
+        return;
+    }
+    for (sort, name) in ["folder-by-library", "folder-by-name", "folder-by-code", "folder-by-mb", "folder-by-element", "folder-by-attack"].into_iter().enumerate() {
+        add(SETTLE, screen(move |s, shell| s.choose(shell, Control::LibSort, 0, sort as i32)));
+        add(SETTLE, focus(Control::LibRows, 7));
+        shot(add, name, Pair::None);
+    }
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::LibSearch, 0, "punch", true)));
+    shot(add, "folder-searched", Pair::None);
+    add(SETTLE, screen(|s, shell| s.edit(shell, Control::LibSearch, 0, "", true)));
+    // The rail: its fourth group, whose heading is at the top.
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 2)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibJump, 3, 0)));
+    shot(add, "folder-jumped", Pair::None);
+    add(SETTLE, expect(|ui, app| {
+        let start = ui.global::<FolderView>().get_starts().row_data(3).unwrap_or(-1);
+        focus_on(app, Control::LibRows, start)
+    }));
+    // Down goes to the next line of cards, and Right to the next card.
+    add(SETTLE, focus(Control::LibRows, 0));
+    add(SETTLE, press_key(KeyCode::ArrowRight, ""));
+    add(SETTLE, expect(|_, app| focus_on(app, Control::LibRows, 1).map(|s| format!("Right from the first card: {s}"))));
+    add(SETTLE, press_key(KeyCode::ArrowDown, ""));
+    add(SETTLE, expect(|_, app| {
+        let at = app.shell.nav.focused().map_or(0, |k| k.index);
+        (at < 3).then(|| format!("Down from the second card: the focus is on card {}", at + 1))
+    }));
+    add(SETTLE, press(Control::LibClass, 2));
+    shot(add, "folder-class", Pair::None);
+    add(SETTLE, expect(|ui, _| cards(ui).iter().any(|c| c.kind != nettai_ui::ChipKind::Mega).then(|| "the Mega chips alone: another class's is among them".to_string())));
+    add(SETTLE, press(Control::LibClass, 0));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 0)));
+    // The pointer on a card: the strip describes it, the focus staying where it is.
+    add(SETTLE, focus(Control::Slot, 0));
+    add(SETTLE, hover(Control::LibRows, 4));
+    shot(add, "folder-hover", Pair::None);
+    add(SETTLE, expect(|ui, app| {
+        // (A phone has no hover, held sideways either.)
+        if app.shell.scale.sideways {
+            return None;
+        }
+        let shown = ui.global::<FolderView>().get_detail().card.name;
+        focus_on(app, Control::Slot, 0).or_else(|| (cards(ui).get(4).map(|c| &c.name) != Some(&shown)).then(|| format!("the pointer on the fifth card: the strip shows {shown:?}")))
+    }));
+    add(SETTLE, pointer_gone());
+    // The marks: R on the first line, T on two others.
+    add(SETTLE, click(Control::Slot, 0));
+    add(SETTLE, Box::new(|ui, app, tour| {
+        if lines(ui).first().is_some_and(|l| !l.regular) {
+            press_key(KeyCode::KeyR, "r")(ui, app, tour);
+        }
+    }));
+    shot(add, "folder-regular", Pair::None);
+    add(SETTLE, expect(|ui, app| {
+        let refused = !ui.global::<FolderView>().get_detail().problem.is_empty();
+        focus_on(app, Control::Slot, 0).or_else(|| (!lines(ui)[0].regular && !refused).then(|| "R on the first line: it isn't the Regular chip, and nothing says why".to_string()))
+    }));
+    // T on two lines makes one of each the tag chips, where the game has them.
+    add(SETTLE, click(Control::Slot, 2));
+    add(SETTLE, press_key(KeyCode::KeyT, "t"));
+    add(SETTLE, click(Control::Slot, 4));
+    add(SETTLE, press_key(KeyCode::KeyT, "t"));
+    shot(add, "folder-tagged", Pair::None);
+    add(SETTLE, expect(|ui, _| {
+        let tagged = |i: usize| lines(ui)[i].tags;
+        (ui.global::<FolderView>().get_has_tags() && (tagged(2), tagged(4)) != (1, 1)).then(|| format!("T on the third and fifth lines: they have {} and {} tag chips", tagged(2), tagged(4)))
+    }));
+    // SORT leaves the marks on their chips.
+    add(SETTLE, keep(&kept));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::FolderSort, 0, 1)));
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| {
+        let marks = |of: &[FolderCard]| {
+            let mut all: Vec<_> = of.iter().map(|l| (l.name.to_string(), l.code.to_string(), l.held, l.regular, l.tags)).collect();
+            all.sort();
+            all
+        };
+        let now = lines(ui);
+        let sorted = now.windows(2).all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase());
+        (marks(&now) != marks(&was.borrow()) || !sorted).then(|| "SORT by name: the lines or their marks changed, or they aren't in order".to_string())
+    }));
+    // Del takes one out, a right click another; then a card pressed puts one in, after the others.
+    add(SETTLE, keep(&kept));
+    add(SETTLE, click(Control::Slot, 1));
+    add(SETTLE, press_key(KeyCode::Delete, ""));
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| {
+        let before: i32 = was.borrow().iter().map(|l| l.held).sum();
+        (chips(ui) != before - 1).then(|| format!("Del on the second line: {} chips, not {}", chips(ui), before - 1))
+    }));
+    add(SETTLE, right(Control::Slot, 2));
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| {
+        let before: i32 = was.borrow().iter().map(|l| l.held).sum();
+        (chips(ui) != before - 2).then(|| format!("a right click on the third line: {} chips, not {}", chips(ui), before - 2))
+    }));
+    shot(add, "folder-short", Pair::None);
+    let picked: Rc<RefCell<Picked>> = Rc::default();
+    let free = |ui: &nettai_ui::AppWindow| cards(ui).iter().position(|c| !c.refused && c.held == 0).map(|i| Picked { row: i as i32, name: cards(ui)[i].name.to_string(), ..Default::default() });
+    add(SETTLE, pick(&picked, free));
+    add(SETTLE, act(Action::Confirm));
+    let chip = picked.clone();
+    add(SETTLE, expect(move |ui, app| {
+        let last = lines(ui).last().map(|l| (l.name.to_string(), l.held));
+        focus_on(app, Control::LibRows, chip.borrow().row).or_else(|| (last != Some((chip.borrow().name.clone(), 1))).then(|| format!("{:?} pressed: the folder's last line is {last:?}", chip.borrow().name)))
+    }));
+    shot(add, "folder-added", Pair::None);
+    // A card dragged in: the folder is whole again, and the next one pressed is refused.
+    add(SETTLE, pick(&picked, free));
+    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Slot, 2, 10.0)));
+    shot(add, "folder-drag-in", Pair::None);
+    add(SETTLE, hand(Point::Below(Control::Slot, 2, 10.0), Ev::Release));
+    let chip = picked.clone();
+    add(SETTLE, expect(move |ui, _| (!lines(ui).iter().any(|l| l.name == chip.borrow().name.as_str())).then(|| format!("{:?} dragged in: it isn't there", chip.borrow().name))));
+    add(SETTLE, focus(Control::LibRows, 5));
+    add(SETTLE, keep(&kept));
+    add(SETTLE, act(Action::Confirm));
+    shot(add, "folder-refused", Pair::None);
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| {
+        let said = ui.global::<FolderView>().get_detail().problem;
+        (lines(ui) != *was.borrow() || said.is_empty()).then(|| format!("a card pressed, the folder whole: it changed, or the strip says nothing ({said:?})"))
+    }));
+    // A line dragged two down, then the third onto the library.
+    add(SETTLE, keep(&kept));
+    drag_to(add, Control::Slot, 1, 3, 0.0);
+    shot(add, "folder-drag", Pair::None);
+    add(SETTLE, let_go(Control::Slot, 3, 0.0));
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| {
+        let names = |of: &[FolderCard]| of.iter().map(|l| format!("{} {}", l.name, l.code)).collect::<Vec<_>>();
+        let (was, now) = (names(&was.borrow()), names(&lines(ui)));
+        let want: Vec<&String> = [2, 3, 1].iter().filter_map(|&i| was.get(i)).collect();
+        (now.iter().skip(1).take(3).collect::<Vec<_>>() != want).then(|| format!("the second line dragged to the fourth: {now:?} from {was:?}"))
+    }));
+    add(SETTLE, keep(&kept));
+    onto_library(add, Point::Control(Control::Slot, 2));
+    shot(add, "folder-drag-out", Pair::None);
+    add(SETTLE, drop_on_library());
+    let was = kept.clone();
+    add(SETTLE, expect(move |ui, _| (lines(ui).len() + 1 != was.borrow().len()).then(|| "the third line dragged onto the library: it isn't taken out".to_string())));
+}
+
+/// The mouse on the build's lists (docs/app.md §8): a patch card dragged above the one before it; an auto battle place's
+/// chip dragged two places back in its list (those between shift on), then into another list's place (the two trade),
+/// then into the Mega list, which the rules refuse it (it shakes, and nothing changes). (The folder's are [`folder`]'s.)
 fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
-    use nettai_ui::FolderView;
     let kept: Rc<RefCell<(Vec<String>, Vec<String>, Vec<(i32, String)>)>> = Rc::default();
     let keep = |kept: &Rc<RefCell<_>>| -> Step {
         let kept = kept.clone();
         Box::new(move |ui, _, _| *kept.borrow_mut() = names(ui))
     };
-    add(SETTLE, to_tab(EditorTab::Folder));
-    add(SETTLE, out_of_library());
-    if !phone {
-        // Clicks remove nothing ("remove double clicking to remove", "remove that too"): a double click on an entry
-        // marks it, and a click on it marked leaves its chip in.
-        add(SETTLE, focus(Control::Slot, 0));
-        add(SETTLE, click(Control::Slot, 2));
-        add(40, click(Control::Slot, 2));
-        add(600, click(Control::Slot, 2));
-        add(SETTLE, expect(|ui, app| {
-            let there = ui.global::<FolderView>().get_slots().row_data(2).map(|s| s.there);
-            focus_on(app, Control::Slot, 2).or_else(|| (there != Some(true)).then(|| "clicks on entry 3 took its chip out".to_string()))
-        }));
-        add(SETTLE, hover(Control::Slot, 9));
-        shot(add, "tabs-folder-clicked-twice", Pair::None);
-    }
-    // An entry dragged three rows down, held there: the rows between have shifted up, a gap where it would land.
-    add(SETTLE, keep(&kept));
-    drag_to(add, Control::Slot, 5, 8, 0.0);
-    shot(add, "tabs-folder-drag", Pair::None);
-    add(SETTLE, let_go(Control::Slot, 8, 0.0));
-    let was = kept.clone();
-    add(SETTLE, expect(move |ui, _| {
-        let now = names(ui).0;
-        let was = &was.borrow().0;
-        let want: Vec<&String> = [6, 7, 8, 5].iter().filter_map(|&i| was.get(i)).collect();
-        let got: Vec<&String> = now.iter().skip(5).take(4).collect();
-        (got != want).then(|| format!("entry 6 dragged to 9: entries 6 to 9 are {got:?}, not {want:?}"))
-    }));
-    shot(add, "tabs-folder-dragged", Pair::None);
     if phone {
         return;
     }
-    // An entry dragged back onto the library ("drag it back to where it came from"), shot held there (the remove
-    // look: the entry's line red and faded, the library washed under DROP TO REMOVE), and let go: its chip is taken
-    // out, the entries after it where they were.
-    add(SETTLE, keep(&kept));
-    onto_library(add, Point::Control(Control::Slot, 10));
-    shot(add, "tabs-folder-drag-remove", Pair::None);
-    add(SETTLE, drop_on_library());
-    let was = kept.clone();
-    add(SETTLE, expect(move |ui, _| {
-        let now = names(ui).0;
-        let was = &was.borrow().0;
-        let there = ui.global::<FolderView>().get_slots().row_data(10).map(|s| s.there);
-        let held = was.get(10).is_some_and(|n| !n.is_empty());
-        (!held || there != Some(false) || now.get(11) != was.get(11)).then(|| format!("entry 11 ({:?}) dragged onto the library: it holds {there:?} (not emptied), or entry 12 changed ({:?})", was.get(10), now.get(11)))
-    }));
-    shot(add, "tabs-folder-drag-removed", Pair::None);
-    // A right click on an entry that isn't marked (the cursor on another): the focus comes to it, and its chip is
-    // taken out ("right click should remove everywhere").
-    add(SETTLE, focus(Control::Slot, 0));
-    add(SETTLE, right(Control::Slot, 12));
-    add(SETTLE, expect(|ui, app| {
-        let there = ui.global::<FolderView>().get_slots().row_data(12).map(|s| s.there);
-        focus_on(app, Control::Slot, 12).or_else(|| (there != Some(false)).then(|| "a right click on entry 13: its chip isn't taken out".to_string()))
-    }));
-    // A library's chip dragged onto an entry ("you should allow drag and dropping from the library into a slot"): shot
-    // held over entry 11 (its ghost under the pointer, the entry outlined) and let go: it is in entry 11, the other
-    // entries as they were, and entry 11 is marked.
     let picked: Rc<RefCell<Picked>> = Rc::default();
-    add(SETTLE, keep(&kept));
-    add(SETTLE, pick(&picked, |ui| {
-        let rows = ui.global::<FolderView>().get_rows();
-        rows.iter().position(|r| !r.refused).map(|i| Picked { row: i as i32, name: rows.row_data(i).unwrap().name.to_string(), ..Default::default() })
-    }));
-    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Slot, 10, 10.0)));
-    shot(add, "tabs-folder-drag-in", Pair::None);
-    add(SETTLE, hand(Point::Below(Control::Slot, 10, 10.0), Ev::Release));
-    let (was, chip) = (kept.clone(), picked.clone());
-    add(SETTLE, expect(move |ui, app| {
-        let now = names(ui).0;
-        let mut want = was.borrow().0.clone();
-        if let Some(entry) = want.get_mut(10) {
-            *entry = chip.borrow().name.clone();
-        }
-        focus_on(app, Control::Slot, 10).or_else(|| (now != want).then(|| format!("{:?} dragged onto entry 11: the entries are {now:?}, not {want:?}", chip.borrow().name)))
-    }));
-    shot(add, "tabs-folder-dragged-in", Pair::None);
-    // One the rules keep out there dragged onto entry 11: refused, its row shakes, the folder is as it was, and the
-    // strip says why. (Played by a ruleset of the player's own that allows of the folder's chips the game's first
-    // version's own alone, as the page's quick choice makes one, so the other version's Giga chips are refused: a
-    // build has no version (docs/design/app-ui.md §2.60) and no preset holds a version's chips back, so the folder's
-    // rules alone may refuse nothing the walk's folder could take. It is deleted after.)
-    let own_file: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::default();
-    let written = own_file.clone();
-    add(SETTLE, Box::new(move |_, app, _| {
-        let mut app = app.borrow_mut();
-        let Some(kit) = crate::builds::kit(&app.shell) else { return };
-        let Some(rulesets) = kit.rulesets() else { return };
-        let (Some(folder), Some(first)) = (rulesets.categories.iter().find(|c| c.fact == "folder"), rulesets.groups.first()) else { return };
-        let mut own = rulesets.presets[0].clone();
-        own.name = nettai_match::ruleset::Name::Own("Tour".into());
-        own.allow_groups(&rulesets, folder, &[first.id.as_str()]);
-        let path = crate::rulesets::store::new_path(&kit.game, "Tour");
-        if crate::rulesets::store::write(&path, kit.content(), &kit.game, &own).is_err() {
-            return;
-        }
-        *written.borrow_mut() = Some(path);
-        if let Some(at) = crate::rulesets::pickable(&kit).iter().position(|p| p.ruleset.name == own.name) {
-            app.with_screen(ScreenId::Builds, |s, shell| s.choose(shell, Control::Ruleset, 0, at as i32));
-        }
-    }));
-    add(SETTLE, keep(&kept));
-    let other = picked.clone();
-    add(SETTLE, pick(&picked, move |ui| {
-        let rows = ui.global::<FolderView>().get_rows();
-        let other = other.borrow().name.clone();
-        // (A standard chip's first: a Mega chip refused for the Mega limit might go in where another left.)
-        let refused = |standard: bool| rows.iter().position(|r| r.refused && (r.kind == nettai_ui::ChipKind::Standard) == standard && r.name != other.as_str());
-        refused(true).or_else(|| refused(false)).map(|i| Picked { row: i as i32, name: rows.row_data(i).unwrap().name.to_string(), ..Default::default() })
-    }));
-    drag_in(add, &picked, |_, _| Some(Point::Below(Control::Slot, 10, 10.0)));
-    add(SETTLE, hand(Point::Below(Control::Slot, 10, 10.0), Ev::Release));
-    let (was, chip) = (kept.clone(), picked.clone());
-    add(SETTLE, expect(move |ui, _| {
-        let now = names(ui).0;
-        let said = ui.global::<FolderView>().get_detail().problem;
-        (now != was.borrow().0 || said.is_empty()).then(|| format!("{:?}, refused, dragged onto entry 11: the folder changed, or the strip says nothing ({said:?})", chip.borrow().name))
-    }));
-    shot(add, "tabs-folder-drag-in-refused", Pair::None);
-    // (The build made for the game's first preset again, as the walk is, and the player's own ruleset gone.)
-    add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
-    add(SETTLE, Box::new(move |_, _, _| {
-        if let Some(path) = own_file.borrow_mut().take() {
-            let _ = nettai_files::remove_file(path);
-        }
-    }));
     // A patch card dragged above the one before it.
     // (Two more cards put in first, the library's first two that can go in: the walk has left one or none.)
     add(SETTLE, to_tab(EditorTab::PatchCards));
@@ -1842,6 +1822,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: Shot, _lang: &'static 
         program_colors(add, shot);
     }
     drags(add, shot, size == "phone");
+    folder(add, shot, size == "phone");
     wrong_classes(add, shot);
     overlap(add, shot);
     card_mix(add, shot);

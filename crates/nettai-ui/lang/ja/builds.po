@@ -212,6 +212,10 @@ msgstr "攻撃力"
 msgid "Drop to remove"
 msgstr "ドロップで外す"
 
+# (A phone's button that opens the library.)
+msgid "Add chips"
+msgstr "チップを入れる"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"

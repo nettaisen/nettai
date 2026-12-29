@@ -58,7 +58,7 @@ impl ControlExt for Control {
             C::DialogButton => Part::Dialog,
             C::DirectAddress | C::DirectCancel | C::DirectConnect | C::DirectCopy | C::DirectHost => Part::Direct,
             C::ExportCancel | C::ExportEndHere | C::ExportGo | C::ExportHandle | C::ExportHandleDone | C::ExportPart | C::ExportPath | C::ExportSides | C::ExportSize | C::ExportStartHere | C::ExportView => Part::Export,
-            C::LibClose | C::LibDirection | C::LibDown | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
+            C::LibClass | C::LibClose | C::LibDirection | C::LibDown | C::LibJump | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
             C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset => Part::Lobby,
             C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsDummys | C::MenuRowsOption | C::MenuSetPage | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSettings | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
             C::NameCancel | C::NameConfirm | C::NameName | C::NameSave | C::NameVersion => Part::Name,

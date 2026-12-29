@@ -277,9 +277,9 @@ component ItemRow inherits Rectangle {
         width: max(0px, parent.width - self.x - note.width - 16px);
         text: root.line.name;
         color: root.line.allowed ? Theme.text : Theme.dim;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: Theme.handheld ? 14px : 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -330,9 +330,9 @@ component KeyRow inherits Rectangle {
         width: max(0px, parent.width - self.x - note.width - 16px);
         text: root.line.name;
         color: root.line.allowed ? Theme.text : Theme.dim;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: Theme.handheld ? 14px : 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -374,9 +374,9 @@ component ProgramRow inherits Rectangle {
         width: max(0px, parent.width - self.x - note.width - 12px);
         text: root.line.name;
         color: root.line.allowed ? Theme.text : Theme.dim;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: Theme.handheld ? 14px : 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -419,7 +419,7 @@ component LimitRow inherits Rectangle {
         height: 18px;
         text: RulesetView.rule(root.line.rule);
         color: Theme.muted;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 12px;
         vertical-alignment: center;
         overflow: elide;

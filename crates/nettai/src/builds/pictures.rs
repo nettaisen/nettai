@@ -10,7 +10,7 @@ use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_battle::kinds::player::emotion_name;
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
-use nettai_render::chip_pictures;
+use nettai_render::chip_pictures::{self, ChipPictures};
 use nettai_render::figures::{self, Leans, Shape};
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
@@ -18,12 +18,20 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// How many of the telops' pictures are kept: a battle's last few.
 const DIMMING_KEPT: usize = 16;
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
+
+/// How many sizes of them are made ahead at once: the folder's lines' and the library's cards'.
+const AHEAD_KEPT: usize = 2;
+/// How many are made at once, before it is waited whether the size lasts (a window being resized asks for one after
+/// another), and how long.
+const AHEAD_FIRST: usize = 40;
+const AHEAD_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The colors of the viewer's side and of the other's (the theme's `p1` and `p2`).
 pub const MINE: u32 = 0xFF5D50;
@@ -32,6 +40,53 @@ pub const THEIRS: u32 = 0x4A93FF;
 /// The emotion a dark MegaMan starts with, and whose art is his, where the game has it.
 const DARK: &str = "evil";
 pub const DARK_MEGAMAN: Whose = Whose::Navi("dark_megaman");
+
+/// Chips' redrawn pictures at one size, being made on threads of their own. One asked for before it is made is made then,
+/// or waited for where it is being made.
+struct Ahead {
+    width: u32,
+    pictures: HashMap<ChipHandle, usize>,
+    made: Arc<Vec<(String, OnceLock<Option<Image>>)>>,
+    dropped: Arc<AtomicBool>,
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        self.dropped.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whether a picture is all one color, as those of EXE6's arms are (PunchArm, NeedlArm): it shows nothing.
+fn flat(i: &Image) -> bool {
+    i.rgba.chunks_exact(4).all(|p| p == &i.rgba[..4])
+}
+
+/// A chip's icon twice as large in the middle of its flat picture.
+fn on_flat(mut art: Image, icon: &Image) -> Image {
+    let (w, h) = (icon.width * 2, icon.height * 2);
+    if w > art.width || h > art.height {
+        return art;
+    }
+    let (left, top) = ((art.width - w) / 2, (art.height - h) / 2);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+        let from = 4 * ((y / 2) * icon.width + x / 2) as usize;
+        let to = 4 * ((top + y) * art.width + left + x) as usize;
+        if icon.rgba[from + 3] != 0 {
+            art.rgba[to..to + 4].copy_from_slice(&icon.rgba[from..from + 4]);
+        }
+    }
+    art
+}
+
+/// How high a picture `width` wide is: as the game's.
+fn height_of(width: u32) -> u32 {
+    (width * 6 / 7).max(1)
+}
+
+/// The picture of the chip with this key `width` wide; none: it has none.
+fn redrawn_at(chips: &ChipPictures, key: &str, width: u32) -> Option<Image> {
+    chips.get(key).filter(|p| !flat(&p.image)).map(|p| chip_pictures::scaled(&p.image, width.max(1) as usize, height_of(width) as usize))
+}
 
 /// A game's pictures, made as they are asked for.
 pub struct Pictures {
@@ -43,6 +98,8 @@ pub struct Pictures {
     pictured: RefCell<HashMap<ChipHandle, Option<ChipHandle>>>,
     /// The redrawn pictures by chip and width; the chips without one too.
     redrawn: RefCell<HashMap<(ChipHandle, u32), Option<slint::Image>>>,
+    /// The latest last.
+    ahead: RefCell<Vec<Ahead>>,
     /// The patch cards by number and width; those without a picture too.
     cards: RefCell<HashMap<(u8, u32), Option<slint::Image>>>,
     /// The collection's art of the navis and their forms, and what was made of it, by place.
@@ -126,6 +183,7 @@ impl Pictures {
             art: Default::default(),
             pictured: Default::default(),
             redrawn: Default::default(),
+            ahead: Default::default(),
             cards: Default::default(),
             elements: Default::default(),
             redrawn_elements: Default::default(),
@@ -150,9 +208,18 @@ impl Pictures {
         *self.pictured.borrow_mut().entry(chip).or_insert_with(|| pictures::chip_pictured(&self.graphics.view(), self.ready.content(), chip))
     }
 
-    /// A chip's 56x48 picture; an empty image where it has none (a Program Advance).
+    /// A chip's 56x48 picture, its icon in it where it is all one color; an empty image where it has none (a Program
+    /// Advance).
     pub fn art(&self, chip: ChipHandle) -> slint::Image {
-        kept(&self.art, chip, || pictures::chip_art(&self.graphics.view(), self.ready.content(), self.pictured(chip)?))
+        kept(&self.art, chip, || {
+            let (view, content) = (self.graphics.view(), self.ready.content());
+            let art = pictures::chip_art(&view, content, self.pictured(chip)?)?;
+            let icon = if flat(&art) { pictures::chip_icon(&view, content, chip) } else { None };
+            Some(match icon {
+                Some(icon) => on_flat(art, &icon),
+                None => art,
+            })
+        })
     }
 
     /// A chip's picture in the build editor's strip, 84 units wide: redrawn at `factor` display pixels a unit where it
@@ -172,19 +239,72 @@ impl Pictures {
         if let Some(kept) = self.redrawn.borrow().get(&(chip, width)) {
             return kept.clone();
         }
-        let view = self.graphics.view();
         let key = &self.ready.content().defs.chip(chip).key;
-        let (w, h) = (width.max(1), (width * 6 / 7).max(1));
+        let (w, h) = (width.max(1), height_of(width));
         // (The chip that changes the navi into a soul goes by the soul's name, and is its picture.)
         let of_its_form = || self.portrait(Whose::Form(nettai_content_api::keys::local(key)), Shape { width: w, height: h, ..Default::default() });
-        let drawn = self.pictured(chip).and_then(|c| view.chip_picture(&self.ready.content().defs.chip(c).key));
-        let made = drawn.map(|p| image(Some(chip_pictures::scaled(&p.image, w as usize, h as usize)))).or_else(of_its_form);
+        let drawn = self.ahead(chip, width).unwrap_or_else(|| {
+            let of = self.pictured(chip)?;
+            redrawn_at(self.graphics.chip_pictures()?, nettai_content_api::keys::local(&self.ready.content().defs.chip(of).key), width)
+        });
+        let made = drawn.map(|p| image(Some(p))).or_else(of_its_form);
         let mut kept = self.redrawn.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();
         }
         kept.insert((chip, width), made.clone());
         made
+    }
+
+    /// Make the redrawn pictures of `chips` `width` display pixels wide on threads of their own, in this order, before
+    /// they are asked for.
+    pub fn want_redrawn(&self, chips: &[ChipHandle], width: u32) {
+        let mut ahead = self.ahead.borrow_mut();
+        let Some(pictures) = self.graphics.chip_pictures().filter(|_| ahead.iter().all(|a| a.width != width)) else { return };
+        let (mut of, mut made) = (HashMap::new(), Vec::<(String, OnceLock<Option<Image>>)>::new());
+        for &chip in chips {
+            let Some(shown) = self.pictured(chip) else { continue };
+            let key = nettai_content_api::keys::local(&self.ready.content().defs.chip(shown).key);
+            let at = made.iter().position(|(k, _)| k == key).unwrap_or_else(|| {
+                made.push((key.to_string(), OnceLock::new()));
+                made.len() - 1
+            });
+            of.insert(chip, at);
+        }
+        let (made, dropped, next) = (Arc::new(made), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2)).clamp(1, 6);
+        for _ in 0..threads {
+            let (pictures, made, dropped, next) = (pictures.clone(), made.clone(), dropped.clone(), next.clone());
+            let work = move || {
+                let mut waited = false;
+                while let Some((at, (key, slot))) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|at| Some((at, made.get(at)?))) {
+                    if at >= AHEAD_FIRST && !std::mem::replace(&mut waited, true) {
+                        std::thread::sleep(AHEAD_WAIT);
+                    }
+                    if dropped.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    slot.get_or_init(|| redrawn_at(&pictures, key, width));
+                }
+            };
+            if let Err(why) = nettai_threads::spawn("chip pictures ahead", work) {
+                // (Each is made as it is asked for.)
+                log::warn!("making the chips' pictures ahead: {why}");
+            }
+        }
+        if ahead.len() >= AHEAD_KEPT {
+            ahead.remove(0);
+        }
+        ahead.push(Ahead { width, pictures: of, made, dropped });
+    }
+
+    /// A chip's picture of those made ahead (`want_redrawn`); none: it isn't among them.
+    fn ahead(&self, chip: ChipHandle, width: u32) -> Option<Option<Image>> {
+        let ahead = self.ahead.borrow();
+        let of = ahead.iter().find(|a| a.width == width)?;
+        let (key, slot) = &of.made[*of.pictures.get(&chip)?];
+        let pictures = self.graphics.chip_pictures()?;
+        Some(slot.get_or_init(|| redrawn_at(pictures, key, width)).clone())
     }
 
     /// A chip's picture on its telop, the dimming band or a small one, `width` by `height` pixels, gone into the ground at its
@@ -508,5 +628,21 @@ impl Pictures {
             Face::Navi(n) => self.own_navi(*n),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture of one color has the chip's icon in its middle, twice as large; what is clear of the icon is left.
+    #[test]
+    fn a_flat_picture_has_the_icon() {
+        let art = Image { width: 6, height: 4, rgba: [9, 9, 9, 255].repeat(24) };
+        let icon = Image { width: 2, height: 1, rgba: vec![1, 2, 3, 255, 0, 0, 0, 0] };
+        assert!(flat(&art) && !flat(&icon));
+        let with = on_flat(art, &icon);
+        let set: Vec<usize> = (0..24).filter(|&i| with.rgba[4 * i..][..4] == [1, 2, 3, 255]).collect();
+        assert_eq!(set, [7, 8, 13, 14]);
     }
 }

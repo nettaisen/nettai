@@ -212,6 +212,10 @@ msgstr "攻击力"
 msgid "Drop to remove"
 msgstr "松开即可移除"
 
+# (A phone's button that opens the library.)
+msgid "Add chips"
+msgstr "加入芯片"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"

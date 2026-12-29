@@ -72,7 +72,7 @@ Each is settled unless the user changes it.
 12. **The chip library has no filters** by element or class: "it should all be done by sorting". Sort keys: library
     order, alphabetical, code, MB, element, attack power. There is no class column; class is "coloring something
     subtle" (the chip's name: Mega blue, Giga pink).
-13. **The folder editor** is two panes at the build overview's spacing: the folder in a blue-bordered panel, the
+13. **The folder editor** (its library is in cards since §2.109) is two panes at the build overview's spacing: the folder in a blue-bordered panel, the
     library an open list. Denser layouts with empty areas ("there is so much spacing") and a three-pane one with
     large art ("too much going on") were both rejected. **That framed-loadout, open-library look is the pattern** for
     patch cards and the other editors.
@@ -1943,6 +1943,26 @@ Each is settled unless the user changes it.
       lobby, with the same.
     - *When the opponent comes* the battle goes dark: OPPONENT JOINED, their name, "Going to the lobby in 3"; then
       the lobby. There is no staying in the practice.
+109. **The Folder tab in cards** (2026-12-29; it replaces §2.13's list for the library). The user, of the mockups:
+    "ok build that but match the chip styles more to the battle style", "doesn't have to match exactly if it doesn't
+    fit, just resemble it enough".
+    - *The library* has a card for each chip in each of its codes, as the battle deck's: the icon and the name over the
+      whole picture, the code, the element and the damage (or the sort's MB) at its foot, its class's color on its edge
+      and its name, how many the folder holds at the picture's corner. One the rules refuse now is dim. One card with all
+      a chip's codes was turned down: it can't be sorted by code.
+    - *Six sorts* (§2.12's), each under headings with how many each has, and a rail at the right that goes to one:
+      a letter, an element, 10 MB, 50 damage. ALL and the classes beside them show one class alone.
+    - *The folder* has a line for each chip in a code, with how many; its entries stay as they are in the build's file.
+      Enter or a click on a card puts one in after the others of its chip; Del, a right click, or a drag onto the
+      library takes one out (a dragged line, all of it).
+    - *REG and TAG* are on the line the cursor is on, small, lit where they are so; a press on a lit one clears it. (R and T
+      do the same.) Buttons under the folder were turned down ("having a giant REGULAR and REMOVE button kinda sucks"), and
+      a − beside them ("can you just get rid of -?"); a phone, which has neither Del nor a right click, keeps its −.
+    - *A phone held upright* has the folder, and the library in a sheet under ADD CHIPS, three cards across.
+    - *Names in Chakra Petch.* The user, of the battle's fonts and these: "maybe you should use that font more actually and
+      less noto sans". The names of things and their values are in it everywhere; Noto Sans has what is read (a
+      description, a note) and what is typed. In battle a chip's name has its class's color too, and the HP's
+      digits have a place each, so that they stand still as they count.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2376,8 +2396,7 @@ DUPLICATE and DELETE.
   - *A phone's Play* has the same column without its name (the screen's own box over it says it), scrolling in a frame of its
     own: upright between EDIT and HOST, the ways to play at the screen's foot; sideways under the build's header, HOST, the
     code and JOIN one row under it.
-  - *Type:* two faces. Noto Sans has names, words and sentences (13; 11 for a stat's label in a box), Chakra Petch the titles
-    over the parts and every number and code (`Theme.numbers`; a `*` is M PLUS 1 Code's, as its own is a speck).
+  - *Type:* Chakra Petch, but for the build's status, a sentence (§2.109); a `*` is M PLUS 1 Code's, as its own is a speck.
   A part the build doesn't have isn't there (EXE6 has no auto battle data; a navi that isn't the game's own has no NaviCust,
   patch cards or auto battle data).
 - **New build** (Play's + NEW BUILD): a name and the version (two choices, in §2.2's order, their names alone); "Sets the Crosses and

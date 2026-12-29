@@ -1057,9 +1057,9 @@ component Transport inherits Rectangle {
         visible: !root.phone && !root.exporting;
         text: @tr("Round {} of {}", ReplaysView.round, ReplaysView.rounds);
         color: Theme.muted;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }

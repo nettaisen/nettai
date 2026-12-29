@@ -417,6 +417,13 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
             return shot(&mut add, "style", Pair::First);
         }
         Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, handheld(size)),
+        // (`folder`: the build editor's Folder tab.)
+        Ok("folder") => {
+            add(SETTLE * 30, Box::new(|_, _, _| {}));
+            build_tabs::open_build(&mut add);
+            shot(&mut add, "folder-opened", Pair::None);
+            return build_tabs::folder(&mut add, &shot, size == "phone");
+        }
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),
         Ok("keys") => return confirm_keys::steps(&mut add, &shot),

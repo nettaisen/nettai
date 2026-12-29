@@ -354,9 +354,9 @@ component MenuRow inherits Rectangle {
             height: Theme.phone ? 24px : parent.height;
             text: root.option ? root.label : "";
             color: Theme.text;
-            font-family: Theme.body;
+            font-family: Theme.display;
             font-size: 14px;
-            font-weight: 600;
+            font-weight: Theme.display-semibold;
             vertical-alignment: center;
             overflow: elide;
         }

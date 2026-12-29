@@ -151,7 +151,7 @@ export component RulesetNote inherits Text {
     height: 16px;
     text: root.build.ruleset == "" ? "" : root.build.ruleset-missing ? @tr("{} (missing)", root.build.ruleset) : root.build.ruleset;
     color: Theme.muted;
-    font-family: Theme.body;
+    font-family: Theme.display;
     font-size: 12px;
     horizontal-alignment: right;
     vertical-alignment: center;
@@ -442,9 +442,9 @@ export component BuildRow inherits Rectangle {
         height: 20px;
         text: root.build.name;
         color: Theme.text;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 14px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -496,7 +496,7 @@ component StatRow inherits Rectangle {
         width: root.label-width;
         text: root.label;
         color: Theme.muted;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
@@ -539,7 +539,7 @@ component PartLabel inherits Text {
     height: root.narrow ? 16px : 14px;
     text: root.narrow ? root.label : I18n.upper(root.label);
     color: Theme.muted;
-    font-family: root.narrow ? Theme.body : Theme.display;
+    font-family: Theme.display;
     font-size: root.narrow ? 13px : 11px;
     font-weight: root.narrow ? 400 : Theme.display-semibold;
     letter-spacing: root.narrow ? 0px : Theme.label-tracking;
@@ -555,9 +555,9 @@ component PartWords inherits Text {
     height: max(16px, self.preferred-height);
     text: root.items.length == 0 ? @tr("None") : I18n.join(root.items);
     color: root.items.length == 0 ? Theme.dim : root.tone;
-    font-family: Theme.body;
+    font-family: Theme.display;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: Theme.display-semibold;
     vertical-alignment: center;
     wrap: word-wrap;
 }
@@ -610,9 +610,9 @@ component ChipLine inherits Rectangle {
         Text {
             text: parent.regular ? "REG" : "TAG";
             color: Theme.action-ink;
-            font-family: Theme.body;
+            font-family: Theme.display;
             font-size: 10px;
-            font-weight: 800;
+            font-weight: Theme.display-bold;
             vertical-alignment: center;
             horizontal-alignment: center;
         }
@@ -632,9 +632,9 @@ component ChipLine inherits Rectangle {
         width: max(0px, root.element-x - 3px - self.x);
         text: root.chip.name;
         color: ChipTone.of(root.chip.kind, Theme.text);
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -684,16 +684,16 @@ component PartLines inherits VerticalLayout {
     if root.items.length == 0: Text {
         text: @tr("None");
         color: Theme.dim;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
     }
     for item in root.items: Text {
         text: item;
         color: root.tone;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
-        font-weight: 600;
+        font-weight: Theme.display-semibold;
         wrap: word-wrap;
     }
 }
@@ -794,9 +794,9 @@ export component BuildPoster inherits Rectangle {
         visible: false;
         width: self.preferred-width;
         text: root.build.name;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 24px;
-        font-weight: 700;
+        font-weight: Theme.display-bold;
     }
 
     name := Text {
@@ -807,9 +807,9 @@ export component BuildPoster inherits Rectangle {
         height: self.long ? 50px : 30px;
         text: root.build.name;
         color: Theme.text;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: self.long ? 16px : 24px;
-        font-weight: 700;
+        font-weight: Theme.display-bold;
         vertical-alignment: center;
         wrap: self.long ? word-wrap : no-wrap;
         overflow: elide;
@@ -822,7 +822,7 @@ export component BuildPoster inherits Rectangle {
         height: 18px;
         text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
         color: Theme.text.with-alpha(0.9);
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
@@ -903,7 +903,7 @@ export component BuildPoster inherits Rectangle {
             height: 13px;
             text: stat.label != "" ? stat.label : root.stat-labels[i];
             color: Theme.muted;
-            font-family: Theme.body;
+            font-family: Theme.display;
             font-size: 11px;
             vertical-alignment: center;
             overflow: elide;
@@ -1005,9 +1005,9 @@ export component BuildPoster inherits Rectangle {
                         height: 28px;
                         text: partner.name;
                         color: Theme.text;
-                        font-family: Theme.body;
+                        font-family: Theme.display;
                         font-size: 13px;
-                        font-weight: 600;
+                        font-weight: Theme.display-semibold;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -1019,7 +1019,7 @@ export component BuildPoster inherits Rectangle {
                         height: max(28px, self.preferred-height);
                         text: I18n.join(partner.programs);
                         color: Theme.muted;
-                        font-family: Theme.body;
+                        font-family: Theme.display;
                         font-size: 13px;
                         vertical-alignment: center;
                         wrap: word-wrap;
@@ -1064,9 +1064,9 @@ export component BuildPoster inherits Rectangle {
                 if root.build.programs.length == 0: Text {
                     text: @tr("None");
                     color: Theme.dim;
-                    font-family: Theme.body;
+                    font-family: Theme.display;
                     font-size: 13px;
-                    font-weight: 600;
+                    font-weight: Theme.display-semibold;
                 }
                 for program in root.build.programs: Rectangle {
                     height: 19px;
@@ -1083,9 +1083,9 @@ export component BuildPoster inherits Rectangle {
                         width: parent.width - 14px;
                         text: program.copies > 1 ? @tr("{} ×{}", program.name, program.copies) : program.name;
                         color: Theme.text;
-                        font-family: Theme.body;
+                        font-family: Theme.display;
                         font-size: 13px;
-                        font-weight: 600;
+                        font-weight: Theme.display-semibold;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -1169,7 +1169,7 @@ export component BuildPoster inherits Rectangle {
                         height: self.preferred-height;
                         text: list.name;
                         color: Theme.muted;
-                        font-family: Theme.body;
+                        font-family: Theme.display;
                         font-size: 13px;
                         wrap: word-wrap;
                     }
@@ -1294,9 +1294,9 @@ export component BuildOverview inherits Rectangle {
         visible: !root.bare;
         text: root.build.name;
         color: Theme.text;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 20px;
-        font-weight: 700;
+        font-weight: Theme.display-bold;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1309,7 +1309,7 @@ export component BuildOverview inherits Rectangle {
         visible: !root.bare;
         text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
         color: Theme.muted;
-        font-family: Theme.body;
+        font-family: Theme.display;
         font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
@@ -1377,9 +1377,9 @@ export component BuildOverview inherits Rectangle {
                     height: 20px;
                     text: partner.name;
                     color: Theme.text;
-                    font-family: Theme.body;
+                    font-family: Theme.display;
                     font-size: 13px;
-                    font-weight: 600;
+                    font-weight: Theme.display-semibold;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -1391,7 +1391,7 @@ export component BuildOverview inherits Rectangle {
                     height: max(18px, self.preferred-height);
                     text: I18n.join(partner.programs);
                     color: Theme.muted;
-                    font-family: Theme.body;
+                    font-family: Theme.display;
                     font-size: 13px;
                     vertical-alignment: center;
                     wrap: word-wrap;
@@ -1485,9 +1485,9 @@ export component BuildOverview inherits Rectangle {
                     height: 19px;
                     text: program.copies > 1 ? @tr("{} ×{}", program.name, program.copies) : program.name;
                     color: Theme.text;
-                    font-family: Theme.body;
+                    font-family: Theme.display;
                     font-size: 13px;
-                    font-weight: 600;
+                    font-weight: Theme.display-semibold;
                     vertical-alignment: center;
                 }
             }
@@ -1535,7 +1535,7 @@ export component BuildOverview inherits Rectangle {
                     height: self.preferred-height;
                     text: list.name;
                     color: Theme.muted;
-                    font-family: Theme.body;
+                    font-family: Theme.display;
                     font-size: 13px;
                     vertical-alignment: center;
                     wrap: word-wrap;

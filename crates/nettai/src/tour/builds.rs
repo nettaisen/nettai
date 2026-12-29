@@ -120,7 +120,7 @@ pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnM
     add(90, on_tab(EditorTab::Folder, "Folder"));
     // The library by MB, the most first: its third row is a Giga chip of this build's version (the folder has
     // none: the count goes from 0 to 1), its fourth the other version's.
-    add(SETTLE, focus(Control::Slot, 13));
+    add(SETTLE, focus(Control::Slot, 5));
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 3)));
     add(SETTLE, press(Control::LibDirection, 0));
@@ -301,7 +301,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     }
     // The folder, and the strip for the entry under the cursor; the library, its controls a focus move apart.
     add(SETTLE, tab(EditorTab::Folder));
-    add(SETTLE, focus(Control::Slot, 13));
+    add(SETTLE, focus(Control::Slot, 5));
     shot(add, "builds-folder", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
     add(SETTLE, library());
@@ -333,13 +333,13 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     // chips. Then an entry whose chip is past the Regular memory: it isn't marked, and the strip says why.
     add(SETTLE, focus(Control::Slot, 0));
     add(SETTLE, letter(KeyCode::KeyR, "r"));
-    add(SETTLE, focus(Control::Slot, 15));
+    add(SETTLE, focus(Control::Slot, 1));
     add(SETTLE, letter(KeyCode::KeyT, "t"));
-    add(SETTLE, focus(Control::Slot, 16));
+    add(SETTLE, focus(Control::Slot, 2));
     add(SETTLE, letter(KeyCode::KeyT, "t"));
     shot(add, "builds-folder-marks", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
-    add(SETTLE, focus(Control::Slot, 13));
+    add(SETTLE, focus(Control::Slot, 5));
     add(SETTLE, letter(KeyCode::KeyR, "r"));
     shot(add, "builds-folder-mark-refused", Pair::None);
     // A chip taken out: the strip of the empty entry says what is wrong, the chips' count is in the error red, and the
@@ -349,7 +349,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     add(SETTLE, act(Action::Delete));
     shot(add, "builds-folder-short", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
-    add(SETTLE, focus(Control::Slot, 13));
+    add(SETTLE, focus(Control::Slot, 5));
     shot(add, "builds-folder-mixed", Pair::None);
     add(90, on_tab(EditorTab::Folder, "Folder"));
     // The sort's list.

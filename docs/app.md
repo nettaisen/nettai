@@ -759,11 +759,11 @@ picks one by its primary subtag, a Chinese one by its script or region (`lang::s
 zh-Hant Traditional, the rest Simplified). The catalogs use the collection's terms (芯片/晶片, 文件夹/資料夾,
 领航员/領航員, 个人化装置/個人化裝置, 改造卡, 交错/交錯, 野兽出笼/野獸出籠).
 
-**Typography.** Headings, buttons and labels are Chakra Petch, which has Latin alone; a language set in another
+**Typography.** Headings, buttons, labels and the names of things are Chakra Petch, which has Latin alone; a language set in another
 script (`lang::cjk`: Japanese, Chinese, Korean) has them in its own display face (`Theme.cjk-display`, `lang::display_face`):
 Corporate Logo at 700 for Japanese (the user's choice: docs/design/app-ui.md §2.51), the body's cut for Chinese until one
 like it is chosen ("app text for chinese can use a different font in a similar style"), with the labels' tracking
-nearly none, in every game. Body text is Noto Sans CJK, one design for every language (the user: "you should use one
+nearly none, in every game. What is read or typed is Noto Sans CJK, one design for every language (the user: "you should use one
 unified font for all languages"), in the language's cut (`Theme.body-face`: Noto Sans JP for English and Japanese,
 SC and TC for Chinese). The program holds its files once, as WOFF2 (docs/design/text-rendering.md §16): nettai-render
 unpacks them, and the app registers the same bytes with Slint's shared font collection at its start
@@ -1915,7 +1915,6 @@ line needs the content to name each navi's.
 | A version's tag, in the version's own color (a new build's starting group's; a build has none) | `VersionTag`, drawn by a `Pill` | `Kit::version_tags` |
 | The build overview | `BuildOverview { build: <BuildSheet>; }` | `builds::overview::sheet(shell, kit, label, name, side)` |
 | A game's builds for a list | `BuildRow { build: <BuildEntry>; nav: "builds"; nav-index: at; }` under a `ListView` of 52-tall rows (the row holds its own touch) | `builds::shelf::load(shell, kit)` (`Shelved`: the file, the build, whether it is ready, its row) |
-| A chip's row | `ChipRow { chip: <ChipCell>; number: 1; }` | `builds::overview::chip_cell` |
 | What is wrong with a build, in the player's words | the catalog's `BuildWords` | `builds::words::Words::problem(&Problem)`: the kind's sentence with its numbers and names, about the part of the build its fact is (`words::wrong(.., &Wrong)` for a kind alone: the general sentence). `words::summary(shell, kit, problems)` words a build's problems as one line, the first and " · +n more" (`Words::summary`, design §2.66), for `UserError::BuildUnusable`; `words::problems(shell, game, ready, &[Problem])` the same for the lobby's line. `builds::words::Words` (`problem`, `summary`, `refusal`, `status`) where many are worded at once |
 
 **A problem's sentence** has no full stop and is whole by itself: "2 Giga chips, limit 1", "Mixes Gregar and
@@ -1988,8 +1987,9 @@ one Slint file and one Rust module**, as a screen is for the shell:
 - `ui/screens/builds/<tab>.slint` has `<Tab>View`, a global the module sets (with `hints`, the footer's key
   hints while the tab shows, and `status`, its one short status), and `<Tab>Tab`, a component the frame places
   under the tab bar, the page's body wide. What a tab opens over the window on a phone is a sheet of its own. Both are
-  tayne's, which draws them by name (`BuildTab`, `BuildSheet`); the Navi tab alone is nettai's own, around tayne's
-  page. The sheet that is open is `SheetView.open` (`editor::show_sheet`).
+  tayne's, which draws them by name (`BuildTab`, `BuildSheet`); the Navi tab, around tayne's page, and the whole
+  Folder tab (`FolderPage`, `FolderSheet`: docs/design/app-ui.md §2.109) are nettai's own. The library's cards are a
+  `GridView` of tayne's; their pictures are made on threads ahead of the scrolling (`Pictures::want_redrawn`). The sheet that is open is `SheetView.open` (`editor::show_sheet`).
 - `src/screens/builds/<tab>.rs` has a struct that implements `editor::Tab`: the calls a `Screen` gets (`show`,
   `activate`, `step`, `choose`, `edit`, `focused`, `key`, `button`, `action`, `back`, `answered`), each handed
   the shell and the `Draft`.
