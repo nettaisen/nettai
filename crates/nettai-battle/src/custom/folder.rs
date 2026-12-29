@@ -83,7 +83,8 @@ impl BattleFolder {
     ///
     /// The regular chip goes first and stays there. The tag chips go
     /// last, out of the shuffle, and then move together to a random place
-    /// among the first 21. Gigas are shuffled apart and each is inserted at
+    /// among the first 21, either one first: the draw of the place says
+    /// which too. Gigas are shuffled apart and each is inserted at
     /// a random place at least 10 chips in (8 to 18 in battle mode 1). Each
     /// shuffle (`sub_8000D12`, [`shuffle`]) takes two draws a round, as
     /// many rounds as chips.
@@ -144,7 +145,11 @@ impl BattleFolder {
         }
         let mut tag_pair = None;
         if tags.is_some() && normal.len() == FOLDER_SIZE {
-            let at = (rng.next_positive() % 19 + 1) as usize;
+            let drawn = rng.next_positive();
+            let at = (drawn % 19 + 1) as usize;
+            if drawn / 19 % 2 == 1 {
+                normal.swap(FOLDER_SIZE - 2, FOLDER_SIZE - 1);
+            }
             normal.swap(FOLDER_SIZE - 2, at);
             normal.swap(FOLDER_SIZE - 1, at + 1);
             tag_pair = Some(at as u8);
@@ -220,7 +225,8 @@ mod tests {
         if let Some((a, b)) = saved.tags {
             let at = tag_pair.expect("a tag pair placed") as usize;
             let pair = [saved.chips[a as usize], saved.chips[b as usize]];
-            assert_eq!([f.chips[at].unwrap(), f.chips[at + 1].unwrap()], pair, "the tag pair together");
+            let dealt = [f.chips[at].unwrap(), f.chips[at + 1].unwrap()];
+            assert!(dealt == pair || dealt == [pair[1], pair[0]], "the tag pair together");
             assert_eq!(recorded[at..at + 2], pair, "the tag pair's place");
         }
     }
@@ -259,12 +265,34 @@ mod tests {
             0x1602, 0x3459, 0x009A, 0x169A,
         ];
         let expected = [
-            0x0001, 0x3459, 0x2448, 0x34C0, 0x169A, 0x2447, 0x1602, 0x2447, 0x34AF, 0x2447, 0x24A3, 0x3459, 0x0201,
-            0x3404, 0x2448, 0x009A, 0x0605, 0x0236, 0x34B8, 0x2447, 0x3404, 0x34C0, 0x0236, 0x1636, 0x1636, 0x0605,
+            0x0001, 0x3459, 0x2448, 0x34C0, 0x169A, 0x2447, 0x1602, 0x2447, 0x34AF, 0x2447, 0x24A3, 0x3459, 0x3404,
+            0x0201, 0x2448, 0x009A, 0x0605, 0x0236, 0x34B8, 0x2447, 0x3404, 0x34C0, 0x0236, 0x1636, 0x1636, 0x0605,
             0x0605, 0x0201, 0x169A, 0x009A,
         ];
         let saved = SavedFolder { chips: chips(saved), regular: Some(1), tags: Some((3, 4)) };
         check(saved, 0x0B48_8EEC, recorded, expected, 0x40D3_D040);
+    }
+
+    /// Either tag chip is the first of the two half the time, wherever they are.
+    #[test]
+    fn either_tag_chip_is_dealt_first() {
+        let packed: [u16; FOLDER_SIZE] = std::array::from_fn(|i| i as u16 + 1);
+        let saved = SavedFolder { chips: chips(packed), regular: Some(0), tags: Some((3, 9)) };
+        let library = library();
+        // `first[place]`: how often the pair was there, and how often in the order the folder names them.
+        let mut first = [[0u32; 2]; 20];
+        for seed in 0..40_000u32 {
+            let (f, at) = BattleFolder::shuffled_with_tag_pair(&saved, 0, &mut Rng::new(seed.wrapping_mul(0x9E37_79B9)), &library);
+            let at = at.unwrap() as usize;
+            let dealt = [f.chips[at].unwrap(), f.chips[at + 1].unwrap()];
+            assert!(dealt.contains(&saved.chips[3]) && dealt.contains(&saved.chips[9]));
+            first[at][0] += 1;
+            first[at][1] += u32::from(dealt[0] == saved.chips[3]);
+        }
+        for (at, [dealt, named]) in first.into_iter().enumerate().skip(1) {
+            let share = f64::from(named) / f64::from(dealt);
+            assert!((share - 0.5).abs() < 0.06, "at {at}: {share} of {dealt}");
+        }
     }
 
     /// A folder of 18 Gigas, which no rules accept, is dealt without stopping: its Gigas go last.

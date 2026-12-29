@@ -268,7 +268,8 @@ if g: sub_8000D12(G, g, g)
       for i in 0..g:
           idx = mode==1 ? 8 + PosRNG1()%11 : 10 + PosRNG1()%(n-12)
           n = sub_800A672(N, n, G[i], idx)   // if idx <= n: shift N[idx..] right, N[idx]=G[i], n+=1
-if tag: t = PosRNG1()%0x13 + 1; BS+0x45 = t; swap(N[28],N[t]); swap(N[29],N[t+1])
+if tag: r = PosRNG1(); if r/0x13 % 2: swap(N[28],N[29])     // either tag chip first: custom::folder
+        t = r%0x13 + 1; BS+0x45 = t; swap(N[28],N[t]); swap(N[29],N[t+1])
 copy N[0..30] → F
 sub_8000D12(base, cnt, sw):                  // custom::folder::shuffle(base[..cnt], 2·sw draws)
     for i in cnt-1 down to 1: j = PosRNG1()%(i+1); swap16(base[i], base[j])
