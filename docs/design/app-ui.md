@@ -2358,7 +2358,7 @@ DUPLICATE and DELETE.
   (§2.28; §2.57: Practice's battle starts again, the menu open).
 - **The build overview**: the whole build (§2.99). Its folder has each chip once for each of its codes, in the folder's
   order (`ChipLine`): its picture cut on a slant (the collection's, else the game's own), REG and TAG over the picture, its
-  name in its class's color on a ground of it, its element, its code and how many there are.
+  icon, its name in its class's color on a ground of it, its element, its code and how many there are.
   - *Play's, the poster* (`BuildPoster`; picked from mockups on 2026-12-28, `docs/nettai-ui/overview` in the
     verification repository): the navi's art stands at the left, a third of the frame wide and as tall as it, its right edge
     in at the foot, as the form the round starts it in; over it the build's name (one too long on two smaller lines) and the

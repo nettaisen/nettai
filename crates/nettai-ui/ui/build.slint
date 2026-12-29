@@ -52,6 +52,8 @@ export struct SheetChip {
     art: image,
     redrawn: bool,
     focus: float,
+    // The game's icon of it.
+    icon: image,
     name: string,
     kind: ChipKind,
     regular: bool,
@@ -557,18 +559,18 @@ component PartWords inherits Text {
     wrap: word-wrap;
 }
 
-// A chip of the overview's folder: its picture cut on a slant, REG and TAG over it, its name in its class's color, its
+// A chip of the overview's folder: its picture cut on a slant, REG and TAG over it, its icon, its name in its class's color, its
 // element, its code, and how many of it there are.
 component ChipLine inherits Rectangle {
     in property <SheetChip> chip;
-    in property <length> art-width: 66px;
+    in property <length> art-width: 56px;
     property <length> slant: self.height * 0.4;
     property <color> ground: root.chip.kind == ChipKind.standard ? Theme.inset.with-alpha(1) : Theme.inset.with-alpha(1).mix(ChipTone.of(root.chip.kind, Theme.text), 0.78);
     property <length> shown-width: root.chip.redrawn ? root.art-width : 56px;
     property <length> shown-height: root.shown-width * 6 / 7;
-    property <length> count-x: self.width - 30px;
-    property <length> code-x: root.count-x - 18px;
-    property <length> element-x: root.code-x - 20px;
+    property <length> count-x: self.width - 25px;
+    property <length> code-x: root.count-x - 15px;
+    property <length> element-x: root.code-x - 18px;
     background: root.ground;
     clip: true;
     Image {
@@ -613,9 +615,18 @@ component ChipLine inherits Rectangle {
         }
     }
 
+    Image {
+        x: root.art-width + 4px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        source: root.chip.icon;
+        image-rendering: pixelated;
+    }
+
     Text {
-        x: root.art-width + 6px;
-        width: max(0px, root.element-x - 4px - self.x);
+        x: root.art-width + 25px;
+        width: max(0px, root.element-x - 3px - self.x);
         text: root.chip.name;
         color: ChipTone.of(root.chip.kind, Theme.text);
         font-family: Theme.body;
@@ -636,7 +647,7 @@ component ChipLine inherits Rectangle {
     Text {
         x: root.code-x;
         y: CodeText.drop(root.chip.code) * self.font-size;
-        width: 18px;
+        width: 15px;
         height: parent.height;
         text: root.chip.code;
         color: Theme.code;
@@ -649,7 +660,7 @@ component ChipLine inherits Rectangle {
 
     Text {
         x: root.count-x;
-        width: 26px;
+        width: 21px;
         text: "×\{root.chip.copies}";
         color: root.chip.copies > 1 ? Theme.text : Theme.dim;
         font-family: Theme.mono;
@@ -1542,7 +1553,7 @@ export component BuildOverview inherits Rectangle {
         y: root.chips-y + mod(i, max(1, root.column)) * root.chip-pitch;
         width: root.chip-width;
         height: root.chip-pitch - 3px;
-        art-width: root.single ? 66px : 44px;
+        art-width: root.single ? 56px : 28px;
         chip: chip;
     }
 }

@@ -110,11 +110,12 @@ fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> 
     for (entry, chip) in folder.chips.iter().enumerate() {
         let Some(chip) = *chip else { continue };
         let at = out.iter().position(|(of, _)| *of == chip).unwrap_or_else(|| {
-            let redrawn = shell.face_width(66.0).and_then(|w| kit.pictures.redrawn(chip.id, w));
+            let redrawn = shell.face_width(56.0).and_then(|w| kit.pictures.redrawn(chip.id, w));
             let line = SheetChip {
                 redrawn: redrawn.is_some(),
                 art: redrawn.unwrap_or_else(|| kit.pictures.art(chip.id)),
                 focus: kit.pictures.dimming_focus(chip.id),
+                icon: kit.pictures.icon(chip.id),
                 name: names.chip(chip.id).into(),
                 kind: kind(kit.content().chip(chip.id).class),
                 element: kit.pictures.chip_element(chip.id, words.element),
