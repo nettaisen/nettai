@@ -597,18 +597,18 @@ fn the_strip_says_the_turn() {
     let turn = |p: &Player| item(p, |i| i.kind == Kind::Clock).unwrap().value;
     let clock = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.on, i.dim)).unwrap();
     until(&mut p, "the strip", |p| item(p, |i| i.kind == Kind::Clock).is_some());
-    let left = |p: &Player| item(p, |i| i.kind == Kind::Clock).map(|i| (i.turns_left, i.hidden)).unwrap();
-    assert_eq!((p.battle().round.turn, turn(&p), left(&p)), (0, 1, (15, false)), "before the first custom screen");
+    let left = |p: &Player| item(p, |i| i.kind == Kind::Clock).unwrap().turns_left;
+    assert_eq!((p.battle().round.turn, turn(&p), left(&p)), (0, 1, 15), "before the first custom screen");
     until(&mut p, "the custom screen", chooses);
     assert_eq!((clock(&p), turn(&p), gauge(&p)), ((true, false), 1, 0));
     click(&mut p, Target::Slot(OK_SLOT));
     until(&mut p, "the choice sent", |p| item(p, |i| i.kind == Kind::Waiting).is_some());
-    assert_eq!((clock(&p), left(&p)), ((true, true), (15, false)));
-    // (Hidden while the turn's banner is up, and only then the turn has begun.)
+    assert_eq!((clock(&p), left(&p)), ((true, true), 15));
+    // (The turn has begun only as its banner is up.)
     until(&mut p, "the turn's banner", |p| says(p).is_some());
-    assert_eq!((says(&p), left(&p)), (Some(Announcement::Turn(1)), (0, true)));
+    assert_eq!((says(&p), left(&p)), (Some(Announcement::Turn(1)), 0));
     until(&mut p, "the fight", |p| fights(p) && says(p).is_none());
-    assert_eq!(left(&p), (0, false));
+    assert_eq!(left(&p), 0);
     assert_eq!((clock(&p), turn(&p)), ((false, false), 1));
     assert!(gauge(&p) > 0);
 }
@@ -691,11 +691,11 @@ fn the_last_turn_is_timed() {
         }
         assert_eq!((said, filled), ((0..=10).rev().collect(), LAST_TURN), "{game}");
         // The time up, the judge as its numbers roll and as they stand, and the ruling: one after another, with nothing
-        // between them, and the strip gone.
+        // between them, and the strip as the time up left it.
         let mut told: Vec<Announcement> = Vec::new();
         while p.battle().round.mode == mode::FIGHTING {
             let now = says(&p);
-            assert!(strip(&p).0.hidden && item(&p, |i| i.kind == Kind::Custom).is_none(), "{game}");
+            assert!((strip(&p).0.seconds, strip(&p).1.value) == (0, LAST_TURN) && item(&p, |i| i.kind == Kind::Custom).is_none(), "{game}");
             match (now, told.last_mut()) {
                 (Some(Announcement::Judge { rolls: true, .. }), Some(Announcement::Judge { rolls: true, .. })) => {}
                 (Some(now), last) if last.as_deref() != Some(&now) => told.push(now),
@@ -1100,7 +1100,7 @@ fn a_beast_hides_the_deck() {
             assert!(!has(&p, Kind::Gauge) && !has(&p, Kind::Clock));
             assert_eq!(has(&p, Kind::Next), room.touch);
             until(&mut p, "its end", |p| !p.battle().hud_hidden.gauge);
-            assert!(has(&p, Kind::Me) && has(&p, Kind::Foe) && has(&p, Kind::Next) && item(&p, |i| i.kind == Kind::Gauge).is_some_and(|i| !i.hidden));
+            assert!(has(&p, Kind::Me) && has(&p, Kind::Foe) && has(&p, Kind::Next) && has(&p, Kind::Gauge));
         }
     }
 }
@@ -1321,12 +1321,11 @@ fn a_folded_modifier_is_not_over_the_navi() {
     }
 }
 
-/// The strip goes as the round is decided, the last turn's time up, and
-/// doesn't come back with the finished turn once the round has ended.
+/// The strip stays as it is once the round is decided, the last turn's time up.
 #[test]
-fn the_strip_stays_away_once_the_round_is_over() {
+fn the_strip_stays_once_the_round_is_over() {
     let mut p = player("exe6", &PLAIN, "", WIDE);
-    let hidden = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Gauge | Kind::Clock)).all(|i| i.hidden);
+    let strip = |p: &Player| p.deck_items().into_iter().filter(|i| matches!(i.kind, Kind::Gauge | Kind::Clock)).collect::<Vec<_>>();
     while !p.battle().is_decided() {
         if chooses(&p) {
             sends(&mut p);
@@ -1337,9 +1336,10 @@ fn the_strip_stays_away_once_the_round_is_over() {
         }
     }
     assert!(p.battle().late_turns(), "time ran out");
-    let mut ended = 0;
+    let (mut ended, was) = (0, strip(&p));
+    assert_eq!(was.len(), 2);
     for tick in 0..600 {
-        assert!(hidden(&p), "{tick} ticks after");
+        assert_eq!(strip(&p), was, "{tick} ticks after");
         ended += u32::from(p.battle().round.top == nettai_battle::battle::top::END);
         p.tick(Keys::empty());
     }
@@ -1352,10 +1352,10 @@ fn the_strip_stays_away_once_the_round_is_over() {
 fn the_strip_changes_with_the_banner() {
     for game in ["exe4", "exe5", "exe6"] {
         let mut p = player(game, &PLAIN, "", WIDE);
-        let mut said: Vec<(i32, u8, bool)> = Vec::new();
+        let mut said: Vec<(i32, u8)> = Vec::new();
         while p.battle().round.turn < 4 {
             if let Some(clock) = item(&p, |i| i.kind == Kind::Clock) {
-                let now = (if clock.turns_left > 0 { 0 } else { clock.value }, clock.turns_left, clock.hidden);
+                let now = (if clock.turns_left > 0 { 0 } else { clock.value }, clock.turns_left);
                 if said.last() != Some(&now) {
                     said.push(now);
                 }
@@ -1368,7 +1368,7 @@ fn the_strip_changes_with_the_banner() {
                 assert!(p.tick(Keys::empty()), "{game}");
             }
         }
-        let turn = |n: i32| [(0, 16 - n as u8, false), (n, 0, true), (n, 0, false)];
+        let turn = |n: i32| [(0, 16 - n as u8), (n, 0)];
         assert_eq!(said, [turn(1), turn(2), turn(3)].concat(), "{game}");
     }
 }

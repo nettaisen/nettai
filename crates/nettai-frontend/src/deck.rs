@@ -31,8 +31,6 @@ const HAND: usize = 8;
 const STRIP_GAP: f32 = 8.0;
 /// How wide that warning is.
 const WARNING: f32 = 28.0;
-/// How high the gauge is upright, without the turn's tab.
-const BAR_UPRIGHT: f32 = 20.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
 /// The gauge's full count.
@@ -231,9 +229,6 @@ pub struct Item {
     /// The clock's and the gauge's: the turn hasn't begun, and with it this
     /// many are left (0: it has, or there is no last turn).
     pub turns_left: u8,
-    /// The clock's and the gauge's: they don't show, a banner is up or the
-    /// round is decided.
-    pub hidden: bool,
 }
 
 impl Item {
@@ -271,7 +266,6 @@ impl Item {
             tone: 0,
             last: false,
             turns_left: 0,
-            hidden: false,
         }
     }
 }
@@ -398,8 +392,8 @@ impl Room {
                 Places {
                     me: at(x, 18.0, 230.0, 54.0),
                     foe: at(x + 1152.0 - 230.0, 18.0, 230.0, 54.0),
-                    // (From plate to plate, a tab for the turn in its middle.)
-                    strip: at(x + 230.0, 18.0, 1152.0 - 2.0 * 230.0, 34.0),
+                    // (From plate to plate.)
+                    strip: at(x + 230.0, 18.0, 1152.0 - 2.0 * 230.0, 26.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
                     cards: at(x, h - 138.0, 1020.0 - end, 114.0),
                     gap: 7.0,
@@ -431,7 +425,7 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 188.0, 40.0),
                     foe: at(w - m - 188.0, 10.0, 188.0, 40.0),
-                    strip: at(m + 188.0, 10.0, w - 2.0 * (m + 188.0), 28.0),
+                    strip: at(m + 188.0, 10.0, w - 2.0 * (m + 188.0), 23.0),
                     custom: at(m, h - 114.0, 108.0, 100.0),
                     cards,
                     gap: 5.0,
@@ -462,7 +456,7 @@ impl Room {
                 Places {
                     me: at(m, 10.0, 172.0, 42.0),
                     foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
-                    strip: at(m, 57.0, w - 2.0 * m, 27.0),
+                    strip: at(m, 58.0, w - 2.0 * m, 22.0),
                     // (These three the fight's: `Places::in_fight`.)
                     custom: Place::default(),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
@@ -529,8 +523,8 @@ impl Room {
     pub fn warning(&self) -> Place {
         let strip = self.places(0).strip;
         match self.shape {
-            Shape::Upright => Place::new(strip.x, strip.y, WARNING, BAR_UPRIGHT),
-            _ => Place::new(strip.right() - STRIP_GAP - WARNING, strip.bottom() - 7.0, WARNING, 22.0),
+            Shape::Upright => Place::new(strip.x, strip.y, WARNING, strip.h),
+            _ => Place::new(strip.right() - STRIP_GAP - WARNING, strip.bottom() + 5.0, WARNING, 22.0),
         }
     }
 
@@ -599,7 +593,7 @@ impl Places {
                 (self.cards.x, self.cards.w) = (from, self.buster.x - 12.0 - from);
             }
             // (A tab at the gauge's foot.)
-            _ => self.custom = Place::new(self.strip.middle().0 - 66.0, self.strip.bottom() + 1.0, 132.0, TAB),
+            _ => self.custom = Place::new(self.strip.middle().0 - 66.0, self.strip.bottom(), 132.0, TAB),
         }
         self
     }
@@ -754,11 +748,15 @@ impl Deck {
             out.push(Item::new(Kind::SwitchesLeft, places.switches_left));
         }
         let gauge = b.gauge_for(side) as i32;
-        let fills = p.is_none() && b.gauge.enabled && !b.hud_hidden.gauge;
+        // (Once the round is decided it stays as it is.)
+        let decided = b.is_decided();
+        let says = b.announcement_for(side);
+        let fills = p.is_none() && (b.gauge.enabled || decided) && !b.hud_hidden.gauge;
         // (The last turn has no custom screen after it: its fight is timed,
         // and the gauge fills for nothing. The timer is set as it starts.)
         let last = b.late_turns();
-        let timed = last && p.is_none() && b.fight.turn_timer > 0;
+        let over = decided || says.is_some_and(Announcement::ends_battle);
+        let timed = last && p.is_none() && (b.fight.turn_timer > 0 || over);
         let left = i32::from(b.fight.turn_timer.saturating_sub(TIME_UP));
         let (value, most) = match fills {
             // (Up, as the gauge goes, to Time up.)
@@ -778,17 +776,15 @@ impl Deck {
             mode::CUSTOM => b.round.turn > 0,
             m => m == mode::FADE_OUT,
         };
-        let turns_left = if begun && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
-        let says = b.announcement_for(side);
-        let hidden = says.is_some() || b.is_decided() || bare;
-        // (Not there at all while a beast plays: a banner's sweep isn't for it.)
+        let turns_left = if (begun || over) && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
+        // (Not there while a beast plays.)
         if !bare {
-            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, hidden, ..Item::new(Kind::Gauge, places.strip) });
+            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, ..Item::new(Kind::Gauge, places.strip) });
         }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
         // (Upright the button is clear of a banner.)
-        let covered = bare || hidden && self.room.shape != Shape::Upright;
+        let covered = bare || (says.is_some() || decided) && self.room.shape != Shape::Upright;
         if p.is_none() && !covered && (ready || !self.room.tabbed()) {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
@@ -796,7 +792,7 @@ impl Deck {
         // the first turn already.)
         let seconds = if timed { b.fight.turn_timer / 60 } else { 0 };
         if !bare {
-            out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, hidden, seconds, fresh: ready, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
+            out.push(Item { value: turn as i32, on: p.is_some(), dim: sent, last, turns_left, seconds, most: if timed { LAST_TURN } else { 0 }, ..Item::new(Kind::Clock, places.strip) });
         }
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.menu));

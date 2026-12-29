@@ -1,9 +1,8 @@
-//! What the deck's banners are drawn as, and the strip at the top, on their way (docs/design/battle-deck.md, "The
+//! What the deck's banners are drawn as on their way (docs/design/battle-deck.md, "The
 //! banners"): each sweeps in from a side and out again behind a lit edge, over the one before it. None of it holds
 //! the battle up: a banner comes as the battle's does, and this is how it is drawn.
 
 use nettai_battle::perspective::Announcement;
-use nettai_frontend::deck::{Item, Kind};
 use nettai_ui::{BandEdge, BandTone};
 use std::time::Duration;
 use web_time::Instant;
@@ -31,42 +30,6 @@ fn left(says: Announcement, gone: Instant, now: Instant, motion: bool) -> f32 {
     // (Slow at both its ends.)
     let t = (now.saturating_duration_since(gone).as_secs_f32() / END_LEAVE.as_secs_f32()).min(1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-/// The strip at the top (the gauge and the turn on it): it sweeps out as a banner comes and in again after.
-#[derive(Default)]
-pub struct Strip {
-    /// Whether it is hidden, and since when.
-    hidden: Option<(bool, Instant)>,
-    /// Its items as they were last there.
-    was: Vec<Item>,
-}
-
-impl Strip {
-    /// Leaves in `items` the strip's as they are drawn now (none once it is gone), and says the part of its width that
-    /// shows.
-    pub fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> (f32, f32) {
-        let its = |i: &Item| matches!(i.kind, Kind::Gauge | Kind::Clock);
-        let hidden = items.iter().any(|i| its(i) && i.hidden);
-        let since = match self.hidden {
-            Some((was, since)) if was == hidden => since,
-            // (As the battle opens it is there, or not, at once.)
-            None => now.checked_sub(SWEEP).unwrap_or(now),
-            Some(_) => now,
-        };
-        self.hidden = Some((hidden, since));
-        if !hidden {
-            self.was = items.iter().filter(|i| its(i)).copied().collect();
-            return (0.0, eased(since, SWEEP, now, motion));
-        }
-        let gone = eased(since, LEAVE, now, motion);
-        items.retain(|i| !its(i));
-        if gone < 1.0 {
-            // (What it last said, not what it would say now.)
-            items.extend(self.was.iter().copied());
-        }
-        (gone, 1.0)
-    }
 }
 
 /// A banner as it is drawn: the part of the window's width that shows of it.
@@ -275,26 +238,5 @@ mod tests {
         assert_eq!((both.len(), edges.len(), Some(both[0].says)), (2, 0, draw));
         assert!(both[1].push > 0.5 && both[1].push < 1.0);
         assert_eq!(bands.follow(draw, at + SWEEP, true).0.len(), 1);
-    }
-
-    /// The strip is there from the start, leaves saying what it said, and comes back with what it says then.
-    #[test]
-    fn the_strip_leaves_for_a_banner() {
-        let clock = |value, hidden| vec![Item { value, hidden, ..Item::of(Kind::Clock) }];
-        let start = Instant::now();
-        let mut strip = Strip::default();
-        let mut items = clock(2, false);
-        assert_eq!(strip.follow(&mut items, start, true), (0.0, 1.0));
-        items = clock(3, true);
-        assert_eq!(strip.follow(&mut items, start, true), (0.0, 1.0));
-        assert_eq!(items[0].value, 2);
-        items = clock(3, true);
-        strip.follow(&mut items, start + LEAVE, true);
-        assert!(items.is_empty());
-        items = clock(3, false);
-        let back = start + SWEEP * 4;
-        assert_eq!(strip.follow(&mut items, back, true), (0.0, 0.0));
-        assert_eq!(items[0].value, 3);
-        assert_eq!(strip.follow(&mut items, back + SWEEP, true), (0.0, 1.0));
     }
 }

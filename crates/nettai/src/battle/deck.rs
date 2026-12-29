@@ -2,7 +2,7 @@
 //! (`nettai_frontend::deck`), with the names, the pictures and the controls the window draws each item with; the
 //! mouse's and a finger's presses on it; and the places of the keys of the fight's pad for the fingers.
 
-use super::bands::{self, Band, Bands, Strip, judged, tone};
+use super::bands::{self, Band, Bands, judged, tone};
 use super::dimming::{DimmingBand, Shown};
 use crate::builds::Kit;
 use crate::builds::portraits::Whose;
@@ -36,7 +36,6 @@ pub struct DeckState {
     shown: Rc<VecModel<DeckItem>>,
     made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool)>,
     glides: Glides,
-    strip: Strip,
     bands: Bands,
     /// The banners as the window has them.
     banded: Vec<Band>,
@@ -119,7 +118,7 @@ const FULL_SYNCHRO: &str = "full_synchro";
 
 /// What an HP plate shows of its navi.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Plated {
+pub(super) struct Plated {
     of: Option<(NaviHandle, FormHandle)>,
     /// Its emotion, by its name in the game's rules: the player's own, or what the field shows of the other player's.
     mood: String,
@@ -132,9 +131,12 @@ impl Plated {
 }
 
 /// What the plate of side `side` shows to side `viewer`'s player. Of the other player's emotions the field shows one: Full
-/// Synchro, by the aura round its navi, while that is seen.
-fn plated(b: &Battle, side: u8, viewer: u8) -> Plated {
-    let mood = if side == viewer {
+/// Synchro, by the aura round its navi, while that is seen. A navi deleted as the round is decided has none: its plate stays
+/// as it `was`.
+pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
+    let mood = if b.player(side).is_none() {
+        was.mood.as_str()
+    } else if side == viewer {
         emotion_name(b, side)
     } else {
         let actor = b.player(side).and_then(|r| b.objects.get(r).actor);
@@ -205,8 +207,6 @@ struct Moved {
     dx: f32,
     dy: f32,
     shows: f32,
-    /// The part of its width that shows (the strip's).
-    part: (f32, f32),
     over: bool,
     down: bool,
 }
@@ -529,9 +529,8 @@ impl DeckState {
         view.set_hand(items.iter().any(|i| on(self.over, i)));
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
-        let plates = [plated(player.battle(), side, side), plated(player.battle(), side ^ 1, side)];
+        let plates = [(side, 0), (side ^ 1, 1)].map(|(of, k)| plated(player.battle(), of, side, &self.plates[k]));
         let replated = std::mem::replace(&mut self.plates, plates.clone()) != plates;
-        let part = self.strip.follow(&mut items, made.now, made.motion);
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
@@ -547,7 +546,7 @@ impl DeckState {
                 Kind::CounterHit(_) => (i, (0.0, 0.0, 1.0 - gone[2])),
                 _ => (i, moved),
             })
-            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, part: if matches!(i.kind, Kind::Gauge | Kind::Clock) { part } else { (0.0, 1.0) }, over: !room.touch && on(self.over, i), down: on(self.down, i) })
+            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) })
             .collect();
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
@@ -561,7 +560,6 @@ impl DeckState {
             let mut item = self.item(b, side, item, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
-            (item.from, item.to) = moved.part;
             now[row] = item;
         }
         for (row, item) in now.into_iter().enumerate() {

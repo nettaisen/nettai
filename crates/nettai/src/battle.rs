@@ -1151,6 +1151,42 @@ mod tests {
         battle_of(content, driver)
     }
 
+    /// The player's navi deleted, its plate stays as it was: there is no navi to ask for its emotion.
+    #[test]
+    fn a_deleted_navis_plate_stays_as_it_was() {
+        use nettai_frontend::driver::{InFight, OnCustomScreen, Opponent};
+        for content in [nettai_match::testing::exe4_content(), nettai_match::testing::exe5_content(), nettai_match::testing::exe6_content()] {
+            let m = nettai_match::pick::live(&content, content.game(), 11, None).unwrap();
+            let mut first = m.round(&content, 11);
+            first.navi_stats[0].hp = 1;
+            let folders = [0, 1].map(|side| m.sides[side].folder(&content).saved().unwrap());
+            let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
+            let mut b = battle_of(&content, LivePlayer::against(Set::new(content.clone(), first, folders), opponent, 11));
+            let mut plates = [deck::Plated::default(), deck::Plated::default()];
+            while b.stage.player.battle().player(0).is_none() {
+                frame(&mut b, Keys::empty());
+            }
+            let mut gone = 0;
+            for tick in 0..20_000 {
+                let battle = b.stage.player.battle();
+                let now = [0, 1].map(|side| deck::plated(battle, side, 0, &plates[side as usize]));
+                if battle.player(0).is_none() {
+                    assert_eq!(now[0], plates[0], "{}", content.game());
+                    gone += 1;
+                }
+                plates = now;
+                if gone > 60 {
+                    break;
+                }
+                // (The hand sent, and in the fight only stood in.)
+                let choosing = battle.round.mode == nettai_battle::battle::mode::CUSTOM;
+                let key = if tick % 16 < 2 { Keys::START } else if tick % 16 == 8 { Keys::A } else { Keys::empty() };
+                frame(&mut b, if choosing { key } else { Keys::empty() });
+            }
+            assert!(gone > 0, "{}: the navi wasn't deleted: turn {}, {} HP", content.game(), b.stage.player.battle().round.turn, b.stage.player.battle().stats[0].hp);
+        }
+    }
+
     /// A practice battle of what `driver` plays, as the shell has one, with sound, drawn on a background that
     /// scrolls (`testing::scrolling_background`).
     fn battle_of(content: &std::sync::Arc<nettai_battle::Content>, driver: LivePlayer) -> Battle {

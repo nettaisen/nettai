@@ -430,6 +430,29 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             );
             shot(add, name);
         }
+        // (And EXE6's Beast Out, a turn of it and the next: what is left of it is told.)
+        for (custom, name) in [("beast-custom", "beast0"), ("beast-custom1", "beast1")] {
+            add(
+                SETTLE,
+                Box::new(|_, app, _| {
+                    let mut app = app.borrow_mut();
+                    let Some(b) = app.shell.battle.as_mut() else { return };
+                    let player = &mut b.stage.player;
+                    player.set_training(nettai_frontend::driver::Training { full_gauge: true, ..Default::default() });
+                    for tick in 0..2_000 {
+                        if player.deck_items().iter().any(|i| i.kind == Kind::Ok && !i.dim) {
+                            break;
+                        }
+                        player.tick(if tick % 8 < 2 { Keys::L } else { Keys::empty() });
+                    }
+                }),
+            );
+            shot(add, custom);
+            add(SETTLE, click(|i| matches!(i.kind, Kind::Button(_)) && !i.dim, 0));
+            add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+            add(9000, Box::new(|_, _, _| {}));
+            shot(add, name);
+        }
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

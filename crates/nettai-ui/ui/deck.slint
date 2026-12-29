@@ -101,9 +101,6 @@ export struct DeckItem {
     moody: bool,
     mood-line: color,
     mood-ink: color,
-    // The part of its width that shows (the strip's, on its way).
-    from: float,
-    to: float,
     // The key and the controller's button that do it, where the player has them.
     key: string,
     pad: PadInput,
@@ -1716,7 +1713,7 @@ component CounterHit inherits Rectangle {
 }
 
 // The strip at the top: the custom gauge, from one plate to the other (upright in a row of its own), lit whole once it is
-// full, and the tab in its middle on which the turn is written (`Clock`). While the player chooses, arrows light in turn toward
+// full, with the turn written over its middle (`Clock`), what fills it going by behind. While the player chooses, arrows light in turn toward
 // the turn; once they have, the arrows are dim and still.
 component Gauge inherits Rectangle {
     in property <DeckItem> item;
@@ -1724,9 +1721,8 @@ component Gauge inherits Rectangle {
     property <bool> ready: root.full >= 1 && !root.item.last;
     property <color> lit: Plates.lit;
     property <color> deep: #0f8f46;
-    // (Upright it touches no plate.)
-    property <bool> apart: root.height < 28px;
-    property <length> bar: root.height - (root.apart ? 7px : root.height * 0.355);
+    // (Upright, where it is lowest, it touches no plate.)
+    property <bool> apart: root.height < 23px;
     property <color> line: root.item.last ? Theme.bad : root.ready ? root.lit : root.item.on && !root.item.dim ? Theme.action : root.item.on ? Theme.line : Plates.edge;
     animate line {
         duration: Theme.quick;
@@ -1734,7 +1730,7 @@ component Gauge inherits Rectangle {
     Rectangle {
         y: 0;
         width: parent.width;
-        height: root.bar;
+        height: 100%;
         clip: true;
         background: root.ready ? root.deep : Plates.ink;
         // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and round.)
@@ -1749,6 +1745,22 @@ component Gauge inherits Rectangle {
             fill: root.lit;
             commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z";
         }
+        // (Clear under the turn, leaning as they do.)
+        if root.ready: turn-ground := Path {
+            property <float> lean: self.height / 1px * 0.75;
+            x: (parent.width - self.width) / 2;
+            width: 116px;
+            height: parent.height;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            fill: root.deep;
+            MoveTo { x: turn-ground.lean; y: 0; }
+            LineTo { x: turn-ground.width / 1px; y: 0; }
+            LineTo { x: turn-ground.width / 1px - turn-ground.lean; y: turn-ground.height / 1px; }
+            LineTo { x: 0; y: turn-ground.height / 1px; }
+            Close { }
+        }
+
         if !root.ready: Rectangle {
             x: 0;
             width: parent.width * root.full;
@@ -1760,15 +1772,17 @@ component Gauge inherits Rectangle {
             }
         }
         if root.item.on: Rectangle {
-            // (From clear of the words, as many as there is room for.)
-            property <length> clear: tab.width / 2 + 8px;
-            property <int> each: clamp(floor((self.width / 2 - self.clear - 2px) / 14px), 0, 12);
+            // (From clear of the words to the bar's ends, as many as there is room for.)
+            property <length> clear: root.item.turns-left > 0 ? 82px : 58px;
+            property <length> room: self.width / 2 - self.clear - 6px;
+            property <int> each: max(0, floor((self.room - 7px) / 14px) + 1);
+            property <length> step: self.each > 1 ? (self.room - 7px) / (self.each - 1) : 14px;
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
             property <float> at: mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1;
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);
                 property <bool> right: mod(i, 2) == 1;
-                x: parent.width / 2 + (self.right ? parent.clear + self.out * 14px : -7px - parent.clear - self.out * 14px);
+                x: parent.width / 2 + (self.right ? parent.clear + self.out * parent.step : -7px - parent.clear - self.out * parent.step);
                 y: (parent.height - self.height) / 2;
                 width: 7px;
                 height: 12px;
@@ -1800,7 +1814,7 @@ component Gauge inherits Rectangle {
     }
 
     Rectangle {
-        y: root.bar - 1.5px;
+        y: parent.height - 1.5px;
         width: parent.width;
         height: 1.5px;
         background: root.line;
@@ -1809,19 +1823,9 @@ component Gauge inherits Rectangle {
     if root.apart: Rectangle {
         y: 0;
         width: parent.width;
-        height: root.bar;
+        height: 100%;
         border-width: 1.5px;
         border-color: root.line;
-    }
-
-    tab := HangTab {
-        x: (parent.width - self.width) / 2;
-        width: root.height >= 34px ? 140px : 122px;
-        height: 100%;
-        lean: root.height * 0.41;
-        thick: 1.5px;
-        background: Plates.ink;
-        line: root.line;
     }
 }
 
@@ -1845,13 +1849,12 @@ component SweepEdge inherits Rectangle {
 component Clock inherits Rectangle {
     in property <DeckItem> item;
     Line {
-        x: (parent.width - self.width) / 2;
-        // (As wide as the tab is at its foot.)
-        width: root.height >= 34px ? 108px : 94px;
-        height: parent.height - 1px;
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
         text: I18n.upper(root.item.turns-left > 0 ? (root.item.turns-left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.item.turns-left)) : !root.item.last ? @tr("Turn {}", root.item.value) : root.item.on || root.item.most == 0 ? @tr("Final turn") : root.item.seconds > 0 ? @tr("Final turn: {}", root.item.seconds) : @tr("Time up"));
-        color: !root.item.on ? (root.item.fresh ? Plates.lit : Theme.text) : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
-        size: root.height >= 34px ? 17px : 14px;
+        color: !root.item.on ? Theme.text : root.item.dim ? Theme.muted : root.item.last ? Theme.bad : Theme.action;
+        size: root.height >= 26px ? 16px : 14px;
         font-weight: Theme.display-bold;
         horizontal-alignment: center;
     }
@@ -1963,7 +1966,7 @@ component SwitchPiece inherits Rectangle {
             x: root.from;
             y: root.height - root.bar - 5px;
             width: parent.width - root.from - 9px;
-            height: root.bar;
+            height: 100%;
             visible: root.item.most > 0;
             item: root.item;
         }
@@ -2620,30 +2623,11 @@ export component DeckPiece inherits Rectangle {
     if root.kind == DeckKind.telop: Telop {
         item: root.item;
     }
-    if root.kind == DeckKind.gauge || root.kind == DeckKind.clock: Rectangle {
-        property <bool> part: root.item.from > 0 || root.item.to < 1;
-        Rectangle {
-            x: root.item.from * parent.width;
-            width: max(0, root.item.to - root.item.from) * parent.width;
-            clip: parent.part;
-            Rectangle {
-                x: -parent.x;
-                width: root.width;
-                if root.kind == DeckKind.gauge: Gauge {
-                    item: root.item;
-                }
-                if root.kind == DeckKind.clock: Clock {
-                    item: root.item;
-                }
-            }
-        }
-
-        if self.part && root.kind == DeckKind.clock: SweepEdge {
-            at: (root.item.from > 0 ? root.item.from : root.item.to) * root.width;
-            right: true;
-            tone: root.item.last ? Theme.bad : Theme.cursor;
-            reach: min(60px, self.at);
-        }
+    if root.kind == DeckKind.gauge: Gauge {
+        item: root.item;
+    }
+    if root.kind == DeckKind.clock: Clock {
+        item: root.item;
     }
     if root.kind == DeckKind.direction: CrossKey {
         button: root.item.value;

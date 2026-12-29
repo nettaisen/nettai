@@ -1,7 +1,7 @@
 # The battle deck
 
 A battle's controls round its picture, always there: the custom screen's chips and buttons, OK, the custom gauge, each
-side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out but the strip at the top, for a banner. The user chose it from
+side's HP, and in the fight the hand and (by touch) a pad. Nothing of it slides in or out for a banner. The user chose it from
 mockups on 2026-12-25 ("i like always on deck"). It is the app's battle layout from the start; Settings → Enhancements →
 Battle layout (`battle_deck`) calls it Modern, and Classic has the game's own screens in its place, as they were (with
 Mouse and touch, a setting of theirs alone: the deck always takes both).
@@ -36,9 +36,9 @@ netplay and the games' content know nothing of it: two players can each have eit
   Full Synchro the head is in blues but for its eyes. The opponent's plate shows only what the field does of theirs, Full
   Synchro while its aura is seen. The opponent's name isn't on the battle at all. The turns left in beast form
   are diamonds by the head, hollow as they are spent, as a party's switches are.
-- **The strip at the top** is the custom gauge, joined to both plates, with the turn on a tab hung from its middle; upright
+- **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
-  empty and the strip in OK's color, arrows lighting toward the turn, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
+  empty and the strip in OK's color, arrows lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
   Until a turn has begun it says how many are left with it ("13 turns left", the last in red), its banner saying its
   number next. A match's last turn is Final turn, in red: the strip fills with its fight's time, the seconds left on it, up to
   Time up. The fight has no Custom, as the game's gauge opens nothing there.
@@ -146,9 +146,8 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
   winner's comes with the match's result.
 - **Time up, the judge and the result have one place** (`Announcement::ends_battle`): across the field, a
   little over half as high as it is, on its middle or a little over the window's, whichever is higher; each over the one before it. The battle is dark behind them (`DeckView.end-shade`), as nobody plays any more.
-- **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
-  with what the gauge has filled meanwhile. By touch the menu's button stays; upright so does the
-  Custom button, which no band is over.
+- **The strip stays** while one is up, as the plates do, and once the round is decided it stays as it was then. Custom is
+  hidden, but upright, where no band is over its button.
 - **The emotion stays** on the plate after a round is decided, where the game's goes with its result.
 - With **Reduce motion** they are there and gone at once.
 

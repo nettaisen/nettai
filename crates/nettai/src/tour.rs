@@ -69,8 +69,9 @@ fn walks(part: &str) -> bool {
 /// How long a step is given to be drawn before the next: a few frames.
 const SETTLE: u64 = 260;
 
-/// The sizes walked, in points: the reference window, and a phone held upright.
-const SIZES: [(&str, u32, u32); 2] = [("desktop", 1280, 800), ("phone", 390, 800)];
+/// The sizes walked, in points: the reference window, and a phone held upright; and one held sideways, at a scale of
+/// 200, where it is asked for.
+const SIZES: [(&str, u32, u32); 3] = [("desktop", 1280, 800), ("phone", 390, 800), ("sideways", 1688, 780)];
 
 /// A shot's place in a pair: the first is kept, and the second compared with it (they may differ only inside
 /// the controls the step between them touched, and the cursor around them).
@@ -220,7 +221,7 @@ fn walk_all(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
         .collect();
     let sizes: Vec<(&str, u32, u32)> = SIZES
         .into_iter()
-        .filter(|(name, ..)| asked("NETTAI_TOUR_SIZES").is_none_or(|l| l.iter().any(|a| a == name)))
+        .filter(|(name, ..)| asked("NETTAI_TOUR_SIZES").map_or(*name != "sideways", |l| l.iter().any(|a| a == name)))
         .collect();
 
     let mut steps: Vec<(u64, Step)> = Vec::new();
