@@ -1,0 +1,238 @@
+// The pages a battle's menu opens over itself: the settings a player may want in a battle, and the controls. The match
+// menu's (play.slint) and the practice menu's (practice.slint) are these. Their Rust half is
+// src/screens/battle_pages.rs, and what they show is `SettingsView`'s.
+
+import { Theme, I18n } from "../theme.slint";
+import { Control } from "../nav.slint";
+import { Button, ScrollPage, Seg, Select, Slider, Stepper, Value } from "../widgets.slint";
+import { Bindings } from "@tayne/bindings.slint";
+import { SettingsView } from "settings.slint";
+
+// What a battle's menu shows: itself, or one of its pages.
+export enum BattlePage {
+    menu,
+    controls,
+    settings,
+}
+
+export global BattlePages {
+    in property <BattlePage> page;
+    // The panel's title: the page's, or the menu's own.
+    pure public function title(menu: string) -> string {
+        return self.page == BattlePage.controls ? I18n.upper(@tr("Controls")) : self.page == BattlePage.settings ? I18n.upper(@tr("Settings")) : menu;
+    }
+}
+
+// What is bound to each of the battle's buttons, each to change as the Settings screen's controls change
+// (Enter on a row, then add a key or a pad's button or take one away), and RESET CONTROLS beside Back. The match goes on under it
+// and plays by the bindings as they change.
+export component BattleControls inherits Rectangle {
+    // (The rows scroll where the panel is too short for them all, a phone's held sideways: their page's bar is in
+    // the panel's margin, so they are the panel's width either way.)
+    ScrollPage {
+        x: 0;
+        y: 0;
+        width: root.width + 12px;
+        height: max(0px, root.height - 52px);
+        nav: Control.menu-keys-page;
+        content-height: rows.height;
+        rows := Bindings {
+            x: 0;
+            y: 0;
+            width: root.width;
+            nav: Control.menu-keys-binding;
+            names: SettingsView.acts;
+            bindings: SettingsView.bindings;
+            asking: SettingsView.asking;
+            ask: SettingsView.ask;
+            groups: SettingsView.act-groups;
+            keyboard: SettingsView.keyboard;
+            controller: SettingsView.controller;
+            column: 200px;
+        }
+    }
+
+    Button {
+        x: 0;
+        y: root.height - 40px;
+        nav: Control.menu-back;
+        text: I18n.upper(@tr("Back"));
+    }
+
+    Button {
+        x: root.width - self.width;
+        y: root.height - 40px;
+        nav: Control.menu-reset;
+        text: I18n.upper(@tr("Reset controls"));
+    }
+}
+
+// The settings a player may want in a match, as the Settings screen has them: the language, the picture's size,
+// full screen, the graphics enhancements, the sound's two levels and their input delay. Each changes at once, the
+// match's picture and sound with it. On a phone each label is over its control.
+export component BattleSettings inherits Rectangle {
+    // CONTROLS beside Back, where the menu has no item of its own for them.
+    in property <bool> controls;
+    // (Closer together where that has them all in view.)
+    property <length> pitch: Theme.phone ? 66px : clamp((root.height - 52px) / (11 + self.more), 44px, 48px);
+    // The rows Perspective view adds, before Music.
+    property <int> more: Theme.has-perspective ? 1 : 0;
+    // Where a row's control is, under its label on a phone.
+    property <length> below: Theme.phone ? 20px : 0px;
+    property <length> control-x: Theme.phone ? 0px : root.width - 232px;
+    property <length> control-width: Theme.phone ? root.width : 232px;
+    property <length> label-width: Theme.phone ? root.width : root.width - 244px;
+    property <length> label-height: Theme.phone ? 20px : 44px;
+    // (The rows scroll where the panel is too short for them all, as the controls' do.)
+    ScrollPage {
+        x: 0;
+        y: 0;
+        width: root.width + 12px;
+        height: max(0px, root.height - 52px);
+        nav: Control.menu-set-page;
+        content-height: (11 + root.more) * root.pitch;
+        for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art")]: Value {
+            x: 0;
+            y: i * root.pitch;
+            width: root.label-width;
+            height: root.label-height;
+            text: label;
+        }
+
+        if Theme.has-perspective: Value {
+            x: 0;
+            y: 8 * root.pitch;
+            width: root.label-width;
+            height: root.label-height;
+            text: @tr("Perspective view");
+        }
+
+        for label[i] in [@tr("Music"), @tr("Sound effects"), @tr("Input delay")]: Value {
+            x: 0;
+            y: (8 + root.more + i) * root.pitch;
+            width: root.label-width;
+            height: root.label-height;
+            text: label;
+        }
+
+        Select {
+            x: root.control-x;
+            y: root.below + 2px;
+            width: root.control-width;
+            nav: Control.menu-set-language;
+            value: SettingsView.language;
+        }
+
+        Select {
+            x: root.control-x;
+            y: root.pitch + root.below + 2px;
+            width: root.control-width;
+            nav: Control.menu-set-picture;
+            value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 2 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-fullscreen;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.full-screen ? 1 : 0;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 3 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-text;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.sharp-text ? 1 : 0;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 4 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-hud;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.sharp-hud ? 1 : 0;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 5 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-smooth;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.smooth-motion ? 1 : 0;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-fill;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.fill-window ? 1 : 0;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 7 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-chips;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.hd-chip-art ? 1 : 0;
+        }
+
+        if Theme.has-perspective: Seg {
+            x: root.control-x;
+            y: 8 * root.pitch + root.below + 4px;
+            nav: Control.menu-set-perspective;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.perspective ? 1 : 0;
+        }
+
+        Slider {
+            x: root.control-x;
+            y: (8 + root.more) * root.pitch + root.below + 2px;
+            width: root.control-width;
+            nav: Control.menu-set-music;
+            value: SettingsView.music;
+        }
+
+        Slider {
+            x: root.control-x;
+            y: (9 + root.more) * root.pitch + root.below + 2px;
+            width: root.control-width;
+            nav: Control.menu-set-effects;
+            value: SettingsView.effects;
+        }
+
+        Stepper {
+            x: Theme.phone ? 0px : root.width - self.width;
+            y: (10 + root.more) * root.pitch + root.below + 4px;
+            nav: Control.menu-set-delay;
+            value: SettingsView.input-delay;
+            value-width: 48px;
+            numeric: true;
+        }
+    }
+
+    Button {
+        x: 0;
+        y: root.height - 40px;
+        nav: Control.menu-back;
+        text: I18n.upper(@tr("Back"));
+    }
+
+    Button {
+        x: root.width - self.width;
+        y: root.height - 40px;
+        visible: root.controls;
+        enabled: root.controls;
+        nav: root.controls ? Control.menu-controls : Control.none;
+        text: I18n.upper(@tr("Controls"));
+    }
+}

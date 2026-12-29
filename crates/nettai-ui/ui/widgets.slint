@@ -83,6 +83,11 @@ export component Stepper inherits PlainStepper {
     tracking: root.title ? 0.6px : 0px;
 }
 
+// A part of a `Seg` clicked: chosen as `Nav.choose` has it, with the sound its step by the keys has.
+export global Switches {
+    callback chosen(Control, int, int);
+}
+
 // One of two: off and on, enhanced and original; or of three, where it has a third. Taken (Enter), Left and Right
 // choose. The chosen part's tint and underline slide across to another.
 export component Seg inherits Rectangle {
@@ -159,7 +164,7 @@ export component Seg inherits Rectangle {
         enabled: root.enabled;
         clicked => {
             Nav.point(root.nav, root.nav-index);
-            Nav.choose(root.nav, root.nav-index, 0);
+            Switches.chosen(root.nav, root.nav-index, 0);
         }
     }
 
@@ -194,7 +199,7 @@ export component Seg inherits Rectangle {
         enabled: root.enabled;
         clicked => {
             Nav.point(root.nav, root.nav-index);
-            Nav.choose(root.nav, root.nav-index, 1);
+            Switches.chosen(root.nav, root.nav-index, 1);
         }
     }
 
@@ -229,7 +234,7 @@ export component Seg inherits Rectangle {
         enabled: root.enabled;
         clicked => {
             Nav.point(root.nav, root.nav-index);
-            Nav.choose(root.nav, root.nav-index, 2);
+            Switches.chosen(root.nav, root.nav-index, 2);
         }
     }
 }

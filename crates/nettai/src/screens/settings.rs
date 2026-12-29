@@ -2,7 +2,7 @@
 //! Every change is applied and kept at once (`crate::settings`). The About group's SHOW LICENSES opens About in
 //! the page's place (`about`), and Back there comes back to the page.
 //!
-//! The match menu's Settings and Controls pages (`crate::screens::play`) change some of the same in a match: they
+//! The Settings and Controls pages of a battle's menu (`crate::screens::battle_pages`) change some of the same: they
 //! show them by `SettingsView` too ([`show_values`]), change them by the same functions ([`set_language`] and the
 //! rest) and bind the controls by a [`Binding`] of their own.
 
@@ -69,6 +69,33 @@ pub fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
         *switch = on.unwrap_or(!*switch);
         shell.set_enhancements(e);
     }
+}
+
+/// Whether `id` is a graphics enhancement's switch.
+pub fn is_enhancement(id: Control) -> bool {
+    enhancement(&mut Enhancements::default(), id).is_some()
+}
+
+/// Set the sound's two levels, of 100.
+pub fn set_levels(shell: &mut Shell, music: i32, effects: i32) {
+    let [music, effects] = [music, effects].map(|level| level.clamp(0, 100) as u32);
+    (shell.settings.music, shell.settings.effects) = (music, effects);
+    shell.set_sound_levels(music, effects);
+    shell.save_settings();
+}
+
+/// Set the input delay, in frames: a battle being played takes it at once, and Play's lobby shows it.
+pub fn set_input_delay(shell: &mut Shell, delay: i32) {
+    let delay = delay.clamp(0, MAX_INPUT_DELAY as i32) as u32;
+    if delay == shell.settings.input_delay {
+        return;
+    }
+    shell.settings.input_delay = delay;
+    shell.save_settings();
+    if let Some(b) = &mut shell.battle {
+        b.stage.player.set_input_delay(delay);
+    }
+    shell.ui().global::<nettai_ui::PlayView>().set_input_delay(delay as i32);
 }
 
 /// A picture size as the list of sizes says it (1 to [`SIZES`]).
@@ -391,9 +418,7 @@ impl Settings {
     }
 
     fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
-        (shell.settings.music, shell.settings.effects) = (music.min(100), effects.min(100));
-        shell.set_sound_levels(shell.settings.music, shell.settings.effects);
-        shell.save_settings();
+        set_levels(shell, music as i32, effects as i32);
         self.show(shell);
     }
 }
@@ -472,8 +497,7 @@ impl Screen for Settings {
                 shell.sound.play(Cue::Cursor);
             }
             Control::SetDelay => {
-                shell.settings.input_delay = (shell.settings.input_delay as i32 + by).clamp(0, MAX_INPUT_DELAY as i32) as u32;
-                shell.save_settings();
+                set_input_delay(shell, shell.settings.input_delay as i32 + by);
                 self.show(shell);
             }
             _ => {}

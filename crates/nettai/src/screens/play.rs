@@ -71,8 +71,8 @@ use crate::games::Names;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use crate::input::{Action, KeyPress, Scroll, scroll_of};
 use crate::nav::Key;
+use crate::screens::battle_pages::Pages;
 use crate::screens::{Screen, ScreenId, practice, settings};
-use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::{Dialog, Shell};
 use crate::sound::Cue;
 use anypad::Button;
@@ -89,7 +89,7 @@ use nettai_match::ruleset::Rulesets;
 use crate::builds::pictures::{MINE, THEIRS};
 use nettai_render::figures::Leans;
 use nettai_signaling::{ALPHABET, CODE_LENGTH};
-use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, MatchPage, PadButton, PlayBuild, PlayPart, PlayView, VersusCard};
+use nettai_ui::{BattleKind, BuildSheet, Hint, LobbyNote, MatchOutcome, PadButton, PlayBuild, PlayPart, PlayView, VersusCard};
 use session::{Net, Session, Stands, Way};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use tayne::input::Input;
@@ -362,9 +362,8 @@ pub struct Play {
     /// Why the match before ended, for the lobby's line.
     ended: Option<UserError>,
     live: Live,
-    page: MatchPage,
-    /// The match menu's Controls page changing a binding.
-    binding: settings::Binding,
+    /// The match menu's Settings and Controls.
+    pages: Pages,
     peek: bool,
     /// Counted for the UI: each player's turns to ready, the copies.
     ready_seq: i32,
@@ -404,8 +403,7 @@ impl Default for Play {
             agreed: None,
             ended: None,
             live: Live::default(),
-            page: MatchPage::Menu,
-            binding: Default::default(),
+            pages: Pages::default(),
             peek: false,
             ready_seq: 0,
             their_ready_seq: 0,
@@ -915,7 +913,7 @@ impl Play {
         }
         self.stage = Stage::Lobby;
         self.ended = why;
-        self.page = MatchPage::Menu;
+        self.pages.close(shell);
         self.set_peek(shell, false);
         self.show(shell);
     }
@@ -1124,35 +1122,6 @@ impl Play {
         self.show_live(shell);
     }
 
-    fn set_delay(&mut self, shell: &mut Shell, by: i32) {
-        shell.settings.input_delay = (shell.settings.input_delay as i32 + by).clamp(0, MAX_INPUT_DELAY as i32) as u32;
-        shell.save_settings();
-        if let Some(b) = &mut shell.battle {
-            b.stage.player.set_input_delay(shell.settings.input_delay);
-        }
-        shell.ui().global::<PlayView>().set_input_delay(shell.settings.input_delay as i32);
-    }
-
-    fn set_full_screen(&mut self, shell: &mut Shell, on: bool) {
-        settings::set_full_screen(shell, on);
-        self.show_match(shell);
-    }
-
-    fn set_enhancement(&mut self, shell: &mut Shell, id: Control, on: Option<bool>) {
-        settings::set_enhancement(shell, id, on);
-        self.show_match(shell);
-    }
-
-    fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
-        (shell.settings.music, shell.settings.effects) = (music.min(100), effects.min(100));
-        shell.set_sound_levels(shell.settings.music, shell.settings.effects);
-        shell.save_settings();
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
-        view.set_music(shell.settings.music as i32);
-        view.set_effects(shell.settings.effects as i32);
-    }
-
     // ---- What is shown -----------------------------------------------------------------------------------
 
     /// The lobby's own state, told to the UI where it changed: the lobby's, or while the host waits for the other
@@ -1277,21 +1246,8 @@ impl Play {
         });
         view.set_open_match(agreed.open_setups());
         view.set_match_keys(ModelRc::new(VecModel::from(match_keys(shell, &view))));
-        view.set_music(shell.settings.music as i32);
-        view.set_effects(shell.settings.effects as i32);
         view.set_input_delay(shell.settings.input_delay as i32);
-        settings::show_values(shell, &self.binding);
-        view.set_page(self.page);
-    }
-
-    fn set_page(&mut self, shell: &mut Shell, page: MatchPage) {
-        self.page = page;
-        self.binding.stop(shell);
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
-        view.set_page(page);
-        // (The page's main control: the menu's first item, a page's Back.)
-        shell.nav.focus(if page == MatchPage::Menu { Control::MenuResume } else { Control::MenuBack }, 0);
+        self.pages.show(shell);
     }
 
     /// The builds show over the match (Tab or Select held), to be scrolled.
@@ -1730,6 +1686,10 @@ impl Screen for Play {
     }
 
     fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        // (The match's menu's settings and controls; the footer names the controls.)
+        if self.pages.activate(shell, id, index) {
+            return self.show_match(shell);
+        }
         // (The ruleset's page's controls are its own.)
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
@@ -1888,20 +1848,6 @@ impl Screen for Play {
             Control::LobbyLeave => self.leave(shell),
             // ---- The match's menu. (The practice session's beside an invite is Practice's to hear.)
             Control::MenuResume => shell.close_menu(),
-            Control::MenuControls => self.set_page(shell, MatchPage::Controls),
-            Control::MenuSettings => self.set_page(shell, MatchPage::Settings),
-            Control::MenuBack => self.set_page(shell, MatchPage::Menu),
-            Control::MenuSetDelay => {}
-            // (The settings and the controls as the Settings screen changes them.)
-            Control::MenuSetLanguage => settings::pick_language(shell, id),
-            Control::MenuSetPicture => settings::pick_picture_size(shell, id),
-            Control::MenuSetFullscreen => self.set_full_screen(shell, !shell.settings.full_screen),
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips | Control::MenuSetPerspective => self.set_enhancement(shell, id, None),
-            Control::MenuKeysBinding => settings::pick_binding(shell, id, index),
-            Control::MenuReset => {
-                self.binding.reset(shell);
-                self.show_match(shell);
-            }
             Control::MenuLeave if matches!(self.stage, Stage::Match { .. }) => self.reopen(shell, None),
             // ---- The match's result.
             Control::ResultGo => self.go_on(shell),
@@ -1910,6 +1856,10 @@ impl Screen for Play {
     }
 
     fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
+        // (The match's menu's settings and controls; the footer names the controls.)
+        if self.pages.step(shell, id, by) {
+            return self.show_match(shell);
+        }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.step(shell, id, index, by));
             return self.ruleset_outcome(shell, outcome);
@@ -1929,48 +1879,29 @@ impl Screen for Play {
             Control::LobbyOpen => self.set_open(shell, by > 0),
             Control::LobbyCustomTime => self.step_custom_time(shell, by),
             Control::LobbyRuleset => self.pick_ruleset(shell, 0, by),
-            Control::LobbyDelay | Control::MenuSetDelay => self.set_delay(shell, by),
-            Control::MenuSetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
-            Control::MenuSetEffects => self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32),
-            Control::MenuSetLanguage => settings::set_language(shell, crate::lang::step(shell.i18n.code, by)),
-            Control::MenuSetPicture => {
-                settings::step_picture_size(shell, by);
-                self.show_match(shell);
-            }
-            Control::MenuSetFullscreen => self.set_full_screen(shell, by > 0),
-            // (Enhanced is the first of the two.)
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips | Control::MenuSetPerspective => self.set_enhancement(shell, id, Some(by > 0)),
+            Control::LobbyDelay => settings::set_input_delay(shell, shell.settings.input_delay as i32 + by),
             Control::NameVersion => self.step_version(shell, by),
             _ => {}
         }
     }
 
     fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
+        // (The match's menu's settings and controls; the footer names the controls.)
+        if self.pages.choose(shell, id, index, choice) {
+            return self.show_match(shell);
+        }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.choose(shell, id, index, choice));
             return self.ruleset_outcome(shell, outcome);
         }
         match id.off_wait() {
             Control::Build => self.choose_build(shell, choice.max(0) as usize),
-            Control::MenuKeysBinding => {
-                self.binding.choose(shell, index, choice);
-                self.show_match(shell);
-            }
             // The build's menu: from ⋯, or a right click on a row of the list (the press chose that build).
             Control::More if self.part() == PlayPart::Builds => self.menu_chosen(shell, choice),
             Control::RowMenu if self.part() == PlayPart::Builds && self.naming.is_none() => self.open_menu(shell, &Key::new(Control::Builds, index)),
             Control::NameVersion => self.choose_version(shell, choice.max(0) as usize),
             Control::LobbyOpen => self.set_open(shell, choice == 1),
             Control::LobbyRuleset => self.pick_ruleset(shell, choice, 0),
-            Control::MenuSetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
-            Control::MenuSetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
-            Control::MenuSetLanguage => settings::choose_language(shell, choice),
-            Control::MenuSetPicture => {
-                settings::set_picture_size(shell, choice.max(0) as u32);
-                self.show_match(shell);
-            }
-            Control::MenuSetFullscreen => self.set_full_screen(shell, choice == 1),
-            Control::MenuSetText | Control::MenuSetHud | Control::MenuSetSmooth | Control::MenuSetFill | Control::MenuSetChips | Control::MenuSetPerspective => self.set_enhancement(shell, id, Some(choice == 1)),
             _ => {}
         }
     }
@@ -2021,7 +1952,7 @@ impl Screen for Play {
             return page.focused(shell, id, index);
         }
         // (A binding asked for is asked no more once the focus moves, as on the Settings screen.)
-        self.binding.focused(shell, id, index);
+        self.pages.focused(shell, id, index);
         // The list's row under the cursor is the build chosen: the overview beside it follows.
         if id == Control::Builds {
             self.choose_build(shell, index.max(0) as usize);
@@ -2074,7 +2005,7 @@ impl Screen for Play {
     /// In the code's boxes, a character typed goes into the box the focus is on, and the focus to the next. Over
     /// the match's menu Tab shows the builds while it is held, as in the match (`Keys::tab`), and moves no focus.
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        if self.binding.key(shell, key) {
+        if self.pages.key(shell, key) {
             self.show_match(shell);
             return true;
         }
@@ -2094,7 +2025,7 @@ impl Screen for Play {
     }
 
     fn bind(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
-        let asked = self.binding.pad(shell, meant);
+        let asked = self.pages.bind(shell, meant);
         if asked {
             self.show_match(shell);
         }
@@ -2392,11 +2323,7 @@ impl Screen for Play {
             let held = (shell.keys.held | shell.pad.held(&shell.bindings)).contains(Acts::BUILDS) || shell.touch.held().contains(Buttons::SELECT);
             let shown = shell.battle_has_keys() || (self.menu_open(shell) && shell.dialog.is_none());
             self.set_peek(shell, held && shown);
-            if self.page != MatchPage::Menu && !shell.battle.as_ref().is_some_and(|b| b.menu_open()) {
-                self.binding.stop(shell);
-                self.page = MatchPage::Menu;
-                shell.ui().global::<PlayView>().set_page(MatchPage::Menu);
-            }
+            self.pages.frame(shell);
         }
     }
 }

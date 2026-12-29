@@ -12,6 +12,7 @@ use crate::input::{Action, KeyPress, Scroll};
 use crate::shell::Shell;
 use web_time::Instant;
 
+mod battle_pages;
 pub mod builds;
 pub mod menu;
 pub mod play;

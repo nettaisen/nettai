@@ -32,7 +32,9 @@ use crate::builds::{self, words};
 use crate::errors::UserError;
 use crate::games::{Names, Ready};
 use crate::input::{Action, KeyPress};
+use crate::screens::battle_pages::Pages;
 use crate::screens::menu::clock_seed;
+use crate::screens::settings;
 use crate::screens::{Screen, ScreenId};
 use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::Shell;
@@ -301,7 +303,6 @@ struct Session {
     place: [usize; 2],
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
-    /// Its picture fills the window.
     /// The menu's tab shown ([`tab_of`]).
     tab: usize,
     /// The rows its starter added, the DUMMY tab's first; and the tab's own under them ([`shown_rows`]).
@@ -349,6 +350,11 @@ impl Session {
             (option, side) if side == 0 || paired(option) => option,
             _ => return None,
         })
+    }
+
+    /// Whether the menu's row `index` has a second control to go to (EDIT only in a session of Practice's own).
+    fn two_columns(&self, index: i32) -> bool {
+        self.option(index, 1).is_some_and(|o| o != PracticeOption::EditDummy || self.from.is_none())
     }
 
     /// Where the menu shows `option` now, if it does.
@@ -610,6 +616,17 @@ fn set_rows(shell: &Shell, session: &mut Session) {
     let view = ui.global::<PracticeView>();
     view.set_tab(session.tab as i32);
     view.set_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// The rows as the settings have them now, the names in the language shown.
+fn retell(shell: &Shell, session: &mut Session) {
+    if let Some(ready) = shell.games.ready(&session.game) {
+        let content = ready.content();
+        session.place_labels = session.places.labels(content);
+        session.emotions = emotions_of(content, &Names::of(content, &ready.graphics(shell.i18n.code)));
+    }
+    session.music = crate::music::shown(shell);
+    set_rows(shell, session);
 }
 
 /// The menu's tab `tab` shown, the focus on it.
@@ -1244,6 +1261,8 @@ pub struct Practice {
     /// Builds' editor is being opened from the menu (its EDIT), whose Back comes back: leaving for it
     /// goes on with the visit.
     away: bool,
+    /// The menu's Settings and Controls.
+    pages: Pages,
 }
 
 impl Practice {
@@ -1300,7 +1319,7 @@ impl Practice {
     }
 
     /// Enter, a click or a tap on the menu's option at row `index` (on side `side` of a row of two columns): the
-    /// Dummy's build, Arena, Background and Music open their lists (Arena's and Background's grids of their
+    /// Dummy's build, Action, Arena, Background and Music open their lists (Arena's and Background's grids of their
     /// pictures), EDIT opens the editor, another steps on by one.
     fn open_option(&mut self, shell: &mut Shell, index: i32, side: usize) {
         let Some(session) = shell.practice.session.as_ref() else { return };
@@ -1311,6 +1330,13 @@ impl Practice {
                 let names = session.builds.iter().map(|p| p.build.name.clone()).collect();
                 let at = session.dummys;
                 shell.pick(Control::MenuRowsOption, index, names, at);
+            }
+            Some(PracticeOption::Action) => {
+                let ui = shell.ui();
+                let view = ui.global::<PracticeView>();
+                let names = (0..ACTIONS.len()).map(|at| view.invoke_value(PracticeOption::Action, at as i32).to_string()).collect();
+                let at = ACTIONS.iter().position(|a| *a == (session.opponent.in_fight, session.ai_vs_ai)).unwrap_or(0);
+                shell.pick(id, index, names, at);
             }
             Some(PracticeOption::EditDummy) => self.edit_dummys(shell),
             Some(option @ (PracticeOption::Arena | PracticeOption::Background)) => {
@@ -1347,18 +1373,10 @@ impl Practice {
         // The Input delay: netplay's, saved, and the battle's player taking it at once (Play's lobby shows it too),
         // stepped within its range, not round it.
         if option == Some(PracticeOption::InputDelay) {
-            let next = match change {
-                Change::By(by) => (shell.settings.input_delay as i32 + by).clamp(0, MAX_INPUT_DELAY as i32) as u32,
-                Change::To(at) => (at as u32).min(MAX_INPUT_DELAY),
-            };
-            if next != shell.settings.input_delay {
-                shell.settings.input_delay = next;
-                shell.save_settings();
-                if let Some(b) = &mut shell.battle {
-                    b.stage.player.set_input_delay(next);
-                }
-                shell.ui().global::<nettai_ui::PlayView>().set_input_delay(next as i32);
-            }
+            settings::set_input_delay(shell, match change {
+                Change::By(by) => shell.settings.input_delay as i32 + by,
+                Change::To(at) => at as i32,
+            });
             tell_rows(shell, &session, &[PracticeOption::InputDelay]);
             shell.practice.session = Some(session);
             return;
@@ -1546,6 +1564,16 @@ impl Screen for Practice {
     }
 
     fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        if self.pages.activate(shell, id, index) {
+            // (Its settings may have changed what the rows say: the input delay, the language.)
+            if id == Control::MenuBack && !self.pages.is_open() {
+                if let Some(mut session) = shell.practice.session.take() {
+                    retell(shell, &mut session);
+                    shell.practice.session = Some(session);
+                }
+            }
+            return;
+        }
         match id {
             Control::MenuResume | Control::MenuRedeal | Control::MenuRestart | Control::MenuExit => match menu_button(id) {
                 Some(MenuButton::Resume) => shell.close_menu(),
@@ -1585,24 +1613,51 @@ impl Screen for Practice {
     }
 
     fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
-        if matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
+        if !self.pages.step(shell, id, by) && matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
             self.change_option(shell, index, side_of(id), Change::By(by));
         }
     }
 
     fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
-        if matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
+        if !self.pages.choose(shell, id, index, choice) && matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
             self.change_option(shell, index, side_of(id), Change::To(choice.max(0) as usize));
+        }
+    }
+
+    fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
+        self.pages.focused(shell, id, index);
+    }
+
+    fn bind(&mut self, shell: &mut Shell, meant: &[tayne::input::Input]) -> bool {
+        self.pages.bind(shell, meant)
+    }
+
+    /// Left and Right past the end of a row of the menu go nowhere (to the eye there is nothing there; the buttons under
+    /// the rows would be the nearest).
+    fn claim(&mut self, shell: &mut Shell, action: Action) -> bool {
+        let Some(at) = shell.nav.focused().copied() else { return false };
+        let side = match at.id {
+            Control::MenuRowsOption => 0,
+            Control::MenuRowsSecond => 1,
+            _ => return false,
+        };
+        match action {
+            Action::Left => side == 0,
+            Action::Right => side == 1 || shell.practice.session.as_ref().is_some_and(|s| !s.two_columns(at.index)),
+            _ => false,
         }
     }
 
     /// R or F5 in a practice battle: the set again from its start.
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        matches!(key.code, KeyCode::KeyR | KeyCode::F5) && restart(shell)
+        self.pages.key(shell, key) || matches!(key.code, KeyCode::KeyR | KeyCode::F5) && restart(shell)
     }
 
     /// The pad's north button: as R. The menu's tabs: the one before, and the next.
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+        if self.pages.is_open() {
+            return true;
+        }
         if matches!(action, Action::Previous | Action::Next) && ours(shell) && shell.battle.as_ref().is_some_and(|b| b.menu_open()) {
             let Some(tab) = shell.practice.session.as_ref().map(|s| s.tab) else { return false };
             show_tab(shell, (tab + if action == Action::Next { 1 } else { TABS - 1 }) % TABS);
@@ -1702,6 +1757,7 @@ impl Screen for Practice {
                 live.set_second_pad(held.map(|h| if playing { h.buttons(custom).keys() } else { nettai_battle::input::Keys::empty() }));
             }
         }
+        self.pages.frame(shell);
         // Its menu opens on RESUME, every time (the user: "when opening the pause menu in training, focus should
         // always default to the resume button").
         let open = shell.battle.as_ref().is_some_and(|b| b.owner == ScreenId::Practice && b.menu_open());
@@ -2041,17 +2097,17 @@ mod tests {
         assert!(visit.arrive());
     }
 
-    /// The practice menu's buttons are RESUME, REDEAL, RESTART and EXIT, and nothing else (no CHANGE BUILDS, no QUIT TO
-    /// MENU): practice.slint's `PracticeMenu` has a control of each, this screen hears each, and EXIT (back to
+    /// The practice menu's buttons are RESUME, REDEAL, RESTART, SETTINGS and EXIT, and nothing else (no CHANGE BUILDS, no QUIT TO
+    /// MENU): practice.slint's `PracticePage` has a control of each, this screen hears each (SETTINGS by its pages), and EXIT (back to
     /// Play) is shown in a session of Practice's own alone. There is no entry: practice.slint has no screen.
     #[test]
     fn the_menus_buttons() {
         let slint = include_str!("../../../nettai-ui/ui/screens/practice.slint");
-        let menu = &slint[slint.find("export component PracticeMenu").unwrap()..];
+        let menu = &slint[slint.find("component PracticePage ").unwrap()..];
         let menu = &menu[..menu.find("\n}\n").unwrap()];
         let navs: Vec<&str> = menu.match_indices("nav: Control.menu-").map(|(at, _)| &menu[at + 13..][..menu[at + 13..].find(';').unwrap()]).collect();
         let buttons: Vec<&str> = navs.iter().copied().filter(|n| !n.starts_with("menu-rows") && *n != "menu-tab").collect();
-        assert_eq!(buttons, ["menu-resume", "menu-redeal", "menu-restart", "menu-exit"], "RESUME, REDEAL, RESTART, EXIT");
+        assert_eq!(buttons, ["menu-resume", "menu-redeal", "menu-restart", "menu-settings", "menu-exit"], "RESUME, REDEAL, RESTART, SETTINGS, EXIT");
         assert_eq!(MENU_BUTTONS.map(|(control, _)| menu_button(control)), [Some(MenuButton::Resume), Some(MenuButton::Redeal), Some(MenuButton::Restart), Some(MenuButton::Exit)]);
         assert_eq!(menu_button(Control::MenuSettings), None);
         for gone in ["menu-change", "menu-quit"] {

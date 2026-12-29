@@ -417,6 +417,8 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     nav.on_step(move |id, index, by| tell(&a, NavInput::Step(id, index, by)));
     let a = app.clone();
     nav.on_choose(move |id, index, choice| tell(&a, NavInput::Choose(id, index, choice)));
+    let a = app.clone();
+    ui.global::<nettai_ui::Switches>().on_chosen(move |id, index, choice| tell(&a, NavInput::Switch(id, index, choice)));
     // (A row dragged, or taken out: a choice of the screen's, the pointer's place in the window as x * 65536 + y.)
     let drag = ui.global::<nettai_ui::Drag>();
     let at = |x: f32, y: f32| x.max(0.0).round() as i32 * 65536 + y.max(0.0).round() as i32;

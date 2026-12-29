@@ -1114,6 +1114,8 @@ pub enum NavInput {
     Step(Control, i32, i32),
     /// A choice clicked.
     Choose(Control, i32, i32),
+    /// A part of a switch clicked (a `Seg`'s): chosen as [`NavInput::Choose`] has it, with a step's sound.
+    Switch(Control, i32, i32),
     /// The pointer went down on a control.
     Point(Control, i32),
     /// The pointer came onto a row that describes what it holds (true), or left it.
@@ -1615,7 +1617,7 @@ impl App {
     /// What the UI's callbacks say: a click, an arrow, a field's edit.
     pub fn input(&mut self, input: NavInput) {
         // (A click on a screen that is leaving is on nothing: its controls are going.)
-        if self.shell.swap.is_some() && matches!(input, NavInput::Activate(..) | NavInput::Step(..) | NavInput::Choose(..) | NavInput::Point(..) | NavInput::Hover(..)) {
+        if self.shell.swap.is_some() && matches!(input, NavInput::Activate(..) | NavInput::Step(..) | NavInput::Choose(..) | NavInput::Switch(..) | NavInput::Point(..) | NavInput::Hover(..)) {
             return;
         }
         let ui = self.shell.ui();
@@ -1625,7 +1627,11 @@ impl App {
                 self.did(did);
             }
             NavInput::Step(id, index, by) => self.did(Did::Step(Key::new(id, index), by)),
-            NavInput::Choose(id, index, choice) => {
+            // (The Navi tab's choices are a switch too.)
+            NavInput::Choose(id, index, choice) | NavInput::Switch(id, index, choice) => {
+                if matches!(input, NavInput::Switch(..)) || id == Control::Choice {
+                    self.shell.sound.play(Cue::Cursor);
+                }
                 let hearer = self.shell.hearer_of(id);
                 self.call(hearer, |s, shell| s.choose(shell, id, index, choice));
             }

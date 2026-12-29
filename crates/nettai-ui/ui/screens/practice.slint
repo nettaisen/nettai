@@ -9,10 +9,11 @@
 // (`PracticeGettingReady`), in the corner netplay's connection takes.
 
 import { Theme, I18n, Audit } from "../theme.slint";
-import { Bar, Button, ButtonKind, Label, MenuItem, Mono, ScrollPage, Select, Stepper, TabBar } from "../widgets.slint";
+import { Bar, Button, ButtonKind, Label, MenuItem, Mono, ScrollPage, Seg, Select, Stepper, TabBar, Value } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
+import { BattleControls, BattlePage, BattlePages, BattleSettings } from "battle-pages.slint";
 import { InputDisplay } from "../inputs.slint";
-import { Control, Focusable, Nav, NavKind } from "../nav.slint";
+import { Control, Focusable } from "../nav.slint";
 import { Shell } from "../shell.slint";
 import { DeckView } from "../deck.slint";
 
@@ -25,7 +26,7 @@ export enum PracticeOption {
     dummys-build,
     // EDIT beside it, that row's second column: opens the dummy's build in Builds' editor.
     edit-dummy,
-    // Its values side by side, each a cell to press.
+    // What the dummy does, a list.
     action,
     // How well the local AI fights: under Action while it is AI vs AI.
     your-level,
@@ -205,44 +206,6 @@ export global PracticeView {
 
 // ---- The practice menu ------------------------------------------------------------------------------------
 
-// One of a row's values, to press: the row's chosen one lit.
-component Cell inherits Rectangle {
-    in property <PracticeOption> option;
-    in property <int> index;
-    in property <int> value;
-    in property <bool> chosen;
-    property <bool> over: Theme.audit && word.preferred-width > word.width + 0.5px;
-    background: root.chosen ? Theme.tint : touch.has-hover ? Theme.tint.with-alpha(0.12) : Theme.inset;
-    border-width: 1px;
-    border-color: root.chosen ? Theme.cursor : Theme.line;
-    word := Text {
-        x: 4px;
-        width: parent.width - 8px;
-        text: PracticeView.value(root.option, root.value);
-        color: root.chosen ? Theme.text : Theme.muted;
-        font-family: Theme.display;
-        font-size: 13px;
-        font-weight: Theme.display-semibold;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            Nav.point(Control.menu-rows-option, root.index);
-            Nav.choose(Control.menu-rows-option, root.index, root.value);
-        }
-    }
-
-    changed over => {
-        if over {
-            Audit.clipped(word.text);
-        }
-    }
-}
-
 // The arena's or the background's picture, its name on a strip along its foot: it opens the grid of them.
 component PlaceTile inherits Rectangle {
     in property <string> label;
@@ -313,11 +276,11 @@ component PlaceTile inherits Rectangle {
     }
 }
 
-// A row of the practice menu, whatever it is: a label and its control at its right (on a phone under it), 40 tall (36
-// on a phone). A setting of a few values has a cell for each (Action's in two columns under its label); HP and Emotion
-// have two steppers, the player's and the dummy's, each focused alone, under a row of their headings; Input delay one;
-// the Dummy's build and Music a select, the build's with EDIT beside it; Place its two pictures; or it is a row another
-// screen added. (One component under the menu's one `for`: its parts are all there, and those the row isn't don't show.)
+// A row of the practice menu, whatever it is: a label and its control beside it (on an upright phone under it), as
+// Settings has them. A setting of two or three values has a switch; Action, the Dummy's build and Music a list, the
+// build's with EDIT beside it; HP and Emotion two steppers, the player's and the dummy's, under a row of their headings;
+// Input delay one; Place its two pictures; or it is a row another screen added. (One component under the menu's one
+// `for`: its parts are all there, and those the row isn't don't show.)
 component MenuRow inherits Rectangle {
     in property <PracticeRow> entry;
     in property <int> index;
@@ -327,28 +290,23 @@ component MenuRow inherits Rectangle {
     property <bool> option: !root.added && !root.columns && !root.place;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
     property <bool> build: root.entry.option == PracticeOption.dummys-build;
-    property <bool> select: root.build || root.entry.option == PracticeOption.music;
-    property <bool> stepper: root.paired || root.entry.option == PracticeOption.input-delay;
-    property <bool> action: root.entry.option == PracticeOption.action;
-    // How many cells it has.
-    property <int> cells: !root.option || root.select || root.stepper ? 0 : root.action ? (PracticeView.fights ? 5 : 3) : root.entry.option == PracticeOption.level || root.entry.option == PracticeOption.your-level ? 3 : 2;
-    property <int> across: root.action ? 2 : max(1, root.cells);
+    property <bool> select: root.build || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.action;
+    property <bool> delay: root.entry.option == PracticeOption.input-delay;
+    property <bool> switch: root.option && !root.select && !root.paired && !root.delay;
+    property <bool> three: root.entry.option == PracticeOption.level || root.entry.option == PracticeOption.your-level;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.text != "" ? root.entry.text : PracticeView.value(root.entry.option, root.entry.value);
     property <string> second-value: root.entry.second-text != "" ? root.entry.second-text : PracticeView.value(root.entry.option, root.entry.second-value);
-    property <length> control: Theme.handheld ? 36px : 40px;
-    // Its label is over its controls, which have the row's width.
-    property <bool> stacked: Theme.phone || root.action;
-    property <length> left: root.stacked ? 0px : Theme.sideways ? 112px : 132px;
+    property <length> left: Theme.phone ? 0px : Theme.sideways ? 112px : 132px;
     property <length> room: root.width - root.left;
-    property <length> top: root.stacked ? 26px : 6px;
+    property <length> top: Theme.phone ? 24px : 4px;
     property <length> edit: root.build && PracticeView.edits ? 76px : 0px;
     // The two columns' steppers.
     property <length> pair: (root.room - 12px) / 2;
     property <length> second-x: root.left + root.pair + 12px;
     property <length> tile: (root.width - 12px) / 2;
     property <bool> over: Theme.audit && root.option && name.preferred-width > name.width + 0.5px;
-    height: root.added ? 48px : root.columns ? 20px : root.place ? (Theme.sideways ? 112px : min(190px, root.tile)) + 8px : root.top + root.control + (root.action ? floor((root.cells - 1) / 2) * (root.control + 6px) : 0px) + 6px;
+    height: root.added ? 48px : root.columns ? 20px : root.place ? (Theme.sideways ? 112px : min(190px, root.tile)) + 8px : root.top + 44px;
     // (The headings, each over its column.)
     Label {
         x: root.left;
@@ -405,91 +363,59 @@ component MenuRow inherits Rectangle {
 
     Rectangle {
         visible: root.option;
-        // (The first column, or the whole of a row of one: begun at the row's edge, it has nothing to its left, else
-        // Left would find the buttons under the rows.)
-        hit := Focusable {
+        name := Value {
             x: 0;
             y: 0;
-            width: root.paired ? root.left + root.pair + 2px : parent.width - (root.edit > 0px ? root.edit + 6px : 0px);
-            height: parent.height;
-            nav: root.option ? Control.menu-rows-option : Control.none;
-            nav-index: root.index;
-            // (A row that opens its list is a select's: Enter opens it. Another is a setting: Enter takes it.)
-            kind: root.select ? NavKind.button : NavKind.stepper;
-            enabled: root.option;
-        }
-
-        second := Focusable {
-            x: root.second-x - 2px;
-            y: 0;
-            width: root.paired ? parent.width - self.x : 0px;
-            height: parent.height;
-            nav: root.paired ? Control.menu-rows-second : Control.none;
-            nav-index: root.index;
-            kind: NavKind.stepper;
-            enabled: root.paired;
-        }
-
-        name := Text {
-            x: 0;
-            y: 0;
-            width: root.stacked ? parent.width : root.left - 8px;
-            height: root.stacked ? 24px : parent.height;
+            width: Theme.phone ? parent.width : root.left - 8px;
+            height: Theme.phone ? 24px : 48px;
             text: root.option ? root.label : "";
-            color: Theme.text;
-            font-family: Theme.display;
-            font-size: 14px;
-            font-weight: Theme.display-semibold;
-            vertical-alignment: center;
-            overflow: elide;
         }
 
-        for i in root.cells: Cell {
-            property <length> pitch: (root.room + 6px) / root.across;
-            x: root.left + mod(i, root.across) * self.pitch;
-            y: root.top + floor(i / root.across) * (root.control + 6px);
-            width: self.pitch - 6px;
-            height: root.control;
-            option: root.entry.option;
-            index: root.index;
-            value: i;
-            chosen: root.entry.value == i;
+        Seg {
+            x: root.left;
+            y: root.top + 2px;
+            visible: root.switch;
+            enabled: root.switch;
+            nav: root.switch ? Control.menu-rows-option : Control.none;
+            nav-index: root.index;
+            first: root.switch ? I18n.upper(PracticeView.value(root.entry.option, 0)) : "";
+            second: root.switch ? I18n.upper(PracticeView.value(root.entry.option, 1)) : "";
+            third: root.three ? I18n.upper(PracticeView.value(root.entry.option, 2)) : "";
+            chosen: root.entry.value;
         }
 
         Stepper {
             x: root.left;
-            y: root.top;
-            height: root.control;
-            visible: root.stepper;
-            nav: root.stepper ? Control.menu-rows-option : Control.none;
+            y: root.top + 2px;
+            visible: root.paired || root.delay;
+            focusable: root.paired || root.delay;
+            nav: Control.menu-rows-option;
             nav-index: root.index;
-            value: root.stepper ? root.value : "";
-            value-width: (root.paired ? root.pair : root.room) - 72px;
-            focusable: false;
+            value: root.paired || root.delay ? root.value : "";
+            value-width: root.paired ? root.pair - 72px : 48px;
+            numeric: root.delay;
         }
 
         Stepper {
             x: root.second-x;
-            y: root.top;
-            height: root.control;
+            y: root.top + 2px;
             visible: root.paired;
-            nav: root.paired ? Control.menu-rows-second : Control.none;
+            focusable: root.paired;
+            nav: Control.menu-rows-second;
             nav-index: root.index;
             value: root.paired ? root.second-value : "";
             value-width: root.pair - 72px;
-            focusable: false;
         }
 
         Select {
             x: root.left;
             y: root.top;
             width: root.room - (root.edit > 0px ? root.edit + 8px : 0px);
-            height: root.control;
             visible: root.select;
-            nav: root.select ? Control.menu-rows-option : Control.none;
+            focusable: root.select;
+            nav: Control.menu-rows-option;
             nav-index: root.index;
-            value: root.value;
-            focusable: false;
+            value: root.select ? root.value : "";
         }
 
         // (The dummy's build in Builds' editor: its Back comes back to the battle, the menu open.)
@@ -497,13 +423,13 @@ component MenuRow inherits Rectangle {
             x: parent.width - self.width;
             y: root.top;
             width: root.edit;
-            height: root.control;
+            height: 40px;
             visible: root.edit > 0px;
             enabled: root.edit > 0px;
             compact: true;
             nav: root.edit > 0px ? Control.menu-rows-second : Control.none;
             nav-index: root.index;
-            text: I18n.upper(@tr("Edit"));
+            text: root.edit > 0px ? I18n.upper(@tr("Edit")) : "";
         }
     }
 
@@ -514,24 +440,22 @@ component MenuRow inherits Rectangle {
     }
 }
 
-// The practice menu: Start or Esc in a practice battle. The battle is paused behind it, the dummy in view at the right.
-export component PracticeMenu inherits MenuOverlay {
-    // RESUME with REDEAL beside it, and under them RESTART and EXIT, the way out of a session Practice started itself; on
-    // a phone held sideways all in one row, each as wide as its word and RESUME the rest, so the rows have the room.
-    property <length> redeal-width: Theme.sideways ? redeal.natural-width : max(redeal.natural-width, (root.inner-width - 8px) / 3);
-    property <length> half: PracticeView.leave ? (root.inner-width - 8px) / 2 : root.inner-width;
-    property <length> resume-width: root.inner-width - root.redeal-width - 8px - (Theme.sideways ? restart.width + 8px + (PracticeView.leave ? exit.width + 8px : 0px) : 0px);
-    property <length> buttons-height: Theme.sideways ? 40px : 88px;
-    property <length> buttons-y: root.inner-height - root.buttons-height;
-    title: I18n.upper(@tr("Practice"));
-    note: @tr("{} vs {}", PracticeView.session-yours, PracticeView.session-dummys);
-    side: true;
+// The practice menu's own page: its tabs, the tab's rows, and its buttons.
+component PracticePage inherits Rectangle {
+    // RESUME with REDEAL beside it, and under them RESTART, SETTINGS and EXIT, the way out, as wide as its word needs.
+    property <length> redeal-width: max(redeal.natural-width, (root.width - 16px) / 3);
+    property <length> resume-width: root.width - root.redeal-width - 8px;
+    // (On an upright phone a longer word than EXIT is under the others, and EXIT is as narrow as it can be.)
+    property <bool> under: Theme.phone && PracticeView.exit-word != "";
+    property <length> exit-width: !PracticeView.leave ? 0px : root.under ? root.width : PracticeView.exit-word != "" ? max(exit.natural-width, (root.width - 16px) / 3) : Theme.phone ? 76px : (root.width - 16px) / 3;
+    property <length> each: (root.width - 8px - (PracticeView.leave && !root.under ? root.exit-width + 8px : 0px)) / 2;
+    property <length> buttons-y: root.height - (root.under ? 136px : 88px);
     // (The rows scroll where they don't all fit, as on a phone: the page's bar is in the panel's margin, so the
     // rows are the panel's width either way.)
     TabBar {
         x: 0;
         y: 0;
-        width: root.inner-width;
+        width: root.width;
         nav: Control.menu-tab;
         tabs: [{ text: PracticeView.dummy, enabled: true }, { text: I18n.upper(@tr("Battle")), enabled: true }, { text: I18n.upper(@tr("Stage")), enabled: true }];
         chosen: PracticeView.tab;
@@ -541,7 +465,7 @@ export component PracticeMenu inherits MenuOverlay {
     rows := ScrollPage {
         x: 0;
         y: Theme.sideways ? 46px : 54px;
-        width: root.inner-width + 12px;
+        width: root.width + 12px;
         height: root.buttons-y - self.y - 8px;
         nav: Control.menu-rows;
         content-height: list.preferred-height;
@@ -573,33 +497,73 @@ export component PracticeMenu inherits MenuOverlay {
         y: root.buttons-y;
         width: root.redeal-width;
         height: 40px;
-        compact: Theme.sideways;
+        compact: true;
         nav: Control.menu-redeal;
         text: I18n.upper(@tr("Redeal"));
     }
 
     restart := Button {
-        x: Theme.sideways ? redeal.x + redeal.width + 8px : 0px;
-        y: root.buttons-y + (Theme.sideways ? 0px : 48px);
-        width: Theme.sideways ? self.natural-width : root.half;
+        x: 0;
+        y: root.buttons-y + 48px;
+        width: root.each;
         height: 40px;
-        compact: Theme.sideways;
+        compact: true;
         nav: Control.menu-restart;
         text: I18n.upper(@tr("Restart"));
     }
 
+    // (The match menu's settings, its controls a button of theirs.)
+    Button {
+        x: root.each + 8px;
+        y: restart.y;
+        width: root.each;
+        height: 40px;
+        compact: true;
+        nav: Control.menu-settings;
+        text: I18n.upper(@tr("Settings"));
+    }
+
     // (Back to Play: docs/design/app-ui.md §2.57.)
     exit := Button {
-        x: restart.x + restart.width + 8px;
-        y: restart.y;
-        width: Theme.sideways ? self.natural-width : root.half;
+        x: parent.width - self.width;
+        y: restart.y + (root.under ? 48px : 0px);
+        width: root.exit-width;
         height: 40px;
-        compact: Theme.sideways;
+        compact: true;
         visible: PracticeView.leave;
         enabled: PracticeView.leave;
         nav: Control.menu-exit;
         text: PracticeView.exit-word != "" ? PracticeView.exit-word : I18n.upper(@tr("Exit"));
         kind: ButtonKind.ghost;
+    }
+}
+
+// The practice menu: Start or Esc in a practice battle. The battle is paused behind it, the dummy in view at the right.
+// SETTINGS opens the match menu's settings in its place, and the controls from there.
+export component PracticeMenu inherits MenuOverlay {
+    title: BattlePages.title(I18n.upper(@tr("Practice")));
+    note: BattlePages.page == BattlePage.menu ? @tr("{} vs {}", PracticeView.session-yours, PracticeView.session-dummys) : "";
+    side: true;
+    if BattlePages.page == BattlePage.menu: PracticePage {
+        width: root.inner-width;
+        height: root.inner-height;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
+    if BattlePages.page == BattlePage.settings: BattleSettings {
+        width: root.inner-width;
+        height: root.inner-height;
+        controls: true;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
+    if BattlePages.page == BattlePage.controls: BattleControls {
+        width: root.inner-width;
+        height: root.inner-height;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }
 

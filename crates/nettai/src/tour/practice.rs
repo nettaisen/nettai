@@ -268,13 +268,26 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.open_menu()));
     // (It opens on RESUME: the focus is put on a row.)
     add(SETTLE, focus_row(PracticeOption::Action));
-    // (A setting is taken to change: Enter, then the arrows; taken before the pair's first.)
-    add(SETTLE, act(Action::Confirm));
     shot(add, "practice-menu", lang, size, Differs::Unheld, true);
-    add(SETTLE, act(Action::Right));
+    // (Its list: Enter opens it, the next chosen from it.)
+    add(SETTLE, act(Action::Confirm));
+    add(SETTLE, expect(|_, ui| ui.global::<nettai_ui::Shell>().get_picker(), "the Action's list"));
+    add(SETTLE, act(Action::Down));
+    add(SETTLE, act(Action::Confirm));
     shot(add, "practice-menu-value", lang, size, Differs::Picture, true);
     add(SETTLE, act(Action::Down));
     shot(add, "practice-menu-focus", lang, size, Differs::Picture, false);
+    // SETTINGS, its CONTROLS, and back through both to the menu.
+    for (id, name) in [(Control::MenuSettings, "practice-menu-settings"), (Control::MenuControls, "practice-menu-controls")] {
+        add(SETTLE, focus(id, 0));
+        add(SETTLE, act(Action::Confirm));
+        shot(add, name, lang, size, Differs::Unheld, false);
+    }
+    add(SETTLE, act(Action::Confirm));
+    add(SETTLE, expect(|app, _| app.shell.nav.focused().is_some_and(|k| k.id == Control::MenuControls), "the settings, back from the controls"));
+    add(SETTLE, focus(Control::MenuBack, 0));
+    add(SETTLE, act(Action::Confirm));
+    add(SETTLE, expect(|app, _| app.shell.nav.focused().is_some_and(|k| k.id == Control::MenuSettings), "the practice menu, back from the settings"));
     // The Arena row, and its value changed: the set starts over on the next arena behind the menu, which stays
     // open (the battle through the round's opening to its custom screen, where it waits).
     add(SETTLE, focus_row(PracticeOption::Arena));
