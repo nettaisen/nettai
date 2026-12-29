@@ -19,6 +19,9 @@ msgstr "獸化"
 msgid "Beast Over"
 msgstr "超獸化"
 
+msgid "Unison"
+msgstr "共鳴"
+
 msgid "Beast"
 msgstr "獸化"
 

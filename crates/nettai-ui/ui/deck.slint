@@ -1527,7 +1527,7 @@ component Status inherits Rectangle {
                 x: root.mine ? 4px : root.foot * 0.7;
                 width: parent.width - 4px - root.foot * 0.7 - (root.counts ? parent.cell + 1px : 0px);
                 height: parent.height;
-                text: I18n.upper(root.item.moody && root.item.more != "" ? DeckWords.button(root.item.more, root.item.more) : root.item.text != "" ? root.item.text : @tr("Beast"));
+                text: I18n.upper(root.item.moody && root.item.more != "" ? DeckWords.button(root.item.more, root.item.more) : root.item.text == "soul" ? @tr("Unison") : @tr("Beast"));
                 color: root.item.moody ? root.item.mood-ink : white;
                 size: root.small ? 9px : 10.5px;
                 least: 6px;

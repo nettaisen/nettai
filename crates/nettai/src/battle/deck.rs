@@ -940,10 +940,8 @@ impl DeckState {
                         (out.uses, out.picked) = (count.into(), counted_form(b, side).into());
                     }
                 }
-                // (What the count is of: the soul. A beast's has a word of its own.)
-                let form = b.stats[side as usize & 1].form;
-                let soul = b.form_turns(side).and_then(|_| pictures.listed_name(Whose::Form(nettai_content_api::keys::local(&content.defs.form(form).key)), made.lang));
-                out.text = soul.unwrap_or_default().into();
+                // (What the count is of: a soul's unison, or a beast.)
+                out.text = if b.form_turns(side).is_some() { "soul" } else { "" }.into();
                 if let Some(head) = head {
                     out.picture = head;
                 }

@@ -19,6 +19,9 @@ msgstr "ビーストアウト"
 msgid "Beast Over"
 msgstr "ビーストオーバー"
 
+msgid "Unison"
+msgstr "ユニゾン"
+
 msgid "Beast"
 msgstr "ビースト"
 

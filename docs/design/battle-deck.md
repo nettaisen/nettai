@@ -200,7 +200,7 @@ that is played into another's dimming.
 - The Dust chute, Shuffle and Arm Change are drawn by the app (`Sign`) on stripes: the game's pictures of them are their
   names over again. EXE5's capsules are chips, and cards as the hand's are; one that is used has the number of the chip
   it is mixed into, and that chip has its picture on its art's corner, in the fight too (`Item::mixed`).
-- A soul's turns left are on the plate as a beast's are, by the soul's name.
+- A soul's turns left are on the plate as a beast's are, by the word Unison: the head says whose.
 - The gauge's line is as much in each side's color as the field is that side's.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed (a card goes straight up to where a picked one stands), and a pick lights its card. The HP bar
   leaves what was lost a moment. Custom is lit as the gauge fills and breathes while it waits, and OK is lit at each of
