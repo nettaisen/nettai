@@ -94,6 +94,11 @@ struct Tone {
     together: bool,
     /// Where in its cycle each voice starts, in turns, when they aren't together (none listed: anywhere).
     starts: &'static [f32],
+    /// Another that sounds with it, all through.
+    with: Option<&'static Tone>,
+    /// Where it loops from, in seconds, and how many of its lowest note's cycles a loop is: a short one throbs. (Else
+    /// it loops where all its voices meet again.)
+    turn: Option<(f32, usize)>,
     /// How far out of line a whole cycle's overtones start, in turns: 0 is one
     /// hard edge in each cycle, a loud buzz; 1 spreads it all through.
     scatter: f32,
@@ -158,6 +163,8 @@ const HELD: Tone = Tone {
     wobble: (0.0, 1.0),
     together: false,
     starts: &[],
+    with: None,
+    turn: None,
     scatter: 0.0,
     swells: &[],
     bends: &[],
@@ -753,20 +760,37 @@ fn tone(program: u16) -> Option<Tone> {
             level: -4.8,
             ..HELD
         },
-        // A distorted lead, strongest an octave under its key and two over that.
+        // A distorted lead of two: one an octave under its key, the other an octave over, each parting at its own pace.
         46 => Tone {
-            shape: Shape::Organ(&[-1.5, -5.5, -16.0, -2.0, -17.0, -18.0, -20.5, -10.0, -22.0, -24.0, -21.5, -15.0, -23.5, -28.5, -24.5, -15.0, -25.0, -29.0, -26.0, -15.0, -28.0, -29.0, -29.0, -16.5, -29.5, -29.5, -30.5, -20.5, -31.0, -30.0, -31.5, -20.5, -31.0, -31.5, -31.0, -18.5, -27.5, -32.0, -31.0, -22.0, -29.5, -33.0, -30.5, -21.0, -30.0, -32.5, -29.5, -23.0, -26.5, -32.5, -30.0, -23.0, -27.5, -33.0, -30.5, -21.0, -24.0, -33.0, -28.5, -21.5, -24.5, -33.5, -28.5, -22.5, -24.5, -34.0, -26.0, -23.0, -25.0, -35.0, -26.5, -23.0, -24.5, -31.5, -25.0, -24.0, -28.5, -34.0, -27.5, -24.5, -25.5, -36.0]),
+            shape: Shape::Organ(&[-1.4, -4.5, -13.8, -70.0, -17.6, -19.0, -20.6, -70.0, -22.0, -24.0, -21.5, -70.0, -23.5, -28.5, -24.5, -70.0, -25.0, -29.0, -26.0, -70.0, -28.0, -29.0, -29.0, -70.0, -29.5, -29.5, -30.5, -70.0, -31.0, -30.0, -31.5, -70.0, -31.0, -31.5, -31.0, -70.0, -27.5, -32.0, -31.0, -70.0, -29.5, -33.0, -30.5, -70.0, -30.0, -32.5, -29.5, -70.0, -26.5, -32.5, -30.0, -70.0, -27.5, -33.0, -30.5, -70.0, -24.0, -33.0, -28.5, -70.0, -24.5, -33.5, -28.5, -70.0, -24.5, -34.0, -26.0, -70.0, -25.0, -35.0, -26.5, -70.0, -24.5, -31.5, -25.0, -70.0, -28.5, -34.0, -27.5, -70.0, -25.5, -36.0]),
             notes: &[(-12.0, 0.0)],
-            voices: &[(-2.476, 0.0), (-1.408, -6.0), (-1.114, 0.0), (0.14, -0.5)],
-            starts: &[0.0, 0.135, 0.726, 0.939],
+            voices: &[(0.0, 0.0), (-1.376, -1.8), (1.307, -2.7)],
+            starts: &[0.0, 0.824, 0.734],
             stacked: true,
             whole: true,
             phases: 7,
             scatter: 0.3,
-            pulse: 3.0,
+            bite: (7.5, 0.022),
+            curve: &[(2500.0, 0.0), (5000.0, 2.0)],
+            with: Some(&Tone {
+                shape: Shape::Organ(&[0.0, -7.5, -14.7, -15.0, -15.0, -16.5, -20.5, -20.5, -18.5, -22.0, -21.0, -23.0, -23.0, -21.0, -21.5, -22.5, -23.0, -23.0, -24.0, -24.5]),
+                notes: &[(12.0, 0.0)],
+                voices: &[(0.0, 0.0), (2.442, -3.6), (0.307, -2.7), (2.007, -2.9), (1.619, -7.8)],
+                starts: &[0.0, 0.942, 0.496, 0.704, 0.8],
+                stacked: true,
+                whole: true,
+                phases: 7,
+                scatter: 0.3,
+                bite: (7.5, 0.022),
+                curve: &[(2500.0, 0.0), (5000.0, 2.0)],
+                bed: -90.0,
+                rise: (0.002, -8.0),
+                ..HELD
+            }),
+            turn: Some((0.511, 31)),
             rise: (0.002, -8.0),
             bed: -50.0,
-            level: -3.9,
+            level: -5.2,
             ..HELD
         },
         // Two squares a hair apart, far over their key.
@@ -881,7 +905,20 @@ impl Tone {
     /// A second as it starts and, if it holds, a loop: every partial has
     /// whole cycles in one, so that it does without a seam.
     fn wave(&self) -> Wave {
-        self.start(RATE + self.round())
+        let Some((from, cycles)) = self.turn else { return self.start(RATE + self.round()) };
+        let lowest = self.notes.iter().map(|n| n.0).fold(f32::MAX, f32::min);
+        let round = (cycles as f32 * RATE as f32 / (MADE_AT * 2f32.powf(lowest / 12.0))).round() as usize;
+        let from = (from * RATE as f32) as usize;
+        let mut wave = self.start(from + round);
+        // (Its end turns into what's before the loop, for no seam.)
+        let blend = RATE / 25;
+        for n in 0..blend {
+            let far = (n + 1) as f32 / blend as f32;
+            let at = from + round - blend + n;
+            wave.data[at] = wave.data[at] * (1.0 - far) + wave.data[from - blend + n] * far;
+        }
+        wave.loop_start = Some(from);
+        wave
     }
 
     /// A loop's samples: whole cycles of the key.
@@ -892,8 +929,17 @@ impl Tone {
     /// Its first `len` samples.
     fn start(&self, len: usize) -> Wave {
         let len = self.fall.map_or(len, |f| len.min((f.end * RATE as f32) as usize));
+        let mut data = self.sound(len, self.turn.is_some());
+        if let Some(with) = self.with {
+            data.iter_mut().zip(with.sound(len, self.turn.is_some())).for_each(|(x, y)| *x += y);
+        }
+        Wave { rate: (RATE as f32 * MIDDLE_C / MADE_AT).round() as u32, loop_start: (self.fall.is_none() && len > RATE).then_some(RATE), data: leveled(data, RATE, self.level) }
+    }
+
+    /// The same before it's brought to its level; `loose`, its voices needn't meet again for a loop.
+    fn sound(&self, len: usize, loose: bool) -> Vec<f32> {
         let round = self.round();
-        let looped = round as f32 / RATE as f32;
+        let looped = if loose { 60.0 } else { round as f32 / RATE as f32 };
         let mut data = vec![0f32; len];
         let mut lined = Noise(0x9E37_79B9 ^ self.phases.wrapping_mul(0x0101_0101));
         let voices: f32 = self.voices.iter().map(|v| gain(v.1).powi(2)).sum::<f32>().sqrt();
@@ -939,7 +985,7 @@ impl Tone {
             // (A hard start is the sound's own, not a click to smooth over.)
             *x *= (t / self.rise.0.min(0.001)).min(1.0) * self.fall.map_or(1.0, |f| f.at(t));
         }
-        Wave { rate: (RATE as f32 * MIDDLE_C / MADE_AT).round() as u32, loop_start: (self.fall.is_none() && len > RATE).then_some(RATE), data: leveled(data, RATE, self.level) }
+        data
     }
 
     /// Its loudness around a pitch at a moment, in decibels.
