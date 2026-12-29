@@ -646,8 +646,11 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     if std::env::var_os("NETTAI_TOUR_BUILDS").is_some() {
         // (Each of the builds given, from its top and scrolled to its end, and that is all.)
         for (i, [top, end]) in [["build-0", "build-0-end"], ["build-1", "build-1-end"], ["build-2", "build-2-end"], ["build-3", "build-3-end"], ["build-4", "build-4-end"]].into_iter().enumerate() {
-            add(SETTLE, focus(Control::Builds, i as i32));
-            add(SETTLE, act(Action::Confirm));
+            // (A phone has no list: its first build is the one chosen.)
+            if !phone {
+                add(SETTLE, focus(Control::Builds, i as i32));
+                add(SETTLE, act(Action::Confirm));
+            }
             shot(add, top, Pair::None);
             add(SETTLE, Box::new(|ui, _, _| {
                 let view = ui.global::<PlayView>();

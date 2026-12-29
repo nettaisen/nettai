@@ -53,9 +53,6 @@ msgstr "MEGA芯片"
 msgid "Giga chips"
 msgstr "GIGA芯片"
 
-msgid "Regular memory"
-msgstr "常规容量"
-
 msgid "Regular"
 msgstr "常规"
 
@@ -668,4 +665,3 @@ msgstr[0] "需要 {n} 个槽位"
 msgid "{n} slot"
 msgid_plural "{n} slots"
 msgstr[0] "{n} 个槽位"
-

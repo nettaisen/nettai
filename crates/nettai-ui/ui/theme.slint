@@ -147,6 +147,8 @@ export global Theme {
     out property <int> display-semibold: cjk ? 700 : 600;
     out property <string> body: root.body-face;
     out property <string> mono: "M PLUS 1 Code";
+    // Numbers and codes shown among the labels (a build's overview): the display face's own, in every language.
+    out property <string> numbers: "Chakra Petch";
     // A label's capitals are tracked 0.18em; a script set solid nearly not.
     out property <length> label-tracking: cjk ? 0.4px : 2px;
     out property <length> button-tracking: cjk ? 0.3px : 1.3px;

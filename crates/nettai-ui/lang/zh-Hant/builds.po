@@ -53,9 +53,6 @@ msgstr "MEGA晶片"
 msgid "Giga chips"
 msgstr "GIGA晶片"
 
-msgid "Regular memory"
-msgstr "常規容量"
-
 msgid "Regular"
 msgstr "常規"
 
@@ -669,4 +666,3 @@ msgstr[0] "需要 {n} 個插槽"
 msgid "{n} slot"
 msgid_plural "{n} slots"
 msgstr[0] "{n} 個插槽"
-

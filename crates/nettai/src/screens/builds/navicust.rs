@@ -75,7 +75,7 @@ use nettai_content_api::{EntryHandle, Registry};
 use nettai_match::Side;
 use nettai_match::build::{Checked, Overview, Stat};
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState};
+use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState, SheetBoard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use tayne_battlenetwork::navicust::{self as page, Pointer, Wheel};
@@ -135,6 +135,71 @@ pub struct Navicust {
     wheel: Wheel,
     /// The pointer is over the list with a piece in hand: a click there puts it away.
     over_list: bool,
+}
+
+/// The square of `n` cells a side from `first`, both ways, of `board` with `parts` on it, as the UI's `Board` draws it.
+fn board_drawn(d: &GridData, board: &[Vec<u8>], parts: &[grid::Placed], first: i32, n: i32) -> SheetBoard {
+    let taken = d.occupied(parts);
+    let mut cells = Vec::with_capacity((n * n).max(0) as usize);
+    for y in first..first + n {
+        for x in first..first + n {
+            let kind = match kind_at(board, x, y) {
+                b'o' => CellKind::Board,
+                b'f' => CellKind::Out,
+                _ => CellKind::None,
+            };
+            let here = taken.get(&(x, y));
+            let on = here.and_then(|&i| parts.get(i));
+            // (A corner's crossing is within the piece where its four cells are all of it, else on its edge.)
+            let edge = page::edges((x, y), |c| taken.get(&c) == here);
+            let crossing = |within: bool| match (here, within) {
+                (None, _) => Crossing::None,
+                (Some(_), true) => Crossing::Within,
+                (Some(_), false) => Crossing::Edge,
+            };
+            cells.push(BoardCell {
+                kind,
+                filled: on.is_some(),
+                tone: on.map_or_else(Default::default, |p| tone(p.color.as_deref())),
+                plus: on.is_some_and(|p| d.plus.contains(&p.piece)),
+                top: edge.top,
+                right: edge.right,
+                bottom: edge.bottom,
+                left: edge.left,
+                top_left: crossing(edge.within_top_left),
+                top_right: crossing(edge.within_top_right),
+                bottom_left: crossing(edge.within_bottom_left),
+                bottom_right: crossing(edge.within_bottom_right),
+            });
+        }
+    }
+    // The board's own cells, which a white line goes around where a ring of out-of-bounds cells is round them.
+    let size = board.len() as i32;
+    let own: Vec<(i32, i32)> = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|&(x, y)| kind_at(board, x, y) == b'o').collect();
+    let low = |f: fn(&(i32, i32)) -> i32| own.iter().map(f).min().unwrap_or(0);
+    let high = |f: fn(&(i32, i32)) -> i32| own.iter().map(f).max().unwrap_or(0);
+    SheetBoard {
+        columns: n,
+        cells: ModelRc::new(VecModel::from(cells)),
+        command: d.command_line.map_or(-1, |r| r as i32 - first),
+        ring: board.iter().any(|r| r.contains(&b'f')),
+        x: low(|c| c.0) - first,
+        y: low(|c| c.1) - first,
+        own_columns: high(|c| c.0) - low(|c| c.0) + 1,
+        own_rows: high(|c| c.1) - low(|c| c.1) + 1,
+    }
+}
+
+/// `side`'s board for its build's overview: no larger than its own cells and what is on it take.
+pub fn overview_board(d: &GridData, content: &Content, side: &Side) -> SheetBoard {
+    let Some(board) = d.board_of(content, side).and_then(|b| d.boards.get(b)) else { return SheetBoard::default() };
+    let parts = grid::placed(content, side);
+    let on = d.occupied(&parts);
+    let size = board.len() as i32;
+    let own = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|&(x, y)| kind_at(board, x, y) == b'o');
+    let ends: Vec<i32> = own.chain(on.keys().copied()).flat_map(|(x, y)| [x, y]).collect();
+    let (Some(&first), Some(&last)) = (ends.iter().min(), ends.iter().max()) else { return SheetBoard::default() };
+    board_drawn(d, board, &parts, first, last - first + 1)
 }
 
 /// What `board` has at a place of the engine's grid: `o` a cell, `f` its frame, `.` none.
@@ -351,55 +416,16 @@ impl Navicust {
         let Some(Some(d)) = &self.data else { return view.set_board(false) };
         let Some(board) = Navicust::board(d, draft) else { return view.set_board(false) };
         let parts = grid::placed(draft.content(), draft.side());
-        let taken = d.occupied(&parts);
-        let (first, n) = (self.first, self.columns);
-        let mut cells = Vec::with_capacity((n * n).max(0) as usize);
-        for y in first..first + n {
-            for x in first..first + n {
-                let kind = match kind_at(board, x, y) {
-                    b'o' => CellKind::Board,
-                    b'f' => CellKind::Out,
-                    _ => CellKind::None,
-                };
-                let here = taken.get(&(x, y));
-                let on = here.and_then(|&i| parts.get(i));
-                // (A corner's crossing is within the piece where its four cells are all of it, else on its edge.)
-                let edge = page::edges((x, y), |c| taken.get(&c) == here);
-                let crossing = |within: bool| match (here, within) {
-                    (None, _) => Crossing::None,
-                    (Some(_), true) => Crossing::Within,
-                    (Some(_), false) => Crossing::Edge,
-                };
-                cells.push(BoardCell {
-                    kind,
-                    filled: on.is_some(),
-                    tone: on.map_or_else(Default::default, |p| tone(p.color.as_deref())),
-                    plus: on.is_some_and(|p| d.plus.contains(&p.piece)),
-                    top: edge.top,
-                    right: edge.right,
-                    bottom: edge.bottom,
-                    left: edge.left,
-                    top_left: crossing(edge.within_top_left),
-                    top_right: crossing(edge.within_top_right),
-                    bottom_left: crossing(edge.within_bottom_left),
-                    bottom_right: crossing(edge.within_bottom_right),
-                });
-            }
-        }
-        // The board's own cells, which a white line goes around where a ring of out-of-bounds cells is round them.
-        let size = board.len() as i32;
-        let own: Vec<(i32, i32)> = (0..size).flat_map(|y| (0..size).map(move |x| (x, y))).filter(|&(x, y)| kind_at(board, x, y) == b'o').collect();
-        let low = |f: fn(&(i32, i32)) -> i32| own.iter().map(f).min().unwrap_or(0);
-        let high = |f: fn(&(i32, i32)) -> i32| own.iter().map(f).max().unwrap_or(0);
+        let SheetBoard { columns, cells, command, ring, x, y, own_columns, own_rows } = board_drawn(d, board, &parts, self.first, self.columns);
         view.set_board(true);
-        view.set_columns(n);
-        view.set_cells(ModelRc::new(VecModel::from(cells)));
-        view.set_command(d.command_line.map_or(-1, |r| r as i32 - first));
-        view.set_ring(board.iter().any(|r| r.contains(&b'f')));
-        view.set_board_x(low(|c| c.0) - first);
-        view.set_board_y(low(|c| c.1) - first);
-        view.set_board_columns(high(|c| c.0) - low(|c| c.0) + 1);
-        view.set_board_rows(high(|c| c.1) - low(|c| c.1) + 1);
+        view.set_columns(columns);
+        view.set_cells(cells);
+        view.set_command(command);
+        view.set_ring(ring);
+        view.set_board_x(x);
+        view.set_board_y(y);
+        view.set_board_columns(own_columns);
+        view.set_board_rows(own_rows);
         view.set_placed(parts.len() as i32);
         view.set_clearable(!self.empty(draft));
         // The color bar, as the game's NaviCust screen has it (docs/design/app-ui.md §2.76): its slots each a color
@@ -427,8 +453,8 @@ impl Navicust {
                 view.set_held_compresses(d.compresses(h.piece));
                 view.set_held_compressed(h.compressed && d.compresses(h.piece));
                 view.set_glide(self.glide);
-                view.set_grab_x(self.at.0 - first);
-                view.set_grab_y(self.at.1 - first);
+                view.set_grab_x(self.at.0 - self.first);
+                view.set_grab_y(self.at.1 - self.first);
                 view.set_holding(true);
             }
             None => view.set_holding(false),

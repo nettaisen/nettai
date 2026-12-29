@@ -53,9 +53,6 @@ msgstr "メガチップ"
 msgid "Giga chips"
 msgstr "ギガチップ"
 
-msgid "Regular memory"
-msgstr "レギュラーメモリ"
-
 msgid "Regular"
 msgstr "レギュラー"
 
@@ -670,4 +667,3 @@ msgstr[0] "{n}スロット必要"
 msgid "{n} slot"
 msgid_plural "{n} slots"
 msgstr[0] "{n}スロット"
-

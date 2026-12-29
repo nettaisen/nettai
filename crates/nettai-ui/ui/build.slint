@@ -10,6 +10,7 @@ import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
 import { Label, PanelBack, ProblemMark, RowTouch, Scrollbar } from "widgets.slint";
 import { ChipCell, ChipTone, CodeText, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { Board, BoardCell } from "@tayne-battlenetwork/navicust.slint";
 
 // (Shared with Tango: docs/app.md §2.)
 export { ChipCell, ChipKind, ChipMark, ChipRow, StatLine, VersionMark, VersionTag }
@@ -39,11 +40,17 @@ export struct SheetProgram {
     copies: int,
 }
 
-// A cell of a build's NaviCust board: one a program may be on (`there`), and the color of the one on it (`filled`).
-export struct SheetCell {
-    there: bool,
-    filled: bool,
-    tone: color,
+// A build's NaviCust board as its editor draws it (`NavicustView`): the square drawn, the board's own cells in it, and the
+// command line's row (-1: none).
+export struct SheetBoard {
+    columns: int,
+    cells: [BoardCell],
+    command: int,
+    ring: bool,
+    x: int,
+    y: int,
+    own-columns: int,
+    own-rows: int,
 }
 
 // A chip of a build's folder, every copy of it in one code: its picture (`redrawn`: the collection's; else the game's own,
@@ -97,11 +104,8 @@ export struct BuildSheet {
     // the game's own).
     navicust: bool,
     programs: [SheetProgram],
-    // Its board as they are placed, row after row of `board-columns`, and which row is the command line (from 0; -1: none
-    // is shown).
-    board: [SheetCell],
-    board-columns: int,
-    command-line: int,
+    // Its board, with them on it.
+    board: SheetBoard,
     // The patch cards' names, in the list's order (EXE4's in their slots') (`patch-cards`: the build has them, as it
     // has a NaviCust).
     patch-cards: bool,
@@ -483,13 +487,13 @@ export component BuildRow inherits Rectangle {
 component StatRow inherits Rectangle {
     in property <string> label;
     in property <StatLine> stat;
-    // The narrow sheet: the value straight after the label's column.
-    in property <bool> narrow;
+    // How wide its label is, its value after it.
+    in property <length> label-width;
     property <bool> over: Theme.audit && name.preferred-width > name.width + 0.5px;
     height: 16px;
     name := Text {
         x: 0;
-        width: root.narrow ? 108px : parent.width - 96px;
+        width: root.label-width;
         text: root.label;
         color: Theme.muted;
         font-family: Theme.body;
@@ -499,14 +503,13 @@ component StatRow inherits Rectangle {
     }
 
     value := Text {
-        x: root.narrow ? 112px : parent.width - 92px;
-        width: root.narrow ? self.preferred-width : 44px;
+        x: root.label-width + 4px;
+        width: self.preferred-width;
         text: root.stat.value;
         color: Theme.text;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 13px;
         font-weight: 700;
-        horizontal-alignment: root.narrow ? left : right;
         vertical-alignment: center;
     }
 
@@ -515,7 +518,7 @@ component StatRow inherits Rectangle {
         width: 40px;
         text: root.stat.added;
         color: Theme.cursor;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 11px;
         font-weight: 500;
         vertical-alignment: center;
@@ -608,7 +611,7 @@ component ChipLine inherits Rectangle {
             text: parent.regular ? "REG" : "TAG";
             color: Theme.action-ink;
             font-family: Theme.body;
-            font-size: 9px;
+            font-size: 10px;
             font-weight: 800;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -651,7 +654,8 @@ component ChipLine inherits Rectangle {
         height: parent.height;
         text: root.chip.code;
         color: Theme.code;
-        font-family: Theme.mono;
+        // (The display face's star is a speck.)
+        font-family: root.chip.code == "*" ? Theme.mono : Theme.numbers;
         font-size: 13px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -663,37 +667,11 @@ component ChipLine inherits Rectangle {
         width: 21px;
         text: "×\{root.chip.copies}";
         color: root.chip.copies > 1 ? Theme.text : Theme.dim;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 13px;
         font-weight: 700;
         horizontal-alignment: right;
         vertical-alignment: center;
-    }
-}
-
-// A build's NaviCust board, as large as it is given room for, its command line between two lines.
-component Board inherits Rectangle {
-    in property <BuildSheet> build;
-    property <int> columns: max(1, root.build.board-columns);
-    property <int> rows: max(1, ceil(root.build.board.length / root.columns));
-    property <length> cell: floor(min(self.width / root.columns, self.height / root.rows) / 1px) * 1px;
-    for cell[i] in root.build.board: Rectangle {
-        x: mod(i, root.columns) * root.cell;
-        y: floor(i / root.columns) * root.cell;
-        width: root.cell - 2px;
-        height: root.cell - 2px;
-        background: cell.filled ? cell.tone : cell.there ? Theme.inset : transparent;
-        border-width: cell.there && !cell.filled ? 1px : 0px;
-        border-color: Theme.line;
-    }
-
-    for edge in 2: Rectangle {
-        x: -4px;
-        y: (root.build.command-line + edge) * root.cell - 2px;
-        width: root.columns * root.cell + 6px;
-        height: 1px;
-        visible: root.build.command-line >= 0;
-        background: Theme.cursor;
     }
 }
 
@@ -702,6 +680,7 @@ component PartLines inherits VerticalLayout {
     in property <[string]> items;
     in property <color> tone: Theme.text;
     alignment: start;
+    spacing: 4px;
     if root.items.length == 0: Text {
         text: @tr("None");
         color: Theme.dim;
@@ -758,11 +737,22 @@ export component BuildPoster inherits Rectangle {
     property <length> party-top: 22px + root.rows * root.row-pitch + 9px;
     property <length> party-height: root.build.party.length == 0 ? 0px : partners.preferred-height + 34px;
     property <length> parts-top: root.party-top + root.party-height;
-    // (In a narrow frame the programs' names are under the board, not beside it.)
-    property <bool> tight: root.room < 460px;
-    property <length> board-room: !root.build.navicust ? 0px : root.tight ? 124px : 248px;
-    property <length> words-width: (root.room - 8px - root.board-room) / (root.build.patch-cards ? 2 : 1) - 12px;
-    property <length> parts-height: max(!root.build.navicust ? 0px : root.tight ? 118px + programs.preferred-height : max(112px, programs.preferred-height), abilities.preferred-height + (root.build.bugs.length == 0 ? 0px : 30px + bugs.preferred-height), root.build.patch-cards ? cards.preferred-height : 0px);
+    // (With nothing on the board it isn't there: "None" says so.)
+    property <bool> has-board: root.build.navicust && root.build.programs.length > 0;
+    // The parts, two wide columns: the NaviCust and the abilities, then the bugs and the patch cards, each in the first
+    // place free where one before it isn't there.
+    property <length> half: (root.room - 8px - 20px) / 2;
+    property <length> second: root.half + 20px;
+    property <bool> has-bugs: root.build.bugs.length > 0;
+    property <length> navicust-height: !root.build.navicust ? 0px : !root.has-board ? 19px : max(122px, programs.preferred-height);
+    property <length> first-height: max(root.navicust-height, abilities.preferred-height, !root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px);
+    property <length> next-y: root.first-height + 24px + 16px;
+    property <bool> has-next: root.build.patch-cards || (root.build.navicust && root.has-bugs);
+    property <length> abilities-x: root.build.navicust ? root.second : 0px;
+    property <length> bugs-x: root.build.navicust ? 0px : root.second;
+    property <length> bugs-y: root.build.navicust ? root.next-y : 0px;
+    property <length> cards-x: root.build.navicust && root.has-bugs ? root.second : 0px;
+    property <length> parts-height: root.first-height + (!root.has-next ? 0px : 40px + max(root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px, root.build.patch-cards ? cards.preferred-height : 0px));
     property <length> auto-top: root.parts-top + 24px + root.parts-height + 14px;
     property <length> auto-height: root.build.auto-battle.length == 0 ? -6px : 22px + lists.preferred-height + 8px;
     // What there is but the rows, and with them.
@@ -806,7 +796,7 @@ export component BuildPoster inherits Rectangle {
         text: root.build.name;
         font-family: Theme.body;
         font-size: 24px;
-        font-weight: 900;
+        font-weight: 700;
     }
 
     name := Text {
@@ -819,7 +809,7 @@ export component BuildPoster inherits Rectangle {
         color: Theme.text;
         font-family: Theme.body;
         font-size: self.long ? 16px : 24px;
-        font-weight: 900;
+        font-weight: 700;
         vertical-alignment: center;
         wrap: self.long ? word-wrap : no-wrap;
         overflow: elide;
@@ -845,7 +835,7 @@ export component BuildPoster inherits Rectangle {
         height: 46px;
         text: root.build.stats.length == 0 ? "" : root.build.stats[0].value;
         color: Theme.text;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 40px;
         font-weight: 700;
         vertical-alignment: center;
@@ -871,7 +861,7 @@ export component BuildPoster inherits Rectangle {
         height: 14px;
         text: root.build.stats.length == 0 ? "" : root.build.stats[0].added;
         color: Theme.cursor;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 13px;
         font-weight: 700;
         vertical-alignment: center;
@@ -914,7 +904,7 @@ export component BuildPoster inherits Rectangle {
             text: stat.label != "" ? stat.label : root.stat-labels[i];
             color: Theme.muted;
             font-family: Theme.body;
-            font-size: 10px;
+            font-size: 11px;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -926,7 +916,7 @@ export component BuildPoster inherits Rectangle {
             height: 20px;
             text: stat.value;
             color: stat.added == "" ? Theme.text : Theme.cursor;
-            font-family: Theme.mono;
+            font-family: Theme.numbers;
             font-size: 16px;
             font-weight: 700;
             vertical-alignment: center;
@@ -939,9 +929,9 @@ export component BuildPoster inherits Rectangle {
             height: 16px;
             text: stat.added;
             color: Theme.cursor;
-            font-family: Theme.mono;
-            font-size: 10px;
-            font-weight: 500;
+            font-family: Theme.numbers;
+            font-size: 11px;
+            font-weight: 700;
             vertical-alignment: center;
         }
     }
@@ -1030,7 +1020,7 @@ export component BuildPoster inherits Rectangle {
                         text: I18n.join(partner.programs);
                         color: Theme.muted;
                         font-family: Theme.body;
-                        font-size: 12px;
+                        font-size: 13px;
                         vertical-alignment: center;
                         wrap: word-wrap;
                     }
@@ -1047,18 +1037,27 @@ export component BuildPoster inherits Rectangle {
             }
 
             Board {
-                x: 4px;
-                y: root.parts-top + 26px;
-                width: 112px;
-                height: 112px;
-                visible: root.build.navicust;
-                build: root.build;
+                x: 6px;
+                y: root.parts-top + 29px;
+                visible: root.has-board;
+                cells: root.build.board.cells;
+                columns: max(1, root.build.board.columns);
+                command: root.build.board.command;
+                ring: true;
+                board-x: root.build.board.x;
+                board-y: root.build.board.y;
+                board-columns: root.build.board.own-columns;
+                board-rows: root.build.board.own-rows;
+                gap: 2px;
+                cell: floor((108px + self.gap) / self.columns / 1px) * 1px - self.gap;
+                arm: 6px;
+                still: true;
             }
 
             programs := VerticalLayout {
-                x: root.tight ? 0px : 128px;
-                y: root.parts-top + 24px + (root.tight ? 118px : 0px);
-                width: 116px;
+                x: root.has-board ? 136px : 0px;
+                y: root.parts-top + 24px;
+                width: root.half - self.x;
                 height: self.preferred-height;
                 visible: root.build.navicust;
                 alignment: start;
@@ -1094,53 +1093,53 @@ export component BuildPoster inherits Rectangle {
             }
 
             Label {
-                x: root.board-room;
+                x: root.abilities-x;
                 y: root.parts-top;
-                width: root.words-width;
+                width: root.half;
                 height: 14px;
                 text: I18n.upper(@tr("Abilities"));
             }
 
             abilities := PartLines {
-                x: root.board-room;
+                x: root.abilities-x;
                 y: root.parts-top + 24px;
-                width: root.words-width;
+                width: root.half;
                 height: self.preferred-height;
                 items: root.build.abilities;
             }
 
             Label {
-                x: root.board-room;
-                y: abilities.y + abilities.height + 8px;
-                width: root.words-width;
+                x: root.bugs-x;
+                y: root.parts-top + root.bugs-y;
+                width: root.half;
                 height: 14px;
-                visible: root.build.bugs.length > 0;
+                visible: root.has-bugs;
                 text: I18n.upper(@tr("Bugs"));
             }
 
             bugs := PartLines {
-                x: root.board-room;
-                y: abilities.y + abilities.height + 30px;
-                width: root.words-width;
+                x: root.bugs-x;
+                y: root.parts-top + root.bugs-y + 24px;
+                width: root.half;
                 height: self.preferred-height;
-                visible: root.build.bugs.length > 0;
+                visible: root.has-bugs;
                 items: root.build.bugs;
                 tone: Theme.bug;
             }
 
             Label {
-                x: root.board-room + root.words-width + 12px;
-                y: root.parts-top;
-                width: root.words-width;
+                x: root.cards-x;
+                y: root.parts-top + root.next-y;
+                width: root.half;
                 height: 14px;
                 visible: root.build.patch-cards;
                 text: I18n.upper(@tr("Patch cards"));
             }
 
             cards := PartLines {
-                x: root.board-room + root.words-width + 12px;
-                y: root.parts-top + 24px;
-                width: root.words-width;
+                x: root.cards-x;
+                y: root.parts-top + root.next-y + 24px;
+                width: root.half;
                 height: self.preferred-height;
                 visible: root.build.patch-cards;
                 items: root.build.cards;
@@ -1171,7 +1170,7 @@ export component BuildPoster inherits Rectangle {
                         text: list.name;
                         color: Theme.muted;
                         font-family: Theme.body;
-                        font-size: 12px;
+                        font-size: 13px;
                         wrap: word-wrap;
                     }
 
@@ -1224,7 +1223,7 @@ export component BuildPoster inherits Rectangle {
 // the replay viewer's (430 wide): as tall as it takes (`sheet-height`), its screen scrolling it. The header has the navi at
 // its right; then the forms six to a row, the partners, the stats in two columns of four (the rules' own two to a row under
 // them), each part a line, its name in the stats' label column and its words beside it, wrapped, and the folder's chips
-// (`ChipLine`) in two columns. Narrower than 400, a phone's, the stats and the folder are one column and the forms as many
+// (`ChipLine`) in two columns. Narrower than 400, a phone's, the folder is one column and the forms as many
 // to a row as the width takes. `side` gives it a player's color along its top (1 or 2).
 export component BuildOverview inherits Rectangle {
     in property <BuildSheet> build;
@@ -1235,7 +1234,9 @@ export component BuildOverview inherits Rectangle {
     property <length> pad: 16px;
     property <length> inner: self.width - 2 * root.pad;
     // ---- The column of everything but the folder, under the header. What is in it is placed from its top.
-    property <length> column-top: root.pad + 56px;
+    // `bare`: under a header of its screen's own, which names it and its navi (a phone's Play).
+    in property <bool> bare;
+    property <length> column-top: root.pad + (root.bare ? 0px : 56px);
     property <length> column-width: root.inner;
     // The forms' row: faces at their size (32 by 16), 6 apart, the version's mark 2 under each; six to a row,
     // a phone's as many as fit; rows 22 apart, and 4 after the last.
@@ -1244,9 +1245,9 @@ export component BuildOverview inherits Rectangle {
     property <length> forms-rows-height: root.form-rows == 0 ? 0px : root.form-rows * 22px + 4px;
     // The partners under the forms, and 4 after the last: then the forms and they take the room the forms took alone.
     property <length> forms-height: root.forms-rows-height + (root.build.party.length == 0 ? 0px : party.height + 4px);
-    // The stats: two columns of four (the game's rules' own two to a row under them), on a phone's a column.
+    // The stats: two columns of four, the game's rules' own two to a row under them.
     property <int> more-stats: max(0, root.build.stats.length - 8);
-    property <int> stat-rows: !root.single ? 4 + ceil(root.more-stats / 2) : 8 + root.more-stats;
+    property <int> stat-rows: 4 + ceil(root.more-stats / 2);
     property <length> stats-top: root.forms-height;
     // The parts under the stats, each its name and its words, as tall as they wrap to: the name
     // at the words' left and 6 under them.
@@ -1265,14 +1266,13 @@ export component BuildOverview inherits Rectangle {
     property <length> chip-width: root.single ? root.inner : (root.inner - 6px) / 2;
     property <length> chip-pitch: 30px;
     out property <length> sheet-height: root.chips-y + root.column * root.chip-pitch - 3px + root.pad;
-    property <[string]> stat-labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular memory")];
-    // (Two columns of stats have a shorter label for the last: its column is 108.)
-    property <[string]> narrow-labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular")];
+    property <[string]> stat-labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular")];
     // How tall a part is whose words are `words` tall.
     pure function part-height(words: length) -> length {
         return words + 6px;
     }
     PanelBack {
+        visible: !root.bare;
         side: root.side;
     }
 
@@ -1282,6 +1282,7 @@ export component BuildOverview inherits Rectangle {
         y: root.pad;
         width: root.inner;
         height: 14px;
+        visible: !root.bare;
         text: root.build.label;
     }
 
@@ -1290,11 +1291,12 @@ export component BuildOverview inherits Rectangle {
         y: root.pad + (root.build.label == "" ? 8px : 16px);
         width: root.inner - navi.width - 12px;
         height: 26px;
+        visible: !root.bare;
         text: root.build.name;
         color: Theme.text;
         font-family: Theme.body;
         font-size: 20px;
-        font-weight: 900;
+        font-weight: 700;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1304,10 +1306,11 @@ export component BuildOverview inherits Rectangle {
         y: root.pad + 11px;
         width: min(self.preferred-width, 180px);
         height: 22px;
+        visible: !root.bare;
         text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
         color: Theme.muted;
         font-family: Theme.body;
-        font-size: 12px;
+        font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1375,7 +1378,7 @@ export component BuildOverview inherits Rectangle {
                     text: partner.name;
                     color: Theme.text;
                     font-family: Theme.body;
-                    font-size: 12px;
+                    font-size: 13px;
                     font-weight: 600;
                     vertical-alignment: center;
                     overflow: elide;
@@ -1389,20 +1392,20 @@ export component BuildOverview inherits Rectangle {
                     text: I18n.join(partner.programs);
                     color: Theme.muted;
                     font-family: Theme.body;
-                    font-size: 12px;
+                    font-size: 13px;
                     vertical-alignment: center;
                     wrap: word-wrap;
                 }
             }
         }
 
-        // The stats: two columns of four, on a phone's one. Any after the eight follow, two to a row under the columns.
+        // The stats: two columns of four. Any after the eight follow, two to a row under the columns.
         for stat[i] in root.build.stats: StatRow {
-            x: !root.single ? (i < 8 ? floor(i / 4) : mod(i - 8, 2)) * (root.inner / 2) : 0px;
-            y: root.stats-top + (!root.single ? (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) : i) * 22px;
-            width: root.single ? root.inner : root.inner / 2 - 8px;
-            narrow: !root.single;
-            label: stat.label != "" ? stat.label : !root.single ? root.narrow-labels[i] : root.stat-labels[i];
+            x: (i < 8 ? floor(i / 4) : mod(i - 8, 2)) * (root.inner / 2);
+            y: root.stats-top + (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) * 22px;
+            width: root.inner / 2 - 8px;
+            label-width: root.single ? 80px : 108px;
+            label: stat.label != "" ? stat.label : root.stat-labels[i];
             stat: stat;
         }
 
@@ -1533,7 +1536,7 @@ export component BuildOverview inherits Rectangle {
                     text: list.name;
                     color: Theme.muted;
                     font-family: Theme.body;
-                    font-size: 12px;
+                    font-size: 13px;
                     vertical-alignment: center;
                     wrap: word-wrap;
                 }

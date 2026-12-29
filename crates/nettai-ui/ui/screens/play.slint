@@ -318,10 +318,26 @@ component BuildBox inherits Rectangle {
     }
 }
 
-// The chosen build on a phone held sideways (docs/design/app-ui.md §2.103), in the overview's place, which has no
-// room there: its face, its name over its navi with its choices' presets, its forms, and what it holds in two lines
-// (its HP, its folder's chips and the ruleset it is made for; its abilities). One that can't be read has its name and
-// why, in the error red. EDIT and ⋯ are the screen's, at its top right in the room `tools` keeps for them.
+// The wheel and a drag over a phone's overview on Play: both scroll it, by `PlayView.sheet-y`.
+component SheetScrub inherits TouchArea {
+    property <length> held-at;
+    scroll-event(e) => {
+        PlayView.sheet-y = clamp(max(PlayView.sheet-y, -PlayView.sheet-span) + e.delta-y, -PlayView.sheet-span, 0px);
+        return accept;
+    }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down {
+            self.held-at = max(PlayView.sheet-y, -PlayView.sheet-span);
+        }
+    }
+    moved => {
+        PlayView.sheet-y = clamp(self.held-at + self.mouse-y - self.pressed-y, -PlayView.sheet-span, 0px);
+    }
+}
+
+// The chosen build's header on a phone held sideways (docs/design/app-ui.md §2.103), over its overview: its face, and its
+// name over its navi with its choices' presets. One that can't be read has its name and why, in the error red. EDIT and ⋯
+// are the screen's, at its top right in the room `tools` keeps for them.
 component BuildCard inherits Rectangle {
     in property <BuildEntry> build;
     in property <BuildSheet> sheet;
@@ -329,9 +345,6 @@ component BuildCard inherits Rectangle {
     in property <length> tools;
     property <length> pad: 14px;
     property <length> words-x: root.usable ? root.pad + 76px : root.pad;
-    property <string> hp: root.sheet.stats.length == 0 ? "" : "\{@tr("HP")} \{root.sheet.stats[0].value}";
-    property <string> chips: "\{@tr("Chips")} \{root.sheet.count}";
-    property <string> ruleset: root.build.ruleset == "" ? "" : root.build.ruleset-missing ? @tr("{} (missing)", root.build.ruleset) : root.build.ruleset;
     PanelBack { }
 
     Face {
@@ -362,57 +375,6 @@ component BuildCard inherits Rectangle {
         color: root.usable ? Theme.muted : Theme.bad;
         font-family: Theme.body;
         font-size: 12px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    // Its forms: their faces, each with its version's mark under it (as the overview's), as many as the row holds.
-    for form[i] in root.sheet.forms: Rectangle {
-        x: root.pad + i * 38px;
-        y: 62px;
-        width: 32px;
-        height: 20px;
-        visible: root.usable && self.x + 32px <= root.width - root.pad;
-        Face {
-            x: 0;
-            y: 0;
-            width: 32px;
-            height: 16px;
-            source: form.face;
-        }
-
-        Rectangle {
-            y: 18px;
-            height: 2px;
-            visible: form.version.text != "";
-            background: form.version.tone;
-        }
-    }
-
-    Text {
-        x: root.pad;
-        y: 88px;
-        width: parent.width - 2 * root.pad;
-        height: 18px;
-        visible: root.usable;
-        text: root.ruleset == "" ? @tr("{} · {}", root.hp, root.chips) : @tr("{} · {}", @tr("{} · {}", root.hp, root.chips), root.ruleset);
-        color: Theme.text;
-        font-family: Theme.body;
-        font-size: 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    Text {
-        x: root.pad;
-        y: 110px;
-        width: parent.width - 2 * root.pad;
-        height: 18px;
-        visible: root.usable;
-        text: "\{@tr("Abilities")} \{root.sheet.abilities.length == 0 ? @tr("None") : I18n.join(root.sheet.abilities)}";
-        color: Theme.muted;
-        font-family: Theme.body;
-        font-size: 13px;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -885,16 +847,20 @@ export component PlayScreen inherits Page {
     property <length> side-x: root.list-width + (Theme.sideways ? 12px : 24px);
     property <length> side-width: self.body-width - root.side-x;
     // (Sideways: the card's height, and where HOST's row, the code's and the foot's are.)
-    property <length> card-height: 140px;
-    property <length> host-y: Theme.sideways ? root.card-height + 12px : root.row-y;
-    property <length> code-y: root.host-y + 52px + 12px;
-    property <length> foot-y: root.code-y + 40px + 8px;
+    property <length> card-height: 62px;
+    // (Sideways HOST, the code and JOIN are one row, and DIRECT CONNECT with the reserved line the one under it.)
+    property <length> host-y: Theme.sideways ? self.body-height - 100px : root.row-y;
+    property <length> code-y: Theme.sideways ? root.host-y + 6px : root.host-y + 52px + 12px;
+    property <length> foot-y: root.host-y + 58px;
+    // A phone's overview: from under what names the build to over HOST.
+    property <length> phone-top: Theme.phone ? 188px : root.card-height + 8px;
+    property <length> phone-view: root.host-y - 12px - root.phone-top;
     // (The reserved line: sideways beside DIRECT CONNECT, in the middle of the foot's 40.)
     property <length> line-y: Theme.sideways ? root.foot-y + 11px : root.message-y;
     // The row (the controls' height) and the reserved line under it at the body's foot; the list and the
     // overview grow down to 16 over the row (564 at the reference window: the wide sheet's 540 at least).
-    property <length> message-y: Theme.phone ? 356px : self.body-height - 18px;
-    property <length> row-y: Theme.phone ? 188px : root.message-y - 6px - 40px;
+    property <length> message-y: Theme.phone ? max(356px, self.body-height - 40px) : self.body-height - 18px;
+    property <length> row-y: Theme.phone ? max(188px, self.body-height - 208px) : root.message-y - 6px - 40px;
     property <length> sheet-height: max(540px, root.row-y - 16px);
     property <length> more-width: 40px;
     property <bool> none: PlayView.builds.length == 0;
@@ -1003,15 +969,14 @@ export component PlayScreen inherits Page {
                 visible: !Theme.handheld && !root.none && !root.usable;
             }
 
-            BuildPoster {
+            if !Theme.handheld: BuildPoster {
                 x: root.side-x;
                 y: 0;
-                // (On a phone it isn't shown, and is given the wide sheet's least width: its texts fit there.)
-                width: Theme.handheld ? 620px : root.side-width;
-                height: Theme.handheld ? 540px : root.sheet-height;
-                visible: !Theme.handheld && root.usable && PlayView.sheet.name != "";
+                width: root.side-width;
+                height: root.sheet-height;
+                visible: root.usable && PlayView.sheet.name != "";
                 build: PlayView.sheet;
-                art: Theme.handheld ? @image-url("") : PlayView.sheet-art(PlayView.sheet-seq, self.poster-width, self.height - 2px, self.lean);
+                art: PlayView.sheet-art(PlayView.sheet-seq, self.poster-width, self.height - 2px, self.lean);
                 tools: edit.width + 8px + root.more-width;
                 scroll <=> PlayView.sheet-y;
                 init => {
@@ -1023,6 +988,56 @@ export component PlayScreen inherits Page {
                 }
                 changed view => {
                     PlayView.sheet-view = self.view;
+                }
+            }
+
+            // (A phone's: the one column, scrolling in its own frame.)
+            if Theme.handheld: Rectangle {
+                property <length> span: max(0px, phone-sheet.sheet-height - self.height);
+                property <int> seq: PlayView.sheet-seq;
+                x: Theme.phone ? 0px : root.side-x;
+                y: root.phone-top;
+                width: Theme.phone ? root.body-width : root.side-width;
+                height: max(0px, root.phone-view);
+                visible: root.usable && PlayView.sheet.name != "";
+                clip: true;
+                init => {
+                    PlayView.sheet-span = self.span;
+                    PlayView.sheet-view = self.height;
+                }
+                changed span => {
+                    PlayView.sheet-span = self.span;
+                }
+                changed height => {
+                    PlayView.sheet-view = self.height;
+                }
+                changed seq => {
+                    PlayView.sheet-y = 0;
+                }
+                PanelBack { }
+
+                phone-sheet := BuildOverview {
+                    x: 0;
+                    y: max(PlayView.sheet-y, -parent.span);
+                    width: parent.width;
+                    height: self.sheet-height;
+                    bare: true;
+                    build: PlayView.sheet;
+                }
+
+                SheetScrub { }
+
+                Scrollbar {
+                    x: parent.width - self.width;
+                    y: 0;
+                    height: parent.height;
+                    visible: parent.span > 0;
+                    view: parent.height;
+                    content: phone-sheet.sheet-height;
+                    scroll: -phone-sheet.y;
+                    scroll-to(y) => {
+                        PlayView.sheet-y = clamp(-y, -parent.span, 0px);
+                    }
                 }
             }
 
@@ -1102,7 +1117,7 @@ export component PlayScreen inherits Page {
             host := Button {
                 x: Theme.phone ? 0px : root.side-x;
                 y: root.host-y;
-                width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : self.natural-width;
+                width: Theme.phone ? root.body-width : self.natural-width;
                 nav: Control.invite;
                 text: I18n.upper(@tr("Host"));
                 kind: root.none ? ButtonKind.plain : ButtonKind.main;
@@ -1110,10 +1125,10 @@ export component PlayScreen inherits Page {
             }
 
             code := Field {
-                x: Theme.phone ? 0px : Theme.sideways ? root.side-x : host.x + host.width + 24px;
+                x: Theme.phone ? 0px : Theme.sideways ? host.x + host.width + 8px : host.x + host.width + 24px;
                 y: Theme.phone ? host.y + host.height + 12px : Theme.sideways ? root.code-y : root.row-y;
                 // (A code's six characters in threes, in the code's type; on a phone what JOIN leaves.)
-                width: Theme.phone ? root.body-width - 8px - join.width : Theme.sideways ? root.side-width - 8px - join.width : 208px;
+                width: Theme.phone ? root.body-width - 8px - join.width : Theme.sideways ? root.body-width - self.x - 8px - join.width : 208px;
                 nav: Control.code;
                 text: PlayView.code;
                 placeholder: @tr("Invite code");
