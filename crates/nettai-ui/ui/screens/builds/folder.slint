@@ -138,6 +138,7 @@ export global FolderWords {
     property <[Hint]> without-tags: [self.move, self.pick, self.remove, self.regular, self.clear, self.tab, self.back];
     out property <string> clear-question: @tr("Clear the folder?");
     out property <string> add-chips: @tr("Add chips");
+    out property <string> none-found: @tr("No chips found");
     out property <[string]> sorts: Words.folder-sorts;
 }
 
@@ -526,6 +527,16 @@ export component FolderLibrary inherits Rectangle {
                 }
             }
         }
+    }
+
+    if FolderView.cards.length == 0 && FolderView.search != "": Text {
+        y: root.top + 24px;
+        width: parent.width;
+        text: FolderWords.none-found;
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 13px;
+        horizontal-alignment: center;
     }
 
     // The jump rail: a press goes to its group.

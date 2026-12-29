@@ -216,6 +216,9 @@ msgstr "松开即可移除"
 msgid "Add chips"
 msgstr "加入芯片"
 
+msgid "No chips found"
+msgstr "没有找到芯片"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"

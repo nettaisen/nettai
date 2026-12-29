@@ -216,6 +216,9 @@ msgstr "ドロップで外す"
 msgid "Add chips"
 msgstr "チップを入れる"
 
+msgid "No chips found"
+msgstr "チップが見つかりません"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"
