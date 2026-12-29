@@ -42,6 +42,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   player's red to the opponent's blue whatever it shows, and what it shows and its words fade over to the next: full it is
   the game's, green with stripes going by, white for a moment as it fills up. The head is in the emotion's colors, as the game's emotion window has
   them, and in Beast Over the strip says so.
+- **A plate changes with the choice** (`nettai_frontend::coming`): it shows a Cross, a beast, a soul (a Chaos Unison as
+  one) or another member of the party, its head, HP and turns, from the moment it is chosen on the custom screen, or a
+  switch taken on in the fight, and not from the middle of the animation as the game does. The opponent's shows theirs
+  from the turn's start: what is chosen on their screen is theirs to know. A member's HP is there at once, where the
+  game's number rolls from the other's.
 - **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
   empty and the strip in OK's color, arrows lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
@@ -80,6 +85,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
   say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, and a slash goes out to each end of it.
+- **With no chip left** the next chip's button isn't there. (Its key still takes a finger, which may hold it yet for the
+  chip just used.)
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own

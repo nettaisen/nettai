@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod coming;
 pub mod connection;
 pub mod deck;
 pub mod driver;

@@ -12,6 +12,9 @@
 //! it (the party's member on the field is the choice): the screen's choice is a member the battle has no field for
 //! once the screen is gone (its transform record is), so the panel holds it.
 //!
+//! A switch in the fight is shown from the moment the navi takes it on ([`crate::coming`]), where the DS's panel waits for
+//! its middle, as the plate over the battle is.
+//!
 //! **The panel's two buttons** ([`Panel`]): the DS's party panel has a left and a right button, each naming the member
 //! a press switches to (its +5 and +6), Y the left and X the right (the panel's state 0x02083254), a touch on either
 //! the same. A party starts with member 1 on the left and member 2 on the right (none where it has one partner); a
@@ -40,6 +43,8 @@ pub struct PartyView {
     pub members: Vec<Member>,
     /// The member on the field.
     pub active: u8,
+    /// The member that comes in for it, from the moment the switch is asked for until it is made.
+    pub coming: Option<u8>,
     /// While the custom screen is open, the member the player switched to there (none: the one on the field).
     pub screen: Option<Option<u8>>,
     /// The switches the side made this round.
@@ -52,7 +57,9 @@ pub fn view(b: &Battle, side: u8) -> Option<PartyView> {
     if !party.has_partners() {
         return None;
     }
-    let screen = b.custom.sides[side as usize & 1].screen.as_ref().map(|s| s.member);
+    // (The battle keeps the last screen through the fight.)
+    let opened = b.round.mode == nettai_battle::battle::mode::CUSTOM;
+    let screen = b.custom.sides[side as usize & 1].screen.as_ref().filter(|_| opened).map(|s| s.member);
     let live = b.player(side).map(|r| b.objects.get(r).hp);
     let members = party
         .members()
@@ -69,7 +76,8 @@ pub fn view(b: &Battle, side: u8) -> Option<PartyView> {
             }
         })
         .collect();
-    Some(PartyView { members, active: party.active, screen, switches: party.switches })
+    let coming = crate::coming::coming(b, side, side).and_then(|c| c.member);
+    Some(PartyView { members, active: party.active, coming, screen, switches: party.switches })
 }
 
 /// The party panel's two buttons, left and right, as they follow a side's party.
@@ -109,7 +117,7 @@ impl Panel {
                 self.chosen = chosen;
                 chosen.unwrap_or(p.active)
             }
-            None => match self.chosen {
+            None => match p.coming.or(self.chosen) {
                 Some(m) if m != p.active => m,
                 _ => {
                     self.chosen = None;
@@ -145,7 +153,7 @@ mod tests {
 
     fn party(count: usize, active: u8, switches: u8) -> PartyView {
         let member = Member { navi: NaviHandle(0), hp: 1, max_hp: 1 };
-        PartyView { members: vec![member; count], active, screen: None, switches }
+        PartyView { members: vec![member; count], active, coming: None, screen: None, switches }
     }
 
     /// The DS's panel: member 1 on the left (Y) and 2 on the right (X); a switch puts the member leaving on the

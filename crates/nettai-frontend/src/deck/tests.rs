@@ -1425,3 +1425,96 @@ fn banners_share_a_middle_line() {
         assert!(places.banner.y >= places.dimming.y && places.banner.h < places.dimming.h, "{shape:?}");
     }
 }
+
+/// What a side's navi is about to be is known from its choice to the end of the change: what a host shows of it changes
+/// once, with neither the old nor another form in between; and the other player knows it from the turn's start.
+#[test]
+fn a_change_shows_once() {
+    use nettai_battle::kinds::player::face_variant_any_form;
+    let shown = |p: &Player, viewer: u8| {
+        let b = p.battle();
+        match crate::coming::coming(b, 0, viewer) {
+            Some(c) => (c.navi, c.form, c.alternate),
+            None => (b.stats[0].navi, b.stats[0].form, face_variant_any_form(b, 0)),
+        }
+    };
+    let crosses = "cybeast = \"falzar_beast\"\ncrosses = [\"aqua_cross\", \"dust_cross\"]";
+    let party = "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]";
+    for (what, game, chip, more) in [
+        ("cross", "exe6", ("cannon", "*"), crosses),
+        ("beast", "exe6", ("cannon", "*"), crosses),
+        ("both", "exe6", ("cannon", "*"), crosses),
+        ("soul", "exe4", ("invisible", "*"), ""),
+        ("soul", "exe5", ("circle_gun", "A"), ""),
+        ("chaos", "exe5", ("dark_sword", "Z"), ""),
+        ("member", "exe5", ("cannon", "*"), party),
+    ] {
+        let mut p = player(game, &[chip, if game == "exe4" { ("cannon", "*") } else { chip }], more, WIDE);
+        until(&mut p, "the custom screen", chooses);
+        let was = shown(&p, 0);
+        if what == "cross" || what == "both" {
+            click(&mut p, Target::FormTab);
+            until(&mut p, "the list", |p| matches!(p.layers()[0].unwrap().list_stage(), Some(ListStage::Up(n)) if n > 2));
+            click(&mut p, Target::Form(0));
+            until(&mut p, "the Cross", chooses);
+        }
+        if what == "beast" {
+            let beast = button(&p, "beast_out").unwrap().target.unwrap();
+            click(&mut p, beast);
+            until(&mut p, "the Beast", chooses);
+        }
+        if what == "soul" || what == "chaos" {
+            let content = p.battle().content.clone();
+            let fits = item(&p, |i| i.kind == Kind::Chip && i.chip.is_some_and(|c| nettai_content_api::keys::local(&content.defs.chip(c).key) == chip.0)).unwrap();
+            click(&mut p, fits.target.unwrap());
+            let soul = button(&p, "soul").unwrap();
+            assert!(!soul.dim && soul.form.is_some(), "{game} {what}: {soul:?}");
+            click(&mut p, soul.target.unwrap());
+            until(&mut p, "the unison", chooses);
+        }
+        if what == "member" {
+            p.ask_switch(1);
+            until(&mut p, "the switch", |p| crate::party::view(p.battle(), 0).unwrap().screen == Some(Some(1)));
+            until(&mut p, "the cards", chooses);
+        }
+        let chosen = shown(&p, 0);
+        assert_ne!(chosen, was, "{game} {what}: shown as it is chosen");
+        assert_eq!(chosen.2, what == "chaos", "{game} {what}");
+        assert_eq!(shown(&p, 1), was, "{game} {what}: the other player isn't told yet");
+        click(&mut p, Target::Slot(OK_SLOT));
+        let mut panel = crate::party::Panel::default();
+        let mut told = false;
+        let mut fought = 0;
+        while fought < 60 {
+            assert!(p.tick(Keys::empty()));
+            assert_eq!(shown(&p, 0), chosen, "{game} {what}");
+            told |= shown(&p, 1) == chosen;
+            assert_eq!(shown(&p, 1), if told { chosen } else { was }, "{game} {what}: once for the other player too");
+            panel.follow(crate::party::view(p.battle(), 0).as_ref());
+            fought += usize::from(fights(&p) && !p.battle().is_dimmed());
+        }
+        let b = p.battle();
+        assert_eq!((crate::coming::coming(b, 0, 0), b.stats[0].navi, b.stats[0].form), (None, chosen.0, chosen.1), "{game} {what}: it is what it was to be");
+        // (A member in the fight: from the tick its switch is taken on.)
+        if what == "member" {
+            panel.follow(crate::party::view(p.battle(), 0).as_ref());
+            assert_eq!([panel.member(0), panel.member(1)], [Some(0), Some(2)]);
+            p.ask_switch(2);
+            p.tick(Keys::empty());
+            p.tick(Keys::empty());
+            let chosen = shown(&p, 0);
+            assert_ne!(chosen.0, navi_of(&p), "it is shown before it is in");
+            for _ in 0..90 {
+                assert!(p.tick(Keys::empty()));
+                assert_eq!([shown(&p, 0), shown(&p, 1)], [chosen; 2]);
+                panel.follow(crate::party::view(p.battle(), 0).as_ref());
+            }
+            assert_eq!([panel.member(0), panel.member(1)], [Some(0), Some(1)], "the one that left is on the button of the one that came");
+            assert_eq!(navi_of(&p), chosen.0);
+        }
+    }
+}
+
+fn navi_of(p: &Player) -> nettai_content_api::NaviHandle {
+    p.battle().stats[0].navi
+}

@@ -16,6 +16,7 @@ use nettai_battle::perspective::{Announcement, ResultWords};
 use nettai_battle::kinds::player::emotion_name;
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::Player;
+use nettai_frontend::coming::{Coming, coming};
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
 use nettai_render::figures::Shape;
@@ -62,6 +63,8 @@ pub struct DeckState {
     faces: Option<((Vec<FormHandle>, Shape, bool), ModelRc<slint::Image>, bool)>,
     /// What the plates show of the navis, the player's first.
     plates: [Plated; 2],
+    /// The member of its party each plate has the HP of, and whether the number is still on its way there from another's.
+    fielded: [(Option<u8>, bool); 2],
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
     /// The mouse holds one of the pad's keys down.
@@ -129,17 +132,25 @@ pub(super) struct Plated {
     of: Option<(NaviHandle, FormHandle)>,
     /// The form is shown as its alternate (EXE5's Chaos Unison).
     alternate: bool,
+    /// It is what the navi is about to be (`nettai_frontend::coming`).
+    coming: Option<Coming>,
     /// Its emotion, by its name in the game's rules: the player's own, or what the field shows of the other player's.
     mood: String,
 }
 
 /// What the plate of side `side` shows to side `viewer`'s player. Of the other player's emotions the field shows one: Full
 /// Synchro, by the aura round its navi, while that is seen. A navi deleted as the round is decided has none: its plate stays
-/// as it `was`.
+/// as it `was`. One about to change, or to go for another of its party, is shown as what it will be from the start.
 pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
+    let stats = &b.stats[side as usize & 1];
+    let coming = coming(b, side, viewer).filter(|_| b.player(side).is_some());
+    let (navi, form) = coming.map_or((stats.navi, stats.form), |c| (c.navi, c.form));
     let mood = if b.player(side).is_none() {
         was.mood.as_str()
-    } else if b.content.form(b.stats[side as usize & 1].form).traits.contains(FormTraits::CONTROLLED) {
+    } else if coming.is_some_and(|c| c.member.is_some()) {
+        // (Another navi's is not told before it is in.)
+        ""
+    } else if b.content.form(form).traits.contains(FormTraits::CONTROLLED) {
         BEAST_OVER
     } else if side == viewer {
         emotion_name(b, side)
@@ -148,8 +159,17 @@ pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
         let aura = actor.and_then(|a| b.actors.get(a).full_synchro_aura);
         if aura.is_some_and(|aura| b.visible_to(aura, viewer)) { FULL_SYNCHRO } else { "" }
     };
-    let stats = &b.stats[side as usize & 1];
-    Plated { of: Some((stats.navi, stats.form)), alternate: nettai_battle::kinds::player::face_variant_any_form(b, side), mood: mood.to_string() }
+    let alternate = coming.map_or_else(|| nettai_battle::kinds::player::face_variant_any_form(b, side), |c| c.alternate);
+    Plated { of: Some((navi, form)), alternate, coming, mood: mood.to_string() }
+}
+
+impl Plated {
+    /// The navi, its form, and whether that is shown as its alternate.
+    pub(super) fn worn(&self, b: &Battle, side: usize) -> (NaviHandle, FormHandle, bool) {
+        let stats = &b.stats[side & 1];
+        let (navi, form) = self.of.unwrap_or((stats.navi, stats.form));
+        (navi, form, self.alternate)
+    }
 }
 
 /// Whether side `side`'s navi is in a form that lasts so many turns (EXE6's Beast forms, which have the target's marker, and
@@ -631,6 +651,7 @@ impl DeckState {
         let emotion = self.emotion(player, side);
         let plates = [(side, 0), (side ^ 1, 1)].map(|(of, k)| plated(player.battle(), of, side, &self.plates[k]));
         let replated = std::mem::replace(&mut self.plates, plates.clone()) != plates;
+        self.field(player.battle(), side, &mut items);
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
@@ -851,6 +872,49 @@ impl DeckState {
         self.dimmed = Some((shown, height));
     }
 
+    /// The plates' HP of the navis they show: a party's member that comes in has its own at once, where the game's number
+    /// rolls to it from that of the one it comes in for.
+    fn field(&mut self, b: &Battle, side: u8, items: &mut [Item]) {
+        for (k, kind) in [Kind::Me, Kind::Foe].into_iter().enumerate() {
+            let of = (side as usize ^ k) & 1;
+            let party = &b.party[of];
+            let coming = self.plates[k].coming.and_then(|c| c.member);
+            let member = Some(coming.unwrap_or(party.active)).filter(|_| party.has_partners());
+            let (was, rolls) = &mut self.fielded[k];
+            *rolls |= was.is_some() && *was != member;
+            *was = member;
+            let own = b.player(of as u8).map(|r| b.objects.get(r));
+            let Some((hp, most)) = coming.and_then(|m| party.member(m)).map(|s| (s.hp, s.max_hp)).or(own.map(|o| (o.hp, o.max_hp))) else { continue };
+            let Some(i) = items.iter_mut().find(|i| i.kind == kind && i.value >= 0) else { continue };
+            if !*rolls {
+                continue;
+            }
+            if coming.is_none() && i.value == i32::from(hp) {
+                *rolls = false;
+                continue;
+            }
+            // (Red at a quarter, as the game's.)
+            (i.value, i.most, i.tone) = (hp.into(), most.into(), if hp <= most / 4 { 2 } else { 0 });
+        }
+    }
+
+    /// The turns the player's navi has left in the form its plate shows, by the emotion window's count `window`: how many,
+    /// whether it is a form that is counted (`counted_form`), and whether it is a soul's.
+    fn turns_left(&mut self, b: &Battle, side: u8, window: Option<u8>) -> Option<(i32, bool, bool)> {
+        let Some(c) = self.plates[0].coming else {
+            let turns = b.form_turns(side);
+            return window.or(turns).map(|count| (count.into(), counted_form(b, side), turns.is_some()));
+        };
+        if c.member.is_some() {
+            return None;
+        }
+        let traits = b.content.form(c.form).traits;
+        if traits.contains(FormTraits::SHOWS_TARGET_MARKER) {
+            return window.map(|count| (count.into(), !traits.contains(FormTraits::CONTROLLED), false));
+        }
+        self.unison_turns(b, side, Some(c.form), c.alternate).map(|turns| (turns, true, true))
+    }
+
     /// Plate `of`'s emotion on its item: its name and its colors.
     fn mood(&self, out: &mut DeckItem, of: usize, names: &Names) {
         let mood = &self.plates[of].mood;
@@ -1017,18 +1081,18 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
-                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, plate_head(i.at, f), true, &self.plates[0].mood, true));
+                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, self.plates[0].worn(b, side as usize), plate_head(i.at, f), true, &self.plates[0].mood));
                 out.redrawn = head.is_some();
                 self.mood(&mut out, 0, &names);
                 if let Some((window, shown)) = &self.emotion {
-                    out.picture = shown.clone();
-                    if let Some(count) = window.count.or(b.form_turns(side)) {
-                        // (Its last turn too, with none after it.)
-                        (out.uses, out.picked) = (count.into(), counted_form(b, side).into());
+                    out.picture = self.plates[0].coming.map_or_else(|| shown.clone(), |c| pictures.face(c.form, None));
+                    let count = window.count;
+                    // (What the count is of: a soul's unison, or a beast. Its last turn too, with none after it.)
+                    if let Some((count, counted, soul)) = self.turns_left(b, side, count) {
+                        (out.uses, out.picked) = (count, counted.into());
+                        out.text = if soul { "soul" } else { "" }.into();
                     }
                 }
-                // (What the count is of: a soul's unison, or a beast.)
-                out.text = if b.form_turns(side).is_some() { "soul" } else { "" }.into();
                 if let Some(head) = head {
                     out.picture = head;
                 }
@@ -1037,10 +1101,10 @@ impl DeckState {
             }
             Kind::Foe => {
                 let other = side as usize ^ 1;
-                let head = made.redrawn.and_then(|f| pictures.plate(b, other, plate_head(i.at, f), false, &self.plates[1].mood, false));
+                let head = made.redrawn.and_then(|f| pictures.plate(b, other, self.plates[1].worn(b, other), plate_head(i.at, f), false, &self.plates[1].mood));
                 out.redrawn = head.is_some();
                 // (Else the game's, as it is with no emotion: that is its player's to know.)
-                out.picture = head.unwrap_or_else(|| pictures.face(b.stats[other].form, None));
+                out.picture = head.unwrap_or_else(|| pictures.face(self.plates[1].worn(b, other).1, None));
                 self.mood(&mut out, 1, &names);
                 out.element = pictures.hidden_icon();
                 DeckKind::Foe
@@ -1120,6 +1184,8 @@ impl DeckState {
                 hint(&mut out, Acts::OPEN_CUSTOM);
                 DeckKind::Custom
             }
+            // (With no chip left there is nothing there, though its key still takes a finger: one may hold it yet.)
+            Kind::Next if i.chip.is_none() => DeckKind::Nothing,
             Kind::Next => {
                 hint(&mut out, Acts::USE_CHIP);
                 DeckKind::Next
@@ -1219,7 +1285,7 @@ fn reach(i: &Item) -> Place {
 
 /// Whether a click does something on an item now.
 fn takes(i: &Item) -> bool {
-    !i.dim && (i.target.is_some() || press_of(i).is_some())
+    !i.dim && (i.kind != Kind::Next || i.chip.is_some()) && (i.target.is_some() || press_of(i).is_some())
 }
 
 /// An item's damage in words: the chip's, and what the navi adds.

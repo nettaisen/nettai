@@ -2010,6 +2010,10 @@ Each is settled unless the user changes it.
     Chakra Petch; Chinese's are Chakra Petch SC, in place of Chill Duan Sans; and the Mono has the battle's numbers that
     count in place (HP, damage, OK's time), and no other: "for ui text like 2/5 chips don't use mono numbers".
 115. **The mark of a trap stays where it is** on the HP plate as the HP loses a digit: it has the room the most HP takes.
+116. **The plate goes with the choice** (docs/design/battle-deck.md). The user: "when switching navis, the emotion
+    window/hp/etc should probably change to that navi immediately right? ... same with cross/beast out/soul unison
+    maybe?", and "why does the chaos unison briefly flash to the regular unison?": the game's own look of it comes 20
+    ticks after its form. With no chip left the next chip's button is gone ("just not be visible at all").
 
 ## 3. Chosen where the user gave no answer
 

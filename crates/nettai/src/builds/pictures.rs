@@ -381,16 +381,16 @@ impl Pictures {
         self.wears(of, Whose::Form(local(&b.content.defs.form(stats.form).key)), emotion_name(b, side as u8) == DARK)
     }
 
-    /// The head of side `side`'s navi as it fights now, for its HP plate, `width` by `height` pixels: `mine`, at the left and
-    /// looking right, else mirrored; in the colors of the emotion `mood`; `dark`: a dark MegaMan is shown as one. None: the
-    /// collection has none that can be. A form shown as its alternate (EXE5's Chaos Unison) has that one's.
-    pub fn plate(&self, b: &Battle, side: usize, (width, height): (u32, u32), mine: bool, mood: &str, dark: bool) -> Option<slint::Image> {
+    /// The head of side `side`'s navi for its HP plate, `width` by `height` pixels: `navi` in `form`, or as that one's
+    /// `alternate` (EXE5's Chaos Unison); `mine`, at the left and looking right, a dark MegaMan shown as one, else mirrored;
+    /// in the colors of the emotion `mood`. None: the collection has none that can be.
+    pub fn plate(&self, b: &Battle, side: usize, (navi, form, alternate): (NaviHandle, FormHandle, bool), (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
         let local = nettai_content_api::keys::local;
-        let stats = &b.stats[side];
-        let form = local(&b.content.defs.form(stats.form).key);
-        let navi = local(&b.content.defs.navi(stats.navi).key);
-        let dark = if dark && emotion_name(b, side as u8) == DARK { "dark_megaman" } else { navi };
-        let alternate = nettai_battle::kinds::player::face_variant_any_form(b, side as u8).then(|| self.head(form, true, (width, height), mine, mood)).flatten();
+        let dark = mine && navi == b.stats[side].navi && emotion_name(b, side as u8) == DARK;
+        let form = local(&b.content.defs.form(form).key);
+        let navi = local(&b.content.defs.navi(navi).key);
+        let dark = if dark { "dark_megaman" } else { navi };
+        let alternate = alternate.then(|| self.head(form, true, (width, height), mine, mood)).flatten();
         alternate.or_else(|| [form, dark, navi].into_iter().find_map(|key| self.head(key, false, (width, height), mine, mood)))
     }
 

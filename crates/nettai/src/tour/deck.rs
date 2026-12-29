@@ -313,7 +313,7 @@ fn start(app: &mut App) {
     let full = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "full");
     let more = match game.to_string().as_str() {
         "exe6" if full => "navicust_programs = [{ program = \"number_open\", color = \"pink\", x = 3, y = 3 }]\n",
-        "exe5" if full => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
+        "exe5" if full || std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "switch") => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
         _ => "",
     };
     // (The Regular chip starts the hand: the player's trap, then the navi chips.)
@@ -713,6 +713,48 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                 app.shell.end_battle();
             }),
         );
+        return;
+    }
+    // (`NETTAI_TOUR_DECK=switch`: EXE5's party, a member chosen on the custom screen and one in the fight, in motion; then
+    // the hand used up.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "switch") {
+        let ask = |k: usize| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                let side = b.stage.player.battle().setup.local_side;
+                let at = nettai_frontend::party::view(b.stage.player.battle(), side).map_or(0, |v| v.active);
+                b.stage.player.ask_switch((at + 1 + k as u8) % 3);
+            })
+        };
+        add(SETTLE, click(slot(0), 0));
+        shot(add, "switch-before");
+        add(SETTLE, ask(0));
+        add(1500, Box::new(|_, _, _| {}));
+        shot(add, "switch-chosen");
+        add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+        add(5000, Box::new(|_, _, _| {}));
+        shot(add, "switch-in");
+        add(SETTLE, ask(0));
+        for k in 0..12 {
+            add(60, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-switch{k:02}-{lang}-{size}")))));
+        }
+        add(2000, Box::new(|_, _, _| {}));
+        for _ in 0..30 {
+            add(
+                50,
+                Box::new(|_, app, _| {
+                    let mut app = app.borrow_mut();
+                    let Some(b) = app.shell.battle.as_mut() else { return };
+                    for keys in [Keys::A, Keys::A, Keys::empty()] {
+                        b.stage.player.tick(keys);
+                    }
+                }),
+            );
+        }
+        add(1500, Box::new(|_, _, _| {}));
+        shot(add, "switch-empty");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }
     shot(add, "custom");
