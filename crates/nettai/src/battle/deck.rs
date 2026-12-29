@@ -67,6 +67,8 @@ pub struct DeckState {
     fielded: [(Option<u8>, bool); 2],
     /// The emotion window as it was drawn last.
     emotion: Option<(EmotionWindow, slint::Image)>,
+    /// The player's plate is black (`flickers`).
+    black: bool,
     /// The mouse holds one of the pad's keys down.
     pressing: bool,
     /// Where the mouse is on the deck, and where it or a finger went down on it.
@@ -657,6 +659,8 @@ impl DeckState {
         let emotion = self.emotion(player, side);
         let plates = [(side, 0), (side ^ 1, 1)].map(|(of, k)| plated(player.battle(), of, side, &self.plates[k]));
         let replated = std::mem::replace(&mut self.plates, plates.clone()) != plates;
+        let black = flickers(&player.battle().consoles[side as usize & 1].emotion_window, made.motion);
+        let flickered = std::mem::replace(&mut self.black, black) != black;
         self.field(player.battle(), side, &mut items);
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, &made);
@@ -694,7 +698,7 @@ impl DeckState {
         self.leaving.take_if(|l| next.is_none() || made.now.saturating_duration_since(l.since) >= GLIDE);
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
-        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !party && !leaves {
+        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !flickered && !party && !leaves {
             return;
         }
         let b = player.battle();
@@ -1090,7 +1094,7 @@ impl DeckState {
                 let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, self.plates[0].worn(b, side as usize), plate_head(i.at, f), true, &self.plates[0].mood));
                 out.redrawn = head.is_some();
                 self.mood(&mut out, 0, &names);
-                out.black = flickers(&b.consoles[side as usize & 1].emotion_window, made.motion);
+                out.black = self.black;
                 if let Some((window, shown)) = &self.emotion {
                     out.picture = self.plates[0].coming.map_or_else(|| shown.clone(), |c| pictures.face(c.form, None));
                     let count = window.count;

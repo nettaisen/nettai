@@ -336,7 +336,9 @@ fn start(app: &mut App) {
     // (`NETTAI_TOUR_DECK=last`: against another navi.)
     let other = if last() == Some(true) && game.to_string() == "exe6" { side.replacen("megaman", "protoman", 1).replacen(lines, "cybeast = \"falzar_beast\"\n", 1) } else { other };
     let in_fight = if foe { InFight::AttacksAtRandom } else if last() == Some(false) { InFight::SecondPad } else { InFight::StandsStill };
-    let text = format!("game = \"{game}\"\nseed = 7\ncustom_screen_time = 60\n[[round]]\n[left]\n{side}[right]\n{other}");
+    // (A bugged navi's has no time limit: its clock would draw the deck anew.)
+    let time = if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "bug") { "" } else { "custom_screen_time = 60\n" };
+    let text = format!("game = \"{game}\"\nseed = 7\n{time}[[round]]\n[left]\n{side}[right]\n{other}");
     let content = ready.content().clone();
     let made = nettai_match::parse(&content, &text).unwrap_or_else(|why| panic!("the deck's match: {why:?}"));
     let set = nettai_match::Set::of(&content, &made, 7);
