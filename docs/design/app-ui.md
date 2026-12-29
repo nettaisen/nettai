@@ -2388,12 +2388,13 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   on RESUME each time it opens ("focus should always default to the resume button"): a panel on the left, the
   battle behind it held where it stands wherever it opens, and looking as the game's own pause does ("music
   continues, stuff still animates"): its music going on, its background and its panels' animations moving on,
-  no PAUSED banner, the dummy in view (§2.57, "One hold, everywhere"). Rows are a label and a value between arrows, changed at once by Left and
-  Right; bare rows under group titles, their steppers, dropdowns and EDIT 40 tall (36 on a phone), in one column
-  so they line up, the rows 52 tall (§2.44: "option 1"; on a phone the label over the control):
+  no PAUSED banner, the dummy in view (§2.57, "One hold, everywhere"). Three tabs, DUMMY, BATTLE and STAGE (the user's
+  pick from mockups, 2026-12-29: "i like A with 3 tabs"; the pad's shoulders or A and S switch them), each short enough
+  to need no scrolling on a desktop. A row is a label and its control, changed at once: a setting of a few values has a
+  cell for each, HP and Emotion two steppers, a list a dropdown (on a phone the label over the control):
   - Dummy: Dummy's build (§2.57: a dropdown of the game's builds that can be played, the player's own at first;
-    a change starts the set over with the dummy on it, the menu staying open, as an arena's does), and under it
-    EDIT, a button in the controls' column that opens the dummy's build in Builds' editor (its Back ‹ PRACTICE);
+    a change starts the set over with the dummy on it, the menu staying open, as an arena's does), and beside it
+    EDIT, a button that opens the dummy's build in Builds' editor (its Back ‹ PRACTICE);
     Back there comes back to the practice battle, started again on the visit's choices with the build as the
     edit left it, the menu open over it. Then Action (stands still, moves around, fights, a second pad), with its
     Level (easy, normal, hard: how well it fights) under it while it is Fights: the learned training AI (Fights
@@ -2406,19 +2407,21 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
     build offers the same builds; there is no EDIT (§2.57: the editor would leave the wait).
   - Stage: Arena (the game's arenas, by place, "12 / 47") and Background (the background pool, every game's
     battle backgrounds, §2.31, by game and name, "BN4 ACDC Area"), each Random first, a Random background drawn
-    from the pool; each a pictured select whose grid opens on Enter, a click or a tap (§2.56); an arena changed
+    from the pool; the two side by side, each its picture with its name at the foot, whose grid opens on Enter, a click or a tap (§2.56); an arena changed
     starts the set over on it, a background changed only redraws ("changing the background shouldn't change the
     entire arena either in trianing mode"). Music (the battle's music, §2.29, a dropdown: the battle's music
-    switched at once; not beside a waiting invite, whose music is the menus'). A group of its own: "you should
+    switched at once; not beside a waiting invite, whose music is the menus'). Of its own: "you should
     split the practice menu settings into arena and battle so the arena settings aren't mixed together"; named
     STAGE since §2.56, "having an "arena" field under "arena" is so weird".
-  - Options: HP (normal, refills) and Emotion (normal, then the game's), each a row of two columns, the player's
+  - Battle: HP (normal, refills) and Emotion (normal, then the game's), each a row of two columns, the player's
     value and the dummy's side by side under YOU and DUMMY, each column a control of its own (2026-10-25: "change
     the practice ui so settings that are player/dummy are in a 2 column view rather than sequentially"; they were
     Your HP and Dummy's HP, a row each); Custom gauge (normal, always full), Chip draw (shuffled, folder order),
     Input display (a group of its own, Display, until §2.56), Input delay
-  - RESUME, RESTART, EXIT (§2.40; since §2.57 back to PLAY, the build still chosen; no QUIT TO MENU). Restart is
-    also R or the pad's top button.
+  - RESUME, REDEAL, RESTART, EXIT (§2.40; since §2.57 back to PLAY, the build still chosen; no QUIT TO MENU). Restart is
+    also R or the pad's top button. REDEAL shuffles the player's whole folder anew and deals from it (the user: "practice
+    mode should give me an option to redeal my chips"): a custom screen up opens again on the new hand, in the fight one
+    opens for it, and with OK chosen it is once the fight is on.
 
 ### Builds
 A build's editor, and what any screen shows of a build. The builds themselves are Play's (§2.50, §2.52): + NEW
@@ -2502,8 +2505,9 @@ DUPLICATE and DELETE.
   where the language leaves them no room beside it; one past its limit in the error red) and SORT and CLEAR at its right end:
   SORT puts the folder in the order picked from a list of the library's sorts (Attack the most first, empty entries last), once,
   its marks with their chips; CLEAR empties every entry and its marks, asked first (X; §2.71); then the overview's own 2
-  by 15 block, its rows spread to fill the frame (up to 36 apart) (a phone's counts' box keeps its last line for what the game's rules have against the folder). Under the strip: LIBRARY, a search field, Sort and its direction, then rows of one chip in one code (icon, name,
-  a note, MB, attack, element, code) (both panes run down to the tab's
+  by 15 block, its rows spread to fill the frame (up to 36 apart) (a phone's counts' box keeps its last line for what the game's rules have against the folder). Under the strip: LIBRARY, a search field, Sort and its direction, then a card for each chip in each of
+  its codes (name, picture with its MB on it, code, element, attack), in groups by what they are sorted by, a rail at the
+  right jumping to each: in library order Standard, Mega and Giga, a word each down the rail (both panes run down to the tab's
   foot, as the other tabs' do, and are taller in a taller window). The pointer on an entry or a row shows its chip in the strip
   (§2.64). Enter on a slot goes to the library; Enter on a row puts it in
   the slot and returns to the next slot. R sets the Regular chip, T tags. A chip that can't be added stays, greyed,
@@ -2532,8 +2536,8 @@ DUPLICATE and DELETE.
   to compressed in the editor"; its hint says Uncompress while the piece is compressed: "compress key on the
   navicust view should say uncompress if uncompress is possible"; a program of one shape has no C and no hint:
   "if the piece is the same compressed and uncompresse then it can't compress/uncompress, there's only one form of
-  it"), Enter (the pad's A) places it (where it doesn't fit, the strip says why: §2.66; a phone's line
-  under the key), Esc (the pad's B) puts it away into the list, as the game's B does: so a placed program is taken off by picking it
+  it"), Enter (the pad's A) places it (where it doesn't fit, a tag by the piece says why, as one names the
+  placed program the cursor is on; the programs' cards say the rest, with no strip; a phone's line under the key), Esc (the pad's B) puts it away into the list, as the game's B does: so a placed program is taken off by picking it
   up and putting it away, or with Del ("there seems to be no way to remove the ncp from the board once placed").
   Enter on a program's row takes a new copy in hand whether or not copies are placed, and Del there takes the
   last copy off (§2.26). The mouse carries a piece by clicks (§2.38): a click takes up a placed piece or a new copy

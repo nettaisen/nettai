@@ -160,10 +160,11 @@ fn focus_row(option: PracticeOption) -> Step {
 }
 
 /// The focus on control `id` of the practice menu's row `option`: of a row of two columns, the player's column
-/// (`menu.rows.option`) or the dummy's (`menu.rows.dummys`).
+/// (`menu.rows.option`) or the dummy's (`menu.rows.second`).
 fn focus_in(option: PracticeOption, id: Control) -> Step {
     Box::new(move |_, app, _| {
         let mut app = app.borrow_mut();
+        practice::show_tab_of(&mut app.shell, option);
         let at = practice::row_of(&app.shell, option).expect("a row the menu shows");
         app.shell.nav.focus(id, at);
     })
@@ -244,6 +245,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
+            practice::show_tab_of(&mut app.shell, PracticeOption::DummysBuild);
             let at = practice::row_of(&app.shell, PracticeOption::DummysBuild).expect("the Dummy's build's row");
             app.shell.pick(Control::MenuRowsOption, at, (1..=24).map(|n| format!("Build {n:02}")).collect(), 17);
         }),
@@ -289,7 +291,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     shot(add, "practice-menu-arena-value", lang, size, Differs::Unheld, false);
     // The Background row, and its value changed: the battle goes on where it is, drawn on the next background
     // (the field, the HP and the round as they were).
-    add(SETTLE, focus_row(PracticeOption::Background));
+    add(SETTLE, focus_in(PracticeOption::Background, Control::MenuRowsSecond));
     shot(add, "practice-menu-background", lang, size, Differs::Unheld, false);
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, act(Action::Right));
@@ -333,7 +335,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     // refilled, the gauge full, the folders put in their own order); the HP row's two columns each.
     for (name, changed, option, id) in [
         ("practice-menu-your-hp", "practice-menu-your-hp-value", PracticeOption::Hp, Control::MenuRowsOption),
-        ("practice-menu-dummys-hp", "practice-menu-dummys-hp-value", PracticeOption::Hp, Control::MenuRowsDummys),
+        ("practice-menu-dummys-hp", "practice-menu-dummys-hp-value", PracticeOption::Hp, Control::MenuRowsSecond),
         ("practice-menu-gauge", "practice-menu-gauge-value", PracticeOption::CustomGauge, Control::MenuRowsOption),
         ("practice-menu-draw", "practice-menu-draw-value", PracticeOption::ChipDraw, Control::MenuRowsOption),
     ] {
@@ -348,6 +350,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
+            practice::show_tab_of(&mut app.shell, PracticeOption::InputDisplay);
             let at = practice::row_of(&app.shell, PracticeOption::InputDisplay).expect("the input display's row");
             app.shell.nav.focus(Control::MenuRowsOption, at);
             app.act(Action::Confirm);
@@ -474,7 +477,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(SETTLE, act(Action::Down));
     add(SETTLE, act(Action::Confirm));
     add(2500, Box::new(|_, _, _| {}));
-    add(SETTLE, focus_row(PracticeOption::EditDummy));
+    add(SETTLE, focus_in(PracticeOption::EditDummy, Control::MenuRowsSecond));
     shot(add, "practice-menu-edit", lang, size, Differs::Unheld, false);
     add(SETTLE, act(Action::Confirm));
     add(

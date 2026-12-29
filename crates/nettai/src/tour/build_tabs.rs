@@ -1518,10 +1518,6 @@ pub(super) fn folder(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let at = app.shell.nav.focused().map_or(0, |k| k.index);
         (at < 3).then(|| format!("Down from the second card: the focus is on card {}", at + 1))
     }));
-    add(SETTLE, press(Control::LibClass, 2));
-    shot(add, "folder-class", Pair::None);
-    add(SETTLE, expect(|ui, _| cards(ui).iter().any(|c| c.kind != nettai_ui::ChipKind::Mega).then(|| "the Mega chips alone: another class's is among them".to_string())));
-    add(SETTLE, press(Control::LibClass, 0));
     add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibSort, 0, 0)));
     // The pointer on a card: the strip describes it, the focus staying where it is.
     add(SETTLE, focus(Control::Slot, 0));

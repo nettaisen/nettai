@@ -19,13 +19,12 @@
 //!
 //! **The practice menu** (Start or Esc; the game's own pause never runs) has the battle held behind it, its music
 //! going on and its scenery moving as the game's pause shows them (`battle/hold.rs`). Its
-//! rows are a label and a value between arrows, changed at once by Left and Right (Dummy's build, Arena,
-//! Background and Music a dropdown: Enter opens its list, Arena's and Background's a grid of pictures): [`ROWS`]
-//! lists them, and a row is added there. HP and Emotion are rows of two columns, the player's value and the
-//! dummy's side by side under YOU and DUMMY, each a control of its own (`menu.rows.option` and
-//! `menu.rows.dummys`). EDIT, under the Dummy's build, opens it in Builds' editor, whose Back comes back to the
-//! session, started again on the build as the edit left it, the menu open. Under the rows RESUME, RESTART and,
-//! in a session of Practice's own, EXIT.
+//! rows are in three tabs, DUMMY, BATTLE and STAGE, each a label and its control, changed at once (a cell for each of a
+//! few values; the build and Music a dropdown; the Arena and Background their pictures, each opening a grid of them):
+//! [`ROWS`] lists them, and a row is added there. A row's second column is a control of its own (`menu.rows.second`):
+//! HP's and Emotion's the dummy's value beside the player's, Place's the Background, and the Dummy's build's EDIT, which
+//! opens it in Builds' editor, whose Back comes back to the session, started again on the build as the edit left it, the
+//! menu open. Under the rows RESUME, REDEAL, RESTART and, in a session of Practice's own, EXIT.
 
 use nettai_ui::Control;
 use crate::battle::{BattleEvent, BattleStart, Play};
@@ -303,8 +302,10 @@ struct Session {
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
     /// Its picture fills the window.
-    /// The rows its starter added: the menu's first; and the menu's own shown under them ([`shown_rows`]).
-    added: usize,
+    /// The menu's tab shown ([`tab_of`]).
+    tab: usize,
+    /// The rows its starter added, the DUMMY tab's first; and the tab's own under them ([`shown_rows`]).
+    added: Vec<String>,
     rows: Vec<PracticeOption>,
     /// What the dummy does, how well each AI fights, whether AI may open the custom screen, the battle's
     /// options, and whether the input display is on.
@@ -332,28 +333,49 @@ struct Session {
     held: [nettai_battle::input::Keys; 2],
 }
 
-/// The practice menu's rows, in order, under whatever rows another screen added: each group's title, then its
-/// options. A row is added here, worded in practice.slint (`PracticeView.label` and `value`), and given what it
-/// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
-/// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
-/// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 19] = [
-    PracticeOption::Dummy,
-    // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
+impl Session {
+    /// How many added rows the tab shown has over its own.
+    fn above(&self) -> usize {
+        if self.tab == 0 { self.added.len() } else { 0 }
+    }
+
+    /// The option of the menu's row `index` in its column `side` (0 its first, or its one).
+    fn option(&self, index: i32, side: usize) -> Option<PracticeOption> {
+        let row = *self.rows.get(usize::try_from(index).ok()?.checked_sub(self.above())?)?;
+        Some(match (row, side) {
+            (PracticeOption::Place, 0) => PracticeOption::Arena,
+            (PracticeOption::Place, _) => PracticeOption::Background,
+            (PracticeOption::DummysBuild, 1) => PracticeOption::EditDummy,
+            (option, side) if side == 0 || paired(option) => option,
+            _ => return None,
+        })
+    }
+
+    /// Where the menu shows `option` now, if it does.
+    fn row_of(&self, option: PracticeOption) -> Option<usize> {
+        self.rows.iter().position(|o| *o == row_with(option)).map(|at| self.above() + at)
+    }
+
+    /// The tab's rows as they are now.
+    fn tab_rows(&self) -> Vec<PracticeOption> {
+        shown_rows(self.tab, self.opponent.in_fight, self.ai_vs_ai, self.from.is_some(), !self.builds.is_empty())
+    }
+}
+
+/// The practice menu's tabs: DUMMY, BATTLE, STAGE.
+const TABS: usize = 3;
+
+/// The practice menu's rows, in order, each tab's together, DUMMY's under whatever rows another screen added. A row is
+/// added here, worded in practice.slint (`PracticeView.label` and `value`), and given what it does in [`tab_of`],
+/// [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while that is Fights
+/// alone, and its build in a session of Practice's own ([`shown_rows`]). A row of two columns ([`paired`]) is under the
+/// Columns row, its headings.
+pub(crate) const ROWS: [PracticeOption; 14] = [
     PracticeOption::DummysBuild,
-    PracticeOption::EditDummy,
     PracticeOption::Action,
     PracticeOption::YourLevel,
     PracticeOption::Level,
     PracticeOption::AiCustom,
-    // (Where the battle is apart from the battle's options: the user, "you should split the practice menu settings
-    // into arena and battle so the arena settings aren't mixed together"; and the groups named for neither of their
-    // rows, none of one row: "having an "arena" field under "arena" is so weird".)
-    PracticeOption::Stage,
-    PracticeOption::Arena,
-    PracticeOption::Background,
-    PracticeOption::Music,
-    PracticeOption::Options,
     // (Each side's on one row, the player's and the dummy's side by side: the user, "settings that are
     // player/dummy are in a 2 column view rather than sequentially".)
     PracticeOption::Columns,
@@ -365,43 +387,66 @@ pub(crate) const ROWS: [PracticeOption; 19] = [
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
     PracticeOption::InputDelay,
+    // (The Arena and the Background, its two columns.)
+    PracticeOption::Place,
+    PracticeOption::Music,
 ];
+
+/// The tab a row is on.
+fn tab_of(option: PracticeOption) -> usize {
+    match row_with(option) {
+        PracticeOption::Added | PracticeOption::DummysBuild | PracticeOption::Action | PracticeOption::YourLevel | PracticeOption::Level | PracticeOption::AiCustom => 0,
+        PracticeOption::Place | PracticeOption::Music => 2,
+        _ => 1,
+    }
+}
+
+/// The row that has `option`: its own, but for one that is a column of another's.
+fn row_with(option: PracticeOption) -> PracticeOption {
+    match option {
+        PracticeOption::Arena | PracticeOption::Background => PracticeOption::Place,
+        PracticeOption::EditDummy => PracticeOption::DummysBuild,
+        option => option,
+    }
+}
 
 /// What a session's starter hears when its EXIT is chosen ([`Start::exit`]): its rows are heard by their places.
 pub const EXIT: usize = usize::MAX;
 
-/// The practice menu's buttons under its rows (practice.slint's `PracticeMenu`): RESUME, RESTART, and in a session
+/// The practice menu's buttons under its rows (practice.slint's `PracticeMenu`): RESUME, REDEAL (the player's chips
+/// dealt anew: `LivePlayer::redeal`), RESTART, and in a session
 /// of Practice's own EXIT, back to Play (the user: "you should also get rid of "quit to menu" and "change
 /// builds" should just be "exit""). A session another screen started has its own rows as its ways out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuButton {
     Resume,
+    Redeal,
     Restart,
     Exit,
 }
 
 /// The menu's buttons by their controls' names.
-const MENU_BUTTONS: [(Control, MenuButton); 3] = [(Control::MenuResume, MenuButton::Resume), (Control::MenuRestart, MenuButton::Restart), (Control::MenuExit, MenuButton::Exit)];
+const MENU_BUTTONS: [(Control, MenuButton); 4] =
+    [(Control::MenuResume, MenuButton::Resume), (Control::MenuRedeal, MenuButton::Redeal), (Control::MenuRestart, MenuButton::Restart), (Control::MenuExit, MenuButton::Exit)];
 
 /// The menu's button whose control is `id`, if it is one.
 fn menu_button(id: Control) -> Option<MenuButton> {
     MENU_BUTTONS.iter().find(|(name, _)| *name == id).map(|(_, b)| *b)
 }
 
-/// The rows of two columns, the player's side's value and the dummy's: the menu's controls of the dummy's column
-/// are theirs alone.
+/// The rows of the player's side's value and the dummy's, side by side.
 fn paired(option: PracticeOption) -> bool {
     matches!(option, PracticeOption::Hp | PracticeOption::Emotion)
 }
 
-/// The side a control of an option's row is of: 1 for the dummy's column of a row of two (`menu.rows.dummys`),
-/// else 0 (the player's column, or the row's one control: `menu.rows.option`).
+/// The column a control of a row is of: 1 for the second of a row of two (`menu.rows.second`: the dummy's, EDIT, the
+/// Background), else 0 (`menu.rows.option`).
 fn side_of(id: Control) -> usize {
-    (id == Control::MenuRowsDummys) as usize
+    (id == Control::MenuRowsSecond) as usize
 }
 
-/// How many values a row steps through, each side's of a row of two columns (none: a group's title, the columns'
-/// headings, or EDIT; Arena and Background the game's `places` and Random; Emotion Normal and the game's
+/// How many values a row steps through, each side's of a row of two columns (none: the columns'
+/// headings, Place, or EDIT; Arena and Background the game's `places` and Random; Emotion Normal and the game's
 /// `emotions` it can hold a side in).
 fn values(option: PracticeOption, places: &Places, emotions: usize) -> usize {
     match option {
@@ -415,7 +460,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize) -> usize {
         PracticeOption::YourLevel | PracticeOption::Level => LEVEL_COUNT,
         PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::InputDisplay => 2,
         PracticeOption::InputDelay => MAX_INPUT_DELAY as usize + 1,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => 0,
+        PracticeOption::Added | PracticeOption::Place | PracticeOption::Columns | PracticeOption::EditDummy => 0,
     }
 }
 
@@ -450,15 +495,14 @@ fn value(
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => 0,
+        PracticeOption::Added | PracticeOption::Place | PracticeOption::Columns | PracticeOption::EditDummy => 0,
     };
     [one, 0]
 }
 
-/// A row as the menu shows it: its value's place (a row of two columns' each side's); for Arena and Background,
-/// the name of the one chosen (none: Random) and its picture (`thumbs`'); for Music, the battle's music's name;
-/// for the Dummy's build, its name; for Emotion, each side's emotion's words (none: Normal); for the Input delay,
-/// the setting's ticks (`delay`).
+/// A row as the menu shows it: its value's place (a row of two columns' each); for Place, each one's name (none: Random)
+/// and picture (`thumbs`'); for Music, the battle's music's name; for the Dummy's build, its name; for Emotion, each
+/// side's emotion's words (none: Normal); for the Input delay, the setting's ticks (`delay`).
 fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay: u32) -> PracticeRow {
     if option == PracticeOption::InputDelay {
         return PracticeRow { option, value: delay as i32, ..Default::default() };
@@ -467,7 +511,20 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         let name = session.builds.get(session.dummys).map(|p| p.build.name.as_str()).unwrap_or_default();
         return PracticeRow { option, value: session.dummys as i32, text: name.into(), ..Default::default() };
     }
-    let [value, dummys] = value(
+    if option == PracticeOption::Place {
+        let name = |part: usize| session.place[part].checked_sub(1).and_then(|at| session.place_labels[part].get(at)).map(|name| name.as_str().into()).unwrap_or_default();
+        let picture = |part: usize| thumbs.picture(&session.game, part, session.place[part]);
+        return PracticeRow {
+            option,
+            value: session.place[ARENA] as i32,
+            text: name(ARENA),
+            picture: picture(ARENA),
+            second_value: session.place[BACKGROUND] as i32,
+            second_text: name(BACKGROUND),
+            second_picture: picture(BACKGROUND),
+        };
+    }
+    let [value, second] = value(
         option,
         session.opponent,
         session.level,
@@ -479,38 +536,30 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         session.place,
         &session.emotions,
     );
-    let part = match option {
-        PracticeOption::Arena => Some(ARENA),
-        PracticeOption::Background => Some(BACKGROUND),
-        _ => None,
-    };
-    let text = part.and_then(|part| session.place[part].checked_sub(1).and_then(|at| session.place_labels[part].get(at))).map(|name| name.as_str().into()).unwrap_or_default();
-    let text = if option == PracticeOption::Music { session.music.as_str().into() } else { text };
     // (Emotion's Normal is practice.slint's word; the game's emotions, the content's.)
     let words = |value: usize| -> slint::SharedString { value.checked_sub(1).and_then(|at| session.emotions.get(at)).map(|(_, w)| w.as_str().into()).unwrap_or_default() };
-    let (text, dummys_text) = match option {
-        PracticeOption::Emotion => (words(value), words(dummys)),
-        _ => (text, Default::default()),
+    let (text, second_text) = match option {
+        PracticeOption::Emotion => (words(value), words(second)),
+        PracticeOption::Music => (session.music.as_str().into(), Default::default()),
+        _ => Default::default(),
     };
-    let picture = part.map(|part| thumbs.picture(&session.game, part, session.place[part])).unwrap_or_default();
-    PracticeRow { option, value: value as i32, text, picture, dummys_value: dummys as i32, dummys_text }
+    PracticeRow { option, value: value as i32, text, second_value: second as i32, second_text, ..Default::default() }
 }
 
-/// The menu's rows shown with the dummy's Action `in_fight`: [`ROWS`], but for the Level (with Fights alone),
-/// for the Dummy's build and its EDIT where the session offers no builds (`builds`), and beside a waiting invite
-/// (`beside`, the user: "practice menu in the matchmaking waiting screen should be the same as the usual
-/// practice menu") for two rows that would do nothing there or drop the wait: the Music, its music being the
-/// menus' (the user: "in the waiting for opponent screen, it really shouldn't let you change the music because
-/// it does nothing"), and EDIT, whose editor would leave the screen that holds the invite (Play leaves its link
-/// as it is hidden).
-fn shown_rows(in_fight: InFight, ai_vs_ai: bool, beside: bool, builds: bool) -> Vec<PracticeOption> {
+/// The rows of the menu's tab `tab` with the dummy's Action `in_fight`: [`ROWS`]', but for the Level (with Fights
+/// alone), for the Dummy's build where the session offers no builds (`builds`), and beside a waiting invite (`beside`,
+/// the user: "practice menu in the matchmaking waiting screen should be the same as the usual practice menu") for the
+/// Music, its music being the menus' (the user: "in the waiting for opponent screen, it really shouldn't let you change
+/// the music because it does nothing"). (The Dummy's build has no EDIT there either, `PracticeView.edits`: its editor
+/// would leave the screen that holds the invite.)
+fn shown_rows(tab: usize, in_fight: InFight, ai_vs_ai: bool, beside: bool, builds: bool) -> Vec<PracticeOption> {
     ROWS.into_iter()
+        .filter(|o| tab_of(*o) == tab)
         .filter(|o| match o {
             PracticeOption::YourLevel => in_fight == InFight::Ai && ai_vs_ai,
             PracticeOption::Level | PracticeOption::AiCustom => in_fight == InFight::Ai,
             PracticeOption::Music => !beside,
             PracticeOption::DummysBuild => builds,
-            PracticeOption::EditDummy => builds && !beside,
             _ => true,
         })
         .collect()
@@ -520,8 +569,8 @@ fn shown_rows(in_fight: InFight, ai_vs_ai: bool, beside: bool, builds: bool) -> 
 fn tell_rows(shell: &Shell, session: &Session, options: &[PracticeOption]) {
     let rows = shell.ui().global::<PracticeView>().get_rows();
     for option in options {
-        if let Some(at) = session.rows.iter().position(|o| o == option) {
-            rows.set_row_data(session.added + at, row(*option, session, &shell.practice.thumbs, shell.settings.input_delay));
+        if let Some(at) = session.row_of(*option) {
+            rows.set_row_data(at, row(row_with(*option), session, &shell.practice.thumbs, shell.settings.input_delay));
         }
     }
 }
@@ -530,25 +579,54 @@ fn tell_rows(shell: &Shell, session: &Session, options: &[PracticeOption]) {
 /// now put in under it (the rows above them, the Action's among them, staying where they are, and the focus
 /// with them).
 fn lay_out_rows(shell: &Shell, session: &mut Session) {
-    let wanted = shown_rows(session.opponent.in_fight, session.ai_vs_ai, session.from.is_some(), !session.builds.is_empty());
+    let wanted = session.tab_rows();
     if wanted == session.rows {
         return;
     }
     let model = shell.ui().global::<PracticeView>().get_rows();
     let Some(rows) = model.as_any().downcast_ref::<VecModel<PracticeRow>>() else { return };
+    let above = session.above();
     // (Gone from the last, then new from the first: each at its place in the list it is in.)
     for at in (0..session.rows.len()).rev() {
         if !wanted.contains(&session.rows[at]) {
-            rows.remove(session.added + at);
+            rows.remove(above + at);
         }
     }
     session.rows.retain(|o| wanted.contains(o));
     for (at, option) in wanted.iter().enumerate() {
         if session.rows.get(at) != Some(option) {
             session.rows.insert(at, *option);
-            rows.insert(session.added + at, row(*option, session, &shell.practice.thumbs, shell.settings.input_delay));
+            rows.insert(above + at, row(*option, session, &shell.practice.thumbs, shell.settings.input_delay));
         }
     }
+}
+
+/// The rows of the tab shown, all of them: as the session starts, and as its tab changes.
+fn set_rows(shell: &Shell, session: &mut Session) {
+    session.rows = session.tab_rows();
+    let added = session.added[..session.above()].iter().map(|text| PracticeRow { option: PracticeOption::Added, text: text.into(), ..Default::default() });
+    let rows: Vec<PracticeRow> = added.chain(session.rows.iter().map(|o| row(*o, session, &shell.practice.thumbs, shell.settings.input_delay))).collect();
+    let ui = shell.ui();
+    let view = ui.global::<PracticeView>();
+    view.set_tab(session.tab as i32);
+    view.set_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// The menu's tab `tab` shown, the focus on it.
+fn show_tab(shell: &mut Shell, tab: usize) {
+    let Some(mut session) = shell.practice.session.take() else { return };
+    if session.tab != tab {
+        session.tab = tab;
+        set_rows(shell, &mut session);
+    }
+    shell.practice.session = Some(session);
+    shell.nav.focus(Control::MenuTab, tab as i32);
+}
+
+/// The menu's tab that has `option` shown: for the screenshot pass.
+#[cfg(feature = "tour")]
+pub(crate) fn show_tab_of(shell: &mut Shell, option: PracticeOption) {
+    show_tab(shell, tab_of(option));
 }
 
 /// The dummy that does `in_fight`: its custom screen goes with it, the AI's for one that fights, the first chip
@@ -561,8 +639,7 @@ fn dummy(in_fight: InFight) -> Opponent {
 /// screenshot pass.
 #[cfg(any(test, feature = "tour"))]
 pub(crate) fn row_of(shell: &Shell, option: PracticeOption) -> Option<i32> {
-    let session = shell.practice.session.as_ref()?;
-    session.rows.iter().position(|o| *o == option).map(|at| (session.added + at) as i32)
+    shell.practice.session.as_ref()?.row_of(option).map(|at| at as i32)
 }
 
 /// The place among its builds of the one the dummy of the session on is on, where it offers builds: for the
@@ -684,8 +761,9 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         place_labels,
         place,
         music: crate::music::shown(shell),
-        added: start.rows.len(),
-        rows: shown_rows(start.opponent.in_fight, start.ai_vs_ai, start.from.is_some(), !start.builds.is_empty()),
+        tab: 0,
+        added: start.rows.clone(),
+        rows: Vec::new(),
         opponent: start.opponent,
         level: start.level,
         ai_vs_ai: start.ai_vs_ai,
@@ -702,14 +780,9 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         round: None,
         held: [nettai_battle::input::Keys::empty(); 2],
     };
-    let rows: Vec<PracticeRow> = start
-        .rows
-        .iter()
-        .map(|text| PracticeRow { option: PracticeOption::Added, text: text.into(), ..Default::default() })
-        .chain(session.rows.iter().map(|o| row(*o, &session, &shell.practice.thumbs, shell.settings.input_delay)))
-        .collect();
-    view.set_rows(ModelRc::new(VecModel::from(rows)));
+    view.set_edits(start.from.is_none());
     view.set_fights(true);
+    set_rows(shell, &mut session);
     view.set_leave(start.from.is_none() || start.exit.is_some());
     view.set_exit_word(start.exit.clone().unwrap_or_default().into());
     view.set_session_yours(start.you.name.as_str().into());
@@ -1231,7 +1304,8 @@ impl Practice {
     /// pictures), EDIT opens the editor, another steps on by one.
     fn open_option(&mut self, shell: &mut Shell, index: i32, side: usize) {
         let Some(session) = shell.practice.session.as_ref() else { return };
-        let option = (index as usize).checked_sub(session.added).and_then(|at| session.rows.get(at)).copied().filter(|_| side == 0);
+        let id = if side == 0 { Control::MenuRowsOption } else { Control::MenuRowsSecond };
+        let option = session.option(index, side);
         match option {
             Some(PracticeOption::DummysBuild) => {
                 let names = session.builds.iter().map(|p| p.build.name.clone()).collect();
@@ -1242,7 +1316,7 @@ impl Practice {
             Some(option @ (PracticeOption::Arena | PracticeOption::Background)) => {
                 let part = if option == PracticeOption::Arena { ARENA } else { BACKGROUND };
                 let (game, labels, at) = (session.game.clone(), session.place_labels[part].clone(), session.place[part]);
-                open_places(shell, Control::MenuRowsOption, index, &game, part, &labels, at);
+                open_places(shell, id, index, &game, part, &labels, at);
             }
             Some(PracticeOption::Music) => crate::music::open(shell, Control::MenuRowsOption, index),
             _ => self.change_option(shell, index, side, Change::By(1)),
@@ -1254,8 +1328,9 @@ impl Practice {
     /// once.
     fn change_option(&mut self, shell: &mut Shell, index: i32, side: usize, change: Change) {
         let Some(mut session) = shell.practice.session.take() else { return };
-        // (The dummy's column is a row of two columns' alone.)
-        let option = (index as usize).checked_sub(session.added).and_then(|at| session.rows.get(at)).copied().filter(|o| side == 0 || paired(*o));
+        let option = session.option(index, side);
+        // (Of its values, the dummy's: the Background is a column of its own.)
+        let side = if option.is_some_and(paired) { side } else { 0 };
         // Music: the player's one pick, and the battle's music switched to it at once (the user: "also you should
         // be able to change the bgm in the practice menu").
         if option == Some(PracticeOption::Music) {
@@ -1413,7 +1488,7 @@ impl Practice {
                 }
                 // (Above.)
                 PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
-                PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy => {}
+                PracticeOption::Added | PracticeOption::Place | PracticeOption::Columns | PracticeOption::EditDummy => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
             if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
@@ -1472,8 +1547,15 @@ impl Screen for Practice {
 
     fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
         match id {
-            Control::MenuResume | Control::MenuRestart | Control::MenuExit => match menu_button(id) {
+            Control::MenuResume | Control::MenuRedeal | Control::MenuRestart | Control::MenuExit => match menu_button(id) {
                 Some(MenuButton::Resume) => shell.close_menu(),
+                Some(MenuButton::Redeal) => {
+                    shell.close_menu();
+                    let seed = if shell.still { 11 } else { clock_seed() };
+                    if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
+                        b.stage.player.redeal(seed);
+                    }
+                }
                 Some(MenuButton::Restart) => {
                     shell.close_menu();
                     restart(shell);
@@ -1489,7 +1571,8 @@ impl Screen for Practice {
                 },
                 _ => {}
             },
-            Control::MenuRowsOption | Control::MenuRowsDummys => self.open_option(shell, index, side_of(id)),
+            Control::MenuRowsOption | Control::MenuRowsSecond => self.open_option(shell, index, side_of(id)),
+            Control::MenuTab => show_tab(shell, (index.max(0) as usize).min(TABS - 1)),
             // A row another screen added: it is told which.
             Control::MenuRowsAdded => {
                 if let Some(Session { from: Some((to, tag)), .. }) = &shell.practice.session {
@@ -1502,14 +1585,14 @@ impl Screen for Practice {
     }
 
     fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
-        if matches!(id, Control::MenuRowsOption | Control::MenuRowsDummys) {
+        if matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
             self.change_option(shell, index, side_of(id), Change::By(by));
         }
     }
 
     fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
-        if id == Control::MenuRowsOption {
-            self.change_option(shell, index, 0, Change::To(choice.max(0) as usize));
+        if matches!(id, Control::MenuRowsOption | Control::MenuRowsSecond) {
+            self.change_option(shell, index, side_of(id), Change::To(choice.max(0) as usize));
         }
     }
 
@@ -1518,8 +1601,14 @@ impl Screen for Practice {
         matches!(key.code, KeyCode::KeyR | KeyCode::F5) && restart(shell)
     }
 
-    /// The pad's north button: as R.
+    /// The pad's north button: as R. The menu's tabs: the one before, and the next.
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+        if matches!(action, Action::Previous | Action::Next) && ours(shell) && shell.battle.as_ref().is_some_and(|b| b.menu_open()) {
+            let Some(tab) = shell.practice.session.as_ref().map(|s| s.tab) else { return false };
+            show_tab(shell, (tab + if action == Action::Next { 1 } else { TABS - 1 }) % TABS);
+            shell.sound.play(Cue::Cursor);
+            return true;
+        }
         action == Action::Alternate && restart(shell)
     }
 
@@ -1634,7 +1723,7 @@ impl Screen for Practice {
         if shell.practice.thumbs.poll()
             && let Some(session) = shell.practice.session.as_ref()
         {
-            tell_rows(shell, session, &[PracticeOption::Arena, PracticeOption::Background]);
+            tell_rows(shell, session, &[PracticeOption::Place]);
         }
     }
 
@@ -1695,12 +1784,16 @@ mod tests {
             // Random: the first.)
             if matches!(
                 option,
-                PracticeOption::AiCustom | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw
+                PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw
             ) {
                 assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 16, "Dummy's build, Action, Your level, Level, AI opens custom, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input display, Input delay");
+        for option in [PracticeOption::Arena, PracticeOption::Background] {
+            assert!(values(option, &places) > 1, "{option:?}");
+            assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "{option:?}");
+        }
+        assert_eq!(seen, 14, "Dummy's build, Action, Your level, Level, AI opens custom, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input display, Input delay");
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
@@ -1731,19 +1824,18 @@ mod tests {
         assert_eq!(values(PracticeOption::Background, &places), 1 + nettai_match::ids::pool_backgrounds(&content).len(), "every game's");
     }
 
-    /// HP and Emotion are the rows of two columns, the first of OPTIONS under their headings (Columns: YOU and
-    /// DUMMY), and no other row is one: practice.slint's are the same two, their dummy's column `menu-rows-dummys`,
-    /// which this hears as the dummy's side.
+    /// HP and Emotion are each side's, the first of BATTLE under their headings (Columns: YOU and DUMMY), and no other
+    /// row is; the second column of a row is heard as the dummy's side, or as what else is there.
     #[test]
     fn each_sides_settings_are_a_row_of_two_columns() {
         let pairs: Vec<PracticeOption> = ROWS.into_iter().filter(|o| paired(*o)).collect();
         assert_eq!(pairs, [PracticeOption::Hp, PracticeOption::Emotion]);
-        let at = ROWS.iter().position(|o| *o == PracticeOption::Columns).unwrap();
-        assert_eq!(ROWS[at - 1..at + 3], [PracticeOption::Options, PracticeOption::Columns, PracticeOption::Hp, PracticeOption::Emotion]);
-        assert_eq!((side_of(Control::MenuRowsOption), side_of(Control::MenuRowsDummys)), (0, 1));
+        assert_eq!(shown_rows(1, InFight::StandsStill, false, false, true)[..3], [PracticeOption::Columns, PracticeOption::Hp, PracticeOption::Emotion]);
+        assert_eq!((side_of(Control::MenuRowsOption), side_of(Control::MenuRowsSecond)), (0, 1));
+        assert_eq!([PracticeOption::Arena, PracticeOption::Background].map(row_with), [PracticeOption::Place; 2]);
+        assert_eq!(row_with(PracticeOption::EditDummy), PracticeOption::DummysBuild);
         let slint = include_str!("../../../nettai-ui/ui/screens/practice.slint");
         assert!(slint.contains("property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;"));
-        assert_eq!(slint.matches("nav: root.paired ? Control.menu-rows-dummys : Control.none;").count(), 2, "the dummy's column, and its stepper's arrows");
     }
 
     /// Emotion offers each game's emotions a side can be held in, after Normal, in the user's order: Full
@@ -1764,33 +1856,26 @@ mod tests {
         }
     }
 
-    /// The dummy's Level is under its Action while that is Fights alone; and its custom screen goes with its Action
-    /// (the AI's for one that fights). The Dummy's build and its EDIT are the DUMMY group's first, where the
-    /// session offers builds (Practice's own), and the Music is not beside a waiting invite.
+    /// Each tab has its rows: DUMMY the dummy's build, its Action and, while that is Fights, its Level under it; and its
+    /// custom screen goes with its Action (the AI's for one that fights). The Dummy's build is where the session offers
+    /// builds, and the Music is not beside a waiting invite.
     #[test]
     fn the_dummys_action_brings_its_own_row() {
-        // (How many rows it shows, and the rows immediately under Action.)
-        let under = |in_fight, ai_vs_ai| {
-            let rows = shown_rows(in_fight, ai_vs_ai, false, true);
-            let at = rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
-            (rows.len(), rows.get(at + 1).copied())
-        };
-        let (none, fights, ai_ai) = (ROWS.len() - 3, ROWS.len() - 1, ROWS.len());
-        assert_eq!(under(InFight::StandsStill, false), (none, Some(PracticeOption::Stage)));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
-        // Beside a waiting invite the usual menu, but for its Music and EDIT.
-        let beside = shown_rows(InFight::StandsStill, false, true, true);
-        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, false, true).into_iter().filter(|o| !matches!(o, PracticeOption::Music | PracticeOption::EditDummy)).collect();
-        assert_eq!(beside, usual, "beside a waiting invite");
-        assert!(beside.contains(&PracticeOption::DummysBuild));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, false).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
-        assert_eq!(under(InFight::MovesAround, false), (none, Some(PracticeOption::Stage)));
-        assert_eq!(under(InFight::Ai, false), (fights, Some(PracticeOption::Level)));
-        assert_eq!(under(InFight::Ai, true), (ai_ai, Some(PracticeOption::YourLevel)));
-        let ai_rows = shown_rows(InFight::Ai, true, false, true);
-        let at = ai_rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
-        assert_eq!(ai_rows[at + 1..at + 4], [PracticeOption::YourLevel, PracticeOption::Level, PracticeOption::AiCustom]);
-        assert_eq!(under(InFight::SecondPad, false), (none, Some(PracticeOption::Stage)));
+        use PracticeOption as O;
+        let dummys = |in_fight, ai_vs_ai| shown_rows(0, in_fight, ai_vs_ai, false, true);
+        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad] {
+            assert_eq!(dummys(in_fight, false), [O::DummysBuild, O::Action], "{in_fight:?}");
+        }
+        assert_eq!(dummys(InFight::Ai, false), [O::DummysBuild, O::Action, O::Level, O::AiCustom]);
+        assert_eq!(dummys(InFight::Ai, true), [O::DummysBuild, O::Action, O::YourLevel, O::Level, O::AiCustom]);
+        assert_eq!(shown_rows(0, InFight::StandsStill, false, false, false), [O::Action], "no builds offered");
+        // Beside a waiting invite the usual menu, but for its Music.
+        for tab in 0..TABS {
+            let usual: Vec<O> = shown_rows(tab, InFight::StandsStill, false, false, true).into_iter().filter(|o| *o != O::Music).collect();
+            assert_eq!(shown_rows(tab, InFight::StandsStill, false, true, true), usual, "beside a waiting invite");
+        }
+        let all: Vec<O> = (0..TABS).flat_map(|tab| shown_rows(tab, InFight::Ai, true, false, true)).collect();
+        assert_eq!(all, ROWS, "every row on a tab, in order");
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
         for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad] {
             assert_eq!(dummy(in_fight).on_custom_screen, OnCustomScreen::PicksFirst, "{in_fight:?}");
@@ -1956,7 +2041,7 @@ mod tests {
         assert!(visit.arrive());
     }
 
-    /// The practice menu's buttons are RESUME, RESTART and EXIT, and nothing else (no CHANGE BUILDS, no QUIT TO
+    /// The practice menu's buttons are RESUME, REDEAL, RESTART and EXIT, and nothing else (no CHANGE BUILDS, no QUIT TO
     /// MENU): practice.slint's `PracticeMenu` has a control of each, this screen hears each, and EXIT (back to
     /// Play) is shown in a session of Practice's own alone. There is no entry: practice.slint has no screen.
     #[test]
@@ -1965,9 +2050,9 @@ mod tests {
         let menu = &slint[slint.find("export component PracticeMenu").unwrap()..];
         let menu = &menu[..menu.find("\n}\n").unwrap()];
         let navs: Vec<&str> = menu.match_indices("nav: Control.menu-").map(|(at, _)| &menu[at + 13..][..menu[at + 13..].find(';').unwrap()]).collect();
-        let buttons: Vec<&str> = navs.iter().copied().filter(|n| !n.starts_with("menu-rows")).collect();
-        assert_eq!(buttons, ["menu-resume", "menu-restart", "menu-exit"], "RESUME, RESTART, EXIT");
-        assert_eq!(MENU_BUTTONS.map(|(control, _)| menu_button(control)), [Some(MenuButton::Resume), Some(MenuButton::Restart), Some(MenuButton::Exit)]);
+        let buttons: Vec<&str> = navs.iter().copied().filter(|n| !n.starts_with("menu-rows") && *n != "menu-tab").collect();
+        assert_eq!(buttons, ["menu-resume", "menu-redeal", "menu-restart", "menu-exit"], "RESUME, REDEAL, RESTART, EXIT");
+        assert_eq!(MENU_BUTTONS.map(|(control, _)| menu_button(control)), [Some(MenuButton::Resume), Some(MenuButton::Redeal), Some(MenuButton::Restart), Some(MenuButton::Exit)]);
         assert_eq!(menu_button(Control::MenuSettings), None);
         for gone in ["menu-change", "menu-quit"] {
             assert!(!slint.contains(gone), "{gone}");

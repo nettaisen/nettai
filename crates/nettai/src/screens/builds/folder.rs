@@ -34,7 +34,7 @@ use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
 use nettai_battle::content::strings::Strings;
-use nettai_battle::content::{ChipClass, ChipFlags, PlayerFact};
+use nettai_battle::content::{ChipFlags, PlayerFact};
 use nettai_battle::custom::FolderChip;
 use nettai_content_api::{ChipHandle, Registry};
 use nettai_match::build::{self, ChipInfo, Sort};
@@ -44,7 +44,7 @@ use nettai_match::ruleset::Item;
 use nettai_match::{Folder as Chips, Wrong};
 use nettai_ui::{ChipKind, EditorTab, FolderCard, FolderCode, FolderCount, FolderCountKind, FolderDetail, FolderGroup, FolderLine, FolderView, FolderWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use tayne_battlenetwork::folder::{self as shared, Group, MOST_GROUPS};
 
@@ -72,16 +72,6 @@ fn tagged(folder: &Chips, i: usize) -> bool {
     folder.tags.is_some_and(|(a, b)| a as usize == i || b as usize == i)
 }
 
-/// A chip's class, as the library can show it alone: its place in [`CLASSES`].
-fn class_of(chip: &ChipInfo) -> usize {
-    match chip.class {
-        _ if chip.dark => 3,
-        ChipClass::Mega => 1,
-        ChipClass::Giga => 2,
-        _ => 0,
-    }
-}
-
 #[derive(Default)]
 pub struct Folder {
     /// The folder's line the cursor was last on.
@@ -93,9 +83,6 @@ pub struct Folder {
     search: String,
     sort: usize,
     descending: bool,
-    /// The class shown alone: its place among those there are, from 1 (0: all).
-    class: usize,
-    classes: Vec<usize>,
     /// The library's chips, and its cards as sorted and searched.
     chips: Vec<ChipInfo>,
     rows: Vec<FolderChip>,
@@ -206,7 +193,7 @@ impl Folder {
         view.on_group_at(|columns, starts, count, down, pitch, heading| shared::group_at(columns, starts.iter().collect(), count, down, pitch, heading));
     }
 
-    /// The library's cards, as sorted and searched, of the class shown.
+    /// The library's cards, as sorted and searched.
     fn list(&mut self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
         let kit = &draft.kit;
@@ -214,15 +201,24 @@ impl Folder {
             && let Some(view) = &self.held
         {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
-            self.classes = (0..4).filter(|&class| self.chips.iter().any(|c| class_of(c) == class)).collect();
         }
-        let class = self.class.checked_sub(1).and_then(|i| self.classes.get(i)).copied();
         draft.with_words(shell, |words| {
             let wanted = self.search.to_lowercase();
-            let shown = |c: &&ChipInfo| class.is_none_or(|class| class_of(c) == class) && words.names.chip_found(c.chip, &wanted);
+            let shown = |c: &&ChipInfo| words.names.chip_found(c.chip, &wanted);
             let found: Vec<ChipInfo> = self.chips.iter().filter(shown).cloned().collect();
             self.rows = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip_short(chip));
         });
+        // (Each class once: a game's library lists its extra chips after the others, in classes of their own again.)
+        if SORTS.get(self.sort) == Some(&Sort::Library) {
+            let class = |chip: &FolderChip| match content.chip(chip.id) {
+                record if record.flags.contains(ChipFlags::DARK) => i32::MAX,
+                record => record.class as i32,
+            };
+            match self.descending {
+                true => self.rows.sort_by_key(|chip| std::cmp::Reverse(class(chip))),
+                false => self.rows.sort_by_key(class),
+            }
+        }
         self.row = self.row.min(self.rows.len().saturating_sub(1));
     }
 
@@ -233,7 +229,8 @@ impl Folder {
         match SORTS[self.sort.min(SORTS.len() - 1)] {
             Sort::Library => {
                 let dark = record.flags.contains(ChipFlags::DARK);
-                (if dark { -1 } else { record.class as i32 }, FolderGroup { title: say.invoke_class(kind(record.class), dark), ..Default::default() })
+                let class = say.invoke_class(kind(record.class), dark);
+                (if dark { -1 } else { record.class as i32 }, FolderGroup { title: class.clone(), short: class, ..Default::default() })
             }
             Sort::Name => named(Group::of_name(&words.names.chip_short(chip.id))),
             Sort::Code => named(Group::of_letter(chip.code.letter())),
@@ -244,8 +241,9 @@ impl Folder {
     }
 
     /// A chip in a code, as a card or a line shows it.
-    fn card(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip, by_mb: bool) -> FolderCard {
-        FolderCard { code: chip.code.letter().to_string().into(), held: self.holds(chip), ..chip_card(words, say, chip.id, by_mb) }
+    fn card(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip) -> FolderCard {
+        let megabytes = say.invoke_megabytes(words.names.content.chip(chip.id).mb as i32);
+        FolderCard { code: chip.code.letter().to_string().into(), held: self.holds(chip), megabytes, ..chip_card(words, say, chip.id, false) }
     }
 
     /// How many of a chip in a code the folder holds.
@@ -273,7 +271,7 @@ impl Folder {
                 }
                 .into(),
                 flagged: l.slots.iter().any(|&i| !entry_problems(draft, &fields, &folder, i).is_empty()),
-                ..self.card(words, &say, l.chip, false)
+                ..self.card(words, &say, l.chip)
             };
             self.lines.iter().map(line).collect()
         });
@@ -319,7 +317,6 @@ impl Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<nettai_ui::BuildWords>();
-        let by_mb = SORTS.get(self.sort) == Some(&Sort::Mb);
         let (cards, groups, starts) = draft.with_words(shell, |words| {
             let mut groups: Vec<(i32, FolderGroup)> = Vec::new();
             let mut starts: Vec<i32> = Vec::new();
@@ -338,7 +335,7 @@ impl Folder {
                     groups.last_mut().expect("just pushed").1.count += 1;
                     let same = made.entry(row.id).or_insert_with(|| {
                         let refused = self.held.as_ref().and_then(|v| v.refusal(row.id)).is_some_and(|w| !matches!(w, Wrong::FolderSize(_)));
-                        FolderCard { refused: refused || !draft.allows(fact, row.id.0), ..self.card(words, &say, row, by_mb) }
+                        FolderCard { refused: refused || !draft.allows(fact, row.id.0), ..self.card(words, &say, row) }
                     });
                     FolderCard { code: row.code.letter().to_string().into(), held: self.holds(row), ..same.clone() }
                 })
@@ -353,7 +350,10 @@ impl Folder {
             view.set_starts(ModelRc::new(VecModel::from(self.starts.clone())));
         }
         view.set_headed(headed);
-        view.set_jumps(headed && groups.len() > 2 && SORTS.get(self.sort) != Some(&Sort::Library));
+        // (The library's own order has its classes, however few: a word each.)
+        let classes = SORTS.get(self.sort) == Some(&Sort::Library);
+        view.set_jumps(headed && groups.len() > if classes { 1 } else { 2 });
+        view.set_jump_words(classes);
         view.set_groups(ModelRc::new(VecModel::from(groups)));
         // (Changed where they are, the cards in view stay as they are made.)
         let shown = view.get_cards();
@@ -366,14 +366,6 @@ impl Folder {
         } else {
             view.set_cards(ModelRc::new(VecModel::from(cards)));
         }
-        let class = |&class: &usize| match class {
-            0 => say.invoke_class(nettai_ui::ChipKind::Standard, false),
-            1 => say.invoke_class(nettai_ui::ChipKind::Mega, false),
-            2 => say.invoke_class(nettai_ui::ChipKind::Giga, false),
-            _ => say.invoke_class(nettai_ui::ChipKind::Standard, true),
-        };
-        view.set_classes(ModelRc::new(VecModel::from_iter(std::iter::once(SharedString::default()).chain(self.classes.iter().map(class)))));
-        view.set_class(self.class as i32);
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -425,7 +417,7 @@ impl Folder {
         view.set_detail(draft.with_words(shell, |words| FolderDetail {
             there: true,
             // (Its whole name: the strip has room for it.)
-            card: FolderCard { name: words.names.chip(chip.id).into(), ..self.card(words, &say, chip, false) },
+            card: FolderCard { name: words.names.chip(chip.id).into(), ..self.card(words, &say, chip) },
             description: description(words, chip.id).into(),
             megabytes: record.mb.to_string().into(),
             class: say.invoke_class(kind(record.class), record.flags.contains(ChipFlags::DARK)),
@@ -547,7 +539,7 @@ impl Folder {
         self.ghost = Some(chip);
         let ui = shell.ui();
         let say = ui.global::<nettai_ui::BuildWords>();
-        let card = draft.with_words(shell, |words| self.card(words, &say, chip, false));
+        let card = draft.with_words(shell, |words| self.card(words, &say, chip));
         ui.global::<FolderView>().set_ghost(FolderCard { held: 0, ..card });
     }
 
@@ -821,10 +813,6 @@ impl Tab for Folder {
                 shell.nav.open(Part::Lib, to);
             }
             Control::LibRows => self.put(shell, draft, index.max(0) as usize),
-            Control::LibClass => {
-                self.class = index.max(0) as usize;
-                self.relist(shell, draft);
-            }
             Control::LibSort => {
                 let options = ui.global::<FolderWords>().get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);

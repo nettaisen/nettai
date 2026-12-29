@@ -6,11 +6,11 @@ msgstr ""
 
 # ---- The practice menu's rows ----
 
-# The DUMMY group's: the dummy's build, one of the game's builds.
-msgid "Dummy's build"
-msgstr "ダミーの構築"
+# The DUMMY tab's: the dummy's build, one of the game's builds.
+msgid "Build"
+msgstr "構築"
 
-# The STAGE group's: where each round is fought. Their choices are the content's arenas and backgrounds, after
+# The STAGE tab's: where each round is fought. Their choices are the content's arenas and backgrounds, after
 # Random (each round's picked from the seed).
 msgid "Arena"
 msgstr "アリーナ"
@@ -36,12 +36,12 @@ msgstr "練習 · ラウンド{}"
 msgid "{} vs {}"
 msgstr "{} vs {}"
 
-# The menu's groups: where the battle is fought (the arena, the background, the music), and the battle's options.
+# The menu's tabs: where the battle is fought (the arena, the background, the music), and the battle's options.
 msgid "Stage"
 msgstr "ステージ"
 
-msgid "Options"
-msgstr "オプション"
+msgid "Battle"
+msgstr "戦闘"
 
 msgid "Action"
 msgstr "行動"
@@ -61,7 +61,7 @@ msgid "AI vs AI"
 msgstr "AI vs AI"
 
 # The dummy is played on a second connected gamepad.
-msgid "A second pad"
+msgid "Second pad"
 msgstr "2つ目のパッド"
 
 # How well the local AI fights in AI vs AI mode.
@@ -73,7 +73,7 @@ msgid "Level"
 msgstr "強さ"
 
 # Whether the AI may open the custom screen when the gauge fills.
-msgid "AI opens custom"
+msgid "Opens custom"
 msgstr "AIカスタム画面"
 
 msgctxt "level"
@@ -134,6 +134,10 @@ msgstr "再開"
 
 msgid "Restart"
 msgstr "最初から"
+
+# The player's folder shuffled anew, and a new hand.
+msgid "Redeal"
+msgstr "配り直す"
 
 # Ends the session: back to Practice's entry.
 msgid "Exit"
