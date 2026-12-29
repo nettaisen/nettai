@@ -570,16 +570,46 @@ impl Battle {
         self.round.turn += 1;
         self.custom.ticks = 0;
         self.custom.committed = false;
-        let content = self.content.clone();
         for side in 0..2u8 {
-            let library: &crate::content::Content = &content;
-            let ctx = self.custom_context(side, library);
-            let mut s = self.custom.sides[side as usize].clone();
-            let mut console = self.consoles[side as usize];
-            s.open_with(&ctx, &mut console, &mut SideExtras { b: self, side, emotion: ctx.emotion });
-            self.custom.sides[side as usize] = s;
-            self.consoles[side as usize] = console;
+            self.open_custom_screen(side);
         }
+    }
+
+    /// A training session deals side `side` its chips anew (nettai's own; no
+    /// game does): its battle folder is `folder` from now, its tag pair at
+    /// `tag_pair`. A custom screen it is choosing on opens again, dealing
+    /// from it, as the turn's did. False, and nothing changes, once the
+    /// side has chosen OK: until the screen closes the folder is what its
+    /// hand was taken from.
+    pub fn deal_anew(&mut self, side: u8, folder: BattleFolder, tag_pair: Option<u8>) -> bool {
+        let i = side as usize & 1;
+        // (Before the screen's first tick there is only the last turn's.)
+        let up = self.round.mode == crate::battle::mode::CUSTOM && self.round.init != 0;
+        let s = &self.custom.sides[i];
+        let choosing = s.in_custom && s.screen.as_ref().is_some_and(|x| x.phase.chooses() || matches!(x.phase, screen::Phase::Opening { .. }));
+        if up && !choosing {
+            return false;
+        }
+        let setup = &mut self.setup.players[i];
+        (setup.folder, setup.console.tag_pair) = (folder, tag_pair);
+        self.custom.sides[i].folder = folder;
+        self.consoles[i].tag_pair = tag_pair;
+        if up {
+            self.open_custom_screen(side);
+        }
+        true
+    }
+
+    /// Side `side`'s custom screen opens.
+    fn open_custom_screen(&mut self, side: u8) {
+        let content = self.content.clone();
+        let library: &crate::content::Content = &content;
+        let ctx = self.custom_context(side, library);
+        let mut s = self.custom.sides[side as usize].clone();
+        let mut console = self.consoles[side as usize];
+        s.open_with(&ctx, &mut console, &mut SideExtras { b: self, side, emotion: ctx.emotion });
+        self.custom.sides[side as usize] = s;
+        self.consoles[side as usize] = console;
     }
 
     /// One tick of both players' screens after the opening tick, then the

@@ -532,6 +532,21 @@ struct Refill {
     rest: u32,
 }
 
+/// A deal the local player asked for ([`LivePlayer::redeal`]), under way.
+#[derive(Clone, Copy, Debug)]
+enum Redeal {
+    /// To be shuffled from this seed, once the custom screen it was asked on
+    /// has closed.
+    Shuffle(u32),
+    /// Shuffled in the fight: the custom screen is asked for, for so many
+    /// ticks more, until it opens.
+    Open(u32),
+}
+
+/// How long a deal made in the fight asks for its custom screen: past any
+/// dimming, and not for ever where none opens (a match's last turns).
+const REDEAL_ASKS: u32 = 1200;
+
 /// Plays a set from the keyboard, round after round to its end: the local
 /// player is the left navi, with their own custom screen; the right navi
 /// is an [`Opponent`]'s (by default one that stands still, and whose custom
@@ -554,6 +569,8 @@ pub struct LivePlayer {
     refill: [Refill; 2],
     /// The order each side's battle folder is in this round.
     arranged: [ChipDraw; 2],
+    /// The local player's chips to be dealt anew ([`LivePlayer::redeal`]).
+    redeal: Option<Redeal>,
     /// What the host's second pad holds this tick, while it has one.
     second_pad: Option<Keys>,
     /// The host's AI, for an opponent whose choices are its.
@@ -624,6 +641,7 @@ impl LivePlayer {
             training: Training::default(),
             refill: Default::default(),
             arranged: [ChipDraw::Shuffled; 2],
+            redeal: None,
             second_pad: None,
             ai: None,
             local_ai: None,
@@ -695,6 +713,54 @@ impl LivePlayer {
             }
         }
         self.apply_training(b);
+    }
+
+    /// Deal the local player new chips: their whole folder, the chips used
+    /// and all, shuffled from `seed` (or in its own order, with
+    /// [`ChipDraw::FolderOrder`]). A custom screen they are choosing on
+    /// opens again on the new deal; in the fight the custom screen opens
+    /// for it, the gauge full or not; with OK chosen, once the fight is on.
+    pub fn redeal(&mut self, seed: u32, b: &mut Battle) {
+        self.redeal = Some(Redeal::Shuffle(seed));
+        self.apply_redeal(b);
+    }
+
+    /// The deal asked for on `b` as it stands.
+    fn apply_redeal(&mut self, b: &mut Battle) {
+        let side = b.setup.local_side as usize & 1;
+        match self.redeal {
+            Some(Redeal::Shuffle(seed)) => {
+                let content = b.content.clone();
+                let mut rng = nettai_battle::rng::Rng::new(seed);
+                let saved = &self.set.folders()[side];
+                let (mut folder, mut tag_pair) = nettai_battle::custom::BattleFolder::shuffled_with_tag_pair(saved, b.round.mode_copy, &mut rng, &*content);
+                if self.training.chip_draw == ChipDraw::FolderOrder {
+                    folder = nettai_battle::custom::BattleFolder { chips: saved.chips.map(Some), regular_pending: false };
+                    tag_pair = None;
+                }
+                if !b.deal_anew(side as u8, folder, tag_pair) {
+                    return;
+                }
+                self.arranged[side] = self.training.chip_draw;
+                let fighting = b.round.mode == mode::FIGHTING && !b.is_battle_over();
+                self.redeal = fighting.then_some(Redeal::Open(REDEAL_ASKS));
+                // (The screen opened again: its layer is new with it.)
+                if b.round.mode == mode::CUSTOM
+                    && let Some(layers) = &mut self.layers
+                {
+                    layers[side] = Layer::new(side as u8, b);
+                    layers[side].follow(b);
+                }
+            }
+            Some(Redeal::Open(left)) => {
+                let on = left > 0 && b.round.mode == mode::FIGHTING && !b.is_battle_over();
+                self.redeal = on.then(|| Redeal::Open(left - 1));
+                if on && b.gauge.enabled && b.gauge.value < CustomGauge::FULL {
+                    b.gauge.value = CustomGauge::FULL;
+                }
+            }
+            None => {}
+        }
     }
 
     /// The options on `b` as it stands: what [`Driver::prepare`] does, with
@@ -838,6 +904,7 @@ impl Driver for LivePlayer {
         }
         self.refill = Default::default();
         self.arranged = [ChipDraw::Shuffled; 2];
+        self.redeal = None;
         self.delayed.clear();
         self.layers = None;
         self.set.start()
@@ -847,6 +914,9 @@ impl Driver for LivePlayer {
     /// each navi with refills that lost no HP for [`REFILL_REST`] ticks has
     /// all of it back.
     fn prepare(&mut self, b: &mut Battle) {
+        if self.redeal.is_some() {
+            self.apply_redeal(b);
+        }
         if self.training == Training::default() && self.arranged == [ChipDraw::Shuffled; 2] {
             return;
         }
@@ -878,6 +948,11 @@ impl Driver for LivePlayer {
             let given = layers[local].input(input, b);
             self.delayed.push_back(given);
             if self.delayed.len() > self.delay as usize { self.delayed.pop_front().unwrap_or_default() } else { PlayerTick::default() }
+        };
+        // (A deal made in the fight asks for its custom screen as the player would: L, pressed again until it opens.)
+        let mine = match self.redeal {
+            Some(Redeal::Open(left)) if !self.held => PlayerTick::buttons(if left % 2 == 0 { Keys::L } else { Keys::empty() }),
+            _ => mine,
         };
         // (Held, the opponent's presses are made as ever, and go nowhere.)
         let other = 1 - local;
@@ -919,6 +994,7 @@ impl Driver for LivePlayer {
             self.round += 1;
             // (The next round's folders are shuffled as its start, and its navis are new; so are its layers.)
             self.arranged = [ChipDraw::Shuffled; 2];
+            self.redeal = None;
             self.refill = Default::default();
             self.layers = None;
         }
@@ -1754,6 +1830,66 @@ mod tests {
             assert!(in_order(&changed[2][side].0, &changed[2][side].1), "side {side}");
         }
         assert_eq!(changed[0], shuffled[0]);
+    }
+
+    /// A redeal: on the custom screen it opens again, the whole folder
+    /// shuffled anew and nothing picked; in the fight the screen opens for
+    /// it, the gauge empty; with OK chosen, it waits for the fight. The
+    /// opponent's folder stays, and the battle goes on, in each game.
+    #[test]
+    fn a_redeal_deals_the_whole_folder_anew() {
+        use nettai_match::testing::{exe4_content, exe5_content, exe6_content};
+        for (game, content) in [("exe4", exe4_content()), ("exe5", exe5_content()), ("exe6", exe6_content())] {
+            let m = short_set::duel(&content, game, 7, nettai_match::TRIPLE_BATTLE);
+            let mut live = LivePlayer::against(Set::of(&content, &m, 5), Opponent::default(), 9);
+            let mut b = live.start();
+            let saved = live.set().folders()[0].chips;
+            let whole = |b: &Battle| {
+                let sorted = |chips: Vec<FolderChip>| {
+                    let mut c: Vec<_> = chips.iter().map(|c| (c.id, c.code.0)).collect();
+                    c.sort();
+                    c
+                };
+                sorted(b.custom.sides[0].folder.chips.iter().flatten().copied().collect()) == sorted(saved.to_vec())
+            };
+            let phase = |b: &Battle| b.custom.sides[0].screen.as_ref().map(|s| s.phase);
+            let choosing = |b: &Battle| b.round.mode == mode::CUSTOM && phase(b) == Some(Phase::Choosing);
+            let run = |live: &mut LivePlayer, b: &mut Battle, input: &dyn Fn(&Battle, u32) -> PlayerTick, until: &dyn Fn(&Battle) -> bool| {
+                for tick in 0..3000u32 {
+                    if until(b) {
+                        return;
+                    }
+                    Driver::prepare(live, b);
+                    let step = live.next(b, input(b, tick)).unwrap();
+                    b.tick(&step.input, step.events);
+                    live.follow(b);
+                }
+                panic!("{game}: it never came to it: mode {:?}, {:?}", b.round.mode, phase(b));
+            };
+            let idle = |_: &Battle, _: u32| PlayerTick::default();
+            // A chip picked, then the redeal.
+            run(&mut live, &mut b, &idle, &choosing);
+            run(&mut live, &mut b, &|b, tick| bot_tick(b, 0, tick), &|b| b.custom.sides[0].screen.as_ref().is_some_and(|s| s.selected == 1));
+            let (first, theirs, turn) = (b.custom.sides[0].folder, b.custom.sides[1].folder, b.round.turn);
+            live.redeal(77, &mut b);
+            assert_eq!(b.custom.sides[1].folder, theirs, "{game}: the opponent's stays");
+            run(&mut live, &mut b, &idle, &choosing);
+            assert_eq!((b.custom.sides[0].screen.as_ref().unwrap().selected, b.round.turn), (0, turn), "{game}");
+            assert!(whole(&b) && b.custom.sides[0].folder != first, "{game}: another deal of the whole folder");
+            // A chip sent, and in the fight a redeal: the screen opens at once.
+            run(&mut live, &mut b, &|b, tick| bot_tick(b, 0, tick), &fight_runs);
+            assert!(!whole(&b), "{game}: a chip used");
+            live.redeal(78, &mut b);
+            let from = live.ticks;
+            run(&mut live, &mut b, &idle, &choosing);
+            assert!(live.ticks - from < 120 && whole(&b) && b.round.turn == turn + 1, "{game}: {} ticks", live.ticks - from);
+            // OK chosen, then a redeal: once the fight is on.
+            run(&mut live, &mut b, &|b, tick| ok_tick(b, 0, tick), &|b| b.custom.sides[0].screen.as_ref().is_some_and(|s| !s.phase.chooses()));
+            live.redeal(79, &mut b);
+            assert!(!choosing(&b), "{game}: not while it closes");
+            run(&mut live, &mut b, &idle, &|b| b.round.turn == turn + 2 && choosing(b));
+            assert!(whole(&b), "{game}");
+        }
     }
 
     /// `--save-match` then `--match`: live play's draw for a seed, written

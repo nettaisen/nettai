@@ -689,6 +689,17 @@ impl Player {
         true
     }
 
+    /// Deal live play's local player new chips, shuffled from `seed`
+    /// (`LivePlayer::redeal`). False (and nothing changes) for a battle
+    /// that isn't live play, and while a recording is made.
+    pub fn redeal(&mut self, seed: u32) -> bool {
+        let session = &mut self.session;
+        let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
+        live.redeal(seed, &mut session.battle);
+        self.choice = None;
+        true
+    }
+
     /// Live play's set on other backgrounds (a training session's
     /// Background changed): `set` is the one it plays from now, the same
     /// as the one playing but for its rounds' backgrounds. The battle goes
