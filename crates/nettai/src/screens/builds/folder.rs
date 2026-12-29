@@ -187,7 +187,7 @@ impl Folder {
                     }
                     // (The entry tagged first, waiting for its pair.)
                     if self.tagging == Some(i) {
-                        cell.mark = ChipMark::Tag1;
+                        cell.mark = ChipMark::Tag;
                     }
                     cell
                 })

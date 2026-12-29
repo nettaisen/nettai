@@ -278,6 +278,9 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     true
 }
 
+/// What a build's poster goes toward at its foot, under its HP: the panels' color.
+const POSTER_FOOT: u32 = 0x0C1836;
+
 /// A match's set is over: since when, and whether nettai's result is over the picture (`MatchResult`).
 #[derive(Clone, Copy)]
 struct Ended {
@@ -525,7 +528,23 @@ impl Play {
         }
         self.sheet_of = key;
         let sheet = match (kit, self.build().and_then(|b| Some((b.name(), b.side()?)))) {
-            (Some(kit), Some((name, side))) => overview::sheet(shell, &kit, "", name, side),
+            (Some(kit), Some((name, side))) => {
+                let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side);
+                let (navi, factor) = (side.navi(kit.content()), shell.redrawn_chips());
+                // (The last one made is kept: it is asked for again at the same size.)
+                let made = RefCell::new(None);
+                view.on_sheet_art(move |_, width, height, by| {
+                    let Some(factor) = factor else { return Default::default() };
+                    let at = [width, height, by].map(|units| (units * factor).round().max(1.0) as u32);
+                    let mut made = made.borrow_mut();
+                    match &*made {
+                        Some((of, art)) if *of == at => slint::Image::clone(art),
+                        _ => made.insert((at, kit.pictures.standing(navi, face.as_ref(), at, POSTER_FOOT).unwrap_or_default())).1.clone(),
+                    }
+                });
+                view.set_sheet_seq(view.get_sheet_seq().wrapping_add(1));
+                sheet
+            }
             _ => BuildSheet::default(),
         };
         view.set_sheet(sheet);

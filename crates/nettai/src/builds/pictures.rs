@@ -161,6 +161,11 @@ impl Pictures {
         factor.and_then(|f| self.redrawn(chip, (84.0 * f).round() as u32)).unwrap_or_else(|| self.art(chip))
     }
 
+    /// How far down a chip's picture the part a low place shows is, 0 to 1.
+    pub fn dimming_focus(&self, chip: ChipHandle) -> f32 {
+        self.portraits.dimming_focus(nettai_content_api::keys::local(&self.ready.content().defs.chip(self.pictured(chip).unwrap_or(chip)).key))
+    }
+
     /// A chip's picture redrawn (`nettai_render::chip_pictures`), `width` display pixels wide and as high as the game's
     /// would be; none: it has none.
     pub fn redrawn(&self, chip: ChipHandle, width: u32) -> Option<slint::Image> {
@@ -309,6 +314,18 @@ impl Pictures {
     pub fn half(&self, navi: NaviHandle, mine: bool) -> Half {
         let key = nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key).to_string();
         Half { portraits: self.portraits.clone(), key, mine }
+    }
+
+    /// The art of a build's navi that starts its round with `face` as the build's overview has it, `width` by `height`
+    /// pixels, its right edge in by `by` at the foot and its foot gone toward `tint`; none: it has none.
+    pub fn standing(&self, navi: NaviHandle, face: Option<&Face>, [width, height, by]: [u32; 3], tint: u32) -> Option<slint::Image> {
+        /// Where its head is, and how much of the width it is.
+        const HEAD: ([f32; 2], f32) = ([0.54, 0.34], 0.52);
+        let whose = self.starts_as(navi, face);
+        let whole = if let Whose::Form(key) = whose { Whose::MemberForm(key) } else { whose };
+        let stood = self.portraits.stood(whole, HEAD, width, height);
+        let art = stood.or_else(|| self.portraits.large(whose, Shape { width, height, ..Default::default() }))?;
+        Some(image(Some(figures::poster(&art, Leans::Right, by, tint))))
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the

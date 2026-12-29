@@ -17,11 +17,12 @@ use crate::builds::{Kit, cards, grid};
 use crate::games::Names;
 use crate::shell::Shell;
 use nettai_content_api::{Data, EntryHandle, Registry};
-use nettai_match::build::{self, Bug, Checked, NamedStat, Overview, Source, Stat};
+use nettai_battle::custom::FolderChip;
+use nettai_match::build::{self, Bug, Checked, Face, NamedStat, Overview, Source, Stat};
 use nettai_match::facts;
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder, Side};
-use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetForm, SheetList, SheetProgram, StatLine};
+use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetCell, SheetChip, SheetForm, SheetList, SheetProgram, StatLine};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// A folder's entry `entry` as a row shows it; `flagged`: the folder's rules have something against it.
@@ -36,8 +37,7 @@ pub fn chip_cell(words: &Words, folder: &Folder, entry: usize, flagged: bool) ->
         kind: kind(record.class),
         mark: match build::mark(folder, entry) {
             Some(build::Mark::Regular) => ChipMark::Regular,
-            Some(build::Mark::Tag1) => ChipMark::Tag1,
-            Some(build::Mark::Tag2) => ChipMark::Tag2,
+            Some(build::Mark::Tag) => ChipMark::Tag,
             None => ChipMark::None,
         },
         element: kit.pictures.chip_element(chip.id, words.element),
@@ -103,9 +103,69 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
     }
 }
 
+/// The folder's chips, those of one code once, in the folder's order.
+fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> {
+    let (kit, names) = (words.kit, words.names);
+    let mut out: Vec<(FolderChip, SheetChip)> = Vec::new();
+    for (entry, chip) in folder.chips.iter().enumerate() {
+        let Some(chip) = *chip else { continue };
+        let at = out.iter().position(|(of, _)| *of == chip).unwrap_or_else(|| {
+            let redrawn = shell.face_width(66.0).and_then(|w| kit.pictures.redrawn(chip.id, w));
+            let line = SheetChip {
+                redrawn: redrawn.is_some(),
+                art: redrawn.unwrap_or_else(|| kit.pictures.art(chip.id)),
+                focus: kit.pictures.dimming_focus(chip.id),
+                name: names.chip(chip.id).into(),
+                kind: kind(kit.content().chip(chip.id).class),
+                element: kit.pictures.chip_element(chip.id, words.element),
+                code: chip.code.letter().to_string().into(),
+                ..Default::default()
+            };
+            out.push((chip, line));
+            out.len() - 1
+        });
+        let line = &mut out[at].1;
+        line.copies += 1;
+        match build::mark(folder, entry) {
+            Some(build::Mark::Regular) => line.regular = true,
+            Some(build::Mark::Tag) => line.tags += 1,
+            None => {}
+        }
+    }
+    out.into_iter().map(|(_, line)| line).collect()
+}
+
+/// `side`'s NaviCust board with its programs on it, no larger than what there is of it: its cells row after row, how many
+/// to a row, and which row is the command line (-1: none).
+fn board(kit: &Kit, side: &Side) -> (Vec<SheetCell>, i32, i32) {
+    let none = (Vec::new(), 0, -1);
+    let content = kit.content();
+    let Some(data) = kit.grid() else { return none };
+    let Some(board) = data.board_of(content, side).map(|b| &data.boards[b]) else { return none };
+    let parts = grid::placed(content, side);
+    let on = data.occupied(&parts);
+    let there = |x: usize, y: usize| board[y][x] == b'o';
+    let shown = |x: usize, y: usize| there(x, y) || on.contains_key(&(x as i32, y as i32));
+    let (w, h) = (board.first().map_or(0, Vec::len), board.len());
+    let columns: Vec<usize> = (0..w).filter(|&x| (0..h).any(|y| shown(x, y))).collect();
+    let rows: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| shown(x, y))).collect();
+    let cell = |x: usize, y: usize| {
+        let part = on.get(&(x as i32, y as i32)).map(|&p| &parts[p]);
+        SheetCell { there: there(x, y), filled: part.is_some(), tone: part.map_or_else(Default::default, |p| grid::tone(p.color.as_deref())) }
+    };
+    let cells = rows.iter().flat_map(|&y| columns.iter().map(move |&x| (x, y))).map(|(x, y)| cell(x, y)).collect();
+    let line = data.command_line.and_then(|l| rows.iter().position(|&y| y == l)).map_or(-1, |l| l as i32);
+    (cells, columns.len() as i32, line)
+}
+
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
 /// in the language shown.
 pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> BuildSheet {
+    sheet_and_face(shell, kit, label, name, side).0
+}
+
+/// [`sheet`], and the face the round starts its navi with (none: the round doesn't start).
+pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> (BuildSheet, Option<Face>) {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
@@ -177,10 +237,12 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
         }
         None => Vec::new(),
     };
-    let face = kit.pictures.shown(navi, checked.face().as_ref(), art(64.0));
-    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(words, &folder, i, false)).collect();
+    let starts = checked.face();
+    let face = kit.pictures.shown(navi, starts.as_ref(), art(64.0));
+    let chips = sheet_chips(shell, words, &folder);
+    let (board, board_columns, command_line) = if navicust { board(kit, side) } else { (Vec::new(), 0, -1) };
     let one_line = |(name, extent): &(String, String)| if extent.is_empty() { name.clone() } else { format!("{name} {extent}") };
-    BuildSheet {
+    let sheet = BuildSheet {
         label: label.into(),
         name: name.into(),
         navi: names.navi(navi).into(),
@@ -198,5 +260,9 @@ pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> 
         auto_battle: ModelRc::new(VecModel::from(auto_battle)),
         count: folder.chips().count() as i32,
         chips: ModelRc::new(VecModel::from(chips)),
-    }
+        board: ModelRc::new(VecModel::from(board)),
+        board_columns,
+        command_line,
+    };
+    (sheet, starts)
 }

@@ -178,6 +178,14 @@ impl Portraits {
         })?
     }
 
+    /// A whole figure alone on its own color, its head at `spot`; none: it has no whole picture.
+    pub fn stood(&self, whose: Whose, spot: ([f32; 2], f32), width: u32, height: u32) -> Option<Image> {
+        self.with(whose, |source| {
+            let Source::Whole { headed, ground } = source else { return None };
+            Some(figures::alone(headed, spot, *ground, width.max(1), height.max(1)))
+        })?
+    }
+
     /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint`; none: it has no whole
     /// picture. Those of `behind` that have none are left out.
     pub fn party(&self, front: Whose, behind: &[Whose], beside: bool, tint: u32, width: u32, height: u32) -> Option<Image> {

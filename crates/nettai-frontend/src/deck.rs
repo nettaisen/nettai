@@ -978,7 +978,7 @@ impl Deck {
             Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
-        for item in out.iter_mut().filter(|i| takes || soon) {
+        for item in out.iter_mut().filter(|_| takes || soon) {
             item.key = keyed(item);
         }
         // What is being read, over the field's foot.

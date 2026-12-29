@@ -57,6 +57,8 @@ pub struct Kit {
     pub order: order::Order,
     /// The auto battle data's lists (read of the rules once).
     auto_layout: OnceCell<Option<auto::Layout>>,
+    /// What the NaviCust's grid reads of the game (once).
+    grid: OnceCell<Option<grid::GridData>>,
     /// The game's rulesets (read of its rules once).
     rulesets: OnceCell<Option<Arc<Rulesets>>>,
     /// The compat tables of the game's content (read once): a save's import, a card's number.
@@ -72,6 +74,11 @@ impl Kit {
     /// its setup takes no such data.
     pub fn auto_layout(&self) -> Option<&auto::Layout> {
         self.auto_layout.get_or_init(|| auto::Layout::read(self.content(), module_data(self.content(), &self.game, auto::MODULE).as_ref())).as_ref()
+    }
+
+    /// Its NaviCust's boards and programs; none where its data don't fit the grid.
+    pub fn grid(&self) -> Option<&grid::GridData> {
+        self.grid.get_or_init(|| grid::read(self.content(), module_data(self.content(), &self.game, grid::MODULE).as_ref())).as_ref()
     }
 
     /// The game's ruleset categories, groups and presets (`nettai_match::ruleset::Rulesets`); none where it says
@@ -168,6 +175,7 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
         builds,
         pictures: pictures::Pictures::new(ready.clone()),
         order: order::Order::load(&ready.loaded.game.dir, game),
+        grid: OnceCell::new(),
         auto_layout: OnceCell::new(),
         rulesets: OnceCell::new(),
         compat: OnceCell::new(),

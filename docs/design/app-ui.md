@@ -76,7 +76,8 @@ Each is settled unless the user changes it.
     library an open list. Denser layouts with empty areas ("there is so much spacing") and a three-pane one with
     large art ("too much going on") were both rejected. **That framed-loadout, open-library look is the pattern** for
     patch cards and the other editors.
-14. **REG is reddish pink** as in the game; tag chips are supported and marked **TAG1** and **TAG2**.
+14. **REG is reddish pink** as in the game; tag chips are supported and both marked **TAG** (either
+    is dealt first, half the time: `BattleFolder::shuffled`).
 15. **A loading screen** loads assets before a battle starts, "to avoid stuttering".
 16. **Builds are private.** "the lobby shouldn't show build name or which game, since that's private information to
     the player"; "the build name should not really be visible across the wire or in replays or anything". (The
@@ -1714,7 +1715,8 @@ Each is settled unless the user changes it.
     themselves. A page that is a list or is longer than any window (Settings, About, the practice menu's rows, the
     ruleset's items, the viewer's two builds) still scrolls. The phone's layout isn't bent for this: where it doesn't
     fit, its lists take the height that is left.
-99. **The whole build in the overview** (2026-10-21). The user: "when i hold tab to see the builds entire sections are
+99. **The whole build in the overview** (2026-10-21; Play's is the poster of §6 since 2026-12-28, and the folder of
+    both has each chip once). The user: "when i hold tab to see the builds entire sections are
     missing like auto battle, partycust specifics, etc.", then of Play's overview: "you should also unify it with the
     regular builds screen". Of mockups of each (nettai-verify docs/nettai-ui/peek/), the user chose D for the
     builds over a match and U1 for Play's, then: "there's no need to show the slot gauge or hp for the party navi",
@@ -2006,7 +2008,7 @@ stays readable on all three grounds:
 | good; an error or a reason something can't be done | `#45e0a0`; `#ff9272` |
 | a bug, anywhere | `#b497ff` |
 | a Mega chip's name; a Giga chip's name | `#6cc4ff`; `#ff7eb6` |
-| REG; TAG1 and TAG2 | `#ff5c82`; `#7fe36c` |
+| REG; TAG | `#ff5c82`; `#7fe36c` |
 | a chip's code | `#ffb62e` |
 | the command line's empty cells | `#0e3550` |
 
@@ -2354,20 +2356,25 @@ DUPLICATE and DELETE.
 - **Opened by Play or Practice:** Play's EDIT, and the practice menu's EDIT under Dummy's build, open the build in
   the editor, whose Back (‹ PLAY or ‹ PRACTICE in the header) goes straight back to the screen that opened it
   (§2.28; §2.57: Practice's battle starts again, the menu open).
-- **The build overview** (also Play's, and each player's panel in a match): the whole build (§2.99). The build's
-  name and navi, the presets of its choices after the navi ("MegaMan · Light"); the forms it has, a row of their
-  faces with their versions' marks (§2.62); its partners (EXE5's party), each its face and name over its PartyCust
-  programs' names; Stats (HP, Attack, Rapid, Charge, Custom, Mega chips, Giga chips, Regular memory, each with what
-  the NaviCust and patch cards added beside it in cyan; then any stat the game's rules give besides, by its name in
-  the game's strings: EXE5's Soul time, the turns a Soul Unison lasts, for a navi with souls, §2.58); then each part
-  in words, every item whole: Abilities; Bugs, each by name and level, purple; NaviCust, each program once for each
-  of its colors, a square of the color before its name and "×3" after it where it has copies; Patch cards, their
-  names in order (EXE4's in their slots'); Auto battle, a line for each of its lists ("None" for an empty one). A
-  part the build doesn't have isn't there (EXE6 has no auto battle data; a navi that isn't the game's own has no
-  NaviCust, patch cards or auto battle data). Then the folder's 30 chips in two columns of 26-tall rows: number,
-  icon, name, REG or TAG1 or TAG2, element, code. The wide sheet (Play's) has the folder at the right and the rest
-  in a column of 240 at the left, which scrolls inside the frame where it runs past it; the narrow sheet (the
-  builds over a match, the replay viewer's) is one column, each part a line beside its name, the chips under them.
+- **The build overview**: the whole build (§2.99). Its folder has each chip once for each of its codes, in the folder's
+  order (`ChipLine`): its picture cut on a slant (the collection's, else the game's own), REG and TAG over the picture, its
+  name in its class's color on a ground of it, its element, its code and how many there are.
+  - *Play's, the poster* (`BuildPoster`; picked from mockups on 2026-12-28, `docs/nettai-ui/overview` in the
+    verification repository): the navi's art stands at the left, a third of the frame wide and as tall as it, its right edge
+    in at the foot, as the form the round starts it in; over it the build's name (one too long on two smaller lines) and the
+    navi with its choices' presets, and at its foot its HP. A navi with no art, or with the game's faces shown, has its face
+    there. At the right: the forms' faces with their versions' marks beside EDIT and ⋯ (52 wide on one line, else 32 on
+    two); the other stats a box each (on two lines where a box would be under 70), what the NaviCust and patch cards added
+    beside each and the number in cyan; then the folder in two columns, the partners (EXE5's party: face, name,
+    PartyCust programs), and side by side the NaviCust (its board with the programs where they are, the command line
+    between two lines, and their names), the abilities with the bugs under them (none: not there) and the patch cards; then
+    the auto battle data's lists. From the folder on it scrolls where it doesn't fit; the rows are lower first (33 down to
+    27) if that makes it.
+  - *Over a match and in the replay viewer, one column* (`BuildOverview`): the name with the navi at its right, the forms,
+    the partners, all the stats in two columns, each part a line beside its name (the NaviCust's programs once for each of
+    their colors, "×3" after one with copies; "None" for an empty one), and the folder in two columns, a phone's one.
+  A part the build doesn't have isn't there (EXE6 has no auto battle data; a navi that isn't the game's own has no NaviCust,
+  patch cards or auto battle data).
 - **New build** (Play's + NEW BUILD): a name and the version (two choices, in §2.2's order, their names alone); "Sets the Crosses and
   Giga chips. It can be switched later in the editor." (§2.41, §2.42.) The folder starts as a new save's of that game.
   There are no random builds anywhere. Under its CANCEL and CREATE BUILD, below a line, FROM A FILE… (a ghost

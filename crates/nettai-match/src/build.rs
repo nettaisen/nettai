@@ -1195,12 +1195,11 @@ impl Overview {
 }
 
 /// A mark of a folder's entry: its Regular chip, or one of its two tag
-/// chips, in their order.
+/// chips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mark {
     Regular,
-    Tag1,
-    Tag2,
+    Tag,
 }
 
 /// The mark of `folder`'s entry `entry`, if it has one.
@@ -1209,8 +1208,7 @@ pub fn mark(folder: &Folder, entry: usize) -> Option<Mark> {
         return Some(Mark::Regular);
     }
     match folder.tags {
-        Some((a, _)) if a as usize == entry => Some(Mark::Tag1),
-        Some((_, b)) if b as usize == entry => Some(Mark::Tag2),
+        Some((a, b)) if [a, b].contains(&(entry as u8)) => Some(Mark::Tag),
         _ => None,
     }
 }
@@ -1955,7 +1953,7 @@ mod tests {
         assert_eq!(folder_order(&content, &held, Sort::Name, &rank, &name).len(), held.chips.len());
         // The marks of a folder's entries.
         let folder = Folder { regular: Some(4), tags: Some((7, 2)), ..side.folder(&content) };
-        assert_eq!([2, 4, 7, 9].map(|e| mark(&folder, e)), [Some(Mark::Tag2), Some(Mark::Regular), Some(Mark::Tag1), None]);
+        assert_eq!([2, 4, 7, 9].map(|e| mark(&folder, e)), [Some(Mark::Tag), Some(Mark::Regular), Some(Mark::Tag), None]);
     }
 
     /// A build is set to what every build is: the facts no build states back

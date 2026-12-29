@@ -184,6 +184,13 @@ pub fn builds(still: bool, content: &Arc<Content>, game: &str) -> Option<Vec<(St
     if with_rig(|rig| rig.no_builds) == Some(true) {
         return Some(Vec::new());
     }
+    // (`NETTAI_TOUR_BUILDS`: a folder with a folder of build files for each game, listed in place of the pass's own.)
+    if let Some(from) = std::env::var_os("NETTAI_TOUR_BUILDS") {
+        let mut files: Vec<_> = std::fs::read_dir(std::path::Path::new(&from).join(game)).ok()?.flatten().map(|f| f.path()).collect();
+        files.sort();
+        let read = |path: &std::path::PathBuf| crate::builds::store::read(content, game, &std::fs::read_to_string(path).ok()?).ok();
+        return Some(files.iter().filter_map(read).map(|b| (b.name.clone(), b.side.clone())).collect());
+    }
     let made = (|| -> Result<Vec<(String, Side)>, String> {
         let builds = nettai_match::build::Builds::of(content, game)?;
         let mut out = Vec::new();
@@ -636,6 +643,20 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
 
     // The builds, and the row: the focus a step along the row; the pointer on HOST (a desktop's: a touch has no
     // hover), with the focus elsewhere.
+    if std::env::var_os("NETTAI_TOUR_BUILDS").is_some() {
+        // (Each of the builds given, from its top and scrolled to its end, and that is all.)
+        for (i, [top, end]) in [["build-0", "build-0-end"], ["build-1", "build-1-end"], ["build-2", "build-2-end"], ["build-3", "build-3-end"], ["build-4", "build-4-end"]].into_iter().enumerate() {
+            add(SETTLE, focus(Control::Builds, i as i32));
+            add(SETTLE, act(Action::Confirm));
+            shot(add, top, Pair::None);
+            add(SETTLE, Box::new(|ui, _, _| {
+                let view = ui.global::<PlayView>();
+                view.set_sheet_y(-view.get_sheet_span());
+            }));
+            shot(add, end, Pair::None);
+        }
+        return;
+    }
     add(SETTLE, focus(Control::Invite, 0));
     shot(add, "play", Pair::First);
     add(SETTLE, act(Action::Right));

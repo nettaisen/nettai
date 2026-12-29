@@ -32,9 +32,6 @@ msgstr "找不到规则“{0}”，改用{1}"
 
 # ---- The build overview.
 
-msgid "Stats"
-msgstr "数值"
-
 msgid "HP"
 msgstr "HP"
 

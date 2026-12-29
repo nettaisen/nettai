@@ -1294,7 +1294,7 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, expect(|ui, app| {
         let view = ui.global::<FolderView>();
         let mark = |i: usize| view.get_slots().row_data(i).map(|s| s.mark);
-        let tagged = |i: usize| matches!(mark(i), Some(ChipMark::Tag1 | ChipMark::Tag2));
+        let tagged = |i: usize| matches!(mark(i), Some(ChipMark::Tag));
         let wrong = view.get_has_tags() && !(tagged(4) && tagged(5));
         focus_on(app, Control::Slot, 5).or_else(|| wrong.then(|| format!("T after clicks on entries 5 and 6: their marks are {:?} and {:?}, not the tags", mark(4), mark(5))))
     }));
