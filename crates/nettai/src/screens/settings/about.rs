@@ -236,7 +236,7 @@ mod tests {
         let names: Vec<&str> = FONTS.iter().map(|f| f.name).collect();
         assert_eq!(
             names,
-            ["Bungee", "Chakra Petch", "Corporate Logo", "Fusion Pixel", "M PLUS 1 Code", "MuzaiPixel", "Noto Sans CJK", "Nettai Banner Digits", "Nettai Chip Codes", "Nettai Digits", "Nettai Slot Codes"]
+            ["Bungee", "Corporate Logo", "Fusion Pixel", "MuzaiPixel", "Noto Sans CJK", "Oxanium", "Chill Duan Sans", "Nettai Banner Digits", "Nettai Chip Codes", "Nettai Digits", "Nettai Slot Codes"]
         );
         // (The bought-in fonts under the OFL; the digit and chip code fonts nettai's own, under its license.)
         assert!(FONTS.iter().all(|f| !f.texts.is_empty() && f.license == if f.name.starts_with("Nettai") { "MPL-2.0" } else { "OFL-1.1" }));

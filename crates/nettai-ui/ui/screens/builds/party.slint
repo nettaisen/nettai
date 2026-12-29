@@ -111,7 +111,8 @@ global Held {
     out property <int> before: self.to < 0 || Drag.swap ? -1 : self.slot && self.to >= Drag.from ? self.to + 1 : self.to;
 }
 
-// A gauge's slots, or a program's: those filled in their programs' colors, a line between two programs.
+// A gauge's slots, or a program's: those filled in their programs' colors, a line between two programs. A gauge's (`moves`)
+// fill and empty along it.
 component Slots inherits Rectangle {
     in property <int> count;
     in property <int> filled: root.count;
@@ -119,16 +120,51 @@ component Slots inherits Rectangle {
     in property <[int]> runs;
     in property <color> tone;
     in property <length> size: 12px;
+    in property <bool> moves;
+    property <float> level: root.filled;
+    animate level {
+        duration: root.moves ? Theme.settle : 0ms;
+        easing: ease-out;
+    }
+
     width: root.count * (root.size + 2px);
     height: root.size;
     for i in root.count: Rectangle {
         property <bool> full: i < root.filled;
         property <bool> joined: self.full && i + 1 < root.filled && i + 1 < root.runs.length && root.runs[i] == root.runs[i + 1];
+        property <color> own: i < root.tones.length ? root.tones[i] : root.tone;
+        // The color it empties in: its last program's.
+        property <color> last;
+        function keep() {
+            if self.full {
+                self.last = self.own;
+            }
+        }
+        init => {
+            self.keep();
+        }
+        changed own => {
+            self.keep();
+        }
+        changed full => {
+            self.keep();
+        }
         x: i * (root.size + 2px);
         width: root.size + (self.joined ? 2px : 0px);
-        background: self.full ? (i < root.tones.length ? root.tones[i] : root.tone) : Theme.inset;
-        border-width: self.full ? 0px : 1px;
-        border-color: Theme.line;
+        Rectangle {
+            x: 0;
+            width: root.size;
+            visible: root.level < i + 1;
+            background: Theme.inset;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.level - i, 0, 1);
+            background: parent.full ? parent.own : parent.last;
+        }
     }
 }
 
@@ -280,6 +316,7 @@ component PartnerLook inherits Rectangle {
             tones: root.slot.tones;
             runs: root.slot.runs;
             size: root.cell;
+            moves: true;
         }
 
         Number {
@@ -351,15 +388,17 @@ component PartyPane inherits Rectangle {
         nav: Control.slots;
         content-height: root.last < 0 ? 0px : root.card-y(root.last) + root.card-height(root.last);
         mouse-pan: false;
-        for card[i] in PartnersView.cards: PartnerLook {
+        // (By their numbers: a new list of them would make them anew, and their gauges wouldn't move.)
+        for i in PartnersView.cards.length: PartnerLook {
+            property <PartnerCard> partner: PartnersView.cards[i];
             x: 0;
             y: root.card-y(i);
             width: root.room;
             height: root.card-height(i);
-            card: card;
+            card: self.partner;
             top: root.top;
             art: root.art;
-            opacity: Held.slot && Drag.from == card.slot ? 0.4 : 1;
+            opacity: Held.slot && Drag.from == self.partner.slot ? 0.4 : 1;
         }
 
         for slot[i] in PartyView.slots: Rectangle {

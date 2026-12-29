@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 /// repository's license.
 const FONTS: [(&str, &str, &[&str]); 11] = [
     ("Bungee", "OFL-1.1", &["crates/nettai-render/fonts/bungee/OFL.txt"]),
-    ("Chakra Petch", "OFL-1.1", &["crates/nettai-ui/fonts/chakra-petch/OFL.txt"]),
     ("Corporate Logo", "OFL-1.1", &["crates/nettai-ui/fonts/corporate-logo/OFL.txt"]),
     ("Fusion Pixel", "OFL-1.1", &FUSION_PIXEL),
-    ("M PLUS 1 Code", "OFL-1.1", &["crates/nettai-render/fonts/mplus1code/OFL.txt"]),
     ("MuzaiPixel", "OFL-1.1", &["crates/nettai-render/fonts/muzai-pixel/OFL.txt"]),
     ("Noto Sans CJK", "OFL-1.1", &["crates/nettai-render/fonts/noto-sans-cjk/OFL.txt"]),
+    ("Oxanium", "OFL-1.1", &["crates/nettai-render/fonts/oxanium/OFL.txt"]),
+    ("Chill Duan Sans", "OFL-1.1", &["crates/nettai-render/fonts/chill-duan-sans/OFL.txt"]),
     ("Nettai Banner Digits", "MPL-2.0", &["LICENSE"]),
     ("Nettai Chip Codes", "MPL-2.0", &["LICENSE"]),
     ("Nettai Digits", "MPL-2.0", &["LICENSE"]),

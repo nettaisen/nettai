@@ -381,7 +381,7 @@ component KeyUnder inherits Text {
     text: root.key;
     color: Theme.text;
     opacity: 0.75;
-    font-family: Theme.mono;
+    font-family: Theme.numbers;
     font-size: 12px;
     font-weight: 700;
     horizontal-alignment: center;
@@ -563,7 +563,7 @@ component Card inherits Rectangle {
         height: root.narrow ? root.icon : root.foot;
         text: root.item.code;
         color: root.chosen ? Theme.action-ink : Theme.code;
-        font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
+        font-family: Theme.numbers;
         font-size: root.narrow ? 12px : parent.width < 70px ? 11px : 13px;
         font-weight: 700;
         vertical-alignment: center;
@@ -727,7 +727,7 @@ component FormCard inherits Rectangle {
         text: root.item.key;
         color: Theme.text;
         opacity: 0.75 * root.strength;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 12px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -762,7 +762,7 @@ component KeyHint inherits Rectangle {
         text: root.key;
         color: root.ink;
         opacity: 0.75;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 12px;
         font-weight: 700;
         vertical-alignment: center;
@@ -1035,7 +1035,7 @@ component DeckButton inherits Rectangle {
             height: 100%;
             text: root.item.code;
             color: root.lit ? Theme.action-ink : Theme.code;
-            font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
+            font-family: Theme.numbers;
             font-size: 13px;
             font-weight: 700;
             vertical-alignment: center;
@@ -1233,7 +1233,7 @@ component Main inherits Rectangle {
             height: 20px;
             text: root.item.code;
             color: root.cuts ? root.ink : Theme.code;
-            font-family: root.item.code == "*" ? Theme.mono : Theme.numbers;
+            font-family: Theme.numbers;
             font-size: 13px;
             font-weight: 700;
             vertical-alignment: center;

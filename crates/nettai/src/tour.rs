@@ -1046,6 +1046,9 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
     taking.set(walks("build-tabs"));
     add(SETTLE * 30, Box::new(|_, _, _| {}));
     build_tabs::motion(&mut add, &burst);
+    taking.set(walks("meters"));
+    add(SETTLE * 30, Box::new(|_, _, _| {}));
+    build_tabs::meters(&mut add, &burst);
     // The lobby's set pieces, with a second player (`screens/play/tour.rs`).
     taking.set(walks("play"));
     crate::screens::play::tour::motion(&mut add, &burst);

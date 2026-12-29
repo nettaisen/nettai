@@ -209,7 +209,7 @@ component PadKey inherits Rectangle {
     Text {
         text: root.text;
         color: Theme.text;
-        font-family: "Chakra Petch";
+        font-family: Theme.latin;
         font-size: root.font-size;
         font-weight: 700;
         horizontal-alignment: center;
@@ -268,7 +268,7 @@ component MemberCell inherits Rectangle {
         visible: root.there;
         text: root.member.hp;
         color: root.member.hp > 0 ? Theme.text : Theme.bad;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 13px;
         font-weight: 700;
         horizontal-alignment: right;
@@ -336,7 +336,7 @@ component SwitchUnit inherits Rectangle {
         width: self.preferred-width;
         text: root.member.hp;
         color: root.member.hp > 0 ? Theme.text : Theme.bad;
-        font-family: Theme.mono;
+        font-family: Theme.numbers;
         font-size: 13px;
         font-weight: 700;
         vertical-alignment: center;

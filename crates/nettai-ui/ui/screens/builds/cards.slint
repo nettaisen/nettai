@@ -241,7 +241,7 @@ export component Meter inherits Rectangle {
             x: 0;
             width: parent.width * (root.limit <= 0 ? 0 : clamp(root.value / root.limit, 0, 1));
             background: root.over ? Theme.bad : root.whole ? Theme.good : Theme.cursor;
-            animate width {
+            animate width, background {
                 duration: Theme.settle;
                 easing: ease-out;
             }

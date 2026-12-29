@@ -278,15 +278,24 @@ component ChoiceSeg inherits Rectangle {
 component Stat inherits Rectangle {
     in property <string> name;
     in property <StatLine> stat;
-    width: max(label.preferred-width, value.preferred-width + (root.stat.added != "" ? added.preferred-width + 5px : 0px));
+    // How wide it may be: a longer name is smaller.
+    in property <length> most;
+    width: max(label.width, value.preferred-width + (root.stat.added != "" ? added.preferred-width + 5px : 0px));
     label := Label {
         x: 0;
         y: 0;
-        width: self.preferred-width;
+        width: min(self.preferred-width, root.most);
         height: 14px;
         text: I18n.upper(root.name);
-        font-size: 10px;
-        letter-spacing: 1px;
+        font-size: clamp(10px * (root.most / max(1px, natural.preferred-width)), 7px, 10px);
+        letter-spacing: natural.preferred-width > root.most ? 0px : 1px;
+        natural := Label {
+            visible: false;
+            width: self.preferred-width;
+            text: label.text;
+            font-size: 10px;
+            letter-spacing: 1px;
+        }
     }
 
     value := Number {
@@ -376,14 +385,23 @@ component NaviPane inherits Rectangle {
         visible: Theme.phone;
     }
 
-    Name {
+    name := Name {
         x: root.pad;
         y: title.y + (Theme.sideways ? 18px : 24px);
-        width: max(0px, parent.width - self.x - root.art + 24px);
+        width: min(self.natural + 2px, max(0px, parent.width - self.x - root.art + 24px - (icon.visible ? 26px : 0px)));
         height: 32px;
         text: NaviView.name;
         size: Theme.handheld ? 20px : 26px;
         font-weight: Theme.display-bold;
+    }
+
+    icon := ElementIcon {
+        x: name.x + name.width + 8px;
+        y: name.y + (name.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        visible: NaviView.element.width > 0;
+        source: NaviView.element;
     }
 
     HorizontalLayout {
@@ -396,27 +414,8 @@ component NaviPane inherits Rectangle {
         for stat[i] in NaviView.stats: Stat {
             name: stat.label != "" ? stat.label : i == 0 ? Words.hp : "";
             stat: stat;
-        }
-
-        if NaviView.element.width > 0: Rectangle {
-            width: max(16px, element.preferred-width);
-            element := Label {
-                x: 0;
-                y: 0;
-                width: self.preferred-width;
-                height: 14px;
-                text: I18n.upper(Words.element);
-                font-size: 10px;
-                letter-spacing: 1px;
-            }
-
-            ElementIcon {
-                x: 0;
-                y: 18px;
-                width: 18px;
-                height: 18px;
-                source: NaviView.element;
-            }
+            // (Clear of the art, past HP's.)
+            most: root.width - root.art - root.pad - (i == 0 ? 0px : Theme.handheld ? 50px : 64px);
         }
     }
 

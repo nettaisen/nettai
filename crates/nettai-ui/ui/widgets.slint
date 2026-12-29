@@ -73,13 +73,13 @@ export component Pill inherits Rectangle {
 export component Stepper inherits PlainStepper {
     // Fixed-width digits (a number).
     in property <bool> numeric;
-    // The header's game: larger, in the display face. (It slides only when it changes: a screen's header is made anew
+    // The header's game: larger, in the Latin face whatever the language. (It slides only when it changes: a screen's header is made anew
     // with the screen, and the game it shows, the same as the last one's, stays still.)
     in property <bool> title;
     calm: root.title;
-    family: root.numeric ? Theme.mono : (root.title ? Theme.display : Theme.body);
+    family: root.numeric ? Theme.numbers : (root.title ? Theme.latin : Theme.body);
     face: root.title ? 16px : 14px;
-    weight: root.title ? Theme.display-bold : 700;
+    weight: 700;
     tracking: root.title ? 0.6px : 0px;
 }
 
@@ -285,7 +285,7 @@ export component Select inherits PlainSelect {
 export component Field inherits PlainField {
     in property <bool> code;
     in property <bool> heading;
-    family: root.heading ? Theme.display : root.code ? Theme.mono : Theme.body;
+    family: root.heading ? Theme.display : root.code ? Theme.numbers : Theme.body;
     face: root.heading ? (Theme.handheld ? 16px : 20px) : root.code ? 16px : 14px;
     weight: root.heading ? Theme.display-bold : root.code ? 700 : 400;
     tracking: root.heading ? (Theme.handheld ? min(1.2px, Theme.title-tracking) : Theme.title-tracking) : root.code ? 1.3px : 0px;

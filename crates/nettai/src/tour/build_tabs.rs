@@ -1536,8 +1536,9 @@ pub(super) fn folder(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         if app.shell.scale.sideways {
             return None;
         }
-        let shown = ui.global::<FolderView>().get_detail().card.name;
-        focus_on(app, Control::Slot, 0).or_else(|| (cards(ui).get(4).map(|c| &c.name) != Some(&shown)).then(|| format!("the pointer on the fifth card: the strip shows {shown:?}")))
+        // (The strip has its whole name.)
+        let shown = ui.global::<FolderView>().get_detail().card;
+        focus_on(app, Control::Slot, 0).or_else(|| (cards(ui).get(4).map(|c| (c.chip, &c.code)) != Some((shown.chip, &shown.code))).then(|| format!("the pointer on the fifth card: the strip shows {:?}", shown.name)))
     }));
     add(SETTLE, pointer_gone());
     // The marks: R on the first line, T on two others.
@@ -1864,6 +1865,23 @@ pub(super) fn navi(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         shot(add, "navi-sheet", Pair::None);
         add(SETTLE, press(Control::SheetNavi, 4));
     } else {
+        // (Its partners behind it, in the game that has a party.)
+        add(SETTLE, to_tab(EditorTab::Party));
+        add(SETTLE, press(Control::LibNavis, 0));
+        add(SETTLE, Box::new(|ui, app, tour| {
+            if let Some(open) = party_row(ui, PartySpot::Open).filter(|_| !tour.passing.get()) {
+                focus(Control::Slots, open)(ui, app, tour);
+            }
+        }));
+        add(SETTLE, press(Control::LibNavis, 4));
+        shot(add, "navi-partners-tab", Pair::None);
+        add(SETTLE, Box::new(|ui, app, tour| {
+            if !tour.passing.get() {
+                go_to_tab(ui, app, EditorTab::Navi);
+            }
+        }));
+        shot(add, "navi-partners", Pair::None);
+        add(SETTLE, to_tab(EditorTab::Navi));
         add(SETTLE, press(Control::Navi, 4));
     }
     shot(add, "navi-other", Pair::None);
@@ -2474,6 +2492,30 @@ pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnM
     // A click on the place just filled, marked: it is emptied.
     add(SETTLE, focus(Control::PlacesPlace, 0));
     burst(add, "auto-click-marked", &[0, 60, 120, 200, 320, 480], click(Control::PlacesPlace, 0));
+    add(SETTLE, end());
+}
+
+/// The bursts of what the tabs' meters do: the folder's bars, the NaviCust's color bar, the patch cards' MB and a
+/// partner's gauge, each filling and emptying.
+pub(super) fn meters(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, &[u64], Step)) {
+    const AT: [u64; 7] = [0, 40, 80, 120, 160, 220, 320];
+    open_build(add);
+    add(SETTLE, to_tab(EditorTab::Folder));
+    add(SETTLE, focus(Control::Slot, 0));
+    burst(add, "meters-regular", &[0, 100, 250, 290, 330, 370, 410, 520], click_then(Control::Slot, 8, KeyCode::KeyR));
+    add(SETTLE, to_tab(EditorTab::Navicust));
+    add(SETTLE, take(0, program));
+    burst(add, "meters-colors", &AT, act(Action::Confirm));
+    burst(add, "meters-colors-off", &[0, 60, 120, 160, 200, 240, 320, 480], pointer(right_piece));
+    add(SETTLE, to_tab(EditorTab::PatchCards));
+    add(SETTLE, focus(Control::Card, 0));
+    add(SETTLE, library());
+    add(SETTLE, focus(Control::LibRows, 0));
+    burst(add, "meters-cards", &AT, act(Action::Confirm));
+    add(SETTLE, to_tab(EditorTab::Party));
+    add(SETTLE, click(Control::LibNavis, 0));
+    burst(add, "meters-party", &AT, click(Control::LibRows, 0));
+    burst(add, "meters-party-off", &AT, pointer(|_, ui| Some(vec![(0, Ev::Right(Point::Control(Control::Slots, party_row(ui, PartySpot::Program(0, 0))?)))])));
     add(SETTLE, end());
 }
 

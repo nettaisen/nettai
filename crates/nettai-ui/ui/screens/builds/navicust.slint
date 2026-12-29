@@ -15,7 +15,7 @@ import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Button, ButtonKind, Cut, Field, Label, PanelBack, RemoveTarget, Select, WordButton } from "../../widgets.slint";
 import { Tween } from "../../motion.slint";
 import { Words } from "../../tayne/battlenetwork.slint";
-import { ColorBar, Cross, EffectLine, EffectRow, LiveBoard, NavicustView, Pointer, ProgramRow, ProgramState, ShapeView, TurnMark } from "@tayne-battlenetwork/navicust.slint";
+import { ColorSlot, Cross, EffectLine, EffectRow, LiveBoard, NavicustView, Pointer, ProgramRow, ProgramState, ShapeView, TurnMark } from "@tayne-battlenetwork/navicust.slint";
 import { GridView } from "@tayne/scroll.slint";
 import { Direction, Facts, Held, Name } from "cards.slint";
 
@@ -485,6 +485,64 @@ component Said inherits Rectangle {
     }
 }
 
+// The color bar: a slot a color, filled as its color comes on the board and emptied as it leaves, and those past the bar's
+// own (`taken`) after its frame.
+component Colors inherits Rectangle {
+    in property <[ColorSlot]> slots;
+    in property <int> taken;
+    in property <int> room;
+    property <length> slot-width: 18px;
+    property <length> pitch: root.slot-width + 3px;
+    width: 3px + max(root.taken, root.room) * root.pitch;
+    height: 18px;
+    Rectangle {
+        x: 0;
+        width: 3px + root.taken * root.pitch;
+        visible: root.slots.length > 0;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+
+    // (By their numbers: a new list of them would make them anew, and they wouldn't move.)
+    for i in root.slots.length: Rectangle {
+        property <ColorSlot> slot: root.slots[i];
+        // The color it empties in: its last.
+        property <color> last;
+        function keep() {
+            if self.slot.filled {
+                self.last = self.slot.tone;
+            }
+        }
+        init => {
+            self.keep();
+        }
+        changed slot => {
+            self.keep();
+        }
+        x: 3px + i * root.pitch;
+        y: 3px;
+        width: root.slot-width;
+        height: 12px;
+        // (An empty slot: its place, faintly.)
+        Rectangle {
+            visible: fill.width < parent.width;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+
+        fill := Rectangle {
+            x: 0;
+            width: parent.slot.filled ? parent.width : 0px;
+            background: parent.slot.filled ? parent.slot.tone : parent.last;
+            animate width, background {
+                duration: Theme.settle;
+                easing: ease-out;
+            }
+        }
+    }
+}
+
 component BoardPane inherits Rectangle {
     property <length> pad: Theme.phone ? 0px : 14px;
     property <length> head: 40px;
@@ -515,7 +573,7 @@ component BoardPane inherits Rectangle {
         color: NavicustView.in-list ? Theme.muted : Theme.cursor;
     }
 
-    ColorBar {
+    Colors {
         x: title.x + title.width + 14px;
         y: 20px - self.height / 2;
         slots: NavicustView.color-bar;

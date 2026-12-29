@@ -50,6 +50,7 @@ use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::pictures::DARK_MEGAMAN;
+use crate::builds::party;
 use crate::builds::portraits::Whose;
 use nettai_render::figures::Shape;
 use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviView, StatLine};
@@ -124,12 +125,29 @@ pub(super) fn art_of(shell: &Shell, kit: &crate::builds::Kit, navi: NaviHandle) 
     shell.redrawn_chips().filter(|_| kit.pictures.has_portrait(whose)).map(|_| art_name(whose)).unwrap_or_default()
 }
 
+/// The build's partners' art after its navi's: they stand behind it.
+fn with_partners(shell: &Shell, draft: &Draft, front: String) -> String {
+    let content = draft.content();
+    let Some(shape) = party::Shape::of(content).filter(|_| !front.is_empty() && draft.build.own_navi(content)) else { return front };
+    let partners = party::partners(content, draft.side(), &shape);
+    let art = partners.iter().filter_map(|p| p.navi).map(|navi| art_of(shell, &draft.kit, navi)).filter(|art| !art.is_empty());
+    std::iter::once(front).chain(art).collect::<Vec<_>>().join("+")
+}
+
 /// The art the page calls `art`, `[width, height, slant, corner]` in units of `pixels` display pixels each.
 pub(super) fn draw(kit: &crate::builds::Kit, art: &str, place: [f32; 4], faint: bool, pixels: f32) -> slint::Image {
     let [width, height, slant, corner] = place.map(|units| (units * pixels).round().max(0.0) as u32);
+    let shape = Shape { width, height, slant, corner, faint };
+    let (art, behind) = art.split_once('+').map_or((art, None), |(front, behind)| (front, Some(behind)));
+    if let (Some(front), Some(behind)) = (whose(art), behind) {
+        let behind: Vec<Whose> = behind.split('+').filter_map(whose).collect();
+        if let Some(together) = kit.pictures.together(front, &behind, shape) {
+            return together;
+        }
+    }
     // (A tile, which leans, has room for the head alone.)
     let whose = whose(art).map(|w| if let Whose::Form(key) = w && slant > 0 { Whose::Face(key) } else { w });
-    whose.and_then(|w| kit.pictures.portrait(w, Shape { width, height, slant, corner, faint })).unwrap_or_default()
+    whose.and_then(|w| kit.pictures.portrait(w, shape)).unwrap_or_default()
 }
 
 /// The phone's sheet of the navis: its controls' prefix, and its cards' name.
@@ -430,7 +448,7 @@ impl Tab for Navi {
         let (ruleset, missing) = draft.ruleset_shown(shell);
         ui.global::<NaviFoot>().set_ruleset(ruleset.into());
         ui.global::<NaviFoot>().set_missing(missing);
-        view.set_portrait_art(portrait.into());
+        view.set_portrait_art(with_partners(shell, draft, portrait).into());
         view.set_pixels(pixels.unwrap_or(1.0));
         view.set_tiles(tiles);
         view.on_portrait({

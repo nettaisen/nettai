@@ -556,7 +556,23 @@ impl Pictures {
         if let Some(kept) = self.placed.borrow().get(&key) {
             return kept.clone();
         }
-        let made = self.portraits.get(whose, shape).map(|i| image(Some(i)));
+        self.place(key, self.portraits.get(whose, shape))
+    }
+
+    /// A navi before its party's others, `behind`, as a won match's result has them, in a place of this shape; none: it has
+    /// no whole picture.
+    pub fn together(&self, front: Whose, behind: &[Whose], shape: Shape) -> Option<slint::Image> {
+        let key = (format!("{front:?} before {behind:?}"), shape);
+        if let Some(kept) = self.placed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let whole = if let Whose::Form(key) = front { Whose::MemberForm(key) } else { front };
+        let made = self.portraits.party(whole, behind, true, MINE, shape.width, shape.height).map(|i| figures::shaped(&i, shape));
+        self.place(key, made)
+    }
+
+    fn place(&self, key: (String, Shape), made: Option<Image>) -> Option<slint::Image> {
+        let made = made.map(|i| image(Some(i)));
         let mut kept = self.placed.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();

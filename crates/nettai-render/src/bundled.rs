@@ -1,6 +1,6 @@
 //! The bundled fonts' big files, which the repository holds as WOFF2: Noto Sans CJK's cuts (`vfont`), Fusion
-//! Pixel's and MuzaiPixel (`pixeltext`) and M PLUS 1 Code (the app's code face, which the app registers: this crate draws nothing
-//! with it). The program holds the WOFF2 files as they are, about a third of the fonts' size; the first time a font
+//! Pixel's and MuzaiPixel (`pixeltext`) and the app's own two (Oxanium, its Latin face, held as it is, and Chill Duan
+//! Sans, Chinese's display face, which the app registers: this crate draws nothing with them). The program holds the WOFF2 files as they are, about a third of the fonts' size; the first time a font
 //! is wanted its file is unpacked into memory, once, and kept for the program's life, and what draws with the font
 //! borrows its bytes from there.
 
@@ -20,8 +20,8 @@ static FUSION_PIXEL: [Packed; 2] = [
 ];
 /// MuzaiPixel (fonts/muzai-pixel).
 static MUZAI_PIXEL: Packed = Packed::new(include_bytes!("../fonts/muzai-pixel/MZPXorig.woff2"));
-/// M PLUS 1 Code (fonts/mplus1code).
-static M_PLUS_1_CODE: Packed = Packed::new(include_bytes!("../fonts/mplus1code/MPLUS1Code-VariableFont_wght.woff2"));
+/// Chill Duan Sans's Wide SemiBold (fonts/chill-duan-sans).
+static CHILL_DUAN_SANS: Packed = Packed::new(include_bytes!("../fonts/chill-duan-sans/ChillDuanSans_WideSemiBold.woff2"));
 
 /// Noto Sans CJK's font of `cut` (Google Fonts' variable cut, weights 100 to 900).
 pub fn noto_sans_cjk(cut: Cut) -> &'static [u8] {
@@ -38,9 +38,14 @@ pub fn muzai_pixel() -> &'static [u8] {
     MUZAI_PIXEL.font()
 }
 
-/// M PLUS 1 Code's font (the variable font, weights 100 to 700).
-pub fn m_plus_1_code() -> &'static [u8] {
-    M_PLUS_1_CODE.font()
+/// Oxanium's font (Google Fonts' variable font, weights 200 to 800), small enough to be held as it is.
+pub fn oxanium() -> &'static [u8] {
+    include_bytes!("../fonts/oxanium/Oxanium[wght].ttf")
+}
+
+/// Chill Duan Sans's font: its Wide SemiBold, Simplified and Traditional Chinese in one.
+pub fn chill_duan_sans() -> &'static [u8] {
+    CHILL_DUAN_SANS.font()
 }
 
 /// A WOFF2 file, and the font it unpacks to.
@@ -88,14 +93,15 @@ mod tests {
             assert_eq!(family(fusion_pixel(traditional)), format!("Fusion Pixel 12px Mono {forms}"));
         }
         assert_eq!(family(muzai_pixel()), "MuzaiPixel");
-        assert_eq!(family(m_plus_1_code()), "M PLUS 1 Code");
+        assert!(family(oxanium()).starts_with("Oxanium"));
+        assert!(family(chill_duan_sans()).starts_with("寒蝉端黑体"));
     }
 
     /// A font is unpacked once: its bytes are the same memory each time it is asked for.
     #[test]
     fn a_font_unpacks_once() {
-        let first = m_plus_1_code().as_ptr();
-        let threads: Vec<_> = (0..4).map(|_| std::thread::spawn(|| m_plus_1_code().as_ptr() as usize)).collect();
+        let first = muzai_pixel().as_ptr();
+        let threads: Vec<_> = (0..4).map(|_| std::thread::spawn(|| muzai_pixel().as_ptr() as usize)).collect();
         for t in threads {
             assert_eq!(t.join().unwrap(), first as usize);
         }

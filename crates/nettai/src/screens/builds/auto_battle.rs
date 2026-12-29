@@ -283,7 +283,7 @@ impl AutoBattle {
             let description = words.names.strings.and_then(get).or_else(|| get(&content.strings)).map(|d| crate::games::one_line(&d)).unwrap_or_default();
             ChipDetail {
                 there: true,
-                name: words.names.chip(chip).into(),
+                name: words.names.chip_long(chip).into(),
                 kind: kind(record.class),
                 description: description.into(),
                 element: draft.kit.pictures.chip_element(chip, words.element),

@@ -125,7 +125,7 @@ component LicenseText inherits Rectangle {
             for part in AboutView.parts: Text {
                 text: part.text;
                 color: part.heading ? Theme.muted : Theme.text;
-                font-family: part.heading ? Theme.display : Theme.mono;
+                font-family: part.heading ? Theme.display : Theme.body;
                 font-size: part.heading ? 11px : 12px;
                 font-weight: part.heading ? Theme.display-semibold : 400;
                 letter-spacing: part.heading ? Theme.label-tracking : 0px;

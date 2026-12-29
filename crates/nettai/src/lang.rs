@@ -107,33 +107,50 @@ pub fn select(ui: &nettai_ui::AppWindow, code: &'static str) -> std::rc::Rc<I18n
     let theme = ui.global::<nettai_ui::Theme>();
     theme.set_cjk(cjk(code));
     theme.set_body_face(nettai_render::vfont::Cut::of(code).family().into());
-    theme.set_cjk_display(display_face(code).into());
+    let (face, weight) = display_face(code);
+    set_display_face(face);
+    theme.set_cjk_weight(weight);
     // (Everything set in capitals or listed is set again by the new rules: the words the app gave too, which no
     // `@tr` brings back. The user: "fix the turkish issue".)
     ui_i18n.set_language(ui_i18n.get_language().wrapping_add(1));
     i18n
 }
 
-/// Whether `code`'s script is one the display face (Chakra Petch) has no letters for, and that is set solid:
+/// Whether `code`'s script is one the display face (Oxanium) has no letters for, and that is set solid:
 /// its headings are in its own display face ([`display_face`]), and its labels' tracking is nearly none.
 pub fn cjk(code: &str) -> bool {
     matches!(code, "ja" | "zh-Hans" | "zh-Hant" | "ko")
 }
 
-/// The display face of a language Chakra Petch has no letters for: Corporate Logo for Japanese; for Chinese, whose
-/// hanzi it lacks, the body's family at its heaviest (Noto Sans SC, TC).
-pub fn display_face(code: &str) -> &'static str {
+/// The face a language's display text has for the letters Oxanium lacks: Chill Duan Sans (寒蝉端黑体, as it
+/// names its family) for Chinese, Corporate Logo for
+/// the others (Japanese, and a Japanese name in English); and the one weight it has.
+pub fn display_face(code: &str) -> (&'static str, i32) {
     match code {
-        "zh-Hans" | "zh-Hant" => nettai_render::vfont::Cut::of(code).family(),
-        _ => "Corporate Logo ver3",
+        "zh-Hans" | "zh-Hant" => ("寒蝉端黑体", 600),
+        _ => ("Corporate Logo ver3", 700),
+    }
+}
+
+/// Have what a text's own face lacks drawn in Oxanium, then `face`, then Noto Sans CJK, then the system's fonts: Slint
+/// asks the generic families in their order, before the scripts' fallbacks. Once the window is made: Corporate Logo is a
+/// font of the theme's, which Slint registers with it.
+fn set_display_face(face: &str) {
+    use slint::fontique_012::fontique::GenericFamily;
+    let mut collection = slint::fontique_012::shared_collection();
+    let ours: Vec<_> = ["Oxanium", face, "Noto Sans JP", "Noto Sans SC", "Noto Sans TC"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
+    let bundled: Vec<_> = ["Corporate Logo ver3", "寒蝉端黑体"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
+    for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
+        let system: Vec<_> = collection.generic_families(generic).filter(|f| !ours.contains(f) && !bundled.contains(f)).collect();
+        collection.set_generic_families(generic, ours.iter().copied().chain(system));
     }
 }
 
 /// Give the UI the bundled Noto Sans CJK, the battle's text font (nettai-render's `vfont`: one copy of its three
 /// variable files in the program), by its cuts' families ("Noto Sans JP", "Noto Sans SC", "Noto Sans TC": the theme's
-/// `body-face`), and as every face's fallback for hanzi and kana; and M PLUS 1 Code, the theme's `mono`. The program
-/// holds their files as WOFF2, and this unpacks them (nettai-render's `bundled`). Before the first window: the theme
-/// names them.
+/// `body-face`), and as every face's fallback for hanzi and kana; then Oxanium, the theme's `latin`, and Chill Duan
+/// Sans, Chinese's display face ([`display_face`]). The program holds the large ones as WOFF2, and this unpacks them
+/// (nettai-render's `bundled`). Before the first window: the theme names them.
 pub fn register_fonts() {
     use slint::fontique_012::fontique;
     use nettai_render::vfont::Cut;
@@ -146,7 +163,10 @@ pub fn register_fonts() {
     for script in [b"Hani", b"Hira", b"Kana"] {
         collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None), families.iter().copied());
     }
-    collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(nettai_render::bundled::m_plus_1_code())), None);
+    use nettai_render::bundled::{chill_duan_sans, oxanium};
+    for font in [oxanium(), chill_duan_sans()] {
+        collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(font)), None);
+    }
 }
 
 /// The language's own name.

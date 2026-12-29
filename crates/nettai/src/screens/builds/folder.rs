@@ -459,7 +459,8 @@ impl Folder {
         let codes = ModelRc::new(VecModel::from_iter(codes));
         view.set_detail(draft.with_words(shell, |words| FolderDetail {
             there: true,
-            card: self.card(words, &say, chip, false),
+            // (Its whole name: the strip has room for it.)
+            card: FolderCard { name: words.names.chip_long(chip.id).into(), ..self.card(words, &say, chip, false) },
             description: description(words, chip.id).into(),
             megabytes: record.mb.to_string().into(),
             class: say.invoke_class(kind(record.class), record.flags.contains(ChipFlags::DARK)),
