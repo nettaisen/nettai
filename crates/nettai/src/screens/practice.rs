@@ -624,7 +624,7 @@ fn show_tab(shell: &mut Shell, tab: usize) {
 }
 
 /// The menu's tab that has `option` shown: for the screenshot pass.
-#[cfg(feature = "tour")]
+#[cfg(any(test, feature = "tour"))]
 pub(crate) fn show_tab_of(shell: &mut Shell, option: PracticeOption) {
     show_tab(shell, tab_of(option));
 }
