@@ -42,11 +42,11 @@ use nettai_match::check::Problem;
 use nettai_match::folders::{self, View};
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder as Chips, Wrong};
-use nettai_ui::{EditorTab, FolderCard, FolderCode, FolderCount, FolderCountKind, FolderDetail, FolderGroup, FolderLine, FolderView, FolderWords};
+use nettai_ui::{ChipKind, EditorTab, FolderCard, FolderCode, FolderCount, FolderCountKind, FolderDetail, FolderGroup, FolderLine, FolderView, FolderWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
-use tayne::Grid;
+use tayne_battlenetwork::folder::{self as shared, Group, MOST_GROUPS};
 
 /// The sorts, in the order the library's select and the folder's SORT list them (the UI's `FolderWords.sorts`).
 const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort::Element, Sort::Attack];
@@ -54,38 +54,17 @@ const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort:
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = 24;
 
-/// The most groups the library is shown in: names that begin with more letters than this (Chinese ones) are in none.
-const MOST_GROUPS: usize = 60;
-
-/// How many MB, and how much damage, the groups of those sorts are; and the damage from which all are in one.
-const MB_STEP: i32 = 10;
-const DAMAGE_STEP: i32 = 50;
-const MOST_DAMAGE: i32 = 300;
-
 /// A line of the folder: a chip in a code, and the entries that hold it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Line {
-    chip: FolderChip,
-    entries: Vec<usize>,
-}
+type Line = shared::Line<FolderChip>;
 
 /// `folder` gathered: its lines, in the order their first entries are in.
 fn gathered(folder: &Chips) -> Vec<Line> {
-    let mut lines: Vec<Line> = Vec::new();
-    for (i, chip) in folder.chips.iter().enumerate().filter_map(|(i, c)| Some((i, (*c)?))) {
-        match lines.iter_mut().find(|l| l.chip == chip) {
-            Some(line) => line.entries.push(i),
-            None => lines.push(Line { chip, entries: vec![i] }),
-        }
-    }
-    lines
+    shared::gathered(folder.chips.iter().copied())
 }
 
 /// `folder` with its chips in the order of `lines`, its empty entries last; none where it is so already.
 fn in_lines(folder: &Chips, lines: &[Line]) -> Option<Chips> {
-    let mut order: Vec<usize> = lines.iter().flat_map(|l| l.entries.iter().copied()).collect();
-    order.extend((0..folder.chips.len()).filter(|&i| folder.chips[i].is_none()));
-    edit::folder_in_order(folder, &order)
+    edit::folder_in_order(folder, &shared::order(lines, folder.chips.len()))
 }
 
 /// Whether entry `i` is one of the tag chips.
@@ -186,8 +165,7 @@ pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHa
         chip: chip.0 as i32,
         icon: words.kit.pictures.icon(chip),
         name: words.names.chip_short(chip).into(),
-        kind: kind(record.class),
-        dark: record.flags.contains(ChipFlags::DARK),
+        kind: if record.flags.contains(ChipFlags::DARK) { ChipKind::Dark } else { kind(record.class) },
         element: words.kit.pictures.chip_element(chip, words.element),
         fact: match (by_mb, record.damage) {
             (true, _) => say.invoke_megabytes(record.mb as i32),
@@ -222,14 +200,10 @@ impl Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         view.on_lines(|columns, starts, count| {
-            let lines = Grid::new(columns, starts.iter().collect()).lines(count);
+            let lines = shared::lines(columns, starts.iter().collect(), count);
             ModelRc::new(VecModel::from_iter(lines.iter().enumerate().map(|(above, l)| FolderLine { first: l.first, count: l.count, group: l.group, begins: l.begins, above: above as i32 })))
         });
-        view.on_group_at(|columns, starts, count, down, pitch, heading| {
-            let lines = Grid::new(columns, starts.iter().collect()).lines(count);
-            let top = |(above, l): &(usize, tayne::GridLine)| *above as f32 * pitch + l.group as f32 * heading;
-            lines.into_iter().enumerate().take_while(|l| top(l) <= down + heading / 2.0).last().map_or(0, |(_, l)| l.group)
-        });
+        view.on_group_at(|columns, starts, count, down, pitch, heading| shared::group_at(columns, starts.iter().collect(), count, down, pitch, heading));
     }
 
     /// The library's cards, as sorted and searched, of the class shown.
@@ -255,31 +229,17 @@ impl Folder {
     /// The group a card is in by the library's sort: what tells it from the next, its heading, and what the rail has for it.
     fn group(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip) -> (i32, FolderGroup) {
         let record = words.names.content.chip(chip.id);
-        let named = |key: i32, title: String, short: String| (key, FolderGroup { title: title.into(), short: short.into(), ..Default::default() });
+        let named = |group: Group| (group.key, FolderGroup { title: group.title.into(), short: group.short.into(), ..Default::default() });
         match SORTS[self.sort.min(SORTS.len() - 1)] {
             Sort::Library => {
                 let dark = record.flags.contains(ChipFlags::DARK);
-                let class = say.invoke_class(kind(record.class), dark);
-                named(if dark { -1 } else { record.class as i32 }, class.to_string(), String::new())
+                (if dark { -1 } else { record.class as i32 }, FolderGroup { title: say.invoke_class(kind(record.class), dark), ..Default::default() })
             }
-            Sort::Name => {
-                let first = words.names.chip_short(chip.id).chars().next().filter(|c| c.is_alphabetic()).and_then(|c| c.to_uppercase().next()).unwrap_or('#');
-                named(first as i32, first.to_string(), first.to_string())
-            }
-            Sort::Code => named(chip.code.0 as i32, chip.code.letter().to_string(), chip.code.letter().to_string()),
-            Sort::Mb => {
-                let from = record.mb as i32 / MB_STEP * MB_STEP;
-                named(from, format!("{from}–{} MB", from + MB_STEP - 1), from.to_string())
-            }
+            Sort::Name => named(Group::of_name(&words.names.chip_short(chip.id))),
+            Sort::Code => named(Group::of_letter(chip.code.letter())),
+            Sort::Mb => named(Group::of_megabytes(record.mb as i32)),
             Sort::Element => (record.family.0 as i32, FolderGroup { icon: words.kit.pictures.chip_element(chip.id, words.element), ..Default::default() }),
-            Sort::Attack => match record.damage as i32 {
-                0 => named(-1, "–".into(), "–".into()),
-                n if n >= MOST_DAMAGE => named(MOST_DAMAGE, format!("{MOST_DAMAGE}+"), format!("{MOST_DAMAGE}+")),
-                n => {
-                    let from = n / DAMAGE_STEP * DAMAGE_STEP;
-                    named(from, format!("{}–{}", from.max(1), from + DAMAGE_STEP - 1), from.max(1).to_string())
-                }
-            },
+            Sort::Attack => named(Group::of_damage(record.damage as i32)),
         }
     }
 
@@ -290,7 +250,7 @@ impl Folder {
 
     /// How many of a chip in a code the folder holds.
     fn holds(&self, chip: FolderChip) -> i32 {
-        self.lines.iter().find(|l| l.chip == chip).map_or(0, |l| l.entries.len() as i32)
+        self.lines.iter().find(|l| l.chip == chip).map_or(0, |l| l.slots.len() as i32)
     }
 
     /// The folder's pane: its lines, each marked where the build's problems are about it, and its counts (one past its
@@ -305,9 +265,14 @@ impl Folder {
         let fields = self.fields(content);
         let entries: Vec<FolderCard> = draft.with_words(shell, |words| {
             let line = |l: &Line| FolderCard {
-                regular: folder.regular.is_some_and(|r| l.entries.contains(&(r as usize))),
-                tags: l.entries.iter().filter(|&&i| tagged(&folder, i)).count() as i32 + (self.tagging == Some(l.chip)) as i32,
-                flagged: l.entries.iter().any(|&i| !entry_problems(draft, &fields, &folder, i).is_empty()),
+                regular: folder.regular.is_some_and(|r| l.slots.contains(&(r as usize))),
+                tag: match l.slots.iter().filter(|&&i| tagged(&folder, i)).count() + (self.tagging == Some(l.chip)) as usize {
+                    0 => "",
+                    1 => "TAG",
+                    _ => "TAG×2",
+                }
+                .into(),
+                flagged: l.slots.iter().any(|&i| !entry_problems(draft, &fields, &folder, i).is_empty()),
                 ..self.card(words, &say, l.chip, false)
             };
             self.lines.iter().map(line).collect()
@@ -440,7 +405,7 @@ impl Folder {
         let problem = notice.unwrap_or_else(|| match shown {
             Some(Described::Line(i)) => {
                 let fields = self.fields(content);
-                let entry = self.lines.get(i).map(|l| l.entries[0]);
+                let entry = self.lines.get(i).map(|l| l.slots[0]);
                 let own = entry.map(|e| entry_problems(draft, &fields, &folder, e)).unwrap_or_default();
                 draft.line(shell, own.into_iter().chain(unplaced(draft, &fields, &folder)))
             }
@@ -466,6 +431,7 @@ impl Folder {
             class: say.invoke_class(kind(record.class), record.flags.contains(ChipFlags::DARK)),
             codes,
             problem: problem.into(),
+            ..Default::default()
         }));
     }
 
@@ -506,8 +472,8 @@ impl Folder {
             let mut lines = gathered(&before);
             let new = empty.expect("it was put there");
             match lines.iter_mut().find(|l| l.chip == chip) {
-                Some(line) => line.entries.push(new),
-                None => lines.push(Line { chip, entries: vec![new] }),
+                Some(line) => line.slots.push(new),
+                None => lines.push(Line { chip, slots: vec![new] }),
             }
             let after = in_lines(&after, &lines).unwrap_or(after);
             if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
@@ -540,7 +506,7 @@ impl Folder {
         let folder = draft.side().folder(draft.content());
         let Some(line) = self.lines.get(i) else { return shell.sound.play(Cue::Refused) };
         let marked = |e: usize| folder.regular == Some(e as u8) || tagged(&folder, e);
-        let entry = line.entries.iter().rev().copied().min_by_key(|&e| marked(e)).unwrap_or(line.entries[0]);
+        let entry = line.slots.iter().rev().copied().min_by_key(|&e| marked(e)).unwrap_or(line.slots[0]);
         if draft.edit(|content, side| edit::folder(content, side, FolderEdit::Clear(entry))) {
             shell.sound.play(Cue::Back);
             self.notice = None;
@@ -552,7 +518,7 @@ impl Folder {
     /// Take the whole of line `i` out.
     fn take_line(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let Some(line) = self.lines.get(i).cloned() else { return };
-        let changed = draft.edit(|content, side| line.entries.iter().fold(false, |changed, &e| edit::folder(content, side, FolderEdit::Clear(e)) || changed));
+        let changed = draft.edit(|content, side| line.slots.iter().fold(false, |changed, &e| edit::folder(content, side, FolderEdit::Clear(e)) || changed));
         if changed {
             shell.sound.play(Cue::Back);
             self.changed(shell, draft);
@@ -613,8 +579,8 @@ impl Folder {
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
         let Some(line) = self.lines.get(i) else { return shell.sound.play(Cue::Refused) };
-        let now = line.entries.iter().copied().find(|&e| folder.regular == Some(e as u8));
-        let entry = now.or_else(|| line.entries.iter().copied().find(|&e| !tagged(&folder, e))).unwrap_or(line.entries[0]);
+        let now = line.slots.iter().copied().find(|&e| folder.regular == Some(e as u8));
+        let entry = now.or_else(|| line.slots.iter().copied().find(|&e| !tagged(&folder, e))).unwrap_or(line.slots[0]);
         let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(entry)) else { return shell.sound.play(Cue::Refused) };
         self.mark(shell, draft, after, |w| matches!(w, Wrong::RegularMemory { .. } | Wrong::RegularEntry | Wrong::TagRegular));
     }
@@ -631,7 +597,7 @@ impl Folder {
         let mut after = folder;
         // (One that isn't the Regular chip, where there is one: a chip can't be both.)
         let free = |line: &Line, not: Option<usize>| {
-            let others = || line.entries.iter().copied().filter(move |&e| Some(e) != not);
+            let others = || line.slots.iter().copied().filter(move |&e| Some(e) != not);
             others().find(|&e| folder.regular != Some(e as u8)).or_else(|| others().next())
         };
         if let Some(first) = self.tagging.take() {
@@ -639,7 +605,7 @@ impl Folder {
             // (The same line again, with no other of its chips: it is untagged.)
             let Some((first, second)) = first.zip(free(&line, first)) else { return self.changed(shell, draft) };
             after.tags = Some((first.min(second) as u8, first.max(second) as u8));
-        } else if line.entries.iter().any(|&e| tagged(&folder, e)) {
+        } else if line.slots.iter().any(|&e| tagged(&folder, e)) {
             after.tags = None;
         } else {
             self.tagging = Some(line.chip);

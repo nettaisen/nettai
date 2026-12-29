@@ -54,7 +54,7 @@ use nettai_content_api::{EntryHandle, FieldType, Registry};
 use nettai_match::Wrong;
 use nettai_match::build::{Budget, Checked, EntryRefusal};
 use nettai_match::facts::Stated;
-use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords, PrintedCard, PrintedView};
+use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
@@ -190,7 +190,7 @@ impl PatchCards {
             }
         }
         let ui = shell.ui();
-        let view = ui.global::<PrintedView>();
+        let view = ui.global::<PatchCardsView>();
         view.set_pictured(kit.pictures.has_patch_cards());
         view.on_picture(move |card, width, _| {
             let width = (width * factor).round().max(1.0) as u32;
@@ -261,16 +261,6 @@ impl PatchCards {
         self.rows = rows;
     }
 
-    /// A card's name as the strip shows it: with its variant's, the group's name, where it has one (a row shows the
-    /// card's own and the version's mark).
-    fn name_of(shell: &Shell, words: &crate::builds::words::Words, (h, variant): &Card) -> slint::SharedString {
-        let name = words.names.entry(*h);
-        match variant {
-            Some(v) => shell.ui().global::<BuildWords>().invoke_card_variant(name.into(), words.kit.version_name(words.names, v).into()),
-            None => name.into(),
-        }
-    }
-
     /// A card as a row shows it (none: an empty row or slot).
     fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> PatchCardRow {
         let content = draft.content();
@@ -296,15 +286,15 @@ impl PatchCards {
     }
 
     /// Cards as the page shows them: what the list says of each, its number, and what it does.
-    fn printed(shell: &Shell, draft: &Draft, cards: impl Iterator<Item = (Option<Card>, PatchCardRow)>) -> ModelRc<PrintedCard> {
+    fn printed(shell: &Shell, draft: &Draft, cards: impl Iterator<Item = (Option<Card>, PatchCardRow)>) -> ModelRc<PatchCardRow> {
         let content = draft.content();
         draft.with_words(shell, |words| {
             let named = cards::named_by(words.kit);
             let all = cards.map(|(card, row)| {
-                let Some((h, variant)) = card else { return PrintedCard { row, card: -1, ..Default::default() } };
+                let Some((h, variant)) = card else { return PatchCardRow { card: -1, ..row } };
                 let lines = cards::lines(words.names, h, variant.as_deref(), &named).unwrap_or_default();
                 let of = |bug: bool| ModelRc::new(VecModel::from_iter(lines.iter().filter(|l| l.bug == bug).map(|l| SharedString::from(l.text.as_str()))));
-                PrintedCard { row, card: words.kit.card_number(content.defs.entry(h).id()).map_or(-1, i32::from), effects: of(false), bugs: of(true) }
+                PatchCardRow { card: words.kit.card_number(content.defs.entry(h).id()).map_or(-1, i32::from), effects: of(false), bugs: of(true), ..row }
             });
             ModelRc::new(VecModel::from_iter(all))
         })
@@ -346,8 +336,7 @@ impl PatchCards {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         let cards = installed.iter().flatten().count() as i32;
-        ui.global::<PrintedView>().set_installed(PatchCards::printed(shell, draft, installed.iter().cloned().zip(rows.iter().cloned())));
-        view.set_installed(ModelRc::new(VecModel::from(rows)));
+        view.set_installed(PatchCards::printed(shell, draft, installed.iter().cloned().zip(rows)));
         view.set_slot(self.slot.min(installed.len().saturating_sub(1)) as i32);
         view.set_counts(PatchCardCounts {
             cards,
@@ -408,8 +397,7 @@ impl PatchCards {
             .collect();
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
-        ui.global::<PrintedView>().set_rows(PatchCards::printed(shell, draft, self.rows.iter().cloned().map(Some).zip(rows.iter().cloned())));
-        view.set_rows(ModelRc::new(VecModel::from(rows)));
+        view.set_rows(PatchCards::printed(shell, draft, self.rows.iter().cloned().map(Some).zip(rows)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -458,9 +446,7 @@ impl PatchCards {
                 _ => None,
             };
             let problem = notice.or(problem).unwrap_or_default();
-            let Some(card) = card else { return PatchCardDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
-            let h = card.0;
-            PatchCardDetail { there: true, number: self.number(draft, h).into(), name: PatchCards::name_of(shell, words, &card), problem: problem.into(), fault: fault.into(), ..Default::default() }
+            PatchCardDetail { problem: problem.into(), fault: fault.into() }
         });
         view.set_detail(detail);
     }

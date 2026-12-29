@@ -278,14 +278,6 @@ msgstr[1] "プログラム {n}個"
 msgid "Programs"
 msgstr "プログラム"
 
-# Where a program of the list is: on the board, in hand (being moved), on the board and over its ring.
-msgid "Placed"
-msgstr "配置済み"
-
-# A program placed more than once: how many copies of it are on the board.
-msgid "Placed ×{}"
-msgstr "配置済み ×{}"
-
 msgid "In hand"
 msgstr "移動中"
 
@@ -304,16 +296,6 @@ msgstr "コマンドライン"
 
 msgid "Plus part"
 msgstr "プラスパーツ"
-
-# The strip: the program's compressed shape, then its whole one, each over its word; then the colors it comes in.
-msgid "Compressed"
-msgstr "圧縮"
-
-msgid "Uncompressed"
-msgstr "非圧縮"
-
-msgid "Colors"
-msgstr "カラー"
 
 # On a program's card: C goes on to its next color, whose part Enter takes.
 msgid "Color"
@@ -627,9 +609,6 @@ msgstr "バージョン混在"
 msgid "Party"
 msgstr "パーティ"
 
-msgid "Search navis"
-msgstr "ナビを検索"
-
 # Why a navi can't go into the party's slot: it is in the party already.
 msgid "In party"
 msgstr "パーティにいます"
@@ -646,13 +625,6 @@ msgstr "パーティ"
 msgid "Programs fill {} slots, the gauge has {}"
 msgstr "プログラム {}スロット、ゲージは{}"
 
-
-# The Party tab as the user chose it (D9): the navis to pick from, the partners, PROGRAMS.
-msgid "Partners"
-msgstr "パートナー"
-
-msgid "Navi changes"
-msgstr "ナビチェンジ"
 
 
 

@@ -75,7 +75,7 @@ use nettai_content_api::{EntryHandle, Registry};
 use nettai_match::Side;
 use nettai_match::build::{Checked, Overview, Stat};
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramCard, ProgramColor, ProgramDetail, ProgramRow, ProgramState, ProgramsView, SheetBoard};
+use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState, SheetBoard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tayne_battlenetwork::navicust::{self as page, Pointer, Wheel};
@@ -287,10 +287,10 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
     });
     let said = |(n, e): &(String, String)| if e.is_empty() { n.clone() } else { format!("{n} {e}") };
     let before = was.replace(bugs.iter().map(said).collect());
-    let effect_lines: Vec<EffectLine> = effects.iter().map(|e| EffectLine { kind: EffectKind::Effect, text: e.into(), ..Default::default() }).collect();
+    let effect_lines: Vec<EffectLine> = effects.iter().map(|e| EffectLine { text: e.into(), ..Default::default() }).collect();
     let bug_lines: Vec<EffectLine> = bugs
         .iter()
-        .map(|b| EffectLine { kind: EffectKind::Bug, text: b.0.as_str().into(), extent: b.1.as_str().into(), fresh: before.as_ref().is_some_and(|was| !was.contains(&said(b))) })
+        .map(|b| EffectLine { text: b.0.as_str().into(), extent: b.1.as_str().into(), fresh: before.as_ref().is_some_and(|was| !was.contains(&said(b))) })
         .collect();
     Panels {
         effects: effect_lines,
@@ -537,14 +537,13 @@ impl Navicust {
     fn show_list(&self, shell: &Shell, draft: &Draft) {
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
-        let cards = ui.global::<ProgramsView>();
         view.set_in_list(self.in_list);
-        cards.set_sort(self.sort as i32);
-        cards.set_descending(self.descending);
-        let Some(Some(d)) = &self.data else { return cards.set_cards(ModelRc::default()) };
+        view.set_sort(self.sort as i32);
+        view.set_descending(self.descending);
+        let Some(Some(d)) = &self.data else { return view.set_programs(ModelRc::default()) };
         let parts = grid::placed(draft.content(), draft.side());
         let board = Navicust::board(d, draft);
-        let rows: Vec<ProgramCard> = draft.with_words(shell, |words| {
+        let rows: Vec<ProgramRow> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
                 .map(|&piece| {
@@ -568,7 +567,10 @@ impl Navicust {
                         _ if !allowed => ProgramState::NotAllowed,
                         _ => ProgramState::None,
                     };
-                    let row = ProgramRow {
+                    let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
+                    // (A program of one shape alone has no compressed shape: "there's only one form of it".)
+                    let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
+                    ProgramRow {
                         name: words.names.entry(EntryHandle(piece)).into(),
                         tone: tone(name.as_deref()),
                         plus: d.plus.contains(&piece),
@@ -577,13 +579,16 @@ impl Navicust {
                         colors: ModelRc::new(VecModel::from(colors)),
                         color: color as i32,
                         flagged,
-                    };
-                    let shapes = self.detail(words, piece, color);
-                    ProgramCard { row, description: shapes.description, shape: shapes.shape, columns: shapes.columns, compressed: shapes.compressed, compressed_columns: shapes.compressed_columns }
+                        description: Navicust::says(words, piece),
+                        shape: ModelRc::new(VecModel::from(shape)),
+                        columns,
+                        compressed: ModelRc::new(VecModel::from(compressed)),
+                        compressed_columns,
+                    }
                 })
                 .collect()
         });
-        cards.set_cards(ModelRc::new(VecModel::from(rows)));
+        view.set_programs(ModelRc::new(VecModel::from(rows)));
         view.set_problems(draft.pane_line(shell, &self.fields(draft.content()), false).into());
     }
 
@@ -993,26 +998,16 @@ impl Navicust {
         view.set_detail(program.map(|(piece, color)| draft.with_words(shell, |words| self.detail(words, piece, color))).unwrap_or_default());
     }
 
-    /// What there is to say of program `piece` in its color `color`: its name, what it does, its shapes and its colors.
+    /// What program `piece` does, as the game says it.
+    fn says(words: &crate::builds::words::Words, piece: u16) -> slint::SharedString {
+        words.names.description(EntryHandle(piece)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into()
+    }
+
+    /// What there is to say of program `piece` in its color `color`: its name, and what it does.
     fn detail(&self, words: &crate::builds::words::Words, piece: u16, color: u8) -> ProgramDetail {
         let Some(Some(d)) = &self.data else { return ProgramDetail::default() };
-        let colors = d.colors.get(&piece).cloned().unwrap_or_default();
-        let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
-        // (A program of one shape alone has no compressed shape: "there's only one form of it".)
-        let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
-        ProgramDetail {
-            there: true,
-            name: words.names.entry(EntryHandle(piece)).into(),
-            tone: tone(colors.get(color as usize).map(String::as_str)),
-            plus: d.plus.contains(&piece),
-            description: words.names.description(EntryHandle(piece)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into(),
-            shape: ModelRc::new(VecModel::from(shape)),
-            columns,
-            compressed: ModelRc::new(VecModel::from(compressed)),
-            compressed_columns,
-            colors: ModelRc::new(VecModel::from(colors.iter().map(|c| tone(Some(c))).collect::<Vec<_>>())),
-            color: color as i32,
-        }
+        let color = d.colors.get(&piece).and_then(|colors| colors.get(color as usize));
+        ProgramDetail { there: true, name: words.names.entry(EntryHandle(piece)).into(), tone: tone(color.map(String::as_str)), plus: d.plus.contains(&piece), description: Navicust::says(words, piece) }
     }
 }
 

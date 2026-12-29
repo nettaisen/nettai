@@ -45,7 +45,7 @@ use nettai_content_api::{EntryHandle, NaviHandle, Registry};
 use nettai_match::build::{Budget, Checked, EntryRefusal, NamedStat, Stat};
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, EditorTab, PartnerCard, PartnersView, PartyFace, PartyPlace, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, ProgramWords, StatLine};
+use nettai_ui::{BuildWords, EditorTab, PartnerCard, PartyFace, PartyPlace, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, StatLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// PARTY's list of slots, and the library's programs and navis.
@@ -374,10 +374,12 @@ impl Party {
         let content = draft.content();
         let slot = self.marked().for_program();
         let budget = slot.partner().and_then(|i| budgets.get(i).cloned().flatten());
+        let table = self.effects_table();
         self.shown_programs
             .iter()
             .map(|&h| PartyRow {
                 why: self.program_refusal(shell, draft, budgets, slot, h).unwrap_or_default().into(),
+                effects: effect_of(words.names, h, &table),
                 ..program_row(words, content, h, budget.as_ref().or(self.costing.as_ref()))
             })
             .collect()
@@ -461,14 +463,14 @@ impl Party {
         let (rows, faces, whose) =
             draft.with_words(shell, |words| (self.library_rows(shell, draft, words, &budgets), self.faces(shell, draft, words), whose.map(|n| words.names.navi(n)).unwrap_or_default()));
         let ui = shell.ui();
-        let (view, page) = (ui.global::<PartyView>(), ui.global::<PartnersView>());
+        let view = ui.global::<PartyView>();
         match in_place(&view.get_rows(), rows) {
             Ok(()) => {}
             Err(rows) => view.set_rows(rows),
         }
-        match in_place(&page.get_navis(), faces) {
+        match in_place(&view.get_navis(), faces) {
             Ok(()) => {}
-            Err(faces) => page.set_navis(faces),
+            Err(faces) => view.set_navis(faces),
         }
         let free = self.marked().partner().and_then(|i| budgets.get(i).cloned().flatten()).and_then(|b| b.count.free()).unwrap_or(0);
         view.set_slot(self.slot as i32);
@@ -476,7 +478,7 @@ impl Party {
         view.set_sort(self.listing.sort as i32);
         view.set_descending(self.listing.descending);
         view.set_free(free as i32);
-        page.set_whose(whose.into());
+        view.set_whose(whose.into());
         self.show_detail(shell, draft);
     }
 
@@ -547,14 +549,12 @@ impl Party {
         view.set_room(shape.room as i32);
         view.set_problems(draft.pane_line(shell, &[FIELD.to_string()], false).into());
         let facts: Vec<Option<(NaviFacts, NaviFacts)>> = partners.iter().map(|p| p.navi.and_then(|n| self.navi_facts(draft, n))).collect();
-        let table = self.effects_table();
-        let page = ui.global::<PartnersView>();
-        let (cards, effects) = draft.with_words(shell, |words| {
+        let cards = draft.with_words(shell, |words| {
             // (A partner's card has room for three lines of programs at least; an Empty one's has none.)
             const LEAST: usize = 3;
             let mut over = 0;
             let heads = self.slots.iter().enumerate().filter(|(_, s)| matches!(s, Slot::Head(_) | Slot::Open(_)));
-            let cards: Vec<PartnerCard> = heads
+            heads
                 .map(|(row, &s)| {
                     let navi = s.partner().and_then(|i| partners[i].navi);
                     let lines = s.partner().map_or(0, |i| self.slots.iter().filter(|s| s.partner() == Some(i)).count().saturating_sub(1).max(LEAST));
@@ -571,9 +571,7 @@ impl Party {
                     over += lines as i32;
                     card
                 })
-                .collect();
-            let effects: Vec<ProgramWords> = self.shown_programs.iter().map(|&h| ProgramWords { effects: effect_of(words.names, h, &table) }).collect();
-            (cards, effects)
+                .collect::<Vec<PartnerCard>>()
         });
         let (mut card, mut line) = (-1, -1);
         let places: Vec<PartyPlace> = self
@@ -584,12 +582,11 @@ impl Party {
                 PartyPlace { card, line }
             })
             .collect();
-        page.set_cards(ModelRc::new(VecModel::from(cards)));
-        page.set_places(ModelRc::new(VecModel::from(places)));
+        view.set_cards(ModelRc::new(VecModel::from(cards)));
+        view.set_places(ModelRc::new(VecModel::from(places)));
         view.set_slots(ModelRc::new(VecModel::from(slot_rows)));
-        page.set_effects(ModelRc::new(VecModel::from(effects)));
-        page.set_pixels(shell.redrawn_chips().unwrap_or(1.0));
-        page.on_portrait({
+        view.set_pixels(shell.redrawn_chips().unwrap_or(1.0));
+        view.on_portrait({
             let kit = kit.clone();
             move |art, width, height, slant, corner, faint, pixels| super::navi::draw(&kit, &art, [width, height, slant, corner], faint, pixels)
         });
@@ -639,13 +636,13 @@ impl Party {
             Some(i) => draft.line(shell, Party::problems(draft, i, self.partners(draft).get(i))),
             None => Default::default(),
         };
-        ui.global::<PartyView>().set_detail(nettai_ui::PartyDetail { fault: fault.into(), ..Default::default() });
+        ui.global::<PartyView>().set_fault(fault.into());
         let marked = self.marked().partner().and_then(|i| self.partners(draft).get(i).and_then(|p| p.navi));
         let navi = match on {
             Some(Described::Navi(n)) => Some(n),
             _ => self.navis.iter().position(|&n| Some(n) == marked),
         };
-        ui.global::<PartnersView>().set_on(navi.map_or(-1, |n| n as i32));
+        ui.global::<PartyView>().set_on(navi.map_or(-1, |n| n as i32));
     }
 
     /// Change the build's partners: whether they changed.
@@ -835,7 +832,7 @@ impl Party {
     fn open_library(&mut self, shell: &mut Shell, navis: bool) {
         let ui = shell.ui();
         let to = if navis {
-            let faces = ui.global::<PartnersView>().get_navis();
+            let faces = ui.global::<PartyView>().get_navis();
             let at = faces.iter().position(|f| f.chosen).or_else(|| faces.iter().position(|f| f.why.is_empty())).unwrap_or(0);
             crate::nav::Key::new(NAVIS, at as i32)
         } else if self.shown_programs.is_empty() {

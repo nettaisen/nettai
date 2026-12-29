@@ -345,7 +345,6 @@ impl Tab for Navi {
         self.forms = choices.iter().flat_map(|c| c.forms.iter().map(|&f| (c.fact.clone(), f))).collect();
         let phone = shell.scale.phone;
         let mut sets: Vec<(String, Vec<FormHandle>)> = Vec::new();
-        let tiles = choices.iter().any(|c| c.forms.iter().any(|&f| !form_art(f).is_empty()));
         let groups: Vec<NaviFormGroup> = draft.with_words(shell, |words| {
             let mut at = 0;
             choices
@@ -435,7 +434,6 @@ impl Tab for Navi {
                         set: whole.0,
                         all: whole.1,
                         none: whole.2,
-                        scenes: c.one,
                     };
                     at += c.forms.len() as i32;
                     group
@@ -451,7 +449,6 @@ impl Tab for Navi {
         ui.global::<NaviFoot>().set_missing(missing);
         view.set_portrait_art(with_partners(shell, draft, portrait).into());
         view.set_pixels(pixels.unwrap_or(1.0));
-        view.set_tiles(tiles);
         view.on_portrait({
             let kit = kit.clone();
             move |art, width, height, slant, corner, faint, pixels| draw(&kit, &art, [width, height, slant, corner], faint, pixels)

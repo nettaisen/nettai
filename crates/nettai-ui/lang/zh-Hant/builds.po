@@ -277,14 +277,6 @@ msgstr[0] "{n} 個程式"
 msgid "Programs"
 msgstr "程式"
 
-# Where a program of the list is: on the board, in hand (being moved), on the board and over its ring.
-msgid "Placed"
-msgstr "已放置"
-
-# A program placed more than once: how many copies of it are on the board.
-msgid "Placed ×{}"
-msgstr "已放置 ×{}"
-
 msgid "In hand"
 msgstr "移動中"
 
@@ -303,16 +295,6 @@ msgstr "命令列"
 
 msgid "Plus part"
 msgstr "加成零件"
-
-# The strip: the program's compressed shape, then its whole one, each over its word; then the colors it comes in.
-msgid "Compressed"
-msgstr "壓縮"
-
-msgid "Uncompressed"
-msgstr "未壓縮"
-
-msgid "Colors"
-msgstr "顏色"
 
 # On a program's card: C goes on to its next color, whose part Enter takes.
 msgid "Color"
@@ -626,9 +608,6 @@ msgstr "版本混用"
 msgid "Party"
 msgstr "隊伍"
 
-msgid "Search navis"
-msgstr "搜尋領航員"
-
 # Why a navi can't go into the party's slot: it is in the party already.
 msgid "In party"
 msgstr "已在隊伍中"
@@ -645,13 +624,6 @@ msgstr "隊伍"
 msgid "Programs fill {} slots, the gauge has {}"
 msgstr "程式佔 {} 個插槽，計量表只有 {} 個"
 
-
-# The Party tab as the user chose it (D9): the navis to pick from, the partners, PROGRAMS.
-msgid "Partners"
-msgstr "夥伴"
-
-msgid "Navi changes"
-msgstr "領航員變更"
 
 
 

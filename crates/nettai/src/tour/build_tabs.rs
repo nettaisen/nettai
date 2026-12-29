@@ -124,7 +124,7 @@ pub(super) fn to_tab(tab: EditorTab) -> Step {
 
 /// The NaviCust's programs, as their cards say them.
 fn programs_of(ui: &nettai_ui::AppWindow) -> Vec<nettai_ui::ProgramRow> {
-    ui.global::<nettai_ui::ProgramsView>().get_cards().iter().map(|c| c.row).collect()
+    ui.global::<NavicustView>().get_programs().iter().collect()
 }
 
 /// Take in hand the `nth` program of the NaviCust's list (from 0) that `which` picks, as Enter on its row does.
@@ -630,8 +630,8 @@ fn locate(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, point: Point) -> Op
         Point::Below(id, i, dy) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
         Point::Middle(id, dy) => registry.view(id).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
         Point::Filled => ui
-            .global::<nettai_ui::PlacesView>()
-            .get_places()
+            .global::<nettai_ui::AutoBattleView>()
+            .get_boxes()
             .iter()
             .filter(|l| l.there)
             .find_map(|l| rect(Control::PlacesPlace, l.place).filter(|r| r.h > 0.0 && registry.view(Control::PlacesPage).is_none_or(|v| r.y >= v.y && r.bottom() <= v.bottom())))
@@ -1156,8 +1156,7 @@ fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, expect(|ui, app| {
         let at = app.shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index)?;
         let row = programs_of(ui).get(at as usize).cloned()?;
-        let detail = ui.global::<NavicustView>().get_detail();
-        (row.color != 1 || detail.color != 1).then(|| format!("C on a program's card with colors: its color is {}, the strip's {}, not the second", row.color, detail.color))
+        (row.color != 1).then(|| format!("C on a program's card with colors: its color is {}, not the second", row.color))
     }));
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-navicust-color-held", Pair::None);
@@ -1215,10 +1214,7 @@ fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, focus(Control::Card, 0));
     add(SETTLE, hover(Control::LibRows, 6));
     shot(add, "tabs-hover-card", Pair::None);
-    add(SETTLE, expect(|ui, app| {
-        let (detail, row) = (ui.global::<PatchCardsView>().get_detail(), ui.global::<PatchCardsView>().get_rows().row_data(6));
-        focus_on(app, Control::Card, 0).or_else(|| (Some(&detail.number) != row.as_ref().map(|r| &r.number)).then(|| format!("the pointer on the library's seventh card: the strip shows {:?}", detail.name)))
-    }));
+    add(SETTLE, expect(|_, app| focus_on(app, Control::Card, 0)));
     // (The cursor on the empty row after the build's cards, the pointer on the first.)
     add(SETTLE, focus(Control::Card, 1));
     add(SETTLE, hover(Control::Card, 0));
@@ -1310,7 +1306,7 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     shot(add, "tabs-auto-clicked", Pair::None);
     add(SETTLE, press_key(KeyCode::Delete, ""));
     add(SETTLE, expect(|ui, app| {
-        let there = ui.global::<nettai_ui::PlacesView>().get_places().iter().find(|p| p.place == 0).map(|p| p.there);
+        let there = ui.global::<nettai_ui::AutoBattleView>().get_boxes().iter().find(|p| p.place == 0).map(|p| p.there);
         focus_on(app, Control::PlacesPlace, 0).or_else(|| (there != Some(false)).then(|| "Del after a click on place 1: it isn't emptied".to_string()))
     }));
 }
@@ -1460,7 +1456,7 @@ fn names(ui: &nettai_ui::AppWindow) -> (Vec<String>, Vec<String>, Vec<(i32, Stri
     use nettai_ui::{FolderView, PatchCardsView};
     let folder = ui.global::<FolderView>().get_entries().iter().map(|s| format!("{} {} ×{}", s.name, s.code, s.held)).collect();
     let cards = ui.global::<PatchCardsView>().get_installed().iter().filter(|c| c.there).map(|c| c.name.to_string()).collect();
-    let places = ui.global::<nettai_ui::PlacesView>().get_places().iter().map(|p| (p.place, p.card.name.to_string())).collect();
+    let places = ui.global::<nettai_ui::AutoBattleView>().get_boxes().iter().map(|p| (p.place, p.card.name.to_string())).collect();
     (folder, cards, places)
 }
 
@@ -1560,8 +1556,8 @@ pub(super) fn folder(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     add(SETTLE, press_key(KeyCode::KeyT, "t"));
     shot(add, "folder-tagged", Pair::None);
     add(SETTLE, expect(|ui, _| {
-        let tagged = |i: usize| lines(ui)[i].tags;
-        (ui.global::<FolderView>().get_has_tags() && (tagged(2), tagged(4)) != (1, 1)).then(|| format!("T on the third and fifth lines: they have {} and {} tag chips", tagged(2), tagged(4)))
+        let tagged = |i: usize| lines(ui)[i].tag.to_string();
+        (ui.global::<FolderView>().get_has_tags() && [tagged(2), tagged(4)] != ["TAG", "TAG"]).then(|| format!("T on the third and fifth lines: they are marked {:?} and {:?}", tagged(2), tagged(4)))
     }));
     // SORT leaves the marks on their chips.
     add(SETTLE, keep(&kept));
@@ -1569,7 +1565,7 @@ pub(super) fn folder(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     let was = kept.clone();
     add(SETTLE, expect(move |ui, _| {
         let marks = |of: &[FolderCard]| {
-            let mut all: Vec<_> = of.iter().map(|l| (l.name.to_string(), l.code.to_string(), l.held, l.regular, l.tags)).collect();
+            let mut all: Vec<_> = of.iter().map(|l| (l.name.to_string(), l.code.to_string(), l.held, l.regular, l.tag.to_string())).collect();
             all.sort();
             all
         };
@@ -1811,7 +1807,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     add(SETTLE, keep(&kept));
     let was = kept.clone();
     add(SETTLE, pick(&picked, move |ui| {
-        let rows = ui.global::<nettai_ui::PlacesView>().get_cards();
+        let rows = ui.global::<nettai_ui::AutoBattleView>().get_chips();
         let held = was.borrow().2.iter().find(|l| l.0 == 1).map(|l| l.1.clone()).unwrap_or_default();
         let i = rows.iter().position(|r| r.name != held.as_str())?;
         Some(Picked { row: i as i32, name: rows.row_data(i)?.name.to_string(), ..Default::default() })
@@ -1975,7 +1971,7 @@ fn pick_navi(which: fn(&nettai_ui::PartyFace) -> bool) -> Step {
         if tour.passing.get() {
             return;
         }
-        let Some(at) = ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| which(&r)) else {
+        let Some(at) = ui.global::<nettai_ui::PartyView>().get_navis().iter().position(|r| which(&r)) else {
             tour.key_wrong("the Party tab has no navi to pick".to_string());
             return;
         };
@@ -1988,7 +1984,7 @@ fn pick_navi(which: fn(&nettai_ui::PartyFace) -> bool) -> Step {
 /// The first navi after two that can be a partner (Meddy, for the bans its programs have), kept in `picked`.
 fn pick_face(picked: &Rc<RefCell<Picked>>) -> Step {
     pick(picked, |ui| {
-        let navis = ui.global::<nettai_ui::PartnersView>().get_navis();
+        let navis = ui.global::<nettai_ui::PartyView>().get_navis();
         let (i, navi) = navis.iter().enumerate().skip(2).find(|(_, n)| n.why.is_empty())?;
         Some(Picked { list: Control::LibNavis, row: i as i32, name: navi.name.to_string(), ..Default::default() })
     })
@@ -2155,7 +2151,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         if tour.passing.get() {
             return;
         }
-        if let Some(at) = ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| !r.why.is_empty()) {
+        if let Some(at) = ui.global::<nettai_ui::PartyView>().get_navis().iter().position(|r| !r.why.is_empty()) {
             app.borrow_mut().shell.nav.focus(Control::LibNavis, at as i32);
         }
     }));
@@ -2337,7 +2333,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         add(SETTLE, expect(|ui, _| {
             let view = ui.global::<PartyView>();
             let heads: Vec<(String, bool)> = view.get_slots().iter().filter(|s| s.kind == nettai_ui::PartySlotKind::Head).map(|s| (s.name.to_string(), s.bad)).collect();
-            let fault = view.get_detail().fault.to_string();
+            let fault = view.get_fault().to_string();
             (heads.len() != 2 || heads[1].0 != "Colonel" || heads.iter().any(|h| !h.1) || !fault.contains("Mixed versions")).then(|| format!("Colonel put in a Team ProtoMan build's party: the heads {heads:?}, the strip says {fault:?}"))
         }));
         shot(add, "party-mixed-navi", Pair::None);
@@ -2346,13 +2342,13 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
             if tour.passing.get() {
                 return;
             }
-            match ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| r.name == "ShadowMan") {
+            match ui.global::<nettai_ui::PartyView>().get_navis().iter().position(|r| r.name == "ShadowMan") {
                 Some(at) => app.borrow_mut().shell.nav.focus(Control::LibNavis, at as i32),
                 None => tour.key_wrong("the navis' library has no ShadowMan".to_string()),
             }
         }));
         add(SETTLE, expect(|ui, _| {
-            let rows = ui.global::<nettai_ui::PartnersView>().get_navis();
+            let rows = ui.global::<nettai_ui::PartyView>().get_navis();
             let why = |name: &str| rows.iter().find(|r| r.name == name).map(|r| r.why.to_string());
             (why("ShadowMan") != Some(String::new()) || !rows.iter().any(|r| !r.why.is_empty())).then(|| format!("the navis' library by Colonel's head: ShadowMan says {:?}, in the party {:?}", why("ShadowMan"), party_of(ui)))
         }));

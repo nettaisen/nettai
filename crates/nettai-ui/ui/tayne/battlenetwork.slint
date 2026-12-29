@@ -13,6 +13,9 @@ export global Colors {
     out property <color> code: Theme.code;
     out property <color> regular: Theme.reg;
     out property <color> tag: Theme.tag;
+    // A chip's card, and it at the foot of the picture on a line, which goes into it.
+    out property <color> card: Theme.shade;
+    out property <color> card-foot: Theme.ground-bottom.darker(0.3);
     // Its board: the ring of out-of-bounds cells and its hatching, the command line, a plus part's cross, the line round
     // a piece, and round the one in hand.
     out property <color> out-of-bounds: Theme.out-of-bounds;
@@ -27,9 +30,8 @@ export global Layout {
     // A chip's row; a row of a list of a build's parts, and how far apart they are; and a thing's name on one.
     out property <length> chip-row: Theme.chip-row;
     out property <length> list-row: Theme.list-row;
-    out property <length> list-gap: Theme.list-gap;
-    out property <length> row-name-size: Theme.row-name-size;
-    out property <int> row-name-weight: Theme.row-name-weight;
+    // The chips' pictures are the game's own, however large: their pixels stay sharp. (Redrawn ones are smooth here.)
+    out property <bool> pixel-art: false;
 }
 
 export global Words {
@@ -42,12 +44,18 @@ export global Words {
     out property <string> clear: @tr("Clear");
     out property <string> remove: @tr("Remove");
     out property <string> drop-to-remove: @tr("Drop to remove");
+    // A phone's sheet's button.
+    out property <string> done: @tr("Done");
     // The folder's; its counts, by their place in `FolderCountKind`.
     out property <string> folder: @tr("Folder");
     out property <string> search-chips: @tr("Search chips");
     out property <[string]> folder-sorts: [@tr("Library order"), @tr("Name"), @tr("Code"), @tr("MB"), @tr("Element"), @tr("sort" => "Attack")];
-    out property <string> regular: @tr("Regular");
-    out property <string> tag: @tr("Tag");
+    out property <string> chip-attack: @tr("sort" => "Attack");
+    out property <string> add-chips: @tr("Add chips");
+    out property <string> no-chips-found: @tr("No chips found");
+    public pure function chips-held(held: int, size: int) -> string {
+        return @tr("{} of {} chips", held, size);
+    }
     public pure function folder-count(kind: int) -> string {
         // (No game here has navi or dark chips' limits.)
         return kind == 0 ? @tr("Chips") : kind == 2 ? @tr("Mega") : kind == 3 ? @tr("Giga") : kind == 5 ? (Theme.handheld ? @tr("Regular") : @tr("Reg")) : kind == 6 ? @tr("Tag") : "";
@@ -57,6 +65,7 @@ export global Words {
     out property <string> search-patch-cards: @tr("Search cards");
     out property <[string]> patch-card-sorts: [@tr("Number"), @tr("Name"), @tr("MB")];
     out property <[string]> patch-card-slot-sorts: [@tr("Number"), @tr("Name"), @tr("Slot")];
+    out property <string> no-cards-found: @tr("No cards found");
     out property <string> cards: @tr("Cards");
     out property <string> megabytes: @tr("MB");
     out property <string> slots: @tr("Slots");
@@ -83,36 +92,41 @@ export global Words {
     out property <string> none-of: @tr("None");
     // The party's.
     out property <string> party: @tr("Party");
-    out property <string> partners: @tr("Partners");
-    out property <string> navi-changes: @tr("Navi changes");
-    out property <string> search-navis: @tr("Search navis");
-    out property <[string]> party-navi-sorts: [@tr("Library order"), @tr("Name")];
+    out property <string> partner: @tr("Partner");
+    // Over the programs: whose they are for.
+    public pure function programs-for(navi: string) -> string {
+        return navi == "" ? @tr("Programs") : @tr("Programs for {}", navi);
+    }
+    // (PartyCust's word for its capacity and a program's cost is "slots" wherever it is said; NaviCust's pieces stay blocks.)
+    public pure function free-word(n: int) -> string {
+        return @tr("{n} slot free" | "{n} slots free" % n);
+    }
+    public pure function blocks-word(n: int) -> string {
+        return @tr("{n} slot" | "{n} slots" % n);
+    }
     out property <[string]> party-program-sorts: [@tr("Library order"), @tr("Name"), @tr("Slots")];
     out property <string> hp: @tr("HP");
     out property <string> attack: @tr("Attack");
-    out property <string> element: @tr("Element");
     // The NaviCust's.
     out property <string> navicust: @tr("NaviCust");
     out property <string> board: @tr("Board");
     out property <string> command-line: @tr("Command line");
     out property <string> plus-part: @tr("Plus part");
     out property <string> out-of-bounds: @tr("Out of bounds");
-    out property <string> colors: @tr("Colors");
     out property <string> programs: @tr("Programs");
     out property <string> search-programs: @tr("Search programs");
-    out property <string> placed: @tr("Placed");
-    public pure function placed-copies(copies: int) -> string {
-        return @tr("Placed ×{}", copies);
-    }
+    out property <string> no-programs-found: @tr("No programs found");
+    out property <[string]> program-sorts: [@tr("Library order"), @tr("Name"), @tr("sort" => "Color"), @tr("sort" => "Size")];
     out property <string> in-hand: @tr("In hand");
     out property <string> not-allowed: @tr("Not allowed");
     out property <string> put-away: @tr("Put away");
     out property <string> click-to-put-away: @tr("Click to put away");
     out property <string> compress: @tr("Compress");
     out property <string> uncompress: @tr("Uncompress");
-    out property <string> compressed: @tr("Compressed");
-    out property <string> uncompressed: @tr("Uncompressed");
     out property <string> effects: @tr("Effects");
     out property <string> bugs: @tr("Bugs");
     out property <string> none: @tr("None");
+    public pure function more(n: int) -> string {
+        return @tr("+{} more", n);
+    }
 }

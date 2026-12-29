@@ -39,7 +39,7 @@ use nettai_battle::Content;
 use nettai_battle::content::ChipCode;
 use nettai_content_api::ChipHandle;
 use nettai_match::build::{self, ChipInfo, Sort};
-use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipDetail, EditorTab, FolderCard, PlaceBox, PlaceList, PlacesView};
+use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipDetail, EditorTab, FolderCard, PlaceBox, PlaceList};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// The sorts, in the order the library's select lists them (`AutoBattleWords.sorts`).
@@ -156,12 +156,11 @@ impl AutoBattle {
                 left = &left[together..];
             }
         });
-        let view = ui.global::<PlacesView>();
-        view.set_lists(ModelRc::new(VecModel::from(lists)));
-        view.set_places(ModelRc::new(VecModel::from(places)));
-        view.set_lines(line);
-        view.set_heads(heads);
         let view = ui.global::<AutoBattleView>();
+        view.set_lists(ModelRc::new(VecModel::from(lists)));
+        view.set_boxes(ModelRc::new(VecModel::from(places)));
+        view.set_rows(line);
+        view.set_heads(heads);
         view.set_place(self.place as i32);
         view.set_filled(self.editable.iter().filter(|&&p| data.places[p] != Entry::Empty).count() as i32);
         view.set_places(self.editable.len() as i32);
@@ -229,8 +228,8 @@ impl AutoBattle {
             };
             self.rows.iter().map(card).collect()
         });
-        ui.global::<PlacesView>().set_plain(self.rows.first().is_some_and(|&h| draft.content().chip(h).class == nettai_battle::content::ChipClass::ProgramAdvance));
-        ui.global::<PlacesView>().set_cards(ModelRc::new(VecModel::from(cards)));
+        view.set_plain(self.rows.first().is_some_and(|&h| draft.content().chip(h).class == nettai_battle::content::ChipClass::ProgramAdvance));
+        view.set_chips(ModelRc::new(VecModel::from(cards)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -265,7 +264,7 @@ impl AutoBattle {
         };
         let ui = shell.ui();
         let say = ui.global::<BuildWords>();
-        let places = ui.global::<PlacesView>();
+        let places = ui.global::<AutoBattleView>();
         places.set_chip(chip.map_or(-1, |c| c.0 as i32));
         places.set_empty(self.place_name(shell, draft, if let Some(Described::Place(i)) = hovered.or(self.described) { i } else { self.place }));
         let detail = draft.with_words(shell, |words| {
@@ -407,7 +406,7 @@ impl AutoBattle {
         let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip_short(chip)));
         shell.fly((Control::LibRows, row as i32), (Control::PlacesPlace, place as i32), icon, &name);
         self.landed += 1;
-        ui.global::<PlacesView>().set_landed(self.editable.iter().position(|&p| p == place).map_or(-1, |i| i as i32));
+        ui.global::<AutoBattleView>().set_landed(self.editable.iter().position(|&p| p == place).map_or(-1, |i| i as i32));
         view.set_landed_seq(self.landed);
         shell.sound.play(Cue::Pick);
         true
@@ -422,7 +421,7 @@ impl AutoBattle {
             self.ghost = Some(chip);
             let ui = shell.ui();
             let card = draft.with_words(shell, |words| AutoBattle::card(words, &ui.global::<BuildWords>(), Entry::Chip(chip), false));
-            ui.global::<PlacesView>().set_lifted(PlaceBox { card, there: true, place: -1, ..Default::default() });
+            ui.global::<AutoBattleView>().set_lifted(PlaceBox { card, there: true, place: -1, ..Default::default() });
         }
         let to = editor::nearest(shell, Control::PlacesPlace, self.editable.iter().copied(), editor::pointer_at(at), Some(Control::PlacesPage));
         editor::show_landing(shell, Control::PlacesPage, to, true);
@@ -490,9 +489,9 @@ impl AutoBattle {
     fn drag_over(&mut self, shell: &Shell, draft: &Draft, from: usize, at: i32) {
         self.ghost = None;
         let ui = shell.ui();
-        let view = ui.global::<PlacesView>();
+        let view = ui.global::<AutoBattleView>();
         let drop = self.drop_at(shell, draft, from, at);
-        if let Some(lifted) = view.get_places().iter().find(|p| p.place == from as i32) {
+        if let Some(lifted) = view.get_boxes().iter().find(|p| p.place == from as i32) {
             view.set_lifted(lifted);
         }
         if editor::over_library(shell, at) {
@@ -535,7 +534,7 @@ impl AutoBattle {
         self.notice = None;
         self.changed(shell, draft);
         self.landed += 1;
-        ui.global::<PlacesView>().set_landed(self.editable.iter().position(|&p| p == to).map_or(-1, |i| i as i32));
+        ui.global::<AutoBattleView>().set_landed(self.editable.iter().position(|&p| p == to).map_or(-1, |i| i as i32));
         view.set_landed_seq(self.landed);
         shell.nav.focus(Control::PlacesPlace, to as i32);
     }
