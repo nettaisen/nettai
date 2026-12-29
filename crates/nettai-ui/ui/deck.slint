@@ -8,6 +8,7 @@ import { Theme, I18n } from "theme.slint";
 import { Shell } from "shell.slint";
 import { PadGlyph, PadInput } from "@tayne/bindings.slint";
 import { Nav } from "@tayne/nav.slint";
+import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { CodeText, Face } from "@tayne-battlenetwork/parts.slint";
 import { Pulse } from "motion.slint";
@@ -72,6 +73,10 @@ export struct DeckItem {
     picture: image,
     // The picture is a redrawn one, as large as it is shown, not the game's pixels.
     redrawn: bool,
+    // A button's picture is only its ground: the window draws what the button does on it (`Sign`).
+    drawn: bool,
+    // The picture of the capsule mixed into the chip.
+    mixed: image,
     // A chip's icon.
     icon: image,
     // It is in the column of buttons (a chip there: one offered, EXE4's dark chips).
@@ -96,6 +101,8 @@ export struct DeckItem {
     fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
+    // The gauge's: how much of the field is the player's.
+    area: float,
     // A plate's emotion: whether it is one that is said, its name (`more`) and its colors; the next chip's: the color of
     // the emotion that doubles it.
     moody: bool,
@@ -268,7 +275,6 @@ export global DeckWords {
             : name == "beast_out" ? @tr("Beast Out")
             : name == "beast_over" ? @tr("Beast Over")
             : name == "arm_change" ? @tr("Arm Change")
-            : name == "capsule_1" || name == "capsule_2" ? @tr("Capsule")
             : plain;
     }
 }
@@ -315,7 +321,7 @@ component Ground inherits Rectangle {
     Cut {
         cut: root.cut;
         background: Theme.text.with-alpha(0.12);
-        line: Theme.cursor;
+        line: transparent;
         opacity: root.over ? 1 : 0;
         animate opacity {
             duration: Theme.quick;
@@ -348,10 +354,14 @@ component Breath inherits Rectangle {
 }
 
 
-// The bracket round what the keys or the pointer are on.
+// The app's cursor on what the keys or the pointer are on: its brackets, off its corners.
 component Focus inherits Rectangle {
-    border-width: 2px;
-    border-color: Theme.cursor;
+    Cursor {
+        x: -5px;
+        y: -5px;
+        width: parent.width + 10px;
+        height: parent.height + 10px;
+    }
 }
 
 // The number row's key that presses a card or a button, centered under it. (None with a gamepad, which has no such keys.)
@@ -402,6 +412,26 @@ component Damage inherits Rectangle {
         font-size: root.size;
         font-weight: 700;
         vertical-alignment: center;
+    }
+}
+
+// What is mixed into a chip, on its art's corner: its picture, the middle of it.
+component Mixed inherits Rectangle {
+    in property <image> picture;
+    background: Theme.action-ink;
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        clip: true;
+        Image {
+            width: parent.width * 1.7;
+            height: parent.height * 1.7;
+            source: root.picture;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
     }
 }
 
@@ -459,6 +489,14 @@ component Card inherits Rectangle {
         source: root.item.picture;
         image-fit: cover;
         image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
+    }
+
+    if root.item.mixed.width > 0: Mixed {
+        x: parent.width - self.width - 4px;
+        y: root.art-y + root.art-height - self.height - 4px;
+        width: root.narrow ? 18px : 26px;
+        height: self.width;
+        picture: root.item.mixed;
     }
 
     // (The class's edge along the art's foot.)
@@ -556,7 +594,8 @@ component Card inherits Rectangle {
         // (The keys stay where they are.)
         y: parent.height + 3px + root.raised;
         width: parent.width;
-        key: root.blank ? "" : root.item.key;
+        // (Not under one on its way to its place.)
+        key: root.blank || root.item.dx != 0 ? "" : root.item.key;
     }
 
     // Its place in the picks, once it is picked: in its icon's.
@@ -576,9 +615,7 @@ component Card inherits Rectangle {
         }
     }
 
-    Focus {
-        visible: root.item.focus;
-    }
+    if root.item.focus: Focus { }
 }
 
 // A cross in a corner, on what a press takes back.
@@ -660,9 +697,7 @@ component FormCard inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Focus {
-        visible: root.item.focus;
-    }
+    if root.item.focus: Focus { }
 }
 
 // The key that does a thing, or the controller's button, by what was last used: in the ink of what it is on.
@@ -723,6 +758,92 @@ export component DeckActs inherits Rectangle {
                 font-size: 12px;
                 vertical-alignment: center;
             }
+        }
+    }
+}
+
+// A part of a button's drawing, in the space of one.
+component SignPart inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-width: 534;
+    viewbox-height: 282;
+}
+
+// What a button of the rules does, drawn: the chips into a chute, dealt again, or one to the arm.
+component Sign inherits Rectangle {
+    in property <string> of;
+    property <length> unit: min(root.width / 534, root.height / 282);
+    Rectangle {
+        width: root.unit * 534;
+        height: root.unit * 282;
+        if root.of == "scrap": SignPart {
+            commands: "M 200 34 L 206 34 L 206 82 L 200 82 Z M 328 34 L 334 34 L 334 82 L 328 82 Z";
+            fill: #78a0d7;
+        }
+        if root.of == "scrap": SignPart {
+            commands: "M 232 18 L 286 18 L 302 34 L 302 102 L 232 102 Z";
+            fill: #ffb133;
+        }
+        if root.of == "scrap": SignPart {
+            commands: "M 243 40 L 291 40 L 291 78 L 243 78 Z M 244 88 L 251 88 L 251 98 L 244 98 Z M 257 88 L 264 88 L 264 98 L 257 98 Z M 270 88 L 277 88 L 277 98 L 270 98 Z M 283 88 L 290 88 L 290 98 L 283 98 Z";
+            fill: #0a142e;
+        }
+        if root.of == "scrap": SignPart {
+            commands: "M 150 126 L 384 126 L 384 146 L 352 146 L 326 252 L 208 252 L 182 146 L 150 146 Z";
+            fill: #ecf3ff;
+        }
+        if root.of == "scrap": SignPart {
+            commands: "M 206 146 L 328 146 L 318 186 L 216 186 Z";
+            fill: #0a142e;
+        }
+        if root.of == "scrap": SignPart {
+            commands: "M 243 186 L 291 186 L 291 206 L 311 206 L 267 240 L 223 206 L 243 206 Z";
+            fill: #d63a40;
+        }
+        if root.of == "redeal": SignPart {
+            commands: "M 110 99 L 164 99 L 180 115 L 180 183 L 110 183 Z M 354 99 L 408 99 L 424 115 L 424 183 L 354 183 Z";
+            fill: #a096e1;
+        }
+        if root.of == "redeal": SignPart {
+            commands: "M 232 99 L 286 99 L 302 115 L 302 183 L 232 183 Z";
+            fill: #ffb133;
+        }
+        if root.of == "redeal": SignPart {
+            commands: "M 121 121 L 169 121 L 169 159 L 121 159 Z M 122 169 L 129 169 L 129 179 L 122 179 Z M 135 169 L 142 169 L 142 179 L 135 179 Z M 148 169 L 155 169 L 155 179 L 148 179 Z M 161 169 L 168 169 L 168 179 L 161 179 Z M 365 121 L 413 121 L 413 159 L 365 159 Z M 366 169 L 373 169 L 373 179 L 366 179 Z M 379 169 L 386 169 L 386 179 L 379 179 Z M 392 169 L 399 169 L 399 179 L 392 179 Z M 405 169 L 412 169 L 412 179 L 405 179 Z M 243 121 L 291 121 L 291 159 L 243 159 Z M 244 169 L 251 169 L 251 179 L 244 179 Z M 257 169 L 264 169 L 264 179 L 257 179 Z M 270 169 L 277 169 L 277 179 L 270 179 Z M 283 169 L 290 169 L 290 179 L 283 179 Z";
+            fill: #0a142e;
+        }
+        if root.of == "redeal": SignPart {
+            commands: "M 145 84 L 145 44 L 354 44 L 354 24 L 396 54 L 354 84 L 354 64 L 165 64 L 165 84 Z M 389 198 L 389 238 L 180 238 L 180 258 L 138 228 L 180 198 L 180 218 L 369 218 L 369 198 Z";
+            fill: #ecf3ff;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 66 99 L 120 99 L 136 115 L 136 183 L 66 183 Z";
+            fill: #ffb133;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 77 121 L 125 121 L 125 159 L 77 159 Z M 78 169 L 85 169 L 85 179 L 78 179 Z M 91 169 L 98 169 L 98 179 L 91 179 Z M 104 169 L 111 169 L 111 179 L 104 179 Z M 117 169 L 124 169 L 124 179 L 117 179 Z";
+            fill: #0a142e;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 154 131 L 188 131 L 188 111 L 224 141 L 188 171 L 188 151 L 154 151 Z";
+            fill: #ecf3ff;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 466 116 L 490 116 L 490 166 L 466 166 Z";
+            fill: #ffb133;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 246 106 L 376 106 L 400 82 L 470 82 L 470 200 L 400 200 L 376 176 L 246 176 Z";
+            fill: #ecf3ff;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 424 102 L 450 102 L 450 180 L 424 180 Z";
+            fill: #0a142e;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 268 124 L 360 124 L 360 138 L 268 138 Z";
+            fill: #d63a40;
         }
     }
 }
@@ -838,6 +959,15 @@ component DeckButton inherits Rectangle {
         image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
+    if root.item.drawn: Sign {
+        x: 1px;
+        y: root.head;
+        width: root.art-width;
+        height: root.art-height;
+        opacity: root.strength;
+        of: root.item.text;
+    }
+
     // (Each face leans over the one before it: `faces` in deck.rs.)
     for face[k] in root.item.faces: Image {
         property <length> each: root.art-width / root.item.faces.length;
@@ -879,9 +1009,7 @@ component DeckButton inherits Rectangle {
         }
     }
 
-    Focus {
-        visible: root.item.focus;
-    }
+    if root.item.focus: Focus { }
 }
 
 // A tab that hangs from something, narrower at its foot by `lean` at each side.
@@ -1017,6 +1145,14 @@ component Main inherits Rectangle {
         source: root.item.picture;
         image-fit: cover;
         image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
+    }
+
+    if root.next && root.item.mixed.width > 0: Mixed {
+        x: parent.width - self.width - 5px + root.dx;
+        y: parent.height - self.height - 25px + root.dy;
+        width: 30px;
+        height: self.width;
+        picture: root.item.mixed;
     }
 
     if root.next: Rectangle {
@@ -1172,9 +1308,7 @@ component Main inherits Rectangle {
         }
     }
 
-    Focus {
-        visible: root.item.focus;
-    }
+    if root.item.focus: Focus { }
 
     // (At the end of the next chip's name's line, and of OK's time's.)
     key := KeyHint {
@@ -1393,7 +1527,7 @@ component Status inherits Rectangle {
                 x: root.mine ? 4px : root.foot * 0.7;
                 width: parent.width - 4px - root.foot * 0.7 - (root.counts ? parent.cell + 1px : 0px);
                 height: parent.height;
-                text: I18n.upper(root.item.moody && root.item.more != "" ? DeckWords.button(root.item.more, root.item.more) : @tr("Beast"));
+                text: I18n.upper(root.item.moody && root.item.more != "" ? DeckWords.button(root.item.more, root.item.more) : root.item.text != "" ? root.item.text : @tr("Beast"));
                 color: root.item.moody ? root.item.mood-ink : white;
                 size: root.small ? 9px : 10.5px;
                 least: 6px;
@@ -1885,11 +2019,19 @@ component Gauge inherits Rectangle {
         opacity: full-now.v;
     }
 
-    // (Its line, over and under it, goes from the one plate's color to the other's, whatever it shows.)
+    // (Its line, over and under it, goes from the one plate's color to the other's, and is as much in each as the field
+    // is that side's.)
+    property <float> area: root.item.area;
+    property <float> mine-to: max(0, root.area - 0.2);
+    property <float> theirs-from: min(1, root.area + 0.2);
+    animate area {
+        duration: DeckView.motion ? Theme.set-piece : 0ms;
+        easing: ease-in-out;
+    }
     for foot in [false, true]: Rectangle {
         y: foot ? parent.height - self.height : 0px;
         height: 1.5px;
-        background: @linear-gradient(90deg, Theme.p1 0%, Theme.p2 100%);
+        background: @linear-gradient(90deg, Theme.p1 0%, Theme.p1 root.mine-to, Theme.p2 root.theirs-from, Theme.p2 100%);
     }
 
     // (Upright it is a row of its own, away from the plates: closed at its ends.)

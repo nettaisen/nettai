@@ -25,9 +25,6 @@ msgstr "ビースト"
 msgid "Arm Change"
 msgstr "アームチェンジ"
 
-msgid "Capsule"
-msgstr "カプセル"
-
 msgid "Cross"
 msgstr "クロス"
 

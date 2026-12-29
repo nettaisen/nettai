@@ -502,6 +502,20 @@ fn the_souls_buttons() {
                     "search_soul" => {
                         let shuffle = item(&p, |i| i.uses == 3).unwrap_or_else(|| panic!("{label}: no Shuffle"));
                         by.choose(&mut p, shuffle.target.unwrap());
+                        // (It is the old hand until the new one is there, all at once.)
+                        let hand = |p: &Player| p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip && i.slot.is_some()).map(|i| (i.slot, i.chip, i.code)).collect::<Vec<_>>();
+                        let mut hands = vec![hand(&p)];
+                        let mut shuffled = false;
+                        for _ in 0..60 {
+                            p.tick(Keys::empty());
+                            shuffled |= item(&p, |i| i.shuffled).is_some();
+                            if hands.last() != Some(&hand(&p)) {
+                                hands.push(hand(&p));
+                            }
+                        }
+                        assert!(hands.len() <= 2, "{label}: {} hands", hands.len());
+                        assert!(shuffled || game == "exe4", "{label}");
+                        assert!(item(&p, |i| i.shuffled).is_none(), "{label}: over");
                         until(&mut p, "the new deal", chooses);
                         assert!(item(&p, |i| i.uses == 2).is_some(), "{label}");
                     }
@@ -520,8 +534,21 @@ fn the_souls_buttons() {
                         assert!(!button(&p, "arm_change").unwrap().on, "{label}: released");
                     }
                     _ => {
-                        let capsules = p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Button(_)) && i.chip.is_some()).count();
-                        assert_eq!(capsules, 2, "{label}");
+                        // (Its capsules are cards, in the hand's last two cells.)
+                        let capsule = |p: &Player, s: u8| item(p, |i| i.kind == Kind::Chip && !i.beside && i.slot == Some(s)).unwrap_or_else(|| panic!("{label}: no capsule in {s}"));
+                        assert!(capsule(&p, 8).dim && capsule(&p, 9).dim, "{label}: nothing to mix one into");
+                        let Some(cannon) = item(&p, |i| i.kind == Kind::Chip && i.slot < Some(8) && i.damage != ShownDamage::None) else { continue };
+                        by.choose(&mut p, cannon.target.unwrap());
+                        let used = capsule(&p, 9);
+                        assert!(!used.dim && used.picked == 0, "{label}");
+                        by.choose(&mut p, used.target.unwrap());
+                        until(&mut p, "the capsule in the chip", |p| chooses(p) && item(p, |i| i.mixed.is_some()).is_some());
+                        let (mixed, used) = (item(&p, |i| i.slot == cannon.slot).unwrap(), capsule(&p, 9));
+                        assert!(mixed.mixed == used.chip && used.picked == mixed.picked && !used.dim, "{label}: {used:?}");
+                        assert_eq!(capsule(&p, 8).picked, 0, "{label}");
+                        by.choose(&mut p, Target::Slot(OK_SLOT));
+                        until(&mut p, "the fight", fights);
+                        assert_eq!(item(&p, |i| i.kind == Kind::Next).unwrap().mixed, used.chip, "{label}");
                     }
                 }
             }

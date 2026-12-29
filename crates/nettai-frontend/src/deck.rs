@@ -229,6 +229,15 @@ pub struct Item {
     /// The clock's and the gauge's: the turn hasn't begun, and with it this
     /// many are left (0: it has, or there is no last turn).
     pub turns_left: u8,
+    /// A card's: it is being dealt again (the rules' Shuffle), and is still
+    /// what it was; what is dealt in its place comes with this over.
+    pub shuffled: bool,
+    /// A chip's: what one of the rules' buttons mixed into it (EXE5's
+    /// capsules). That button, a card itself, has the chip's `picked`.
+    pub mixed: Option<ChipHandle>,
+    /// The gauge's: how many panels of the field are the player's, and the
+    /// other's.
+    pub panels: [u8; 2],
 }
 
 impl Item {
@@ -266,6 +275,9 @@ impl Item {
             tone: 0,
             last: false,
             turns_left: 0,
+            shuffled: false,
+            mixed: None,
+            panels: [0; 2],
         }
     }
 }
@@ -276,6 +288,7 @@ struct Dealt {
     chip: Option<FolderChip>,
     damage: ShownDamage,
     regular: bool,
+    mixed: Option<ChipHandle>,
 }
 
 /// What the keys go to.
@@ -297,6 +310,8 @@ pub struct Deck {
     /// The hand's slots as the screen last showed them, and the slots
     /// picked.
     dealt: [Dealt; HAND + 2],
+    /// The hand is being dealt again: `dealt` is what it was before.
+    shuffles: bool,
     picks: [Option<u8>; 6],
     /// The same of the screen the hand was picked on: another hand's chips
     /// stay where a screen sends none.
@@ -625,7 +640,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0 }
+        Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0 }
     }
 
     /// Another round: nothing dealt.
@@ -644,6 +659,7 @@ impl Deck {
         };
         let Some(p) = b.presented(side) else {
             self.reads = None;
+            self.shuffles = false;
             // (Sent: the hand is these picks', or with none the one it was.)
             if self.picks[0].is_some() {
                 self.hand_of = (self.dealt, self.picks);
@@ -659,15 +675,28 @@ impl Deck {
             return;
         }
         self.ended = at_the_end(&p);
-        for (s, dealt) in self.dealt.iter_mut().enumerate() {
+        let mut now = self.dealt;
+        for (s, dealt) in now.iter_mut().enumerate() {
             let slot = &p.screen.slots[s];
             *dealt = match slot.kind {
                 SlotKind::Chip { regular, .. } => {
                     let chip = p.screen.chip_in(s as u8, p.folder).map(|c| nettai_battle::custom::screen::checked(c, &p.view));
-                    Dealt { chip, damage: chip.map_or(ShownDamage::None, |c| chip_damage(b, c, side)), regular }
+                    Dealt { chip, damage: chip.map_or(ShownDamage::None, |c| chip_damage(b, c, side)), regular, mixed: slot.attached.and_then(|button| p.screen.slots.get(button as usize)?.face) }
                 }
                 _ => Dealt::default(),
             };
+        }
+        // (The game shows the hand in one order after another as it is dealt
+        // again, by a phase of its own or, EXE4's, a window of the rules':
+        // here it is what it was until the deal has landed.)
+        let changed = || self.dealt.iter().zip(&now).any(|(was, is)| was.chip.is_some() && is.chip.is_some() && was.chip != is.chip);
+        self.shuffles = match p.screen.phase {
+            Phase::Redealing { .. } => true,
+            Phase::Window { .. } => self.shuffles || changed(),
+            _ => false,
+        };
+        if !self.shuffles {
+            self.dealt = now;
         }
         self.picks = [None; 6];
         for (pick, &s) in self.picks.iter_mut().zip(p.screen.selection()) {
@@ -780,7 +809,8 @@ impl Deck {
         let turns_left = if (begun || over) && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
         // (Not there while a beast plays.)
         if !bare {
-            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, ..Item::new(Kind::Gauge, places.strip) });
+            let of = |who: u8| (1..=6).flat_map(|x| (1..=3).map(move |y| (x, y))).filter(|&(x, y)| b.field.panel(x, y).is_some_and(|panel| panel.alliance & 1 == who & 1)).count() as u8;
+            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, panels: [of(side), of(side ^ 1)], ..Item::new(Kind::Gauge, places.strip) });
         }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
@@ -920,7 +950,7 @@ impl Deck {
         out.push(match shows {
             true => {
                 let kept = if screen.selection().is_empty() { b.hands[side as usize & 1].remaining() } else { 0 };
-                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, uses: MAX_SELECTIONS as u8, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes, ..Item::new(Kind::Ok, places.ok) }
+                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, uses: MAX_SELECTIONS as u8, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes && !self.shuffles, ..Item::new(Kind::Ok, places.ok) }
             }
             false => Item::new(Kind::Waiting, places.ok),
         });
@@ -934,7 +964,8 @@ impl Deck {
             Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
-        for item in out.iter_mut().filter(|_| takes) {
+        // (They stay as the hand is dealt again: it is soon over.)
+        for item in out.iter_mut().filter(|i| takes || self.shuffles && !i.shuffled) {
             item.key = keyed(item);
         }
         // What is being read, over the field's foot.
@@ -964,6 +995,8 @@ impl Deck {
         // (A picked chip is its pick, which a click takes back.)
         let target = place.map_or(Target::Slot(s), |k| Target::Pick(k as u8));
         let state = p.screen.slots[s as usize].state;
+        // (A picked chip and the Regular one stay.)
+        let shuffled = self.shuffles && place.is_none() && !dealt.regular;
         Item {
             target: takes.then_some(target),
             chip: Some(chip.id),
@@ -971,9 +1004,11 @@ impl Deck {
             code: code_letter(chip.code.0),
             damage: dealt.damage,
             regular: dealt.regular,
+            mixed: dealt.mixed,
             picked: place.map_or(0, |k| k as u8 + 1),
-            dim: place.is_none() && (state != SlotState::Selectable || !shows),
+            dim: !shuffled && place.is_none() && (state != SlotState::Selectable || !shows),
             focus: focused(target),
+            shuffled,
             ..Item::new(Kind::Chip, at)
         }
     }
@@ -984,23 +1019,30 @@ impl Deck {
         let screen = p.screen;
         let slot = &screen.slots[s as usize];
         let place = screen.selection().iter().position(|&t| t == s);
+        // (Mixed into a pick, it is in that one's place.)
+        let mixed = screen.selection().iter().position(|&t| screen.slots[t as usize].attached == Some(s));
         let holds = screen.hold.filter(|h| screen.button_slot(s) == Some(h.button));
         // (Picked in its own right, it is its pick; attached to a chip, or
         // holding one, itself.)
         let target = place.map_or(Target::Slot(s), |k| Target::Pick(k as u8));
         let mut item = Item {
             target: takes.then_some(target),
-            picked: place.map_or(0, |k| k as u8 + 1),
+            picked: place.or(mixed).map_or(0, |k| k as u8 + 1),
             beside: true,
             slot: Some(s),
-            dim: place.is_none() && holds.is_none() && slot.state != SlotState::Selectable,
+            dim: place.or(mixed).is_none() && holds.is_none() && slot.state != SlotState::Selectable,
             focus: focused(target),
             ..Item::new(Kind::Chip, at)
         };
         match slot.kind {
             SlotKind::Button { button, .. } => {
+                // (One that is a chip, EXE5's capsules, is a card as the hand's
+                // are.)
+                if let Some(chip) = slot.face {
+                    (item.chip, item.beside) = (Some(chip), false);
+                    return item;
+                }
                 item.kind = Kind::Button(button);
-                item.chip = slot.face;
                 item.on = holds.is_some();
                 if b.content.defs.button(button).uses > 1 {
                     item.uses = slot.uses_left;
@@ -1031,8 +1073,9 @@ impl Deck {
         // Pick `k` of the hand, dealt in slot `s`, as the card at `at`.
         let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
         let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
+        let mixed = |s: usize, k: usize| own(s, k).and(self.hand_of.0[s].mixed);
         let card = |s: usize, k: usize, at: Place| {
-            Item { slot: Some(s as u8), code: code(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), code: code(s, k), mixed: mixed(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
@@ -1045,7 +1088,7 @@ impl Deck {
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { slot: Some(s), code: code(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
+            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);

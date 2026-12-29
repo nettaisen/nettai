@@ -369,6 +369,30 @@ impl Pictures {
         made
     }
 
+    /// A chip's redrawn picture in a place of this shape, as much of it as the place is wide or high for; none: it has none.
+    pub fn held(&self, chip: ChipHandle, shape: Shape) -> Option<slint::Image> {
+        let key = (format!("held {chip:?}"), shape);
+        if let Some(kept) = self.placed.borrow().get(&key) {
+            return kept.clone();
+        }
+        let view = self.graphics.view();
+        let drawn = self.pictured(chip).and_then(|c| view.chip_picture(&self.ready.content().defs.chip(c).key));
+        let made = drawn.map(|p| {
+            let part = nettai_render::figures::strip(&p.image, shape.width.max(1), shape.height.max(1), 0.5);
+            image(Some(nettai_render::figures::shaped(&part, shape)))
+        });
+        self.placed.borrow_mut().insert(key, made.clone());
+        made
+    }
+
+    /// Stripes of the color `ground` in a place of this shape.
+    pub fn stripes(&self, ground: u32, shape: Shape) -> slint::Image {
+        let key = (format!("stripes {ground:06x}"), shape);
+        let mut kept = self.placed.borrow_mut();
+        let empty = nettai_render::pictures::Image { width: 1, height: 1, rgba: vec![0; 4] };
+        kept.entry(key).or_insert_with(|| Some(image(Some(nettai_render::figures::striped(&empty, ground, shape))))).clone().unwrap_or_default()
+    }
+
     /// What a list of forms under its own heading calls the form `of` in language `lang`; none: its name.
     pub fn listed_name(&self, of: Whose, lang: &str) -> Option<&str> {
         self.portraits.listed_name(of, lang)

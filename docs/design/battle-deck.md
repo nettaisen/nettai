@@ -192,6 +192,16 @@ that is played into another's dimming.
 - A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
   as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
 - A new deal's cards, the forms and a description show in their places, a deal's one after another.
+- Shuffle: the hand's cards go to a pile in their middle, which is cut and put together until the deal lands, and the
+  new hand is dealt from it, a card after another (`Glides::gather`). The game shows the hand in one order after another
+  every four ticks; the deck keeps the old hand till the new one is there (`Item::shuffled`). The picked chips and the
+  Regular one stay, and so do OK and the keys. With Reduce motion the new hand is there at once.
+- What the keys or the mouse are on has the app's cursor, the brackets off its corners, and no line of its own.
+- The Dust chute, Shuffle and Arm Change are drawn by the app (`Sign`) on stripes: the game's pictures of them are their
+  names over again. EXE5's capsules are chips, and cards as the hand's are; one that is used has the number of the chip
+  it is mixed into, and that chip has its picture on its art's corner, in the fight too (`Item::mixed`).
+- A soul's turns left are on the plate as a beast's are, by the soul's name.
+- The gauge's line is as much in each side's color as the field is that side's.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed (a card goes straight up to where a picked one stands), and a pick lights its card. The HP bar
   leaves what was lost a moment. Custom is lit as the gauge fills and breathes while it waits, and OK is lit at each of
   the last ten seconds.

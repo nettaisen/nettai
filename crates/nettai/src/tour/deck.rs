@@ -58,6 +58,22 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     if game == "exe4" && std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "soul") {
         return ("", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]);
     }
+    // (`NETTAI_TOUR_DECK=shuffle`: EXE6's re-deal, in motion; an AreaGrab in the fight; and DustCross's chute.)
+    // (`NETTAI_TOUR_DECK=signs`: the rules' buttons the app draws: EXE6's chute, EXE5's Arm Change, EXE4's Shuffle.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "signs") {
+        return match game {
+            "exe4" => ("", &[("invisible", "*"), ("invisible", "*"), ("cannon", "*")]),
+            "exe5" if std::env::var("NETTAI_TOUR_LANGS").is_ok_and(|l| l != "en") => ("", &[("silence", "*"), ("silence", "*"), ("cannon", "*")]),
+            "exe5" => ("", &[("recovery_30", "*"), ("recovery_30", "*"), ("cannon", "*")]),
+            _ => ("cybeast = \"falzar_beast\"\ncrosses = [\"dust_cross\"]\n", &[("cannon", "*"), ("sword", "S")]),
+        };
+    }
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "shuffle") {
+        return (
+            "cybeast = \"falzar_beast\"\ncrosses = [\"dust_cross\"]\nnavicust_programs = [{ program = \"chip_shuffle\", color = \"green\", x = 3, y = 3 }]\n",
+            &[("area_grab", "*"), ("cannon", "*"), ("sword", "S"), ("wide_sword", "S"), ("recovery_30", "*"), ("long_sword", "S")],
+        );
+    }
     match game {
         // (The Regular chip, which starts the hand, isn't one a soul takes.)
         "exe4" => ("karma = 0\n", &[("invisible", "*"), ("cannon", "*"), ("sword", "S"), ("mini_bomb", "*")]),
@@ -431,6 +447,77 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             );
             shot(add, name);
         }
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "signs") {
+        add(5000, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
+        add(SETTLE, click(|i| i.kind == Kind::Form, 0));
+        add(SETTLE, click(|i| i.kind == Kind::Chip && !i.regular && !i.dim && i.damage == nettai_render::custom::ShownDamage::None, 0));
+        add(3000, click(|i| matches!(i.kind, Kind::Button(_)) && i.form.is_some(), 0));
+        add(3000, click(|i| i.kind == Kind::Ok, 0));
+        let on: fn(Keys) -> Step = |keys| {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                for t in 0..1100 {
+                    b.stage.player.tick(if t % 8 < 2 { keys } else { Keys::empty() });
+                }
+            })
+        };
+        add(3000, on(Keys::L));
+        add(3000, Box::new(|_, _, _| {}));
+        shot(add, "sign");
+        add(SETTLE, click(|i| i.kind == Kind::Chip && !i.dim && i.slot < Some(8) && i.damage != nettai_render::custom::ShownDamage::None, 0));
+        add(
+            SETTLE,
+            Box::new(|_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                for keys in [Keys::RIGHT, Keys::RIGHT, Keys::empty(), Keys::empty()] {
+                    b.stage.player.tick(keys);
+                }
+            }),
+        );
+        shot(add, "signed");
+        add(40, click(|i| matches!(i.kind, Kind::Button(_) | Kind::Chip) && i.slot == Some(8), 0));
+        for k in 0..16 {
+            add(20, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-deal{k:02}-{lang}-{size}")))));
+        }
+        add(3000, Box::new(|_, _, _| {}));
+        shot(add, "used");
+        add(3000, click(|i| i.kind == Kind::Ok, 0));
+        add(3000, Box::new(|_, _, _| {}));
+        shot(add, "signs-fight");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "shuffle") {
+        add(5000, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        shot(add, "shuffle");
+        add(SETTLE, click(|i| i.slot == Some(0), 0));
+        add(40, click(|i| matches!(i.kind, Kind::Button(_)) && i.slot == Some(8), 0));
+        for k in 0..40 {
+            add(20, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-deal{k:02}-{lang}-{size}")))));
+        }
+        add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
+        add(SETTLE, click(|i| i.kind == Kind::Form, 0));
+        add(3000, click(|i| i.kind == Kind::Ok, 0));
+        add(4000, Box::new(|_, _, _| {}));
+        let tick = |ticks: usize, keys: Keys| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let Some(b) = app.shell.battle.as_mut() else { return };
+                for t in 0..ticks {
+                    b.stage.player.tick(if t % 8 < 2 { keys } else { Keys::empty() });
+                }
+            })
+        };
+        add(3000, tick(240, Keys::A));
+        shot(add, "area");
+        add(3000, tick(900, Keys::L));
+        shot(add, "chute");
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

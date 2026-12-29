@@ -25,9 +25,6 @@ msgstr "獸化"
 msgid "Arm Change"
 msgstr "手臂變換"
 
-msgid "Capsule"
-msgstr "膠囊"
-
 msgid "Cross"
 msgstr "交錯"
 
