@@ -1480,6 +1480,9 @@ pub struct Passage {
     pub moments: &'static [Moment],
     /// The tones that ring in it, each its line of seconds, hertz and decibels.
     pub tones: &'static [&'static [(f32, f32, f32)]],
+    /// How its noise from [`Passage::CRUNCH`] up beats in time with a note, a hard-driven synth's crunch: from when, in
+    /// seconds, at how many hertz, and how deeply (0: not, 1: silent between).
+    pub crunch: &'static [(f32, f32, f32)],
 }
 
 /// What a passage sounds at a moment.
@@ -1494,6 +1497,7 @@ pub struct Moment {
 
 impl Passage {
     const NOISE: (f32, f32) = (160.0, 14_500.0);
+    const CRUNCH: f32 = 1000.0;
 
     fn wave(&self) -> Wave {
         let rate = self.rate as f32;
@@ -1528,11 +1532,22 @@ impl Passage {
                 *x += (turns * TAU).sin() * gain(line(a.2, b.2, far)) * ((t - from) / 0.003).min(1.0) * ((to - t) / 0.006).clamp(0.0, 1.0);
             }
         }
+        let mut turns = 0f32;
+        let beats: Vec<f32> = (0..data.len())
+            .map(|n| {
+                let t = n as f32 / rate;
+                let Some(&(_, hertz, deep)) = self.crunch.iter().rev().find(|c| c.0 <= t) else { return 1.0 };
+                turns = (turns + hertz / rate).fract();
+                // (A pulse a turn, as loud over all as noise that doesn't beat.)
+                let pulse = ((1.0 + (turns * TAU).cos()) / 2.0).powi(2) * 8.0 / 3.0;
+                (1.0 - deep + deep * pulse) / (1.0 + 0.945 * deep * deep).sqrt()
+            })
+            .collect();
         let edge = |n: usize| Self::NOISE.0 * (Self::NOISE.1 / Self::NOISE.0).powf(n as f32 / 16.0);
         for n in (0..16).take_while(|&n| edge(n) * 1.1 < rate * 0.47) {
             let noise = sharp_noise((edge(n), edge(n + 1).min(rate * 0.47)), (self.program * 16 + n) as u32, rate, data.len());
-            for ((x, noise), &(a, b, far)) in data.iter_mut().zip(noise).zip(&between) {
-                *x += noise * gain(line(a.noise[n] as f32, b.noise[n] as f32, far));
+            for (((x, noise), &(a, b, far)), beat) in data.iter_mut().zip(noise).zip(&between).zip(&beats) {
+                *x += noise * gain(line(a.noise[n] as f32, b.noise[n] as f32, far)) * if edge(n) < Self::CRUNCH { 1.0 } else { *beat };
             }
         }
         // (No click where it's cut off.)
