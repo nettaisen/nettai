@@ -84,6 +84,20 @@ pub struct EmotionWindow {
     pub glitch: bool,
 }
 
+impl EmotionWindow {
+    /// It is black: two ticks of every four of a flicker (`sub_801CC94`: its
+    /// palette blanks).
+    pub fn is_black(&self) -> bool {
+        self.flickers != 0 && (self.flicker_ticks + 1) & 2 != 0
+    }
+
+    /// It isn't drawn: the middle two of a flicker's twelve ticks
+    /// (`sub_801CDEC`).
+    pub fn is_gone(&self) -> bool {
+        matches!(self.flicker_ticks, 5 | 6)
+    }
+}
+
 /// A player's console: see the module docs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Console {

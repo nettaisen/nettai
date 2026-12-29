@@ -109,6 +109,8 @@ export struct DeckItem {
     moody: bool,
     mood-line: color,
     mood-ink: color,
+    // The player's plate's: its head is black, as a bugged navi's emotion window flickers.
+    black: bool,
     // The key and the controller's button that do it, where the player has them.
     key: string,
     pad: PadInput,
@@ -1589,6 +1591,15 @@ component Status inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
+        }
+
+        // (The head, what is behind it and its strip.)
+        if root.item.black: Rectangle {
+            x: 1px;
+            y: 1px;
+            width: root.head-width * 1.2;
+            height: parent.height - 2px;
+            background: @linear-gradient(90deg, black 0%, black 80%, transparent 100%);
         }
 
         hp := Count {

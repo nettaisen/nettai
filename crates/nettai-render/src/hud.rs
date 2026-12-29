@@ -1240,20 +1240,17 @@ pub fn draw<'a>(
             text.push(Plane::Sprite(tag.unwrap_or_default()), item);
         }
     }
-    // A flickering emotion window is black two ticks of every four
-    // (`sub_801CC94`: its palette blanks), and isn't drawn on the middle
-    // two of the flicker's twelve (`sub_801CDEC`).
+    // A flickering emotion window is black or not drawn by turns.
     let window = b.consoles[local as usize & 1].emotion_window;
-    let flicker = window.flicker_ticks;
     // (The window stays through the damage judge, under its banner: its
     // task stops with the round's result.)
     let over = state.was_over && !window.running;
     let hidden = b.hud_hidden.emotion_window;
-    if let Some(r) = player.filter(|_| pieces.own && !over && !hidden && !hide_mugshot && !matches!(flicker, 5 | 6)) {
+    if let Some(r) = player.filter(|_| pieces.own && !over && !hidden && !hide_mugshot && !window.is_gone()) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
         let (mut items, _) = mugshot_parts(b, hud, graphics, state, r, (shift, seat, screen_layer), (shared, text), &mut group, problems);
-        if window.flickers != 0 && (flicker + 1) & 2 != 0 {
+        if window.is_black() {
             for part in &mut group {
                 part.palette = [0; 16];
             }

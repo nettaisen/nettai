@@ -313,6 +313,8 @@ fn start(app: &mut App) {
     let full = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "full");
     let more = match game.to_string().as_str() {
         "exe6" if full => "navicust_programs = [{ program = \"number_open\", color = \"pink\", x = 3, y = 3 }]\n",
+        // (`NETTAI_TOUR_DECK=bug`: EXE6's Humor where it brings the emotion bug.)
+        "exe6" if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "bug") => "navicust_programs = [{ program = \"humor\", color = \"pink\", x = 2, y = 5 }]\n",
         "exe5" if full || std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "switch") => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
         _ => "",
     };
@@ -416,6 +418,31 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     });
     if let Some(wins) = judge {
         film_judge(add, wins);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    // (`NETTAI_TOUR_DECK=bug`: a bugged navi's emotion window as it flickers: some of the shots, a tick or two on, have it black.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "bug") {
+        add(5000, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        for k in 0..8 {
+            add(
+                200,
+                Box::new(|_, app, _| {
+                    let mut app = app.borrow_mut();
+                    let Some(b) = app.shell.battle.as_mut() else { return };
+                    let player = &mut b.stage.player;
+                    for _ in 0..600 {
+                        player.tick(Keys::empty());
+                        // (It is black for a tick more.)
+                        let window = player.battle().consoles[0].emotion_window;
+                        if window.is_black() && window.flicker_ticks == 9 {
+                            break;
+                        }
+                    }
+                }),
+            );
+            add(17, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-bug{k}-{lang}-{size}")))));
+        }
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

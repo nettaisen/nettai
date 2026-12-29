@@ -202,6 +202,12 @@ fn mood_colors(mood: &str) -> Option<(slint::Color, slint::Color)> {
     Some((color(line), color(ink)))
 }
 
+/// Whether a plate's head is black for its navi's bugs, as its emotion window flickers: by turns, or, with less motion
+/// asked for, for all of the flicker. (It stops with the round's result, and the plate stays.)
+fn flickers(window: &nettai_battle::console::EmotionWindow, motion: bool) -> bool {
+    window.running && if motion { window.is_black() || window.is_gone() } else { window.flickers != 0 }
+}
+
 /// The size in display pixels of the head on a plate at `place` (the window's `PlateHead`), at `factor` display pixels a unit.
 fn plate_head(place: Place, factor: f32) -> (u32, u32) {
     let high = (place.h - 3.0) * factor;
@@ -1084,6 +1090,7 @@ impl DeckState {
                 let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, self.plates[0].worn(b, side as usize), plate_head(i.at, f), true, &self.plates[0].mood));
                 out.redrawn = head.is_some();
                 self.mood(&mut out, 0, &names);
+                out.black = flickers(&b.consoles[side as usize & 1].emotion_window, made.motion);
                 if let Some((window, shown)) = &self.emotion {
                     out.picture = self.plates[0].coming.map_or_else(|| shown.clone(), |c| pictures.face(c.form, None));
                     let count = window.count;
