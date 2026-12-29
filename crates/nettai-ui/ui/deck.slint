@@ -610,10 +610,12 @@ component FormCard inherits Rectangle {
         over: root.item.over;
     }
 
-    property <length> face: root.item.redrawn ? (root.height - 2px) * 2.2 : min(64px, root.height * 1.9) + 6px;
+    // (Redrawn, it is at the row's end behind a slanted edge, as in the build editor's tiles.)
+    property <length> face: root.item.redrawn ? (root.height - 2px) * 2 : min(64px, root.height * 1.9) + 6px;
+    property <length> before: (root.item.redrawn ? 0px : root.face) + (root.keyed && root.item.redrawn ? 24px : 8px);
 
     if root.item.redrawn: Image {
-        x: 1px;
+        x: parent.width - self.width - 1px;
         y: 1px;
         width: root.face;
         height: parent.height - 2px;
@@ -634,17 +636,17 @@ component FormCard inherits Rectangle {
     }
 
     Line {
-        x: root.face + 8px;
-        width: parent.width - self.x - (root.keyed ? 24px : 8px);
+        x: root.before;
+        width: parent.width - self.x - (root.item.redrawn ? root.face - 6px : root.keyed ? 24px : 8px);
         height: parent.height;
         text: root.item.text;
         size: 15px;
         opacity: root.strength;
     }
 
-    // (Its key of the number row, at its end.)
+    // (Its key of the number row, at the end its art isn't.)
     if root.keyed: Text {
-        x: parent.width - 20px;
+        x: root.item.redrawn ? 6px : parent.width - 20px;
         width: 14px;
         height: parent.height;
         text: root.item.key;

@@ -184,11 +184,12 @@ fn button_shape(place: Place, factor: f32) -> Shape {
     Shape { width: at(place.w - 2.0), height: at(place.h - head - 1.0), corner: at(8.4), ..Default::default() }
 }
 
-/// A form's art in the list of them, at its row's left (the window's `FormCard`): nearly without color where it can't be chosen.
+/// A form's art in the list of them, at its row's end (the window's `FormCard`), cut as the build editor's tiles are: nearly
+/// without color where it can't be chosen.
 fn listed_shape(i: &Item, factor: f32) -> Shape {
     let height = i.at.h - 2.0;
     let at = |units: f32| (units * factor).round().max(1.0) as u32;
-    Shape { width: at(height * 2.2), height: at(height), faint: i.dim, ..Default::default() }
+    Shape { width: at(height * 2.0), height: at(height), slant: at(height * 0.4), corner: at(8.4), faint: i.dim }
 }
 
 /// Whose art a form's button at `place` has: a low one has room for its head alone.

@@ -51,7 +51,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A line of the host's** (the wait for an opponent, docs/design/app-ui.md §2.108) goes under the strip, between the
   telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
 - **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
-- **EXE6's Crosses** are a list, one under the other as in the game, up from the Cross button with the hand to be seen beside
+- **EXE6's Crosses** are a list, one under the other as in the game, each its key, its name and at its end its picture, cut as the build editor's tiles are, up from the Cross button with the hand to be seen beside
   it (upright in the chips' place), while that button is on. With one
   chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.
 - **A Program Advance** made of the hand is in the queue for its chips.
