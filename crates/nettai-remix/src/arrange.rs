@@ -67,8 +67,6 @@ const PAD_LEVEL: u8 = 50;
 /// How long a held note fades out for, if it's longer than a bar, and what of its volume it ends at.
 const FADE: u32 = 2 * BEAT;
 const FADE_TO: f32 = 0.32;
-/// A slide up into a note: semitones under it, a tick each.
-const SLIDE: [f32; 2] = [-3.0, -1.5];
 /// A held note's end before the next one's start.
 const GAP: u32 = 2;
 
@@ -191,7 +189,7 @@ pub fn arrange(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<Seque
 }
 
 /// The same, with what each of its tracks is: a part (`t1v7`), its delayed copy
-/// (`t1v7 copy`), what takes it over (`t1v7 later`), `drums` or `pad`.
+/// (`t1v7 copy`), `drums` or `pad`.
 pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option<(Sequence, Vec<String>)> {
     let plan = recipe.songs.get(&id)?;
     let score = score::read(sound, sound.song(SongId(id))?);
@@ -203,33 +201,23 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
         for note in part.notes.iter().filter(|n| n.kit_key.is_none()) {
             programs.entry(note.program).or_default().push(*note);
         }
-        let mut played: Vec<(String, Vec<Note>, Instrument, u8)> = Vec::new();
-        for (program, mut notes) in programs {
+        for (program, notes) in programs {
             let name = format!("t{n}v{program}");
-            // What another instrument takes over is a part of its own too.
-            if let Some(later) = plan.later.get(&name) {
-                let rest = notes.split_off(notes.partition_point(|note| note.at < later.from * score::TICKS));
-                played.push((format!("{name} later"), rest, later.instrument, later.level));
-            }
             let named = plan.parts.get(&name).or_else(|| plan.parts.get(&format!("t{n}")));
             let Some(first) = notes.first() else { continue };
             let Some(&instrument) = named.or_else(|| recipe.voices.get(&score::voice_name(&first.voice))) else { continue };
             let own = plan.levels.get(&name).copied().unwrap_or(LEVEL);
-            played.push((name, notes, instrument, own));
-        }
-        for (name, notes, instrument, own) in played {
-            let slides: Vec<u32> = plan.slides.get(&name).into_iter().flatten().map(|at| at * score::TICKS).collect();
             let level = if instrument.role == Role::Bass { own } else { behind(own) };
             let notes = if instrument.join { joined(&notes, instrument.role, plan.lead_in * 2) } else { notes };
             let notes = if instrument.held { held(&notes, plan.lead_in * 2) } else { notes };
             if instrument.role == Role::Backing {
                 chords.extend(notes.iter().filter(|n| n.length >= BEAT).map(|n| (n.at, n.at + n.length)));
             }
-            tracks.push(voice(part, &notes, &slides, instrument, level, false).finish());
+            tracks.push(voice(part, &notes, instrument, level, false).finish());
             names.push(name.clone());
             if instrument.role == Role::Lead {
                 let level = (level as f32 * DELAY_VOLUME).round() as u8;
-                tracks.push(voice(part, &notes, &slides, instrument, level, true).delayed(DELAY).finish());
+                tracks.push(voice(part, &notes, instrument, level, true).delayed(DELAY).finish());
                 names.push(format!("{name} copy"));
             }
         }
@@ -250,10 +238,8 @@ pub fn arrange_named(recipe: &Recipe, id: u16, sound: &m4a::SoundBank) -> Option
     Some((Sequence { volume: VOLUME, tracks }, names))
 }
 
-fn voice(part: &Part, notes: &[Note], slides: &[u32], instrument: Instrument, level: u8, copy: bool) -> Writer {
+fn voice(part: &Part, notes: &[Note], instrument: Instrument, level: u8, copy: bool) -> Writer {
     let mut w = Writer::new(part);
-    // Its bends and their ranges, for what slides from them.
-    let mut set: Vec<(u32, i16, u8)> = vec![(0, 0, BEND_RANGE)];
     // (The vibrato and bends as the DS game sets its leads' and basses'.)
     let vibrato = match instrument.role {
         Role::Lead | Role::Echo => Some((6, 31)),
@@ -286,23 +272,16 @@ fn voice(part: &Part, notes: &[Note], slides: &[u32], instrument: Instrument, le
             Control::Pan(v) => w.add(at, Command::Pan(v)),
             Control::Bend(v) => {
                 bend = (v as i16 - 64) * 2;
-                set.push((at, bend, range));
                 w.add(at, bent(bend, range));
             }
             Control::BendRange(v) => {
                 range = v;
-                set.push((at, bend, range));
                 w.add(at, Command::BendRange(v));
                 if copy {
                     w.add(at, bent(bend, range));
                 }
             }
         }
-    }
-    for &at in slides.iter().filter(|&&at| notes.iter().any(|n| n.at == at)) {
-        let &(_, bend, range) = set.iter().rev().find(|s| s.0 <= at).unwrap_or(&set[0]);
-        let under = SLIDE.map(|semitones| bend + (semitones * 128.0 / range.max(1) as f32) as i16);
-        (at..).zip(under.into_iter().chain([bend])).for_each(|(at, bend)| w.add(at, bent(bend, range)));
     }
     for note in notes.iter().filter(|n| instrument.held && n.length > BAR) {
         let end = note.at + note.length;

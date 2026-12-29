@@ -121,7 +121,7 @@ alone, so a change to it is a patch version.
 
 `remix.toml` in a game's folder says how the 5DS-style music setting plays its songs: which of Rockman EXE 5 DS's
 instruments plays each voice and drum (`[voices]`, `[kit]`), and by song, by its number in the game's song table, which
-part plays otherwise, which goes to another instrument partway, and how loud each is.
+part plays otherwise, and how loud each is.
 `crates/nettai-remix` arranges by it (its `recipe.rs` explains the fields). A song it doesn't name plays as the game has
 it. It is the app's alone, so a change to it is a patch version.
 

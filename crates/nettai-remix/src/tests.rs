@@ -8,7 +8,7 @@ use crate::seq::Command as Ds;
 fn a_recipe_is_checked() {
     let with = |song: &str| Recipe::parse(&format!("[voices]\n[kit]\n[songs.1]\n{song}"), "g/remix.toml");
     assert!(with("levels = { t0v2 = 127, drums = 80, pad = 43 }\nparts.t1 = { program = 6 }\nparts.t1v7 = { program = 6 }").is_ok());
-    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "slides.t1 = [9]", "later.t1 = { from = 9, instrument = { program = 6 }, level = 9 }", "level = 1"] {
+    for wrong in ["levels = { t0v2 = 128 }", "levels = { bass = 1 }", "levels = { t0vx = 1 }", "parts.x1 = { program = 6 }", "level = 1"] {
         assert!(with(wrong).unwrap_err().starts_with("g/remix.toml: "), "{wrong}");
     }
 }
@@ -110,17 +110,6 @@ fn a_recipe_gives_a_part_its_instrument_and_volume() {
     assert!(commands.contains(&Ds::Program(7)) && commands.contains(&Ds::Volume(33)));
 }
 
-/// A part goes to another instrument at the tick its recipe says, each half with the song's loop.
-#[test]
-fn another_instrument_takes_a_part_over() {
-    let recipe = recipe(", later = { t0v0 = { from = 24, instrument = { program = 74, shift = -24 }, level = 50 } }");
-    let (sequence, names) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
-    assert_eq!(names, ["t0v0 later", "t0v0", "t0v0 copy", "drums"]);
-    assert_eq!(read(&sequence.tracks[0]), (vec![(48, 50, 48), (96, 52, 48)], Some((48, 192))));
-    assert_eq!(read(&sequence.tracks[1]), (vec![(0, 60, 48)], Some((48, 192))));
-    assert!(sequence.tracks[0].commands.contains(&Ds::Program(74)));
-}
-
 /// A note's echoes are as far under it as the DS game's, or held through.
 #[test]
 fn echoes_fall_away_or_are_held() {
@@ -161,23 +150,6 @@ fn a_held_lead_is_clipped() {
     assert!(volumes.len() > 9 && volumes[volumes.len() - 1] < volumes[0] / 2, "the last fades: {volumes:?}");
 }
 
-/// A slide is under its note as it starts, and gone two ticks later.
-#[test]
-fn a_part_slides_up_into_a_note() {
-    let recipe = recipe(", slides = { t0v0 = [24] }");
-    let (sequence, _) = arrange_named(&recipe, 0, &sound()).expect("an arrangement");
-    let (mut now, mut bends) = (0, Vec::new());
-    for command in &sequence.tracks[0].commands {
-        match *command {
-            Ds::Wait(n) => now += n,
-            Ds::Bend(bend) => bends.push((now, bend)),
-            _ => {}
-        }
-    }
-    // (As far as the song's own range goes.)
-    assert_eq!(bends, [(48, -128), (49, -96), (50, 0)]);
-}
-
 /// A 16th struck again at once is one note where the recipe joins them; of a bass's, only those on the beat.
 #[test]
 fn notes_struck_twice_join() {
@@ -215,7 +187,7 @@ fn the_instruments_play_every_recipe() {
         let file = nettai_content::index::content().join(game).join("remix.toml");
         let recipe = Recipe::parse(&std::fs::read_to_string(file).expect("the recipe reads"), game).expect("a recipe");
         let songs = || recipe.songs.values();
-        let instruments = recipe.voices.values().chain(songs().flat_map(|s| s.parts.values().chain(s.later.values().map(|l| &l.instrument))));
+        let instruments = recipe.voices.values().chain(songs().flat_map(|s| s.parts.values()));
         for program in instruments.map(|i| i.program) {
             assert!(bank.region(program, 60).is_some(), "{game}: {program}");
         }
