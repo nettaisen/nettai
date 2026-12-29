@@ -81,9 +81,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   it is shown at (`nettai_render::chip_pictures`). The game's own custom screen and the build editor show it too. A chip
   the gallery hasn't (BatCannon, and EXE6's dark chips, which are plain in the game), and every chip where the game's ROMs aren't read
   from the install (a browser's or a phone's copies, loose ROM files), keeps the game's picture.
-  In the list of Crosses each has its face of the collection's own Cross window (`Gallery::form_portraits`: cut off its
-  bar, by the gray one that says how much of the bar shows through), in gray once it is used; the game's own window shows
-  them on its bars, under our lettering, and the build editor on its tiles.
+  In the list of Crosses each has its gallery picture's head on its color, as on the CROSS button, nearly without color once it is
+  used. So have the build editor's tiles. The game's own window alone has the faces of the collection's own Cross
+  window (`Gallery::form_portraits`: cut off its bar, by the gray one that says how much of the bar shows through), on its bars,
+  under our lettering.
   A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button, up to the line round it as a card's is (with a Cross chosen, or worn, that Cross's own beast) and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
   its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture, in the game's own window too. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.

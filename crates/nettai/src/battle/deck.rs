@@ -127,6 +127,13 @@ fn button_shape(place: Place, factor: f32) -> Shape {
     Shape { width: at(place.w - 2.0), height: at(place.h - head - 1.0), corner: at(8.4), ..Default::default() }
 }
 
+/// A form's art in the list of them, at its row's left (the window's `FormCard`): nearly without color where it can't be chosen.
+fn listed_shape(i: &Item, factor: f32) -> Shape {
+    let height = i.at.h - 2.0;
+    let at = |units: f32| (units * factor).round().max(1.0) as u32;
+    Shape { width: at(height * 2.2), height: at(height), faint: i.dim, ..Default::default() }
+}
+
 /// Whose art a form's button at `place` has: a low one has room for its head alone.
 fn on_button(key: &str, alternate: bool, place: Place) -> Whose<'_> {
     match (alternate, is_tall(place)) {
@@ -744,12 +751,11 @@ impl DeckState {
         }
         if let Some(form) = i.form {
             let key = nettai_content_api::keys::local(&content.defs.form(form).key);
-            // (In the list, what tells it from the others; and the collection's art, where there is some: in the
-            // list its custom screen's face, on a button the navi's picture.)
+            // (In the list, what tells it from the others; and the collection's art, where there is some.)
             let listed = (i.kind == Kind::Form).then(|| pictures.listed_name(key, made.lang)).flatten();
             out.text = listed.map_or_else(|| names.form(form).into(), Into::into);
             let art = made.redrawn.and_then(|f| match i.kind {
-                Kind::Form => pictures.listed(b.stats[side as usize].navi, form, i.dim, ((i.at.h - 2.0) * f).round().max(1.0) as u32),
+                Kind::Form => pictures.portrait(Whose::Face(key), listed_shape(i, f)),
                 _ => pictures.portrait(on_button(key, i.alternate, i.at), button_shape(i.at, f)),
             });
             out.redrawn = art.is_some();

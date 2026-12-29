@@ -12,7 +12,6 @@ use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_match::build::Face;
 use nettai_render::chip_pictures;
 use nettai_render::figures::{self, Leans, Shape};
-use nettai_render::form_portraits::Look;
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -52,8 +51,6 @@ pub struct Pictures {
     dimming: RefCell<HashMap<(ChipHandle, bool, [u32; 3], bool), slint::Image>>,
     wanted: Cell<bool>,
     placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
-    /// The forms' faces of the custom screen, by how high.
-    listed: RefCell<HashMap<(FormHandle, bool, u32), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     /// The collection\'s, by how wide.
     redrawn_elements: RefCell<HashMap<(ChipFamily, u32), slint::Image>>,
@@ -123,7 +120,6 @@ impl Pictures {
             dimming: Default::default(),
             wanted: Default::default(),
             placed: Default::default(),
-            listed: Default::default(),
             ready,
             graphics,
             icons: Default::default(),
@@ -342,65 +338,9 @@ impl Pictures {
         made
     }
 
-    fn form_portrait(&self, navi: NaviHandle, form: FormHandle, look: Look) -> Option<Arc<Image>> {
-        let content = self.ready.content();
-        let view = self.graphics.view();
-        let version = content.form(form).version.as_deref()?;
-        let (_, number) = nettai_render::custom::form_name_picture(content, &view.bundle().custom, navi, form)?;
-        view.form_portrait(version, number, look).map(|p| p.image)
-    }
-
-    /// Whether the collection's custom screen has a face of `navi`'s form.
-    pub fn is_listed(&self, navi: NaviHandle, form: FormHandle) -> bool {
-        self.form_portrait(navi, form, Look::Chosen).is_some()
-    }
-
     /// What a list of forms under its own heading calls form `key` in language `lang`; none: its name.
     pub fn listed_name(&self, key: &str, lang: &str) -> Option<&str> {
         self.portraits.listed_name(key, lang)
-    }
-
-    /// That face in a place of this shape, on stripes of the form's color: its slanted side a little in from the place's
-    /// left, as the longest name reaches there.
-    pub fn listed_on_stripes(&self, navi: NaviHandle, form: FormHandle, shape: Shape) -> Option<slint::Image> {
-        let key = (format!("{form:?}"), shape);
-        if let Some(kept) = self.placed.borrow().get(&key) {
-            return kept.clone();
-        }
-        let ground = self.portraits.ground(nettai_content_api::keys::local(&self.ready.content().defs.form(form).key))?;
-        let made = self.form_portrait(navi, form, Look::Chosen).map(|face| {
-            let left = shape.slant * 3 / 4;
-            let inner = Shape { width: shape.width.saturating_sub(left).max(1), ..shape };
-            let width = (face.height * inner.width / inner.height.max(1)).max(1);
-            let shown = figures::part(&face, 0, 0, width, face.height);
-            image(Some(figures::part(&figures::striped(&shown, ground, inner), -(left as i32), 0, shape.width, shape.height)))
-        });
-        let mut kept = self.placed.borrow_mut();
-        if kept.len() >= REDRAWN_KEPT {
-            kept.clear();
-        }
-        kept.insert(key, made.clone());
-        made
-    }
-
-    /// The face the collection's custom screen has of `navi`'s form, clear about it, `height` display pixels high; in gray:
-    /// it is used. None: it has none.
-    pub fn listed(&self, navi: NaviHandle, form: FormHandle, used: bool, height: u32) -> Option<slint::Image> {
-        let key = (form, used, height);
-        if let Some(kept) = self.listed.borrow().get(&key) {
-            return kept.clone();
-        }
-        let look = if used { Look::Used } else { Look::Chosen };
-        let made = self.form_portrait(navi, form, look).map(|face| {
-            let (h, w) = (height.max(1), (height * face.width).div_ceil(face.height).max(1));
-            image(Some(chip_pictures::scaled(&face, w as usize, h as usize)))
-        });
-        let mut kept = self.listed.borrow_mut();
-        if kept.len() >= REDRAWN_KEPT {
-            kept.clear();
-        }
-        kept.insert(key, made.clone());
-        made
     }
 
     /// A chip's element icon: its family's, as the game's chip window shows it. A Program Advance has no element: an

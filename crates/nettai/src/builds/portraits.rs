@@ -25,7 +25,7 @@ const DIMMING_FOCUS: f32 = 0.35;
 const FRAME: u32 = 24;
 
 /// How many times as tall as its head a whole figure's place is, but for a face's.
-const FIGURE: f32 = 2.3;
+const FIGURE: f32 = 1.6;
 
 /// How many times as wide as it is tall a figure's place is at most.
 const WIDEST: u32 = 5;
@@ -100,14 +100,6 @@ impl Portraits {
         self.entry(Whose::Form(key))?.name.get(lang).map(String::as_str)
     }
 
-    /// The color form `key`'s figure is on.
-    pub fn ground(&self, key: &str) -> Option<u32> {
-        match self.entry(Whose::Form(key))?.shown {
-            Shown::Figure { ground, .. } => Some(ground),
-            Shown::Scene { .. } | Shown::Whole { .. } => None,
-        }
-    }
-
     /// How far down chip `key`'s picture the part the dimming band shows is, 0 to 1.
     pub fn dimming_focus(&self, key: &str) -> f32 {
         self.table.dimming.get(key).copied().unwrap_or(DIMMING_FOCUS)
@@ -143,8 +135,9 @@ impl Portraits {
         let (w, h) = (shape.width.max(1), shape.height.max(1));
         self.with(whose, |source| Some(match source {
             Source::Whole { headed, ground } => {
-                let share = if let Whose::NaviFace(_) = whose { 1.0 / FACE } else { 1.0 / FIGURE };
-                figures::about(headed, share, *ground, shape)
+                // (A figure's card has the name over its foot.)
+                let (share, above) = if let Whose::NaviFace(_) = whose { (1.0 / FACE, 0.03) } else { (1.0 / FIGURE, 0.08) };
+                figures::about(headed, share, above, *ground, shape)
             }
             Source::Scene { image, focus: own } => {
                 let edge = image.width.checked_div(within).unwrap_or(0);

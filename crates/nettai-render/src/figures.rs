@@ -372,14 +372,12 @@ pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
     striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
 }
 
-/// A figure in a place of this shape, its head `share` of the height and a little above the middle, on stripes of
-/// `ground`.
-pub fn about(f: &Headed, share: f32, ground: u32, shape: Shape) -> Image {
-    /// How far down the middle is from the head's, of what a closer place leaves about the head.
-    const BELOW: f32 = 0.12;
+/// A figure in a place of this shape, its head `share` of the height and `above` of it above the middle, on stripes
+/// of `ground`.
+pub fn about(f: &Headed, share: f32, above: f32, ground: u32, shape: Shape) -> Image {
     let ph = f.tall / share;
     let pw = ph * shape.width.max(1) as f32 / shape.height.max(1) as f32;
-    let (x, y) = (f.middle[0] - pw / 2.0, f.middle[1] + BELOW * (ph - f.tall) - ph / 2.0);
+    let (x, y) = (f.middle[0] - pw / 2.0, f.middle[1] + above * ph - ph / 2.0);
     let part = part(&f.image, x.round() as i32, y.round() as i32, pw.round().max(1.0) as u32, ph.round().max(1.0) as u32);
     striped(&part, ground, shape)
 }

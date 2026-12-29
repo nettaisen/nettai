@@ -615,15 +615,15 @@ component FormCard inherits Rectangle {
         over: root.item.over;
     }
 
-    property <length> face: root.item.redrawn ? (root.height - 2px) * 136 / 60 : min(64px, root.height * 1.9) + 6px;
+    property <length> face: root.item.redrawn ? (root.height - 2px) * 2.2 : min(64px, root.height * 1.9) + 6px;
 
     if root.item.redrawn: Image {
         x: 1px;
         y: 1px;
         width: root.face;
         height: parent.height - 2px;
+        // (Dim, it is drawn so.)
         source: root.item.picture;
-        opacity: root.strength;
     }
 
     Image {
