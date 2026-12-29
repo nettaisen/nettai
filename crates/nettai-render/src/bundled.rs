@@ -1,6 +1,6 @@
 //! The bundled fonts' big files, which the repository holds as WOFF2: Noto Sans CJK's cuts (`vfont`), Fusion
-//! Pixel's and MuzaiPixel (`pixeltext`) and the app's own two (Oxanium, its Latin face, held as it is, and Chill Duan
-//! Sans, Chinese's display face, which the app registers: this crate draws nothing with them). The program holds the WOFF2 files as they are, about a third of the fonts' size; the first time a font
+//! Pixel's and MuzaiPixel (`pixeltext`) and the app's own two (Chakra Petch, its
+//! Latin face, held as it is, and Chakra Petch SC, Chinese's, and its Mono, the numbers', which the app registers: this crate draws nothing with them). The program holds the WOFF2 files as they are, about a third of the fonts' size; the first time a font
 //! is wanted its file is unpacked into memory, once, and kept for the program's life, and what draws with the font
 //! borrows its bytes from there.
 
@@ -20,8 +20,9 @@ static FUSION_PIXEL: [Packed; 2] = [
 ];
 /// MuzaiPixel (fonts/muzai-pixel).
 static MUZAI_PIXEL: Packed = Packed::new(include_bytes!("../fonts/muzai-pixel/MZPXorig.woff2"));
-/// Chill Duan Sans's Wide SemiBold (fonts/chill-duan-sans).
-static CHILL_DUAN_SANS: Packed = Packed::new(include_bytes!("../fonts/chill-duan-sans/ChillDuanSans_WideSemiBold.woff2"));
+/// Chakra Petch SC's SemiBold and its Mono's Bold (fonts/chakra-petch-sc).
+static CHAKRA_PETCH_SC: Packed = Packed::new(include_bytes!("../fonts/chakra-petch-sc/ChakraPetchSC-SemiBold.woff2"));
+static CHAKRA_PETCH_SC_MONO: Packed = Packed::new(include_bytes!("../fonts/chakra-petch-sc/ChakraPetchSCMono-Bold.woff2"));
 
 /// Noto Sans CJK's font of `cut` (Google Fonts' variable cut, weights 100 to 900).
 pub fn noto_sans_cjk(cut: Cut) -> &'static [u8] {
@@ -38,14 +39,23 @@ pub fn muzai_pixel() -> &'static [u8] {
     MUZAI_PIXEL.font()
 }
 
-/// Oxanium's font (Google Fonts' variable font, weights 200 to 800), small enough to be held as it is.
-pub fn oxanium() -> &'static [u8] {
-    include_bytes!("../fonts/oxanium/Oxanium[wght].ttf")
+/// Chakra Petch's fonts (Google Fonts': its Medium, SemiBold and Bold), small enough to be held as they are.
+pub fn chakra_petch() -> [&'static [u8]; 3] {
+    [
+        include_bytes!("../fonts/chakra-petch/ChakraPetch-Medium.ttf"),
+        include_bytes!("../fonts/chakra-petch/ChakraPetch-SemiBold.ttf"),
+        include_bytes!("../fonts/chakra-petch/ChakraPetch-Bold.ttf"),
+    ]
 }
 
-/// Chill Duan Sans's font: its Wide SemiBold, Simplified and Traditional Chinese in one.
-pub fn chill_duan_sans() -> &'static [u8] {
-    CHILL_DUAN_SANS.font()
+/// Chakra Petch SC's font, its SemiBold: Chakra Petch's Latin, with Simplified and Traditional Chinese to match.
+pub fn chakra_petch_sc() -> &'static [u8] {
+    CHAKRA_PETCH_SC.font()
+}
+
+/// Chakra Petch SC Mono's font, its Bold, whose digits are one width.
+pub fn chakra_petch_sc_mono() -> &'static [u8] {
+    CHAKRA_PETCH_SC_MONO.font()
 }
 
 /// A WOFF2 file, and the font it unpacks to.
@@ -93,8 +103,9 @@ mod tests {
             assert_eq!(family(fusion_pixel(traditional)), format!("Fusion Pixel 12px Mono {forms}"));
         }
         assert_eq!(family(muzai_pixel()), "MuzaiPixel");
-        assert!(family(oxanium()).starts_with("Oxanium"));
-        assert!(family(chill_duan_sans()).starts_with("寒蝉端黑体"));
+        assert!(chakra_petch().iter().all(|font| family(font).starts_with("Chakra Petch")));
+        assert!(family(chakra_petch_sc()).starts_with("Chakra Petch SC"));
+        assert!(family(chakra_petch_sc_mono()).starts_with("Chakra Petch SC Mono"));
     }
 
     /// A font is unpacked once: its bytes are the same memory each time it is asked for.

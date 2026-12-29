@@ -116,30 +116,29 @@ pub fn select(ui: &nettai_ui::AppWindow, code: &'static str) -> std::rc::Rc<I18n
     i18n
 }
 
-/// Whether `code`'s script is one the display face (Oxanium) has no letters for, and that is set solid:
+/// Whether `code`'s script is one the display face (Chakra Petch) has no letters for, and that is set solid:
 /// its headings are in its own display face ([`display_face`]), and its labels' tracking is nearly none.
 pub fn cjk(code: &str) -> bool {
     matches!(code, "ja" | "zh-Hans" | "zh-Hant" | "ko")
 }
 
-/// The face a language's display text has for the letters Oxanium lacks: Chill Duan Sans (寒蝉端黑体, as it
-/// names its family) for Chinese, Corporate Logo for
+/// The face a language's display text has for the letters Chakra Petch lacks: Chakra Petch SC for Chinese, Corporate Logo for
 /// the others (Japanese, and a Japanese name in English); and the one weight it has.
 pub fn display_face(code: &str) -> (&'static str, i32) {
     match code {
-        "zh-Hans" | "zh-Hant" => ("寒蝉端黑体", 600),
+        "zh-Hans" | "zh-Hant" => ("Chakra Petch SC", 600),
         _ => ("Corporate Logo ver3", 700),
     }
 }
 
-/// Have what a text's own face lacks drawn in Oxanium, then `face`, then Noto Sans CJK, then the system's fonts: Slint
+/// Have what a text's own face lacks drawn in Chakra Petch, then `face`, then Noto Sans CJK, then the system's fonts: Slint
 /// asks the generic families in their order, before the scripts' fallbacks. Once the window is made: Corporate Logo is a
 /// font of the theme's, which Slint registers with it.
 fn set_display_face(face: &str) {
     use slint::fontique_012::fontique::GenericFamily;
     let mut collection = slint::fontique_012::shared_collection();
-    let ours: Vec<_> = ["Oxanium", face, "Noto Sans JP", "Noto Sans SC", "Noto Sans TC"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
-    let bundled: Vec<_> = ["Corporate Logo ver3", "寒蝉端黑体"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
+    let ours: Vec<_> = ["Chakra Petch", face, "Noto Sans JP", "Noto Sans SC", "Noto Sans TC"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
+    let bundled: Vec<_> = ["Corporate Logo ver3", "Chakra Petch SC"].iter().map(|name| collection.family_id(name).expect("a bundled font's family")).collect();
     for generic in [GenericFamily::SystemUi, GenericFamily::SansSerif] {
         let system: Vec<_> = collection.generic_families(generic).filter(|f| !ours.contains(f) && !bundled.contains(f)).collect();
         collection.set_generic_families(generic, ours.iter().copied().chain(system));
@@ -148,8 +147,8 @@ fn set_display_face(face: &str) {
 
 /// Give the UI the bundled Noto Sans CJK, the battle's text font (nettai-render's `vfont`: one copy of its three
 /// variable files in the program), by its cuts' families ("Noto Sans JP", "Noto Sans SC", "Noto Sans TC": the theme's
-/// `body-face`), and as every face's fallback for hanzi and kana; then Oxanium, the theme's `latin`, and Chill Duan
-/// Sans, Chinese's display face ([`display_face`]). The program holds the large ones as WOFF2, and this unpacks them
+/// `body-face`), and as every face's fallback for hanzi and kana; then Chakra Petch, the theme's `latin`, and Chakra
+/// Petch SC, Chinese's display face ([`display_face`]), with its Mono, the theme's `numbers`. The program holds the large ones as WOFF2, and this unpacks them
 /// (nettai-render's `bundled`). Before the first window: the theme names them.
 pub fn register_fonts() {
     use slint::fontique_012::fontique;
@@ -163,8 +162,8 @@ pub fn register_fonts() {
     for script in [b"Hani", b"Hira", b"Kana"] {
         collection.append_fallbacks(fontique::FallbackKey::new(fontique::Script::from_bytes(*script), None), families.iter().copied());
     }
-    use nettai_render::bundled::{chill_duan_sans, oxanium};
-    for font in [oxanium(), chill_duan_sans()] {
+    use nettai_render::bundled::{chakra_petch, chakra_petch_sc, chakra_petch_sc_mono};
+    for font in chakra_petch().into_iter().chain([chakra_petch_sc(), chakra_petch_sc_mono()]) {
         collection.register_fonts(fontique::Blob::new(std::sync::Arc::new(font)), None);
     }
 }

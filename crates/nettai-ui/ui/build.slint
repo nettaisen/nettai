@@ -9,7 +9,7 @@
 import { Theme, I18n, Audit } from "theme.slint";
 import { Control } from "nav.slint";
 import { Label, PanelBack, ProblemMark, RowTouch, Scrollbar } from "widgets.slint";
-import { ChipCell, ChipTone, CodeText, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { ChipCell, ChipTone, ChipKind, ChipMark, ChipRow, Face, StatLine, VersionMark, VersionTag } from "@tayne-battlenetwork/parts.slint";
 import { Board, BoardCell } from "@tayne-battlenetwork/navicust.slint";
 
 // (Shared with Tango: docs/app.md §2.)
@@ -507,7 +507,7 @@ component StatRow inherits Rectangle {
         width: self.preferred-width;
         text: root.stat.value;
         color: Theme.text;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 13px;
         font-weight: 700;
         vertical-alignment: center;
@@ -518,7 +518,7 @@ component StatRow inherits Rectangle {
         width: 40px;
         text: root.stat.added;
         color: Theme.cursor;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 11px;
         font-weight: 500;
         vertical-alignment: center;
@@ -649,14 +649,13 @@ component ChipLine inherits Rectangle {
 
     Text {
         x: root.code-x;
-        y: CodeText.drop(root.chip.code) * self.font-size;
+        y: Theme.code-drop(root.chip.code) * self.font-size;
         width: 15px;
         height: parent.height;
         text: root.chip.code;
         color: Theme.code;
-        // (The display face's star is a speck.)
-        font-family: Theme.numbers;
-        font-size: 13px;
+        font-family: Theme.latin;
+        font-size: 13px * Theme.code-size(root.chip.code);
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -667,7 +666,7 @@ component ChipLine inherits Rectangle {
         width: 21px;
         text: "×\{root.chip.copies}";
         color: root.chip.copies > 1 ? Theme.text : Theme.dim;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 13px;
         font-weight: 700;
         horizontal-alignment: right;
@@ -835,7 +834,7 @@ export component BuildPoster inherits Rectangle {
         height: 46px;
         text: root.build.stats.length == 0 ? "" : root.build.stats[0].value;
         color: Theme.text;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 40px;
         font-weight: 700;
         vertical-alignment: center;
@@ -861,7 +860,7 @@ export component BuildPoster inherits Rectangle {
         height: 14px;
         text: root.build.stats.length == 0 ? "" : root.build.stats[0].added;
         color: Theme.cursor;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 13px;
         font-weight: 700;
         vertical-alignment: center;
@@ -916,7 +915,7 @@ export component BuildPoster inherits Rectangle {
             height: 20px;
             text: stat.value;
             color: stat.added == "" ? Theme.text : Theme.cursor;
-            font-family: Theme.numbers;
+            font-family: Theme.latin;
             font-size: 16px;
             font-weight: 700;
             vertical-alignment: center;
@@ -929,7 +928,7 @@ export component BuildPoster inherits Rectangle {
             height: 16px;
             text: stat.added;
             color: Theme.cursor;
-            font-family: Theme.numbers;
+            font-family: Theme.latin;
             font-size: 11px;
             font-weight: 700;
             vertical-alignment: center;

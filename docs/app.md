@@ -759,15 +759,15 @@ picks one by its primary subtag, a Chinese one by its script or region (`lang::s
 zh-Hant Traditional, the rest Simplified). The catalogs use the collection's terms (芯片/晶片, 文件夹/資料夾,
 领航员/領航員, 个人化装置/個人化裝置, 改造卡, 交错/交錯, 野兽出笼/野獸出籠).
 
-**Typography.** Headings, buttons, labels and the names of things are Oxanium (`Theme.latin`), which has Latin alone; a language set in another
+**Typography.** Headings, buttons, labels and the names of things are Chakra Petch (`Theme.latin`), which has Latin alone; a language set in another
 script (`lang::cjk`: Japanese, Chinese, Korean) has them in its own display face (`lang::display_face`):
-Corporate Logo at 700 for Japanese (the user's choice: docs/design/app-ui.md §2.51), Chill Duan Sans at 600 for Chinese (docs/design/app-ui.md §2.111), with the labels' tracking
+Corporate Logo at 700 for Japanese (the user's choice: docs/design/app-ui.md §2.51), Chakra Petch SC at 600 for Chinese (docs/design/app-ui.md §2.114), with the labels' tracking
 nearly none, in every game. What is read or typed is Noto Sans CJK, one design for every language (the user: "you should use one
 unified font for all languages"), in the language's cut (`Theme.body-face`: Noto Sans JP for English and Japanese,
 SC and TC for Chinese). The program holds its files once, as WOFF2 (docs/design/text-rendering.md §16): nettai-render
 unpacks them, and the app registers the same bytes with Slint's shared font collection at its start
 (`lang::register_fonts`, slint's `unstable-fontique-011`), also as every face's fallback for hanzi and kana, on the
-desktop and the web alike; Oxanium and Chill Duan Sans are held and registered the same way. Oxanium is the display text's face
+desktop and the web alike; Chakra Petch, Chakra Petch SC and its Mono are held and registered the same way. Chakra Petch is the display text's face
 in every language; `lang::set_display_face` has Slint ask the language's own face next for the letters it lacks, before the
 system's. The font files are as their makers released them (as WOFF2 where large).
 
@@ -2484,14 +2484,14 @@ phone's insets are whole ones). On the desktop the safe area is the window, and 
 
 docs/design/app-ui.md §4 is the look; this is where it lives.
 
-**The theme** (theme.slint): every color, the four faces (Oxanium, whose digits are one width, for
-display text and every number, Corporate Logo 700 and Chill Duan Sans 600 for Japanese and Chinese display text, and Noto Sans CJK, all under the SIL Open Font License, each with its
+**The theme** (theme.slint): every color, the five faces (Chakra Petch for
+display text, Chakra Petch SC Mono for a battle's numbers that count in place, Corporate Logo 700 and Chakra Petch SC 600 for Japanese and Chinese display text, and Noto Sans CJK, all under the SIL Open Font License, each with its
 license beside it in `fonts/`, all but Corporate Logo's in nettai-render's, which draws battles with Noto Sans CJK
 (and with Fusion Pixel and its bold build, the original mode's Chinese: text-rendering.md §15);
 those registered by the app at its start from nettai-render's WOFF2 files, §3; Corporate Logo
 imported by theme.slint), the metrics, and the durations. A screen uses these and writes no color, size or duration
 of its own: a display text's weight is the theme's too (`display-bold`, `display-semibold`: 700 and 600 in
-Oxanium, 700 for both in Corporate Logo and 600 in Chill Duan Sans, which have one weight each).
+Chakra Petch, 700 for both in Corporate Logo and 600 in Chakra Petch SC, which have one weight each).
 
 **A game's look** (docs/design/app-ui.md §2.23, §4). Each game states its own in its content, beside its versions'
 colors (rules/builds) and its name (its locales): `content/<game>/look.toml`, which `nettai_content::look` reads.
@@ -2569,7 +2569,7 @@ defaults (BN6's), and one whose file doesn't read is too, with the reason in the
 
 **The rules** (docs/design/app-ui.md §5) are built into them: a value has a box of a set width and is cut with an
 ellipsis (a stepper's is drawn smaller to fit first, down to 11 px, then on two lines at 11 px, and only past
-that cut, which the screenshot pass reports: the `Stepper`'s own check); a line for a message is there when empty; digits are Oxanium's, one width; the cursor is drawn
+that cut, which the screenshot pass reports: the `Stepper`'s own check); a line for a message is there when empty; a number that counts is in the Mono, whose digits are one width; the cursor is drawn
 over the layout; a field's text is clipped at its padding.
 
 **Motion** (docs/design/app-ui.md §4, "Motion"). The theme has the one table of durations (`quick` 110 ms and
@@ -4391,7 +4391,7 @@ is open (`screens/settings/about.rs`: `About::open`, `close`, and a screen's `sh
 
 **What it shows.** At its left: the app's name, its version and its license (the workspace's `license = "MPL-2.0"`, the Mozilla Public License 2.0: LICENSE at the
 repository's root); Slint's own `AboutSlint` widget, the "Made with Slint" logo with Slint's version and address;
-and under MADE WITH, a list of the software the app is made of: the eleven fonts it bundles (Bungee, Corporate Logo, Fusion Pixel, MuzaiPixel, Noto Sans CJK, Oxanium, Chill Duan Sans, and its own Nettai Banner Digits, Nettai Chip Codes, Nettai Digits and Nettai Slot Codes), then every package built into it, by name, each row its name, its version and its
+and under MADE WITH, a list of the software the app is made of: the eleven fonts it bundles (Bungee, Corporate Logo, Fusion Pixel, MuzaiPixel, Noto Sans CJK, Chakra Petch, Chakra Petch SC, and its own Nettai Banner Digits, Nettai Chip Codes, Nettai Digits and Nettai Slot Codes), then every package built into it, by name, each row its name, its version and its
 license as it states it (an SPDX expression). Beside the list, in a panel, the chosen one's name, version, license
 and repository, and its license files as its package ships them, each file's name over its text in the monospaced
 face, scrolling. The footer counts them ("… packages · 9 fonts"). On a phone the list is the page, and a

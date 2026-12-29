@@ -1985,7 +1985,7 @@ Each is settled unless the user changes it.
       one, as in the hand: a card has no room for most whole names, wrapping one "looks bad", and a row in another name
       than the card beside it confuses. Every search finds either name.
     - *The meters move* to a new count: the folder's, the patch cards' MB, the NaviCust's colors and a partner's slots.
-111. **One Latin face, Oxanium** (2026-12-29). The user: "i like chakra petch but it doesn't have tabular numerals which is
+111. **One Latin face, Oxanium** (2026-12-29; since then Chakra Petch again, §2.114). The user: "i like chakra petch but it doesn't have tabular numerals which is
     annoying ... all numbers in nettai should use that font", "just pick a different font with a similar vibe", then "get
     rid of chakra petch maybe?". Oxanium is squared with cut corners too, and its digits are one width. It is the titles,
     labels and names, and every number, code, time and key, so M PLUS 1 Code is gone as well; numbers in a sentence stay in
@@ -2002,6 +2002,15 @@ Each is settled unless the user changes it.
     edge ran together in the small one. Its outline goes over the programs, on both boards, so that a part out of bounds is
     seen to be; the small one has no stripes over a program.
 
+114. **Chakra Petch again** (2026-12-29; it replaces §2.111's faces). The user: "can you find a squarer sharper font for
+    english? i liked chakra petch a lot, find something with just as angled cuts". No free face with such cuts has digits
+    of one width as it ships, and placing each digit apart was turned down ("don't do anything weird like that"). Chakra
+    Petch SC is Chakra Petch's own letters with hanzi and kana cut the same way, and has a Mono, whose digits are one width
+    with a slash in the zero ("slashes zeroes are fine. get rid of oxanium"). So titles, labels, names, codes and keys are
+    Chakra Petch; Chinese's are Chakra Petch SC, in place of Chill Duan Sans; and the Mono has the battle's numbers that
+    count in place (HP, damage, OK's time), and no other: "for ui text like 2/5 chips don't use mono numbers".
+115. **The mark of a trap stays where it is** on the HP plate as the HP loses a digit: it has the room the most HP takes.
+
 ## 3. Chosen where the user gave no answer
 
 These were put to the user as questions with a stated default and got no reply before "start implementing". They
@@ -2009,7 +2018,7 @@ are the defaults; each is easy to reverse and is listed for review.
 
 | Question | Chosen |
 |---|---|
-| Typefaces | Headings, buttons, labels, codes and numbers in Oxanium (§2.111; it was Chakra Petch and M PLUS 1 Code); all other text in Murecho. (Japanese headings were Murecho's until the user chose M PLUS 1 for them: §2.23) |
+| Typefaces | Headings, buttons, labels, codes and numbers in Chakra Petch (§2.114), a counting number in Chakra Petch SC Mono; all other text in Murecho. (Japanese headings were Murecho's until the user chose M PLUS 1 for them: §2.23) |
 | A game's look, where the user said nothing (§2.23) | On a change of game the panels' and the text's colors cross-fade over the sweep's time (they don't change at the moving edge, which would mean drawing every screen twice); no art from the packs in the header |
 | A build's version | Fixed when the build is made, as a save's is ("It can't be changed later"). Reversed by §2.41: it is switched in the editor (by the header's tag: §2.42) |
 | Netplay rounds | A single battle or best of 3, a shared setting either player can change (since §2.34: First to, 1 to 10) |
@@ -2072,11 +2081,11 @@ stays readable on all three grounds:
 
 (Version tags are each version's own color, which the game's content states.)
 
-**Type**, the same in every game. Oxanium 500/600/700 (§2.111) for titles, buttons, tabs, labels (labels are 11,
-uppercase by the language's rules (`I18n.upper`, docs/app.md §3), tracked 0.18em); in Japanese these are Corporate Logo at 700 (§2.51), in Chinese Chill Duan Sans, tracked nearly not; Murecho 400 to 900 for text,
-in either language; Oxanium 500/700 for codes, numbers and times. All are under the SIL Open Font License
+**Type**, the same in every game. Chakra Petch 500/600/700 (§2.114) for titles, buttons, tabs, labels (labels are 11,
+uppercase by the language's rules (`I18n.upper`, docs/app.md §3), tracked 0.18em); in Japanese these are Corporate Logo at 700 (§2.51), in Chinese Chakra Petch SC, tracked nearly not; Murecho 400 to 900 for text,
+in either language; Chakra Petch 500/700 for codes and numbers, its SC Mono 700 for those that count. All are under the SIL Open Font License
 and are bundled. Sizes: 11, 12, 13, 14 (the base), 16, 20, 28; the main menu's words 48 (§2.50). The wordmark "nettai" is
-Oxanium 700 in the text's color, one color for the whole word.
+Chakra Petch 700 in the text's color, one color for the whole word.
 
 **Shapes.** Panels, dialogs and buttons are rectangles with a 1 unit line and the bottom right corner cut at 45
 degrees (12 on a panel, 18 on a dialog or a menu, 9 on a button), the line following the cut. A panel has a short
@@ -2434,7 +2443,7 @@ DUPLICATE and DELETE.
   - *A phone's Play* has the same column without its name (the screen's own box over it says it), scrolling in a frame of its
     own: upright between EDIT and HOST, the ways to play at the screen's foot; sideways under the build's header, HOST, the
     code and JOIN one row under it.
-  - *Type:* Oxanium, but for the build's status, a sentence (§2.109, §2.111).
+  - *Type:* Chakra Petch, but for the build's status, a sentence (§2.109, §2.111).
   A part the build doesn't have isn't there (EXE6 has no auto battle data; a navi that isn't the game's own has no NaviCust,
   patch cards or auto battle data).
 - **New build** (Play's + NEW BUILD): a name and the version (two choices, in §2.2's order, their names alone); "Sets the Crosses and

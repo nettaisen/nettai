@@ -5,8 +5,8 @@
 
 import "../fonts/corporate-logo/Corporate-Logo-Bold-ver3.otf";
 // (The app registers the others at its start, `lang::register_fonts`, from nettai-render's files, which holds them as
-// WOFF2: Noto Sans CJK, the body's and the battle's text font, so the program holds it once; Oxanium, the display face
-// and the numbers'; and Chill Duan Sans, Chinese's display face.)
+// WOFF2: Noto Sans CJK, the body's and the battle's text font, so the program holds it once; Chakra Petch, the
+// display face; and Chakra Petch SC, Chinese's, with its Mono, the numbers'.)
 
 // The screenshot pass's check that no label is cut: a label whose text doesn't fit says so here while `Theme.audit` is on.
 export { Audit } from "@tayne/audit.slint";
@@ -127,9 +127,9 @@ export global Theme {
     out property <color> piece-edge: #000000;
     out property <color> piece-held: #ffffff;
 
-    // Type. Headings, buttons, labels, and the names of things (a chip, a navi, a program, a build) are Oxanium, whatever
-    // the game. The letters it lacks are the language's own display face's, which the app has Slint ask for next
-    // (`lang::display_face`): Corporate Logo at 700 for Japanese, Chill Duan Sans at 600 for Chinese. `cjk` says the
+    // Type. Headings, buttons, labels, and the names of things (a chip, a navi, a program, a build) are Chakra
+    // Petch, whatever the game. The letters it lacks are the language's own display face's, which the app has Slint ask for next
+    // (`lang::display_face`): Corporate Logo at 700 for Japanese, Chakra Petch SC at 600 for Chinese. `cjk` says the
     // language is one of these. What is read, a chip's description or a note, and what is typed is Noto Sans CJK, one
     // design for every language, in the language's cut (`body-face`: Noto Sans JP for English and Japanese, Noto Sans SC
     // and TC for Chinese, whose hanzi have their own forms; the battle's text is drawn in the same: nettai-render's
@@ -140,14 +140,25 @@ export global Theme {
     in property <string> body-face: "Noto Sans JP";
     out property <string> display: root.latin;
     // The display face's weights: its bold (a title, the main action) and its semibold (a label, a button). Corporate
-    // Logo is bundled at 700 alone, and Chill Duan Sans at 600.
+    // Logo is bundled at 700 alone, and Chakra Petch SC at 600.
     out property <int> display-bold: cjk ? root.cjk-weight : 700;
     out property <int> display-semibold: cjk ? root.cjk-weight : 600;
     out property <string> body: root.body-face;
-    // Oxanium in every language: what is always in Latin letters (the header's game), and every number, code, time and
-    // key (`numbers`), its digits one width.
-    out property <string> latin: "Oxanium";
-    out property <string> numbers: root.latin;
+    // Chakra Petch in every language: what is always in Latin letters (the header's game), codes and keys. Its digits
+    // aren't one width, so a number that counts in place in a battle (HP, damage, a time running) is in
+    // `numbers`, its Mono, at 700; one in a line of words is in the words' face.
+    out property <string> latin: "Chakra Petch";
+    out property <string> numbers: "Chakra Petch SC Mono";
+    // (It has its digits this much of their size under the middle of their line, so they are drawn as much higher.)
+    out property <float> numbers-rise: -0.086;
+    // The Latin face's star, any code's, is small and up at its capitals' tops: a code is drawn this many times its size,
+    // and this much of that lower, which has the star nearly as large as a letter and at its middle.
+    public pure function code-size(code: string) -> float {
+        return code == "*" ? 1.6 : 1;
+    }
+    public pure function code-drop(code: string) -> float {
+        return code == "*" ? 0.23 : 0;
+    }
     // A label's capitals are tracked 0.18em; a script set solid nearly not.
     out property <length> label-tracking: cjk ? 0.4px : 2px;
     out property <length> button-tracking: cjk ? 0.3px : 1.3px;

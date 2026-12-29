@@ -16,7 +16,7 @@ import { Button, ButtonKind, Cut, Field, Label, ListView, PanelBack, ProblemNote
 import { Flash, Shake, Tween } from "../../motion.slint";
 import { Words } from "../../tayne/battlenetwork.slint";
 import { FolderCount, FolderCountKind } from "@tayne-battlenetwork/folder.slint";
-import { ChipKind, ChipTone, CodeText, ElementIcon, VersionTag } from "@tayne-battlenetwork/parts.slint";
+import { ChipKind, ChipTone, ElementIcon, VersionTag } from "@tayne-battlenetwork/parts.slint";
 import { GridView } from "@tayne/scroll.slint";
 import { Direction, Held, Name, Number } from "cards.slint";
 
@@ -156,8 +156,8 @@ component Code inherits Text {
     in property <length> size: 14px;
     text: root.code;
     color: Theme.code;
-    font-family: Theme.numbers;
-    font-size: root.size;
+    font-family: Theme.latin;
+    font-size: root.size * Theme.code-size(root.code);
     font-weight: 700;
     vertical-alignment: center;
 }
@@ -241,7 +241,7 @@ export component ChipCard inherits Rectangle {
 
         code := Code {
             x: 6px;
-            y: parent.height - 21px + CodeText.drop(root.card.code) * self.font-size;
+            y: parent.height - 21px + Theme.code-drop(root.card.code) * self.font-size;
             height: 18px;
             code: root.card.code;
         }
@@ -326,11 +326,13 @@ component GroupHead inherits Rectangle {
 
     words := Text {
         x: 0;
+        y: Theme.code-drop(root.group.title) * self.font-size;
         width: self.preferred-width;
+        height: parent.height;
         text: I18n.upper(root.group.title);
         color: Theme.code;
-        font-family: root.group.title == "*" ? Theme.numbers : Theme.display;
-        font-size: 16px;
+        font-family: root.group.title == "*" ? Theme.latin : Theme.display;
+        font-size: 16px * Theme.code-size(root.group.title);
         font-weight: Theme.display-bold;
         vertical-alignment: center;
     }
@@ -499,10 +501,12 @@ export component FolderLibrary inherits Rectangle {
             height: parent.step;
             background: i == root.group ? Theme.action : jump.has-hover ? Theme.tint : transparent;
             Text {
+                y: Theme.code-drop(group.short) * self.font-size;
+                height: parent.height;
                 text: group.short;
                 color: i == root.group ? Theme.action-ink : Theme.muted;
-                font-family: Theme.numbers;
-                font-size: min(group.short.character-count > 2 ? 10px : 12px, parent.height * 0.85);
+                font-family: Theme.latin;
+                font-size: min(group.short.character-count > 2 ? 10px : 12px, parent.height * 0.85) * Theme.code-size(group.short);
                 font-weight: 700;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -535,7 +539,7 @@ component Badge inherits Rectangle {
     words := Text {
         text: root.text;
         color: Theme.action-ink;
-        font-family: Theme.numbers;
+        font-family: Theme.latin;
         font-size: 9px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -636,7 +640,7 @@ component EntryLook inherits Rectangle {
 
     Code {
         x: parent.width - 62px;
-        y: CodeText.drop(root.card.code) * self.font-size;
+        y: Theme.code-drop(root.card.code) * self.font-size;
         width: 20px;
         height: parent.height;
         code: root.card.code;
@@ -723,7 +727,7 @@ component LineAct inherits Rectangle {
         Text {
             text: root.text;
             color: root.on ? Theme.action-ink : root.tone;
-            font-family: Theme.numbers;
+            font-family: Theme.latin;
             font-size: root.text == "−" ? 15px : 10px;
             font-weight: 700;
             horizontal-alignment: center;
@@ -1066,7 +1070,7 @@ component FolderStrip inherits Rectangle {
                 border-width: 1px;
                 border-color: self.on ? Theme.action : Theme.line;
                 Code {
-                    y: CodeText.drop(code.code) * self.font-size;
+                    y: Theme.code-drop(code.code) * self.font-size;
                     height: parent.height;
                     code: code.code;
                     size: 16px;
