@@ -7,13 +7,11 @@
 //! patch cards (`own_overview`; a card's bugs are the Patch cards tab's and the build overview's: the user,
 //! "navicust shouldn't display patch card bugs").
 //!
-//! **The list has each program once** (the user: "deduppe navicust program parts in the list and then have you select
-//! by color"): a program's colors are its definition's (`GridData::colors`), and its row offers them where there is more
-//! than one. Left and Right on the row (the pad's too) choose the color whose part Enter takes (past the first or the
-//! last, the focus moves on as ever); a click or a tap on one of them chooses it and takes its part, as Enter would (the
-//! user: "selecting the color in the ncp editor should also pick up the ncp"). It starts at the color of the copy the
-//! build has placed first, else the first. What the row says (placed, how many copies, out of bounds) is that color's part's;
-//! the strip shows that part.
+//! **The list has a card for each program in each of its colors** (the user: "navicust pieces should probably be split out
+//! by color just like chips by code"), its definition's (`GridData::colors`), as the folder's library has one for each chip in
+//! each of its codes. What a card says (placed, how many copies, out of bounds) is that color's part's. The cards are in
+//! groups by the list's sort (`folder::Headings`), with a rail that jumps to them: in the library's order the programs, then
+//! the plus parts; by name, color and size, a group for each letter, color and number of blocks.
 //!
 //! **The cursor goes over the board cell by cell.** Enter on a placed piece picks it up by that cell; Enter on a
 //! program of the list takes a new copy of it in hand, its middle on the board's, however many copies are placed
@@ -68,6 +66,7 @@ use crate::input::Acts;
 use crate::builds::overview;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
+use crate::screens::builds::folder::{self, Headings};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
@@ -75,11 +74,11 @@ use nettai_content_api::{EntryHandle, Registry};
 use nettai_match::Side;
 use nettai_match::build::{Checked, Overview, Stat};
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState, SheetBoard};
+use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectLine, FolderGroup, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramDetail, ProgramRow, ProgramState, SheetBoard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use tayne_battlenetwork::folder::Group;
 use tayne_battlenetwork::navicust::{self as page, Pointer, Wheel};
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The sorts of the list, in the order its select lists them (the UI's `NavicustWords.sorts`): Size is how many cells.
@@ -116,15 +115,15 @@ pub struct Navicust {
     /// The drawn grid: its first row and column on the engine's grid, and how many cells a side.
     first: i32,
     columns: i32,
-    /// The game's programs, each once, in its library's order; the list, those of them whose names hold the search;
-    /// and the color chosen for each, by its place among the program's (one not chosen yet: `color`).
+    /// The game's programs, each once, in its library's order; and the list, those of them whose names hold the search in
+    /// each of their colors (its place among the program's), in their groups.
     programs: Vec<u16>,
     search: String,
     /// The sort of the list (`Sort`), and whether it is the other way round.
     sort: usize,
     descending: bool,
-    rows: Vec<u16>,
-    chosen: HashMap<u16, u8>,
+    rows: Vec<(u16, u8)>,
+    headings: Headings,
     /// The piece in hand, and the cell of the grid the cursor holds it by.
     held: Option<Held>,
     at: (i32, i32),
@@ -316,6 +315,13 @@ fn color_bar(colors: &[String], slots: usize) -> Vec<ColorSlot> {
     (0..slots.max(colors.len())).map(|i| ColorSlot { tone: colors.get(i).map_or_else(Default::default, |c| tone(Some(c))), filled: i < colors.len() }).collect()
 }
 
+/// A color's square, as its group's heading and the rail show it.
+fn swatch(color: slint::Color) -> slint::Image {
+    let mut square = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(1, 1);
+    square.make_mut_slice()[0] = slint::Rgb8Pixel::new(color.red(), color.green(), color.blue());
+    slint::Image::from_rgb8(square)
+}
+
 impl Navicust {
     /// The game's grid, read the first time it is asked for, and the part of the engine's grid drawn: what any of
     /// the game's boards has a cell on (EXE6's 7x7, EXE5's and EXE4's 5x5 in its middle).
@@ -353,38 +359,56 @@ impl Navicust {
     }
 
     /// The list's rows: the programs whose names, whole or the game's, hold the search (any case), all of them
-    /// with none.
+    /// with none, each in each of its colors; and their groups.
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
         let wanted = self.search.to_lowercase();
-        self.rows = draft.with_words(shell, |words| {
-            let mut rows: Vec<u16> = self.programs.iter().copied().filter(|&piece| words.names.entry_found(EntryHandle(piece), &wanted)).collect();
-            match self.sorted() {
-                Sort::Library => {}
-                Sort::Name => rows.sort_by_cached_key(|&piece| words.names.entry(EntryHandle(piece)).to_lowercase()),
-                Sort::Color => rows.sort_by_cached_key(|&piece| self.color_name(draft, piece).and_then(|name| COLORS.iter().position(|c| *c == name)).unwrap_or(COLORS.len())),
-                Sort::Size => rows.sort_by_cached_key(|&piece| self.data.iter().flatten().map(|d| page::boxed(&d.shape(piece, false, 0)).0.iter().filter(|&&c| c).count()).sum::<usize>()),
+        let plus = |piece: u16| self.data.iter().flatten().any(|d| d.plus.contains(&piece));
+        let blocks = |piece: u16| self.data.iter().flatten().map(|d| page::boxed(&d.shape(piece, false, 0)).0.iter().filter(|&&c| c).count()).sum::<usize>();
+        let hue = |(piece, color): (u16, u8)| self.color_name(piece, color).and_then(|name| COLORS.iter().position(|c| *c == name)).unwrap_or(COLORS.len());
+        let sort = self.sorted();
+        let ui = shell.ui();
+        let own = ui.global::<NavicustWords>();
+        let (rows, headings) = draft.with_words(shell, |words| {
+            let found = self.programs.iter().copied().filter(|&piece| words.names.entry_found(EntryHandle(piece), &wanted));
+            let mut rows: Vec<(u16, u8)> = found.flat_map(|piece| (0..self.colors(piece) as u8).map(move |color| (piece, color))).collect();
+            match sort {
+                Sort::Library => rows.sort_by_key(|&(piece, _)| plus(piece)),
+                Sort::Name => rows.sort_by_cached_key(|&(piece, _)| words.names.entry(EntryHandle(piece)).to_lowercase()),
+                Sort::Color => rows.sort_by_cached_key(|&row| hue(row)),
+                Sort::Size => rows.sort_by_cached_key(|&(piece, _)| blocks(piece)),
             }
             if self.descending {
                 rows.reverse();
             }
-            rows
+            let group = |&row: &(u16, u8)| match sort {
+                Sort::Library => {
+                    let word = if plus(row.0) { own.get_plus_parts() } else { own.get_programs() };
+                    (plus(row.0) as i32, FolderGroup { title: word.clone(), short: word, ..Default::default() })
+                }
+                Sort::Name => folder::named(Group::of_name(&words.names.entry(EntryHandle(row.0)))),
+                Sort::Color => (hue(row) as i32, FolderGroup { icon: swatch(tone(self.color_name(row.0, row.1).as_deref())), ..Default::default() }),
+                Sort::Size => {
+                    let n = blocks(row.0) as i32;
+                    (n, FolderGroup { title: own.invoke_blocks(n), short: n.to_string().into(), ..Default::default() })
+                }
+            };
+            let headings = Headings::of(rows.iter().map(group), sort == Sort::Library);
+            (rows, headings)
         });
+        (self.rows, self.headings) = (rows, headings);
     }
 
-    /// The color chosen for `piece` (its place among its colors): the one chosen on its row, else that of the copy
-    /// the build has placed first, else its first.
-    fn color(&self, draft: &Draft, piece: u16) -> u8 {
-        if let Some(&c) = self.chosen.get(&piece) {
-            return c;
-        }
-        let Some(Some(d)) = &self.data else { return 0 };
-        let placed = grid::placed(draft.content(), draft.side()).into_iter().find(|p| p.piece == piece).and_then(|p| p.color);
-        placed.and_then(|name| d.colors.get(&piece)?.iter().position(|c| *c == name)).unwrap_or(0) as u8
+    /// The name of `piece`'s color `color`.
+    fn color_name(&self, piece: u16, color: u8) -> Option<String> {
+        self.data.as_ref()?.as_ref()?.colors.get(&piece)?.get(color as usize).cloned()
     }
 
-    /// The name of the color chosen for `piece`.
-    fn color_name(&self, draft: &Draft, piece: u16) -> Option<String> {
-        self.data.as_ref()?.as_ref()?.colors.get(&piece)?.get(self.color(draft, piece) as usize).cloned()
+    /// The copies on the board of a row's program in its color, by their places among `parts`.
+    fn copies(&self, parts: &[grid::Placed], (piece, color): (u16, u8)) -> Vec<usize> {
+        let name = self.color_name(piece, color);
+        // (One that names no color is its first.)
+        let same = |p: &grid::Placed| p.piece == piece && if p.color.is_none() { color == 0 } else { p.color == name };
+        parts.iter().enumerate().filter(|(_, p)| same(p)).map(|(i, _)| i).collect()
     }
 
     fn sorted(&self) -> Sort {
@@ -410,9 +434,9 @@ impl Navicust {
         self.relist(shell, draft);
     }
 
-    /// Row `row`'s program in its color chosen.
-    fn row(&self, draft: &Draft, row: usize) -> Option<(u16, u8)> {
-        self.rows.get(row).map(|&piece| (piece, self.color(draft, piece)))
+    /// Row `row`'s program, and its color.
+    fn row(&self, row: usize) -> Option<(u16, u8)> {
+        self.rows.get(row).copied()
     }
 
     /// How many colors `piece` comes in.
@@ -421,30 +445,6 @@ impl Navicust {
             Some(Some(d)) => d.colors.get(&piece).map_or(1, Vec::len).max(1),
             _ => 1,
         }
-    }
-
-    /// Choose color `color` for row `row`'s program: its row and the strip show it, and the next copy taken is of it.
-    fn choose_color(&mut self, shell: &mut Shell, draft: &Draft, row: usize, color: usize) {
-        let Some(&piece) = self.rows.get(row) else { return };
-        if color >= self.colors(piece) {
-            return;
-        }
-        self.chosen.insert(piece, color as u8);
-        self.show_list(shell, draft);
-        self.show_strip(shell, draft);
-    }
-
-    /// C on a program's card: its next color, or its first after its last. Whether the cursor is on a card with colors to
-    /// choose from.
-    fn next_color(&mut self, shell: &mut Shell, draft: &Draft) -> bool {
-        let Some((row, piece)) = self.focused_row(shell).and_then(|row| Some((row, *self.rows.get(row)?))) else { return false };
-        let colors = self.colors(piece);
-        if colors < 2 {
-            return false;
-        }
-        self.choose_color(shell, draft, row, (self.color(draft, piece) as usize + 1) % colors);
-        shell.sound.play(Cue::Cursor);
-        true
     }
 
     /// The board of the build, as the game's data have it.
@@ -531,7 +531,7 @@ impl Navicust {
         draft.pane_problems(&self.fields(draft.content()), false).into_iter().filter(|p| !on_a_piece(p)).collect()
     }
 
-    /// The list: each program in its color chosen, its colors, where that color's part is and how many copies of it
+    /// The list: each program in each of its colors, where that color's part is and how many copies of it
     /// are placed, its name red where the build's problems are about a placed copy; over it, on a phone, what the game's
     /// rules have against the NaviCust, a placed program or the whole (docs/design/app-ui.md §2.66).
     fn show_list(&self, shell: &Shell, draft: &Draft) {
@@ -546,19 +546,17 @@ impl Navicust {
         let rows: Vec<ProgramRow> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
-                .map(|&piece| {
-                    let color = self.color(draft, piece);
-                    let name = d.colors.get(&piece).and_then(|c| c.get(color as usize)).cloned();
+                .map(|&(piece, color)| {
+                    let name = self.color_name(piece, color);
                     // (The ruleset holds a program back whole: each of its colors' parts with it.)
                     let allowed = draft.allows(grid::PIECES_FIELD, piece);
-                    let colors: Vec<ProgramColor> = d.colors.get(&piece).into_iter().flatten().map(|c| ProgramColor { tone: tone(Some(c)) }).collect();
-                    let copies: Vec<&grid::Placed> = parts.iter().filter(|p| p.piece == piece).collect();
+                    let copies: Vec<&grid::Placed> = self.copies(&parts, (piece, color)).into_iter().map(|i| &parts[i]).collect();
                     // (The build's problems are about a placed copy of it: the game's rules', or the ruleset holds it back.)
-                    let flagged = !Navicust::problems(draft, piece).is_empty();
+                    let flagged = !copies.is_empty() && !Navicust::problems(draft, piece).is_empty();
                     // (A copy over the ring is out of bounds: no error, the rules bug it.)
                     let out = copies.iter().any(|p| board.is_some_and(|b| grid::cells(&d.shape(p.piece, p.compressed, p.rotation), (p.x, p.y)).iter().any(|&(x, y)| kind_at(b, x, y) == b'f')));
                     let state = match &self.held {
-                        Some(h) if h.piece == piece => ProgramState::Held,
+                        Some(h) if (h.piece, h.color) == (piece, color) => ProgramState::Held,
                         _ if out => ProgramState::Out,
                         _ if !copies.is_empty() => ProgramState::Placed,
                         // (One the build's ruleset doesn't allow says so in the error red where it isn't
@@ -576,19 +574,19 @@ impl Navicust {
                         plus: d.plus.contains(&piece),
                         state,
                         copies: copies.len() as i32,
-                        colors: ModelRc::new(VecModel::from(colors)),
-                        color: color as i32,
                         flagged,
                         description: Navicust::says(words, piece),
                         shape: ModelRc::new(VecModel::from(shape)),
                         columns,
                         compressed: ModelRc::new(VecModel::from(compressed)),
                         compressed_columns,
+                        ..Default::default()
                     }
                 })
                 .collect()
         });
         view.set_programs(ModelRc::new(VecModel::from(rows)));
+        folder::show_headings!(view, self.headings);
         view.set_problems(draft.pane_line(shell, &self.fields(draft.content()), false).into());
     }
 
@@ -626,7 +624,7 @@ impl Navicust {
     /// placed: compressed where it compresses, unless a copy already placed in its color says otherwise (a save
     /// compresses every copy of a program in one color alike).
     fn take(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
-        let Some((piece, color)) = self.row(draft, row) else { return };
+        let Some((piece, color)) = self.row(row) else { return };
         // (One the build's ruleset holds back isn't taken: the strip says so, docs/design/app-ui.md §2.68.)
         if !draft.allows(grid::PIECES_FIELD, piece) {
             self.notice = Some(shell.ui().global::<BuildWords>().invoke_not_allowed_here().to_string());
@@ -738,13 +736,9 @@ impl Navicust {
         }
     }
 
-    /// The last copy on the board of row `row`'s program: in the color chosen, or in any where none is.
+    /// The last copy on the board of row `row`'s program in its color.
     fn last_copy(&self, draft: &Draft, row: usize) -> Option<usize> {
-        let Some(Some(d)) = &self.data else { return None };
-        let (piece, color) = self.row(draft, row)?;
-        let name = d.colors.get(&piece).and_then(|c| c.get(color as usize)).cloned();
-        let parts = grid::placed(draft.content(), draft.side());
-        parts.iter().rposition(|p| p.piece == piece && p.color == name).or_else(|| parts.iter().rposition(|p| p.piece == piece))
+        self.copies(&grid::placed(draft.content(), draft.side()), self.row(row)?).pop()
     }
 
     /// The piece in hand back where it came from, nothing shown: one picked up off the board goes back on it, one
@@ -971,8 +965,8 @@ impl Navicust {
                 None => (None, false),
             },
             Some(k) if k.id == Control::Programs => {
-                let row = self.row(draft, k.index.max(0) as usize);
-                let placed = row.is_some_and(|(piece, _)| parts.iter().any(|p| p.piece == piece));
+                let row = self.row(k.index.max(0) as usize);
+                let placed = row.is_some_and(|row| !self.copies(&parts, row).is_empty());
                 (row, placed)
             }
             _ => (None, false),
@@ -987,12 +981,11 @@ impl Navicust {
     /// for a placed piece (or a placed program's row) under the cursor.
     fn show_strip(&self, shell: &Shell, draft: &Draft) {
         let (program, on_piece) = self.under_cursor(shell, draft);
-        let hovered = self.hovered.filter(|_| self.held.is_none()).and_then(|r| self.row(draft, r));
+        let hovered = self.hovered.filter(|_| self.held.is_none()).and_then(|r| self.row(r));
         let program = hovered.or(program);
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
         view.set_on_piece(on_piece);
-        view.set_on_colors(self.held.is_none() && self.focused_row(shell).and_then(|r| self.rows.get(r)).is_some_and(|&p| self.colors(p) > 1));
         let fault = program.map(|(piece, _)| draft.line(shell, Navicust::problems(draft, piece).into_iter().chain(self.unplaced(draft)))).unwrap_or_default();
         view.set_fault(fault.into());
         view.set_detail(program.map(|(piece, color)| draft.with_words(shell, |words| self.detail(words, piece, color))).unwrap_or_default());
@@ -1095,12 +1088,8 @@ impl Tab for Navicust {
                     self.pointed(shell, draft, did);
                 }
             }
-            // (A click or a tap on one of a row's colors chooses it alone, as Left and Right do; a click on the row
-            // takes the part. The user first asked that it take the part too, "selecting the color in the ncp editor
-            // should also pick up the ncp", then: "selecting a color on the palette shouldn't pick up the navicust
-            // part actually".)
             Control::ProgramsSort => self.sort_by(shell, draft, choice.max(0) as usize),
-            Control::Color => self.choose_color(shell, draft, index.max(0) as usize, choice.max(0) as usize),
+            Control::LibJump => self.headings.jump(shell, Control::Programs, index),
             _ => {}
         }
     }
@@ -1158,7 +1147,7 @@ impl Tab for Navicust {
                 self.activate(shell, draft, Control::Clear, 0);
                 return true;
             }
-            return key.code == KeyCode::KeyC && self.next_color(shell, draft);
+            return false;
         }
         let bound = shell.bindings.of_key(key.code);
         match key.code {
@@ -1174,7 +1163,7 @@ impl Tab for Navicust {
     /// The piece in hand: the pad's shoulders turn it, its north button compresses it.
     fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: anypad::Button) -> bool {
         if self.held.is_none() {
-            return button == anypad::Button::North && self.next_color(shell, draft);
+            return false;
         }
         match button {
             anypad::Button::LeftShoulder => self.turn(shell, draft, false),
@@ -1211,10 +1200,10 @@ impl Tab for Navicust {
         if self.close_sheet(shell) {
             return true;
         }
-        let Some(piece) = self.held.as_ref().map(|h| h.piece) else { return false };
+        let Some(held) = self.held.as_ref().map(|h| (h.piece, h.color)) else { return false };
         self.put_away(shell, draft);
         if !shell.scale.phone
-            && let Some(row) = self.rows.iter().position(|&p| p == piece)
+            && let Some(row) = self.rows.iter().position(|&row| row == held)
         {
             shell.nav.focus(Control::Programs, row as i32);
         }

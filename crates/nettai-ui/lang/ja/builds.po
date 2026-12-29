@@ -297,10 +297,6 @@ msgstr "コマンドライン"
 msgid "Plus part"
 msgstr "プラスパーツ"
 
-# On a program's card: C goes on to its next color, whose part Enter takes.
-msgid "Color"
-msgstr "カラー選択"
-
 # ---- The Patch cards tab.
 
 msgid "Add"
@@ -657,3 +653,11 @@ msgstr "{}のプログラム"
 
 msgid "{} of {} partners"
 msgstr "パートナー {}/{}"
+
+# The NaviCust's list's groups: its plus parts, and its programs by how many blocks they are.
+msgid "Plus parts"
+msgstr "プラスパーツ"
+
+msgid "{n} block"
+msgid_plural "{n} blocks"
+msgstr[0] "{n}マス"

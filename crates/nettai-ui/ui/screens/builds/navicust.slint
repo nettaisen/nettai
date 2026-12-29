@@ -10,25 +10,7 @@ export global NavicustWords {
     // (The footer says what the keys do where the cursor is: on a placed piece, Del takes it off; on a placed
     // program's row, Enter takes another copy and Del takes the last one off; with a piece in hand, Back puts it
     // away into the list.)
-    out property <[Hint]> hints: NavicustView.holding ? (NavicustView.held-compresses ? self.holding-hints : self.holding-hints-one) : NavicustView.on-colors ? (NavicustView.on-piece ? self.color-row-hints : self.color-hints) : NavicustView.on-piece ? (NavicustView.in-list ? self.row-hints : self.piece-hints) : self.hints-at-rest;
-    // (On the card of a program with colors to choose from, C goes to the next.)
-    property <[Hint]> color-hints: [
-        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
-        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Take") },
-        { key: "C", pad: PadButton.north, text: @tr("Color") },
-        { key: "X", pad: PadButton.none, text: @tr("Clear") },
-        { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Tab") },
-        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-    ];
-    property <[Hint]> color-row-hints: [
-        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
-        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Take") },
-        { key: "C", pad: PadButton.north, text: @tr("Color") },
-        { key: "Del", pad: Shell.pad-delete, text: @tr("Take off") },
-        { key: "X", pad: PadButton.none, text: @tr("Clear") },
-        { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Tab") },
-        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-    ];
+    out property <[Hint]> hints: NavicustView.holding ? (NavicustView.held-compresses ? self.holding-hints : self.holding-hints-one) : NavicustView.on-piece ? (NavicustView.in-list ? self.row-hints : self.piece-hints) : self.hints-at-rest;
     property <[Hint]> hints-at-rest: [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: NavicustView.in-list ? @tr("Take") : @tr("Pick up") },
@@ -69,6 +51,12 @@ export global NavicustWords {
     out property <string> status: @tr("{n} program" | "{n} programs" % NavicustView.placed);
     // The list's sorts, for its select.
     out property <[string]> sorts: Words.program-sorts;
+    // The list's groups in its library order, and by size.
+    out property <string> programs: @tr("Programs");
+    out property <string> plus-parts: @tr("Plus parts");
+    public pure function blocks(n: int) -> string {
+        return @tr("{n} block" | "{n} blocks" % n);
+    }
     // What CLEAR asks before it takes every program off.
     out property <string> clear-question: @tr("Clear the NaviCust?");
 

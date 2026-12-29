@@ -108,7 +108,7 @@ export component BuildsScreen inherits Page {
     // (A phone's header leaves the game out. A build has no version: docs/design/versions.md §3.3.)
     game: !Theme.phone;
     hints: BuildsView.shown == EditorTab.navi ? NaviWords.hints : BuildsView.shown == EditorTab.folder ? FolderWords.hints : BuildsView.shown == EditorTab.navicust ? NavicustWords.hints : BuildsView.shown == EditorTab.patch-cards ? PatchCardsWords.hints : BuildsView.shown == EditorTab.party ? PartyWords.hints : AutoBattleWords.hints;
-    status: BuildsView.shown == EditorTab.navi ? NaviWords.status : BuildsView.shown == EditorTab.folder ? FolderWords.status : BuildsView.shown == EditorTab.navicust ? NavicustWords.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsWords.status : BuildsView.shown == EditorTab.party ? PartyWords.status : AutoBattleWords.status;
+    status: BuildsView.shown == EditorTab.navi ? "" : BuildsView.shown == EditorTab.folder ? FolderWords.status : BuildsView.shown == EditorTab.navicust ? NavicustWords.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsWords.status : BuildsView.shown == EditorTab.party ? PartyWords.status : AutoBattleWords.status;
 
     // The tab bar, flush under the header, and the tab chosen.
     Rule {

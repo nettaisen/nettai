@@ -939,7 +939,7 @@ Each is settled unless the user changes it.
       over its word (SHAPE, COMPRESSED; 形, 圧縮時), its name in its color, the game's description, and its colors
       (Colors, カラー) with the chosen one outlined; a card, its number, name, MB or slot, and its lines, bugs purple.
       No game's data has a description of a patch card (the cards' screens list their effects), so a card has none.
-    - *A program once:* the NaviCust's list has each program once, in its color chosen; where it has more than one
+    - *A program once* (taken back 2026-12-29: a card for each color, §6 Builds)*:* the NaviCust's list has each program once, in its color chosen; where it has more than one
       color, its row shows them as small boxes before its state, the chosen one outlined (the footer: ←→ Color). Left
       and Right on the row (the pad's too) choose the one before or after, and past the first or the last the focus
       moves on as ever; a click or a tap on a box chooses it. Enter (a click on the row) takes that color's part. The
@@ -2390,8 +2390,9 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   continues, stuff still animates"): its music going on, its background and its panels' animations moving on,
   no PAUSED banner, the dummy in view (§2.57, "One hold, everywhere"). Three tabs, DUMMY, BATTLE and STAGE (the user's
   pick from mockups, 2026-12-29: "i like A with 3 tabs"; the pad's shoulders or A and S switch them), each short enough
-  to need no scrolling on a desktop. A row is a label and its control, changed at once: a setting of a few values has a
-  cell for each, HP and Emotion two steppers, a list a dropdown (on a phone the label over the control):
+  to need no scrolling on a desktop. A row is a label and its control, changed at once, the controls Settings' own: a
+  setting of two or three values a switch, HP and Emotion two steppers, a list (Action's too) a dropdown (on a phone the
+  label over the control); each is heard as it changes:
   - Dummy: Dummy's build (§2.57: a dropdown of the game's builds that can be played, the player's own at first;
     a change starts the set over with the dummy on it, the menu staying open, as an arena's does), and beside it
     EDIT, a button that opens the dummy's build in Builds' editor (its Back ‹ PRACTICE);
@@ -2418,10 +2419,11 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
     the practice ui so settings that are player/dummy are in a 2 column view rather than sequentially"; they were
     Your HP and Dummy's HP, a row each); Custom gauge (normal, always full), Chip draw (shuffled, folder order),
     Input display (a group of its own, Display, until §2.56), Input delay
-  - RESUME, REDEAL, RESTART, EXIT (§2.40; since §2.57 back to PLAY, the build still chosen; no QUIT TO MENU). Restart is
+  - RESUME, REDEAL, RESTART, SETTINGS, EXIT (§2.40; since §2.57 back to PLAY, the build still chosen; no QUIT TO MENU). Restart is
     also R or the pad's top button. REDEAL shuffles the player's whole folder anew and deals from it (the user: "practice
     mode should give me an option to redeal my chips"): a custom screen up opens again on the new hand, in the fight one
-    opens for it, and with OK chosen it is once the fight is on.
+    opens for it, and with OK chosen it is once the fight is on. SETTINGS opens the match menu's SETTINGS page in the
+    panel, with CONTROLS on it (the user: "being able to open settings in practice like you can in real netbattle").
 
 ### Builds
 A build's editor, and what any screen shows of a build. The builds themselves are Play's (§2.50, §2.52): + NEW
@@ -2525,10 +2527,12 @@ DUPLICATE and DELETE.
   (the colors the game's rules place without a bug) each a color placed, in the order placed, or empty, the colors past
   them spilling out of its frame (the color bug; §2.76), and at its end CLEAR (§2.72), which takes every placed program off
   the board, asked first (X; §2.71). At the right the programs, a card each: its color at its edge, its shape as it is taken
-  (compressed where it compresses) and small its other one, its name, what it does, its colors as small boxes where it has
-  more than one, how many are placed at its corner; C chooses the color of the card under the cursor (§2.72). One the
+  (compressed where it compresses) and small its other one, its name, what it does, how many are placed at its corner; a program is there in each of its colors, as a chip is in each of its
+  codes (the user: "navicust pieces should probably be split out by color just like chips by code", taking back §2.64's
+  once each and the color boxes). One the
   ruleset holds back is dim and says "Not allowed" (§2.68); its name is in the error red where a placed copy has a problem
-  (§2.66). They are searched, and sorted by the library's order, the name, the color or the size. The command line is marked three ways: a line above and below its whole row that runs over
+  (§2.66). They are searched, and sorted by the library's order (the programs, then the plus parts), the name, the color or the size, in groups with the
+  Folder's rail. The command line is marked three ways: a line above and below its whole row that runs over
   placed pieces, an arrow at each end outside the grid, and a tint in its empty cells. EXE6's board has a white
   outline at its edge, a hatched ring outside it, and no cells at the corners. Arrows move the piece in hand, A and
   S turn it, C compresses or uncompresses it (in place, turned as it is: "rotating the ncp on compression is so
@@ -2562,6 +2566,9 @@ DUPLICATE and DELETE.
   card names, and Enter puts it there, in place of the card that slot held; so does a drag of it onto the slots, and a
   slot's card dragged onto the library is taken out (it can move to no other slot). On a phone the installed cards have the
   page and the library is a sheet, two across.
+- **The libraries' groups and rails:** every tab's library is in groups by its sort with the Folder's rail beside it (the
+  user: "you should add rails for all the scrollers in the editor"): the patch cards by ten numbers, letter, or MB (EXE4:
+  slot); auto battle's as the Folder's; the party's programs by letter or slots. One group alone has no heading or rail.
 - **The mouse on the build's lists** (§2.37, §2.38, §2.64): the pointer on a row shows what it holds in the strip,
   the focus staying where it is; a click marks a row (a folder's entry, a patch card or slot, an
   auto battle place) and removes nothing; a right click takes out what it holds; a row

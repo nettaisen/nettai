@@ -19,6 +19,10 @@ export global PartyWords {
     out property <string> status: @tr("{} of {} partners", PartyView.partners, PartyView.room);
     // The library's sorts, for its select.
     out property <[string]> sorts: Words.party-program-sorts;
+    // A group of the programs by their slots.
+    public pure function slots(n: int) -> string {
+        return Words.blocks-word(n);
+    }
     // CLEAR's question (docs/design/app-ui.md §2.71).
     out property <string> clear-question: @tr("Clear the party?");
     // Why a navi can't go into the slot: it is in the party already.

@@ -505,8 +505,6 @@ enum Point {
     Middle(Control, f32),
     /// The first auto battle place shown that holds a chip.
     Filled,
-    /// The box of color `color` at the foot of program card `row`.
-    Color(i32, i32),
 }
 
 /// One of the probe's pointer events: the left button pressed or let go, the pointer moved (no button held unless
@@ -625,7 +623,6 @@ fn locate(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, point: Point) -> Op
         }
         Point::Row(r) => rect(Control::Programs, r).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         // (Each box 22 wide, from 98 in, their middle 18 over the card's foot: navicust.slint's ProgramCardView.)
-        Point::Color(row, color) => rect(Control::Programs, row).map(|r| slint::LogicalPosition::new(r.x + 98.0 + 22.0 * color as f32 + 11.0, r.y + r.h - 18.0)),
         Point::Off => rect(Control::Programs, 0).map(|r| slint::LogicalPosition::new(r.x - 40.0, r.y + if app.borrow().shell.scale.handheld() { 200.0 } else { 400.0 })),
         Point::Control(id, i) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         Point::Below(id, i, dy) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
@@ -1133,56 +1130,92 @@ fn hover(id: Control, index: i32) -> Step {
     })
 }
 
-/// A program of the NaviCust's list with colors to choose from (each program is in the list once: the user, "deduppe
-/// navicust program parts in the list and then have you select by color"): the cursor on its row (the footer's
-/// Color), C choosing its second color (the row's and the strip's), and Enter taking that color's part in hand,
-/// put away after; then a click on its last color's box, which chooses it alone (`color-clicked`).
+/// The rail beside each tab's library by name (the party's by slots: its programs' names begin alike): a press of its
+/// second group takes the cursor to that group's first card.
+fn rails(add: &mut dyn FnMut(u64, Step), shot: Shot) {
+    let tabs = [
+        (EditorTab::Navicust, Control::ProgramsSort, Control::Programs, "tabs-rail-navicust", 1),
+        (EditorTab::PatchCards, Control::LibSort, Control::LibRows, "tabs-rail-cards", 1),
+        (EditorTab::AutoBattle, Control::LibSort, Control::LibRows, "tabs-rail-auto", 1),
+        (EditorTab::Party, Control::LibSort, Control::LibRows, "tabs-rail-party", 2),
+    ];
+    for (tab, sort, list, name, by) in tabs {
+        let there = move |ui: &nettai_ui::AppWindow| ui.global::<BuildsView>().get_shown() == tab;
+        add(SETTLE, to_tab(tab));
+        add(SETTLE, screen(move |s, shell| {
+            if there(&shell.ui()) {
+                s.choose(shell, sort, 0, by);
+            }
+        }));
+        add(SETTLE, screen(move |s, shell| {
+            if there(&shell.ui()) {
+                s.choose(shell, Control::LibJump, 1, 0);
+            }
+        }));
+        shot(add, name, Pair::None);
+        add(SETTLE, expect(move |ui, app| {
+            let starts = match tab {
+                EditorTab::Navicust => ui.global::<NavicustView>().get_starts(),
+                EditorTab::PatchCards => ui.global::<nettai_ui::PatchCardsView>().get_starts(),
+                EditorTab::AutoBattle => ui.global::<nettai_ui::AutoBattleView>().get_starts(),
+                _ => ui.global::<nettai_ui::PartyView>().get_starts(),
+            };
+            let start = starts.row_data(1);
+            let at = app.shell.nav.focused().filter(|k| k.id == list).map(|k| k.index);
+            (there(ui) && (start.is_none() || at != start)).then(|| format!("{name}: the rail's second group starts at {start:?}, and the cursor is at {at:?}"))
+        }));
+        add(SETTLE, screen(move |s, shell| {
+            if there(&shell.ui()) {
+                s.choose(shell, sort, 0, 0);
+            }
+        }));
+    }
+}
+
+/// The NaviCust's list has a program's part in each of its colors, as the folder's has a chip in each of its codes: by
+/// color each color's parts are together, under one heading; and the second color of a program taken in hand is that
+/// color's, its card the one Back's cursor comes to.
 fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::Navicust));
-    // (The row, and how many colors it has.)
-    let at: Rc<RefCell<(i32, i32)>> = Rc::new(RefCell::new((-1, 0)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::ProgramsSort, 0, 2)));
+    shot(add, "tabs-navicust-by-color", Pair::None);
+    add(SETTLE, expect(|ui, _| {
+        let mut tones: Vec<slint::Color> = programs_of(ui).iter().map(|r| r.tone).collect();
+        tones.dedup();
+        let groups = ui.global::<NavicustView>().get_groups().row_count();
+        let mut each = tones.clone();
+        each.sort_by_key(|c| c.as_argb_encoded());
+        each.dedup();
+        (each.len() != tones.len() || groups != tones.len()).then(|| format!("by color: {} runs of {} colors, in {groups} groups", tones.len(), each.len()))
+    }));
+    // (The card of a program's second color, in the library's order.)
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::ProgramsSort, 0, 0)));
+    let at: Rc<RefCell<i32>> = Rc::new(RefCell::new(-1));
     let kept = at.clone();
     add(SETTLE, Box::new(move |ui, app, tour| {
         if tour.passing.get() {
             return;
         }
         let rows = programs_of(ui);
-        let Some(at) = rows.iter().position(|r| r.colors.row_count() > 1) else { return tour.key_wrong("no program has two colors".into()) };
-        *kept.borrow_mut() = (at as i32, rows[at].colors.row_count() as i32);
-        app.borrow_mut().shell.nav.focus(Control::Programs, at as i32);
-    }));
-    shot(add, "tabs-navicust-colors", Pair::None);
-    add(SETTLE, key(KeyCode::KeyC, "c"));
-    shot(add, "tabs-navicust-color-chosen", Pair::None);
-    add(SETTLE, expect(|ui, app| {
-        let at = app.shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index)?;
-        let row = programs_of(ui).get(at as usize).cloned()?;
-        (row.color != 1).then(|| format!("C on a program's card with colors: its color is {}, not the second", row.color))
+        let Some(second) = rows.windows(2).position(|r| r[0].name == r[1].name && r[0].tone != r[1].tone).map(|i| i as i32 + 1) else {
+            return tour.key_wrong("no program has two colors".into());
+        };
+        *kept.borrow_mut() = second;
+        app.borrow_mut().shell.nav.focus(Control::Programs, second);
     }));
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-navicust-color-held", Pair::None);
-    add(SETTLE, act(Action::Back));
-    // A click on the row's last color: it is chosen, and nothing taken (the user: "selecting a color on the palette
-    // shouldn't pick up the navicust part actually").
-    for (wait, ev) in [(SETTLE, Ev::Press as fn(Point) -> Ev), (40, Ev::Release)] {
-        let at = at.clone();
-        add(wait, hand_at(move |_, _| {
-            let (row, colors) = *at.borrow();
-            (row >= 0 && colors > 1).then_some(Point::Color(row, colors - 1))
-        }, ev));
-    }
-    shot(add, "tabs-navicust-color-clicked", Pair::None);
+    let held = at.clone();
     add(SETTLE, expect(move |ui, _| {
-        let (row, colors) = *at.borrow();
         let view = ui.global::<NavicustView>();
-        let chosen = programs_of(ui).get(row.max(0) as usize).map(|r| r.color);
-        (view.get_holding() || chosen != Some(colors - 1)).then(|| format!("a click on row {row}'s last color: holding {}, its color {chosen:?}", view.get_holding()))
+        let tone = programs_of(ui).get((*held.borrow()).max(0) as usize)?.tone;
+        (!view.get_holding() || view.get_held_tone() != tone).then(|| "Enter on a program's second color: its part isn't in hand in that color".into())
     }));
-    // (Put away: Back with nothing in hand would leave the editor.)
-    add(SETTLE, Box::new(|ui, app, _| {
-        if ui.global::<NavicustView>().get_holding() {
-            app.borrow_mut().act(Action::Back);
-        }
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, expect(move |_, app| {
+        let row = *at.borrow();
+        let app = app.shell.nav.focused();
+        (app.as_ref().is_none_or(|k| k.id != Control::Programs || k.index != row)).then(|| format!("Back with a program's second color in hand: the cursor isn't on its card, {row}, but {app:?}"))
     }));
 }
 
@@ -1213,7 +1246,7 @@ fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, out_of_library());
     add(SETTLE, focus(Control::Card, 0));
-    add(SETTLE, hover(Control::LibRows, 6));
+    add(SETTLE, hover(Control::LibRows, 3));
     shot(add, "tabs-hover-card", Pair::None);
     add(SETTLE, expect(|_, app| focus_on(app, Control::Card, 0)));
     // (The cursor on the empty row after the build's cards, the pointer on the first.)
@@ -1836,6 +1869,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: Shot, _lang: &'static 
         clicks(add, shot);
         hovers(add, shot);
         program_colors(add, shot);
+        rails(add, shot);
     }
     drags(add, shot, size == "phone");
     folder(add, shot, size == "phone");

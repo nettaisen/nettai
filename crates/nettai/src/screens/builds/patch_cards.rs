@@ -46,6 +46,7 @@ use crate::builds::cards::{self, Card};
 use crate::builds::edit::{self, ListEdit};
 use crate::builds::grid;
 use crate::input::{Action, KeyPress};
+use crate::screens::builds::folder::{self, Headings};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -56,6 +57,7 @@ use nettai_match::build::{Budget, Checked, EntryRefusal};
 use nettai_match::facts::Stated;
 use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
+use tayne_battlenetwork::folder::Group;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
@@ -116,6 +118,8 @@ pub struct PatchCards {
     row: usize,
     search: String,
     sort: usize,
+    /// The library's groups by its sort.
+    headings: Headings,
     descending: bool,
     described: Option<Described>,
     /// The row the pointer is on, which the strip describes in its place (`editor::hover`).
@@ -259,6 +263,30 @@ impl PatchCards {
             found.into_iter().map(|f| f.2).collect()
         });
         self.rows = rows;
+        let sort = SORTS[self.sort.min(SORTS.len() - 1)];
+        let own = slots.as_ref().filter(|s| s.field == FIELD);
+        self.headings = draft.with_words(shell, |words| {
+            let group = |(h, _): &Card| match sort {
+                Sort::Number => folder::named(match draft.kit.card_number(content.defs.entry(*h).id()) {
+                    Some(n) => {
+                        let from = n as i32 / 10 * 10;
+                        Group { key: from, title: format!("{:03}–{:03}", from.max(1), from + 9), short: from.max(1).to_string() }
+                    }
+                    None => Group { key: -1, title: "–".into(), short: "–".into() },
+                }),
+                Sort::Name => folder::named(Group::of_name(&words.names.entry(*h))),
+                Sort::Cost => folder::named(match (own, budget) {
+                    (Some(s), _) => {
+                        let slot = s.own(content, *h);
+                        let name = slot.and_then(|n| s.name(n)).unwrap_or("–").to_string();
+                        Group { key: slot.map_or(-1, |n| n as i32), title: name.clone(), short: name }
+                    }
+                    (_, Some(b)) => Group::of_megabytes(b.cost_of(content, *h) as i32),
+                    _ => Group::of_megabytes(0),
+                }),
+            };
+            Headings::of(self.rows.iter().map(group), false)
+        });
     }
 
     /// A card as a row shows it (none: an empty row or slot).
@@ -398,6 +426,7 @@ impl PatchCards {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         view.set_rows(PatchCards::printed(shell, draft, self.rows.iter().cloned().map(Some).zip(rows)));
+        folder::show_headings!(view, self.headings);
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -822,6 +851,7 @@ impl Tab for PatchCards {
 
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
+            Control::LibJump => self.headings.jump(shell, Control::LibRows, index),
             Control::LibSort => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);

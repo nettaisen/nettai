@@ -102,8 +102,6 @@ pub struct Folder {
     refused: i32,
     /// The library's card being dragged into the folder, as its ghost shows it.
     ghost: Option<FolderChip>,
-    /// The UI has been told how the library's cards are laid out (`connect`).
-    laid: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -164,6 +162,100 @@ pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHa
     }
 }
 
+/// A list's groups by its sort (`FolderView.groups` and the like): each one's heading and first row. A list of one group,
+/// or of more than can be told apart, has none.
+#[derive(Default)]
+pub(super) struct Headings {
+    pub groups: Vec<FolderGroup>,
+    pub starts: Vec<i32>,
+    /// The rail has a word for each.
+    pub words: bool,
+}
+
+impl Headings {
+    /// Of rows whose groups are `rows`: what tells each from the next, and its heading.
+    pub fn of(rows: impl IntoIterator<Item = (i32, FolderGroup)>, words: bool) -> Headings {
+        let mut made = Headings { words, ..Default::default() };
+        let mut last = None;
+        for (at, (key, group)) in rows.into_iter().enumerate() {
+            if last != Some(key) {
+                last = Some(key);
+                made.groups.push(group);
+                made.starts.push(at as i32);
+            }
+            made.groups.last_mut().expect("just pushed").count += 1;
+        }
+        if (2..=MOST_GROUPS).contains(&made.groups.len()) { made } else { Headings::default() }
+    }
+
+    /// A press of the rail at group `at`: the focus on its first row in `list`, its heading at the top.
+    pub fn jump(&self, shell: &mut Shell, list: Control, at: i32) {
+        if let Some(&row) = usize::try_from(at).ok().and_then(|at| self.starts.get(at)) {
+            shell.nav.focus_at_top(list, row, HEADING);
+        }
+    }
+}
+
+/// Tell the UI how a library's cards in groups are laid out, which every tab's library asks as it draws.
+pub(crate) fn lay_out(ui: &nettai_ui::AppWindow) {
+    let view = ui.global::<FolderView>();
+    view.on_lines(|columns, starts, count| {
+        let lines = shared::lines(columns, starts.iter().collect(), count);
+        ModelRc::new(VecModel::from_iter(lines.iter().enumerate().map(|(above, l)| FolderLine { first: l.first, count: l.count, group: l.group, begins: l.begins, above: above as i32 })))
+    });
+    view.on_group_at(|columns, starts, count, down, pitch, heading| shared::group_at(columns, starts.iter().collect(), count, down, pitch, heading));
+}
+
+/// How tall a group's heading is.
+const HEADING: f32 = 30.0;
+
+/// Tell a list's view (`NavicustView`, `PatchCardsView`, ...) its [`Headings`]. (Its first rows only where they changed:
+/// they lay out every card.)
+macro_rules! show_headings {
+    ($view:expr, $headings:expr) => {{
+        let (view, headings): (_, &$crate::screens::builds::folder::Headings) = (&$view, &$headings);
+        let starts = if headings.starts.is_empty() { vec![0] } else { headings.starts.clone() };
+        view.set_groups(slint::ModelRc::new(slint::VecModel::from(headings.groups.clone())));
+        if !slint::Model::iter(&view.get_starts()).eq(starts.iter().copied()) {
+            view.set_starts(slint::ModelRc::new(slint::VecModel::from(starts)));
+        }
+        view.set_jump_words(headings.words);
+        view.set_headed(!headings.groups.is_empty());
+    }};
+}
+pub(super) use show_headings;
+
+/// A group as its heading and the rail say it.
+pub(super) fn named(group: Group) -> (i32, FolderGroup) {
+    (group.key, FolderGroup { title: group.title.into(), short: group.short.into(), ..Default::default() })
+}
+
+/// The order of the chips' classes in a library's own order, the dark chips last. (A game's library lists its extra chips
+/// after the others, in classes of their own again.)
+pub(super) fn class_rank(content: &Content, chip: ChipHandle) -> i32 {
+    match content.chip(chip) {
+        record if record.flags.contains(ChipFlags::DARK) => i32::MAX,
+        record => record.class as i32,
+    }
+}
+
+/// The group a chip is in by a library's sort: what tells it from the next, its heading, and what the rail has for it.
+pub(super) fn chip_group(words: &Words, say: &nettai_ui::BuildWords, sort: Sort, chip: FolderChip) -> (i32, FolderGroup) {
+    let record = words.names.content.chip(chip.id);
+    match sort {
+        Sort::Library => {
+            let dark = record.flags.contains(ChipFlags::DARK);
+            let class = say.invoke_class(kind(record.class), dark);
+            (if dark { -1 } else { record.class as i32 }, FolderGroup { title: class.clone(), short: class, ..Default::default() })
+        }
+        Sort::Name => named(Group::of_name(&words.names.chip_short(chip.id))),
+        Sort::Code => named(Group::of_letter(chip.code.letter())),
+        Sort::Mb => named(Group::of_megabytes(record.mb as i32)),
+        Sort::Element => (record.family.0 as i32, FolderGroup { icon: words.kit.pictures.chip_element(chip.id, words.element), ..Default::default() }),
+        Sort::Attack => named(Group::of_damage(record.damage as i32)),
+    }
+}
+
 impl Folder {
     /// Ask the rules of the folder again.
     fn ask(&mut self, draft: &mut Draft) {
@@ -177,20 +269,10 @@ impl Folder {
         }
     }
 
-    /// What the UI asks of the tab as it draws: a chip's picture, and how the library's cards are laid out.
-    fn connect(&mut self, shell: &Shell, draft: &Draft) {
+    /// What the UI asks of the tab as it draws: a chip's picture.
+    fn connect(&self, shell: &Shell, draft: &Draft) {
         // (The folder's first, then the library's in its order: what is seen first.)
         draft.connect_chips(shell, self.lines.iter().map(|l| l.chip.id).chain(self.chips.iter().map(|c| c.chip)));
-        if std::mem::replace(&mut self.laid, true) {
-            return;
-        }
-        let ui = shell.ui();
-        let view = ui.global::<FolderView>();
-        view.on_lines(|columns, starts, count| {
-            let lines = shared::lines(columns, starts.iter().collect(), count);
-            ModelRc::new(VecModel::from_iter(lines.iter().enumerate().map(|(above, l)| FolderLine { first: l.first, count: l.count, group: l.group, begins: l.begins, above: above as i32 })))
-        });
-        view.on_group_at(|columns, starts, count, down, pitch, heading| shared::group_at(columns, starts.iter().collect(), count, down, pitch, heading));
     }
 
     /// The library's cards, as sorted and searched.
@@ -210,34 +292,13 @@ impl Folder {
         });
         // (Each class once: a game's library lists its extra chips after the others, in classes of their own again.)
         if SORTS.get(self.sort) == Some(&Sort::Library) {
-            let class = |chip: &FolderChip| match content.chip(chip.id) {
-                record if record.flags.contains(ChipFlags::DARK) => i32::MAX,
-                record => record.class as i32,
-            };
+            let class = |chip: &FolderChip| class_rank(content, chip.id);
             match self.descending {
                 true => self.rows.sort_by_key(|chip| std::cmp::Reverse(class(chip))),
                 false => self.rows.sort_by_key(class),
             }
         }
         self.row = self.row.min(self.rows.len().saturating_sub(1));
-    }
-
-    /// The group a card is in by the library's sort: what tells it from the next, its heading, and what the rail has for it.
-    fn group(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip) -> (i32, FolderGroup) {
-        let record = words.names.content.chip(chip.id);
-        let named = |group: Group| (group.key, FolderGroup { title: group.title.into(), short: group.short.into(), ..Default::default() });
-        match SORTS[self.sort.min(SORTS.len() - 1)] {
-            Sort::Library => {
-                let dark = record.flags.contains(ChipFlags::DARK);
-                let class = say.invoke_class(kind(record.class), dark);
-                (if dark { -1 } else { record.class as i32 }, FolderGroup { title: class.clone(), short: class, ..Default::default() })
-            }
-            Sort::Name => named(Group::of_name(&words.names.chip_short(chip.id))),
-            Sort::Code => named(Group::of_letter(chip.code.letter())),
-            Sort::Mb => named(Group::of_megabytes(record.mb as i32)),
-            Sort::Element => (record.family.0 as i32, FolderGroup { icon: words.kit.pictures.chip_element(chip.id, words.element), ..Default::default() }),
-            Sort::Attack => named(Group::of_damage(record.damage as i32)),
-        }
     }
 
     /// A chip in a code, as a card or a line shows it.
@@ -327,7 +388,7 @@ impl Folder {
                 .iter()
                 .enumerate()
                 .map(|(i, &row)| {
-                    let (key, group) = self.group(words, &say, row);
+                    let (key, group) = chip_group(words, &say, SORTS[self.sort.min(SORTS.len() - 1)], row);
                     if groups.last().is_none_or(|(last, _)| *last != key) {
                         groups.push((key, group));
                         starts.push(i as i32);
@@ -853,7 +914,7 @@ impl Tab for Folder {
                 self.in_library = true;
                 self.row = row.max(0) as usize;
                 shell.ui().global::<FolderView>().set_in_library(true);
-                let heading = if choice == 0 { 30.0 } else { 60.0 };
+                let heading = if choice == 0 { HEADING } else { 60.0 };
                 shell.nav.focus_at_top(Control::LibRows, row, heading);
             }
             // A line dragged: where it would land; let go there, it moves (over the library, it is taken out; elsewhere

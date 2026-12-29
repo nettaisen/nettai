@@ -32,11 +32,12 @@ use crate::builds::auto::{self, AutoBattle as Data, Edit, Entry, Holds};
 use crate::builds::words::kind;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
-use crate::screens::builds::folder;
+use crate::screens::builds::folder::{self, Headings};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
 use nettai_battle::content::ChipCode;
+use nettai_battle::custom::FolderChip;
 use nettai_content_api::ChipHandle;
 use nettai_match::build::{self, ChipInfo, Sort};
 use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipDetail, EditorTab, FolderCard, PlaceBox, PlaceList};
@@ -64,6 +65,8 @@ pub struct AutoBattle {
     row: usize,
     search: String,
     sort: usize,
+    /// The library's groups by its sort.
+    headings: Headings,
     descending: bool,
     /// The library's chips, what the places they are offered for hold, and its rows as sorted and searched (a row a
     /// chip).
@@ -203,6 +206,20 @@ impl AutoBattle {
             let found: Vec<ChipInfo> = self.chips.iter().filter(|c| words.names.chip_found(c.chip, &wanted)).cloned().collect();
             build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip_short(chip)).into_iter().map(|c| c.id).collect()
         });
+        // (Each class once, as the folder's library has them.)
+        if SORTS.get(self.sort) == Some(&Sort::Library) {
+            match self.descending {
+                true => self.rows.sort_by_key(|&chip| std::cmp::Reverse(folder::class_rank(&content, chip))),
+                false => self.rows.sort_by_key(|&chip| folder::class_rank(&content, chip)),
+            }
+        }
+        let ui = shell.ui();
+        let say = ui.global::<BuildWords>();
+        let sort = SORTS[self.sort.min(SORTS.len() - 1)];
+        self.headings = draft.with_words(shell, |words| {
+            let group = |&id: &ChipHandle| folder::chip_group(words, &say, sort, FolderChip { id, code: ChipCode::ASTERISK });
+            Headings::of(self.rows.iter().map(group), sort == Sort::Library)
+        });
     }
 
     /// The library's row under the cursor is the chip the place being filled holds (Confirm takes it out again).
@@ -230,6 +247,7 @@ impl AutoBattle {
         });
         view.set_plain(self.rows.first().is_some_and(|&h| draft.content().chip(h).class == nettai_battle::content::ChipClass::ProgramAdvance));
         view.set_chips(ModelRc::new(VecModel::from(cards)));
+        folder::show_headings!(view, self.headings);
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -630,6 +648,7 @@ impl Tab for AutoBattle {
 
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
         match id {
+            Control::LibJump => self.headings.jump(shell, Control::LibRows, index),
             Control::LibSort => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);

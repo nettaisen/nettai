@@ -600,15 +600,15 @@ component ChipLine inherits Rectangle {
         Close { }
     }
 
-    for tag[i] in (root.chip.regular ? 1 : 0) + root.chip.tags: Rectangle {
+    for tag[i] in (root.chip.regular ? 1 : 0) + (root.chip.tags > 0 ? 1 : 0): Rectangle {
         property <bool> regular: root.chip.regular && i == 0;
         x: i * 25px;
         y: 0;
-        width: 24px;
+        width: !self.regular && root.chip.tags > 1 ? 34px : 24px;
         height: 12px;
         background: self.regular ? Theme.reg : Theme.tag;
         Text {
-            text: parent.regular ? "REG" : "TAG";
+            text: parent.regular ? "REG" : root.chip.tags > 1 ? "TAG×\{root.chip.tags}" : "TAG";
             color: Theme.action-ink;
             font-family: Theme.display;
             font-size: 10px;

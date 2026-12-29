@@ -38,6 +38,7 @@ use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::party::{FIELD, Partner, Shape, partners, tone, write};
 use crate::input::Action;
 use crate::screens::builds::editor::{self, Draft, Tab};
+use crate::screens::builds::folder::{self, Headings};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
@@ -45,8 +46,9 @@ use nettai_content_api::{EntryHandle, NaviHandle, Registry};
 use nettai_match::build::{Budget, Checked, EntryRefusal, NamedStat, Stat};
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, EditorTab, PartnerCard, PartyFace, PartyPlace, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, StatLine};
+use nettai_ui::{BuildWords, EditorTab, FolderGroup, PartnerCard, PartyFace, PartyPlace, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, StatLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use tayne_battlenetwork::folder::Group;
 
 /// PARTY's list of slots, and the library's programs and navis.
 const SLOTS: Control = Control::Slots;
@@ -243,6 +245,8 @@ pub struct Party {
     library: Vec<EntryHandle>,
     shown_programs: Vec<EntryHandle>,
     listing: Listing,
+    /// The library's groups by its sort.
+    headings: Headings,
     refused: i32,
     /// The focused thing, and the one under the pointer, of which something is said in its place.
     described: Option<Described>,
@@ -450,6 +454,14 @@ impl Party {
         if descending {
             found.reverse();
         }
+        let ui = shell.ui();
+        let own = ui.global::<PartyWords>();
+        let group = |(name, slots, _): &(String, u32, EntryHandle)| match SORTS[sort.min(SORTS.len() - 1)] {
+            Sort::Library => (0, FolderGroup::default()),
+            Sort::Name => folder::named(Group::of_name(name)),
+            Sort::Blocks => (*slots as i32, FolderGroup { title: own.invoke_slots(*slots as i32), short: slots.to_string().into(), ..Default::default() }),
+        };
+        self.headings = Headings::of(found.iter().map(group), false);
         self.shown_programs = found.into_iter().map(|f| f.2).collect();
     }
 
@@ -468,6 +480,7 @@ impl Party {
             Ok(()) => {}
             Err(rows) => view.set_rows(rows),
         }
+        folder::show_headings!(view, self.headings);
         match in_place(&view.get_navis(), faces) {
             Ok(()) => {}
             Err(faces) => view.set_navis(faces),
@@ -954,6 +967,7 @@ impl Tab for Party {
         let list = shell.ui().global::<nettai_ui::Drag>().get_list();
         let from = usize::try_from(index).ok();
         match id {
+            Control::LibJump => self.headings.jump(shell, Control::LibRows, index),
             Control::LibSort => {
                 self.listing.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);

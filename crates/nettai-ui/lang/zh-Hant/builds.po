@@ -296,10 +296,6 @@ msgstr "命令列"
 msgid "Plus part"
 msgstr "加成零件"
 
-# On a program's card: C goes on to its next color, whose part Enter takes.
-msgid "Color"
-msgstr "選擇顏色"
-
 # ---- The Patch cards tab.
 
 msgid "Add"
@@ -656,3 +652,11 @@ msgstr "{}的程式"
 
 msgid "{} of {} partners"
 msgstr "夥伴 {}/{}"
+
+# The NaviCust's list's groups: its plus parts, and its programs by how many blocks they are.
+msgid "Plus parts"
+msgstr "加成零件"
+
+msgid "{n} block"
+msgid_plural "{n} blocks"
+msgstr[0] "{n} 格"
