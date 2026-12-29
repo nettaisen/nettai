@@ -23,7 +23,7 @@ use nettai_match::build::{self, Bug, Checked, Face, NamedStat, Overview, Source,
 use nettai_match::facts;
 use nettai_match::ruleset::Item;
 use nettai_match::{Folder, Side};
-use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetCard, SheetChip, SheetForm, SheetList, SheetProgram, StatLine};
+use nettai_ui::{BuildSheet, ChipCell, ChipMark, SheetChip, SheetForm, SheetList, SheetProgram, StatLine};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// A folder's entry `entry` as a row shows it; `flagged`: the folder's rules have something against it.
@@ -137,18 +137,14 @@ fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> 
     out.into_iter().map(|(_, line)| line).collect()
 }
 
-/// How wide a patch card's picture is at most, in the UI's units.
-const CARD: f32 = 170.0;
-
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
 /// in the language shown.
 pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> BuildSheet {
-    sheet_and_face(shell, kit, label, name, side, false).0
+    sheet_and_face(shell, kit, label, name, side).0
 }
 
-/// [`sheet`], with its patch cards' pictures where `pictured`, and the face the round starts its navi with (none: the
-/// round doesn't start).
-pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side, pictured: bool) -> (BuildSheet, Option<Face>) {
+/// [`sheet`], and the face the round starts its navi with (none: the round doesn't start).
+pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> (BuildSheet, Option<Face>) {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);
@@ -205,15 +201,7 @@ pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &
     };
     let patch_cards = own && facts::takes(content, facts::PATCH_CARDS);
     let held = if patch_cards { cards::held(&kit.builds, content, side, facts::PATCH_CARDS) } else { Vec::new() };
-    let printed = |h: EntryHandle| {
-        let number = kit.card_number(content.defs.entry(h).id())?;
-        kit.pictures.patch_card(number, shell.redrawn_chips().map(|factor| (CARD * factor).round() as u32)?)
-    };
-    let cards: Vec<SheetCard> = held
-        .into_iter()
-        .flatten()
-        .map(|(h, _)| SheetCard { name: names.entry(h).into(), picture: if pictured { printed(h).unwrap_or_default() } else { Default::default() } })
-        .collect();
+    let card_names: Vec<String> = held.into_iter().flatten().map(|(h, _)| names.entry(h)).collect();
     // (A pattern's places aren't the build's: it states no pattern records, as the Auto battle tab shows none.)
     let auto_battle: Vec<SheetList> = match kit.auto_layout().filter(|_| own) {
         Some(layout) => {
@@ -247,7 +235,7 @@ pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &
         navicust,
         programs: ModelRc::new(VecModel::from(programs)),
         patch_cards,
-        cards: ModelRc::new(VecModel::from(cards)),
+        cards: items(card_names),
         auto_battle: ModelRc::new(VecModel::from(auto_battle)),
         count: folder.chips().count() as i32,
         chips: ModelRc::new(VecModel::from(chips)),

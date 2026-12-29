@@ -529,7 +529,7 @@ impl Play {
         self.sheet_of = key;
         let sheet = match (kit, self.build().and_then(|b| Some((b.name(), b.side()?)))) {
             (Some(kit), Some((name, side))) => {
-                let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side, true);
+                let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side);
                 let (navi, factor) = (side.navi(kit.content()), shell.redrawn_chips());
                 // (The last one made is kept: it is asked for again at the same size.)
                 let made = RefCell::new(None);

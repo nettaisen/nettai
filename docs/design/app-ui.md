@@ -2366,10 +2366,9 @@ DUPLICATE and DELETE.
     there. At the right: the forms' faces with their versions' marks beside EDIT and ⋯ (52 wide on one line, else 32 on
     two); the other stats a box each (on two lines where a box would be under 70), what the NaviCust and patch cards added
     beside each and the number in cyan; then the folder in two columns, the partners (EXE5's party: face, name,
-    PartyCust programs), the NaviCust (the editor's own board, and the
-    programs' names; "None" alone with nothing on it) beside the abilities with the bugs under them (none: not there); the
-    patch cards four to a row, each as it was printed with its name under it (the names alone without the Legacy
-    Collection's pictures; a phone's two to a row; over a match and in the replay viewer never pictures); then the auto battle data's lists. From the folder on it scrolls where it doesn't fit; the rows are lower first (33 down to
+    PartyCust programs), two wide columns: the NaviCust (the editor's own board, and
+    the programs' names; "None" alone with nothing on it) beside the abilities, then the bugs (none: not there) beside the
+    patch cards; then the auto battle data's lists. From the folder on it scrolls where it doesn't fit; the rows are lower first (33 down to
     27) if that makes it.
   - *Over a match and in the replay viewer, one column* (`BuildOverview`): the name with the navi at its right, the forms,
     the partners, all the stats in two columns, each part a line beside its name (the NaviCust's programs once for each of
