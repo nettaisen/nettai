@@ -374,20 +374,21 @@ component KeyUnder inherits Text {
 }
 
 // A chip's damage with what is added to it, and the "×2" of one that is doubled: in the original's colors, orange and
-// white. On a lit ground both are in its `ink`.
+// white. On a lit ground both are in its `ink`. (One that isn't the chip to use, nor in use, is in `Theme.text`.)
 component Damage inherits Rectangle {
     in property <string> damage;
     in property <bool> doubled;
     in property <length> size;
     in property <bool> lit;
     in property <color> ink: Theme.action-ink;
+    in property <color> own-color: Theme.code;
     width: own.width + (root.doubled ? times.width : 0px);
     own := Text {
         x: 0;
         width: self.preferred-width;
         height: 100%;
         text: root.damage;
-        color: root.lit ? root.ink : Theme.code;
+        color: root.lit ? root.ink : root.own-color;
         font-family: Theme.mono;
         font-size: root.size;
         font-weight: 700;
@@ -515,6 +516,7 @@ component Card inherits Rectangle {
         doubled: root.item.doubled;
         size: root.narrow ? 10px : code.font-size;
         lit: root.chosen;
+        own-color: Theme.text;
     }
 
     // Regular: the game's tag, a tab down the card's left edge from its top, its corner cut as the card's is (off it by
@@ -746,7 +748,6 @@ component DeckButton inherits Rectangle {
     property <length> mark: root.head - 5px;
     property <string> word: root.tab ? (root.item.text != "" ? root.item.text : @tr("Cross")) : root.chip ? root.item.text : DeckWords.button(root.item.text, root.item.more);
     property <bool> named: root.chip || root.holds;
-    property <string> figures: root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
     // (A chip's code and damage are at its foot; on a low button beside its picture.)
     property <length> foot: root.chip && root.tall ? 18px : 0px;
     property <length> art-width: root.width - 2px - (root.chip && !root.tall ? 52px : 0px);
@@ -852,19 +853,32 @@ component DeckButton inherits Rectangle {
         image-rendering: root.item.redrawn ? ImageRendering.smooth : ImageRendering.pixelated;
     }
 
-    if root.chip: Text {
-        x: root.tall ? 6px : parent.width - 52px;
+    if root.chip: Rectangle {
+        x: root.tall ? 6px : parent.width - 52px + (46px - self.width) / 2;
         y: root.tall ? parent.height - root.foot - 2px : root.head;
-        width: root.tall ? parent.width - 18px : 46px;
+        width: harm.x + harm.width;
         height: root.tall ? root.foot : root.art-height;
-        horizontal-alignment: root.tall ? left : center;
-        text: root.figures;
         opacity: root.strength;
-        color: root.lit ? Theme.action-ink : Theme.code;
-        font-family: Theme.mono;
-        font-size: 13px;
-        font-weight: 700;
-        vertical-alignment: center;
+        letter := Text {
+            x: 0;
+            width: self.preferred-width;
+            height: 100%;
+            text: root.item.code;
+            color: root.lit ? Theme.action-ink : Theme.code;
+            font-family: Theme.mono;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        harm := Damage {
+            x: letter.width + (root.item.code != "" && root.item.damage != "" ? 7px : 0px);
+            height: 100%;
+            damage: root.item.damage;
+            size: 13px;
+            lit: root.lit;
+            own-color: Theme.text;
+        }
     }
 
     Focus {
