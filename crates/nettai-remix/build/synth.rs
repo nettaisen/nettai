@@ -3,6 +3,7 @@
 //! game's: how loud each is by band and moment, and its overtones.
 
 use crate::bank::{Bank, Envelope, Instrument, Region, Source, Wave};
+use crate::passages::PASSAGES;
 use std::f32::consts::TAU;
 
 /// The tones' rate. The DS game's are at 22 kHz too, and the grit of playing
@@ -91,6 +92,8 @@ struct Tone {
     whole: bool,
     /// Whether its voices start in step, and part the same way at every note.
     together: bool,
+    /// Where in its cycle each voice starts, in turns, when they aren't together (none listed: anywhere).
+    starts: &'static [f32],
     /// How far out of line a whole cycle's overtones start, in turns: 0 is one
     /// hard edge in each cycle, a loud buzz; 1 spreads it all through.
     scatter: f32,
@@ -154,6 +157,7 @@ const HELD: Tone = Tone {
     pulse: 2.0,
     wobble: (0.0, 1.0),
     together: false,
+    starts: &[],
     scatter: 0.0,
     swells: &[],
     bends: &[],
@@ -720,6 +724,77 @@ fn tone(program: u16) -> Option<Tone> {
             level: -6.0,
             ..HELD
         },
+        // A saw, a little thick, that swells in.
+        2 => Tone {
+            shape: Shape::Organ(&[0.0, -7.0, -15.0, -11.0, -12.5, -14.0, -17.5, -19.5, -19.5, -24.0, -23.5, -26.5, -24.0, -25.0, -26.0, -27.5, -28.0, -25.5, -28.5, -29.5, -29.5, -32.0, -32.0, -32.5, -35.0, -35.5, -35.0, -36.0, -35.5, -38.5, -40.0, -40.5, -41.5, -42.5, -42.0, -42.5, -44.0, -44.0, -43.5, -44.0, -44.5]),
+            voices: &[(-1.05, 0.0), (-1.62, -10.5), (-2.514, -13.3), (-1.223, -12.1)],
+            starts: &[0.0, 0.465, 0.612, 0.872],
+            stacked: true,
+            whole: true,
+            pulse: 2.0,
+            rise: (0.05, -22.0),
+            bed: -70.0,
+            hiss: const { &[hiss(47.0, 116.0, (-37.0, -37.0), 1.0), hiss(116.0, 233.0, (-27.0, -27.0), 1.0), hiss(233.0, 466.0, (-36.0, -36.0), 1.0), hiss(466.0, 931.0, (-36.0, -36.0), 1.0), hiss(931.0, 1862.0, (-34.0, -34.0), 1.0), hiss(1862.0, 3725.0, (-28.0, -28.0), 1.0), hiss(3725.0, 7372.0, (-25.0, -25.0), 1.0)] },
+            level: -6.9,
+            ..HELD
+        },
+        // Squares that part and meet again.
+        31 => Tone {
+            shape: Shape::Organ(&[0.0, -40.5, -15.5, -38.5, -17.0, -36.5, -20.5, -40.0, -25.0, -39.0, -24.5, -38.5, -27.0, -40.5, -30.5, -40.0, -30.0, -39.5, -32.5, -41.5, -34.5, -40.5, -35.0, -41.0, -37.0, -42.5, -39.0, -42.5, -39.5, -43.0, -41.0, -44.0, -42.5, -44.0, -43.5, -45.0, -45.5, -46.5, -48.0, -49.5, -50.0]),
+            voices: &[(0.714, 0.0), (0.39, -6.8), (0.064, -1.3)],
+            starts: &[0.0, 0.597, 0.985],
+            stacked: true,
+            whole: true,
+            pulse: 3.05,
+            rise: (0.002, -8.0),
+            bed: -70.0,
+            level: -4.8,
+            ..HELD
+        },
+        // A distorted lead, strongest an octave under its key and two over that.
+        46 => Tone {
+            shape: Shape::Organ(&[-1.5, -5.5, -16.0, -2.0, -17.0, -18.0, -20.5, -10.0, -22.0, -24.0, -21.5, -15.0, -23.5, -28.5, -24.5, -15.0, -25.0, -29.0, -26.0, -15.0, -28.0, -29.0, -29.0, -16.5, -29.5, -29.5, -30.5, -20.5, -31.0, -30.0, -31.5, -20.5, -31.0, -31.5, -31.0, -18.5, -27.5, -32.0, -31.0, -22.0, -29.5, -33.0, -30.5, -21.0, -30.0, -32.5, -29.5, -23.0, -26.5, -32.5, -30.0, -23.0, -27.5, -33.0, -30.5, -21.0, -24.0, -33.0, -28.5, -21.5, -24.5, -33.5, -28.5, -22.5, -24.5, -34.0, -26.0, -23.0, -25.0, -35.0, -26.5, -23.0, -24.5, -31.5, -25.0, -24.0, -28.5, -34.0, -27.5, -24.5, -25.5, -36.0]),
+            notes: &[(-12.0, 0.0)],
+            voices: &[(-2.476, 0.0), (-1.408, -6.0), (-1.114, 0.0), (0.14, -0.5)],
+            starts: &[0.0, 0.135, 0.726, 0.939],
+            stacked: true,
+            whole: true,
+            pulse: 3.0,
+            rise: (0.002, -8.0),
+            bed: -50.0,
+            level: -3.9,
+            ..HELD
+        },
+        // Two squares a hair apart, far over their key.
+        79 => Tone {
+            shape: Shape::Organ(&[0.0, -32.0, -4.0, -32.0, -7.5, -29.5, -10.0, -26.5, -12.5, -28.5, -11.5, -27.0, -11.5]),
+            notes: &[(12.0, 0.0)],
+            voices: &[(0.73, 0.0), (0.722, -17.0), (0.889, -1.8)],
+            starts: &[0.0, 0.728, 0.992],
+            curve: &[(1200.0, 0.0), (2400.0, -4.0), (6000.0, -4.0)],
+            stacked: true,
+            whole: true,
+            pulse: 3.1,
+            rise: (0.0005, -3.0),
+            bed: -70.0,
+            hiss: const { &[hiss(41.0, 103.0, (-43.0, -43.0), 1.0), hiss(103.0, 207.0, (-38.0, -38.0), 1.0), hiss(207.0, 414.0, (-34.0, -34.0), 1.0), hiss(414.0, 828.0, (-31.0, -31.0), 1.0), hiss(828.0, 1656.0, (-29.0, -29.0), 1.0), hiss(1656.0, 3312.0, (-28.0, -28.0), 1.0), hiss(3312.0, 6555.0, (-25.0, -25.0), 1.0)] },
+            level: -6.7,
+            ..HELD
+        },
+        // A thick saw.
+        81 => Tone {
+            shape: Shape::Organ(&[0.0, -4.5, -3.0, -6.0, -5.5, -10.0, -11.0, -11.0, -11.0, -13.0, -14.0, -14.5, -16.5, -17.0, -18.5, -19.0, -21.0, -22.5, -24.5, -24.5, -26.5, -27.5, -29.5, -30.5, -30.5, -32.0, -32.5, -32.5, -33.0, -33.0, -33.0]),
+            voices: &[(2.096, 0.0), (1.537, -14.5), (1.052, -10.4), (1.144, -9.3)],
+            starts: &[0.0, 0.289, 0.38, 0.209],
+            stacked: true,
+            whole: true,
+            pulse: 2.0,
+            rise: (0.01, -6.0),
+            bed: -70.0,
+            hiss: const { &[hiss(25.0, 62.0, (-36.0, -36.0), 1.0), hiss(62.0, 123.0, (-41.0, -41.0), 1.0), hiss(123.0, 247.0, (-37.0, -37.0), 1.0), hiss(247.0, 493.0, (-36.0, -36.0), 1.0), hiss(493.0, 986.0, (-33.0, -33.0), 1.0), hiss(986.0, 1973.0, (-29.0, -29.0), 1.0), hiss(1973.0, 3904.0, (-22.0, -22.0), 1.0)] },
+            level: -9.5,
+            ..HELD
+        },
         // An orchestra's hit.
         _ => return None,
     })
@@ -817,7 +892,7 @@ impl Tone {
         let mut lined = Noise(0x9E37_79B9 ^ self.phases.wrapping_mul(0x0101_0101));
         let voices: f32 = self.voices.iter().map(|v| gain(v.1).powi(2)).sum::<f32>().sqrt();
         for &(semitones, db) in self.notes {
-            let starts: Vec<f32> = self.voices.iter().map(|_| if self.together { 0.0 } else { lined.next() }).collect();
+            let starts: Vec<f32> = (0..self.voices.len()).map(|n| if self.together { 0.0 } else { self.starts.get(n).copied().unwrap_or_else(|| lined.next()) }).collect();
             let pitch = MADE_AT * 2f32.powf((semitones + self.cents / 100.0) / 12.0);
             for harmonic in (1..).take_while(|&h| pitch * h as f32 <= TOP) {
                 let level = self.shape.level(harmonic) * gain(db) / voices;
@@ -1347,6 +1422,110 @@ impl Drum {
     }
 }
 
+/// A longer sound, a break or a riff or a hit: what it does is lines over time, straight between moments.
+pub struct Passage {
+    /// (0: the first kit's.)
+    pub program: usize,
+    /// Its samples a second, at this key.
+    pub rate: usize,
+    pub base_key: u8,
+    pub release: u8,
+    /// Seconds it lasts.
+    pub end: f32,
+    /// How loud it is over all of it, in decibels.
+    pub level: f32,
+    pub moments: &'static [Moment],
+    /// The tones that ring in it, each its line of seconds, hertz and decibels.
+    pub tones: &'static [&'static [(f32, f32, f32)]],
+}
+
+/// What a passage sounds at a moment.
+pub struct Moment {
+    /// Seconds in.
+    pub at: f32,
+    /// The kick's or the bass's one sine: hertz and decibels.
+    pub low: (f32, f32),
+    /// Its noise, in decibels, by band: sixteen, even steps of pitch from [`Passage::NOISE`]'s one end to the other.
+    pub noise: [i8; 16],
+}
+
+impl Passage {
+    const NOISE: (f32, f32) = (160.0, 14_500.0);
+
+    fn wave(&self) -> Wave {
+        let rate = self.rate as f32;
+        let mut data = vec![0f32; (self.end * rate) as usize];
+        // The moments either side of each sample, and how far it is between them.
+        let between: Vec<(&Moment, &Moment, f32)> = (0..data.len())
+            .map(|n| {
+                let t = n as f32 / rate;
+                let after = self.moments.partition_point(|m| m.at <= t).clamp(1, self.moments.len() - 1);
+                let (a, b) = (&self.moments[after - 1], &self.moments[after]);
+                (a, b, ((t - a.at) / (b.at - a.at)).clamp(0.0, 1.0))
+            })
+            .collect();
+        let line = |a: f32, b: f32, x: f32| a + (b - a) * x;
+        let mut turns = 0f32;
+        for (x, &(a, b, far)) in data.iter_mut().zip(&between) {
+            turns = (turns + line(a.low.0, b.low.0, far) / rate).fract();
+            *x += (turns * TAU).sin() * gain(line(a.low.1, b.low.1, far));
+        }
+        let mut any = Noise(0x9E37_79B9 ^ self.program as u32);
+        for tone in self.tones {
+            let (from, to) = (tone[0].0, tone[tone.len() - 1].0);
+            let (mut turns, mut n) = (any.next(), 1);
+            for (k, x) in data.iter_mut().enumerate().take((to * rate) as usize).skip((from * rate) as usize) {
+                let t = k as f32 / rate;
+                while n + 1 < tone.len() && tone[n].0 <= t {
+                    n += 1;
+                }
+                let (a, b) = (tone[n - 1], tone[n]);
+                let far = ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0);
+                turns = (turns + line(a.1, b.1, far) / rate).fract();
+                *x += (turns * TAU).sin() * gain(line(a.2, b.2, far)) * ((t - from) / 0.003).min(1.0) * ((to - t) / 0.006).clamp(0.0, 1.0);
+            }
+        }
+        let edge = |n: usize| Self::NOISE.0 * (Self::NOISE.1 / Self::NOISE.0).powf(n as f32 / 16.0);
+        for n in (0..16).take_while(|&n| edge(n) * 1.1 < rate * 0.47) {
+            let noise = sharp_noise((edge(n), edge(n + 1).min(rate * 0.47)), (self.program * 16 + n) as u32, rate, data.len());
+            for ((x, noise), &(a, b, far)) in data.iter_mut().zip(noise).zip(&between) {
+                *x += noise * gain(line(a.noise[n] as f32, b.noise[n] as f32, far));
+            }
+        }
+        // (No click where it's cut off.)
+        let len = data.len() as f32;
+        let by = gain(self.level) / (data.iter().map(|x| x * x).sum::<f32>() / len).sqrt();
+        data.iter_mut().enumerate().for_each(|(n, x)| *x *= by * ((len - n as f32) / rate / 0.002).min(1.0));
+        Wave { rate: self.rate as u32, loop_start: None, data }
+    }
+}
+
+/// Noise at an even level (about 1) with steep sides, twenty-four decibels an octave: a [`Hiss`]'s lets a low band be
+/// heard over a dark sound's quiet top.
+fn sharp_noise(band: (f32, f32), seed: u32, rate: f32, len: usize) -> Vec<f32> {
+    const SETTLE: usize = 4096;
+    let mut noise = Noise(0x9E37_79B9 ^ seed.wrapping_mul(0x0101_0101));
+    let mut data: Vec<f32> = (0..SETTLE + len).map(|_| noise.next()).collect();
+    for (hertz, over) in [(band.0, true), (band.1, false)] {
+        let (sin, cos) = (hertz * TAU / rate).sin_cos();
+        for q in [0.5412, 1.3066] {
+            let slack = sin / 2.0 / q;
+            let level = (if over { 1.0 + cos } else { 1.0 - cos }) / 2.0;
+            let middle = if over { -2.0 * level } else { 2.0 * level };
+            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
+            for x in &mut data {
+                let y = (level * *x + middle * x1 + level * x2 + 2.0 * cos * y1 - (1.0 - slack) * y2) / (1.0 + slack);
+                (x2, x1, y2, y1) = (x1, *x, y1, y);
+                *x = y;
+            }
+        }
+    }
+    data.drain(..SETTLE);
+    let power = data.iter().map(|x| x * x).sum::<f32>() / len as f32;
+    data.iter_mut().for_each(|x| *x /= power.sqrt());
+    data
+}
+
 /// The instruments, by the DS game's program numbers.
 pub fn bank() -> Bank {
     const HOLD: Envelope = Envelope { attack: 127, decay: 127, sustain: 127, release: 124 };
@@ -1368,6 +1547,22 @@ pub fn bank() -> Bank {
             (key, Region { source, base_key, envelope, pan })
         }));
         bank.waves.push(drum.wave());
+    }
+    // The hi-hats again, in the middle, and the swell; and a second snare, on three keys.
+    for (key, same, base_key) in [(42, 75, 42), (44, 87, 36), (46, 76, 46)] {
+        let region = kit.iter().find(|k| k.0 == same).expect("a drum of the kit's").1;
+        kit.push((key, Region { base_key, pan: 64, ..region }));
+    }
+    for passage in PASSAGES {
+        let source = Source::Wave(bank.waves.len());
+        bank.waves.push(passage.wave());
+        let envelope = Envelope { release: passage.release, ..HOLD };
+        if passage.program == 0 {
+            kit.extend([(59, 59), (73, 79), (74, 79)].map(|(key, base_key)| (key, Region { source, base_key, envelope, pan: 64 })));
+        } else {
+            let region = Region { source, base_key: passage.base_key, envelope, pan: 64 };
+            bank.instruments[passage.program] = Some(Instrument { low: 0, regions: vec![(127, region)] });
+        }
     }
     kit.sort_by_key(|k| k.0);
     // The second kit, program 1: the first one's sounds, each over a run of keys, up to and including these. Each: the
@@ -1405,21 +1600,22 @@ pub fn bank() -> Bank {
             let release = match program {
                 22 => 100,
                 77 => 110,
-                21 | 44 | 74 | 75 => 120,
-                34 => 122,
+                2 | 21 | 44 | 74 | 75 => 120,
+                34 | 46 => 122,
                 59 | 60 | 62 | 63 | 67 => 123,
                 78 | 84 => 125,
-                6 | 20 | 36 | 43 | 69 | 73 => 127,
+                6 | 20 | 36 | 43 | 69 | 73 | 79 => 127,
                 _ => 124,
             };
             let attack = match program {
+                2 => 120,
                 67 => 124,
                 77 => 100,
                 _ => 127,
             };
             let envelope = Envelope { attack, release, ..HOLD };
             let base_key = match program {
-                59 => KEY - 12,
+                31 | 59 | 79 | 81 => KEY - 12,
                 74 => KEY - 6,
                 _ => KEY,
             };

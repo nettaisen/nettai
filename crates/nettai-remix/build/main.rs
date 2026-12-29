@@ -4,6 +4,7 @@
 #[allow(dead_code)]
 #[path = "../src/bank.rs"]
 mod bank;
+mod passages;
 mod synth;
 
 use bank::Source;

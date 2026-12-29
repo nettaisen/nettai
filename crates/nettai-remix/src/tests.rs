@@ -215,3 +215,19 @@ fn the_instruments_play_every_recipe() {
         }
     }
 }
+
+/// Rockman EXE 5 DS's own arrangements of the virus battles play on them too: every program its sequences 21 and 37 to 41 name, and
+/// every drum of the first kit's.
+#[test]
+fn the_instruments_play_the_ds_games_own_virus_battles() {
+    let bank = instruments::bank();
+    let programs = [
+        2, 5, 6, 10, 21, 22, 23, 27, 28, 30, 31, 34, 42, 46, 47, 48, 49, 50, 51, 52, 53, 55, 56, 57, 58, 59, 60, 62, 65, 67, 68, 71, 72, 73, 75, 76, 77, 79, 81, 82, 84, 85, 86, 87,
+    ];
+    for program in programs {
+        assert!(bank.region(program, 60).is_some(), "{program}");
+    }
+    for key in [42, 44, 46, 49, 71, 72, 74, 76, 78, 84, 89, 90, 91, 92, 93] {
+        assert!(bank.instruments[0].as_ref().is_some_and(|kit| kit.regions.iter().any(|r| r.0 == key)), "drum {key}");
+    }
+}
