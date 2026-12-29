@@ -229,17 +229,14 @@ pub struct Item {
     /// The clock's and the gauge's: the turn hasn't begun, and with it this
     /// many are left (0: it has, or there is no last turn).
     pub turns_left: u8,
-    /// A card's: it is being dealt again (the rules' Shuffle), and is still
-    /// what it was; what is dealt in its place comes with this over.
+    /// A card's: the hand is being dealt again (the rules' Shuffle), and this
+    /// is one of the chips it goes through until it lands.
     pub shuffled: bool,
     /// A chip's: what one of the rules' buttons mixed into it (EXE5's
     /// capsules). That button, a card itself, has the chip's `picked`.
     pub mixed: Option<ChipHandle>,
-    /// A button's that can be chosen: the last pick, which one that takes a
-    /// chip takes (EXE5's Arm Change).
-    pub takes: Option<ChipHandle>,
-    /// A card's: a button holds its chip (EXE5's Arm Change), so it is where
-    /// the button is, and in the hand there is none.
+    /// A card's: a button holds its chip (EXE5's Arm Change), so it is on
+    /// the button, at its end, and in the hand there is none.
     pub held: bool,
     /// The gauge's: how many panels of the field are the player's, and the
     /// other's.
@@ -283,7 +280,6 @@ impl Item {
             turns_left: 0,
             shuffled: false,
             mixed: None,
-            takes: None,
             held: false,
             panels: [0; 2],
         }
@@ -695,17 +691,14 @@ impl Deck {
             };
         }
         // (The game shows the hand in one order after another as it is dealt
-        // again, by a phase of its own or, EXE4's, a window of the rules':
-        // here it is what it was until the deal has landed.)
+        // again, by a phase of its own or, EXE4's, a window of the rules'.)
         let changed = || self.dealt.iter().zip(&now).any(|(was, is)| was.chip.is_some() && is.chip.is_some() && was.chip != is.chip);
         self.shuffles = match p.screen.phase {
             Phase::Redealing { .. } => true,
             Phase::Window { .. } => self.shuffles || changed(),
             _ => false,
         };
-        if !self.shuffles {
-            self.dealt = now;
-        }
+        self.dealt = now;
         self.picks = [None; 6];
         for (pick, &s) in self.picks.iter_mut().zip(p.screen.selection()) {
             *pick = Some(s);
@@ -938,7 +931,7 @@ impl Deck {
             let holds = out.iter().find(|i| i.on && matches!(i.kind, Kind::Button(_))).map(|i| i.at);
             let held = screen.hold.and_then(|h| out.iter_mut().find(|i| i.kind == Kind::Chip && i.slot == Some(h.chip)));
             if let Some((to, card)) = holds.zip(held) {
-                let at = Place { x: to.x + (to.w - card.at.w) / 2.0, y: to.y + (to.h - card.at.h) / 2.0, ..card.at };
+                let at = Place { x: to.right() - card.at.w, y: to.y, ..card.at };
                 let left = Item { slot: card.slot, focus: card.focus, ..Item::new(Kind::Blank, card.at) };
                 let card = std::mem::replace(card, left);
                 out.push(Item { target: None, dim: false, focus: false, held: true, at, ..card });
@@ -984,7 +977,7 @@ impl Deck {
             Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
-        for item in out.iter_mut().filter(|i| (takes || soon) && !i.shuffled && !i.held) {
+        for item in out.iter_mut().filter(|i| (takes || soon) && !i.held) {
             item.key = keyed(item);
         }
         // What is being read, over the field's foot.
@@ -1064,9 +1057,6 @@ impl Deck {
                 }
                 item.kind = Kind::Button(button);
                 item.on = holds.is_some();
-                if slot.state == SlotState::Selectable {
-                    item.takes = screen.selection().last().and_then(|&s| screen.chip_in(s, p.folder)).map(|c| c.id);
-                }
                 if b.content.defs.button(button).uses > 1 {
                     item.uses = slot.uses_left;
                 }

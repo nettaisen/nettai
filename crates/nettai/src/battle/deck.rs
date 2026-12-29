@@ -230,8 +230,10 @@ struct Moved {
 const GLIDE: Duration = Duration::from_millis(220);
 const SHOW: Duration = Duration::from_millis(160);
 const APART: Duration = Duration::from_millis(28);
-/// How long each card of a hand dealt again takes back into the folder.
-const GATHER: Duration = Duration::from_millis(240);
+/// How long a card takes to snap into its place as the hand is shuffled (the game shows each order for four ticks), and
+/// from how far over it.
+const SNAP: Duration = Duration::from_millis(60);
+const DROP: f32 = 16.0;
 /// How long a card takes to the button that takes it.
 const HOLD: Duration = Duration::from_millis(320);
 
@@ -244,11 +246,10 @@ struct Glides {
     fighting: bool,
     /// Each item followed: what it is, where it was last, and its motion's start, offset and whether it shows anew.
     was: HashMap<Followed, Seen>,
-    /// A hand being dealt again: since when, where the folder is (the button that deals), and how far each slot's card is
-    /// from its place on its way there, and how much of it shows.
-    shuffle: Option<Instant>,
-    folder: Option<(f32, f32)>,
-    gone: HashMap<u8, (f32, f32, f32)>,
+    /// How many times each slot's card is what a shuffle landed on, and whether it is being shuffled now.
+    landed: HashMap<u8, (i32, bool)>,
+    /// Each slot's card before the shuffle it is in, which stays till that has landed where things don't move.
+    before: HashMap<u8, Item>,
 }
 
 /// What an item is followed by: a chip its slot, a form its place in the list.
@@ -266,8 +267,8 @@ struct Seen {
     from: (f32, f32),
     since: Instant,
     shows_anew: bool,
-    /// It comes out of the folder.
-    dealt: bool,
+    /// It snapped into its place, one of a shuffle's.
+    snaps: bool,
 }
 
 impl Glides {
@@ -288,14 +289,11 @@ impl Glides {
         let another_room = self.room.replace(room) != Some(room);
         if another_room || self.fighting && !fighting {
             self.was.clear();
-            (self.shuffle, self.gone) = Default::default();
         }
         self.fighting = fighting;
         let motion = motion && !another_room;
         let mut fresh = 0;
         let mut was = std::mem::take(&mut self.was);
-        self.gather(items, now, motion);
-        let shuffles = self.shuffle.is_some();
         let moved = items
             .iter()
             .map(|i| {
@@ -306,73 +304,48 @@ impl Glides {
                     let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
                     (1.0 - t).powi(3)
                 };
-                let gone = i.slot.filter(|_| i.kind == Kind::Chip).and_then(|s| self.gone.get(&s)).copied();
-                if let Some(from) = gone.filter(|_| i.shuffled) {
-                    self.was.insert(key, Seen { chip: i.chip, at, from: (0.0, 0.0), since: now.checked_sub(HOLD).unwrap_or(now), shows_anew: false, dealt: false });
-                    return from;
-                }
                 let one = match was.remove(&key) {
-                    // (Dealt from the folder, one after another.)
-                    _ if gone.is_some() && !shuffles && motion => {
-                        fresh += 1;
-                        let from = self.folder.map_or((0.0, 0.0), |f| (f.0 - at.0, f.1 - at.1));
-                        Seen { chip: i.chip, at, from, since: now + APART * (fresh - 1), shows_anew: false, dealt: true }
-                    }
                     Some(one) if one.chip == i.chip && one.at == at => one,
+                    // (Of a hand being shuffled, or what that lands on.)
+                    Some(one) if one.at == at && (i.shuffled || one.snaps) && motion => Seen { chip: i.chip, at, from: (0.0, -DROP), since: now, shows_anew: false, snaps: i.shuffled },
                     // (The description stays there as what it says changes.)
                     Some(one) if key == Followed::Description => Seen { chip: i.chip, at, from: (0.0, 0.0), ..one },
                     // (On its way already, it goes on from where it is drawn.)
                     Some(one) if one.chip == i.chip && motion => {
                         let left = ease(one.since, GLIDE);
                         let from = (one.at.0 + one.from.0 * left - at.0, one.at.1 + one.from.1 * left - at.1);
-                        Seen { chip: i.chip, at, from, since: now, shows_anew: false, dealt: false }
+                        Seen { chip: i.chip, at, from, since: now, shows_anew: false, snaps: i.shuffled }
                     }
                     _ => {
                         fresh += 1;
                         let since = if motion { now + APART * (fresh - 1) } else { now.checked_sub(HOLD).unwrap_or(now) };
-                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion, dealt: false }
+                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion, snaps: i.shuffled }
                     }
                 };
-                let left = ease(one.since, if i.held { HOLD } else { GLIDE });
-                let shows = match i.held {
-                    // (There, it is the button's picture.)
-                    true => f32::from(u8::from(left > 0.0)),
-                    false if one.dealt => ((1.0 - left) * 4.0).min(1.0),
-                    false if one.shows_anew => 1.0 - ease(one.since, SHOW),
-                    false => 1.0,
-                };
+                let left = ease(one.since, if i.held { HOLD } else if one.from == (0.0, -DROP) { SNAP } else { GLIDE });
+                let shows = if one.shows_anew { 1.0 - ease(one.since, SHOW) } else { 1.0 };
                 let moved = (one.from.0 * left, one.from.1 * left, shows);
                 self.was.insert(key, one);
                 moved
             })
             .collect();
-        if !shuffles {
-            self.gone.clear();
-        }
         moved
     }
 
-    /// Where the cards of a hand being dealt again are: they go back into the folder, the nearest first. (The game's own
-    /// shows the hand in eight orders, one every four ticks.)
-    fn gather(&mut self, items: &[Item], now: Instant, motion: bool) {
-        let middle = |i: &Item| i.at.middle();
-        let mut cards: Vec<&Item> = items.iter().filter(|i| i.shuffled && motion).collect();
-        let Some(folder) = self.folder.filter(|_| !cards.is_empty()) else {
-            self.shuffle = None;
-            return;
-        };
-        let away = |i: &Item| (middle(i).0 - folder.0).hypot(middle(i).1 - folder.1);
-        cards.sort_by(|a, b| away(a).total_cmp(&away(b)));
-        let since = now.saturating_duration_since(*self.shuffle.get_or_insert(now));
-        self.gone = (0..)
-            .zip(&cards)
-            .filter_map(|(k, i)| {
-                let t = (since.saturating_sub(APART * k).as_secs_f32() / GATHER.as_secs_f32()).min(1.0);
-                let gone = t * t;
-                let at = middle(i);
-                Some((i.slot?, ((folder.0 - at.0) * gone, (folder.1 - at.1) * gone, ((1.0 - gone) * 4.0).min(1.0))))
-            })
-            .collect();
+    /// The cards of a hand being shuffled: each that has landed is counted; and where things don't move (`motion`), each
+    /// stays what it was till then.
+    fn shuffle(&mut self, items: &mut [Item], motion: bool) {
+        for i in items.iter_mut().filter(|i| i.kind == Kind::Chip && !i.beside) {
+            let Some(slot) = i.slot else { continue };
+            let (landed, was) = self.landed.entry(slot).or_default();
+            *landed += i32::from(*was && !i.shuffled);
+            *was = i.shuffled;
+            match self.before.get(&slot) {
+                Some(before) if i.shuffled && !motion => *i = Item { at: i.at, shuffled: true, ..before.clone() },
+                _ if !i.shuffled => drop(self.before.insert(slot, i.clone())),
+                _ => {}
+            }
+        }
     }
 }
 
@@ -621,8 +594,7 @@ impl DeckState {
         self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
         let focus = !room.touch || self.keyed;
-        let deals = |i: &&Item| matches!(i.kind, Kind::Button(button) if player.battle().content.defs.button(button).name == "redeal");
-        self.glides.folder = items.iter().find(deals).map(|i| i.at.middle());
+        self.glides.shuffle(&mut items, made.motion);
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
             .iter()
@@ -632,7 +604,11 @@ impl DeckState {
                 Kind::CounterHit(_) => (i, (0.0, 0.0, 1.0 - gone[2])),
                 _ => (i, moved),
             })
-            .map(|(i, (dx, dy, shows))| Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) })
+            .map(|(i, (dx, dy, shows))| {
+                // (A card on the button that holds it goes with the button.)
+                let i = items.iter().find(|b| i.held && b.on && matches!(b.kind, Kind::Button(_))).unwrap_or(i);
+                Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) }
+            })
             .collect();
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
@@ -641,12 +617,9 @@ impl DeckState {
         }
         let b = player.battle();
         let mut now = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
-        // (A button has the chip it holds once its card is there.)
-        let goes = of.0.iter().zip(&of.1).find(|(i, moved)| i.held && moved.shows > 0.0).map(|(i, _)| i.chip);
         for ((item, moved), row) in of.0.iter().zip(&of.1).zip(rows(&of.0)) {
             let Some(row) = row else { continue };
-            let waits = goes.filter(|_| item.on && matches!(item.kind, Kind::Button(_))).map(|takes| Item { chip: None, on: false, takes, ..item.clone() });
-            let mut item = self.item(b, side, waits.as_ref().unwrap_or(item), &made, room, focus);
+            let mut item = self.item(b, side, item, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
             now[row] = item;
@@ -910,12 +883,8 @@ impl DeckState {
         if let Some(chip) = i.chip {
             let data = content.chip(chip);
             out.text = names.chip(chip).into();
-            // (Up to the line round the card, or the button.)
-            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Button(_))).and_then(|factor| match i.kind {
-                // (One a button holds is cut to it.)
-                Kind::Button(_) => pictures.held(chip, button_shape(i.at, factor)),
-                _ => pictures.redrawn(chip, ((i.at.w - 2.0) * factor).round() as u32),
-            });
+            // (Up to the line round the card.)
+            let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 2.0) * factor).round() as u32));
             out.redrawn = redrawn.is_some();
             out.picture = redrawn.unwrap_or_else(|| pictures.art(chip));
             out.icon = pictures.icon(chip);
@@ -1011,9 +980,13 @@ impl DeckState {
             Kind::Clock => DeckKind::Clock,
             Kind::Gauge => DeckKind::Gauge,
             Kind::Blank => DeckKind::Blank,
-            Kind::Chip => DeckKind::Chip,
+            Kind::Chip => {
+                // (It lights as it lands.)
+                out.value = i.slot.and_then(|s| self.glides.landed.get(&s)).map_or(0, |l| l.0);
+                DeckKind::Chip
+            }
             Kind::Button(button) => {
-                // (Its name, as the words go by; what it holds or would unite with is its picture.)
+                // (Its name, as the words go by; what it would unite with is its picture. A chip it holds is a card on it.)
                 let name = content.defs.button(button).name.as_str();
                 // (With no turns of Beast Out left it is Beast Over.)
                 let left = self.emotion.as_ref().and_then(|(window, _)| window.count);
@@ -1023,12 +996,9 @@ impl DeckState {
                 // (With nothing to unite with, its word alone.)
                 let nothing = name == "soul" && i.form.is_none();
                 if name == "soul" {
-                    out.value = self.unison_turns(b, side, i.form, i.alternate).unwrap_or_default();
+                    out.uses = self.unison_turns(b, side, i.form, i.alternate).unwrap_or_default();
                 }
-                if name == "arm_change" {
-                    out.chip = i.chip.or(i.takes).map(|c| names.chip(c)).unwrap_or_default().into();
-                }
-                if !nothing && i.form.is_none() && i.chip.is_none() {
+                if !nothing && i.form.is_none() {
                     let version = nettai_render::custom::button_version(b, side);
                     let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
                     // (One the app has a drawing for, on stripes of its color: the game's picture of it is its name.)
@@ -1278,34 +1248,37 @@ mod tests {
     }
 
     /// A hand dealt again goes to a pile in its middle and stays there, and the new one is dealt from it, a card after
-    /// A hand dealt again goes into the folder, the nearest first, and the new one comes out of it; the Regular chip stays.
+    /// A hand being shuffled snaps from one order to the next in its place, and lands once; where things don't move it
+    /// stays as it was till then. The Regular chip does neither.
     #[test]
-    fn a_hand_is_shuffled_through_the_folder() {
+    fn a_hand_is_shuffled_in_its_place() {
         let start = Instant::now();
-        let folder = 800.0;
         let hand = |shuffled: bool, first: u32| -> Vec<Item> {
-            (0..5u8).map(|s| Item { chip: Some(ChipHandle(first as _)), shuffled: shuffled && s != 0, ..chip(Kind::Chip, s, 100.0 * f32::from(s)) }).collect()
+            (0..5u8).map(|s| Item { chip: Some(ChipHandle(if s == 0 { 0 } else { first } as _)), shuffled: shuffled && s != 0, ..chip(Kind::Chip, s, 100.0 * f32::from(s)) }).collect()
         };
         for motion in [true, false] {
-            let middle = chip(Kind::Chip, 0, folder).at.middle();
-            let mut g = Glides { folder: Some(middle), ..Default::default() };
-            g.follow(&hand(false, 1), ROOM, start, motion);
-            assert_eq!(g.follow(&hand(true, 1), ROOM, start, motion), [(0.0, 0.0, 1.0); 5], "from where they are");
-            let going = g.follow(&hand(true, 1), ROOM, start + GATHER / 2, motion);
-            assert_eq!(going[4].0 / 400.0 > going[1].0 / 700.0, motion, "{going:?}");
-            let landed = start + GATHER + APART * 4;
-            let gone = g.follow(&hand(true, 1), ROOM, landed, motion);
-            assert_eq!(gone[0], (0.0, 0.0, 1.0));
-            for (s, gone) in gone.iter().enumerate().skip(1) {
-                assert_eq!(*gone, if motion { (folder - 100.0 * s as f32, 0.0, 0.0) } else { (0.0, 0.0, 1.0) });
+            let mut g = Glides::default();
+            let mut at = |mut items: Vec<Item>, ms: u64| {
+                g.shuffle(&mut items, motion);
+                let moved = g.follow(&items, ROOM, start + Duration::from_millis(ms), motion);
+                let landed: Vec<i32> = (0..5).map(|s| g.landed[&s].0).collect();
+                (items[1].chip.unwrap(), moved, landed)
+            };
+            let still = vec![(0.0, 0.0, 1.0); 5];
+            at(hand(false, 1), 0);
+            for k in 0..8 {
+                let (shown, moved, landed) = at(hand(true, 2 + k), 1000 + 67 * u64::from(k));
+                assert_eq!(shown, ChipHandle(if motion { 2 + k } else { 1 } as _));
+                assert_eq!((moved[0], landed), (still[0], vec![0; 5]));
+                assert_eq!(moved[1], (0.0, if motion { -DROP } else { 0.0 }, 1.0), "none of them fades");
             }
-            let dealt = g.follow(&hand(false, 2)[1..], ROOM, landed, motion);
-            assert_eq!(dealt[0], if motion { (folder - 100.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) });
-            assert_eq!(g.follow(&hand(false, 2)[1..], ROOM, landed + GLIDE * 2, motion), [(0.0, 0.0, 1.0); 4]);
+            let (shown, moved, landed) = at(hand(false, 20), 1540);
+            assert_eq!((shown, moved[1].2, landed), (ChipHandle(20), if motion { 1.0 } else { moved[1].2 }, vec![0, 1, 1, 1, 1]));
+            assert_eq!(at(hand(false, 20), 3000), (ChipHandle(20), still, vec![0, 1, 1, 1, 1]));
         }
     }
 
-    /// A card a button takes goes to it, and once there it is the button's picture; given back, it goes to its place.
+    /// A card a button takes goes to it and stays there; given back, it goes to its place.
     #[test]
     fn a_held_card_goes_to_its_button() {
         let start = Instant::now();
@@ -1314,8 +1287,8 @@ mod tests {
             let mut g = Glides::default();
             g.follow(&hand, ROOM, start, motion);
             let late = start + GLIDE * 4;
-            assert_eq!(g.follow(&held, ROOM, late, motion), [if motion { (-300.0, 0.0, 1.0) } else { (0.0, 0.0, 0.0) }]);
-            assert_eq!(g.follow(&held, ROOM, late + HOLD, motion), [(0.0, 0.0, 0.0)]);
+            assert_eq!(g.follow(&held, ROOM, late, motion), [(if motion { -300.0 } else { 0.0 }, 0.0, 1.0)]);
+            assert_eq!(g.follow(&held, ROOM, late + HOLD, motion), [(0.0, 0.0, 1.0)]);
             let back = g.follow(&hand, ROOM, late + GLIDE * 2, motion)[0];
             assert_eq!(back.0, if motion { 300.0 } else { 0.0 });
         }

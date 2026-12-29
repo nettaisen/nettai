@@ -101,18 +101,3 @@ msgstr "受けたダメージ"
 
 msgid "Details"
 msgstr "くわしく"
-
-msgid "1 turn"
-msgstr "1ターン"
-
-msgid "{} turns"
-msgstr "{}ターン"
-
-msgid "Charge shot: {}"
-msgstr "チャージショット：{}"
-
-msgid "{} to charge shot"
-msgstr "{}をチャージショットに"
-
-msgid "Last chip to charge shot"
-msgstr "最後のチップをチャージショットに"

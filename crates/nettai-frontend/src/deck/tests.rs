@@ -502,7 +502,7 @@ fn the_souls_buttons() {
                     "search_soul" => {
                         let shuffle = item(&p, |i| i.uses == 3).unwrap_or_else(|| panic!("{label}: no Shuffle"));
                         by.choose(&mut p, shuffle.target.unwrap());
-                        // (It is the old hand until the new one is there, all at once.)
+                        // (It goes through one hand after another until it lands.)
                         let hand = |p: &Player| p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip && i.slot.is_some()).map(|i| (i.slot, i.chip, i.code)).collect::<Vec<_>>();
                         let mut hands = vec![hand(&p)];
                         let mut shuffled = false;
@@ -513,7 +513,7 @@ fn the_souls_buttons() {
                                 hands.push(hand(&p));
                             }
                         }
-                        assert!(hands.len() <= 2, "{label}: {} hands", hands.len());
+                        assert!(hands.len() > 4, "{label}: {} hands", hands.len());
                         assert!(shuffled || game == "exe4", "{label}");
                         assert!(item(&p, |i| i.shuffled).is_none(), "{label}: over");
                         until(&mut p, "the new deal", chooses);
@@ -526,7 +526,6 @@ fn the_souls_buttons() {
                         if arm.dim {
                             continue;
                         }
-                        assert_eq!(arm.takes, lent.chip, "{label}");
                         by.choose(&mut p, arm.target.unwrap());
                         until(&mut p, "the arm chip", chooses);
                         let arm = button(&p, "arm_change").unwrap();

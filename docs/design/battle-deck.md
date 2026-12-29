@@ -192,13 +192,12 @@ that is played into another's dimming.
 - A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
   as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
 - A new deal's cards, the forms and a description show in their places, a deal's one after another.
-- Shuffle: the hand's cards go back into the folder, which is the button that deals them again, the nearest first, and
-  the new hand comes out of it, a card after another (`Glides::gather`). The game shows the hand in one order after another
-  every four ticks; the deck keeps the old hand till the new one is there (`Item::shuffled`). The picked chips and the
-  Regular one stay, and so do OK and the keys. With Reduce motion the new hand is there at once.
-- A chip Arm Change takes goes from its place in the hand, which it leaves empty, into the button, and back when it is
-  given back (`Item::held`). OK and the keys stay as they are while a button of the rules is at work. The foot of its
-  picture says what it does with which chip, as Unite's says how many turns the unison is for.
+- Shuffle: the hand goes through one order after another as the game's does, eight of them four ticks apart, each card
+  snapping into its place, until it lands on the new one, which lights (`Glides::shuffle`). The picked chips and the
+  Regular one stay, and so do OK and the keys. With Reduce motion the old hand stays till the new one is there.
+- A chip Arm Change takes goes from its place in the hand, which it leaves empty, onto the button, where its card stays, and back when
+  it is given back (`Item::held`). OK and the keys stay as they are while a button of the rules is at work. Unite has the
+  turns its unison is for by its name, as Beast Out has its own.
 - A party's switches left are a row of leaning marks under its two switches, as wide as they are.
 - What the keys or the mouse are on has the app's cursor, the brackets off its corners, and no line of its own.
 - The Dust chute, Shuffle and Arm Change are drawn by the app (`Sign`) on stripes: the game's pictures of them are their

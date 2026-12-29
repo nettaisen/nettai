@@ -101,8 +101,6 @@ export struct DeckItem {
     fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
-    // A button's: the chip it holds or would take (Arm Change's). (Unite's `value`: the turns it is for.)
-    chip: string,
     // The gauge's: how much of the field is the player's.
     area: float,
     // A plate's emotion: whether it is one that is said, its name (`more`) and its colors; the next chip's: the color of
@@ -465,7 +463,8 @@ component Card inherits Rectangle {
     Ground {
         background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.chosen ? Theme.action : Theme.shade;
         line-now: root.blank ? Theme.line.with-alpha(0.4) : root.chosen ? Theme.action : root.class;
-        seq: root.item.picked;
+        // (`value`: the shuffles it has landed from.)
+        seq: root.item.picked + 10 * root.item.value;
         over: root.item.over;
         empty: root.blank;
     }
@@ -597,7 +596,7 @@ component Card inherits Rectangle {
     KeyUnder {
         x: 0;
         // (The keys stay where they are.)
-        y: parent.height + 3px + root.raised;
+        y: parent.height + 3px + root.raised - root.item.dy;
         width: parent.width;
         // (Not under one on its way to its place.)
         key: root.blank || root.item.dx != 0 ? "" : root.item.key;
@@ -871,14 +870,9 @@ component DeckButton inherits Rectangle {
     property <bool> chosen: root.picked || root.item.on || root.holds;
     // (One that holds a chip is chosen as a pick is.)
     property <bool> lit: root.picked || root.holds || (root.item.kind == DeckKind.button && root.item.on);
-    // What choosing it does, on a strip at its picture's foot.
-    property <string> note: root.item.kind != DeckKind.button ? ""
-        : root.item.text == "soul" ? (root.item.value == 0 ? "" : root.item.value == 1 ? @tr("1 turn") : @tr("{} turns", root.item.value))
-        : root.item.text != "arm_change" ? ""
-        : root.item.on ? @tr("Charge shot: {}", root.item.chip)
-        : root.item.chip != "" ? @tr("{} to charge shot", root.item.chip)
-        : @tr("Last chip to charge shot");
-    property <length> strip: root.note == "" || root.art-height < 28px ? 0px : root.tall ? 18px : 14px;
+    // Where what is on it ends: before the card of a chip it holds, which is at its end.
+    property <bool> marked: root.lit && !(root.item.kind == DeckKind.button && root.item.on);
+    property <length> end: root.item.kind == DeckKind.button && root.item.on ? root.width / 2 - 3px : root.width;
     property <color> ink: root.lit ? Theme.action-ink : Theme.text;
     // (As `button_shape` has them: crates/nettai/src/battle/deck.rs.)
     property <bool> tall: self.height > 80px;
@@ -902,7 +896,8 @@ component DeckButton inherits Rectangle {
         over: root.item.over;
     }
 
-    if root.lit: Rectangle {
+    // (With a card on it there is no room, nor need.)
+    if root.marked: Rectangle {
         x: 4px;
         y: (root.head - self.height) / 2 + 0.5px;
         width: root.mark;
@@ -922,9 +917,9 @@ component DeckButton inherits Rectangle {
     }
 
     Line {
-        x: root.lit ? root.mark + 8px : 7px;
+        x: root.marked ? root.mark + 8px : 7px;
         y: 0.5px;
-        width: parent.width - self.x - (uses.text != "" ? uses.width + 4px : 0px) - (hint.width > 0 ? hint.width + 9px : 4px);
+        width: root.end - self.x - (uses.text != "" ? uses.width + 4px : 0px) - (hint.width > 0 ? hint.width + 9px : 4px);
         height: root.head;
         // (A form's and a chip's names as the game has them; the app's own words in capitals.)
         text: root.named ? root.word : I18n.upper(root.word);
@@ -948,7 +943,7 @@ component DeckButton inherits Rectangle {
     }
 
     hint := KeyHint {
-        x: parent.width - self.width - 5px;
+        x: root.end - self.width - 5px;
         y: (root.head - self.height) / 2 + 0.5px;
         size: 16px;
         key: root.item.key;
@@ -981,34 +976,10 @@ component DeckButton inherits Rectangle {
     if root.item.drawn: Sign {
         x: 1px;
         y: root.head;
-        width: root.art-width;
-        height: root.art-height - root.strip;
+        width: min(root.art-width, root.end);
+        height: root.art-height;
         opacity: root.strength;
         of: root.item.text;
-    }
-
-    if root.strip > 0px: Rectangle {
-        x: 1px;
-        y: root.head + root.art-height - root.strip;
-        width: root.art-width;
-        height: root.strip;
-        opacity: root.strength;
-        Cut {
-            width: 100%;
-            height: 100%;
-            cut: 8.4px;
-            background: root.lit ? Theme.action : Theme.shade;
-            line: transparent;
-        }
-
-        Line {
-            x: 6px;
-            width: parent.width - 16px;
-            height: parent.height;
-            text: root.note;
-            color: root.ink;
-            size: root.tall ? 12px : 11px;
-        }
     }
 
     // (Each face leans over the one before it: `faces` in deck.rs.)
