@@ -1205,15 +1205,19 @@ impl Tab for Navicust {
         true
     }
 
-    /// Back (Esc, the pad's east button) shuts a phone's sheet; with a piece in hand it puts it away into the list.
+    /// Back (Esc, the pad's east button) shuts a phone's sheet; with a piece in hand it puts it away into the list,
+    /// the cursor going to its card there (an upright phone's list is on its sheet: the cursor stays on the board).
     fn back(&mut self, shell: &mut Shell, draft: &mut Draft) -> bool {
         if self.close_sheet(shell) {
             return true;
         }
-        if self.held.is_none() {
-            return false;
-        }
+        let Some(piece) = self.held.as_ref().map(|h| h.piece) else { return false };
         self.put_away(shell, draft);
+        if !shell.scale.phone
+            && let Some(row) = self.rows.iter().position(|&p| p == piece)
+        {
+            shell.nav.focus(Control::Programs, row as i32);
+        }
         true
     }
 

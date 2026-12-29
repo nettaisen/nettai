@@ -2537,7 +2537,7 @@ DUPLICATE and DELETE.
   navicust view should say uncompress if uncompress is possible"; a program of one shape has no C and no hint:
   "if the piece is the same compressed and uncompresse then it can't compress/uncompress, there's only one form of
   it"), Enter (the pad's A) places it (where it doesn't fit, a tag by the piece says why, as one names the
-  placed program the cursor is on; the programs' cards say the rest, with no strip; a phone's line under the key), Esc (the pad's B) puts it away into the list, as the game's B does: so a placed program is taken off by picking it
+  placed program the cursor is on; the programs' cards say the rest, with no strip; a phone's line under the key), Esc (the pad's B) puts it away into the list, as the game's B does, the cursor going to its card there: so a placed program is taken off by picking it
   up and putting it away, or with Del ("there seems to be no way to remove the ncp from the board once placed").
   Enter on a program's row takes a new copy in hand whether or not copies are placed, and Del there takes the
   last copy off (§2.26). The mouse carries a piece by clicks (§2.38): a click takes up a placed piece or a new copy

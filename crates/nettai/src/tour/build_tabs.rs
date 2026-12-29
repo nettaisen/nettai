@@ -316,6 +316,7 @@ fn navicust(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-navicust-picked-up", Pair::None);
     add(SETTLE, act(Action::Back));
+    add(SETTLE, expect(|_, app| (!app.shell.scale.phone && app.shell.nav.focused().is_none_or(|k| k.id != Control::Programs)).then(|| "a piece put away: the cursor isn't on its card".to_string())));
     shot(add, "tabs-navicust-put-away", Pair::None);
     add(90, on_tab(EditorTab::Navicust, "NaviCust"));
     add(90, on_tab(EditorTab::Navicust, "NaviCust"));
