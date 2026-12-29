@@ -86,8 +86,9 @@ msgstr "{} 已刪除"
 msgid "You lose"
 msgstr "你輸了"
 
-msgid "Counter hit"
-msgstr "反擊命中"
+# (As the Legacy Collection has it in every language.)
+msgid "Counter hit!"
+msgstr "COUNTER HIT!"
 
 msgid "Damage taken"
 msgstr "受到的傷害"

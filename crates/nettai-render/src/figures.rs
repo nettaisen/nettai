@@ -100,11 +100,13 @@ pub struct Drawn<'a> {
     pub smoke: bool,
     /// Pixels in white parts of its own with lines about them, which would be taken for the paper behind it.
     pub white: &'a [[u32; 2]],
+    /// Pixels in the paper within it that has no lines about it (a glow's), which would be taken for its own white.
+    pub paper: &'a [[u32; 2]],
 }
 
 /// The figure of an illustration, where it is in it: clear where its paper was, and part clear where the paper showed
 /// through (a glow, smoke, the edge of a line). The paper is white, or gray by rows.
-pub fn figure(i: &Image, Drawn { solid, smoke, white }: Drawn) -> Image {
+pub fn figure(i: &Image, Drawn { solid, smoke, white, paper: within }: Drawn) -> Image {
     let light = match (solid, smoke) {
         (true, _) => SOLID,
         (_, true) => SMOKE,
@@ -208,8 +210,8 @@ pub fn figure(i: &Image, Drawn { solid, smoke, white }: Drawn) -> Image {
                 lines += (1..=4).any(|k| usize::try_from(at as isize + k * step).is_ok_and(|far| far < w * h && pixel(far).iter().all(|&v| v < 110.0))) as usize;
             }
         }
-        let own = white.iter().any(|&[x, y]| piece.iter().any(|&at| (left + at % w, top + at / w) == (x as usize, y as usize)));
-        if !own && piece.len() > PIECE && 20 * lines > 17 * edges {
+        let holds = |of: &[[u32; 2]]| of.iter().any(|&[x, y]| piece.iter().any(|&at| (left + at % w, top + at / w) == (x as usize, y as usize)));
+        if holds(within) || !holds(white) && piece.len() > PIECE && 20 * lines > 17 * edges {
             flood(piece, &mut seen, &mut cover);
         } else if !smoke && piece.len() < TIP && piece.iter().any(|&at| corners(at).any(|n| seen[n] && bare(n))) {
             tips.extend(piece);

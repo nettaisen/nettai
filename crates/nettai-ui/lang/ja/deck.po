@@ -86,8 +86,9 @@ msgstr "{}デリート"
 msgid "You lose"
 msgstr "あなたの負け"
 
-msgid "Counter hit"
-msgstr "カウンターヒット"
+# (As the Legacy Collection has it in every language.)
+msgid "Counter hit!"
+msgstr "COUNTER HIT!"
 
 msgid "Damage taken"
 msgstr "受けたダメージ"

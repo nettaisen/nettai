@@ -67,11 +67,12 @@ netplay and the games' content know nothing of it: two players can each have eit
   at once). A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
-  say). It comes from their side, and a slash goes out to each end of it.
+  say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, and a slash goes out to each end of it.
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked.
+  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot; its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
+  and one the pointer or the keys are on a little; the keys under them stay.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
   and Custom.
@@ -83,7 +84,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   In the list of Crosses each has its face of the collection's own Cross window (`Gallery::form_portraits`: cut off its
   bar, by the gray one that says how much of the bar shows through), in gray once it is used; the game's own window shows
   them on its bars, under our lettering, and the build editor on its tiles.
-  A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
+  A form's other art is the gallery's (each game's `portraits.toml` says which picture, and the part of it): on Beast Out's button, up to the line round it as a card's is (with a Cross chosen, or worn, that Cross's own beast) and on a soul's; and a party's navis' on its switches. A Chaos Unison has art of
   its own (`alternates` there). An element's icon is the one in the gallery's bar under a chip's picture, in the game's own window too. The list calls each Cross by what tells it from the
   others ("Tomahawk"), whatever the setting.
   A chip the gallery has none of, whose picture in the game is another chip's in other colors (most dark chips, the
@@ -136,8 +137,8 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
 - **A result** is its words alone, large, on the stripes its winner's half of the match's own result has (gray on a draw).
   It has no art: with some at one end it looked like a chip's telop (picked from mockups on 2026-12-28), and the
   winner's comes with the match's result.
-- **Time up, the judge and the result have one place** (`Announcement::ends_battle`): across the middle of the field, a
-  little over half as high as it is, each over the one before it. The battle is dark behind them (`DeckView.end-shade`), as nobody plays any more.
+- **Time up, the judge and the result have one place** (`Announcement::ends_battle`): across the field, a
+  little over half as high as it is, on its middle or a little over the window's, whichever is higher; each over the one before it. The battle is dark behind them (`DeckView.end-shade`), as nobody plays any more.
 - **The strip and Custom are hidden while one is up**: they would say it twice. The strip sweeps out and in again after,
   with what the gauge has filled meanwhile. By touch the menu's gear stays, in a box of its own; upright so does the
   Custom button, which no band is over.

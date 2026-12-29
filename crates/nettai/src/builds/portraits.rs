@@ -28,7 +28,7 @@ const FRAME: u32 = 24;
 const WIDEST: u32 = 5;
 
 /// Whose picture: a navi's or a form's, by its key in its game; a form's alternate (EXE5's Chaos Unison); or a button's of the custom screen, by its name and then
-/// the version it is drawn for.
+/// the form or the version it is drawn for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Whose<'a> {
     Navi(&'a str),
@@ -267,7 +267,7 @@ impl Portraits {
     fn source(&self, gallery: &Gallery, whose: Whose) -> Option<Source> {
         if let Whose::Member(key) = whose {
             let Cutout { picture, head, solid, smoke, white } = self.table.party.get(key)?;
-            return Some(Source::Whole(headed(&figures::figure(&self.picture(gallery, picture)?, Drawn { solid: *solid, smoke: *smoke, white }), *head)));
+            return Some(Source::Whole(headed(&figures::figure(&self.picture(gallery, picture)?, Drawn { solid: *solid, smoke: *smoke, white, paper: &[] }), *head)));
         }
         let Some(entry) = self.entry(whose) else {
             let Whose::Navi(key) = whose else { return None };
@@ -278,7 +278,7 @@ impl Portraits {
             // (A scene is no figure.)
             let Shown::Figure { solid, smoke, .. } = entry.shown else { return None };
             let Head { middle, tall } = entry.face?;
-            return Some(Source::Whole(headed(&figures::figure(&image, Drawn { solid, smoke, white: &entry.white }), Head { middle, tall: (tall as f32 / FACE) as u32 })));
+            return Some(Source::Whole(headed(&figures::figure(&image, Drawn { solid, smoke, white: &entry.white, paper: &entry.paper }), Head { middle, tall: (tall as f32 / FACE) as u32 })));
         }
         let head = entry.face.filter(|_| matches!(whose, Whose::Face(_) | Whose::AlternateFace(_)));
         Some(match entry.shown {
@@ -290,7 +290,7 @@ impl Portraits {
                 let face = entry.face.filter(|_| head.is_none()).map_or(0, |face| face.middle[0] - middle[0]);
                 let Head { middle: [x, y], tall } = head.unwrap_or(Head { middle, tall });
                 let wide = WIDEST * tall;
-                Source::Figure { image: figures::part(&figures::figure(&image, Drawn { solid, smoke, white: &entry.white }), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
+                Source::Figure { image: figures::part(&figures::figure(&image, Drawn { solid, smoke, white: &entry.white, paper: &entry.paper }), x - wide as i32 / 2, y - tall as i32 / 2, wide, tall), ground, face }
             }
         })
     }

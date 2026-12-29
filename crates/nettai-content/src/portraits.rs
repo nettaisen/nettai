@@ -22,7 +22,7 @@ pub struct Portraits {
     pub alternates: HashMap<String, Portrait>,
     /// The navis', as a party's result shows them together.
     pub party: HashMap<String, Cutout>,
-    /// The custom screen's buttons', by name and then by the version each is drawn for.
+    /// The custom screen's buttons', by name and then by the form chosen or worn, or the version, each is drawn for.
     pub buttons: HashMap<String, HashMap<String, Portrait>>,
     /// How far down a chip's picture the part is that the dimming band shows of it, 0 to 1, by the chip's key.
     pub dimming: HashMap<String, f32>,
@@ -36,6 +36,9 @@ pub struct Portrait {
     /// Of a figure, pixels in white parts of its own with lines about them, which would be taken for its paper.
     #[serde(default)]
     pub white: Vec<[u32; 2]>,
+    /// Of a figure, pixels in the paper within it that has no lines about it.
+    #[serde(default)]
+    pub paper: Vec<[u32; 2]>,
     /// The closer part shown where a small face goes.
     #[serde(default)]
     pub face: Option<Head>,

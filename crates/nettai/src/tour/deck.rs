@@ -13,6 +13,7 @@ use nettai_battle::perspective::Announcement;
 use nettai_battle::custom::layer::Target;
 use nettai_battle::input::Keys;
 use nettai_frontend::deck::{Item, Kind};
+use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ui::{BattleKind, Theme};
 use slint::ComponentHandle;
@@ -28,7 +29,7 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     }
     // (`NETTAI_TOUR_DECK=cuts`: navis that dim the battle, on both sides.)
     // (`NETTAI_TOUR_DECK=used`: the other player uses chips that don't dim the battle.)
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used") {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used") || counter().is_some() {
         return (if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" }, &[("cannon", "*")]);
     }
     // (`NETTAI_TOUR_DECK=anti_navi`: a navi chip into the other player's AntiNavi, `anti_navi_mine`: theirs into the
@@ -113,6 +114,73 @@ fn film_anti_navi(add: &mut dyn FnMut(u64, Step)) {
         state.set(Some((used, still)));
         true
     });
+}
+
+/// Whether the tour is of a counter hit, and whether the player lands it (`NETTAI_TOUR_DECK=counter`, `countered`).
+fn counter() -> Option<bool> {
+    std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
+        "counter" => Some(true),
+        "countered" => Some(false),
+        _ => None,
+    })
+}
+
+/// Film a counter hit: one side uses a Cannon and the other a little after or before it, till one comes in its window.
+fn film_counter(add: &mut dyn FnMut(u64, Step), mine: bool) {
+    let told = move |player: &nettai_frontend::Player| player.deck_items().iter().any(|i| i.kind == Kind::CounterHit(u8::from(!mine)));
+    add(
+        SETTLE,
+        Box::new(move |ui, app, _| {
+            ui.global::<Theme>().set_motion(true);
+            let mut app = app.borrow_mut();
+            let Some(b) = app.shell.battle.as_mut() else { return };
+            let player = &mut b.stage.player;
+            if let Some(live) = player.live_mut() {
+                live.set_opponent(Opponent { in_fight: InFight::SecondPad, on_custom_screen: OnCustomScreen::PicksFirst });
+            }
+            // (Ticks since the screen or the fight began, and how many fights there were.)
+            let (mut at, mut was, mut turn) = (0, false, 0);
+            for _ in 0..12_000 {
+                if told(player) {
+                    break;
+                }
+                let fighting = player.battle().round.mode == nettai_battle::battle::mode::FIGHTING;
+                if fighting != was {
+                    (at, was, turn) = (0, fighting, turn + i32::from(fighting));
+                }
+                at += 1;
+                // (Both pick alike; in the fight, one hits the other a little sooner or later after its use each time.)
+                let (own, other) = if fighting {
+                    let uses = |from: i32| if at > 120 && (at % 120 - from).abs() < 2 { Keys::A } else { Keys::empty() };
+                    let (hit, hits) = (uses(40), uses(24 + (at / 120 * 3 + turn * 5) % 24));
+                    let (own, other) = if mine { (hits, hit) } else { (hit, hits) };
+                    (if at > 700 && at % 8 < 2 { Keys::L } else { own }, other)
+                } else {
+                    // (The player's cards are pressed as a mouse does: the keys start on OK.)
+                    if at == 60 && let Some((x, y)) = player.deck_items().iter().find(|i| i.kind == Kind::Chip && i.picked == 0).map(|i| i.at.middle()) {
+                        for kind in [PointerKind::Down, PointerKind::Up] {
+                            player.point_deck(PointerEvent { kind, button: PointerButton::Primary, x, y });
+                        }
+                    }
+                    let key = match at {
+                        60 | 61 => Keys::A,
+                        120.. if at % 32 < 2 => Keys::START,
+                        120.. if at % 32 / 2 == 8 => Keys::A,
+                        _ => Keys::empty(),
+                    };
+                    (if at < 120 { Keys::empty() } else { key }, key)
+                };
+                if let Some(live) = player.live_mut() {
+                    live.set_second_pad(Some(other));
+                }
+                player.tick(own);
+            }
+            if let Some(live) = player.live_mut() {
+                live.set_second_pad(None);
+            }
+        }),
+    );
+    film(add, 40, move |player| told(player));
 }
 
 /// Film the damage judge (`NETTAI_TOUR_DECK=judge`, `judge_lost`, `judge_draw`), both players having shot at each other all the
@@ -322,6 +390,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         }),
     );
     add(9000, Box::new(|_, _, _| {}));
+    if let Some(mine) = counter() {
+        return film_counter(add, mine);
+    }
     let judge = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
         "judge" => Some(Some(true)),
         "judge_lost" => Some(Some(false)),

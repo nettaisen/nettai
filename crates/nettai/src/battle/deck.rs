@@ -41,6 +41,8 @@ pub struct DeckState {
     banded: Vec<Band>,
     /// Where the last one was, which its art still goes by as it leaves.
     band_at: Place,
+    /// The form chosen on this custom screen.
+    chosen: Option<nettai_content_api::FormHandle>,
     /// How high the banners at a battle's end are.
     end_high: f32,
     /// Since when the match's result has been told, whose own screen comes over the last one.
@@ -94,6 +96,8 @@ pub struct Made<'a> {
 const LEAST_BAND: f32 = 64.0;
 /// How high the banners at a battle's end are, of the field's height.
 const END_BAND: f32 = 0.57;
+/// How far down the window their middle is at most, of its height.
+const END_MIDDLE: f32 = 0.475;
 
 /// How long the match's result takes to come over the last banner, from when it is told.
 const RESULT_COMES: Duration = Duration::from_millis(600);
@@ -120,7 +124,7 @@ fn is_tall(place: Place) -> bool {
 fn button_shape(place: Place, factor: f32) -> Shape {
     let at = |units: f32| (units * factor).round().max(1.0) as u32;
     let head = if is_tall(place) { 24.0 } else { (place.h * 0.42).min(20.0) };
-    Shape { width: at(place.w - 6.0), height: at(place.h - head - 3.0), corner: at(7.0), ..Default::default() }
+    Shape { width: at(place.w - 2.0), height: at(place.h - head - 1.0), corner: at(8.4), ..Default::default() }
 }
 
 /// Whose art a form's button at `place` has: a low one has room for its head alone.
@@ -428,6 +432,7 @@ impl DeckState {
         view.set_warned(room.warned());
         view.set_menu(room.touch);
         let mut items = player.deck_items();
+        self.chosen = items.iter().find(|i| i.kind == Kind::FormTab).and_then(|i| i.form);
         let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
         view.set_acts(acts.is_some());
         if let Some((x, y)) = acts {
@@ -515,10 +520,11 @@ impl DeckState {
         if let Some((_, at)) = found {
             self.band_at = at;
             if found.is_some_and(|(says, _)| says.ends_battle()) {
-                // (Over the middle of the field: the battle there is over.)
+                // (Over the field, the battle there being over: on its middle, or the window's where that is higher.)
                 let field = room.foot().1 - made.field;
                 self.end_high = (field * END_BAND).max(LEAST_BAND);
-                view.set_end_y(made.field + (field - self.end_high) / 2.0);
+                let middle = (made.field + field / 2.0).min(room.height * END_MIDDLE);
+                view.set_end_y(middle - self.end_high / 2.0);
                 view.set_end_height(self.end_high);
             } else {
                 // (On the dimming band's middle line, which ends at the field.)
@@ -799,7 +805,10 @@ impl DeckState {
                 let nothing = name == "soul" && i.form.is_none();
                 if !nothing && i.form.is_none() && i.chip.is_none() {
                     let version = nettai_render::custom::button_version(b, side);
-                    let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
+                    // (What it makes of the form chosen, or else worn, where that has art of its own.)
+                    let form = self.chosen.unwrap_or(b.stats[side as usize & 1].form);
+                    let form = nettai_content_api::keys::local(&content.defs.form(form).key);
+                    let art = made.redrawn.and_then(|f| [Some(form), version].into_iter().flatten().find_map(|k| pictures.portrait(Whose::Button(name, k), button_shape(i.at, f))));
                     out.redrawn = art.is_some();
                     out.picture = art.unwrap_or_else(|| self.buttons.entry(button).or_insert_with(|| crate::builds::pictures::image(nettai_render::pictures::button(&made.graphics.game_graphics().view(), b, side, button))).clone());
                 }

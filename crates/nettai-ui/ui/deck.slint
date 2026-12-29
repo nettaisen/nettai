@@ -380,6 +380,8 @@ component Card inherits Rectangle {
     // (Picked, it is wholly in the picks' color.)
     property <bool> chosen: root.item.picked > 0;
     property <bool> narrow: self.width < 56px;
+    // How far up it is (`DeckPiece`'s `lift`).
+    in property <length> raised;
     property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
     property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
     property <length> head: 3px + root.icon + 3px;
@@ -517,7 +519,8 @@ component Card inherits Rectangle {
 
     KeyUnder {
         x: 0;
-        y: parent.height + 3px;
+        // (The keys stay where they are.)
+        y: parent.height + 3px + root.raised;
         width: parent.width;
         key: root.blank ? "" : root.item.key;
     }
@@ -710,8 +713,8 @@ component DeckButton inherits Rectangle {
     property <string> figures: root.item.code + (root.item.code != "" && root.item.damage != "" ? " " : "") + root.item.damage;
     // (A chip's code and damage are at its foot; on a low button beside its picture.)
     property <length> foot: root.chip && root.tall ? 18px : 0px;
-    property <length> art-width: root.width - 6px - (root.chip && !root.tall ? 52px : 0px);
-    property <length> art-height: root.height - root.head - root.foot - 3px;
+    property <length> art-width: root.width - 2px - (root.chip && !root.tall ? 52px : 0px);
+    property <length> art-height: root.height - root.head - (root.foot > 0px ? root.foot + 3px : 1px);
     // (Dim, its ground stays: it may be over the field.)
     property <float> strength: root.item.dim ? 0.45 : 1;
     animate strength {
@@ -778,19 +781,19 @@ component DeckButton inherits Rectangle {
         ink: root.ink;
     }
 
-    // (Where its picture goes, there with none; its corner is cut as the button's is, as far in from it as its sides are.)
+    // (Where its picture goes, there with none; up to the line round the button, its corner cut as the button's is.)
     if !root.item.redrawn && root.foot == 0px: Cut {
-        x: 3px;
+        x: 1px;
         y: root.head;
         width: root.art-width;
         height: root.art-height;
-        cut: 7px;
+        cut: 8.4px;
         background: Theme.inset;
         line: transparent;
     }
 
     Image {
-        x: 3px;
+        x: 1px;
         y: root.head;
         width: root.art-width;
         height: root.art-height;
@@ -803,7 +806,7 @@ component DeckButton inherits Rectangle {
     // (Each face leans over the one before it: `faces` in deck.rs.)
     for face[k] in root.item.faces: Image {
         property <length> each: root.art-width / root.item.faces.length;
-        x: 3px + k * self.each;
+        x: 1px + k * self.each;
         y: root.head;
         width: self.each + (root.item.redrawn && k + 1 < root.item.faces.length ? 6px : 0px);
         height: root.art-height;
@@ -1486,7 +1489,7 @@ component CounterHit inherits Rectangle {
     said := Text {
         visible: false;
         width: self.preferred-width;
-        text: I18n.upper(@tr("Counter hit"));
+        text: I18n.upper(@tr("Counter hit!"));
         font-family: Theme.display;
         font-weight: Theme.display-bold;
         font-size: root.height * 0.76;
@@ -2381,9 +2384,12 @@ export component DeckPiece inherits Rectangle {
     property <bool> beside: root.kind == DeckKind.button || root.kind == DeckKind.form-tab || (root.kind == DeckKind.chip && root.item.beside);
     // (Custom, lower than any button is.)
     property <bool> tab: root.item.height < 30px;
-    // (The custom screen's pieces rise a little to the mouse or the focus, and go down as they are pressed.)
+    // (The custom screen's pieces rise a little to the mouse or the focus, and go down as they are pressed. The hand's
+    // cards rise more, and a picked one stands up out of the hand.)
+    property <bool> card: root.kind == DeckKind.chip && !root.beside;
+    property <length> stands: root.card && root.item.picked > 0 ? 8px : 0px;
     property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.switch);
-    property <length> lift: root.item.down && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : root.rises ? -4px : 0px;
+    property <length> lift: root.item.down && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px - root.stands : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
     animate lift {
         duration: Theme.quick;
         easing: ease-out;
@@ -2395,6 +2401,7 @@ export component DeckPiece inherits Rectangle {
     height: root.item.height;
     if (root.kind == DeckKind.chip || root.kind == DeckKind.blank) && !root.beside: Card {
         item: root.item;
+        raised: -root.lift;
     }
     if root.kind == DeckKind.form: FormCard {
         item: root.item;
