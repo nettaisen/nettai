@@ -190,7 +190,9 @@ that is played into another's dimming.
 ## 2.1 Motion and text
 
 - A chip is followed by the slot it was dealt in (`Item::slot`): on OK the picks go to their places in the queue, and
-  as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`).
+  as a chip is used the queue moves up and the next goes to its button (`Glides`, `crates/nettai/src/battle/deck.rs`). The
+  next comes whole, as its card, and grows to the button's size on its way; the used one goes out to the right ahead of
+  it and fades.
 - A new deal's cards, the forms and a description show in their places, a deal's one after another.
 - Shuffle: the hand goes through one order after another as the game's does, eight of them four ticks apart, each card
   snapping into its place, until it lands on the new one, which lights (`Glides::shuffle`). The picked chips and the

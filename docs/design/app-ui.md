@@ -1979,7 +1979,11 @@ Each is settled unless the user changes it.
       is drawn smaller). In EXE5 the party's partners stand behind the build's navi there, and on Play's overview, in
       shades of the navi's own color. Both have the navi on the bright stripes of its card, with a party or without ("why not
       always use the brighter version?"); the overview is darkened behind the name and the HP.
-    - *A chip's strip* (Folder, Auto battle) says its whole name; a card its short one.
+    - *Whole names* ("you should all full names for all the navicust pieces and navi names and patch cards etc."): navis,
+      souls, programs, patch cards and their effects have theirs everywhere. A chip's strip (Folder, Auto battle) says its
+      whole name too, as the battle's banners do; wherever chips are listed, in cards or rows, they have the game's short
+      one, as in the hand: a card has no room for most whole names, wrapping one "looks bad", and a row in another name
+      than the card beside it confuses. Every search finds either name.
     - *The meters move* to a new count: the folder's, the patch cards' MB, the NaviCust's colors and a partner's slots.
 111. **One Latin face, Oxanium** (2026-12-29). The user: "i like chakra petch but it doesn't have tabular numerals which is
     annoying ... all numbers in nettai should use that font", "just pick a different font with a similar vibe", then "get
@@ -1990,6 +1994,13 @@ Each is settled unless the user changes it.
     the vibe of the english and japanese font better"): squared and a little flat, as heavy as Oxanium's semibold, and it
     has every character of both catalogs. WD-XL Lubrifont was tried first ("so narrow, maybe a different font?"). The Latin letters and digits in a Japanese or
     Chinese label are Oxanium's. The fonts are used as released ("please don't change the fonts like that").
+112. **One button hint** (2026-12-29). The user: "the keyboard/button hint design is also all over the place", and of the two
+    mockups "use A for button hints". A key is a cap, outlined, with its letters: in the footer, under the cards, on OK,
+    the next chip, the forms, Custom and the switches (tayne's `KeyCap`), in the color of the text it is by and as high as
+    its place has room for. A pad's button is the bindings' glyph everywhere (`PadGlyph`), the footer too, which had its own.
+113. **The overview's NaviCust** ("what is going on here"). The board's marks are sized by its cell: the stripes past its
+    edge ran together in the small one. Its outline goes over the programs, on both boards, so that a part out of bounds is
+    seen to be; the small one has no stripes over a program.
 
 ## 3. Chosen where the user gave no answer
 

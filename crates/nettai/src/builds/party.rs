@@ -134,7 +134,7 @@ pub fn sheet_rows(kit: &crate::builds::Kit, names: &crate::games::Names, side: &
             let navi = p.navi?;
             Some(nettai_ui::SheetPartner {
                 face: kit.pictures.navi(navi, art),
-                name: names.navi_long(navi).into(),
+                name: names.navi(navi).into(),
                 version: kit.version_tag_of(names, Registry::Navi, &nettai_match::ruleset::Item::of(navi.0)),
                 programs: crate::builds::overview::items(p.programs.iter().map(|&h| names.entry(h))),
             })

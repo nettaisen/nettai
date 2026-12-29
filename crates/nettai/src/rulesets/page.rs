@@ -474,7 +474,7 @@ impl Page {
             slint::Color::from_rgb_u8(r, g, b)
         };
         let key_name = |h: u16| match outer.registry {
-            Registry::Navi => names.navi_long(NaviHandle(h)),
+            Registry::Navi => names.navi(NaviHandle(h)),
             r => names.def(r, h),
         };
         // (The keys a version's, by the versions' order; those of none last; navis each in the game's order, by their

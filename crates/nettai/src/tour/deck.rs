@@ -741,7 +741,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     shot(add, "forms");
     add(SETTLE, click(|i| i.target == Some(Target::Form(4)), 0));
     // (A soul's button goes by the last chip picked: the second taken back.)
-    add(SETTLE, click(|i| i.target == Some(Target::Pick(1)), 0));
+    if std::env::var("NETTAI_TOUR_DECK").map_or(true, |d| d != "chaos") {
+        add(SETTLE, click(|i| i.target == Some(Target::Pick(1)), 0));
+    }
     add(SETTLE, click(|i| matches!(i.kind, Kind::Button(_)) && i.form.is_some() && !i.dim, 0));
     add(2500, Box::new(|_, _, _| {}));
     shot(add, "form");
@@ -803,6 +805,36 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                 }
             }),
         );
+    }
+    // (`NETTAI_TOUR_DECK=uses`, or `chaos`: a chip used and the next one coming to its button, in motion.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "uses" || d == "chaos") {
+        add(4000, Box::new(|_, _, _| {}));
+        shot(add, "before");
+        let (first, shots) = (std::rc::Rc::new(std::cell::Cell::new(None)), std::rc::Rc::new(std::cell::Cell::new(0)));
+        for _ in 0..200 {
+            let (first, shots) = (first.clone(), shots.clone());
+            add(
+                16,
+                Box::new(move |ui, app, tour| {
+                    let slot = app.borrow().shell.battle.as_ref().and_then(|b| b.stage.player.deck_items().iter().find(|i| i.kind == Kind::Next).and_then(|i| i.slot));
+                    if first.get().is_none() {
+                        first.set(Some(slot));
+                    }
+                    // (Pressed until it is used.)
+                    if first.get() == Some(slot) && let Some(b) = app.borrow_mut().shell.battle.as_mut() {
+                        for keys in [Keys::A, Keys::A, Keys::empty()] {
+                            b.stage.player.tick(keys);
+                        }
+                    }
+                    if first.get() != Some(slot) && shots.get() < 16 {
+                        drop(write(ui, tour, &format!("deck-uses{:02}-{lang}-{size}", shots.get())));
+                        shots.set(shots.get() + 1);
+                    }
+                }),
+            );
+        }
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
     }
     add(SETTLE, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(false)));
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe") {

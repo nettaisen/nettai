@@ -94,7 +94,7 @@ fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> 
                 art: redrawn.unwrap_or_else(|| kit.pictures.art(chip.id)),
                 focus: kit.pictures.dimming_focus(chip.id),
                 icon: kit.pictures.icon(chip.id),
-                name: names.chip(chip.id).into(),
+                name: names.chip_short(chip.id).into(),
                 kind: kind(kit.content().chip(chip.id).class),
                 element: kit.pictures.chip_element(chip.id, words.element),
                 code: chip.code.letter().to_string().into(),
@@ -183,7 +183,7 @@ pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &
     let auto_battle: Vec<SheetList> = match kit.auto_layout().filter(|_| own) {
         Some(layout) => {
             let data = AutoBattle::of_side(content, side);
-            let chip = |place: usize| if let Entry::Chip(c) = data.places[place] { Some(names.chip(c)) } else { None };
+            let chip = |place: usize| if let Entry::Chip(c) = data.places[place] { Some(names.chip_short(c)) } else { None };
             layout
                 .lists
                 .iter()

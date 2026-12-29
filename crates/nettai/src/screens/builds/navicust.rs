@@ -352,12 +352,12 @@ impl Navicust {
         self.programs = programs.iter().map(|&(_, h)| h.0).collect();
     }
 
-    /// The list's rows: the programs whose names, as the window says them, hold the search (any case), all of them
+    /// The list's rows: the programs whose names, whole or the game's, hold the search (any case), all of them
     /// with none.
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
         let wanted = self.search.to_lowercase();
         self.rows = draft.with_words(shell, |words| {
-            let mut rows: Vec<u16> = self.programs.iter().copied().filter(|&piece| wanted.is_empty() || words.names.entry(EntryHandle(piece)).to_lowercase().contains(&wanted)).collect();
+            let mut rows: Vec<u16> = self.programs.iter().copied().filter(|&piece| words.names.entry_found(EntryHandle(piece), &wanted)).collect();
             match self.sorted() {
                 Sort::Library => {}
                 Sort::Name => rows.sort_by_cached_key(|&piece| words.names.entry(EntryHandle(piece)).to_lowercase()),

@@ -201,8 +201,8 @@ impl AutoBattle {
         }
         let wanted = self.search.to_lowercase();
         self.rows = draft.with_words(shell, |words| {
-            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted)).cloned().collect();
-            build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip)).into_iter().map(|c| c.id).collect()
+            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| words.names.chip_found(c.chip, &wanted)).cloned().collect();
+            build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip_short(chip)).into_iter().map(|c| c.id).collect()
         });
     }
 
@@ -283,7 +283,7 @@ impl AutoBattle {
             let description = words.names.strings.and_then(get).or_else(|| get(&content.strings)).map(|d| crate::games::one_line(&d)).unwrap_or_default();
             ChipDetail {
                 there: true,
-                name: words.names.chip_long(chip).into(),
+                name: words.names.chip(chip).into(),
                 kind: kind(record.class),
                 description: description.into(),
                 element: draft.kit.pictures.chip_element(chip, words.element),
@@ -341,7 +341,7 @@ impl AutoBattle {
         let place = self.place;
         // (The chip the place holds already: taken out again, from where the cursor is; it flies back to its row.)
         if Data::of_side(draft.content(), draft.side()).places.get(place) == Some(&Entry::Chip(chip)) {
-            let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
+            let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip_short(chip)));
             shell.fly((Control::PlacesPlace, place as i32), (Control::LibRows, row as i32), icon, &name);
             self.remove(shell, draft, place);
             return self.leave_library(shell);
@@ -404,7 +404,7 @@ impl AutoBattle {
             refuse(self, shell, draft, why);
             return false;
         }
-        let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
+        let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip_short(chip)));
         shell.fly((Control::LibRows, row as i32), (Control::PlacesPlace, place as i32), icon, &name);
         self.landed += 1;
         ui.global::<PlacesView>().set_landed(self.editable.iter().position(|&p| p == place).map_or(-1, |i| i as i32));

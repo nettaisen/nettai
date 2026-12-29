@@ -107,7 +107,7 @@ fn art_name(whose: Whose) -> String {
     match whose {
         Whose::Navi(key) => format!("navi/{key}"),
         Whose::Form(key) => format!("form/{key}"),
-        Whose::Face(_) | Whose::NaviFace(_) | Whose::Alternate(_) | Whose::AlternateFace(_) | Whose::Button(..) | Whose::MemberForm(_) | Whose::Plate(_) => unreachable!("the page has none of the small faces, nor of a party's or a plate's"),
+        Whose::Face(_) | Whose::NaviFace(_) | Whose::Alternate(_) | Whose::AlternateFace(_) | Whose::Button(..) | Whose::MemberForm(_) | Whose::Plate(_) | Whose::AlternatePlate(_) => unreachable!("the page has none of the small faces, nor of a party's or a plate's"),
     }
 }
 
@@ -296,7 +296,7 @@ impl Tab for Navi {
             // sets.)
             let card_name = |card: Card| match card.preset {
                 Some((c, p)) => crate::builds::preset_name(names, &kit.builds.choices[c], &kit.builds.choices[c].presets[p]),
-                None => names.navi_long(card.navi),
+                None => names.navi(card.navi),
             };
             let cards: Vec<NaviCard> = self
                 .cards
@@ -405,7 +405,7 @@ impl Tab for Navi {
                         rows = rows.max(row + 1);
                         forms.push(NaviForm {
                             face: kit.pictures.face(f, shell.face_width(64.0)),
-                            name: kit.pictures.listed_name(Whose::Form(local(&content.defs.form(f).key)), shell.i18n.code).map_or_else(|| words.names.form_long(f), str::to_string).into(),
+                            name: kit.pictures.listed_name(Whose::Form(local(&content.defs.form(f).key)), shell.i18n.code).map_or_else(|| words.names.form(f), str::to_string).into(),
                             head: if starts { tag } else { Default::default() },
                             column,
                             row,

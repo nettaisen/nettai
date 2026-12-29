@@ -1062,27 +1062,33 @@ impl<'a> Names<'a> {
         self.strings.and_then(|s| get(s, key)).or_else(|| get(&self.content.strings, key)).map(|s| Names::line(&s))
     }
 
+    /// A name whole, where the game's is cut short to its 8 letters ("MagnetMan" for "MagnetMn"): the language's table's
+    /// (its whole name, else its name), else the content's.
     pub fn navi(&self, navi: nettai_content_api::NaviHandle) -> String {
-        self.pick(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.name.clone()))
-    }
-
-    /// A navi's whole name, where the game's is cut short to its 8 letters ("MagnetMan" for "MagnetMn"): the
-    /// language's table's (its whole name, else its name), else the content's.
-    pub fn navi_long(&self, navi: nettai_content_api::NaviHandle) -> String {
         self.pick(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
     }
 
+    /// A chip's whole name ("Long Sword" for "LongSwrd"), found as a navi's is.
     pub fn chip(&self, chip: nettai_content_api::ChipHandle) -> String {
-        self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.name.clone()))
-    }
-
-    /// A chip's and a form's whole names ("Long Sword" for "LongSwrd"), found as a navi's is.
-    pub fn chip_long(&self, chip: nettai_content_api::ChipHandle) -> String {
         self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
     }
 
-    pub fn form_long(&self, form: nettai_content_api::FormHandle) -> String {
-        self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
+    /// A chip's name as the game has it, for a card in the hand and wherever chips are listed: the whole one is for where one
+    /// chip is shown large.
+    pub fn chip_short(&self, chip: nettai_content_api::ChipHandle) -> String {
+        self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.name.clone()))
+    }
+
+    /// Whether what was typed in a search, `wanted` (in lowercase), is in a chip's whole name or in the game's.
+    pub fn chip_found(&self, chip: nettai_content_api::ChipHandle, wanted: &str) -> bool {
+        wanted.is_empty() || [self.chip(chip), self.chip_short(chip)].iter().any(|name| name.to_lowercase().contains(wanted))
+    }
+
+    /// Whether what was typed in a search, `wanted` (in lowercase), is in an entry's whole name or in the game's.
+    pub fn entry_found(&self, entry: nettai_content_api::EntryHandle, wanted: &str) -> bool {
+        let d = self.content.defs.entry(entry);
+        let short = || self.pick(d.id(), |s, k| s.entry(&d.collection, k).and_then(|c| c.name.clone()));
+        wanted.is_empty() || [self.entry(entry), short()].iter().any(|name| name.to_lowercase().contains(wanted))
     }
 
     /// What R says of a chip and of a form, and a navi's word on running, each as running text; none where the strings
@@ -1099,8 +1105,9 @@ impl<'a> Names<'a> {
         self.told(&self.content.defs.navi(navi).key, |s, k| s.navi(k).and_then(|n| n.run_message.clone()))
     }
 
+    /// A form's whole name ("Metal Soul" for "MetlSoul"), found as a navi's is.
     pub fn form(&self, form: nettai_content_api::FormHandle) -> String {
-        self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.name.clone()))
+        self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.long_name.clone().or_else(|| n.name.clone())))
     }
 
     /// A background's name as a list shows it, any game's (the background pool's): its game's name and its own,
@@ -1109,10 +1116,10 @@ impl<'a> Names<'a> {
         self.content.background_of(background).map(|(game, name)| crate::backgrounds::name(game, name)).unwrap_or_default()
     }
 
-    /// An entry of one of the game's collections (a card, a program).
+    /// An entry of one of the game's collections (a card, a program), its whole name found as a navi's is.
     pub fn entry(&self, entry: nettai_content_api::EntryHandle) -> String {
         let d = self.content.defs.entry(entry);
-        self.pick(d.id(), |s, k| s.entry(&d.collection, k).and_then(|c| c.name.clone()))
+        self.pick(d.id(), |s, k| s.entry(&d.collection, k).and_then(|c| c.long_name.clone().or_else(|| c.name.clone())))
     }
 
     /// An entry's description, its lines as the game's box breaks them;
@@ -1123,10 +1130,10 @@ impl<'a> Names<'a> {
         self.strings.and_then(get).or_else(|| get(&self.content.strings))
     }
 
-    /// Key `key` of the game's text table `table`, on one line; none where
+    /// Key `key` of the game's text table `table`, its whole form where it has one, on one line; none where
     /// neither the language's strings nor the content's have it.
     pub fn text(&self, table: &str, key: &str) -> Option<String> {
-        self.strings.and_then(|s| s.text(table, key)).or_else(|| self.content.strings.text(table, key)).map(Names::line)
+        self.strings.and_then(|s| s.long_text(table, key).or_else(|| s.text(table, key))).or_else(|| self.content.strings.long_text(table, key).or_else(|| self.content.strings.text(table, key))).map(Names::line)
     }
 
     /// A definition of a registry, by its handle.
@@ -1134,7 +1141,7 @@ impl<'a> Names<'a> {
         use nettai_content_api::Registry;
         match registry {
             Registry::Chip => self.chip(nettai_content_api::ChipHandle(h)),
-            Registry::Form => self.form_long(nettai_content_api::FormHandle(h)),
+            Registry::Form => self.form(nettai_content_api::FormHandle(h)),
             Registry::Navi => self.navi(nettai_content_api::NaviHandle(h)),
             Registry::Entry => self.entry(nettai_content_api::EntryHandle(h)),
             _ => nettai_match::ids::key_of(self.content, registry, h).map_or_else(|| h.to_string(), |k| nettai_match::ids::local(k).to_string()),

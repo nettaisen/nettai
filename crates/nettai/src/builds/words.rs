@@ -98,7 +98,7 @@ impl Words<'_> {
             && self.kit.content().chip(*chip).class != class
         {
             let title = self.names.text(LISTS_TABLE, &list.name).unwrap_or_else(|| list.name.clone());
-            return self.say().invoke_chip_not_in_list(self.names.chip(*chip).into(), title.into()).into();
+            return self.say().invoke_chip_not_in_list(self.names.chip_short(*chip).into(), title.into()).into();
         }
         self.said(&problem.what, part)
     }
@@ -114,7 +114,7 @@ impl Words<'_> {
     fn said(&self, wrong: &Wrong, part: BuildPart) -> String {
         let say = self.say();
         let game = || slint::SharedString::from(crate::shell::Shell::game_name(&self.kit.game));
-        let chip = |c: &ChipHandle| slint::SharedString::from(self.names.chip(*c));
+        let chip = |c: &ChipHandle| slint::SharedString::from(self.names.chip_short(*c));
         let n = |v: u32| v as i32;
         let said = match wrong {
             Wrong::Match => say.invoke_invalid(BuildPart::None),

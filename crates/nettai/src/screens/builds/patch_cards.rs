@@ -233,7 +233,7 @@ impl PatchCards {
                 .iter()
                 .filter_map(|&h| {
                     let name = words.names.entry(h);
-                    (wanted.is_empty() || name.to_lowercase().contains(&wanted)).then(|| {
+                    words.names.entry_found(h, &wanted).then(|| {
                         let cost = match (&slots, budget) {
                             (Some(s), _) if s.field == FIELD => s.own(content, h).map_or(u32::MAX, |n| n as u32),
                             (_, Some(b)) => b.cost_of(content, h),
@@ -1038,8 +1038,8 @@ mod tests {
     #[test]
     fn bass_cross_megamans_lines_are_the_versions() {
         for (content, game, versions) in [
-            (nettai_match::testing::exe6_content(), "exe6", [("gregar", ["HP+200", "NormBody", "MegFld-2", "SprArmr", "TriBustr", "B↓Sbustr"]), ("falzar", ["HP+20%", "NormBody", "MegFld-2", "FlotShoe", "TriBustr", "Ⓑ↓HelzR"])]),
-            (nettai_match::testing::exe5_content(), "exe5", [("protoman", ["HP+200", "NormBody", "MegFld-2", "SprArmr", "TriBustr", "Ⓑ↓Sbustr"]), ("colonel", ["HP+20%", "NormBody", "MegFld-2", "FlotShoe", "TriBustr", "Ⓑ↓HelzR"])]),
+            (nettai_match::testing::exe6_content(), "exe6", [("gregar", ["HP +200", "Normal Body", "Mega Folder -2", "Super Armor", "Triple Buster", "B↓: Shooting Buster"]), ("falzar", ["HP +20%", "Normal Body", "Mega Folder -2", "Float Shoes", "Triple Buster", "Ⓑ↓: Hell's Rolling"])]),
+            (nettai_match::testing::exe5_content(), "exe5", [("protoman", ["HP +200", "Normal Body", "Mega Folder -2", "Super Armor", "Triple Buster", "Ⓑ↓: Shooting Buster"]), ("colonel", ["HP +20%", "Normal Body", "Mega Folder -2", "Float Shoes", "Triple Buster", "Ⓑ↓: Hell's Rolling"])]),
         ] {
             let collection = collection_of(&content, FIELD).unwrap();
             let card = nettai_match::ids::entry(&content, game, &collection, "bass_cross_megaman").unwrap_or_else(|| panic!("{game}: one Bass-Cross MegaMan"));

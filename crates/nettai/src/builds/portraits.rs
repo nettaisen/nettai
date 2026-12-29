@@ -51,6 +51,8 @@ pub enum Whose<'a> {
     MemberForm(&'a str),
     /// The head of a form, or of a navi with a picture for it, on an HP plate.
     Plate(&'a str),
+    /// That of a form's alternate.
+    AlternatePlate(&'a str),
 }
 
 /// A picture's part that is shown, before it is cut to a place.
@@ -96,7 +98,7 @@ impl Portraits {
         match whose {
             Whose::Navi(key) | Whose::NaviFace(key) => self.table.navis.get(key),
             Whose::Form(key) | Whose::Face(key) | Whose::MemberForm(key) => self.table.forms.get(key),
-            Whose::Alternate(key) | Whose::AlternateFace(key) => self.table.alternates.get(key),
+            Whose::Alternate(key) | Whose::AlternateFace(key) | Whose::AlternatePlate(key) => self.table.alternates.get(key),
             Whose::Button(name, version) => self.table.buttons.get(name)?.get(version),
             Whose::Plate(key) => self.table.forms.get(key).or_else(|| self.table.navis.get(key)),
         }
@@ -210,11 +212,11 @@ impl Portraits {
 
     /// The head of navi or form `key` for an HP plate, `width` by `height` pixels, looking right and gone at its inner end;
     /// in the colors of the emotion `mood` (its name in the game's rules), as the game's emotion window has them. None: the
-    /// collection has none that can be cut out.
-    pub fn plate(&self, key: &str, mood: &str, width: u32, height: u32) -> Option<Image> {
+    /// collection has none that can be cut out. `alternate`: a form's, whose picture is the form's the other way round.
+    pub fn plate(&self, key: &str, alternate: bool, mood: &str, width: u32, height: u32) -> Option<Image> {
         let none = Plate::default();
         let own = self.table.plates.get(key).unwrap_or(&none);
-        let whose = if own.picture.is_none() && self.table.navis.contains_key(key) { Whose::Navi(key) } else { Whose::Plate(key) };
+        let whose = if alternate { Whose::AlternatePlate(key) } else if own.picture.is_none() && self.table.navis.contains_key(key) { Whose::Navi(key) } else { Whose::Plate(key) };
         let smoke = self.table.navis.get(key).is_some_and(|n| matches!(n.shown, Shown::Whole { smoke: true, .. }));
         let zoom = own.zoom.unwrap_or(1.0);
         self.with(whose, |source| {
@@ -226,7 +228,7 @@ impl Portraits {
             if smoke {
                 head = figures::unsmoked(&head);
             }
-            if own.mirrored {
+            if own.mirrored != alternate {
                 head = figures::mirrored(&head);
             }
             head = match mood {
@@ -264,7 +266,7 @@ impl Portraits {
         let navis: BTreeSet<String> = navis.into_iter().chain(table.navis.keys().cloned()).collect();
         let mut work: Vec<Unpack> = navis.into_iter().map(|navi| Box::new(move |p: &Portraits| _ = p.has(Whose::Navi(&navi))) as Unpack).collect();
         work.extend(table.forms.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_all(&[Whose::Form(&form), Whose::Face(&form), Whose::Plate(&form)])) as Unpack));
-        work.extend(table.alternates.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_all(&[Whose::Alternate(&form), Whose::AlternateFace(&form)])) as Unpack));
+        work.extend(table.alternates.keys().cloned().map(|form| Box::new(move |p: &Portraits| p.has_all(&[Whose::Alternate(&form), Whose::AlternateFace(&form), Whose::AlternatePlate(&form)])) as Unpack));
         work.extend(table.plates.iter().filter(|(_, plate)| plate.picture.is_some()).map(|(key, _)| {
             let key = key.clone();
             Box::new(move |p: &Portraits| _ = p.has(Whose::Plate(&key))) as Unpack
@@ -358,12 +360,12 @@ impl Portraits {
     /// where it is asked for. None: a scene, of what only a figure has.
     fn shown(&self, whose: Whose, entry: &Portrait, image: &Image, figure: &std::cell::OnceCell<Image>) -> Option<Source> {
         let cut = |solid: bool, smoke: bool| figure.get_or_init(|| figures::figure(image, Drawn { solid, smoke, white: &entry.white, paper: &entry.paper }));
-        if let Whose::MemberForm(_) | Whose::Plate(_) = whose {
+        if let Whose::MemberForm(_) | Whose::Plate(_) | Whose::AlternatePlate(_) = whose {
             let Shown::Figure { ground, solid, smoke, .. } = entry.shown else { return None };
             let Head { middle, tall } = entry.face?;
             let head = Head { middle, tall: (tall as f32 / FACE) as u32 };
             let figure = cut(solid, smoke);
-            return Some(Source::Whole { headed: if let Whose::Plate(_) = whose { near(figure, head) } else { headed(figure, head) }, ground });
+            return Some(Source::Whole { headed: if let Whose::Plate(_) | Whose::AlternatePlate(_) = whose { near(figure, head) } else { headed(figure, head) }, ground });
         }
         let head = entry.face.filter(|_| matches!(whose, Whose::Face(_) | Whose::AlternateFace(_)));
         Some(match entry.shown {

@@ -185,7 +185,7 @@ pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHa
     FolderCard {
         chip: chip.0 as i32,
         icon: words.kit.pictures.icon(chip),
-        name: words.names.chip(chip).into(),
+        name: words.names.chip_short(chip).into(),
         kind: kind(record.class),
         dark: record.flags.contains(ChipFlags::DARK),
         element: words.kit.pictures.chip_element(chip, words.element),
@@ -245,9 +245,9 @@ impl Folder {
         let class = self.class.checked_sub(1).and_then(|i| self.classes.get(i)).copied();
         draft.with_words(shell, |words| {
             let wanted = self.search.to_lowercase();
-            let shown = |c: &&ChipInfo| class.is_none_or(|class| class_of(c) == class) && (wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted));
+            let shown = |c: &&ChipInfo| class.is_none_or(|class| class_of(c) == class) && words.names.chip_found(c.chip, &wanted);
             let found: Vec<ChipInfo> = self.chips.iter().filter(shown).cloned().collect();
-            self.rows = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip));
+            self.rows = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip_short(chip));
         });
         self.row = self.row.min(self.rows.len().saturating_sub(1));
     }
@@ -263,7 +263,7 @@ impl Folder {
                 named(if dark { -1 } else { record.class as i32 }, class.to_string(), String::new())
             }
             Sort::Name => {
-                let first = words.names.chip(chip.id).chars().next().filter(|c| c.is_alphabetic()).and_then(|c| c.to_uppercase().next()).unwrap_or('#');
+                let first = words.names.chip_short(chip.id).chars().next().filter(|c| c.is_alphabetic()).and_then(|c| c.to_uppercase().next()).unwrap_or('#');
                 named(first as i32, first.to_string(), first.to_string())
             }
             Sort::Code => named(chip.code.0 as i32, chip.code.letter().to_string(), chip.code.letter().to_string()),
@@ -460,7 +460,7 @@ impl Folder {
         view.set_detail(draft.with_words(shell, |words| FolderDetail {
             there: true,
             // (Its whole name: the strip has room for it.)
-            card: FolderCard { name: words.names.chip_long(chip.id).into(), ..self.card(words, &say, chip, false) },
+            card: FolderCard { name: words.names.chip(chip.id).into(), ..self.card(words, &say, chip, false) },
             description: description(words, chip.id).into(),
             megabytes: record.mb.to_string().into(),
             class: say.invoke_class(kind(record.class), record.flags.contains(ChipFlags::DARK)),
@@ -518,7 +518,7 @@ impl Folder {
             self.changed(shell, draft);
             let line = self.lines.iter().position(|l| l.chip == chip).unwrap_or(0);
             // The chip flies from its card to its line, which flashes.
-            let (icon, name) = draft.with_words(shell, |words| (words.kit.pictures.icon(chip.id), words.names.chip(chip.id)));
+            let (icon, name) = draft.with_words(shell, |words| (words.kit.pictures.icon(chip.id), words.names.chip_short(chip.id)));
             shell.fly((Control::LibRows, row as i32), (Control::Slot, line as i32), icon, &name);
             shell.sound.play(Cue::Pick);
             self.landed += 1;
@@ -690,7 +690,7 @@ impl Folder {
         let content = draft.content().clone();
         let before = draft.side().folder(&content);
         let kit = &draft.kit;
-        let order = draft.with_words(shell, |words| build::folder_order(&content, &before, sort, &|key| kit.order.chip_rank(key), &|chip| words.names.chip(chip)));
+        let order = draft.with_words(shell, |words| build::folder_order(&content, &before, sort, &|key| kit.order.chip_rank(key), &|chip| words.names.chip_short(chip)));
         self.notice = None;
         if let Some(after) = edit::folder_in_order(&before, &order) {
             if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {

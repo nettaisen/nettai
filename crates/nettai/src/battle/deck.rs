@@ -36,6 +36,10 @@ pub struct DeckState {
     shown: Rc<VecModel<DeckItem>>,
     made_of: Option<(Vec<Item>, Vec<Moved>, Buttons, &'static str, bool)>,
     glides: Glides,
+    /// The slot of the fight's next chip (none inside: no chip is left; none: no fight), and the chip used before it, on
+    /// its way out.
+    next: Option<Option<u8>>,
+    leaving: Option<Leaving>,
     bands: Bands,
     /// The banners as the window has them.
     banded: Vec<Band>,
@@ -123,6 +127,8 @@ const BEAST_OVER: &str = "beast_over";
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Plated {
     of: Option<(NaviHandle, FormHandle)>,
+    /// The form is shown as its alternate (EXE5's Chaos Unison).
+    alternate: bool,
     /// Its emotion, by its name in the game's rules: the player's own, or what the field shows of the other player's.
     mood: String,
 }
@@ -143,7 +149,7 @@ pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
         if aura.is_some_and(|aura| b.visible_to(aura, viewer)) { FULL_SYNCHRO } else { "" }
     };
     let stats = &b.stats[side as usize & 1];
-    Plated { of: Some((stats.navi, stats.form)), mood: mood.to_string() }
+    Plated { of: Some((stats.navi, stats.form)), alternate: nettai_battle::kinds::player::face_variant_any_form(b, side), mood: mood.to_string() }
 }
 
 /// Whether side `side`'s navi is in a form that lasts so many turns (EXE6's Beast forms, which have the target's marker, and
@@ -222,6 +228,8 @@ struct Moved {
     dx: f32,
     dy: f32,
     shows: f32,
+    /// How much larger than its place it is.
+    grown: (f32, f32),
     over: bool,
     down: bool,
 }
@@ -236,6 +244,12 @@ const SNAP: Duration = Duration::from_millis(60);
 const DROP: f32 = 16.0;
 /// How long a card takes to the button that takes it.
 const HOLD: Duration = Duration::from_millis(320);
+
+/// How much of a glide begun at `since` is left at `now`.
+fn left_of(since: Instant, now: Instant) -> f32 {
+    let t = (now.saturating_duration_since(since).as_secs_f32() / GLIDE.as_secs_f32()).min(1.0);
+    (1.0 - t).powi(3)
+}
 
 /// The deck's own motion: a chip goes from where it was to where it is (the picks into the queue on OK, the queue up
 /// to the next chip's button), and what wasn't there shows in its place. None of it holds the battle or a press up:
@@ -269,6 +283,16 @@ struct Seen {
     shows_anew: bool,
     /// It snapped into its place, one of a shuffle's.
     snaps: bool,
+    /// Its size, and how much larger it was where it was (`from`).
+    size: (f32, f32),
+    grew: (f32, f32),
+}
+
+/// The chip just used, on its way out ahead of the one that takes its place: as it was drawn, how far it goes and since when.
+struct Leaving {
+    item: DeckItem,
+    by: (f32, f32),
+    since: Instant,
 }
 
 impl Glides {
@@ -304,22 +328,24 @@ impl Glides {
                     let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
                     (1.0 - t).powi(3)
                 };
+                let size = (i.at.w, i.at.h);
                 let one = match was.remove(&key) {
                     Some(one) if one.chip == i.chip && one.at == at => one,
                     // (Of a hand being shuffled, or what that lands on.)
-                    Some(one) if one.at == at && (i.shuffled || one.snaps) && motion => Seen { chip: i.chip, at, from: (0.0, -DROP), since: now, shows_anew: false, snaps: i.shuffled },
+                    Some(one) if one.at == at && (i.shuffled || one.snaps) && motion => Seen { chip: i.chip, at, from: (0.0, -DROP), since: now, shows_anew: false, snaps: i.shuffled, size, grew: (0.0, 0.0) },
                     // (The description stays there as what it says changes.)
-                    Some(one) if key == Followed::Description => Seen { chip: i.chip, at, from: (0.0, 0.0), ..one },
+                    Some(one) if key == Followed::Description => Seen { chip: i.chip, at, from: (0.0, 0.0), size, ..one },
                     // (On its way already, it goes on from where it is drawn.)
                     Some(one) if one.chip == i.chip && motion => {
                         let left = ease(one.since, GLIDE);
                         let from = (one.at.0 + one.from.0 * left - at.0, one.at.1 + one.from.1 * left - at.1);
-                        Seen { chip: i.chip, at, from, since: now, shows_anew: false, snaps: i.shuffled }
+                        let grew = (one.size.0 + one.grew.0 * left - size.0, one.size.1 + one.grew.1 * left - size.1);
+                        Seen { chip: i.chip, at, from, since: now, shows_anew: false, snaps: i.shuffled, size, grew }
                     }
                     _ => {
                         fresh += 1;
                         let since = if motion { now + APART * (fresh - 1) } else { now.checked_sub(HOLD).unwrap_or(now) };
-                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion, snaps: i.shuffled }
+                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion, snaps: i.shuffled, size, grew: (0.0, 0.0) }
                     }
                 };
                 let left = ease(one.since, if i.held { HOLD } else if one.from == (0.0, -DROP) { SNAP } else { GLIDE });
@@ -330,6 +356,20 @@ impl Glides {
             })
             .collect();
         moved
+    }
+
+    /// How much larger the fight's next chip is drawn than its button is: it grows from its size in the queue on its way.
+    fn grown(&self, i: &Item, now: Instant) -> (f32, f32) {
+        let Some(one) = Glides::of(i).filter(|_| i.kind == Kind::Next).and_then(|key| self.was.get(&key)) else { return (0.0, 0.0) };
+        let left = left_of(one.since, now);
+        (one.grew.0 * left, one.grew.1 * left)
+    }
+
+    /// Where the chip just used goes as `next` takes its place: on by as far as that one comes, or a card's width to the
+    /// right where none does.
+    fn way_out(&self, next: &Item) -> (f32, f32) {
+        let from = Glides::of(next).and_then(|key| self.was.get(&key)).map_or((0.0, 0.0), |one| one.from);
+        if from == (0.0, 0.0) { (next.at.w, 0.0) } else { (-from.0, -from.1) }
     }
 
     /// The cards of a hand being shuffled: each that has landed is counted; and where things don't move (`motion`), each
@@ -408,7 +448,10 @@ const CARDS: usize = BLANKS + 10;
 const BESIDE: usize = CARDS + 10;
 const FORMS: usize = BESIDE + 6;
 const PAD: usize = FORMS + 8;
-const REST: usize = PAD + 4;
+/// The chip just used, under the one that takes its place.
+const LEAVES: usize = PAD + 4;
+const REST: usize = LEAVES + 1;
+const NEXT: usize = REST + 3;
 const ROWS: usize = REST + 10;
 
 /// The row each item has: its own, or for the cards and the buttons its slot's, or for the forms and the pad its place among them.
@@ -439,11 +482,11 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Button(_) => None,
             Kind::FormTab => Some(BESIDE + 4),
             Kind::Form => next(&mut forms, FORMS, PAD),
-            Kind::Direction => next(&mut pad, PAD, REST),
+            Kind::Direction => next(&mut pad, PAD, LEAVES),
             Kind::Ok => Some(REST),
             Kind::Waiting => Some(REST + 1),
             Kind::Custom => Some(REST + 2),
-            Kind::Next => Some(REST + 3),
+            Kind::Next => Some(NEXT),
             Kind::Telop(k) => Some(REST + 4 + k as usize),
             Kind::Description => Some(REST + 6),
             Kind::SwitchesLeft => Some(REST + 7),
@@ -607,12 +650,24 @@ impl DeckState {
             .map(|(i, (dx, dy, shows))| {
                 // (The pointer is on a held card where it is on its button.)
                 let i = items.iter().find(|b| i.held && b.on && matches!(b.kind, Kind::Button(_))).unwrap_or(i);
-                Moved { dx, dy, shows, over: !room.touch && on(self.over, i), down: on(self.down, i) }
+                Moved { dx, dy, shows, grown: self.glides.grown(i, made.now), over: !room.touch && on(self.over, i), down: on(self.down, i) }
             })
             .collect();
+        // (The chip just used goes out ahead of the next one, as it was drawn last.)
+        let next = items.iter().find(|i| i.kind == Kind::Next);
+        let slot = next.map(|i| i.slot);
+        if let Some((Some(_), next)) = self.next.zip(next).filter(|&(was, i)| was != i.slot && made.motion)
+            && let Some(was) = self.shown.row_data(NEXT)
+        {
+            let item = DeckItem { x: was.x + was.dx, y: was.y + was.dy, key: Default::default(), pad: Default::default(), focus: false, over: false, down: false, held: false, ..was };
+            self.leaving = Some(Leaving { item, by: self.glides.way_out(next), since: made.now });
+        }
+        self.next = slot;
+        let leaves = self.leaving.is_some();
+        self.leaving.take_if(|l| next.is_none() || made.now.saturating_duration_since(l.since) >= GLIDE);
         let of = (items, moved, made.held, made.lang, focus);
         let party = made.party.shown;
-        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !party {
+        if self.made_of.as_ref() == Some(&of) && !emotion && !replated && !party && !leaves {
             return;
         }
         let b = player.battle();
@@ -629,6 +684,9 @@ impl DeckState {
             let mut item = self.item(b, side, original, &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
+            let (wider, taller) = moved.grown;
+            (item.width, item.height) = (item.width + wider, item.height + taller);
+            (item.x, item.y) = (item.x - wider / 2.0, item.y - taller / 2.0);
             // (It grows from its size in the hand to the button's, which goes from under it once it is there.)
             if let Some((held, on_way)) = held.filter(|(h, _)| h.held && of_held(h, original)) {
                 if original.held {
@@ -642,6 +700,11 @@ impl DeckState {
                 }
             }
             now[row] = item;
+        }
+        if let Some(Leaving { item, by, since }) = &self.leaving {
+            let gone = 1.0 - left_of(*since, made.now);
+            let shows = 1.0 - made.now.saturating_duration_since(*since).as_secs_f32() / GLIDE.as_secs_f32();
+            now[LEAVES] = DeckItem { dx: by.0 * gone, dy: by.1 * gone, shows: shows.max(0.0), ..item.clone() };
         }
         for (row, item) in now.into_iter().enumerate() {
             match self.shown.row_data(row) {
@@ -723,7 +786,7 @@ impl DeckState {
                         BandKind::Judge
                     }
                     Announcement::Result(words) => {
-                        out.navi = names.navi_long(b.stats[side as usize & 1].navi).into();
+                        out.navi = names.navi(b.stats[side as usize & 1].navi).into();
                         match words {
                             ResultWords::NaviWins => BandKind::NaviWins,
                             ResultWords::YouWin => BandKind::YouWin,
@@ -766,7 +829,7 @@ impl DeckState {
             let high = (height * factor.unwrap_or(1.0)).round().max(1.0) as u32;
             DimmingSide {
                 shown: true,
-                name: i.chip.map_or("????".into(), |c| names.chip_long(c).into()),
+                name: i.chip.map_or("????".into(), |c| names.chip(c).into()),
                 damage: damage(i).into(),
                 doubled: doubled(i),
                 art: i.chip.map(|c| made.kit.pictures.telop(c, factor.is_some(), [3 * high, high, 0], k == 0)).unwrap_or_default(),
@@ -901,7 +964,8 @@ impl DeckState {
         };
         if let Some(chip) = i.chip {
             let data = content.chip(chip);
-            out.text = names.chip(chip).into();
+            // (A card's line has no room for most whole names.)
+            out.text = names.chip_short(chip).into();
             // (Up to the line round the card.)
             let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 2.0) * factor).round() as u32));
             out.redrawn = redrawn.is_some();
@@ -984,7 +1048,7 @@ impl DeckState {
             Kind::Telop(k) => {
                 out.on = k == 1;
                 // (Its whole name: a line has the room.)
-                out.text = i.chip.map_or("????".into(), |c| names.chip_long(c).into());
+                out.text = i.chip.map_or("????".into(), |c| names.chip(c).into());
                 // (Within its frame, two units wide.)
                 let factor = made.redrawn.unwrap_or(1.0);
                 let size = [2.1 * (i.at.h - 4.0), i.at.h - 4.0, 0.0].map(|v| (v * factor).round().max(0.0) as u32);
@@ -1096,7 +1160,7 @@ impl DeckState {
                 let text = i.chip.map(|c| names.chip_description(c)).or_else(|| i.form.map(|f| names.form_description(f))).or_else(|| i.on.then(run)).flatten();
                 out.more = text.unwrap_or_default().into();
                 // (The whole name, where the deck has the game's short one.)
-                if let Some(name) = i.chip.map(|c| names.chip_long(c)).or_else(|| i.form.map(|f| names.form_long(f))) {
+                if let Some(name) = i.chip.map(|c| names.chip(c)).or_else(|| i.form.map(|f| names.form(f))) {
                     out.text = name.into();
                 }
                 DeckKind::Description
@@ -1245,6 +1309,21 @@ mod tests {
         for chip in [Some(ChipHandle(2)), None, Some(ChipHandle(1))] {
             assert_eq!(g.follow(&[of(chip)], ROOM, later, true), [(0.0, 0.0, 1.0)], "{chip:?}");
         }
+    }
+
+    /// The next chip comes to its button from the queue as large as it was there, and the used one goes on ahead of it.
+    #[test]
+    fn the_next_chip_grows_on_its_way() {
+        let start = Instant::now();
+        let sized = |i: Item, w: f32, h: f32| Item { at: Place { w, h, ..i.at }, ..i };
+        let mut g = Glides::default();
+        g.follow(&[sized(chip(Kind::Next, 1, 900.0), 120.0, 114.0), sized(chip(Kind::Chip, 2, 800.0), 80.0, 114.0)], ROOM, start, true);
+        let next = sized(chip(Kind::Next, 2, 900.0), 120.0, 114.0);
+        g.follow(&[next], ROOM, start, true);
+        assert_eq!((g.grown(&next, start), g.way_out(&next)), ((-40.0, 0.0), (120.0, 0.0)));
+        let half = g.grown(&next, start + GLIDE / 2).0;
+        assert!(half > -40.0 && half < 0.0, "{half}");
+        assert_eq!(g.grown(&next, start + GLIDE), (0.0, 0.0));
     }
 
     /// A chip that changes its place is drawn where it was and goes to where it is; one that wasn't there shows in

@@ -390,7 +390,7 @@ impl Party {
         self.navis
             .iter()
             .map(|&n| PartyFace {
-                name: words.names.navi_long(n).into(),
+                name: words.names.navi(n).into(),
                 art: super::navi::art_of(shell, kit, n).into(),
                 face: kit.pictures.navi(n, shell.face_width(64.0)),
                 version: kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0)),
@@ -438,7 +438,7 @@ impl Party {
         let search = search.to_lowercase();
         let mut found: Vec<(String, u32, EntryHandle)> = draft.with_words(shell, |words| {
             let cost = |h| self.costing.as_ref().map_or(0, |b| b.cost_of(content, h));
-            self.library.iter().map(|&h| (words.names.entry(h).to_lowercase(), cost(h), h)).filter(|f| f.0.contains(&search)).collect()
+            self.library.iter().filter(|&&h| words.names.entry_found(h, &search)).map(|&h| (words.names.entry(h).to_lowercase(), cost(h), h)).collect()
         });
         match SORTS[sort.min(SORTS.len() - 1)] {
             Sort::Library => {}
@@ -459,7 +459,7 @@ impl Party {
         let budgets = self.kept_budgets(draft);
         let whose = self.marked().partner().and_then(|i| self.partners(draft).get(i).and_then(|p| p.navi));
         let (rows, faces, whose) =
-            draft.with_words(shell, |words| (self.library_rows(shell, draft, words, &budgets), self.faces(shell, draft, words), whose.map(|n| words.names.navi_long(n)).unwrap_or_default()));
+            draft.with_words(shell, |words| (self.library_rows(shell, draft, words, &budgets), self.faces(shell, draft, words), whose.map(|n| words.names.navi(n)).unwrap_or_default()));
         let ui = shell.ui();
         let (view, page) = (ui.global::<PartyView>(), ui.global::<PartnersView>());
         match in_place(&view.get_rows(), rows) {
@@ -517,7 +517,7 @@ impl Party {
                         PartySlot {
                             kind: PartySlotKind::Head,
                             face: p.navi.map(|n| kit.pictures.navi(n, shell.face_width(96.0))).unwrap_or_default(),
-                            name: p.navi.map(|n| words.names.navi_long(n)).unwrap_or_default().into(),
+                            name: p.navi.map(|n| words.names.navi(n)).unwrap_or_default().into(),
                             version: p.navi.map(|n| kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0))).unwrap_or_default(),
                             bad: !Party::problems(draft, i, Some(p)).is_empty(),
                             gauge: gauge as i32,

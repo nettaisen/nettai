@@ -1,12 +1,13 @@
 // The battle deck (docs/design/battle-deck.md): the custom screen's cards and buttons and the fight's hand and pad,
 // round the picture and always there. The app says what is where (`crates/nettai/src/battle/deck.rs`, from the
 // library's `nettai_frontend::deck`), so that what a pointer finds, where the keys go and what is drawn are one;
-// here each item is drawn in its place. Nothing of it slides in or out: a chip goes to its next place, and the rest shows
-// or changes where it is.
+// here each item is drawn in its place. A chip goes to its next place, and one used goes out ahead of the next; the rest
+// shows or changes where it is.
 
 import { Theme, I18n } from "theme.slint";
 import { Shell } from "shell.slint";
 import { PadGlyph, PadInput } from "@tayne/bindings.slint";
+import { KeyCap } from "@tayne/controls.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
@@ -61,7 +62,7 @@ export struct DeckItem {
     y: length,
     width: length,
     height: length,
-    // What it is called: a chip's, a form's or a navi's name, as the game has it; a button of the rules, its name in
+    // What it is called: a chip's as the game has it, on a card; a form's or a navi's name; a button of the rules, its name in
     // the content (`DeckWords.button`).
     text: string,
     // The text of a description.
@@ -374,18 +375,17 @@ component Focus inherits Rectangle {
 }
 
 // The number row's key that presses a card or a button, centered under it. (None with a gamepad, which has no such keys.)
-component KeyUnder inherits Text {
+component KeyUnder inherits Rectangle {
     in property <string> key;
-    height: 14px;
-    visible: root.key != "" && !Nav.pad;
-    text: root.key;
-    color: Theme.text;
-    opacity: 0.75;
-    font-family: Theme.numbers;
-    font-size: 12px;
-    font-weight: 700;
-    horizontal-alignment: center;
-    vertical-alignment: center;
+    height: 16px;
+    KeyCap {
+        x: (parent.width - self.width) / 2;
+        y: 0;
+        visible: !Nav.pad;
+        size: 16px;
+        text: root.key;
+        ink: Theme.text;
+    }
 }
 
 // A chip's damage with what is added to it, and the "×2" of one that is doubled: in the original's colors, orange and
@@ -551,8 +551,6 @@ component Card inherits Rectangle {
         height: root.narrow ? 13px : root.icon;
         text: root.item.text;
         color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
-        font-family: Theme.display;
-        font-weight: Theme.display-semibold;
         size: parent.width < 70px ? 11px : 12px;
         horizontal-alignment: root.narrow ? center : left;
     }
@@ -743,7 +741,7 @@ component KeyHint inherits Rectangle {
     in property <PadInput> pad;
     in property <color> ink: Theme.text;
     in property <length> size: 18px;
-    width: Nav.pad ? glyph.width : letters.preferred-width;
+    width: Nav.pad ? glyph.width : cap.width;
     height: root.size;
     glyph := PadGlyph {
         x: 0;
@@ -754,18 +752,13 @@ component KeyHint inherits Rectangle {
         line: root.ink.with-alpha(0.6);
     }
 
-    letters := Text {
+    cap := KeyCap {
         x: 0;
-        width: self.preferred-width;
-        height: 100%;
+        y: 0;
         visible: !Nav.pad;
+        size: root.size;
         text: root.key;
-        color: root.ink;
-        opacity: 0.75;
-        font-family: Theme.numbers;
-        font-size: 12px;
-        font-weight: 700;
-        vertical-alignment: center;
+        ink: root.ink;
     }
 }
 
@@ -1143,9 +1136,6 @@ component Main inherits Rectangle {
     property <bool> last: root.timed && root.item.seconds <= 10;
     property <length> head: root.timed ? 27px : 0px;
     property <color> ink: root.lit || root.cuts ? Theme.action-ink : Theme.text;
-    // (The next chip comes to its button from the queue: the button stays.)
-    property <length> dx: root.next ? root.item.dx : 0px;
-    property <length> dy: root.next ? root.item.dy : 0px;
     // (What the key takes of the next chip's name's line.)
     property <length> key-room: key.width > 0 ? key.width + 8px : 0px;
     // (Doubled by the navi's emotion, a light in that one's color about it.)
@@ -1178,8 +1168,8 @@ component Main inherits Rectangle {
     // its name as on a card, over its code, its element and its
     // damage.)
     Image {
-        x: 1px + root.dx;
-        y: 27px + root.dy;
+        x: 1px;
+        y: 27px;
         width: parent.width - 2px;
         height: parent.height - 48px;
         visible: root.next;
@@ -1190,16 +1180,16 @@ component Main inherits Rectangle {
     }
 
     if root.next && root.item.mixed.width > 0: Mixed {
-        x: parent.width - self.width - 5px + root.dx;
-        y: parent.height - self.height - 25px + root.dy;
+        x: parent.width - self.width - 5px;
+        y: parent.height - self.height - 25px;
         width: 30px;
         height: self.width;
         picture: root.item.mixed;
     }
 
     if root.next: Rectangle {
-        x: 3px + root.dx;
-        y: 3px + root.dy;
+        x: 3px;
+        y: 3px;
         width: parent.width - 6px;
         height: parent.height - 6px;
         Image {
@@ -1223,8 +1213,6 @@ component Main inherits Rectangle {
             text: root.item.text;
             color: root.cuts || root.item.class == DeckClass.standard ? root.ink : DeckTone.of(root.item.class);
             size: 13px;
-            font-family: Theme.display;
-            font-weight: Theme.display-semibold;
         }
 
         letter := Text {
@@ -2226,22 +2214,21 @@ component SwitchPiece inherits Rectangle {
             source: root.item.picture;
         }
 
-        // (A key's name on a cap: it is over the art.)
+        // (On the plate's dark: it is over the art.)
         if !Nav.pad && root.item.key != "": Rectangle {
-            x: root.from - 1px;
-            y: hint.y + 1px;
-            width: hint.width + 8px;
-            height: 16px;
-            border-radius: 3px;
-            background: #cfd8ea;
+            x: hint.x;
+            y: hint.y;
+            width: hint.width;
+            height: hint.height;
+            background: Theme.inset;
         }
 
         hint := KeyHint {
-            x: root.from + (Nav.pad ? 0px : 3px);
+            x: root.from;
             y: (root.upper - self.height) / 2 + 1px;
+            size: Nav.pad ? 18px : 16px;
             key: root.item.key;
             pad: root.item.pad;
-            ink: Nav.pad ? Theme.text : #10182c;
         }
 
         Count {
@@ -2889,8 +2876,8 @@ export component DeckPiece inherits Rectangle {
         duration: Theme.quick;
         easing: ease-out;
     }
-    x: root.item.x + root.after + (root.kind == DeckKind.next ? 0px : root.item.dx);
-    y: root.item.y + root.lift + (root.kind == DeckKind.next ? 0px : root.item.dy);
+    x: root.item.x + root.after + root.item.dx;
+    y: root.item.y + root.lift + root.item.dy;
     opacity: root.item.shows;
     width: root.item.width - root.after;
     height: root.item.height;
