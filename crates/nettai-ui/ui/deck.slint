@@ -101,6 +101,8 @@ export struct DeckItem {
     fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
+    // A button's: the chip it holds or would take (Arm Change's). (Unite's `value`: the turns it is for.)
+    chip: string,
     // The gauge's: how much of the field is the player's.
     area: float,
     // A plate's emotion: whether it is one that is said, its name (`more`) and its colors; the next chip's: the color of
@@ -309,12 +311,14 @@ component Ground inherits Rectangle {
     in property <int> seq;
     in property <bool> over;
     in property <color> light: Theme.action;
+    // There is nothing on it: it is as it is at once.
+    in property <bool> empty;
     Cut {
         cut: root.cut;
         background: root.background-now;
         line: root.line-now;
         animate background, line {
-            duration: Theme.quick;
+            duration: root.empty ? 0ms : Theme.quick;
         }
     }
 
@@ -335,7 +339,7 @@ component Ground inherits Rectangle {
 
     Cut {
         cut: root.cut;
-        visible: pulse.v > 0;
+        visible: pulse.v > 0 && !root.empty;
         background: root.light.with-alpha(0.6);
         line: root.light;
         opacity: pulse.v;
@@ -463,6 +467,7 @@ component Card inherits Rectangle {
         line-now: root.blank ? Theme.line.with-alpha(0.4) : root.chosen ? Theme.action : root.class;
         seq: root.item.picked;
         over: root.item.over;
+        empty: root.blank;
     }
 
     Image {
@@ -773,7 +778,8 @@ component SignPart inherits Path {
 // What a button of the rules does, drawn: the chips into a chute, dealt again, or one to the arm.
 component Sign inherits Rectangle {
     in property <string> of;
-    property <length> unit: min(root.width / 534, root.height / 282);
+    // (The arm is all in the middle of its space.)
+    property <length> unit: min(root.width / 534, root.height / (root.of == "arm_change" ? 180 : 282));
     Rectangle {
         width: root.unit * 534;
         height: root.unit * 282;
@@ -830,20 +836,24 @@ component Sign inherits Rectangle {
             fill: #ecf3ff;
         }
         if root.of == "arm_change": SignPart {
-            commands: "M 466 116 L 490 116 L 490 166 L 466 166 Z";
-            fill: #ffb133;
-        }
-        if root.of == "arm_change": SignPart {
-            commands: "M 246 106 L 376 106 L 400 82 L 470 82 L 470 200 L 400 200 L 376 176 L 246 176 Z";
+            commands: "M 266 96 L 356 96 L 382 116 L 382 166 L 356 186 L 266 186 L 244 164 L 244 118 Z";
             fill: #ecf3ff;
         }
         if root.of == "arm_change": SignPart {
-            commands: "M 424 102 L 450 102 L 450 180 L 424 180 Z";
-            fill: #0a142e;
+            commands: "M 264 132 L 350 132 L 350 150 L 264 150 Z";
+            fill: #d63a40;
         }
         if root.of == "arm_change": SignPart {
-            commands: "M 268 124 L 360 124 L 360 138 L 268 138 Z";
-            fill: #d63a40;
+            commands: "M 382 122 L 404 122 L 404 160 L 382 160 Z";
+            fill: #78a0d7;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 414 141 A 38 38 0 0 1 490 141 A 38 38 0 0 1 414 141 Z";
+            fill: #4fd2ff;
+        }
+        if root.of == "arm_change": SignPart {
+            commands: "M 432 141 A 20 20 0 0 1 472 141 A 20 20 0 0 1 432 141 Z";
+            fill: #ffffff;
         }
     }
 }
@@ -859,7 +869,16 @@ component DeckButton inherits Rectangle {
     property <bool> holds: root.tab && root.item.text != "";
     property <bool> picked: root.item.picked > 0;
     property <bool> chosen: root.picked || root.item.on || root.holds;
-    property <bool> lit: root.picked || root.holds;
+    // (One that holds a chip is chosen as a pick is.)
+    property <bool> lit: root.picked || root.holds || (root.item.kind == DeckKind.button && root.item.on);
+    // What choosing it does, on a strip at its picture's foot.
+    property <string> note: root.item.kind != DeckKind.button ? ""
+        : root.item.text == "soul" ? (root.item.value == 0 ? "" : root.item.value == 1 ? @tr("1 turn") : @tr("{} turns", root.item.value))
+        : root.item.text != "arm_change" ? ""
+        : root.item.on ? @tr("Charge shot: {}", root.item.chip)
+        : root.item.chip != "" ? @tr("{} to charge shot", root.item.chip)
+        : @tr("Last chip to charge shot");
+    property <length> strip: root.note == "" || root.art-height < 28px ? 0px : root.tall ? 18px : 14px;
     property <color> ink: root.lit ? Theme.action-ink : Theme.text;
     // (As `button_shape` has them: crates/nettai/src/battle/deck.rs.)
     property <bool> tall: self.height > 80px;
@@ -963,9 +982,33 @@ component DeckButton inherits Rectangle {
         x: 1px;
         y: root.head;
         width: root.art-width;
-        height: root.art-height;
+        height: root.art-height - root.strip;
         opacity: root.strength;
         of: root.item.text;
+    }
+
+    if root.strip > 0px: Rectangle {
+        x: 1px;
+        y: root.head + root.art-height - root.strip;
+        width: root.art-width;
+        height: root.strip;
+        opacity: root.strength;
+        Cut {
+            width: 100%;
+            height: 100%;
+            cut: 8.4px;
+            background: root.lit ? Theme.action : Theme.shade;
+            line: transparent;
+        }
+
+        Line {
+            x: 6px;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: root.note;
+            color: root.ink;
+            size: root.tall ? 12px : 11px;
+        }
     }
 
     // (Each face leans over the one before it: `faces` in deck.rs.)
@@ -1445,21 +1488,27 @@ component HpBar inherits Rectangle {
     }
 }
 
-// The round's switches, the two members' together: those left lit, from the top down.
+// The round's switches, the two members' together, in a row under them: those left lit, each leaning as the HP's bar does.
 component SwitchesLeft inherits Rectangle {
     in property <DeckItem> item;
-    property <length> step: min(12px, self.height / max(root.item.uses, 1));
+    property <length> step: (self.width + 3px) / max(root.item.uses, 1);
     for i in root.item.uses: Path {
-        y: (root.height - root.item.uses * root.step) / 2 + i * root.step + (root.step - self.height) / 2;
-        x: (root.width - self.width) / 2;
-        width: min(10px, root.step - 1px);
-        height: self.width;
-        viewbox-width: 10;
-        viewbox-height: 10;
-        stroke: Plates.edge;
+        // (The path is drawn inside the line's half width, as `Cut`'s is.)
+        property <float> w: (self.width - 1px) / 1px;
+        property <float> h: (self.height - 1px) / 1px;
+        x: i * root.step;
+        width: root.step - 3px;
+        height: root.height;
+        viewbox-width: self.w;
+        viewbox-height: self.h;
+        stroke: Theme.p1;
         stroke-width: 1px;
-        fill: i < root.item.uses - root.item.picked ? Plates.edge : Plates.ink;
-        commands: "M 5 0.5 L 9.5 5 L 5 9.5 L 0.5 5 Z";
+        fill: i < root.item.uses - root.item.picked ? Theme.p1 : Plates.ink;
+        MoveTo { x: h; y: 0; }
+        LineTo { x: w; y: 0; }
+        LineTo { x: w - h; y: h; }
+        LineTo { x: 0; y: h; }
+        Close { }
     }
 }
 

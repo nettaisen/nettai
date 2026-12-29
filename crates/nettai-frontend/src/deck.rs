@@ -160,7 +160,7 @@ pub enum Kind {
     Direction,
     /// One of a party battle's two switches (0 the left, 1 the right).
     Switch(u8),
-    /// The round's switches left, the two's together, at their end.
+    /// The round's switches left, the two's together, under them.
     SwitchesLeft,
     Menu,
     /// What R says of a chip or a form, or L's message (neither).
@@ -235,6 +235,12 @@ pub struct Item {
     /// A chip's: what one of the rules' buttons mixed into it (EXE5's
     /// capsules). That button, a card itself, has the chip's `picked`.
     pub mixed: Option<ChipHandle>,
+    /// A button's that can be chosen: the last pick, which one that takes a
+    /// chip takes (EXE5's Arm Change).
+    pub takes: Option<ChipHandle>,
+    /// A card's: a button holds its chip (EXE5's Arm Change), so it is where
+    /// the button is, and in the hand there is none.
+    pub held: bool,
     /// The gauge's: how many panels of the field are the player's, and the
     /// other's.
     pub panels: [u8; 2],
@@ -277,6 +283,8 @@ impl Item {
             turns_left: 0,
             shuffled: false,
             mixed: None,
+            takes: None,
+            held: false,
             panels: [0; 2],
         }
     }
@@ -421,7 +429,8 @@ impl Room {
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(x, 76.0, 113.0, 36.0), at(x + 117.0, 76.0, 113.0, 36.0)],
-                    switches_left: at(x + 235.0, 76.0, 12.0, 36.0),
+                    // (A row under the two, as wide as they are.)
+                    switches_left: at(x, 115.0, 230.0, 6.0),
                     menu: at(x, 145.0, GEAR, GEAR),
                     telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
                     counter: at(w / 2.0, 90.0, 0.0, 50.0).widened(460.0),
@@ -454,8 +463,7 @@ impl Room {
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
                     switches: [at(m, 56.0, 86.0, 44.0), at(m + 90.0, 56.0, 86.0, 44.0)],
-                    // (No wider than the plate: past it are the picks over the navi.)
-                    switches_left: at(m + 177.0, 56.0, 11.0, 44.0),
+                    switches_left: at(m, 103.0, 176.0, 6.0),
                     menu: at(m, 115.0, GEAR, GEAR),
                     telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
                     // (Clear of the other player's: left of the middle where there is no room there.)
@@ -484,8 +492,8 @@ impl Room {
                     pad: Place::default(),
                     buster: Place::default(),
                     // (On the strip under the field, away from the buster.)
-                    switches: [at(m, h - 479.0, 86.0, 32.0), at(m + 90.0, h - 479.0, 86.0, 32.0)],
-                    switches_left: at(m + 179.0, h - 479.0, 11.0, 32.0),
+                    switches: [at(m, h - 479.0, 86.0, 27.0), at(m + 90.0, h - 479.0, 86.0, 27.0)],
+                    switches_left: at(m, h - 450.0, 176.0, 5.0),
                     menu: at(m, h - LOW_GEAR - 14.0, LOW_GEAR, LOW_GEAR),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     // (Under them.)
@@ -883,6 +891,9 @@ impl Deck {
         // (It takes a choice while it chooses; the window of a choice made,
         // a re-deal, plays with the cards where they are.)
         let takes = screen.phase == Phase::Choosing;
+        // (What one of the rules' buttons does is soon over: OK and the keys
+        // stay as they are.)
+        let soon = self.shuffles || matches!(screen.phase, Phase::Window { .. });
         let shows = still_chooses(p);
         let list = layer.list_stage().filter(|_| takes).and(p.form_list);
         let reading = matches!(layer.sub, Sub::RunMessage { .. });
@@ -923,6 +934,15 @@ impl Deck {
                     _ => self.card(p, s as u8, at, takes, shows, &focused),
                 });
             }
+            // (A chip a button holds went there from the hand.)
+            let holds = out.iter().find(|i| i.on && matches!(i.kind, Kind::Button(_))).map(|i| i.at);
+            let held = screen.hold.and_then(|h| out.iter_mut().find(|i| i.kind == Kind::Chip && i.slot == Some(h.chip)));
+            if let Some((to, card)) = holds.zip(held) {
+                let at = Place { x: to.x + (to.w - card.at.w) / 2.0, y: to.y + (to.h - card.at.h) / 2.0, ..card.at };
+                let left = Item { slot: card.slot, focus: card.focus, ..Item::new(Kind::Blank, card.at) };
+                let card = std::mem::replace(card, left);
+                out.push(Item { target: None, dim: false, focus: false, held: true, at, ..card });
+            }
         }
         // The buttons at their end, from the foot up.
         let tab = has_list(p);
@@ -950,7 +970,7 @@ impl Deck {
         out.push(match shows {
             true => {
                 let kept = if screen.selection().is_empty() { b.hands[side as usize & 1].remaining() } else { 0 };
-                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, uses: MAX_SELECTIONS as u8, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes && !self.shuffles, ..Item::new(Kind::Ok, places.ok) }
+                Item { target: takes.then_some(ok), focus: focused(ok), value: screen.selection().len() as i32, most: kept as i32, uses: MAX_SELECTIONS as u8, seconds: p.time_left.map_or(0, |t| t.div_ceil(60) as u16), dim: !takes && !soon, ..Item::new(Kind::Ok, places.ok) }
             }
             false => Item::new(Kind::Waiting, places.ok),
         });
@@ -964,8 +984,7 @@ impl Deck {
             Kind::Chip | Kind::Button(_) => pressed_by(p, list.is_some(), Pressed::Slot(i.slot?)),
             _ => None,
         };
-        // (They stay as the hand is dealt again: it is soon over.)
-        for item in out.iter_mut().filter(|i| takes || self.shuffles && !i.shuffled) {
+        for item in out.iter_mut().filter(|i| (takes || soon) && !i.shuffled && !i.held) {
             item.key = keyed(item);
         }
         // What is being read, over the field's foot.
@@ -1030,7 +1049,8 @@ impl Deck {
             picked: place.or(mixed).map_or(0, |k| k as u8 + 1),
             beside: true,
             slot: Some(s),
-            dim: place.or(mixed).is_none() && holds.is_none() && slot.state != SlotState::Selectable,
+            // (Not while it deals the hand again.)
+            dim: place.or(mixed).is_none() && holds.is_none() && slot.state != SlotState::Selectable && !(self.shuffles && matches!(slot.kind, SlotKind::Button { .. })),
             focus: focused(target),
             ..Item::new(Kind::Chip, at)
         };
@@ -1044,6 +1064,9 @@ impl Deck {
                 }
                 item.kind = Kind::Button(button);
                 item.on = holds.is_some();
+                if slot.state == SlotState::Selectable {
+                    item.takes = screen.selection().last().and_then(|&s| screen.chip_in(s, p.folder)).map(|c| c.id);
+                }
                 if b.content.defs.button(button).uses > 1 {
                     item.uses = slot.uses_left;
                 }

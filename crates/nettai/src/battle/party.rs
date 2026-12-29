@@ -32,9 +32,14 @@ pub struct PartyState {
 
 /// The switches' limit side `side` of `b` plays by, as its rules' overview says it of the side's setup.
 fn limit_of(b: &nettai_battle::Battle, game: &str, side: u8) -> Option<u32> {
+    overview(b, game, side)?.switches
+}
+
+/// What the rules of `b` say side `side`'s setup comes to.
+pub fn overview(b: &nettai_battle::Battle, game: &str, side: u8) -> Option<nettai_match::build::Overview> {
     let block = b.setup.players[side as usize & 1].rules.clone()?;
     let side = nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) };
-    nettai_match::build::Checked::of(&b.content, game, &side).overview(&b.content, &side)?.switches
+    nettai_match::build::Checked::of(&b.content, game, &side).overview(&b.content, &side)
 }
 
 impl PartyState {

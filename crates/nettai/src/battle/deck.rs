@@ -71,6 +71,8 @@ pub struct DeckState {
     padded: bool,
     /// The picks' icons over the navi, as the window has them (`Player::picked_icons`).
     stack: Vec<(ChipHandle, f32, f32)>,
+    /// The turns a soul of a side is for, as its setup has them, once asked of it (none inside: its rules don't say).
+    soul_time: [Option<Option<i32>>; 2],
 }
 
 /// What the window's items are made with.
@@ -228,12 +230,10 @@ struct Moved {
 const GLIDE: Duration = Duration::from_millis(220);
 const SHOW: Duration = Duration::from_millis(160);
 const APART: Duration = Duration::from_millis(28);
-/// How long a hand dealt again takes into its pile, and the pile to be cut in two and put together once; how far off
-/// the one before it each card of the pile is, and how far to its side each half goes, of a card's width.
-const GATHER: Duration = Duration::from_millis(190);
-const RIFFLE: Duration = Duration::from_millis(170);
-const PILED: f32 = 3.0;
-const HALVES: f32 = 0.6;
+/// How long each card of a hand dealt again takes back into the folder.
+const GATHER: Duration = Duration::from_millis(240);
+/// How long a card takes to the button that takes it.
+const HOLD: Duration = Duration::from_millis(320);
 
 /// The deck's own motion: a chip goes from where it was to where it is (the picks into the queue on OK, the queue up
 /// to the next chip's button), and what wasn't there shows in its place. None of it holds the battle or a press up:
@@ -244,9 +244,11 @@ struct Glides {
     fighting: bool,
     /// Each item followed: what it is, where it was last, and its motion's start, offset and whether it shows anew.
     was: HashMap<Followed, Seen>,
-    /// A hand being dealt again: since when, and how far each slot's card is from its place, in the pile.
+    /// A hand being dealt again: since when, where the folder is (the button that deals), and how far each slot's card is
+    /// from its place on its way there, and how much of it shows.
     shuffle: Option<Instant>,
-    pile: HashMap<u8, (f32, f32)>,
+    folder: Option<(f32, f32)>,
+    gone: HashMap<u8, (f32, f32, f32)>,
 }
 
 /// What an item is followed by: a chip its slot, a form its place in the list.
@@ -264,6 +266,8 @@ struct Seen {
     from: (f32, f32),
     since: Instant,
     shows_anew: bool,
+    /// It comes out of the folder.
+    dealt: bool,
 }
 
 impl Glides {
@@ -284,7 +288,7 @@ impl Glides {
         let another_room = self.room.replace(room) != Some(room);
         if another_room || self.fighting && !fighting {
             self.was.clear();
-            (self.shuffle, self.pile) = Default::default();
+            (self.shuffle, self.gone) = Default::default();
         }
         self.fighting = fighting;
         let motion = motion && !another_room;
@@ -302,16 +306,17 @@ impl Glides {
                     let t = (now.saturating_duration_since(since).as_secs_f32() / over.as_secs_f32()).min(1.0);
                     (1.0 - t).powi(3)
                 };
-                let piled = i.slot.filter(|_| i.kind == Kind::Chip).and_then(|s| self.pile.get(&s)).copied();
-                if let Some(from) = piled.filter(|_| i.shuffled) {
-                    self.was.insert(key, Seen { chip: i.chip, at, from: (0.0, 0.0), since: now.checked_sub(GLIDE).unwrap_or(now), shows_anew: false });
-                    return (from.0, from.1, 1.0);
+                let gone = i.slot.filter(|_| i.kind == Kind::Chip).and_then(|s| self.gone.get(&s)).copied();
+                if let Some(from) = gone.filter(|_| i.shuffled) {
+                    self.was.insert(key, Seen { chip: i.chip, at, from: (0.0, 0.0), since: now.checked_sub(HOLD).unwrap_or(now), shows_anew: false, dealt: false });
+                    return from;
                 }
                 let one = match was.remove(&key) {
-                    // (Dealt from the pile, one after another.)
-                    _ if piled.is_some() && !shuffles && motion => {
+                    // (Dealt from the folder, one after another.)
+                    _ if gone.is_some() && !shuffles && motion => {
                         fresh += 1;
-                        Seen { chip: i.chip, at, from: piled.unwrap_or_default(), since: now + APART * (fresh - 1), shows_anew: false }
+                        let from = self.folder.map_or((0.0, 0.0), |f| (f.0 - at.0, f.1 - at.1));
+                        Seen { chip: i.chip, at, from, since: now + APART * (fresh - 1), shows_anew: false, dealt: true }
                     }
                     Some(one) if one.chip == i.chip && one.at == at => one,
                     // (The description stays there as what it says changes.)
@@ -320,49 +325,52 @@ impl Glides {
                     Some(one) if one.chip == i.chip && motion => {
                         let left = ease(one.since, GLIDE);
                         let from = (one.at.0 + one.from.0 * left - at.0, one.at.1 + one.from.1 * left - at.1);
-                        Seen { chip: i.chip, at, from, since: now, shows_anew: false }
+                        Seen { chip: i.chip, at, from, since: now, shows_anew: false, dealt: false }
                     }
                     _ => {
                         fresh += 1;
-                        let since = if motion { now + APART * (fresh - 1) } else { now.checked_sub(GLIDE).unwrap_or(now) };
-                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion }
+                        let since = if motion { now + APART * (fresh - 1) } else { now.checked_sub(HOLD).unwrap_or(now) };
+                        Seen { chip: i.chip, at, from: (0.0, 0.0), since, shows_anew: motion, dealt: false }
                     }
                 };
-                let left = ease(one.since, GLIDE);
-                let shows = if one.shows_anew { 1.0 - ease(one.since, SHOW) } else { 1.0 };
+                let left = ease(one.since, if i.held { HOLD } else { GLIDE });
+                let shows = match i.held {
+                    // (There, it is the button's picture.)
+                    true => f32::from(u8::from(left > 0.0)),
+                    false if one.dealt => ((1.0 - left) * 4.0).min(1.0),
+                    false if one.shows_anew => 1.0 - ease(one.since, SHOW),
+                    false => 1.0,
+                };
                 let moved = (one.from.0 * left, one.from.1 * left, shows);
                 self.was.insert(key, one);
                 moved
             })
             .collect();
         if !shuffles {
-            self.pile.clear();
+            self.gone.clear();
         }
         moved
     }
 
-    /// Where the cards of a hand being dealt again are: they go to a pile in their middle, which is cut and put together
-    /// until the deal lands. (The game's own shows the hand in eight orders, one every four ticks.)
+    /// Where the cards of a hand being dealt again are: they go back into the folder, the nearest first. (The game's own
+    /// shows the hand in eight orders, one every four ticks.)
     fn gather(&mut self, items: &[Item], now: Instant, motion: bool) {
-        let cards: Vec<&Item> = items.iter().filter(|i| i.shuffled && motion).collect();
-        if cards.is_empty() {
+        let middle = |i: &Item| i.at.middle();
+        let mut cards: Vec<&Item> = items.iter().filter(|i| i.shuffled && motion).collect();
+        let Some(folder) = self.folder.filter(|_| !cards.is_empty()) else {
             self.shuffle = None;
             return;
-        }
+        };
+        let away = |i: &Item| (middle(i).0 - folder.0).hypot(middle(i).1 - folder.1);
+        cards.sort_by(|a, b| away(a).total_cmp(&away(b)));
         let since = now.saturating_duration_since(*self.shuffle.get_or_insert(now));
-        let count = cards.len() as f32;
-        let sum = cards.iter().map(|i| i.at.middle()).fold((0.0, 0.0), |a, m| (a.0 + m.0, a.1 + m.1));
-        let middle = (sum.0 / count, sum.1 / count);
-        let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
-        let gathered = smooth((since.as_secs_f32() / GATHER.as_secs_f32()).min(1.0));
-        let cut = (since.saturating_sub(GATHER).as_secs_f32() / RIFFLE.as_secs_f32() * std::f32::consts::PI).sin().abs();
-        self.pile = (0..)
+        self.gone = (0..)
             .zip(&cards)
             .filter_map(|(k, i)| {
-                let at = i.at.middle();
-                let half = if k % 2 == 0 { -1.0 } else { 1.0 };
-                let to = (middle.0 + (k as f32 - (count - 1.0) / 2.0) * PILED + half * cut * HALVES * i.at.w, middle.1);
-                Some((i.slot?, ((to.0 - at.0) * gathered, (to.1 - at.1) * gathered)))
+                let t = (since.saturating_sub(APART * k).as_secs_f32() / GATHER.as_secs_f32()).min(1.0);
+                let gone = t * t;
+                let at = middle(i);
+                Some((i.slot?, ((folder.0 - at.0) * gone, (folder.1 - at.1) * gone, ((1.0 - gone) * 4.0).min(1.0))))
             })
             .collect();
     }
@@ -422,7 +430,8 @@ impl Telops {
 
 /// The window's rows, one to a piece for the whole battle: a piece that comes or goes moves no other's row, so what
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
-const CARDS: usize = 8;
+const BLANKS: usize = 8;
+const CARDS: usize = BLANKS + 10;
 const BESIDE: usize = CARDS + 10;
 const FORMS: usize = BESIDE + 6;
 const PAD: usize = FORMS + 8;
@@ -449,7 +458,11 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Buster => Some(7),
             // (By its slot, 8 to 11, so one that goes moves no other's.)
             Kind::Chip | Kind::Button(_) if i.beside => i.slot.map(|s| BESIDE + s as usize - 8).filter(|&row| row < FORMS),
-            Kind::Chip | Kind::Blank => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < BESIDE),
+            // (Over the button it goes to.)
+            Kind::Chip if i.held => Some(REST + 8),
+            // (Under every card: one on its way goes over them.)
+            Kind::Blank => i.slot.map(|s| BLANKS + s as usize).filter(|&row| row < CARDS),
+            Kind::Chip => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < BESIDE),
             Kind::Button(_) => None,
             Kind::FormTab => Some(BESIDE + 4),
             Kind::Form => next(&mut forms, FORMS, PAD),
@@ -608,6 +621,8 @@ impl DeckState {
         self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
         let focus = !room.touch || self.keyed;
+        let deals = |i: &&Item| matches!(i.kind, Kind::Button(button) if player.battle().content.defs.button(button).name == "redeal");
+        self.glides.folder = items.iter().find(deals).map(|i| i.at.middle());
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items
             .iter()
@@ -626,9 +641,12 @@ impl DeckState {
         }
         let b = player.battle();
         let mut now = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
+        // (A button has the chip it holds once its card is there.)
+        let goes = of.0.iter().zip(&of.1).find(|(i, moved)| i.held && moved.shows > 0.0).map(|(i, _)| i.chip);
         for ((item, moved), row) in of.0.iter().zip(&of.1).zip(rows(&of.0)) {
             let Some(row) = row else { continue };
-            let mut item = self.item(b, side, item, &made, room, focus);
+            let waits = goes.filter(|_| item.on && matches!(item.kind, Kind::Button(_))).map(|takes| Item { chip: None, on: false, takes, ..item.clone() });
+            let mut item = self.item(b, side, waits.as_ref().unwrap_or(item), &made, room, focus);
             (item.dx, item.dy, item.shows) = (moved.dx, moved.dy, moved.shows);
             (item.over, item.down) = (moved.over, moved.down);
             now[row] = item;
@@ -785,6 +803,23 @@ impl DeckState {
         (out.moody, out.mood_line, out.mood_ink) = (true, line, ink);
         // (The window has the word for Beast Over, as its button's.)
         out.more = if mood == BEAST_OVER { mood.into() } else { names.text(nettai_content::locale::EMOTIONS, mood).unwrap_or_default().into() };
+    }
+
+    /// The turns side `side` would be in soul `form` for: the soul's own (EXE4's), or those of the side's setup (EXE5's,
+    /// which programs and patch cards change), but 1 in Chaos Unison (`alternate`).
+    fn unison_turns(&mut self, b: &Battle, side: u8, form: Option<FormHandle>, alternate: bool) -> Option<i32> {
+        let defs = &b.content.defs;
+        // (Asked with none on offer yet too: it takes a moment, which the first pick shouldn't.)
+        let set = *self.soul_time[side as usize & 1].get_or_insert_with(|| {
+            let overview = super::party::overview(b, &defs.game, side)?;
+            overview.stats.iter().find(|s| s.key == "soul_time").map(|s| s.stat.value)
+        });
+        let own = defs.extension(nettai_content_api::Registry::Form, &defs.form(form?).key, "soul").and_then(|soul| soul.field("turns").int());
+        match own {
+            Some(turns) => i32::try_from(turns).ok(),
+            None if alternate => set.map(|_| 1),
+            None => set,
+        }
     }
 
     /// The emotion window drawn anew, where it changed.
@@ -987,6 +1022,12 @@ impl DeckState {
                 (out.text, out.more) = (name.into(), name.replace('_', " ").into());
                 // (With nothing to unite with, its word alone.)
                 let nothing = name == "soul" && i.form.is_none();
+                if name == "soul" {
+                    out.value = self.unison_turns(b, side, i.form, i.alternate).unwrap_or_default();
+                }
+                if name == "arm_change" {
+                    out.chip = i.chip.or(i.takes).map(|c| names.chip(c)).unwrap_or_default().into();
+                }
                 if !nothing && i.form.is_none() && i.chip.is_none() {
                     let version = nettai_render::custom::button_version(b, side);
                     let art = made.redrawn.zip(version).and_then(|(f, v)| pictures.portrait(Whose::Button(name, v), button_shape(i.at, f)));
@@ -1237,27 +1278,46 @@ mod tests {
     }
 
     /// A hand dealt again goes to a pile in its middle and stays there, and the new one is dealt from it, a card after
-    /// another; a card that isn't dealt again keeps its place; with Reduce motion none leaves its own.
+    /// A hand dealt again goes into the folder, the nearest first, and the new one comes out of it; the Regular chip stays.
     #[test]
-    fn a_hand_is_shuffled_in_a_pile() {
+    fn a_hand_is_shuffled_through_the_folder() {
         let start = Instant::now();
+        let folder = 800.0;
         let hand = |shuffled: bool, first: u32| -> Vec<Item> {
             (0..5u8).map(|s| Item { chip: Some(ChipHandle(first as _)), shuffled: shuffled && s != 0, ..chip(Kind::Chip, s, 100.0 * f32::from(s)) }).collect()
         };
         for motion in [true, false] {
-            let mut g = Glides::default();
+            let middle = chip(Kind::Chip, 0, folder).at.middle();
+            let mut g = Glides { folder: Some(middle), ..Default::default() };
             g.follow(&hand(false, 1), ROOM, start, motion);
             assert_eq!(g.follow(&hand(true, 1), ROOM, start, motion), [(0.0, 0.0, 1.0); 5], "from where they are");
-            let piled = g.follow(&hand(true, 1), ROOM, start + GATHER, motion);
-            assert_eq!(piled[0], (0.0, 0.0, 1.0));
-            let at: Vec<f32> = (1..5).map(|s| 100.0 * s as f32 + piled[s].0).collect();
-            assert_eq!(at.windows(2).all(|w| (w[1] - w[0] - PILED).abs() < 0.01), motion, "{at:?}");
-            let landed = start + GATHER + RIFFLE;
-            g.follow(&hand(true, 1), ROOM, landed, motion);
+            let going = g.follow(&hand(true, 1), ROOM, start + GATHER / 2, motion);
+            assert_eq!(going[4].0 / 400.0 > going[1].0 / 700.0, motion, "{going:?}");
+            let landed = start + GATHER + APART * 4;
+            let gone = g.follow(&hand(true, 1), ROOM, landed, motion);
+            assert_eq!(gone[0], (0.0, 0.0, 1.0));
+            for (s, gone) in gone.iter().enumerate().skip(1) {
+                assert_eq!(*gone, if motion { (folder - 100.0 * s as f32, 0.0, 0.0) } else { (0.0, 0.0, 1.0) });
+            }
             let dealt = g.follow(&hand(false, 2)[1..], ROOM, landed, motion);
-            assert_eq!(dealt[0].0 != 0.0, motion);
-            assert!(dealt.iter().all(|d| d.2 == 1.0), "none of them fades: {dealt:?}");
+            assert_eq!(dealt[0], if motion { (folder - 100.0, 0.0, 0.0) } else { (0.0, 0.0, 1.0) });
             assert_eq!(g.follow(&hand(false, 2)[1..], ROOM, landed + GLIDE * 2, motion), [(0.0, 0.0, 1.0); 4]);
+        }
+    }
+
+    /// A card a button takes goes to it, and once there it is the button's picture; given back, it goes to its place.
+    #[test]
+    fn a_held_card_goes_to_its_button() {
+        let start = Instant::now();
+        let (hand, held) = ([chip(Kind::Chip, 0, 0.0)], [Item { held: true, ..chip(Kind::Chip, 0, 300.0) }]);
+        for motion in [true, false] {
+            let mut g = Glides::default();
+            g.follow(&hand, ROOM, start, motion);
+            let late = start + GLIDE * 4;
+            assert_eq!(g.follow(&held, ROOM, late, motion), [if motion { (-300.0, 0.0, 1.0) } else { (0.0, 0.0, 0.0) }]);
+            assert_eq!(g.follow(&held, ROOM, late + HOLD, motion), [(0.0, 0.0, 0.0)]);
+            let back = g.follow(&hand, ROOM, late + GLIDE * 2, motion)[0];
+            assert_eq!(back.0, if motion { 300.0 } else { 0.0 });
         }
     }
 

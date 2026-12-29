@@ -526,12 +526,18 @@ fn the_souls_buttons() {
                         if arm.dim {
                             continue;
                         }
+                        assert_eq!(arm.takes, lent.chip, "{label}");
                         by.choose(&mut p, arm.target.unwrap());
                         until(&mut p, "the arm chip", chooses);
                         let arm = button(&p, "arm_change").unwrap();
                         assert!(arm.on && arm.chip == lent.chip, "{label}: {arm:?}");
+                        // (Its card went there, and left its place in the hand.)
+                        let at = |held: bool| item(&p, |i| i.slot == lent.slot && i.held == held).unwrap();
+                        assert!(at(true).chip == lent.chip && arm.at.holds(at(true).at.middle().0, at(true).at.middle().1), "{label}");
+                        assert_eq!((at(false).kind, at(false).at), (Kind::Blank, lent.at), "{label}");
                         by.choose(&mut p, arm.target.unwrap());
                         assert!(!button(&p, "arm_change").unwrap().on, "{label}: released");
+                        assert!(item(&p, |i| i.held).is_none() && item(&p, |i| i.slot == lent.slot).unwrap().chip == lent.chip, "{label}: back in the hand");
                     }
                     _ => {
                         // (Its capsules are cards, in the hand's last two cells.)

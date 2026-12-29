@@ -455,6 +455,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         add(SETTLE, click(|i| i.kind == Kind::FormTab, 0));
         add(SETTLE, click(|i| i.kind == Kind::Form, 0));
         add(SETTLE, click(|i| i.kind == Kind::Chip && !i.regular && !i.dim && i.damage == nettai_render::custom::ShownDamage::None, 0));
+        shot(add, "unite");
         add(3000, click(|i| matches!(i.kind, Kind::Button(_)) && i.form.is_some(), 0));
         add(3000, click(|i| i.kind == Kind::Ok, 0));
         let on: fn(Keys) -> Step = |keys| {

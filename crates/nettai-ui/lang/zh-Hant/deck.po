@@ -101,3 +101,18 @@ msgstr "受到的傷害"
 
 msgid "Details"
 msgstr "詳情"
+
+msgid "1 turn"
+msgstr "1回合"
+
+msgid "{} turns"
+msgstr "{}回合"
+
+msgid "Charge shot: {}"
+msgstr "集氣射擊：{}"
+
+msgid "{} to charge shot"
+msgstr "將{}變為集氣射擊"
+
+msgid "Last chip to charge shot"
+msgstr "將最後的晶片變為集氣射擊"

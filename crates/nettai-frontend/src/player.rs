@@ -452,7 +452,9 @@ impl Player {
             return Vec::new();
         }
         let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
+        // (A capsule has the place of the chip it is mixed into, which is before it.)
         picks.sort_by_key(|&(k, _)| k);
+        picks.dedup_by_key(|&mut (k, _)| k);
         let content = &*self.session.battle.content;
         let mut chips: Vec<nettai_content_api::ChipHandle> = Vec::new();
         for (_, chip) in picks {
