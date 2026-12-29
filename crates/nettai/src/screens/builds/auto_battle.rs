@@ -32,14 +32,14 @@ use crate::builds::auto::{self, AutoBattle as Data, Edit, Entry, Holds};
 use crate::builds::words::kind;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
+use crate::screens::builds::folder;
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
 use nettai_battle::content::ChipCode;
-use nettai_content_api::{ChipHandle, Registry};
+use nettai_content_api::ChipHandle;
 use nettai_match::build::{self, ChipInfo, Sort};
-use nettai_match::ruleset::Item;
-use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipCell, ChipDetail, EditorTab, LibraryRow, PlaceLine};
+use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipDetail, EditorTab, FolderCard, PlaceBox, PlaceList, PlacesView};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// The sorts, in the order the library's select lists them (`AutoBattleWords.sorts`).
@@ -56,9 +56,8 @@ enum Described {
 
 #[derive(Default)]
 pub struct AutoBattle {
-    /// The place being filled (from 0), and where each place is in the panel (its column and row).
+    /// The place being filled (from 0).
     place: usize,
-    at: Vec<(i32, i32, i32)>,
     /// The places shown, in their order (a pattern's aren't).
     editable: Vec<usize>,
     in_library: bool,
@@ -89,20 +88,11 @@ impl AutoBattle {
         draft.kit.auto_layout().and_then(|l| l.list_of(self.place)).map_or(Holds::Any, |l| l.holds)
     }
 
-    /// A chip as a row of the folder shows it, without a code (a place holds a chip in none); `flagged`: the rules
-    /// have something against the place.
-    fn cell(draft: &Draft, words: &crate::builds::words::Words, entry: Entry, flagged: bool) -> ChipCell {
-        let Entry::Chip(chip) = entry else { return ChipCell { flagged, ..Default::default() } };
-        let record = draft.content().chip(chip);
-        ChipCell {
-            there: true,
-            icon: draft.kit.pictures.icon(chip),
-            name: words.names.chip(chip).into(),
-            kind: kind(record.class),
-            element: draft.kit.pictures.chip_element(chip, words.element),
-            flagged,
-            version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
-            ..Default::default()
+    /// What a place holds as a card shows it; `flagged`: the rules have something against the place.
+    fn card(words: &crate::builds::words::Words, say: &BuildWords, entry: Entry, flagged: bool) -> FolderCard {
+        match entry {
+            Entry::Chip(chip) => FolderCard { flagged, ..folder::chip_card(words, say, chip, false) },
+            _ => FolderCard { flagged, ..Default::default() },
         }
     }
 
@@ -118,45 +108,60 @@ impl AutoBattle {
         draft.pane_problems(&[auto::PLACES_FIELD.to_string()], false).into_iter().filter(|p| p.field.as_deref() != Some(auto::PLACES_FIELD) || p.entry.is_none_or(|e| e >= places)).collect()
     }
 
-    /// The places under their lists' titles, two columns of them (on a phone one, upright or sideways), each place where it is, marked
-    /// where the build's problems are about it; in a phone's header, what the game's rules have against the data, a
-    /// place of it or the whole (docs/design/app-ui.md §2.66).
+    /// The places under their lists' titles, `ACROSS` of them on a line, each marked where the build's problems are about
+    /// it; two lists of one place side by side. And what the game's rules have against the data, a place of it or the whole
+    /// (docs/design/app-ui.md §2.66).
     fn show_places(&mut self, shell: &Shell, draft: &Draft) {
-        let columns = if shell.scale.handheld() { 1 } else { 2 };
+        let across = if shell.scale.handheld() { 2 } else { 3 };
         let kit = draft.kit.clone();
         let Some(layout) = kit.auto_layout() else { return };
         let data = Data::of_side(draft.content(), draft.side());
-        self.at = vec![(0, 0, 0); auto::PLACES];
         self.editable.clear();
-        let (mut row, mut titles) = (0, 0);
-        let lines: Vec<PlaceLine> = draft.with_words(shell, |words| {
-            let mut lines = Vec::new();
-            // (A pattern's places aren't shown: a build states no pattern records, the rules' default being
-            // nothing learned, so no place of it points at one, and the game never puts a chip there.)
-            for list in layout.lists.iter().filter(|l| l.holds != Holds::Patterns) {
-                // (A list with no name in a game of one list has no title.)
-                if !list.name.is_empty() {
-                    let title = auto::list_name(words.names, list);
-                    lines.push(PlaceLine { title: true, text: title.into(), row, section: titles, ..Default::default() });
-                    row += 1;
-                    titles += 1;
-                }
-                let section = (titles - 1).max(0);
-                for (k, place) in list.places().enumerate() {
-                    let (column, r) = ((k % columns) as i32, row + (k / columns) as i32);
-                    self.at[place] = (column, r, section);
-                    self.editable.push(place);
-                    let chip = AutoBattle::cell(draft, words, data.places[place], AutoBattle::problems(draft, place).next().is_some());
-                    lines.push(PlaceLine { chip, number: k as i32 + 1, place: place as i32, column, row: r, section, ..Default::default() });
-                }
-                row += list.len.div_ceil(columns) as i32;
-            }
-            lines
-        });
         let ui = shell.ui();
+        let say = ui.global::<BuildWords>();
+        // (A pattern's places aren't shown: a build states no pattern records, the rules' default being nothing learned,
+        // so no place of it points at one, and the game never puts a chip there.)
+        let shown: Vec<&auto::List> = layout.lists.iter().filter(|l| l.holds != Holds::Patterns).collect();
+        let (mut lists, mut places) = (Vec::new(), Vec::new());
+        let (mut line, mut heads) = (0, 0);
+        draft.with_words(shell, |words| {
+            let mut left = &shown[..];
+            while let Some(first) = left.first() {
+                let alone = |l: &&auto::List| l.len == 1 && !l.name.is_empty();
+                let together = left.iter().take(across).take_while(|l| alone(l)).count().max(1);
+                // (A list with no name in a game of one list has no title.)
+                heads += !first.name.is_empty() as i32;
+                for (side, list) in left[..together].iter().enumerate() {
+                    let (columns, start) = if together > 1 { (together, side) } else { (across, 0) };
+                    if !list.name.is_empty() {
+                        let filled = list.places().filter(|&p| data.places[p] != Entry::Empty).count() as i32;
+                        let columns = if together > 1 { columns as i32 } else { 1 };
+                        lists.push(PlaceList { title: auto::list_name(words.names, list).into(), filled, places: list.len as i32, line, heads, column: side as i32, columns });
+                    }
+                    for (k, place) in list.places().enumerate() {
+                        self.editable.push(place);
+                        places.push(PlaceBox {
+                            place: place as i32,
+                            number: k as i32 + 1,
+                            there: matches!(data.places[place], Entry::Chip(_)),
+                            card: AutoBattle::card(words, &say, data.places[place], AutoBattle::problems(draft, place).next().is_some()),
+                            line: line + (k / across) as i32,
+                            heads,
+                            column: (start + k % across) as i32,
+                            columns: columns as i32,
+                        });
+                    }
+                }
+                line += first.len.div_ceil(across) as i32;
+                left = &left[together..];
+            }
+        });
+        let view = ui.global::<PlacesView>();
+        view.set_lists(ModelRc::new(VecModel::from(lists)));
+        view.set_places(ModelRc::new(VecModel::from(places)));
+        view.set_lines(line);
+        view.set_heads(heads);
         let view = ui.global::<AutoBattleView>();
-        view.set_lines(ModelRc::new(VecModel::from(lines)));
-        view.set_rows(row);
         view.set_place(self.place as i32);
         view.set_filled(self.editable.iter().filter(|&&p| data.places[p] != Entry::Empty).count() as i32);
         view.set_places(self.editable.len() as i32);
@@ -214,38 +219,18 @@ impl AutoBattle {
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
         let say = ui.global::<BuildWords>();
-        let rows: Vec<LibraryRow> = draft.with_words(shell, |words| {
-            self.rows
-                .iter()
-                .map(|&chip| {
-                    let record = content.chip(chip);
-                    let copies = data.places.iter().filter(|e| **e == Entry::Chip(chip)).count() as i32;
-                    // (One the build's ruleset holds back here is greyed and says so: it can't be put in,
-                    // docs/design/app-ui.md §2.68.)
-                    let banned = !draft.allows(auto::PLACES_FIELD, chip.0);
-                    let note = if banned {
-                        say.invoke_not_allowed_here()
-                    } else if copies > 0 {
-                        ui.global::<AutoBattleWords>().invoke_in_places(copies)
-                    } else {
-                        Default::default()
-                    };
-                    LibraryRow {
-                        icon: draft.kit.pictures.icon(chip),
-                        name: words.names.chip(chip).into(),
-                        kind: kind(record.class),
-                        note,
-                        refused: banned,
-                        megabytes: say.invoke_megabytes(record.mb as i32),
-                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
-                        element: draft.kit.pictures.chip_element(chip, words.element),
-                        code: Default::default(),
-                        version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
-                    }
-                })
-                .collect()
+        let by_mb = SORTS.get(self.sort) == Some(&Sort::Mb);
+        let cards: Vec<FolderCard> = draft.with_words(shell, |words| {
+            let card = |&chip: &ChipHandle| FolderCard {
+                held: data.places.iter().filter(|e| **e == Entry::Chip(chip)).count() as i32,
+                // (One the build's ruleset holds back here is greyed: it can't be put in, docs/design/app-ui.md §2.68.)
+                refused: !draft.allows(auto::PLACES_FIELD, chip.0),
+                ..folder::chip_card(words, &say, chip, by_mb)
+            };
+            self.rows.iter().map(card).collect()
         });
-        view.set_chips(ModelRc::new(VecModel::from(rows)));
+        ui.global::<PlacesView>().set_plain(self.rows.first().is_some_and(|&h| draft.content().chip(h).class == nettai_battle::content::ChipClass::ProgramAdvance));
+        ui.global::<PlacesView>().set_cards(ModelRc::new(VecModel::from(cards)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
@@ -280,7 +265,9 @@ impl AutoBattle {
         };
         let ui = shell.ui();
         let say = ui.global::<BuildWords>();
-        let redrawn = shell.redrawn_chips();
+        let places = ui.global::<PlacesView>();
+        places.set_chip(chip.map_or(-1, |c| c.0 as i32));
+        places.set_empty(self.place_name(shell, draft, if let Some(Described::Place(i)) = hovered.or(self.described) { i } else { self.place }));
         let detail = draft.with_words(shell, |words| {
             // (Why what was asked of the place wasn't done: the strip's refusal, said before what is against it.)
             let problem = notice.unwrap_or_default();
@@ -296,7 +283,6 @@ impl AutoBattle {
             let description = words.names.strings.and_then(get).or_else(|| get(&content.strings)).map(|d| crate::games::one_line(&d)).unwrap_or_default();
             ChipDetail {
                 there: true,
-                art: draft.kit.pictures.strip_art(chip, redrawn),
                 name: words.names.chip(chip).into(),
                 kind: kind(record.class),
                 description: description.into(),
@@ -310,8 +296,19 @@ impl AutoBattle {
         ui.global::<AutoBattleView>().set_detail(detail);
     }
 
+    /// What place `place` is called: its list's name and its number in it.
+    fn place_name(&self, shell: &Shell, draft: &Draft, place: usize) -> slint::SharedString {
+        let list = draft.kit.auto_layout().and_then(|l| l.list_of(place));
+        let name = list.filter(|l| !l.name.is_empty()).map(|l| draft.with_words(shell, |w| auto::list_name(w.names, l))).unwrap_or_default();
+        let number = list.map_or(place, |l| place - l.places().start) as i32 + 1;
+        shell.ui().global::<AutoBattleWords>().invoke_place(name.into(), number)
+    }
+
     fn changed(&mut self, shell: &Shell, draft: &mut Draft) {
         self.list(shell, draft);
+        let held = Data::of_side(draft.content(), draft.side());
+        let held = held.places.iter().filter_map(|e| if let Entry::Chip(c) = e { Some(*c) } else { None });
+        draft.connect_chips(shell, held.chain(self.rows.iter().copied()));
         self.show_places(shell, draft);
         self.show_library(shell, draft);
         self.show_detail(shell, draft);
@@ -410,10 +407,7 @@ impl AutoBattle {
         let (icon, name) = draft.with_words(shell, |w| (draft.kit.pictures.icon(chip), w.names.chip(chip)));
         shell.fly((Control::LibRows, row as i32), (Control::PlacesPlace, place as i32), icon, &name);
         self.landed += 1;
-        let (column, r, section) = self.at.get(place).copied().unwrap_or_default();
-        view.set_landed_column(column);
-        view.set_landed_row(r);
-        view.set_landed_section(section);
+        ui.global::<PlacesView>().set_landed(self.editable.iter().position(|&p| p == place).map_or(-1, |i| i as i32));
         view.set_landed_seq(self.landed);
         shell.sound.play(Cue::Pick);
         true
@@ -426,8 +420,9 @@ impl AutoBattle {
             && self.ghost != Some(chip)
         {
             self.ghost = Some(chip);
-            let cell = draft.with_words(shell, |words| AutoBattle::cell(draft, words, Entry::Chip(chip), false));
-            shell.ui().global::<AutoBattleView>().set_lifted(PlaceLine { chip: cell, place: -1, ..Default::default() });
+            let ui = shell.ui();
+            let card = draft.with_words(shell, |words| AutoBattle::card(words, &ui.global::<BuildWords>(), Entry::Chip(chip), false));
+            ui.global::<PlacesView>().set_lifted(PlaceBox { card, there: true, place: -1, ..Default::default() });
         }
         let to = editor::nearest(shell, Control::PlacesPlace, self.editable.iter().copied(), editor::pointer_at(at), Some(Control::PlacesPage));
         editor::show_landing(shell, Control::PlacesPage, to, true);
@@ -495,12 +490,9 @@ impl AutoBattle {
     fn drag_over(&mut self, shell: &Shell, draft: &Draft, from: usize, at: i32) {
         self.ghost = None;
         let ui = shell.ui();
-        let view = ui.global::<AutoBattleView>();
+        let view = ui.global::<PlacesView>();
         let drop = self.drop_at(shell, draft, from, at);
-        let lines = view.get_lines();
-        let line = |place: usize| lines.iter().find(|l| !l.title && l.place == place as i32);
-        if let Some(mut lifted) = line(from) {
-            lifted.number = drop.and_then(|d| line(d.0)).map_or(lifted.number, |l| l.number);
+        if let Some(lifted) = view.get_places().iter().find(|p| p.place == from as i32) {
             view.set_lifted(lifted);
         }
         if editor::over_library(shell, at) {
@@ -543,10 +535,7 @@ impl AutoBattle {
         self.notice = None;
         self.changed(shell, draft);
         self.landed += 1;
-        let (column, r, section) = self.at.get(to).copied().unwrap_or_default();
-        view.set_landed_column(column);
-        view.set_landed_row(r);
-        view.set_landed_section(section);
+        ui.global::<PlacesView>().set_landed(self.editable.iter().position(|&p| p == to).map_or(-1, |i| i as i32));
         view.set_landed_seq(self.landed);
         shell.nav.focus(Control::PlacesPlace, to as i32);
     }

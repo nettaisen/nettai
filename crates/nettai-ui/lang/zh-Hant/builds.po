@@ -219,6 +219,22 @@ msgstr "加入晶片"
 msgid "No chips found"
 msgstr "沒有找到晶片"
 
+# (The NaviCust's programs: a search that finds none, and two of their sorts.)
+msgid "No programs found"
+msgstr "沒有找到程式"
+
+# (The NaviCust's programs: a search that finds none, and two of their sorts.)
+msgid "No cards found"
+msgstr "沒有找到卡片"
+
+msgctxt "sort"
+msgid "Color"
+msgstr "顏色"
+
+msgctxt "sort"
+msgid "Size"
+msgstr "大小"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"
@@ -298,7 +314,7 @@ msgstr "未壓縮"
 msgid "Colors"
 msgstr "顏色"
 
-# A program's row: Left and Right choose the color whose part Enter takes.
+# On a program's card: C goes on to its next color, whose part Enter takes.
 msgid "Color"
 msgstr "選擇顏色"
 
@@ -347,10 +363,6 @@ msgstr "插槽"
 msgid "No. {}"
 msgstr "No. {}"
 
-# The slot a card belongs in ("Slot 0C").
-msgid "Slot {}"
-msgstr "插槽 {}"
-
 msgid "Search cards"
 msgstr "搜尋卡片"
 
@@ -371,11 +383,6 @@ msgstr "需要 {} MB"
 
 msgid "{} of {} places"
 msgstr "{}/{} 處"
-
-# How many of the auto battle data's places hold the chip (a library row's note).
-msgid "In {n} place"
-msgid_plural "In {n} places"
-msgstr[0] "放在 {n} 處"
 
 # A chip the auto battle data can't hold: its navi can't play it.
 msgid "{} can't be played in auto battle"
@@ -661,11 +668,6 @@ msgstr "要清空隊伍嗎？"
 
 
 
-
-msgid "Fits: {n} slot free"
-msgid_plural "Fits: {n} slots free"
-msgstr[0] "可放入：剩餘 {n} 個插槽"
-
 msgid "Needs {n} slot"
 msgid_plural "Needs {n} slots"
 msgstr[0] "需要 {n} 個插槽"
@@ -673,3 +675,12 @@ msgstr[0] "需要 {n} 個插槽"
 msgid "{n} slot"
 msgid_plural "{n} slots"
 msgstr[0] "{n} 個插槽"
+
+msgid "Partner"
+msgstr "夥伴"
+
+msgid "Programs for {}"
+msgstr "{}的程式"
+
+msgid "{} of {} partners"
+msgstr "夥伴 {}/{}"

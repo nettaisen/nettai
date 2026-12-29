@@ -42,7 +42,7 @@
 
 use nettai_ui::Control;
 use crate::control::{ControlExt, Part};
-use crate::builds::cards::{self, Card, Line};
+use crate::builds::cards::{self, Card};
 use crate::builds::edit::{self, ListEdit};
 use crate::builds::grid;
 use crate::input::{Action, KeyPress};
@@ -54,18 +54,16 @@ use nettai_content_api::{EntryHandle, FieldType, Registry};
 use nettai_match::Wrong;
 use nettai_match::build::{Budget, Checked, EntryRefusal};
 use nettai_match::facts::Stated;
-use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardLine, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords};
+use nettai_ui::{BuildWords, PatchCardCounts, PatchCardDetail, PatchCardRow, EditorTab, PatchCardsView, PatchCardsWords, PrintedCard, PrintedView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::rc::Rc;
 
 /// The setup field of the cards installed.
 pub const FIELD: &str = "patch_cards";
 
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = 24;
-
-/// The lines each of the strip's groups has room for.
-const GROUP_LINES: usize = 4;
 
 /// The sorts, in the order the library's select lists them (`PatchCardsWords.sorts`): the number, the name, the MB
 /// (in a game with slots, the slot).
@@ -90,8 +88,7 @@ fn item((h, variant): &Card) -> nettai_match::ruleset::Item {
     nettai_match::ruleset::Item { def: h.0, variant: variant.clone() }
 }
 
-/// How wide a card's picture is in the strip and large, in units (`patch-cards.slint`).
-const STRIP_PICTURE: f32 = 138.0;
+/// How wide a card's picture is large, in units (`patch-cards.slint`).
 const LARGE_PICTURE: f32 = 860.0;
 
 /// Card `h` as it was printed, `width` display pixels wide (none: an empty image).
@@ -127,6 +124,9 @@ pub struct PatchCards {
     refused: i32,
     /// Why the last card wasn't put in, until the cursor moves.
     notice: Option<String>,
+    /// The game and the density the page's pictures are of, and how often that changed.
+    art: Option<(Rc<crate::builds::Kit>, f32)>,
+    arts: i32,
     /// The bugs the panel said last: one that wasn't there pulses.
     bugs: Option<Vec<String>>,
 }
@@ -169,6 +169,35 @@ impl PatchCards {
         draft.kit.order.entries(content, &collection, &mut cards);
         self.cards = cards.into_iter().map(|(_, h)| h).collect();
         self.collection = collection;
+    }
+
+    /// Have the page's pictures made of this game's cards, at the display's density.
+    fn connect(&mut self, shell: &Shell, draft: &Draft) {
+        let factor = shell.scale.os * shell.scale.unit;
+        if self.art.as_ref().is_some_and(|(kit, f)| Rc::ptr_eq(kit, &draft.kit) && *f == factor) {
+            return;
+        }
+        let kit = draft.kit.clone();
+        self.art = Some((kit.clone(), factor));
+        self.arts += 1;
+        let content = draft.content();
+        let number = |h: &EntryHandle| draft.kit.card_number(content.defs.entry(*h).id());
+        // (The build's first, then the library's: what is seen first.)
+        let mut all: Vec<u8> = Vec::new();
+        for n in PatchCards::installed(draft).iter().flatten().map(|c| &c.0).chain(&self.cards).filter_map(number) {
+            if !all.contains(&n) {
+                all.push(n);
+            }
+        }
+        let ui = shell.ui();
+        let view = ui.global::<PrintedView>();
+        view.set_pictured(kit.pictures.has_patch_cards());
+        view.on_picture(move |card, width, _| {
+            let width = (width * factor).round().max(1.0) as u32;
+            kit.pictures.want_patch_cards(&all, width);
+            u8::try_from(card).ok().and_then(|n| kit.pictures.patch_card(n, width)).unwrap_or_default()
+        });
+        view.set_art(self.arts);
     }
 
     /// The game's cards go in slots (EXE4's).
@@ -266,6 +295,21 @@ impl PatchCards {
         })
     }
 
+    /// Cards as the page shows them: what the list says of each, its number, and what it does.
+    fn printed(shell: &Shell, draft: &Draft, cards: impl Iterator<Item = (Option<Card>, PatchCardRow)>) -> ModelRc<PrintedCard> {
+        let content = draft.content();
+        draft.with_words(shell, |words| {
+            let named = cards::named_by(words.kit);
+            let all = cards.map(|(card, row)| {
+                let Some((h, variant)) = card else { return PrintedCard { row, card: -1, ..Default::default() } };
+                let lines = cards::lines(words.names, h, variant.as_deref(), &named).unwrap_or_default();
+                let of = |bug: bool| ModelRc::new(VecModel::from_iter(lines.iter().filter(|l| l.bug == bug).map(|l| SharedString::from(l.text.as_str()))));
+                PrintedCard { row, card: words.kit.card_number(content.defs.entry(h).id()).map_or(-1, i32::from), effects: of(false), bugs: of(true) }
+            });
+            ModelRc::new(VecModel::from_iter(all))
+        })
+    }
+
     /// The build's problems with its card at `i` of `installed` (none: an empty slot), the ruleset's among them (a card
     /// or a variant it holds back, a version's variant in a build that mixes versions under one version per build): its
     /// own, by its place in the list's records, from 0; and the cards' MB past the list's, which every card counts in.
@@ -302,6 +346,7 @@ impl PatchCards {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         let cards = installed.iter().flatten().count() as i32;
+        ui.global::<PrintedView>().set_installed(PatchCards::printed(shell, draft, installed.iter().cloned().zip(rows.iter().cloned())));
         view.set_installed(ModelRc::new(VecModel::from(rows)));
         view.set_slot(self.slot.min(installed.len().saturating_sub(1)) as i32);
         view.set_counts(PatchCardCounts {
@@ -324,8 +369,6 @@ impl PatchCards {
         let panels = super::navicust::effect_panels(shell, draft, alone.as_ref(), &mut self.bugs);
         view.set_effects(ModelRc::new(VecModel::from(panels.effects)));
         view.set_bugs(ModelRc::new(VecModel::from(panels.bugs)));
-        view.set_effect_items(panels.effect_items);
-        view.set_bug_items(panels.bug_items);
     }
 
     /// The library's pane: each card with whether it is in, or why it can't go in.
@@ -365,6 +408,7 @@ impl PatchCards {
             .collect();
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
+        ui.global::<PrintedView>().set_rows(PatchCards::printed(shell, draft, self.rows.iter().cloned().map(Some).zip(rows.iter().cloned())));
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
@@ -406,7 +450,6 @@ impl PatchCards {
             .filter(|&i| installed.get(i).is_some_and(Option::is_some))
             .map(|i| draft.line(shell, PatchCards::problems(draft, &installed, i).into_iter().chain(PatchCards::unplaced(draft, &installed))))
             .unwrap_or_default();
-        let factor = shell.scale.os * shell.scale.unit;
         let detail = draft.with_words(shell, |words| {
             // Why a library's card can't go in, the strip's refusal, said before what is against it.
             let problem = match (&card, at) {
@@ -417,45 +460,7 @@ impl PatchCards {
             let problem = notice.or(problem).unwrap_or_default();
             let Some(card) = card else { return PatchCardDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
             let h = card.0;
-            let named = cards::named_by(words.kit);
-            let lines = cards::lines(words.names, h, card.1.as_deref(), &named).unwrap_or_default();
-            // The two groups: the card screen's, by the lines' groups in their order; a game whose cards have none,
-            // what it does and the bugs it adds to or clears.
-            let groups: Vec<Option<String>> = lines.iter().map(|l| l.group.clone()).fold(Vec::new(), |mut g, x| {
-                if !g.contains(&x) {
-                    g.push(x);
-                }
-                g
-            });
-            let (first, second, titles): (Vec<&Line>, Vec<&Line>, (String, String)) = if groups.iter().any(Option::is_some) {
-                let title = |g: Option<&Option<String>>| g.and_then(|g| g.as_deref()).map(|g| words.names.text(cards::GROUPS, g).unwrap_or_else(|| g.to_string())).unwrap_or_default();
-                let a = groups.first().cloned().flatten();
-                (lines.iter().filter(|l| l.group == a).collect(), lines.iter().filter(|l| l.group != a).collect(), (title(groups.first()), title(groups.get(1))))
-            } else {
-                (lines.iter().filter(|l| !l.bug).collect(), lines.iter().filter(|l| l.bug).collect(), (ui.global::<PatchCardsWords>().get_effects_title().into(), ui.global::<PatchCardsWords>().get_bugs_title().into()))
-            };
-            let fit = |ls: Vec<&Line>| -> Vec<PatchCardLine> {
-                let mut out: Vec<PatchCardLine> = ls.iter().take(if ls.len() > GROUP_LINES { GROUP_LINES - 1 } else { GROUP_LINES }).map(|l| PatchCardLine { text: l.text.as_str().into(), bug: l.bug }).collect();
-                if ls.len() > GROUP_LINES {
-                    out.push(PatchCardLine { text: say.invoke_more((ls.len() - (GROUP_LINES - 1)) as i32), bug: false });
-                }
-                out
-            };
-            let own = slots.and_then(|s| s.own(content, h)).and_then(|n| slots?.name(n));
-            let facts: Vec<String> = [budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32).to_string()), own.map(|n| ui.global::<PatchCardsWords>().invoke_slot_word(n.into()).to_string())].into_iter().flatten().collect();
-            PatchCardDetail {
-                there: true,
-                picture: picture(words.kit, content, h, STRIP_PICTURE * factor),
-                number: self.number(draft, h).into(),
-                name: PatchCards::name_of(shell, words, &card),
-                facts: facts.join(" · ").into(),
-                problem: problem.into(),
-                fault: fault.into(),
-                first_title: titles.0.into(),
-                first: ModelRc::new(VecModel::from(fit(first))),
-                second_title: titles.1.into(),
-                second: ModelRc::new(VecModel::from(fit(second))),
-            }
+            PatchCardDetail { there: true, number: self.number(draft, h).into(), name: PatchCards::name_of(shell, words, &card), problem: problem.into(), fault: fault.into(), ..Default::default() }
         });
         view.set_detail(detail);
     }
@@ -757,6 +762,7 @@ impl Tab for PatchCards {
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.read(draft);
+        self.connect(shell, draft);
         if self.described.is_none() {
             self.described = Some(Described::Installed(self.slot));
         }

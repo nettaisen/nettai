@@ -8,28 +8,25 @@
 //! of the partner's entry: `Overview::budget_of`), as is a program's cost and the round's navi changes
 //! (`Overview::switches`).
 //!
-//! **A two-level list and a library that follows it** (the user: "if you have a navi slot selected in the party editor
-//! you pick from a navi and if you have a program slot you pick from a program"), built as the Patch cards tab is: the
-//! strip describes what is under the cursor (or the pointer); PARTY framed at the left, its counts and CLEAR in its head,
-//! its slots one list (`slots`, [`Slot`]): each partner's head, its programs a level in, an Empty row at their end while
-//! its list has room, and an Empty head for each place the party has no partner in; the library at the right, of what
-//! the slot the cursor was last on takes (marked as a list's chosen row): the navis for a head, the programs for a
-//! program or a partner's Empty row. **Enter (or a click) on a slot** goes into the library (a phone's sheet), **Back**
-//! comes back. **Enter on a library's row** puts it in the slot: a navi in the head's place (a partner's taken out with
-//! its programs: another navi's gauge isn't its), a program in the program's place, or at the list's end from its Empty
-//! row (a program may be in twice: the rules hold them to the gauge alone). A row that can't go in says why in the error
-//! red, as the Patch cards library's do: a navi "In party" or "Not allowed" (the build's ruleset's `party` category; one
-//! of the other version under one version per build goes in, as a Giga chip of it does in the folder: the mix is the
-//! build's problem, the heads of its partners red, their strip saying "Mixed versions"); a program "Needs 3 slots" or "Not allowed" (its
-//! `party.programs` category: held back for every partner, or for the marked slot's partner's navi). **Del** takes out what is under the cursor: a program, a partner. **CLEAR** takes every
-//! partner out, asked first.
+//! **The partners at the left, a card each** (docs/design/app-ui.md §6, "Party"): its art, name and stats, its gauge, its
+//! programs, an Empty row at their end while its list has room; an Empty card for each place the party has no partner in.
+//! Its slots are one list to the keys (`slots`, [`Slot`]). **At the right the navis, a face each, and the programs, a card
+//! each**, for the partner of the slot the cursor was last on (marked). **Enter (or a click) on a slot** goes into the
+//! library (a phone's sheet): onto the navis from a partner's head, onto the programs from a program or an Empty row;
+//! **Back** comes back. **Enter on a navi** makes it the marked partner (the one there taken out with its programs: another
+//! navi's gauge isn't its), **on a program** puts it in the marked program's place, or at the partner's list's end (a program
+//! may be in twice: the rules hold them to the gauge alone). What can't go in says why in the error red: a navi "In party"
+//! or "Not allowed" (the build's ruleset's `party` category; one of the other version under one version per build goes in,
+//! as a Giga chip of it does in the folder: the mix is the build's problem, the names of its partners red, the pane's head
+//! saying "Mixed versions"); a program "Needs 3 slots" or "Not allowed" (its `party.programs` category: held back for every
+//! partner, or for the marked partner's navi). **Del** takes out what is under the cursor: a program, a partner. **CLEAR**
+//! takes every partner out, asked first.
 //!
 //! **What a program does** is its effects (its definition's `effects`) in the words of the collection's own text table
-//! (`<collection>_effects`: `partycust_programs_effects`), as the Patch cards tab words a card's lines; its kind is that
-//! table's `kind.` and its definition's `kind`.
+//! (`<collection>_effects`: `partycust_programs_effects`), as the Patch cards tab words a card's lines.
 //!
 //! **Dragged** as the Patch cards tab's cards are (`Drag`, `drag-over` and `drag-in-over`): a program among the slots (a
-//! gap opening where it would go: into its partner's list, or the other's; the dragged row over it whole, saying why
+//! line where it would go: into its partner's list, or the other's; the dragged row saying why
 //! where it can't go in, and let go refused as Enter is), onto the library (taken out); a library's program among them;
 //! a library's navi onto a head (outlined: it goes in that place); a partner's head onto another's (they trade places,
 //! their programs with them), onto the library (taken out). Nothing a drag reaches makes a list's rows anew while it is
@@ -48,12 +45,13 @@ use nettai_content_api::{EntryHandle, NaviHandle, Registry};
 use nettai_match::build::{Budget, Checked, EntryRefusal, NamedStat, Stat};
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, EditorTab, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, StatLine};
+use nettai_ui::{BuildWords, EditorTab, PartnerCard, PartnersView, PartyFace, PartyPlace, PartyRow, PartySlot, PartySlotKind, PartyView, PartyWords, ProgramWords, StatLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
-/// PARTY's list of slots, and the library's rows.
+/// PARTY's list of slots, and the library's programs and navis.
 const SLOTS: Control = Control::Slots;
 const ROWS: Control = Control::LibRows;
+const NAVIS: Control = Control::LibNavis;
 
 /// A slot of PARTY's list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,9 +67,12 @@ enum Slot {
 }
 
 impl Slot {
-    /// A head (a partner's, or an Empty one): what it takes is a navi.
-    fn is_head(self) -> bool {
-        matches!(self, Slot::Head(_) | Slot::Open(_))
+    /// The slot a program picked for it goes in: a head's partner's Empty row.
+    fn for_program(self) -> Slot {
+        match self {
+            Slot::Head(i) => Slot::End(i),
+            s => s,
+        }
     }
 
     /// The partner it is of (an Empty head's: none).
@@ -137,14 +138,13 @@ fn effect_of(names: &crate::games::Names, h: EntryHandle, table: &str) -> ModelR
     crate::builds::overview::items(crate::builds::cards::lines_in(names, h, table, named).unwrap_or_default().into_iter().map(|l| l.text))
 }
 
-/// A program's row: its name, its slots as budget `b` costs them, its color. (What it does is the strip's: the user,
-/// "no need to show effects in the library column since they get shown on mouseover".)
+/// A program's row: its name, its slots as budget `b` costs them, its color.
 fn program_row(words: &crate::builds::words::Words, content: &Content, h: EntryHandle, b: Option<&Budget>) -> PartyRow {
     PartyRow { name: words.names.entry(h).into(), blocks: b.map_or(0, |b| b.cost_of(content, h)) as i32, tone: tone(content, h), ..Default::default() }
 }
 
-/// What the strip says of a navi as a build would field it: its HP, its buster's attack (as the games show it, 1 to 5),
-/// the stats its game's rules give it (an EXE5 team navi's own chip's damage) and its gauge's slots: what its programs
+/// What a partner's card says of its navi as a build would field it: its HP, its buster's attack (as the games show it, 1 to 5),
+/// the stats its game's rules give it (an EXE5 team navi's own chip's damage): what its programs
 /// raise. (No charge: none raises it; the user, "remove charge from the party member info as well since nothing
 /// changes it".)
 #[derive(Clone, Debug, Default)]
@@ -152,7 +152,6 @@ struct NaviFacts {
     hp: i32,
     attack: i32,
     named: Vec<NamedStat>,
-    gauge: Option<u32>,
 }
 
 impl NaviFacts {
@@ -164,40 +163,45 @@ impl NaviFacts {
             hp: s.max_hp.into(),
             attack: i32::from(s.attack) + 1,
             named: o.as_ref().and_then(|o| o.members.iter().find(|(m, _)| *m == i + 1)).map(|(_, s)| s.clone()).unwrap_or_default(),
-            gauge: o.as_ref().and_then(|o| o.budget_of(FIELD, i)).and_then(|b| b.count.limit),
         })
     }
 
-    /// Its stats as the strip says them, by what the navi `alone` (no programs) has: what its programs added in cyan,
-    /// as the overview says it; its gauge's slots last, labeled `slots` (the user: "why is "gauge 8 blocks" not like a
-    /// stat like everything else in the header in party editor?", then "or "slots" i guess instead of blocks"). (Their
-    /// labels: HP and Attack the view's; a stat of the rules' own its name.)
-    fn lines(&self, alone: &NaviFacts, words: &crate::builds::words::Words, slots: &str) -> Vec<StatLine> {
+    /// Its stats as its card says them, by what the navi `alone` (no programs) has: what its programs added in cyan, as the
+    /// overview says it. (Their labels: HP and Attack the view's; a stat of the rules' own its name.)
+    fn lines(&self, alone: &NaviFacts, words: &crate::builds::words::Words) -> Vec<StatLine> {
         let line = |with: i32, base: i32| stat_line(String::new(), Stat { base, value: with });
-        let gauge = self.gauge.map(|g| stat_line(slots.to_string(), Stat { base: alone.gauge.unwrap_or(g) as i32, value: g as i32 }));
         [line(self.hp, alone.hp), line(self.attack, alone.attack)]
             .into_iter()
             .chain(self.named.iter().map(|s| stat_line(stat_name(words, s), s.stat)))
-            .chain(gauge)
             .collect()
     }
+}
+
+/// `rows` shown in `model`'s rows' places, where they are as many; else the model they are shown by.
+fn in_place<T: Clone + 'static>(model: &ModelRc<T>, rows: Vec<T>) -> Result<(), ModelRc<T>> {
+    if model.row_count() != rows.len() {
+        return Err(ModelRc::new(VecModel::from(rows)));
+    }
+    for (k, r) in rows.into_iter().enumerate() {
+        model.set_row_data(k, r);
+    }
+    Ok(())
 }
 
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = 24;
 
-/// The library's sorts, in the order its select lists them (`PartyView.sorts`): the game's order (the navis' by their
-/// versions), the name, the slots (the programs' alone).
+/// The library's sorts, in the order its select lists them (`PartyView.sorts`): the game's order,
+/// the name, the slots.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
     Library,
     Name,
     Blocks,
 }
-const PROGRAM_SORTS: [Sort; 3] = [Sort::Library, Sort::Name, Sort::Blocks];
-const NAVI_SORTS: [Sort; 2] = [Sort::Library, Sort::Name];
+const SORTS: [Sort; 3] = [Sort::Library, Sort::Name, Sort::Blocks];
 
-/// How a library is listed: what its search holds, its sort (by its place in the sorts) and direction.
+/// How the programs are listed: what their search holds, its sort (by its place in the sorts) and direction.
 #[derive(Clone, Default)]
 struct Listing {
     search: String,
@@ -205,21 +209,24 @@ struct Listing {
     descending: bool,
 }
 
-/// What the strip describes.
+/// What the pointer or the cursor is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Described {
     /// A slot of PARTY's, by its row.
     Slot(usize),
-    /// A row of the library.
+    /// A program of the library.
     Row(usize),
+    /// A navi of the library.
+    Navi(usize),
 }
 
-/// What control `id` (at `index`) puts in the strip.
+/// What control `id` (at `index`) is, of what is said something of.
 fn described(id: Control, index: i32) -> Option<Described> {
     let at = index.max(0) as usize;
     match id {
         SLOTS => Some(Described::Slot(at)),
         ROWS => Some(Described::Row(at)),
+        NAVIS => Some(Described::Navi(at)),
         _ => None,
     }
 }
@@ -231,21 +238,17 @@ pub struct Party {
     slots: Vec<Slot>,
     slot: usize,
     /// The navis offered, in their versions' order (the builds data's groups'; those of none last), and the library's
-    /// programs, in the game's order; and those the library's rows show of them, as searched and sorted.
+    /// programs, in the game's order; and those the library's cards show, as searched and sorted.
     navis: Vec<NaviHandle>,
     library: Vec<EntryHandle>,
-    shown_navis: Vec<NaviHandle>,
     shown_programs: Vec<EntryHandle>,
-    navi_listing: Listing,
-    program_listing: Listing,
+    listing: Listing,
     refused: i32,
-    /// What the strip describes: the focused thing, and the one under the pointer, which it describes in its place.
+    /// The focused thing, and the one under the pointer, of which something is said in its place.
     described: Option<Described>,
     hovered: Option<Described>,
-    /// Why the last thing asked wasn't done, until the cursor moves.
-    notice: Option<String>,
     /// A navi's facts alone (no programs), as the build would field it: asked once a navi (a check of the build with it
-    /// the one partner), for the strip's description of a navi, and what a partner's programs add to it.
+    /// the one partner), for what a partner's programs add to it.
     alone: std::collections::HashMap<NaviHandle, Option<NaviFacts>>,
     /// The partners' budgets, asked once until the build changes (`changed` forgets them): a drag asks them at every
     /// move.
@@ -277,23 +280,18 @@ impl Party {
         self.slots.get(self.slot).copied().unwrap_or(Slot::Open(0))
     }
 
-    /// The library lists navis (the marked slot is a head).
-    fn navis_shown(&self) -> bool {
-        self.marked().is_head()
-    }
-
-    /// Each partner's gauge, by its entry: the rules' overview's budget of it; and the round's navi changes.
-    fn budgets(draft: &mut Draft) -> (Vec<Option<Budget>>, Option<u32>) {
+    /// Each partner's gauge, by its entry: the rules' overview's budget of it.
+    fn budgets(draft: &mut Draft) -> Vec<Option<Budget>> {
         let content = draft.content().clone();
         let side = draft.side().clone();
         let overview = draft.checked.overview(&content, &side);
-        (crate::builds::party::budgets(&content, &side, overview.as_ref()), overview.and_then(|o| o.switches))
+        crate::builds::party::budgets(&content, &side, overview.as_ref())
     }
 
     /// The partners' budgets, asked once until the build changes.
     fn kept_budgets(&mut self, draft: &mut Draft) -> Vec<Option<Budget>> {
         if self.kept_budgets.is_none() {
-            self.kept_budgets = Some(Party::budgets(draft).0);
+            self.kept_budgets = Some(Party::budgets(draft));
         }
         self.kept_budgets.clone().unwrap_or_default()
     }
@@ -324,7 +322,7 @@ impl Party {
 
     /// Why program `h` can't go into slot `slot` now, if it can't: the build's ruleset holds it back (for every partner,
     /// or for the slot's partner's navi), or the gauge has no room for it (in a program's place, with that program's
-    /// slots free; at a list's end, as it is; a list full: no words).
+    /// slots free; at a list's end, as it is; a list full, or no partner: no words).
     fn program_refusal(&self, shell: &Shell, draft: &Draft, budgets: &[Option<Budget>], slot: Slot, h: EntryHandle) -> Option<String> {
         let ui = shell.ui();
         let partners = self.partners(draft);
@@ -352,7 +350,7 @@ impl Party {
                 let (cost, free) = (b.cost_of(content, h), b.count.free()? + b.cost_of(content, old));
                 if cost > free { needs(cost) } else { None }
             }
-            _ => None,
+            _ => Some(String::new()),
         }
     }
 
@@ -371,34 +369,33 @@ impl Party {
         None
     }
 
-    /// The library's rows for the marked slot: the navis (each its face, name and version's mark) or the programs
-    /// (each its slots, name and cost), and why each can't go into the slot (red, the row greyed).
+    /// The library's programs (each its name and slots), and why each can't go into the marked slot.
     fn library_rows(&self, shell: &Shell, draft: &Draft, words: &crate::builds::words::Words, budgets: &[Option<Budget>]) -> Vec<PartyRow> {
         let content = draft.content();
-        let kit = &draft.kit;
-        let slot = self.marked();
-        if slot.is_head() {
-            return self
-                .shown_navis
-                .iter()
-                .map(|&n| PartyRow {
-                    name: words.names.navi_long(n).into(),
-                    face: kit.pictures.navi(n, shell.face_width(32.0)),
-                    version: kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0)),
-                    why: self.navi_refusal(shell, draft, n).unwrap_or_default().into(),
-                    ..Default::default()
-                })
-                .collect();
-        }
+        let slot = self.marked().for_program();
         let budget = slot.partner().and_then(|i| budgets.get(i).cloned().flatten());
         self.shown_programs
             .iter()
-            .map(|&h| {
-                let mut r = program_row(words, content, h, budget.as_ref().or(self.costing.as_ref()));
-                if let Some(why) = self.program_refusal(shell, draft, budgets, slot, h) {
-                    r.why = why.into();
-                }
-                r
+            .map(|&h| PartyRow {
+                why: self.program_refusal(shell, draft, budgets, slot, h).unwrap_or_default().into(),
+                ..program_row(words, content, h, budget.as_ref().or(self.costing.as_ref()))
+            })
+            .collect()
+    }
+
+    /// The library's navis, the marked partner's lit, and why each can't be it.
+    fn faces(&self, shell: &Shell, draft: &Draft, words: &crate::builds::words::Words) -> Vec<PartyFace> {
+        let kit = &draft.kit;
+        let marked = self.marked().partner().and_then(|i| self.partners(draft).get(i).and_then(|p| p.navi));
+        self.navis
+            .iter()
+            .map(|&n| PartyFace {
+                name: words.names.navi_long(n).into(),
+                art: super::navi::art_of(shell, kit, n).into(),
+                face: kit.pictures.navi(n, shell.face_width(64.0)),
+                version: kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0)),
+                chosen: marked == Some(n),
+                why: self.navi_refusal(shell, draft, n).filter(|_| marked != Some(n)).unwrap_or_default().into(),
             })
             .collect()
     }
@@ -433,80 +430,64 @@ impl Party {
         offered
     }
 
-    /// The library's rows, as searched (a name that holds what was typed) and sorted (the game's order kept among
-    /// equals), the navis' and the programs'.
+    /// The library's programs, as searched (a name that holds what was typed) and sorted (the game's order kept among
+    /// equals).
     fn list(&mut self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
-        let costing = self.costing.clone();
-        let (navi_listing, program_listing) = (self.navi_listing.clone(), self.program_listing.clone());
-        let (navis, programs) = draft.with_words(shell, |words| {
-            fn sorted<T: Copy>(mut found: Vec<(String, u32, T)>, sort: Sort, descending: bool) -> Vec<T> {
-                match sort {
-                    Sort::Library => {}
-                    Sort::Name => found.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase())),
-                    Sort::Blocks => found.sort_by_key(|f| f.1),
-                }
-                if descending {
-                    found.reverse();
-                }
-                found.into_iter().map(|f| f.2).collect()
-            }
-            let wanted = |listing: &Listing, name: &str| listing.search.is_empty() || name.to_lowercase().contains(&listing.search.to_lowercase());
-            let navis: Vec<(String, u32, NaviHandle)> = self.navis.iter().map(|&n| (words.names.navi_long(n), 0, n)).filter(|f| wanted(&navi_listing, &f.0)).collect();
-            let programs: Vec<(String, u32, EntryHandle)> =
-                self.library.iter().map(|&h| (words.names.entry(h), costing.as_ref().map_or(0, |b| b.cost_of(content, h)), h)).filter(|f| wanted(&program_listing, &f.0)).collect();
-            (
-                sorted(navis, NAVI_SORTS[navi_listing.sort.min(NAVI_SORTS.len() - 1)], navi_listing.descending),
-                sorted(programs, PROGRAM_SORTS[program_listing.sort.min(PROGRAM_SORTS.len() - 1)], program_listing.descending),
-            )
+        let Listing { search, sort, descending } = self.listing.clone();
+        let search = search.to_lowercase();
+        let mut found: Vec<(String, u32, EntryHandle)> = draft.with_words(shell, |words| {
+            let cost = |h| self.costing.as_ref().map_or(0, |b| b.cost_of(content, h));
+            self.library.iter().map(|&h| (words.names.entry(h).to_lowercase(), cost(h), h)).filter(|f| f.0.contains(&search)).collect()
         });
-        self.shown_navis = navis;
-        self.shown_programs = programs;
+        match SORTS[sort.min(SORTS.len() - 1)] {
+            Sort::Library => {}
+            Sort::Name => found.sort_by(|a, b| a.0.cmp(&b.0)),
+            Sort::Blocks => found.sort_by_key(|f| f.1),
+        }
+        if descending {
+            found.reverse();
+        }
+        self.shown_programs = found.into_iter().map(|f| f.2).collect();
     }
 
-    /// The listing of the library shown.
-    fn listing(&mut self) -> &mut Listing {
-        if self.navis_shown() { &mut self.navi_listing } else { &mut self.program_listing }
-    }
-
-    /// Slot row `row` is the marked one, the library of what it takes beside it (its rows' refusals for it). Where the
-    /// library lists the same kind as before (a drag over PARTY marks the slot it is over), its rows change in place:
-    /// a model set anew makes every row anew, and a row the pointer pressed or holds would be let go.
+    /// Slot row `row` is the marked one, the library for its partner. The library's rows change in place where they are as
+    /// many (a drag over PARTY marks the slot it is over): a model set anew makes every row anew, and one the pointer
+    /// pressed or holds would be let go.
     fn select(&mut self, shell: &Shell, draft: &mut Draft, row: usize) {
-        let was = self.navis_shown();
         self.slot = row.min(self.slots.len().saturating_sub(1));
         let budgets = self.kept_budgets(draft);
-        let rows = draft.with_words(shell, |words| self.library_rows(shell, draft, words, &budgets));
+        let whose = self.marked().partner().and_then(|i| self.partners(draft).get(i).and_then(|p| p.navi));
+        let (rows, faces, whose) =
+            draft.with_words(shell, |words| (self.library_rows(shell, draft, words, &budgets), self.faces(shell, draft, words), whose.map(|n| words.names.navi_long(n)).unwrap_or_default()));
         let ui = shell.ui();
-        let view = ui.global::<PartyView>();
-        let model = view.get_rows();
-        if was == self.navis_shown() && model.row_count() == rows.len() {
-            for (k, r) in rows.into_iter().enumerate() {
-                model.set_row_data(k, r);
-            }
-        } else {
-            view.set_rows(ModelRc::new(VecModel::from(rows)));
+        let (view, page) = (ui.global::<PartyView>(), ui.global::<PartnersView>());
+        match in_place(&view.get_rows(), rows) {
+            Ok(()) => {}
+            Err(rows) => view.set_rows(rows),
         }
-        let navis = self.navis_shown();
-        let listing = self.listing().clone();
+        match in_place(&page.get_navis(), faces) {
+            Ok(()) => {}
+            Err(faces) => page.set_navis(faces),
+        }
         let free = self.marked().partner().and_then(|i| budgets.get(i).cloned().flatten()).and_then(|b| b.count.free()).unwrap_or(0);
         view.set_slot(self.slot as i32);
-        view.set_navis_shown(navis);
-        view.set_search(listing.search.as_str().into());
-        view.set_sort(listing.sort as i32);
-        view.set_descending(listing.descending);
+        view.set_search(self.listing.search.as_str().into());
+        view.set_sort(self.listing.sort as i32);
+        view.set_descending(self.listing.descending);
         view.set_free(free as i32);
+        page.set_whose(whose.into());
         self.show_detail(shell, draft);
     }
 
     /// Everything shown anew: PARTY's slots (`slot`: the row to mark, else the one marked, as near as there is), the
-    /// library, the strip.
+    /// navis, the programs.
     fn changed(&mut self, shell: &Shell, draft: &mut Draft) {
         self.kept_budgets = None;
         let Some(shape) = self.read(draft) else { return };
         let content = draft.content().clone();
         let partners = partners(&content, draft.side(), &shape);
-        let (budgets, changes) = Party::budgets(draft);
+        let budgets = Party::budgets(draft);
         let ui = shell.ui();
         let view = ui.global::<PartyView>();
         let say = ui.global::<BuildWords>();
@@ -515,7 +496,6 @@ impl Party {
         let category = self.programs_category();
         self.navis = self.offered(draft);
         self.learn_costing(draft, &budgets);
-        let most = self.costing.as_ref().and_then(|b| self.library.iter().map(|&h| b.cost_of(&content, h)).max()).unwrap_or(1);
         self.list(shell, draft);
         let counts: Vec<usize> = partners.iter().map(|p| p.programs.len()).collect();
         self.slots = slots_of(&counts, shape.room, shape.program_room);
@@ -536,7 +516,7 @@ impl Party {
                         }
                         PartySlot {
                             kind: PartySlotKind::Head,
-                            face: p.navi.map(|n| kit.pictures.navi(n, shell.face_width(32.0))).unwrap_or_default(),
+                            face: p.navi.map(|n| kit.pictures.navi(n, shell.face_width(96.0))).unwrap_or_default(),
                             name: p.navi.map(|n| words.names.navi_long(n)).unwrap_or_default().into(),
                             version: p.navi.map(|n| kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0))).unwrap_or_default(),
                             bad: !Party::problems(draft, i, Some(p)).is_empty(),
@@ -563,14 +543,56 @@ impl Party {
                 })
                 .collect()
         });
-        view.set_most_blocks(most as i32);
         view.set_partners(partners.len() as i32);
         view.set_room(shape.room as i32);
-        view.set_changes(changes.unwrap_or(0) as i32);
-        view.set_slots(ModelRc::new(VecModel::from(slot_rows)));
         view.set_problems(draft.pane_line(shell, &[FIELD.to_string()], false).into());
-        // (The library anew: its kind may be the same, its rows another number.)
-        view.set_rows(ModelRc::new(VecModel::from(Vec::<PartyRow>::new())));
+        let facts: Vec<Option<(NaviFacts, NaviFacts)>> = partners.iter().map(|p| p.navi.and_then(|n| self.navi_facts(draft, n))).collect();
+        let table = self.effects_table();
+        let page = ui.global::<PartnersView>();
+        let (cards, effects) = draft.with_words(shell, |words| {
+            // (A partner's card has room for three lines of programs at least; an Empty one's has none.)
+            const LEAST: usize = 3;
+            let mut over = 0;
+            let heads = self.slots.iter().enumerate().filter(|(_, s)| matches!(s, Slot::Head(_) | Slot::Open(_)));
+            let cards: Vec<PartnerCard> = heads
+                .map(|(row, &s)| {
+                    let navi = s.partner().and_then(|i| partners[i].navi);
+                    let lines = s.partner().map_or(0, |i| self.slots.iter().filter(|s| s.partner() == Some(i)).count().saturating_sub(1).max(LEAST));
+                    let stats = s.partner().and_then(|i| facts[i].as_ref()).map(|(with, alone)| with.lines(alone, words)).unwrap_or_default();
+                    let card = PartnerCard {
+                        slot: row as i32,
+                        there: navi.is_some(),
+                        art: navi.map(|n| super::navi::art_of(shell, &kit, n)).unwrap_or_default().into(),
+                        stats: ModelRc::new(VecModel::from(stats)),
+                        element: navi.map(|n| kit.pictures.element(super::navi::family(&content, content.navi(n).element), shell.face_width(14.0))).unwrap_or_default(),
+                        over,
+                        lines: lines as i32,
+                    };
+                    over += lines as i32;
+                    card
+                })
+                .collect();
+            let effects: Vec<ProgramWords> = self.shown_programs.iter().map(|&h| ProgramWords { effects: effect_of(words.names, h, &table) }).collect();
+            (cards, effects)
+        });
+        let (mut card, mut line) = (-1, -1);
+        let places: Vec<PartyPlace> = self
+            .slots
+            .iter()
+            .map(|s| {
+                (card, line) = if matches!(s, Slot::Head(_) | Slot::Open(_)) { (card + 1, -1) } else { (card, line + 1) };
+                PartyPlace { card, line }
+            })
+            .collect();
+        page.set_cards(ModelRc::new(VecModel::from(cards)));
+        page.set_places(ModelRc::new(VecModel::from(places)));
+        view.set_slots(ModelRc::new(VecModel::from(slot_rows)));
+        page.set_effects(ModelRc::new(VecModel::from(effects)));
+        page.set_pixels(shell.redrawn_chips().unwrap_or(1.0));
+        page.on_portrait({
+            let kit = kit.clone();
+            move |art, width, height, slant, corner, faint, pixels| super::navi::draw(&kit, &art, [width, height, slant, corner], faint, pixels)
+        });
         self.select(shell, draft, self.slot);
     }
 
@@ -579,7 +601,7 @@ impl Party {
         self.slots.iter().position(|&s| s == slot)
     }
 
-    /// The collection's own text table of its programs' effects and kinds (`<collection>_effects`).
+    /// The collection's own text table of its programs' effects (`<collection>_effects`).
     fn effects_table(&self) -> String {
         format!("{}_effects", self.shape.as_ref().map_or("", |s| s.collection.as_str()))
     }
@@ -608,97 +630,22 @@ impl Party {
         Some((with, alone))
     }
 
-    /// The strip: what the cursor is on; while the pointer is on a slot or a row, that one. A partner's head or a navi
-    /// of the library: the navi, its stats; a program: the program, and (the library's) whether it fits the marked slot.
+    /// What is said of what the cursor is on, or in its place the pointer: what the build's problems have against the partner
+    /// a slot is of; which of the library's navis it is, for its name and why it can't be the marked partner.
     fn show_detail(&mut self, shell: &Shell, draft: &mut Draft) {
-        let content = draft.content().clone();
-        let partners = self.partners(draft);
-        let budgets = self.kept_budgets(draft);
         let ui = shell.ui();
-        let view = ui.global::<PartyView>();
-        let notice = if self.hovered.is_some_and(|h| Some(h) != self.described) { None } else { self.notice.clone() };
-        let kit = draft.kit.clone();
-        let table = self.effects_table();
-        let described = self.hovered.or(self.described);
-        let marked = self.marked();
-        let navi = match described {
-            Some(Described::Slot(r)) => match self.slots.get(r) {
-                Some(&Slot::Head(i)) => partners.get(i).and_then(|p| p.navi),
-                _ => None,
-            },
-            Some(Described::Row(r)) if self.navis_shown() => self.shown_navis.get(r).copied(),
-            _ => None,
+        let on = self.hovered.or(self.described);
+        let fault = match on.and_then(|d| if let Described::Slot(r) = d { self.slots.get(r)?.partner() } else { None }) {
+            Some(i) => draft.line(shell, Party::problems(draft, i, self.partners(draft).get(i))),
+            None => Default::default(),
         };
-        let facts = navi.and_then(|n| self.navi_facts(draft, n));
-        let element = navi.map(|n| kit.pictures.element(super::navi::family(&content, content.navi(n).element), shell.face_width(16.0)));
-        let library_navi = matches!(described, Some(Described::Row(_)));
-        let refusal = navi.filter(|_| library_navi).and_then(|n| self.navi_refusal(shell, draft, n));
-        let detail = draft.with_words(shell, |words| {
-            let mut d = match (described, navi) {
-                (_, Some(n)) => {
-                    let tag = kit.version_tag_of(words.names, Registry::Navi, &Item::of(n.0));
-                    let stats = facts.as_ref().map(|(with, alone)| with.lines(alone, words, &ui.global::<PartyWords>().invoke_slots_label())).unwrap_or_default();
-                    let i = partners.iter().position(|p| p.navi == Some(n));
-                    nettai_ui::PartyDetail {
-                        there: true,
-                        face: kit.pictures.navi(n, shell.face_width(84.0)),
-                        name: words.names.navi_long(n).into(),
-                        version: tag,
-                        stats: ModelRc::new(VecModel::from(stats)),
-                        element: element.clone().unwrap_or_default(),
-                        fault: i.filter(|_| !library_navi).map(|i| draft.line(shell, Party::problems(draft, i, partners.get(i)))).unwrap_or_default().into(),
-                        problem: refusal.clone().unwrap_or_default().into(),
-                        ..Default::default()
-                    }
-                }
-                (Some(Described::Slot(r)), _) => match self.slots.get(r) {
-                    Some(&Slot::Program(i, k)) => match partners.get(i).and_then(|p| p.programs.get(k)) {
-                        Some(&h) => {
-                            let mut d = self.program_detail(shell, draft, words, &table, &budgets, Slot::Program(i, k), h, false);
-                            d.fault = draft.line(shell, Party::problems(draft, i, partners.get(i))).into();
-                            d
-                        }
-                        None => Default::default(),
-                    },
-                    _ => Default::default(),
-                },
-                (Some(Described::Row(r)), _) => match self.shown_programs.get(r) {
-                    Some(&h) if !self.navis_shown() => self.program_detail(shell, draft, words, &table, &budgets, marked, h, true),
-                    _ => Default::default(),
-                },
-                _ => Default::default(),
-            };
-            if let Some(n) = &notice {
-                d.problem = n.as_str().into();
-            }
-            d
-        });
-        view.set_detail(detail);
-    }
-
-    /// A program as the strip describes it, as the Folder tab's strip a chip: its slots and name, what it does; its
-    /// slots, its kind, and whether they fit slot `slot` (`fitting`: it is the library's, which puts it there).
-    #[allow(clippy::too_many_arguments)]
-    fn program_detail(&self, shell: &Shell, draft: &Draft, words: &crate::builds::words::Words, table: &str, budgets: &[Option<Budget>], slot: Slot, h: EntryHandle, fitting: bool) -> nettai_ui::PartyDetail {
-        let content = draft.content();
-        let ui = shell.ui();
-        let b = slot.partner().and_then(|i| budgets.get(i).cloned().flatten());
-        let cost = b.as_ref().or(self.costing.as_ref()).map_or(0, |b| b.cost_of(content, h)) as i32;
-        let kind = content.defs.definitions.get(Registry::Entry, &content.defs.entry(h).key).and_then(|d| d.spec.field("kind").str().map(str::to_string));
-        let kind = kind.and_then(|k| words.names.text(table, &format!("kind.{k}")));
-        let why = if fitting { self.program_refusal(shell, draft, budgets, slot, h) } else { None };
-        let fits = (fitting && why.is_none() && b.is_some()).then(|| ui.global::<PartyWords>().invoke_fits_word(b.as_ref().and_then(|b| b.count.free()).unwrap_or(0) as i32));
-        let facts: Vec<slint::SharedString> = [Some(ui.global::<PartyWords>().invoke_blocks_word(cost)), kind.map(Into::into), fits].into_iter().flatten().collect();
-        nettai_ui::PartyDetail {
-            there: true,
-            name: words.names.entry(h).into(),
-            blocks: cost,
-            tone: tone(content, h),
-            description: effect_of(words.names, h, table),
-            facts: ModelRc::new(VecModel::from(facts)),
-            problem: why.unwrap_or_default().into(),
-            ..Default::default()
-        }
+        ui.global::<PartyView>().set_detail(nettai_ui::PartyDetail { fault: fault.into(), ..Default::default() });
+        let marked = self.marked().partner().and_then(|i| self.partners(draft).get(i).and_then(|p| p.navi));
+        let navi = match on {
+            Some(Described::Navi(n)) => Some(n),
+            _ => self.navis.iter().position(|&n| Some(n) == marked),
+        };
+        ui.global::<PartnersView>().set_on(navi.map_or(-1, |n| n as i32));
     }
 
     /// Change the build's partners: whether they changed.
@@ -721,7 +668,7 @@ impl Party {
         }
     }
 
-    /// Refuse the library's row `row`: it shakes, with the refusal's sound.
+    /// Refuse the library's program `row`: its card shakes, with the refusal's sound.
     fn refuse(&mut self, shell: &mut Shell, row: usize) {
         shell.sound.play(Cue::Refused);
         self.refused += 1;
@@ -731,19 +678,18 @@ impl Party {
         view.set_refused_seq(self.refused);
     }
 
-    /// Navi `n` (the library's row `row`) put in head `slot`: an Empty head's place a partner of its own; a partner's
-    /// head, that partner taken out (its programs with it: another navi's gauge isn't its) and `n` in its place.
-    /// Refused as its row says.
-    fn put_navi(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize, slot: Slot) {
-        let Some(&n) = self.shown_navis.get(row) else { return };
+    /// The library's navi `at` put in slot `slot`'s partner's place, that partner taken out (its programs with it: another
+    /// navi's gauge isn't its); an Empty card's, a partner of its own. Refused as its face says. The programs go to it next.
+    fn put_navi(&mut self, shell: &mut Shell, draft: &mut Draft, at: usize, slot: Slot) {
+        let Some(&n) = self.navis.get(at) else { return };
         if self.navi_refusal(shell, draft, n).is_some() {
-            return self.refuse(shell, row);
+            return shell.sound.play(Cue::Refused);
         }
         let mut place = 0;
         if self.change(draft, |ps| {
             let partner = Partner { navi: Some(n), programs: Vec::new() };
-            match slot {
-                Slot::Head(i) if i < ps.len() => {
+            match slot.partner() {
+                Some(i) if i < ps.len() => {
                     ps[i] = partner;
                     place = i;
                 }
@@ -755,7 +701,7 @@ impl Party {
             true
         }) {
             shell.sound.play(Cue::Pick);
-            self.changed_to(shell, draft, Slot::Head(place));
+            self.changed_to(shell, draft, Slot::End(place));
         }
     }
 
@@ -884,12 +830,19 @@ impl Party {
         }
     }
 
-    /// Into the library of the marked slot: on a desktop the focus on its first row (its search, where it lists
-    /// none), on a phone its sheet open.
-    fn open_library(&mut self, shell: &mut Shell) {
+    /// Into the library, its navis (`navis`: on the marked partner's, or the first that can be one) or its programs (its
+    /// search, where it lists none): a phone's sheet open.
+    fn open_library(&mut self, shell: &mut Shell, navis: bool) {
         let ui = shell.ui();
-        let view = ui.global::<PartyView>();
-        let to = if view.get_rows().row_count() == 0 { crate::nav::Key::new(Control::LibSearch, 0) } else { crate::nav::Key::new(ROWS, 0) };
+        let to = if navis {
+            let faces = ui.global::<PartnersView>().get_navis();
+            let at = faces.iter().position(|f| f.chosen).or_else(|| faces.iter().position(|f| f.why.is_empty())).unwrap_or(0);
+            crate::nav::Key::new(NAVIS, at as i32)
+        } else if self.shown_programs.is_empty() {
+            crate::nav::Key::new(Control::LibSearch, 0)
+        } else {
+            crate::nav::Key::new(ROWS, 0)
+        };
         if shell.scale.phone {
             editor::show_sheet(shell, EditorTab::Party);
             shell.nav.open(Part::Lib, to);
@@ -905,19 +858,12 @@ impl Party {
         }
     }
 
-    /// The slot row under window point `(x, y)` (a drag's pointer), and whether the pointer is in its upper half; none
+    /// The slot row nearest window point `(x, y)` (a drag's pointer), and whether the pointer is in its upper half; none
     /// where it is off PARTY's slots.
     fn slot_at(&self, shell: &Shell, (x, y): (f32, f32)) -> Option<(usize, bool)> {
-        let registry = shell.nav.registry();
-        let registry = registry.borrow();
-        let view = registry.view(SLOTS)?;
-        let (first, pitch) = registry.first_row(SLOTS)?;
-        if x < view.x || x > view.right() || y < view.y || y > view.bottom() {
-            return None;
-        }
-        let at = (y - first) / pitch;
-        let row = at.floor().max(0.0) as usize;
-        (row < self.slots.len()).then_some((row, at.fract() < 0.5))
+        let row = editor::nearest(shell, SLOTS, 0..self.slots.len(), (x, y), Some(SLOTS))?;
+        let rect = shell.nav.registry().borrow().rect(&crate::nav::Key::new(SLOTS, row as i32))?;
+        Some((row, y < rect.y + rect.h / 2.0))
     }
 
     /// Tell the UI where what is dragged would land in PARTY's slots (`to`: a gap among the programs there; `swap`: the
@@ -971,7 +917,6 @@ impl Tab for Party {
     }
 
     fn hide(&mut self, shell: &mut Shell, _draft: &mut Draft) {
-        self.notice = None;
         self.hovered = None;
         self.close_sheet(shell);
     }
@@ -984,25 +929,20 @@ impl Tab for Party {
                 if index != self.slot {
                     self.select(shell, draft, index);
                 }
-                self.open_library(shell);
+                self.open_library(shell, matches!(self.marked(), Slot::Head(_) | Slot::Open(_)));
             }
-            ROWS => {
-                let slot = self.marked();
-                if slot.is_head() { self.put_navi(shell, draft, index, slot) } else { self.put_program(shell, draft, index, slot) }
-            }
-            Control::Library => self.open_library(shell),
+            NAVIS => self.put_navi(shell, draft, index, self.marked()),
+            ROWS => self.put_program(shell, draft, index, self.marked().for_program()),
             Control::LibClose => {
                 self.close_sheet(shell);
                 shell.nav.focus(SLOTS, self.slot as i32);
             }
             Control::LibSort => {
                 let options = shell.ui().global::<PartyWords>().get_sorts().iter().map(|s| s.to_string()).collect();
-                let sort = self.listing().sort;
-                shell.pick(id, 0, options, sort);
+                shell.pick(id, 0, options, self.listing.sort);
             }
             Control::LibDirection => {
-                let listing = self.listing();
-                listing.descending = !listing.descending;
+                self.listing.descending = !self.listing.descending;
                 self.changed(shell, draft);
             }
             Control::Clear => {
@@ -1018,8 +958,7 @@ impl Tab for Party {
         let from = usize::try_from(index).ok();
         match id {
             Control::LibSort => {
-                let sorts = if self.navis_shown() { NAVI_SORTS.len() } else { PROGRAM_SORTS.len() };
-                self.listing().sort = (choice.max(0) as usize).min(sorts - 1);
+                self.listing.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
                 self.changed(shell, draft);
             }
             // A slot dragged: a program among the programs (a gap where it would go; into the other partner's, why it
@@ -1074,9 +1013,9 @@ impl Tab for Party {
             // is; anywhere else, nothing.
             Control::DragInOver if index >= 0 => {
                 let r = index as usize;
-                if self.navis_shown() {
+                if list == NAVIS {
                     let target = self.slot_at(shell, editor::pointer_at(choice)).and_then(|(row, _)| head_at(&self.slots, row));
-                    match (target, self.shown_navis.get(r).copied()) {
+                    match (target, self.navis.get(r).copied()) {
                         (Some(h), Some(n)) => {
                             let why = self.navi_refusal(shell, draft, n);
                             self.show_slot_landing(shell, h, true, why);
@@ -1097,7 +1036,7 @@ impl Tab for Party {
             Control::DragInDrop => {
                 self.show_no_landing(shell);
                 let Some(r) = from else { return };
-                if self.navis_shown() {
+                if list == NAVIS {
                     if let Some(h) = self.slot_at(shell, editor::pointer_at(choice)).and_then(|(row, _)| head_at(&self.slots, row)) {
                         let slot = self.slots[h];
                         self.put_navi(shell, draft, r, slot);
@@ -1112,9 +1051,7 @@ impl Tab for Party {
 
     fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
         if id == Control::LibSort {
-            let sorts = if self.navis_shown() { NAVI_SORTS.len() } else { PROGRAM_SORTS.len() } as i32;
-            let listing = self.listing();
-            listing.sort = (listing.sort as i32 + by).rem_euclid(sorts) as usize;
+            self.listing.sort = (self.listing.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize;
             self.changed(shell, draft);
         }
     }
@@ -1123,14 +1060,14 @@ impl Tab for Party {
         if id != Control::LibSearch {
             return;
         }
-        self.listing().search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
+        self.listing.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
         self.changed(shell, draft);
         // (What the search finds is shown from its top.)
         let ui = shell.ui();
         shell.nav.list_to_top(&ui, ROWS);
     }
 
-    /// The pointer on a slot or a row: the strip describes it.
+    /// The pointer on a slot or a thing of the library: what is said is of it.
     fn hovered(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, on: bool) {
         let Some(what) = described(id, index) else { return };
         if editor::hover(&mut self.hovered, what, on) {
@@ -1138,11 +1075,9 @@ impl Tab for Party {
         }
     }
 
-    /// The strip follows the cursor; the cursor on a slot marks it, the library beside it of what it takes; in the
-    /// library, its title is lit.
+    /// The cursor on a slot marks it, the library beside it for its partner; in the library, PARTY's title is dim.
     fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32) {
         self.hovered = None;
-        self.notice = None;
         let ui = shell.ui();
         ui.global::<PartyView>().set_in_library(id.part() == Some(Part::Lib));
         if let Some(what) = described(id, index) {

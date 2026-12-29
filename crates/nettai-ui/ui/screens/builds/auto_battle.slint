@@ -1,13 +1,23 @@
 // The Auto battle tab of a build's editor (docs/design/app-ui.md §6, "Auto battle"), in a game whose setup takes auto
-// battle data: the page is the one nettai shares with Tango (`@tayne-battlenetwork/auto-battle.slint`), in nettai's
-// colors and words (`tayne/battlenetwork.slint`). Here is what is nettai's alone: what the keys do, in its footer, and
-// the words its Rust half (src/screens/builds/auto_battle.rs) asks for.
+// battle data. At the left, framed, the places under their lists' names, three across, each with its chip's picture and
+// name; at the right the chip under the cursor, and the library of what the place being filled takes, a card a chip,
+// with how many places hold it. On a phone the places have the page, and one pressed opens the library as a sheet.
+//
+// Its Rust half is src/screens/builds/auto_battle.rs, which sets `AutoBattleView` and `PlacesView`.
 
+import { Theme, I18n } from "../../theme.slint";
+import { Control, Drag, Focusable, Nav } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
+import { Button, ButtonKind, Label, PanelBack, ProblemNote, RemoveTarget, WordButton } from "../../widgets.slint";
+import { Flash, Shake } from "../../motion.slint";
 import { Words } from "../../tayne/battlenetwork.slint";
-import { PlaceLine, AutoBattleView } from "@tayne-battlenetwork/auto-battle.slint";
+import { GridView, RowTouch, ScrollPage } from "@tayne/scroll.slint";
+import { ChipDetail, ChipTone, ElementIcon } from "@tayne-battlenetwork/parts.slint";
+import { AutoBattleView, PlaceMark } from "@tayne-battlenetwork/auto-battle.slint";
+import { LibraryLine, Name, Number, Sheet, Slant } from "cards.slint";
+import { Art, ChipCard, ChipCardShape, FolderCard, FolderWords } from "folder.slint";
 
-export { PlaceLine, AutoBattleView }
+export { AutoBattleView }
 
 export global AutoBattleWords {
     out property <[Hint]> hints: [
@@ -23,8 +33,498 @@ export global AutoBattleWords {
     out property <[string]> sorts: Words.auto-battle-sorts;
     // CLEAR's question (docs/design/app-ui.md §2.71).
     out property <string> clear-question: @tr("Clear the auto battle data?");
-    // How many of the places hold a chip, the note of its library row.
-    public pure function in-places(n: int) -> string {
-        return @tr("In {n} place" | "In {n} places" % n);
+    // An empty place, by its list and its number in it.
+    public pure function place(list: string, number: int) -> string {
+        return list == "" ? number : list + " " + number;
+    }
+}
+
+// A list of the places: its name, how many of its places hold a chip, and where its title is: how many lines of places
+// and of titles are over it, and which of `columns` side by side it is.
+export struct PlaceList {
+    title: string,
+    filled: int,
+    places: int,
+    line: int,
+    heads: int,
+    column: int,
+    columns: int,
+}
+
+// A place: its chip, its number in its list, and where it is, as its list's title (`heads`, the titles over it, its own
+// among them).
+export struct PlaceBox {
+    place: int,
+    number: int,
+    there: bool,
+    card: FolderCard,
+    line: int,
+    heads: int,
+    column: int,
+    columns: int,
+}
+
+export global PlacesView {
+    in property <[PlaceList]> lists;
+    // The places, each list's together in their order; how many lines they and the titles take.
+    in property <[PlaceBox]> places;
+    in property <int> lines;
+    in property <int> heads;
+    // The one dragged, or a library's chip as a place would show it.
+    in property <PlaceBox> lifted;
+    // Where the last chip went in, among `places`.
+    in property <int> landed: -1;
+    in property <[FolderCard]> cards;
+    // The library lists Program Advances, which have no pictures.
+    in property <bool> plain;
+    // The chip under the cursor, and what an empty place is called.
+    in property <int> chip: -1;
+    in property <string> empty;
+}
+
+// A place, or a library's chip, dragged: where it would land, and whether the places between shift or it trades with
+// (`filling`: goes in) the place it is over.
+global Moved {
+    out property <bool> on: Drag.on && Drag.list == Control.places-page;
+    out property <bool> filling: Drag.on && Drag.list == Control.lib-rows;
+    out property <int> to: self.on || self.filling ? Drag.to : -1;
+    out property <bool> shifting: self.on && self.to >= 0 && !Drag.swap;
+    // Which way place `place` shifts: to the one before it (-1), after it (1), or not.
+    public pure function step(place: int) -> int {
+        return !self.shifting ? 0 : (Drag.from < place && place <= self.to) ? -1 : (self.to <= place && place < Drag.from) ? 1 : 0;
+    }
+}
+
+// What a place shows: its chip's picture going into the ground at a slant, and its name; empty, its number.
+component PlaceLook inherits Rectangle {
+    in property <PlaceBox> place;
+    in property <int> number: root.place.number;
+    in property <bool> marked;
+    in property <bool> hover;
+    in property <bool> lifted;
+    property <bool> there: root.place.there;
+    background: root.there || root.lifted ? Theme.shade : transparent;
+    border-width: root.lifted || !root.there ? 1px : 0px;
+    border-color: root.lifted ? Theme.cursor : Theme.line.with-alpha(0.6);
+    clip: true;
+    if root.there: Rectangle {
+        x: 0;
+        width: 48px;
+        clip: true;
+        Art {
+            y: (parent.height - self.height) / 2;
+            width: 48px;
+            height: 41px;
+            chip: root.place.card.chip;
+        }
+
+        Slant {
+            x: parent.width - 11px;
+            width: 12px;
+            height: parent.height;
+            fill: Theme.shade.with-alpha(1);
+        }
+    }
+
+    Rectangle {
+        background: root.marked ? @linear-gradient(90deg, Theme.tint 0%, transparent 85%) : root.hover ? @linear-gradient(90deg, Theme.tint-hover 0%, transparent 85%) : transparent;
+    }
+
+    Rectangle {
+        x: 0;
+        width: 2px;
+        background: root.marked ? Theme.cursor : transparent;
+    }
+
+    if root.there: Name {
+        x: 54px;
+        width: max(0px, root.width - self.x - (root.place.card.version.text != "" ? 18px : 6px));
+        text: root.place.card.name;
+        size: 13px;
+        color: root.place.card.flagged ? Theme.bad : root.place.card.dark ? Theme.bug : ChipTone.of(root.place.card.kind, Theme.text);
+    }
+
+    if !root.there: Number {
+        x: 12px;
+        text: root.number;
+        color: root.place.card.flagged ? Theme.bad : Theme.dim;
+        font-size: 12px;
+    }
+
+    Rectangle {
+        x: parent.width - 13px;
+        width: 7px;
+        height: 7px;
+        visible: root.place.card.version.text != "";
+        background: root.place.card.version.tone;
+    }
+}
+
+component PlaceView inherits Rectangle {
+    in property <PlaceBox> place;
+    in property <int> number;
+    in property <length> dx;
+    in property <length> dy;
+    in property <bool> landed;
+    Rectangle {
+        visible: root.place.place == Moved.to;
+        background: Theme.tint;
+        border-width: 1px;
+        border-color: Theme.cursor.with-alpha(0.6);
+    }
+
+    PlaceLook {
+        x: root.dx;
+        y: root.dy;
+        width: root.width;
+        height: root.height;
+        opacity: Moved.on && root.place.place == Drag.from ? 0 : 1;
+        place: root.place;
+        number: root.number;
+        marked: root.place.place == PlaceMark.marked;
+        hover: touch.has-hover && !Drag.on;
+        animate x, y {
+            duration: Moved.on ? Theme.quick : 0ms;
+            easing: ease-out;
+        }
+    }
+
+    Flash {
+        visible: root.landed;
+        seq: AutoBattleView.landed-seq;
+    }
+
+    touch := Focusable {
+        nav: Control.places-place;
+        nav-index: root.place.place;
+        drag: root.place.there ? Control.places-page : Control.none;
+        removable: true;
+        describes: true;
+    }
+}
+
+component PlacesPane inherits Rectangle {
+    property <length> pad: Theme.phone ? 0px : 12px;
+    property <length> top: Theme.phone ? 32px : 40px;
+    property <length> gap: 6px;
+    property <length> pitch: (Theme.handheld ? 40px : 31px) + 4px;
+    property <length> head: 29px;
+    property <length> room: page.view-width - (Theme.phone ? 0px : 12px);
+    pure function wide(columns: int) -> length {
+        return (root.room - (columns - 1) * root.gap) / max(1, columns);
+    }
+    PanelBack {
+        visible: !Theme.phone;
+        accent: true;
+    }
+
+    title := Label {
+        x: root.pad;
+        y: Theme.phone ? 2px : 9px;
+        width: self.preferred-width;
+        height: 20px;
+        text: I18n.upper(Words.auto-battle);
+        color: AutoBattleView.in-library ? Theme.muted : Theme.cursor;
+    }
+
+    ProblemNote {
+        x: title.x + title.width + 10px;
+        y: title.y + 2px;
+        width: max(0px, clear.x - self.x - 4px);
+        text: Theme.handheld && AutoBattleView.detail.problem != "" ? AutoBattleView.detail.problem : AutoBattleView.problems;
+    }
+
+    clear := WordButton {
+        x: parent.width - root.pad + self.pad - self.width;
+        y: title.y + 1px;
+        nav: Control.clear;
+        text: I18n.upper(Words.clear);
+        enabled: AutoBattleView.filled > 0;
+    }
+
+    shake := Shake {
+        seq: AutoBattleView.refused-seq;
+    }
+
+    page := ScrollPage {
+        x: root.pad;
+        y: root.top;
+        width: parent.width - root.pad;
+        height: parent.height - self.y - (Theme.phone ? 0px : 8px);
+        nav: Control.places-page;
+        content-height: PlacesView.lines * root.pitch + PlacesView.heads * root.head;
+        mouse-pan: false;
+        for list in PlacesView.lists: Rectangle {
+            x: list.column * (root.wide(list.columns) + root.gap);
+            y: list.line * root.pitch + (list.heads - 1) * root.head;
+            width: root.wide(list.columns);
+            height: root.head;
+            Label {
+                x: 0;
+                y: 10px;
+                width: max(0px, count.x - 6px);
+                height: 16px;
+                text: I18n.upper(list.title);
+            }
+
+            count := Number {
+                // (Clear of the heading of the list beside it.)
+                x: parent.width - self.width - (list.column + 1 < list.columns ? 14px : 0px);
+                y: 10px;
+                width: self.preferred-width;
+                height: 16px;
+                text: list.filled + " / " + list.places;
+                color: Theme.muted;
+                font-size: 11px;
+            }
+        }
+
+        for place[k] in PlacesView.places: PlaceView {
+            property <PlaceBox> shown: PlacesView.places[k + Moved.step(place.place)];
+            x: place.column * (root.wide(place.columns) + root.gap);
+            y: place.line * root.pitch + place.heads * root.head;
+            width: root.wide(place.columns);
+            height: root.pitch - 4px;
+            place: place;
+            number: self.shown.number;
+            dx: (self.shown.column - place.column) * (root.wide(place.columns) + root.gap) + (place.place == AutoBattleView.refused-place ? shake.dx : 0px);
+            dy: (self.shown.line - place.line) * root.pitch;
+            landed: k == PlacesView.landed;
+        }
+    }
+
+    // What is dragged, under the pointer.
+    if Moved.on || Moved.filling: PlaceLook {
+        x: Drag.x - root.absolute-position.x - (Moved.filling ? min(Drag.grab-x, self.width / 2) : Drag.grab-x);
+        y: Drag.y - root.absolute-position.y - min(Drag.grab-y, 24px);
+        width: root.wide(3);
+        height: root.pitch - 4px;
+        opacity: Drag.removing || (Moved.filling && Moved.to < 0) ? 0.6 : 1;
+        place: PlacesView.lifted;
+        lifted: true;
+    }
+}
+
+// The chip under the cursor.
+component PlaceStrip inherits Rectangle {
+    property <ChipDetail> detail: AutoBattleView.detail;
+    property <bool> there: root.detail.there;
+    property <length> words: root.there ? 146px : 18px;
+    property <string> wrong: root.detail.problem != "" ? root.detail.problem : root.detail.fault;
+    clip: true;
+    PanelBack { }
+
+    if root.there: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 134px;
+        height: parent.height - 2px;
+        clip: true;
+        Art {
+            y: (parent.height - self.height) / 2;
+            width: 134px;
+            height: 115px;
+            alone: true;
+            chip: PlacesView.chip;
+        }
+
+        Slant {
+            x: parent.width - 29px;
+            width: 30px;
+            height: parent.height;
+            fill: Theme.panel.with-alpha(1);
+        }
+    }
+
+    name := Text {
+        x: root.words;
+        y: root.there ? 8px : (parent.height - self.height) / 2;
+        width: min(self.preferred-width, max(0px, parent.width - self.x - 40px));
+        height: 24px;
+        text: root.there ? root.detail.name : PlacesView.empty;
+        color: root.there ? ChipTone.of(root.detail.kind, Theme.text) : Theme.muted;
+        font-family: Theme.display;
+        font-size: 18px;
+        font-weight: Theme.display-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ElementIcon {
+        x: name.x + name.width + 10px;
+        y: 11px;
+        width: 18px;
+        height: 18px;
+        visible: root.there;
+        source: root.detail.element;
+    }
+
+    Text {
+        x: root.words;
+        y: 34px;
+        width: parent.width - self.x - 14px;
+        height: 34px;
+        text: root.wrong != "" ? root.wrong : root.detail.description;
+        color: root.wrong != "" ? Theme.bad : Theme.muted;
+        font-family: Theme.body;
+        font-size: 13px;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: root.words;
+        y: 71px;
+        width: self.preferred-width;
+        height: 16px;
+        spacing: 16px;
+        alignment: start;
+        for fact in root.detail.facts: Text {
+            text: fact;
+            color: Theme.text;
+            font-family: Theme.display;
+            font-size: 13px;
+            font-weight: Theme.display-semibold;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PlacesLibrary inherits Rectangle {
+    property <length> room: self.width - 12px;
+    property <int> columns: max(1, floor((root.room + 8px) / ((Theme.handheld ? 92px : 110px) + 8px)));
+    property <length> card-width: floor((root.room + 8px) / root.columns / 1px) * 1px - 8px;
+    property <length> card-height: PlacesView.plain ? 52px : ChipCardShape.high(root.card-width);
+    property <length> pitch: root.card-height + 8px;
+    property <int> count: PlacesView.cards.length;
+    shake := Shake {
+        seq: AutoBattleView.refused-seq;
+    }
+
+    LibraryLine {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        search: AutoBattleView.search;
+        placeholder: Words.search-chips;
+        sort: Words.auto-battle-sorts[AutoBattleView.sort];
+        descending: AutoBattleView.descending;
+    }
+
+    grid := GridView {
+        x: 0;
+        y: 48px;
+        width: parent.width;
+        height: parent.height - self.y;
+        nav: Control.lib-rows;
+        count: root.count;
+        columns: root.columns;
+        starts: [0];
+        cell-width: root.card-width;
+        cell-height: root.card-height;
+        content-height: ceil(root.count / root.columns) * root.pitch - 8px;
+        mouse-pan: Theme.phone;
+        for line in ceil(root.count / root.columns): Rectangle {
+            x: 0;
+            y: line * root.pitch;
+            width: root.room;
+            height: root.card-height;
+            // (Only what is in view is made, and a line past each end of it.)
+            if self.y < grid.scroll + grid.height + root.pitch && self.y + self.height > grid.scroll - root.pitch: Rectangle {
+                for k in min(root.columns, root.count - line * root.columns): Rectangle {
+                    property <int> index: line * root.columns + k;
+                    x: k * (root.card-width + 8px);
+                    width: root.card-width;
+                    ChipCard {
+                        x: parent.index == AutoBattleView.refused ? shake.dx : 0px;
+                        width: parent.width;
+                        card: PlacesView.cards[parent.index];
+                        plain: PlacesView.plain;
+                        hover: touch.has-hover;
+                    }
+
+                    touch := RowTouch {
+                        nav: Control.lib-rows;
+                        nav-index: parent.index;
+                        drag: Theme.phone ? Control.none : Control.lib-rows;
+                        removable: true;
+                        describes: true;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.count == 0 && AutoBattleView.search != "": Text {
+        y: 72px;
+        width: parent.width;
+        text: FolderWords.none-found;
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 13px;
+        horizontal-alignment: center;
+    }
+}
+
+export component AutoBattlePage inherits Rectangle {
+    property <length> left: Theme.phone ? self.width : Theme.sideways ? floor(self.width * 0.5 / 1px) * 1px : clamp(self.width * 0.4, 400px, 520px);
+    property <length> gap: Theme.sideways ? 12px : 20px;
+    property <length> strip: Theme.handheld ? 0px : 96px + 12px;
+    if !Theme.handheld: PlaceStrip {
+        x: root.left + root.gap;
+        y: 0;
+        width: parent.width - self.x;
+        height: 96px;
+    }
+
+    if !Theme.phone: PlacesLibrary {
+        x: root.left + root.gap;
+        y: root.strip;
+        width: parent.width - self.x;
+        height: parent.height - self.y;
+    }
+
+    if !Theme.phone: RemoveTarget {
+        x: root.left + root.gap - 6px;
+        y: root.strip - 6px;
+        width: parent.width - self.x;
+        height: parent.height - self.y;
+        shown: Moved.on && Drag.removing;
+        text: I18n.upper(Words.drop-to-remove);
+    }
+
+    // (Over the library, for what is dragged from it.)
+    PlacesPane {
+        x: 0;
+        y: 0;
+        width: root.left;
+        height: parent.height;
+    }
+}
+
+// An upright phone's library, for the place tapped.
+export component AutoBattleSheet inherits Rectangle {
+    sheet := Sheet {
+        title: AutoBattleView.detail.there && !AutoBattleView.in-library ? AutoBattleView.detail.name : PlacesView.empty;
+        close: Control.lib-close;
+        taken: remove.width + 8px;
+        remove := Button {
+            x: parent.width - sheet.done-width - 12px - 8px - self.width;
+            y: 8px;
+            width: self.natural-width;
+            compact: true;
+            nav: Control.lib-remove;
+            text: I18n.upper(Words.remove);
+            kind: ButtonKind.ghost;
+            danger: true;
+        }
+
+        PlacesLibrary {
+            x: 12px;
+            y: 56px;
+            width: parent.width - 20px;
+            height: parent.height - self.y;
+        }
     }
 }

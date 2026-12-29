@@ -1987,8 +1987,8 @@ one Slint file and one Rust module**, as a screen is for the shell:
 - `ui/screens/builds/<tab>.slint` has `<Tab>View`, a global the module sets (with `hints`, the footer's key
   hints while the tab shows, and `status`, its one short status), and `<Tab>Tab`, a component the frame places
   under the tab bar, the page's body wide. What a tab opens over the window on a phone is a sheet of its own. Both are
-  tayne's, which draws them by name (`BuildTab`, `BuildSheet`); the Navi tab, around tayne's page, and the whole
-  Folder tab (`FolderPage`, `FolderSheet`: docs/design/app-ui.md §2.109) are nettai's own. The library's cards are a
+  nettai's own (`FolderPage`, `FolderSheet` and so on: docs/design/app-ui.md §2.109, §2.110), what they share in
+  `builds/cards.slint`; the globals the modules set are partly tayne's, whose own pages (`BuildTab`, `BuildSheet`) Tango draws. The library's cards are a
   `GridView` of tayne's; their pictures are made on threads ahead of the scrolling (`Pictures::want_redrawn`). The sheet that is open is `SheetView.open` (`editor::show_sheet`).
 - `src/screens/builds/<tab>.rs` has a struct that implements `editor::Tab`: the calls a `Screen` gets (`show`,
   `activate`, `step`, `choose`, `edit`, `focused`, `key`, `button`, `action`, `back`, `answered`), each handed
@@ -2022,71 +2022,34 @@ longer language. `TabBar` is then a window on its tabs, moved to keep the chosen
 more tabs past it fades.
 
 **The Party tab** (`screens/builds/party.rs`, `ui/screens/builds/party.slint`; EXE5's party battle, docs/design/
-exe5ds-map.md §4, §11): in a game whose setup takes `party`, the navi's partners, each with its PartyCust programs. Its
-form is the setup's schema's: the field is a list of records, each with a field naming a navi and a list of a
-collection's entries (the programs), whose rooms are the most partners and the most programs a partner holds; the tab
-names neither field. It is a two-level list and a library that follows it (the user: "if you have a navi slot selected
-in the party editor you pick from a navi and if you have a program slot you pick from a program"), laid out as the
-Patch cards tab is. The strip across the top describes what is under the cursor or the pointer, laid out as the Folder
-tab's: a program (its slots drawn and its name; what it does; its slots, "3 slots", its kind and whether they fit the marked
-slot, "Fits: 2 slots free", or why not at its top right; PartyCust's word for its capacity and a program's cost is
-"slots" wherever it is said, スロット: the user, "or "slots" i guess instead of blocks. you should have it be slots
-everywhere"; NaviCust's pieces stay blocks) or a navi (its face, its full name, "MagnetMan", with its version's
-mark; its stats, HP, Attack and Special chip attack (its own chip's damage; no Charge, which nothing raises), what its
-programs add to them in cyan as the overview says it, the chip's damage the rules' overview's `members`, then Slots,
-its gauge's, a stat as they are (the user: "why is "gauge 8 blocks" not like a stat like everything else in the header
-in party editor?"), and Element, its element's icon the value (the no-element icon where it has none; the user said yes
-to it as a stat, the icon having stood alone on a line under them), nothing under the row: a navi not in the party as the build would field it alone, a check of the build with it the one partner,
-asked once a navi; a library's navi that can't go in, why at its top right). The Navi tab's panel says the build's
-navi's HP and a team navi's Special chip attack in the same words (no Attack or Charge: the user, "remove attack and
-charge from the navi sidebar"). At the left, framed, PARTY, the pane's whole height as Patch cards' cards are: its
-counts in its head as the folder's are (Partners 2/2, Navi changes 3: `Overview::switches`), CLEAR at its end (every
-partner taken out, asked first), and under them its slots, one list that scrolls in it: each partner's head (raised: its
-face, its name with its version's mark after it as a Giga chip's in the folder and a card's in the patch cards (the
-user: "you should also show team colonel or team protoman in the party view in the installed navi, like you do for
-chips and patch cards"; a square of its color where the two don't fit, as on a phone), its gauge and the slots used
-of it; its HP is the strip's: the user, "no need to put HP whatever next to the name of the navi"), its programs under it a level in, and an Empty row at their end while its list has room;
-and for each place the party has no partner in an Empty head, as the Patch cards tab's empty slots say it. The slot the
-cursor was last on is marked as a list's chosen row is (the tint and the bar), and the library at the right is of what
-it takes, under the other tabs' head (`LibraryHead`, its title saying which: NAVIS or PROGRAMS; a search, a sort by the
-game's order or the name, or the slots, and its direction, each its own): for a head (a partner's, or Empty) the navis,
-in their versions' order, each its face, its name and its version's mark; for a program or a partner's Empty row the
-programs, each its slots drawn, its name and its cost (what it does is the strip's: the user, "no need to show effects in
-the library column since they get shown on mouseover"; the strip words it by the collection's own text table,
-`partycust_programs_effects`, as a patch card's lines are worded, its kind there too, `kind.`). One that can't go into
-the slot is greyed with why in the error red, as the Patch cards library's are: a navi "In party" or "Not allowed" (the
-ruleset's `party` category); a program "Needs 3 slots" (in a program's place with that program's slots free) or "Not
-allowed". A navi of the other version under one version per build isn't refused (the user: "it should be marked red
-and still addable like it is everywhere else"): it goes in as a Giga chip of the other version goes into the folder,
-its library row saying nothing past its version's mark, and the mix is the build's problem (`Wrong::Mixed`): each
-partner whose navi (or a program) is in it has its head red, and its head's and its programs' strip says "Mixed
-versions"; the Party tab is flagged, not the Navi tab, whose category has the team navis too (`Draft::facts_of` takes
-the facts that hold the mix's items in the build: `ruleset::held`). Library rows and program rows are a library's row as the Patch cards tab's are (`LibraryRowLook`, factored
-out of its card rows: a lead, the name, the note right before the end, the end; the editor's list row height), a
-program's slots or a navi's face its lead, and a navi's name, a head's and a program's in the rows' one size and weight
-(Theme's `row-name-size`, `row-name-weight`). A program's slots are in a column as wide as the most a program of the
-collection fills (P.Btlpk2's 7; its cost field the rules' overview's, learned once), its name after it at the same place
-in every row; the strip's slots are as small as that many take in the face's box (12 for 7). Enter (or a click) on a
-slot goes into the library, Back comes back to it; Enter on a library's row puts it in the slot: a navi in a head's
-place (a partner's taken out with its programs: another navi's gauge isn't its; an Empty head's, a partner of its
-own), a program in a program's place or, from an Empty row, at the list's end (one may be in twice: the rules hold them
-to the gauge alone). Del (or a right click) takes out what is under the cursor: a program, a partner. Dragged as the
-Patch cards tab's cards are (`Drag`, `drag-over`/`drag-in-over`, `DropGap`, `RemoveTarget`): a program among the slots
-(a gap opening at the place nearest the pointer: over a head, its top; over an Empty row, the end; into its partner's
-list or the other's), the dragged row over the gap whole (as the Patch cards tab's card over its list, whether it fits
-or not: a row faint over another's printed over its text), saying why where it can't go in (let go, it is refused as
-Enter is), and onto the library (taken out); a library's program among them; a library's navi onto a head (outlined:
-it goes in that place); a partner's head onto another's (outlined: they trade places, their programs with them), onto
-the library (taken out). No list's height follows `Drag` (a list's rows are made anew whenever its height is asked
-again, and a row held by the pointer would be let go), and the cursor coming to a slot changes the library's rows in
-place where their kind stays. The gauges are drawn as the NaviCust tab draws its board: a slot flat in its program's
-color (a NaviCust program's color, the program's definition's `color`: the user, "use the colors you use for
-navicust"), a line between programs, the empty slots outlined, the gauge in a column of its own (ten slots
-wide, its used and total as wide as "10/10") so that no gauge shifts with its size. The footer's status is the marked
-partner's slots free ("8 slots free"). On a phone, which has no strip, PARTY is the tab's width (its problems' line under its counts),
-and a button under it (NAVIS or PROGRAMS, as the slot takes) opens the library as a sheet. A partner's version is
-marked on the build overview's party rows as a form's is in its forms' row, a bar in its color under its face (the
-user's). The gauge and a program's cost are the rules' overview's (a list budget of the partner's entry,
+exe5ds-map.md §4, §11; its look: docs/design/app-ui.md §6): in a game whose setup takes `party`, the navi's partners, each
+with its PartyCust programs. Its form is the setup's schema's: the field is a list of records, each with a field naming a
+navi and a list of a collection's entries (the programs), whose rooms are the most partners and the most programs a partner
+holds; the tab names neither field. To the keys the partners' cards are one list, `slots`: each partner's head, its
+programs, its Empty row while its list has room, and an Empty card's head; `PartyPlace` says which card and line each is at.
+The slot the cursor was last on is marked, and the library is for its partner: `lib-navis`, the navis in their versions'
+order, and `lib-rows`, the programs (searched, and sorted by the game's order, the name or the slots). Enter on a head goes
+to the navis, on a program or an Empty row to the programs, Back comes back to the slot; Enter on a navi puts it in the
+marked partner's place (that one taken out with its programs: another navi's gauge isn't its; at an Empty card, a partner
+of its own), on a program in a program's place or at the list's end (one may be in twice: the rules hold them to the gauge
+alone). What a program does is worded by the collection's own text table (`partycust_programs_effects`), as a patch card's
+lines are. One that can't go in is dim with why in the error red: a navi "In party" or "Not allowed" (the ruleset's `party`
+category); a program "Needs 3 slots" (in a program's place with that program's slots free) or "Not allowed". PartyCust's
+word for its capacity and a program's cost is "slots" wherever it is said, スロット: the user, "or "slots" i guess instead
+of blocks. you should have it be slots everywhere"; NaviCust's pieces stay blocks. A navi of the other version under one
+version per build isn't refused (the user: "it should be marked red and still addable like it is everywhere else"): it goes
+in as a Giga chip of the other version goes into the folder, and the mix is the build's problem (`Wrong::Mixed`): each
+partner whose navi (or a program) is in it has its name red, and the pane's header says "Mixed versions" of the slot under
+the cursor; the Party tab is flagged, not the Navi tab, whose category has the team navis too (`Draft::facts_of` takes the
+facts that hold the mix's items in the build: `ruleset::held`). Del (or a right click) takes out what is under the cursor:
+a program, a partner. Dragged (`Drag`, `drag-over`/`drag-in-over`): a program among the slots (a line at the place nearest
+the pointer: over a head, its top; over an Empty row, the end; into its partner's list or the other's), the dragged row
+saying why where it can't go in (let go, it is refused as Enter is), and onto the library (taken out); a library's program
+among them; a library's navi onto a partner's card (outlined: it takes its place); a partner's head onto another's (they
+trade places, their programs with them), onto the library (taken out). The cursor coming to a slot changes the library's
+rows in place where they are as many (a row held by the pointer would be let go). The gauge's slots are in their programs'
+colors (a NaviCust program's color, the program's definition's `color`: the user, "use the colors you use for navicust"), a
+program's touching. The gauge and a program's cost are the rules' overview's (a list budget of the partner's entry,
 `Overview::budget_of`; `Budget::refusal` by it), and what is wrong is the build's problems in their typed words
 ("Programs fill 10 slots, the gauge has 6"; "Something in the party is there twice"). A party is the game's own
 navi's: kept aside while the build's navi is another. A save gives none: the GBA's saves have no party, and the DS's

@@ -14,16 +14,16 @@ import { Page } from "../shell.slint";
 import { TabBar, Tab, Rule, Label, Select, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
-import { NaviView, NaviWords, NaviFoot, NaviTab } from "builds/navi.slint";
+import { NaviView, NaviWords, NaviFoot, NaviSheet, NaviTab } from "builds/navi.slint";
 import { FolderPage, FolderSheet, FolderView, FolderWords } from "builds/folder.slint";
-import { NavicustView, NavicustWords } from "builds/navicust.slint";
-import { PatchCardLarge, PatchCardsView, PatchCardsWords } from "builds/patch_cards.slint";
-import { AutoBattleView, AutoBattleWords } from "builds/auto_battle.slint";
-import { PartyView, PartyWords } from "builds/party.slint";
-import { BuildSheet, BuildTab, EditorTab, SheetView } from "@tayne-battlenetwork/editor.slint";
+import { NavicustPage, NavicustSheet, NavicustView, NavicustWords, ProgramsView } from "builds/navicust.slint";
+import { PatchCardLarge, PatchCardsPage, PatchCardsSheet, PatchCardsView, PatchCardsWords, PrintedView } from "builds/patch_cards.slint";
+import { AutoBattlePage, AutoBattleSheet, AutoBattleView, AutoBattleWords, PlacesView } from "builds/auto_battle.slint";
+import { PartnersView, PartyPage, PartySheet, PartyView, PartyWords } from "builds/party.slint";
+import { EditorTab, SheetView } from "@tayne-battlenetwork/editor.slint";
 
 // Each tab's view reaches the app through here (app.slint exports what this file does).
-export { NaviView, NaviWords, NaviFoot, FolderView, FolderWords, NavicustView, NavicustWords, PatchCardsView, PatchCardsWords, AutoBattleView, AutoBattleWords, PartyView, PartyWords, EditorTab, SheetView }
+export { NaviView, NaviWords, NaviFoot, FolderView, FolderWords, NavicustView, NavicustWords, ProgramsView, PatchCardsView, PatchCardsWords, PrintedView, AutoBattleView, AutoBattleWords, PlacesView, PartyView, PartyWords, PartnersView, EditorTab, SheetView }
 
 // What Builds shows: src/screens/builds/mod.rs sets these.
 export global BuildsView {
@@ -73,9 +73,16 @@ component EditorBody inherits Rectangle {
         if BuildsView.shown == EditorTab.folder: FolderPage {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
-        if BuildsView.shown != EditorTab.navi && BuildsView.shown != EditorTab.folder: BuildTab {
-            page: BuildsView.shown;
-
+        if BuildsView.shown == EditorTab.navicust: NavicustPage {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if BuildsView.shown == EditorTab.patch-cards: PatchCardsPage {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if BuildsView.shown == EditorTab.auto-battle: AutoBattlePage {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if BuildsView.shown == EditorTab.party: PartyPage {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
     }
@@ -196,7 +203,19 @@ export component BuildsOverlay inherits Rectangle {
     if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.folder: FolderSheet {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
-    if BuildsView.shown == SheetView.open && SheetView.open != EditorTab.folder: BuildSheet {
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.navicust: NavicustSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.patch-cards: PatchCardsSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.auto-battle: AutoBattleSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.navi: NaviSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == SheetView.open && SheetView.open == EditorTab.party: PartySheet {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
     // A patch card large.

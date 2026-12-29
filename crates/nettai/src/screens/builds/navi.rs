@@ -118,6 +118,20 @@ fn whose(art: &str) -> Option<Whose<'_>> {
     }
 }
 
+/// What the page calls the collection's art of navi `navi` by; empty: it has none, or the game's faces are shown.
+pub(super) fn art_of(shell: &Shell, kit: &crate::builds::Kit, navi: NaviHandle) -> String {
+    let whose = Whose::Navi(nettai_content_api::keys::local(&kit.content().defs.navi(navi).key));
+    shell.redrawn_chips().filter(|_| kit.pictures.has_portrait(whose)).map(|_| art_name(whose)).unwrap_or_default()
+}
+
+/// The art the page calls `art`, `[width, height, slant, corner]` in units of `pixels` display pixels each.
+pub(super) fn draw(kit: &crate::builds::Kit, art: &str, place: [f32; 4], faint: bool, pixels: f32) -> slint::Image {
+    let [width, height, slant, corner] = place.map(|units| (units * pixels).round().max(0.0) as u32);
+    // (A tile, which leans, has room for the head alone.)
+    let whose = whose(art).map(|w| if let Whose::Form(key) = w && slant > 0 { Whose::Face(key) } else { w });
+    whose.and_then(|w| kit.pictures.portrait(w, Shape { width, height, slant, corner, faint })).unwrap_or_default()
+}
+
 /// The phone's sheet of the navis: its controls' prefix, and its cards' name.
 const SHEET: Part = Part::Sheet;
 const SHEET_NAVI: Control = Control::SheetNavi;
@@ -230,11 +244,8 @@ impl Tab for Navi {
         let kit = draft.kit.clone();
         self.cards = Navi::cards(draft);
         let current = Navi::current(draft);
-        // (The collection's art, where it shows: filling the cards and tiles; on a phone, whose rows have no room for that,
-        // where its forms' faces go.)
+        // (The collection's art, where it shows.)
         let pixels = shell.redrawn_chips();
-        let fills = !shell.scale.handheld();
-        let filling = |art: String| if fills { art.into() } else { slint::SharedString::default() };
         let small = |art: &str| {
             let shape = Shape { width: shell.face_width(64.0)?, height: shell.face_width(32.0)?, ..Default::default() };
             kit.pictures.portrait(whose(art)?, shape)
@@ -313,10 +324,9 @@ impl Tab for Navi {
         // problem is about it, and "Not allowed" at the end of one the ruleset holds back.
         let choices = kit.builds.form_choices(&content, draft.side());
         self.forms = choices.iter().flat_map(|c| c.forms.iter().map(|&f| (c.fact.clone(), f))).collect();
-        // (One column of rows, a phone's too, upright or sideways: two to a row there cut the names.)
-        let (phone, one_column) = (shell.scale.phone, shell.scale.handheld());
+        let phone = shell.scale.phone;
         let mut sets: Vec<(String, Vec<FormHandle>)> = Vec::new();
-        let tiles = fills && choices.iter().any(|c| c.forms.iter().any(|&f| !form_art(f).is_empty()));
+        let tiles = choices.iter().any(|c| c.forms.iter().any(|&f| !form_art(f).is_empty()));
         let groups: Vec<NaviFormGroup> = draft.with_words(shell, |words| {
             let mut at = 0;
             choices
@@ -325,15 +335,12 @@ impl Tab for Navi {
                     let chosen = kit.builds.chosen_forms(&content, draft.side(), &c.fact);
                     let problems: Vec<&Problem> = draft.checked.problems.iter().filter(|p| draft.facts_of(p).contains(&c.fact)).collect();
                     // (Grouped by version, in the groups' order, the battle's within each, as `form_choices` sorts
-                    // them, those of none last: each group headed by its version's name, its rows from a row of
-                    // their own. Where each of two versions has one form, as EXE6's Beast form's GBeast and FBeast,
-                    // a desktop has the two groups side by side, a column each, one row under their heads; a phone
-                    // one over the other, as half its width cuts their names.)
+                    // them, those of none last: two versions side by side, a column each under its name; else each
+                    // group from a row of its own under its version's name, two forms to a row.)
                     let versions: Vec<Option<String>> = c.forms.iter().map(|f| content.defs.forms.get(f.index()).and_then(|d| d.record.version.clone())).collect();
-                    // (Tiles have two versions' lists so too, however long.)
                     let mut distinct = versions.clone();
                     distinct.dedup();
-                    let side_by_side = !one_column && distinct.len() == 2 && distinct.iter().all(Option::is_some) && (versions.len() == 2 || tiles);
+                    let side_by_side = distinct.len() == 2 && distinct.iter().all(Option::is_some);
                     // (A list's ALL and NONE: on each version's head where its forms are grouped by version, a group of
                     // none's too, else on the fact's heading; whether each would do anything, ALL where the list has
                     // room for one of them it lacks that the ruleset allows, NONE where it has one. A fact of one form has
@@ -372,7 +379,7 @@ impl Tab for Navi {
                             (side, place) = (side + 1, 0);
                         }
                         last = Some(version);
-                        let (column, row) = if side_by_side { (side, place) } else { (0, first_row + place) };
+                        let (column, row) = if side_by_side { (side, place) } else { (place % 2, first_row + place / 2) };
                         if side_by_side {
                             heads = 1;
                         }
@@ -391,18 +398,17 @@ impl Tab for Navi {
                             span: 1,
                             all,
                             none,
-                            art: filling(form_art(f)),
+                            art: form_art(f).into(),
                         });
                         place += 1;
                     }
                     let name = words.names.text(nettai_match::ruleset::TEXT_TABLE, &format!("category.{}", c.fact)).unwrap_or_else(|| c.fact.clone());
                     let count = if c.one { String::new() } else { format!("{}/{}", chosen.len(), c.room) };
-                    let columns = if side_by_side { 2 } else { 1 };
                     let group = NaviFormGroup {
                         name: name.into(),
                         count: count.into(),
                         flagged: !problems.is_empty(),
-                        columns,
+                        columns: 2,
                         rows,
                         heads,
                         forms: ModelRc::new(VecModel::from(forms)),
@@ -418,24 +424,18 @@ impl Tab for Navi {
                 .collect()
         });
         self.sets = sets;
-        view.set_tile_rows(groups.iter().map(|g| g.rows as f32 * if g.scenes { 1.5 } else { 1.0 }).sum());
+        view.set_tile_rows(groups.iter().map(|g| g.rows as f32).sum());
         view.set_tile_heads(groups.iter().map(|g| g.heads).sum());
         view.set_form_groups(ModelRc::new(VecModel::from(groups)));
         let (ruleset, missing) = draft.ruleset_shown(shell);
         ui.global::<NaviFoot>().set_ruleset(ruleset.into());
         ui.global::<NaviFoot>().set_missing(missing);
-        view.set_portrait_art(filling(portrait));
+        view.set_portrait_art(portrait.into());
         view.set_pixels(pixels.unwrap_or(1.0));
         view.set_tiles(tiles);
         view.on_portrait({
             let kit = kit.clone();
-            move |art, width, height, slant, corner, faint, pixels| {
-                let at = |units: f32| (units * pixels).round().max(0.0) as u32;
-                let shape = Shape { width: at(width), height: at(height), slant: at(slant), corner: at(corner), faint };
-                // (A tile, which leans, has room for the head alone.)
-                let close = |w| if let Whose::Form(key) = w && slant > 0.0 { Whose::Face(key) } else { w };
-                whose(&art).and_then(|w| kit.pictures.portrait(close(w), shape)).unwrap_or_default()
-            }
+            move |art, width, height, slant, corner, faint, pixels| draw(&kit, &art, [width, height, slant, corner], faint, pixels)
         });
         view.set_face(face);
         view.set_element(kit.pictures.element(family(&content, content.navi(chosen).element), shell.face_width(16.0)));

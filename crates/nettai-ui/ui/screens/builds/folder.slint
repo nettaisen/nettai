@@ -18,6 +18,7 @@ import { Words } from "../../tayne/battlenetwork.slint";
 import { FolderCount, FolderCountKind } from "@tayne-battlenetwork/folder.slint";
 import { ChipKind, ChipTone, CodeText, ElementIcon, VersionTag } from "@tayne-battlenetwork/parts.slint";
 import { GridView } from "@tayne/scroll.slint";
+import { Direction, Held, Name, Number } from "cards.slint";
 
 export { FolderCount, FolderCountKind }
 
@@ -161,36 +162,8 @@ component Code inherits Text {
     vertical-alignment: center;
 }
 
-component Number inherits Text {
-    color: Theme.text;
-    font-family: Theme.numbers;
-    font-size: 13px;
-    font-weight: 700;
-    vertical-alignment: center;
-}
-
-// A name in the box it is given, smaller where it needs to be, down to 9.
-component Name inherits Text {
-    in property <length> size: 12px;
-    measure := Text {
-        visible: false;
-        width: self.preferred-width;
-        text: root.text;
-        font-family: root.font-family;
-        font-weight: root.font-weight;
-        font-size: root.size;
-    }
-
-    color: Theme.text;
-    font-family: Theme.display;
-    font-size: clamp(root.size * (root.width - 1px) / max(1px, measure.preferred-width), 9px, root.size);
-    font-weight: Theme.display-semibold;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
 // A chip's picture, over the whole of its box.
-component Art inherits Image {
+export component Art inherits Image {
     in property <int> chip;
     // No other chip is shown at this size: the others' aren't made ready.
     in property <bool> alone;
@@ -199,16 +172,10 @@ component Art inherits Image {
     image-rendering: self.source.width > 56 ? ImageRendering.smooth : ImageRendering.pixelated;
 }
 
-// How many of a chip the folder holds.
-component Held inherits Rectangle {
-    in property <int> count;
-    width: words.preferred-width + 10px;
-    height: 18px;
-    background: Theme.action;
-    words := Number {
-        x: 5px;
-        text: "×" + root.count;
-        color: Theme.action-ink;
+// How high a chip's card is.
+export global ChipCardShape {
+    public pure function high(width: length) -> length {
+        return floor((width - 2px) * 6 / 7 / 1px) * 1px + 28px + 24px;
     }
 }
 
@@ -216,10 +183,12 @@ component Held inherits Rectangle {
 
 // A chip's card, as the battle deck's (`Card`): the icon and the name, the whole picture, and the code, the element and the
 // damage at its foot. How many the folder holds is at the picture's corner.
-component ChipCard inherits Rectangle {
+export component ChipCard inherits Rectangle {
     in property <FolderCard> card;
     in property <bool> hover;
-    property <length> art-height: floor((self.width - 2px) * 6 / 7 / 1px) * 1px;
+    // It has no picture (a Program Advance).
+    in property <bool> plain;
+    property <length> art-height: root.plain ? 0px : floor((self.width - 2px) * 6 / 7 / 1px) * 1px;
     property <color> edge: Edge.of(root.card.kind, root.card.dark);
     // (Its picture's own height and the two lines': `ChipCard.tall`.)
     Cut {
@@ -253,7 +222,7 @@ component ChipCard inherits Rectangle {
             color: root.card.dark ? Theme.bug : ChipTone.of(root.card.kind, Theme.text);
         }
 
-        Art {
+        if !root.plain: Art {
             x: 1px;
             y: 28px;
             width: parent.width - 2px;
@@ -278,7 +247,7 @@ component ChipCard inherits Rectangle {
         }
 
         ElementIcon {
-            x: code.x + 16px;
+            x: root.card.code == "" ? 7px : code.x + 16px;
             y: parent.height - 19px;
             width: 14px;
             height: 14px;
@@ -306,7 +275,7 @@ component ChipCard inherits Rectangle {
 
     if root.card.held > 0: Held {
         x: parent.width - self.width - 1px;
-        y: 28px;
+        y: root.plain ? 1px : 28px;
         count: root.card.held;
     }
 
@@ -410,28 +379,6 @@ component ClassButton inherits Rectangle {
     }
 }
 
-// The sort's direction: an arrow, down for descending.
-component Direction inherits Rectangle {
-    width: 36px;
-    height: 36px;
-    Cut {
-        cut: 7px;
-        background: touch.has-hover ? Theme.raised-hover : Theme.raised;
-    }
-
-    Path {
-        width: 10px;
-        height: 12px;
-        stroke: Theme.text;
-        stroke-width: 1.5px;
-        commands: FolderView.descending ? "M 5 0 L 5 11 M 1 7 L 5 11 L 9 7" : "M 5 12 L 5 1 M 1 5 L 5 1 L 9 5";
-    }
-
-    touch := Focusable {
-        nav: Control.lib-direction;
-    }
-}
-
 export component FolderLibrary inherits Rectangle {
     // Search and the sort are on a line of their own over the classes where they don't all fit on one.
     property <length> classes-width: classes.preferred-width;
@@ -442,7 +389,7 @@ export component FolderLibrary inherits Rectangle {
     property <length> least: Theme.handheld ? 92px : 104px;
     property <int> columns: max(1, floor((root.room + 8px) / (root.least + 8px)));
     property <length> card-width: floor((root.room + 8px) / root.columns / 1px) * 1px - 8px;
-    property <length> card-height: floor((root.card-width - 2px) * 6 / 7 / 1px) * 1px + 28px + 24px;
+    property <length> card-height: ChipCardShape.high(root.card-width);
     property <length> heading: FolderView.headed ? 30px : 0px;
     property <[FolderLine]> lines: FolderView.lines(root.columns, FolderView.starts, FolderView.cards.length);
     property <length> pitch: root.card-height + 8px;
@@ -474,6 +421,7 @@ export component FolderLibrary inherits Rectangle {
     Direction {
         x: sort.x + sort.width + 4px;
         y: 0;
+        descending: FolderView.descending;
     }
 
     classes := HorizontalLayout {

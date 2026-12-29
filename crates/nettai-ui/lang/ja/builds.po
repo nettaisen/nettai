@@ -219,6 +219,22 @@ msgstr "チップを入れる"
 msgid "No chips found"
 msgstr "チップが見つかりません"
 
+# (The NaviCust's programs: a search that finds none, and two of their sorts.)
+msgid "No programs found"
+msgstr "プログラムが見つかりません"
+
+# (The NaviCust's programs: a search that finds none, and two of their sorts.)
+msgid "No cards found"
+msgstr "カードがありません"
+
+msgctxt "sort"
+msgid "Color"
+msgstr "カラー"
+
+msgctxt "sort"
+msgid "Size"
+msgstr "サイズ"
+
 # ---- The NaviCust tab.
 
 msgid "Pick up"
@@ -299,7 +315,7 @@ msgstr "非圧縮"
 msgid "Colors"
 msgstr "カラー"
 
-# A program's row: Left and Right choose the color whose part Enter takes.
+# On a program's card: C goes on to its next color, whose part Enter takes.
 msgid "Color"
 msgstr "カラー選択"
 
@@ -349,10 +365,6 @@ msgstr "スロット"
 msgid "No. {}"
 msgstr "No. {}"
 
-# The slot a card belongs in ("Slot 0C").
-msgid "Slot {}"
-msgstr "スロット{}"
-
 msgid "Search cards"
 msgstr "カードを検索"
 
@@ -373,11 +385,6 @@ msgstr "{} MB必要"
 
 msgid "{} of {} places"
 msgstr "{}/{}か所"
-
-# How many of the auto battle data's places hold the chip (a library row's note).
-msgid "In {n} place"
-msgid_plural "In {n} places"
-msgstr[0] "{n}か所"
 
 # A chip the auto battle data can't hold: its navi can't play it.
 msgid "{} can't be played in auto battle"
@@ -662,11 +669,6 @@ msgstr "パーティを空にしますか？"
 
 
 
-
-msgid "Fits: {n} slot free"
-msgid_plural "Fits: {n} slots free"
-msgstr[0] "入ります：空き{n}スロット"
-
 msgid "Needs {n} slot"
 msgid_plural "Needs {n} slots"
 msgstr[0] "{n}スロット必要"
@@ -674,3 +676,12 @@ msgstr[0] "{n}スロット必要"
 msgid "{n} slot"
 msgid_plural "{n} slots"
 msgstr[0] "{n}スロット"
+
+msgid "Partner"
+msgstr "パートナー"
+
+msgid "Programs for {}"
+msgstr "{}のプログラム"
+
+msgid "{} of {} partners"
+msgstr "パートナー {}/{}"

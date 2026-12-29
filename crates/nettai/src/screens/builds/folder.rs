@@ -23,7 +23,6 @@
 //! is taken out, all of it. A card dragged onto the folder goes in.
 
 use nettai_ui::Control;
-use crate::builds::Kit;
 use crate::builds::edit::{self, FolderEdit};
 use crate::builds::words::{Words, kind};
 use crate::control::{ControlExt, Part};
@@ -47,7 +46,6 @@ use nettai_ui::{EditorTab, FolderCard, FolderCode, FolderCount, FolderCountKind,
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
-use std::rc::Rc;
 use tayne::Grid;
 
 /// The sorts, in the order the library's select and the folder's SORT list them (the UI's `FolderWords.sorts`).
@@ -138,9 +136,8 @@ pub struct Folder {
     refused: i32,
     /// The library's card being dragged into the folder, as its ghost shows it.
     ghost: Option<FolderChip>,
-    /// What the pictures were last asked for: the game, and how many display pixels a unit is (none: the game's own).
-    art: Option<(Rc<Kit>, Option<f32>)>,
-    arts: i32,
+    /// The UI has been told how the library's cards are laid out (`connect`).
+    laid: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -182,6 +179,26 @@ fn unplaced<'d>(draft: &'d Draft, fields: &[String], folder: &Chips) -> Vec<&'d 
     draft.pane_problems(fields, false).into_iter().filter(|p| !counted(&p.what) && !placed.iter().any(|q| std::ptr::eq(*q, *p))).collect()
 }
 
+/// A chip as a card shows it, in no code; at its foot its damage, or with `by_mb` its MB.
+pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHandle, by_mb: bool) -> FolderCard {
+    let record = words.names.content.chip(chip);
+    FolderCard {
+        chip: chip.0 as i32,
+        icon: words.kit.pictures.icon(chip),
+        name: words.names.chip(chip).into(),
+        kind: kind(record.class),
+        dark: record.flags.contains(ChipFlags::DARK),
+        element: words.kit.pictures.chip_element(chip, words.element),
+        fact: match (by_mb, record.damage) {
+            (true, _) => say.invoke_megabytes(record.mb as i32),
+            (_, 0) => Default::default(),
+            (_, n) => n.to_string().into(),
+        },
+        version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
+        ..Default::default()
+    }
+}
+
 impl Folder {
     /// Ask the rules of the folder again.
     fn ask(&mut self, draft: &mut Draft) {
@@ -195,36 +212,15 @@ impl Folder {
         }
     }
 
-    /// What the UI asks of the tab as it draws: a chip's picture, and how the library's cards are laid out. The pictures
-    /// are asked for anew where the game or their sharpness changed.
+    /// What the UI asks of the tab as it draws: a chip's picture, and how the library's cards are laid out.
     fn connect(&mut self, shell: &Shell, draft: &Draft) {
-        let factor = shell.redrawn_chips();
-        if self.art.as_ref().is_some_and(|(kit, f)| Rc::ptr_eq(kit, &draft.kit) && *f == factor) {
+        // (The folder's first, then the library's in its order: what is seen first.)
+        draft.connect_chips(shell, self.lines.iter().map(|l| l.chip.id).chain(self.chips.iter().map(|c| c.chip)));
+        if std::mem::replace(&mut self.laid, true) {
             return;
         }
-        let kit = draft.kit.clone();
-        self.art = Some((kit.clone(), factor));
-        self.arts += 1;
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
-        // (The folder's first, then the library's in its order: what is seen first.)
-        let mut all: Vec<ChipHandle> = Vec::new();
-        for chip in self.lines.iter().map(|l| l.chip.id).chain(self.chips.iter().map(|c| c.chip)) {
-            if !all.contains(&chip) {
-                all.push(chip);
-            }
-        }
-        view.on_picture(move |chip, width, _, alone| {
-            let chip = ChipHandle(chip.max(0) as u16);
-            let redrawn = factor.and_then(|f| {
-                let width = (width * f).round().max(1.0) as u32;
-                if !alone {
-                    kit.pictures.want_redrawn(&all, width);
-                }
-                kit.pictures.redrawn(chip, width)
-            });
-            redrawn.unwrap_or_else(|| kit.pictures.art(chip))
-        });
         view.on_lines(|columns, starts, count| {
             let lines = Grid::new(columns, starts.iter().collect()).lines(count);
             ModelRc::new(VecModel::from_iter(lines.iter().enumerate().map(|(above, l)| FolderLine { first: l.first, count: l.count, group: l.group, begins: l.begins, above: above as i32 })))
@@ -234,7 +230,6 @@ impl Folder {
             let top = |(above, l): &(usize, tayne::GridLine)| *above as f32 * pitch + l.group as f32 * heading;
             lines.into_iter().enumerate().take_while(|l| top(l) <= down + heading / 2.0).last().map_or(0, |(_, l)| l.group)
         });
-        view.set_art(self.arts);
     }
 
     /// The library's cards, as sorted and searched, of the class shown.
@@ -290,24 +285,7 @@ impl Folder {
 
     /// A chip in a code, as a card or a line shows it.
     fn card(&self, words: &Words, say: &nettai_ui::BuildWords, chip: FolderChip, by_mb: bool) -> FolderCard {
-        let record = words.names.content.chip(chip.id);
-        FolderCard {
-            chip: chip.id.0 as i32,
-            icon: words.kit.pictures.icon(chip.id),
-            name: words.names.chip(chip.id).into(),
-            kind: kind(record.class),
-            dark: record.flags.contains(ChipFlags::DARK),
-            code: chip.code.letter().to_string().into(),
-            element: words.kit.pictures.chip_element(chip.id, words.element),
-            fact: match (by_mb, record.damage) {
-                (true, _) => say.invoke_megabytes(record.mb as i32),
-                (_, 0) => Default::default(),
-                (_, n) => n.to_string().into(),
-            },
-            held: self.holds(chip),
-            version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
-            ..Default::default()
-        }
+        FolderCard { code: chip.code.letter().to_string().into(), held: self.holds(chip), ..chip_card(words, say, chip.id, by_mb) }
     }
 
     /// How many of a chip in a code the folder holds.

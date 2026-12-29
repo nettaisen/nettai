@@ -1,0 +1,293 @@
+// What the editor's tabs' cards have in common (docs/design/app-ui.md §6): a card's name and numbers, how many of it the
+// build holds, a sort's direction, and what the build comes to, its effects and its bugs.
+
+import { Theme, I18n } from "../../theme.slint";
+import { Control, Focusable, Nav } from "../../nav.slint";
+import { Button, Cut, Field, Label, Select } from "../../widgets.slint";
+import { Tween } from "../../motion.slint";
+import { BuildWords } from "../../build.slint";
+import { Words } from "../../tayne/battlenetwork.slint";
+import { EffectLine } from "@tayne-battlenetwork/navicust.slint";
+
+export component Number inherits Text {
+    color: Theme.text;
+    font-family: Theme.numbers;
+    font-size: 13px;
+    font-weight: 700;
+    vertical-alignment: center;
+}
+
+// A name in the box it is given, smaller where it needs to be, down to 9.
+export component Name inherits Text {
+    in property <length> size: 12px;
+    // How wide it is at that size.
+    out property <length> natural: measure.preferred-width;
+    measure := Text {
+        visible: false;
+        width: self.preferred-width;
+        text: root.text;
+        font-family: root.font-family;
+        font-weight: root.font-weight;
+        font-size: root.size;
+    }
+
+    color: Theme.text;
+    font-family: Theme.display;
+    font-size: clamp(root.size * (root.width - 1px) / max(1px, measure.preferred-width), 9px, root.size);
+    font-weight: Theme.display-semibold;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+// How many of a card's thing the build holds, on the card.
+export component Held inherits Rectangle {
+    in property <int> count;
+    width: words.preferred-width + 10px;
+    height: 18px;
+    background: Theme.action;
+    words := Number {
+        x: 5px;
+        text: "×" + root.count;
+        color: Theme.action-ink;
+    }
+}
+
+// The sort's direction: an arrow, down for descending.
+export component Direction inherits Rectangle {
+    in property <bool> descending;
+    in property <Control> nav: Control.lib-direction;
+    width: 36px;
+    height: 36px;
+    Cut {
+        cut: 7px;
+        background: touch.has-hover ? Theme.raised-hover : Theme.raised;
+    }
+
+    Path {
+        width: 10px;
+        height: 12px;
+        stroke: Theme.text;
+        stroke-width: 1.5px;
+        commands: root.descending ? "M 5 0 L 5 11 M 1 7 L 5 11 L 9 7" : "M 5 12 L 5 1 M 1 5 L 5 1 L 9 5";
+    }
+
+    touch := Focusable {
+        nav: root.nav;
+    }
+}
+
+// The effects, or the bugs: a line each under their title, as many as there is room for, the last of them how many more there
+// are. A bug that wasn't there before the last change pulses.
+export component Facts inherits Rectangle {
+    in property <bool> bugs;
+    in property <[EffectLine]> lines;
+    property <length> pitch: 18px;
+    property <int> room: max(1, floor((self.height - 18px) / root.pitch));
+    property <int> shown: root.lines.length <= root.room ? root.lines.length : root.room - 1;
+    Label {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 14px;
+        text: I18n.upper(root.bugs ? Words.bugs : Words.effects);
+    }
+
+    for line[i] in root.lines: Rectangle {
+        x: 0;
+        y: 18px + i * root.pitch;
+        height: root.pitch;
+        visible: i < root.shown;
+        pulse := Tween {
+            duration: Theme.settle;
+        }
+
+        Rectangle {
+            x: -4px;
+            width: parent.width + 8px;
+            background: Theme.bug;
+            opacity: line.fresh ? (1 - pulse.t) * 0.35 : 0;
+        }
+
+        Name {
+            x: 0;
+            width: parent.width - (line.extent == "" ? 0px : extent.width + 6px);
+            text: line.text;
+            size: 13px;
+            color: root.bugs ? Theme.bug : Theme.text;
+        }
+
+        extent := Number {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            text: line.extent;
+            color: Theme.bug;
+            font-size: 12px;
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 18px + root.shown * root.pitch;
+        width: parent.width;
+        height: root.pitch;
+        text: root.lines.length == 0 ? Words.none : root.shown < root.lines.length ? BuildWords.more(root.lines.length - root.shown) : "";
+        color: Theme.dim;
+        font-family: Theme.display;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
+// A phone's sheet over the tab: its title, DONE, and what it holds under them.
+export component Sheet inherits Rectangle {
+    in property <string> title;
+    in property <Control> close;
+    // How much of the title's line is something else's, before DONE.
+    in property <length> taken;
+    out property <length> done-width: done.width;
+    arrive := Tween { }
+
+    Rectangle {
+        background: Theme.shade;
+        opacity: arrive.t;
+        TouchArea {
+            clicked => {
+                Nav.activate(root.close, 0);
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 56px + (1 - arrive.t) * 24px;
+        height: parent.height - 56px;
+        opacity: arrive.t;
+        background: Theme.panel;
+        TouchArea { }
+
+        Rectangle {
+            y: 0;
+            height: 1px;
+            background: Theme.line;
+        }
+
+        Label {
+            x: 16px;
+            y: 8px;
+            width: max(0px, parent.width - done.width - 36px - root.taken);
+            height: 36px;
+            wrap: word-wrap;
+            text: root.title;
+        }
+
+        done := Button {
+            x: parent.width - self.width - 12px;
+            y: 8px;
+            width: self.natural-width;
+            compact: true;
+            nav: root.close;
+            text: I18n.upper(@tr("Done"));
+        }
+
+        @children
+    }
+}
+
+// A count of what the build holds against its limit (-1: none), and a bar of that.
+export component Meter inherits Rectangle {
+    in property <string> name;
+    in property <int> value;
+    in property <int> limit;
+    in property <string> unit;
+    in property <bool> over;
+    in property <bool> whole;
+    height: 38px;
+    Label {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 12px;
+        font-size: 10px;
+        letter-spacing: 1px;
+        text: root.name;
+    }
+
+    value := Number {
+        x: 0;
+        y: 13px;
+        width: self.preferred-width;
+        height: 18px;
+        text: root.value;
+        color: root.over ? Theme.bad : Theme.text;
+        font-size: 16px;
+    }
+
+    Number {
+        x: value.width + 3px;
+        y: 14px;
+        width: self.preferred-width;
+        height: 18px;
+        text: "/ " + (root.limit < 0 ? "∞" : root.limit + root.unit);
+        color: Theme.muted;
+        font-size: 11px;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 34px;
+        height: 3px;
+        background: Theme.inset;
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.limit <= 0 ? 0 : clamp(root.value / root.limit, 0, 1));
+            background: root.over ? Theme.bad : root.whole ? Theme.good : Theme.cursor;
+            animate width {
+                duration: Theme.settle;
+                easing: ease-out;
+            }
+        }
+    }
+}
+
+// The slant a picture goes into the ground at, at its right end.
+export component Slant inherits Path {
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+    in property <float> across: self.width / 1px;
+    in property <float> down: self.height / 1px;
+    MoveTo { x: root.across; y: 0; }
+    LineTo { x: root.across; y: root.down; }
+    LineTo { x: 0; y: root.down; }
+    Close { }
+}
+
+// The search over a library's cards, their sort and its direction, on a line.
+export component LibraryLine inherits Rectangle {
+    in property <string> search;
+    in property <string> placeholder;
+    in property <string> sort;
+    in property <bool> descending;
+    height: 36px;
+    Field {
+        x: 0;
+        width: sort.x - 8px;
+        height: 36px;
+        nav: Control.lib-search;
+        text: root.search;
+        placeholder: root.placeholder;
+    }
+
+    sort := Select {
+        x: parent.width - 40px - self.width;
+        width: min(150px, parent.width * 0.42);
+        height: 36px;
+        nav: Control.lib-sort;
+        value: root.sort;
+    }
+
+    Direction {
+        x: parent.width - self.width;
+        y: 0;
+        descending: root.descending;
+    }
+}

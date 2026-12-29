@@ -62,7 +62,7 @@
 //! PUT AWAY, sideways in the column beside the board where the effects and the bugs were. They do what L, R and C do.
 
 use nettai_ui::Control;
-use crate::control::Part;
+use crate::control::{ControlExt, Part};
 use crate::builds::grid::{self, Edit, GridData, Held, tone};
 use crate::input::Acts;
 use crate::builds::overview;
@@ -75,15 +75,26 @@ use nettai_content_api::{EntryHandle, Registry};
 use nettai_match::Side;
 use nettai_match::build::{Checked, Overview, Stat};
 use nettai_match::ruleset::Item;
-use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState, SheetBoard};
+use nettai_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, BoardCell, NavicustView, NavicustWords, PieceCell, ProgramCard, ProgramColor, ProgramDetail, ProgramRow, ProgramState, ProgramsView, SheetBoard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tayne_battlenetwork::navicust::{self as page, Pointer, Wheel};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// The lines each of the effects' and the bugs' panels has room for under its title.
-const LINES: usize = 10;
+/// The sorts of the list, in the order its select lists them (the UI's `NavicustWords.sorts`): Size is how many cells.
+#[derive(Clone, Copy, PartialEq)]
+enum Sort {
+    Library,
+    Name,
+    Color,
+    Size,
+}
+
+const SORTS: [Sort; 4] = [Sort::Library, Sort::Name, Sort::Color, Sort::Size];
+
+/// The colors programs come in, in the order that sort has them.
+const COLORS: [&str; 6] = ["white", "pink", "yellow", "red", "blue", "green"];
 
 /// The most letters the programs' search has.
 const SEARCH_LENGTH: usize = 24;
@@ -109,6 +120,9 @@ pub struct Navicust {
     /// and the color chosen for each, by its place among the program's (one not chosen yet: `color`).
     programs: Vec<u16>,
     search: String,
+    /// The sort of the list (`Sort`), and whether it is the other way round.
+    sort: usize,
+    descending: bool,
     rows: Vec<u16>,
     chosen: HashMap<u16, u8>,
     /// The piece in hand, and the cell of the grid the cursor holds it by.
@@ -241,13 +255,10 @@ fn own_overview(content: &Arc<Content>, game: &str, side: &Side, checked: &mut C
     if bare == *side { checked.overview(content, side) } else { Checked::of(content, game, &bare).overview(content, &bare) }
 }
 
-/// The EFFECTS and BUGS panels' lines (NaviCust's, and Patch cards' of the cards: `effect_panels`), each under its
-/// title, and on a phone a line each (their items, which the line lists: `I18n.join`).
+/// The effects' and the bugs' lines (NaviCust's, and Patch cards' of the cards: `effect_panels`).
 pub(super) struct Panels {
     pub effects: Vec<EffectLine>,
     pub bugs: Vec<EffectLine>,
-    pub effect_items: ModelRc<SharedString>,
-    pub bug_items: ModelRc<SharedString>,
 }
 
 /// What overview `alone` comes to, as the EFFECTS and BUGS panels say it: each number it changes, the rules' own
@@ -281,12 +292,9 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
         .iter()
         .map(|b| EffectLine { kind: EffectKind::Bug, text: b.0.as_str().into(), extent: b.1.as_str().into(), fresh: before.as_ref().is_some_and(|was| !was.contains(&said(b))) })
         .collect();
-    let more = |n: i32| say.invoke_more(n);
     Panels {
-        effects: fitted(EffectKind::Effects, effect_lines, more),
-        bugs: fitted(EffectKind::Bugs, bug_lines, more),
-        effect_items: overview::items(effects),
-        bug_items: overview::items(bugs.iter().map(said)),
+        effects: effect_lines,
+        bugs: bug_lines,
     }
 }
 
@@ -306,22 +314,6 @@ fn piece(cells: &[(i32, i32)], (dx, dy): (i32, i32)) -> Vec<PieceCell> {
 /// one for each color past them, which spills out of the bar (the color bug's).
 fn color_bar(colors: &[String], slots: usize) -> Vec<ColorSlot> {
     (0..slots.max(colors.len())).map(|i| ColorSlot { tone: colors.get(i).map_or_else(Default::default, |c| tone(Some(c))), filled: i < colors.len() }).collect()
-}
-
-/// `items` under their title, in the panel's room: all of them, or as many as fit less one with how many more there
-/// are; none as one line that says so.
-fn fitted(title: EffectKind, items: Vec<EffectLine>, more: impl Fn(i32) -> slint::SharedString) -> Vec<EffectLine> {
-    let mut out = vec![EffectLine { kind: title, ..Default::default() }];
-    if items.is_empty() {
-        out.push(EffectLine { kind: EffectKind::Nothing, ..Default::default() });
-    } else if items.len() <= LINES {
-        out.extend(items);
-    } else {
-        let n = items.len() - (LINES - 1);
-        out.extend(items.into_iter().take(LINES - 1));
-        out.push(EffectLine { kind: EffectKind::More, text: more(n as i32), ..Default::default() });
-    }
-    out
 }
 
 impl Navicust {
@@ -365,7 +357,17 @@ impl Navicust {
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
         let wanted = self.search.to_lowercase();
         self.rows = draft.with_words(shell, |words| {
-            self.programs.iter().copied().filter(|&piece| wanted.is_empty() || words.names.entry(EntryHandle(piece)).to_lowercase().contains(&wanted)).collect()
+            let mut rows: Vec<u16> = self.programs.iter().copied().filter(|&piece| wanted.is_empty() || words.names.entry(EntryHandle(piece)).to_lowercase().contains(&wanted)).collect();
+            match self.sorted() {
+                Sort::Library => {}
+                Sort::Name => rows.sort_by_cached_key(|&piece| words.names.entry(EntryHandle(piece)).to_lowercase()),
+                Sort::Color => rows.sort_by_cached_key(|&piece| self.color_name(draft, piece).and_then(|name| COLORS.iter().position(|c| *c == name)).unwrap_or(COLORS.len())),
+                Sort::Size => rows.sort_by_cached_key(|&piece| self.data.iter().flatten().map(|d| page::boxed(&d.shape(piece, false, 0)).0.iter().filter(|&&c| c).count()).sum::<usize>()),
+            }
+            if self.descending {
+                rows.reverse();
+            }
+            rows
         });
     }
 
@@ -378,6 +380,34 @@ impl Navicust {
         let Some(Some(d)) = &self.data else { return 0 };
         let placed = grid::placed(draft.content(), draft.side()).into_iter().find(|p| p.piece == piece).and_then(|p| p.color);
         placed.and_then(|name| d.colors.get(&piece)?.iter().position(|c| *c == name)).unwrap_or(0) as u8
+    }
+
+    /// The name of the color chosen for `piece`.
+    fn color_name(&self, draft: &Draft, piece: u16) -> Option<String> {
+        self.data.as_ref()?.as_ref()?.colors.get(&piece)?.get(self.color(draft, piece) as usize).cloned()
+    }
+
+    fn sorted(&self) -> Sort {
+        SORTS[self.sort.min(SORTS.len() - 1)]
+    }
+
+    /// The list is sorted or searched anew: it is shown from its top.
+    fn relist(&mut self, shell: &mut Shell, draft: &Draft) {
+        self.search_list(shell, draft);
+        self.hovered = None;
+        self.show_list(shell, draft);
+        self.show_strip(shell, draft);
+        shell.nav.list_to_top(&shell.ui(), Control::Programs);
+    }
+
+    fn sort_by(&mut self, shell: &mut Shell, draft: &Draft, sort: usize) {
+        let sort = sort.min(SORTS.len() - 1);
+        // (The largest first.)
+        if self.sort != sort {
+            self.descending = SORTS[sort] == Sort::Size;
+        }
+        self.sort = sort;
+        self.relist(shell, draft);
     }
 
     /// Row `row`'s program in its color chosen.
@@ -402,6 +432,19 @@ impl Navicust {
         self.chosen.insert(piece, color as u8);
         self.show_list(shell, draft);
         self.show_strip(shell, draft);
+    }
+
+    /// C on a program's card: its next color, or its first after its last. Whether the cursor is on a card with colors to
+    /// choose from.
+    fn next_color(&mut self, shell: &mut Shell, draft: &Draft) -> bool {
+        let Some((row, piece)) = self.focused_row(shell).and_then(|row| Some((row, *self.rows.get(row)?))) else { return false };
+        let colors = self.colors(piece);
+        if colors < 2 {
+            return false;
+        }
+        self.choose_color(shell, draft, row, (self.color(draft, piece) as usize + 1) % colors);
+        shell.sound.play(Cue::Cursor);
+        true
     }
 
     /// The board of the build, as the game's data have it.
@@ -494,11 +537,14 @@ impl Navicust {
     fn show_list(&self, shell: &Shell, draft: &Draft) {
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
+        let cards = ui.global::<ProgramsView>();
         view.set_in_list(self.in_list);
-        let Some(Some(d)) = &self.data else { return view.set_programs(ModelRc::default()) };
+        cards.set_sort(self.sort as i32);
+        cards.set_descending(self.descending);
+        let Some(Some(d)) = &self.data else { return cards.set_cards(ModelRc::default()) };
         let parts = grid::placed(draft.content(), draft.side());
         let board = Navicust::board(d, draft);
-        let rows: Vec<ProgramRow> = draft.with_words(shell, |words| {
+        let rows: Vec<ProgramCard> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
                 .map(|&piece| {
@@ -507,7 +553,7 @@ impl Navicust {
                     // (The ruleset holds a program back whole: each of its colors' parts with it.)
                     let allowed = draft.allows(grid::PIECES_FIELD, piece);
                     let colors: Vec<ProgramColor> = d.colors.get(&piece).into_iter().flatten().map(|c| ProgramColor { tone: tone(Some(c)) }).collect();
-                    let copies: Vec<&grid::Placed> = parts.iter().filter(|p| p.piece == piece && p.color == name).collect();
+                    let copies: Vec<&grid::Placed> = parts.iter().filter(|p| p.piece == piece).collect();
                     // (The build's problems are about a placed copy of it: the game's rules', or the ruleset holds it back.)
                     let flagged = !Navicust::problems(draft, piece).is_empty();
                     // (A copy over the ring is out of bounds: no error, the rules bug it.)
@@ -522,7 +568,7 @@ impl Navicust {
                         _ if !allowed => ProgramState::NotAllowed,
                         _ => ProgramState::None,
                     };
-                    ProgramRow {
+                    let row = ProgramRow {
                         name: words.names.entry(EntryHandle(piece)).into(),
                         tone: tone(name.as_deref()),
                         plus: d.plus.contains(&piece),
@@ -531,14 +577,14 @@ impl Navicust {
                         colors: ModelRc::new(VecModel::from(colors)),
                         color: color as i32,
                         flagged,
-                    }
+                    };
+                    let shapes = self.detail(words, piece, color);
+                    ProgramCard { row, description: shapes.description, shape: shapes.shape, columns: shapes.columns, compressed: shapes.compressed, compressed_columns: shapes.compressed_columns }
                 })
                 .collect()
         });
-        view.set_programs(ModelRc::new(VecModel::from(rows)));
+        cards.set_cards(ModelRc::new(VecModel::from(rows)));
         view.set_problems(draft.pane_line(shell, &self.fields(draft.content()), false).into());
-        // (The rows' colors' column is as wide as the most of them, so their states line up.)
-        view.set_most_colors(self.rows.iter().map(|&piece| self.colors(piece)).max().unwrap_or(1) as i32);
     }
 
     /// What the NaviCust does and the bugs it brings (`own_overview`: each number it changes, the rules' own stats
@@ -554,8 +600,6 @@ impl Navicust {
         let view = ui.global::<NavicustView>();
         view.set_effects(ModelRc::new(VecModel::from(panels.effects)));
         view.set_bugs(ModelRc::new(VecModel::from(panels.bugs)));
-        view.set_effect_items(panels.effect_items);
-        view.set_bug_items(panels.bug_items);
     }
 
     /// Everything shown anew: the build changed.
@@ -689,12 +733,13 @@ impl Navicust {
         }
     }
 
-    /// The last copy on the board of row `row`'s program, in its color.
+    /// The last copy on the board of row `row`'s program: in the color chosen, or in any where none is.
     fn last_copy(&self, draft: &Draft, row: usize) -> Option<usize> {
         let Some(Some(d)) = &self.data else { return None };
         let (piece, color) = self.row(draft, row)?;
         let name = d.colors.get(&piece).and_then(|c| c.get(color as usize)).cloned();
-        grid::placed(draft.content(), draft.side()).iter().rposition(|p| p.piece == piece && p.color == name)
+        let parts = grid::placed(draft.content(), draft.side());
+        parts.iter().rposition(|p| p.piece == piece && p.color == name).or_else(|| parts.iter().rposition(|p| p.piece == piece))
     }
 
     /// The piece in hand back where it came from, nothing shown: one picked up off the board goes back on it, one
@@ -880,9 +925,7 @@ impl Navicust {
     /// A phone's sheet of the programs opens, the focus on the list's first row (on its search, where the list is
     /// empty).
     fn open_sheet(&mut self, shell: &mut Shell) {
-        let ui = shell.ui();
-        let view = ui.global::<NavicustView>();
-        let to = if view.get_programs().row_count() == 0 { crate::nav::Key::new(Control::ProgramsSearch, 0) } else { crate::nav::Key::new(Control::Programs, 0) };
+        let to = if self.rows.is_empty() { crate::nav::Key::new(Control::ProgramsSearch, 0) } else { crate::nav::Key::new(Control::Programs, 0) };
         editor::show_sheet(shell, EditorTab::Navicust);
         shell.nav.open(SHEET, to);
     }
@@ -924,10 +967,7 @@ impl Navicust {
             },
             Some(k) if k.id == Control::Programs => {
                 let row = self.row(draft, k.index.max(0) as usize);
-                let placed = row.is_some_and(|(piece, color)| {
-                    let name = d.colors.get(&piece).and_then(|c| c.get(color as usize)).cloned();
-                    parts.iter().any(|p| p.piece == piece && p.color == name)
-                });
+                let placed = row.is_some_and(|(piece, _)| parts.iter().any(|p| p.piece == piece));
                 (row, placed)
             }
             _ => (None, false),
@@ -950,27 +990,29 @@ impl Navicust {
         view.set_on_colors(self.held.is_none() && self.focused_row(shell).and_then(|r| self.rows.get(r)).is_some_and(|&p| self.colors(p) > 1));
         let fault = program.map(|(piece, _)| draft.line(shell, Navicust::problems(draft, piece).into_iter().chain(self.unplaced(draft)))).unwrap_or_default();
         view.set_fault(fault.into());
-        let Some((Some(d), (piece, color))) = self.data.as_ref().zip(program) else { return view.set_detail(ProgramDetail::default()) };
-        let detail = draft.with_words(shell, |words| {
-            let colors = d.colors.get(&piece).cloned().unwrap_or_default();
-            let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
-            // (A program of one shape alone has no compressed shape: "there's only one form of it".)
-            let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
-            ProgramDetail {
-                there: true,
-                name: words.names.entry(EntryHandle(piece)).into(),
-                tone: tone(colors.get(color as usize).map(String::as_str)),
-                plus: d.plus.contains(&piece),
-                description: words.names.description(EntryHandle(piece)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into(),
-                shape: ModelRc::new(VecModel::from(shape)),
-                columns,
-                compressed: ModelRc::new(VecModel::from(compressed)),
-                compressed_columns,
-                colors: ModelRc::new(VecModel::from(colors.iter().map(|c| tone(Some(c))).collect::<Vec<_>>())),
-                color: color as i32,
-            }
-        });
-        view.set_detail(detail);
+        view.set_detail(program.map(|(piece, color)| draft.with_words(shell, |words| self.detail(words, piece, color))).unwrap_or_default());
+    }
+
+    /// What there is to say of program `piece` in its color `color`: its name, what it does, its shapes and its colors.
+    fn detail(&self, words: &crate::builds::words::Words, piece: u16, color: u8) -> ProgramDetail {
+        let Some(Some(d)) = &self.data else { return ProgramDetail::default() };
+        let colors = d.colors.get(&piece).cloned().unwrap_or_default();
+        let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
+        // (A program of one shape alone has no compressed shape: "there's only one form of it".)
+        let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
+        ProgramDetail {
+            there: true,
+            name: words.names.entry(EntryHandle(piece)).into(),
+            tone: tone(colors.get(color as usize).map(String::as_str)),
+            plus: d.plus.contains(&piece),
+            description: words.names.description(EntryHandle(piece)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into(),
+            shape: ModelRc::new(VecModel::from(shape)),
+            columns,
+            compressed: ModelRc::new(VecModel::from(compressed)),
+            compressed_columns,
+            colors: ModelRc::new(VecModel::from(colors.iter().map(|c| tone(Some(c))).collect::<Vec<_>>())),
+            color: color as i32,
+        }
     }
 }
 
@@ -1035,6 +1077,14 @@ impl Tab for Navicust {
             TURN_BACK if self.held.is_some() => self.turn(shell, draft, false),
             TURN if self.held.is_some() => self.turn(shell, draft, true),
             COMPRESS if self.held.is_some() => self.compress(shell, draft),
+            Control::ProgramsSort => {
+                let options = shell.ui().global::<NavicustWords>().get_sorts().iter().map(|s| s.to_string()).collect();
+                shell.pick(id, 0, options, self.sort);
+            }
+            Control::ProgramsDirection => {
+                self.descending = !self.descending;
+                self.relist(shell, draft);
+            }
             Control::ProgramsClose => {
                 self.close_sheet(shell);
             }
@@ -1054,24 +1104,16 @@ impl Tab for Navicust {
             // takes the part. The user first asked that it take the part too, "selecting the color in the ncp editor
             // should also pick up the ncp", then: "selecting a color on the palette shouldn't pick up the navicust
             // part actually".)
+            Control::ProgramsSort => self.sort_by(shell, draft, choice.max(0) as usize),
             Control::Color => self.choose_color(shell, draft, index.max(0) as usize, choice.max(0) as usize),
             _ => {}
         }
     }
 
-    /// Left and Right on a program's row with colors to choose from choose the one before or after; past the first or
-    /// the last, the focus moves on as ever.
-    fn route(&mut self, shell: &mut Shell, draft: &mut Draft, action: Action) -> bool {
-        let (Some(row), None) = (self.focused_row(shell), &self.held) else { return false };
-        let Some(&piece) = self.rows.get(row) else { return false };
-        let to = match action {
-            Action::Left => (self.color(draft, piece) as usize).checked_sub(1),
-            Action::Right => Some(self.color(draft, piece) as usize + 1),
-            _ => None,
-        };
-        let Some(to) = to.filter(|&c| c < self.colors(piece)) else { return false };
-        self.choose_color(shell, draft, row, to);
-        true
+    fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, _index: i32, by: i32) {
+        if id == Control::ProgramsSort {
+            self.sort_by(shell, draft, (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize);
+        }
     }
 
     /// The pointer on a row of the list: the strip describes its program.
@@ -1089,7 +1131,7 @@ impl Tab for Navicust {
         if self.held.is_none() && self.notice.take().is_some() {
             self.show_board(shell, draft);
         }
-        let in_list = id == Control::Programs || id == Control::ProgramsSearch;
+        let in_list = id == Control::Programs || id.part() == Some(Part::Programs);
         if in_list != self.in_list {
             self.in_list = in_list;
             shell.ui().global::<NavicustView>().set_in_list(in_list);
@@ -1111,13 +1153,8 @@ impl Tab for Navicust {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
-        self.search_list(shell, draft);
-        self.hovered = None;
-        self.show_list(shell, draft);
-        self.show_strip(shell, draft);
-        let ui = shell.ui();
-        ui.global::<NavicustView>().set_search(self.search.as_str().into());
-        shell.nav.list_to_top(&ui, Control::Programs);
+        shell.ui().global::<NavicustView>().set_search(self.search.as_str().into());
+        self.relist(shell, draft);
     }
 
     fn key(&mut self, shell: &mut Shell, draft: &mut Draft, key: &KeyPress) -> bool {
@@ -1126,7 +1163,7 @@ impl Tab for Navicust {
                 self.activate(shell, draft, Control::Clear, 0);
                 return true;
             }
-            return false;
+            return key.code == KeyCode::KeyC && self.next_color(shell, draft);
         }
         let bound = shell.bindings.of_key(key.code);
         match key.code {
@@ -1142,7 +1179,7 @@ impl Tab for Navicust {
     /// The piece in hand: the pad's shoulders turn it, its north button compresses it.
     fn button(&mut self, shell: &mut Shell, draft: &mut Draft, button: anypad::Button) -> bool {
         if self.held.is_none() {
-            return false;
+            return button == anypad::Button::North && self.next_color(shell, draft);
         }
         match button {
             anypad::Button::LeftShoulder => self.turn(shell, draft, false),

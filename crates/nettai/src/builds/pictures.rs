@@ -47,13 +47,61 @@ struct Ahead {
     width: u32,
     pictures: HashMap<ChipHandle, usize>,
     made: Arc<Vec<(String, OnceLock<Option<Image>>)>>,
-    dropped: Arc<AtomicBool>,
+    _making: Making,
 }
 
-impl Drop for Ahead {
+/// The patch cards' at one size, as [`Ahead`].
+struct CardsAhead {
+    width: u32,
+    made: Arc<Vec<(u8, OnceLock<Option<Image>>)>>,
+    _making: Making,
+}
+
+/// Pictures being made on threads of their own until this is dropped.
+struct Making(Arc<AtomicBool>);
+
+impl Drop for Making {
     fn drop(&mut self) {
-        self.dropped.store(true, Ordering::Relaxed);
+        self.0.store(true, Ordering::Relaxed);
     }
+}
+
+impl Making {
+    /// Call `make` with each of the first `count` numbers, in order.
+    fn start(count: usize, make: impl Fn(usize) + Clone + Send + 'static) -> Making {
+        let (dropped, next) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2)).clamp(1, 6);
+        for _ in 0..threads {
+            let (make, dropped, next) = (make.clone(), dropped.clone(), next.clone());
+            let work = move || {
+                let mut waited = false;
+                while let Some(at) = Some(next.fetch_add(1, Ordering::Relaxed)).filter(|&at| at < count) {
+                    if at >= AHEAD_FIRST && !std::mem::replace(&mut waited, true) {
+                        std::thread::sleep(AHEAD_WAIT);
+                    }
+                    if dropped.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    make(at);
+                }
+            };
+            if let Err(why) = nettai_threads::spawn("pictures ahead", work) {
+                // (Each is made as it is asked for.)
+                log::warn!("making pictures ahead: {why}");
+            }
+        }
+        Making(dropped)
+    }
+}
+
+/// Patch card `number` `width` wide (its picture's own width at most); none: it has no picture.
+fn printed_at(game: &nettai_frontend::game::Game, number: u8, width: u32) -> Option<Image> {
+    // (The small one is 644 wide.)
+    let printed = game.graphics.collection.patch_cards.get(&number.into())?;
+    let printed = if width > 644 { printed.large.as_ref() } else { printed.small.as_ref() }?;
+    let card = nettai_extract::chip_art::patch_card(game.gallery.as_ref()?, printed).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
+    let w = width.clamp(1, card.width);
+    Some(chip_pictures::scaled(&card, w as usize, (w * card.height).div_ceil(card.width) as usize))
 }
 
 /// Whether a picture is all one color, as those of EXE6's arms are (PunchArm, NeedlArm): it shows nothing.
@@ -102,6 +150,7 @@ pub struct Pictures {
     ahead: RefCell<Vec<Ahead>>,
     /// The patch cards by number and width; those without a picture too.
     cards: RefCell<HashMap<(u8, u32), Option<slint::Image>>>,
+    cards_ahead: RefCell<Vec<CardsAhead>>,
     /// The collection's art of the navis and their forms, and what was made of it, by place.
     portraits: Arc<Portraits>,
     /// The chips' on their telops, the dimming band's and the small ones', by whether redrawn, the place, and whose.
@@ -185,6 +234,7 @@ impl Pictures {
             redrawn: Default::default(),
             ahead: Default::default(),
             cards: Default::default(),
+            cards_ahead: Default::default(),
             elements: Default::default(),
             redrawn_elements: Default::default(),
             faces: Default::default(),
@@ -271,31 +321,16 @@ impl Pictures {
             });
             of.insert(chip, at);
         }
-        let (made, dropped, next) = (Arc::new(made), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(2)).clamp(1, 6);
-        for _ in 0..threads {
-            let (pictures, made, dropped, next) = (pictures.clone(), made.clone(), dropped.clone(), next.clone());
-            let work = move || {
-                let mut waited = false;
-                while let Some((at, (key, slot))) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|at| Some((at, made.get(at)?))) {
-                    if at >= AHEAD_FIRST && !std::mem::replace(&mut waited, true) {
-                        std::thread::sleep(AHEAD_WAIT);
-                    }
-                    if dropped.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    slot.get_or_init(|| redrawn_at(&pictures, key, width));
-                }
-            };
-            if let Err(why) = nettai_threads::spawn("chip pictures ahead", work) {
-                // (Each is made as it is asked for.)
-                log::warn!("making the chips' pictures ahead: {why}");
-            }
-        }
+        let made = Arc::new(made);
+        let (pictures, work) = (pictures.clone(), made.clone());
+        let making = Making::start(made.len(), move |at| {
+            let (key, slot) = &work[at];
+            slot.get_or_init(|| redrawn_at(&pictures, key, width));
+        });
         if ahead.len() >= AHEAD_KEPT {
             ahead.remove(0);
         }
-        ahead.push(Ahead { width, pictures: of, made, dropped });
+        ahead.push(Ahead { width, pictures: of, made, _making: making });
     }
 
     /// A chip's picture of those made ahead (`want_redrawn`); none: it isn't among them.
@@ -454,21 +489,45 @@ impl Pictures {
         if let Some(kept) = self.cards.borrow().get(&(number, width)) {
             return kept.clone();
         }
+        let ahead = self.cards_ahead.borrow();
+        let ahead = ahead.iter().find(|a| a.width == width).and_then(|a| a.made.iter().find(|(n, _)| *n == number));
         let game = &self.ready.loaded.game;
-        // (The small one is 644 wide.)
-        let printed = game.graphics.collection.patch_cards.get(&number.into());
-        let printed = printed.and_then(|card| if width > 644 { card.large.as_ref() } else { card.small.as_ref() });
-        let made = game.gallery.as_ref().zip(printed).and_then(|(gallery, printed)| {
-            let card = nettai_extract::chip_art::patch_card(gallery, printed).map_err(|why| log::warn!("the picture of patch card {number}: {why}")).ok()?;
-            let w = width.clamp(1, card.width);
-            Some(image(Some(chip_pictures::scaled(&card, w as usize, (w * card.height).div_ceil(card.width) as usize))))
-        });
+        let drawn = match ahead {
+            Some((_, slot)) => slot.get_or_init(|| printed_at(game, number, width)).clone(),
+            None => printed_at(game, number, width),
+        };
+        let made = drawn.map(|p| image(Some(p)));
         let mut kept = self.cards.borrow_mut();
         if kept.len() >= REDRAWN_KEPT {
             kept.clear();
         }
         kept.insert((number, width), made.clone());
         made
+    }
+
+    /// The game's patch cards have pictures.
+    pub fn has_patch_cards(&self) -> bool {
+        let game = &self.ready.loaded.game;
+        game.gallery.is_some() && !game.graphics.collection.patch_cards.is_empty()
+    }
+
+    /// Make the pictures of the patch cards of `numbers` `width` display pixels wide on threads of their own, in this
+    /// order, before they are asked for.
+    pub fn want_patch_cards(&self, numbers: &[u8], width: u32) {
+        let mut ahead = self.cards_ahead.borrow_mut();
+        if !self.has_patch_cards() || ahead.iter().any(|a| a.width == width) {
+            return;
+        }
+        let made: Arc<Vec<_>> = Arc::new(numbers.iter().map(|&n| (n, OnceLock::new())).collect());
+        let (game, work) = (self.ready.loaded.game.clone(), made.clone());
+        let making = Making::start(made.len(), move |at| {
+            let (number, slot) = &work[at];
+            slot.get_or_init(|| printed_at(&game, *number, width));
+        });
+        if ahead.len() >= AHEAD_KEPT {
+            ahead.remove(0);
+        }
+        ahead.push(CardsAhead { width, made, _making: making });
     }
 
     /// The collection's art of the game's navis and forms (`Pictures::portrait`), unpacked before it is shown.

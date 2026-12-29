@@ -53,13 +53,14 @@ use crate::rulesets::page::{self as rules_page, Outcome, Page as RulesPage};
 use crate::rulesets::{self, MadeFor, Pickable};
 use crate::shell::Shell;
 use nettai_battle::Content;
-use nettai_content_api::NaviHandle;
+use nettai_content_api::{ChipHandle, NaviHandle};
 use nettai_match::Side;
 use nettai_match::Wrong;
 use nettai_match::build::Checked;
 use nettai_match::check::Problem;
-use nettai_ui::{BuildsView, EditorTab, SheetView};
+use nettai_ui::{BuildsView, EditorTab, FolderView, SheetView};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -81,11 +82,43 @@ pub struct Draft {
     navi_only: Vec<String>,
     /// It changed since it was last saved.
     changed: bool,
+    /// How many display pixels a unit the chips' pictures the tabs show are made at (`connect_chips`): none, the game's own.
+    chips_at: Cell<Option<Option<f32>>>,
 }
 
 impl Draft {
     pub fn content(&self) -> &Arc<Content> {
         self.kit.content()
+    }
+
+    /// Have the chips' pictures the tabs show made as sharp as they are seen, all of them ready ahead, those of `first`
+    /// before the others (the other tabs', which share them).
+    pub fn connect_chips(&self, shell: &Shell, first: impl Iterator<Item = ChipHandle>) {
+        let factor = shell.redrawn_chips();
+        if self.chips_at.replace(Some(factor)) == Some(factor) {
+            return;
+        }
+        let mut all: Vec<ChipHandle> = Vec::new();
+        for chip in first.chain((0..self.content().defs.chips.len()).map(|n| ChipHandle(n as u16))) {
+            if !all.contains(&chip) {
+                all.push(chip);
+            }
+        }
+        let kit = self.kit.clone();
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        view.on_picture(move |chip, width, _, alone| {
+            let chip = ChipHandle(chip.max(0) as u16);
+            let redrawn = factor.and_then(|f| {
+                let width = (width * f).round().max(1.0) as u32;
+                if !alone {
+                    kit.pictures.want_redrawn(&all, width);
+                }
+                kit.pictures.redrawn(chip, width)
+            });
+            redrawn.unwrap_or_else(|| kit.pictures.art(chip))
+        });
+        view.set_art(view.get_art() + 1);
     }
 
     /// The side a match is handed.
@@ -321,12 +354,6 @@ pub trait Tab {
     /// is on it, and the focused one's again after (`hover`).
     fn hovered(&mut self, _shell: &mut Shell, _draft: &mut Draft, _id: Control, _index: i32, _on: bool) {}
 
-    /// An arrow, before the focus moves by it: true if the tab took it (the NaviCust's Left and Right on a row choose
-    /// its color).
-    fn route(&mut self, _shell: &mut Shell, _draft: &mut Draft, _action: Action) -> bool {
-        false
-    }
-
     /// A key the tab may want for itself (a letter that acts on the focused row). True if it was the tab's.
     fn key(&mut self, _shell: &mut Shell, _draft: &mut Draft, _key: &KeyPress) -> bool {
         false
@@ -420,13 +447,13 @@ pub fn show_drop(shell: &Shell, to: Option<usize>, swap: bool) {
     drag.set_removing(false);
 }
 
-/// The library's rows, the list a library's row is dragged from (`Drag.list`) into the build's list beside it.
-pub const LIBRARY: Control = Control::LibRows;
+/// What a library's thing is dragged from (`Drag.list`) into the build's beside it: its rows, or the party's navis.
+const LIBRARY: [Control; 2] = [Control::LibRows, Control::LibNavis];
 
 /// Whether the drag under way is a library's row's, into the build's list: the tab is told it as `drag-in-over` and
 /// `drag-in-drop` (the editor's `choose`).
 fn from_library(shell: &Shell) -> bool {
-    shell.ui().global::<nettai_ui::Drag>().get_list() == LIBRARY
+    LIBRARY.contains(&shell.ui().global::<nettai_ui::Drag>().get_list())
 }
 
 /// Tell the UI where the library's row being dragged into list `into` (the list that scrolls near its edges)
@@ -458,7 +485,7 @@ pub fn over(shell: &Shell, ids: &[Control], (x, y): (f32, f32)) -> bool {
 /// search, its sort and its rows: let go there, what it holds is taken out, as Del does ("drag it back to where it
 /// came from"). Never on a phone, whose library is a sheet, shut while a row is dragged.
 pub fn over_library(shell: &Shell, at: i32) -> bool {
-    !shell.scale.phone && over(shell, &[Control::LibSearch, Control::LibSort, Control::LibDirection, Control::LibRows], pointer_at(at))
+    !shell.scale.phone && over(shell, &[Control::LibNavis, Control::LibSearch, Control::LibSort, Control::LibDirection, Control::LibRows], pointer_at(at))
 }
 
 /// The row of list `id` (a `ListView`) under `(x, y)`, of the first `rows` of its rows: past the last, the last;
@@ -577,7 +604,7 @@ impl Editor {
         let ruleset = rulesets::made_for(&rulesets::pickable(&kit), build.ruleset.as_ref());
         let checked = checked(&kit, &build.side, ruleset.as_ref().map(|made| &made.pick));
         let tabs: Vec<Box<dyn Tab>> = all().into_iter().filter(|t| has(&content, t.as_ref())).collect();
-        let draft = Draft { kit, build, checked, ruleset, path, navi_only, changed: settled };
+        let draft = Draft { kit, build, checked, ruleset, path, navi_only, changed: settled, chips_at: Cell::new(None) };
         let mut editor = Editor { draft, tabs, at: 0, rules: None, rest: None };
         editor.save(shell);
         editor
@@ -936,14 +963,6 @@ impl Editor {
         let (tab, draft) = self.tab();
         tab.focused(shell, draft, id, index);
         self.after(shell);
-    }
-
-    pub fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
-        if self.rules.is_some() {
-            return false;
-        }
-        let (tab, draft) = self.tab();
-        tab.route(shell, draft, action)
     }
 
     pub fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {

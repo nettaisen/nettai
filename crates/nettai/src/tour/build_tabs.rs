@@ -87,7 +87,14 @@ fn leave(app: &mut App) {
 pub(super) fn open_build(add: &mut dyn FnMut(u64, Step)) {
     add(SETTLE, super::builds::fresh());
     super::builds::make(add, "Tab tour", 0);
-    add(SETTLE, press(Control::Edit, 0));
+    // (Where making it hasn't opened it: Enter in the editor would open a phone's navis.)
+    add(SETTLE, Box::new(|_, app, _| {
+        let mut app = app.borrow_mut();
+        if app.shell.screen() != ScreenId::Builds {
+            app.shell.nav.focus(Control::Edit, 0);
+            app.act(Action::Confirm);
+        }
+    }));
 }
 
 /// Go to the editor's tab of kind `tab` as a tap on its word in the bar does, the tab found by its word (a tab's place
@@ -115,13 +122,18 @@ pub(super) fn to_tab(tab: EditorTab) -> Step {
     })
 }
 
+/// The NaviCust's programs, as their cards say them.
+fn programs_of(ui: &nettai_ui::AppWindow) -> Vec<nettai_ui::ProgramRow> {
+    ui.global::<nettai_ui::ProgramsView>().get_cards().iter().map(|c| c.row).collect()
+}
+
 /// Take in hand the `nth` program of the NaviCust's list (from 0) that `which` picks, as Enter on its row does.
 pub(super) fn take(nth: usize, which: fn(&nettai_ui::ProgramRow) -> bool) -> Step {
     Box::new(move |ui, app, tour| {
         if tour.passing.get() {
             return;
         }
-        let rows = ui.global::<NavicustView>().get_programs();
+        let rows = programs_of(ui);
         let Some(at) = rows.iter().enumerate().filter(|(_, r)| which(r)).nth(nth).map(|(i, _)| i) else { return };
         take_row(&mut app.borrow_mut(), at);
     })
@@ -314,7 +326,7 @@ fn navicust(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         if tour.passing.get() {
             return;
         }
-        let rows = ui.global::<NavicustView>().get_programs();
+        let rows = programs_of(ui);
         if rows.iter().any(|r| r.plus && r.state == nettai_ui::ProgramState::Placed) {
             return;
         }
@@ -332,7 +344,7 @@ fn navicust(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, row(|r| r.copies > 1));
     shot(add, "tabs-navicust-twice", Pair::None);
     add(SETTLE, expect(|ui, _| {
-        let rows = ui.global::<NavicustView>().get_programs();
+        let rows = programs_of(ui);
         (!rows.iter().any(|r| r.copies == 2)).then(|| "Enter on a placed program's row, and the copy put down: no program has two copies on the board".to_string())
     }));
     // Del on the row: its last copy off the board.
@@ -415,7 +427,7 @@ fn bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
             return;
         }
         let view = ui.global::<PatchCardsView>();
-        if view.get_bug_items().row_count() != 0 {
+        if view.get_bugs().row_count() != 0 {
             return;
         }
         let rows: Vec<nettai_ui::PatchCardRow> = view.get_rows().iter().collect();
@@ -423,7 +435,7 @@ fn bug_card(put: Rc<RefCell<Option<slint::SharedString>>>) -> Step {
         for (i, row) in rows.iter().enumerate().filter(|(_, r)| !r.refused && r.note.is_empty()) {
             app.shell.nav.focus(Control::LibRows, i as i32);
             app.act(Action::Confirm);
-            if view.get_bug_items().row_count() != 0 {
+            if view.get_bugs().row_count() != 0 {
                 *put.borrow_mut() = Some(row.number.clone());
                 return;
             }
@@ -470,8 +482,8 @@ fn row(which: fn(&nettai_ui::ProgramRow) -> bool) -> Step {
         if tour.passing.get() {
             return;
         }
-        let rows = ui.global::<NavicustView>().get_programs();
-        let Some(at) = rows.iter().position(|r| which(&r)) else { return };
+        let rows = programs_of(ui);
+        let Some(at) = rows.iter().position(which) else { return };
         app.borrow_mut().shell.nav.focus(Control::Programs, at as i32);
     })
 }
@@ -492,8 +504,8 @@ enum Point {
     Middle(Control, f32),
     /// The first auto battle place shown that holds a chip.
     Filled,
-    /// The box of color `color` (of `colors`) at program row `row`'s right edge.
-    Color(i32, i32, i32),
+    /// The box of color `color` at the foot of program card `row`.
+    Color(i32, i32),
 }
 
 /// One of the probe's pointer events: the left button pressed or let go, the pointer moved (no button held unless
@@ -611,18 +623,17 @@ fn locate(ui: &nettai_ui::AppWindow, app: &Rc<RefCell<App>>, point: Point) -> Op
             Some(slint::LogicalPosition::new(x0 + x * pitch + a.w / 2.0, y0 + y * pitch + a.h / 2.0))
         }
         Point::Row(r) => rect(Control::Programs, r).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
-        // (Each box 14 wide and 18 apart, the last 8 in from the row's right edge: navicust.slint's ProgramRowView.)
-        Point::Color(row, color, colors) => rect(Control::Programs, row)
-            .map(|r| slint::LogicalPosition::new(r.x + r.w - 8.0 - (colors * 18 - 4) as f32 + (color * 18) as f32 + 7.0, r.y + r.h / 2.0)),
-        Point::Off => rect(Control::Programs, 0).map(|r| slint::LogicalPosition::new(r.x + r.w + 150.0, r.y + 200.0)),
+        // (Each box 22 wide, from 98 in, their middle 18 over the card's foot: navicust.slint's ProgramCardView.)
+        Point::Color(row, color) => rect(Control::Programs, row).map(|r| slint::LogicalPosition::new(r.x + 98.0 + 22.0 * color as f32 + 11.0, r.y + r.h - 18.0)),
+        Point::Off => rect(Control::Programs, 0).map(|r| slint::LogicalPosition::new(r.x - 40.0, r.y + if app.borrow().shell.scale.handheld() { 200.0 } else { 400.0 })),
         Point::Control(id, i) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         Point::Below(id, i, dy) => rect(id, i).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
         Point::Middle(id, dy) => registry.view(id).filter(|r| r.h > 0.0).map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0 + dy)),
         Point::Filled => ui
-            .global::<nettai_ui::AutoBattleView>()
-            .get_lines()
+            .global::<nettai_ui::PlacesView>()
+            .get_places()
             .iter()
-            .filter(|l| !l.title && l.chip.there)
+            .filter(|l| l.there)
             .find_map(|l| rect(Control::PlacesPlace, l.place).filter(|r| r.h > 0.0 && registry.view(Control::PlacesPage).is_none_or(|v| r.y >= v.y && r.bottom() <= v.bottom())))
             .map(|r| slint::LogicalPosition::new(r.x + r.w / 2.0, r.y + r.h / 2.0)),
         Point::Fit => None,
@@ -688,7 +699,7 @@ fn right_piece(b: &Board, _: &nettai_ui::AppWindow) -> Option<Vec<(u64, Ev)>> {
 
 /// A right click on the first placed program's row.
 fn right_row(_: &Board, ui: &nettai_ui::AppWindow) -> Option<Vec<(u64, Ev)>> {
-    let rows = ui.global::<NavicustView>().get_programs();
+    let rows = programs_of(ui);
     let row = rows.iter().take(12).position(|r| r.state == nettai_ui::ProgramState::Placed)? as i32;
     Some(vec![(0, Ev::Right(Point::Row(row)))])
 }
@@ -743,8 +754,8 @@ fn placed_row_click(_: &Board, ui: &nettai_ui::AppWindow) -> Option<Vec<(u64, Ev
 /// The first of the list's first rows that `which` picks clicked, the copy carried onto the board, and clicked down
 /// where it fits.
 fn click_out(ui: &nettai_ui::AppWindow, which: fn(&nettai_ui::ProgramRow) -> bool) -> Option<Vec<(u64, Ev)>> {
-    let rows = ui.global::<NavicustView>().get_programs();
-    let row = rows.iter().take(12).position(|r| which(&r))? as i32;
+    let rows = programs_of(ui);
+    let row = rows.iter().take(12).position(which)? as i32;
     let mid = Board::of(ui).n as f32 / 2.0 - 0.5;
     Some(vec![
         (0, Ev::Press(Point::Row(row))),
@@ -1123,7 +1134,7 @@ fn hover(id: Control, index: i32) -> Step {
 
 /// A program of the NaviCust's list with colors to choose from (each program is in the list once: the user, "deduppe
 /// navicust program parts in the list and then have you select by color"): the cursor on its row (the footer's
-/// Color), Right choosing its second color (the row's and the strip's), and Enter taking that color's part in hand,
+/// Color), C choosing its second color (the row's and the strip's), and Enter taking that color's part in hand,
 /// put away after; then a click on its last color's box, which chooses it alone (`color-clicked`).
 fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, to_tab(EditorTab::Navicust));
@@ -1134,19 +1145,19 @@ fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         if tour.passing.get() {
             return;
         }
-        let rows = ui.global::<NavicustView>().get_programs();
+        let rows = programs_of(ui);
         let Some(at) = rows.iter().position(|r| r.colors.row_count() > 1) else { return tour.key_wrong("no program has two colors".into()) };
-        *kept.borrow_mut() = (at as i32, rows.row_data(at).map_or(0, |r| r.colors.row_count() as i32));
+        *kept.borrow_mut() = (at as i32, rows[at].colors.row_count() as i32);
         app.borrow_mut().shell.nav.focus(Control::Programs, at as i32);
     }));
     shot(add, "tabs-navicust-colors", Pair::None);
-    add(SETTLE, act(Action::Right));
+    add(SETTLE, key(KeyCode::KeyC, "c"));
     shot(add, "tabs-navicust-color-chosen", Pair::None);
     add(SETTLE, expect(|ui, app| {
         let at = app.shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index)?;
-        let row = ui.global::<NavicustView>().get_programs().row_data(at as usize)?;
+        let row = programs_of(ui).get(at as usize).cloned()?;
         let detail = ui.global::<NavicustView>().get_detail();
-        (row.color != 1 || detail.color != 1).then(|| format!("Right on a program's row of colors: its color is {}, the strip's {}, not the second", row.color, detail.color))
+        (row.color != 1 || detail.color != 1).then(|| format!("C on a program's card with colors: its color is {}, the strip's {}, not the second", row.color, detail.color))
     }));
     add(SETTLE, act(Action::Confirm));
     shot(add, "tabs-navicust-color-held", Pair::None);
@@ -1157,14 +1168,14 @@ fn program_colors(add: &mut dyn FnMut(u64, Step), shot: Shot) {
         let at = at.clone();
         add(wait, hand_at(move |_, _| {
             let (row, colors) = *at.borrow();
-            (row >= 0 && colors > 1).then_some(Point::Color(row, colors - 1, colors))
+            (row >= 0 && colors > 1).then_some(Point::Color(row, colors - 1))
         }, ev));
     }
     shot(add, "tabs-navicust-color-clicked", Pair::None);
     add(SETTLE, expect(move |ui, _| {
         let (row, colors) = *at.borrow();
         let view = ui.global::<NavicustView>();
-        let chosen = view.get_programs().row_data(row.max(0) as usize).map(|r| r.color);
+        let chosen = programs_of(ui).get(row.max(0) as usize).map(|r| r.color);
         (view.get_holding() || chosen != Some(colors - 1)).then(|| format!("a click on row {row}'s last color: holding {}, its color {chosen:?}", view.get_holding()))
     }));
     // (Put away: Back with nothing in hand would leave the editor.)
@@ -1195,7 +1206,7 @@ fn hovers(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     add(SETTLE, hover(Control::Programs, 3));
     shot(add, "tabs-hover-program", Pair::None);
     add(SETTLE, expect(|ui, app| {
-        let (detail, row) = (ui.global::<NavicustView>().get_detail(), ui.global::<NavicustView>().get_programs().row_data(3));
+        let (detail, row) = (ui.global::<NavicustView>().get_detail(), programs_of(ui).get(3).cloned());
         focus_on(app, Control::Programs, 0).or_else(|| (Some(&detail.name) != row.as_ref().map(|r| &r.name)).then(|| format!("the pointer on the fourth program: the strip shows {:?}", detail.name)))
     }));
     add(SETTLE, pointer_gone());
@@ -1259,7 +1270,7 @@ fn focus_on(app: &App, id: Control, index: i32) -> Option<String> {
 /// clicked and Del (it is taken out), and Down from one; an auto battle place clicked and Del (it is emptied). (A
 /// desktop's: a phone's click opens the library's sheet. The folder's are [`folder`]'s.)
 fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
-    use nettai_ui::{AutoBattleView, PatchCardsView};
+    use nettai_ui::PatchCardsView;
     add(SETTLE, to_tab(EditorTab::PatchCards));
     add(SETTLE, out_of_library());
     fn cards(ui: &nettai_ui::AppWindow) -> usize {
@@ -1299,7 +1310,7 @@ fn clicks(add: &mut dyn FnMut(u64, Step), shot: Shot) {
     shot(add, "tabs-auto-clicked", Pair::None);
     add(SETTLE, press_key(KeyCode::Delete, ""));
     add(SETTLE, expect(|ui, app| {
-        let there = ui.global::<AutoBattleView>().get_lines().iter().find(|l| !l.title && l.place == 0).map(|l| l.chip.there);
+        let there = ui.global::<nettai_ui::PlacesView>().get_places().iter().find(|p| p.place == 0).map(|p| p.there);
         focus_on(app, Control::PlacesPlace, 0).or_else(|| (there != Some(false)).then(|| "Del after a click on place 1: it isn't emptied".to_string()))
     }));
 }
@@ -1365,11 +1376,18 @@ fn drop_on_library() -> Step {
 
 /// The library's row a drag into the build's list takes, kept for the steps after it: its place, and what it shows
 /// (its name, and a patch card's slot).
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Picked {
+    list: Control,
     row: i32,
     name: String,
     slot: String,
+}
+
+impl Default for Picked {
+    fn default() -> Picked {
+        Picked { list: Control::LibRows, row: 0, name: String::new(), slot: String::new() }
+    }
 }
 
 /// The first of the library's rows `which` finds (its place, name and slot), brought into view (the focus on it), and
@@ -1385,7 +1403,7 @@ fn pick(picked: &Rc<RefCell<Picked>>, which: impl Fn(&nettai_ui::AppWindow) -> O
             tour.key_wrong("no library row to drag in".to_string());
             return;
         };
-        app.borrow_mut().shell.nav.focus(Control::LibRows, found.row);
+        app.borrow_mut().shell.nav.focus(found.list, found.row);
         *picked.borrow_mut() = found;
     })
 }
@@ -1407,9 +1425,9 @@ fn hand_at(point: impl Fn(&nettai_ui::AppWindow, &App) -> Option<Point> + 'stati
 /// The library's row `picked` pressed and dragged to `to`, held there: `hand_at(to, Ev::Release)` lets it go.
 fn drag_in(add: &mut dyn FnMut(u64, Step), picked: &Rc<RefCell<Picked>>, to: fn(&nettai_ui::AppWindow, &App) -> Option<Point>) {
     let row = picked.clone();
-    add(SETTLE, hand_at(move |_, _| Some(Point::Control(Control::LibRows, row.borrow().row)), Ev::Press));
+    add(SETTLE, hand_at(move |_, _| Some(Point::Control(row.borrow().list, row.borrow().row)), Ev::Press));
     let row = picked.clone();
-    add(60, hand_at(move |_, _| Some(Point::Below(Control::LibRows, row.borrow().row, 8.0)), Ev::Move));
+    add(60, hand_at(move |_, _| Some(Point::Below(row.borrow().list, row.borrow().row, 8.0)), Ev::Move));
     add(60, hand(Point::Middle(Control::LibRows, 0.0), Ev::Move));
     add(60, hand_at(to, Ev::Move));
     add(60, hand_at(to, Ev::Move));
@@ -1439,10 +1457,10 @@ fn right(id: Control, index: i32) -> Step {
 /// What the build's lists hold, as their views show them: the folder's lines by name, code and count, the patch cards by name, the
 /// auto battle places by name (by place).
 fn names(ui: &nettai_ui::AppWindow) -> (Vec<String>, Vec<String>, Vec<(i32, String)>) {
-    use nettai_ui::{AutoBattleView, FolderView, PatchCardsView};
+    use nettai_ui::{FolderView, PatchCardsView};
     let folder = ui.global::<FolderView>().get_entries().iter().map(|s| format!("{} {} ×{}", s.name, s.code, s.held)).collect();
     let cards = ui.global::<PatchCardsView>().get_installed().iter().filter(|c| c.there).map(|c| c.name.to_string()).collect();
-    let places = ui.global::<AutoBattleView>().get_lines().iter().filter(|l| !l.title).map(|l| (l.place, l.chip.name.to_string())).collect();
+    let places = ui.global::<nettai_ui::PlacesView>().get_places().iter().map(|p| (p.place, p.card.name.to_string())).collect();
     (folder, cards, places)
 }
 
@@ -1694,7 +1712,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
         let rows = ui.global::<nettai_ui::PatchCardsView>().get_rows();
         let i = rows.iter().position(|r| !r.refused && r.note.is_empty())?;
         let row = rows.row_data(i)?;
-        Some(Picked { row: i as i32, name: row.name.to_string(), slot: row.slot.to_string() })
+        Some(Picked { row: i as i32, name: row.name.to_string(), slot: row.slot.to_string(), ..Default::default() })
     }));
     drag_in(add, &picked, |_, _| Some(Point::Below(Control::Card, 0, -14.0)));
     shot(add, "tabs-cards-drag-in", Pair::None);
@@ -1761,7 +1779,11 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     add(SETTLE, onto(Ev::Move));
     add(60, onto(Ev::Release));
     let was = kept.clone();
-    add(SETTLE, expect(move |ui, _| {
+    add(SETTLE, expect(move |ui, app| {
+        // (Sideways the point dragged to is off the window, and nothing scrolls.)
+        if app.shell.scale.sideways {
+            return None;
+        }
         let now = names(ui).2;
         let said = ui.global::<nettai_ui::AutoBattleView>().get_detail().problem;
         (now != was.borrow().2 || said.is_empty()).then(|| format!("a standard chip dragged into the Mega list: the places changed, or the strip says nothing ({said:?})"))
@@ -1788,7 +1810,7 @@ fn drags(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
     add(SETTLE, keep(&kept));
     let was = kept.clone();
     add(SETTLE, pick(&picked, move |ui| {
-        let rows = ui.global::<nettai_ui::AutoBattleView>().get_chips();
+        let rows = ui.global::<nettai_ui::PlacesView>().get_cards();
         let held = was.borrow().2.iter().find(|l| l.0 == 1).map(|l| l.1.clone()).unwrap_or_default();
         let i = rows.iter().position(|r| r.name != held.as_str())?;
         Some(Picked { row: i as i32, name: rows.row_data(i)?.name.to_string(), ..Default::default() })
@@ -1826,6 +1848,25 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: Shot, _lang: &'static 
     wrong_classes(add, shot);
     overlap(add, shot);
     card_mix(add, shot);
+    add(SETTLE, end());
+}
+
+/// The Navi tab: the game's own navi; its forms' first taken out or put in, each list emptied; another navi chosen, on a
+/// phone from the sheet.
+pub(super) fn navi(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) {
+    add(SETTLE, to_tab(EditorTab::Navi));
+    shot(add, "navi", Pair::None);
+    add(SETTLE, press(Control::Form, 3));
+    add(SETTLE, press(Control::FormsNone, 0));
+    shot(add, "navi-forms", Pair::None);
+    if phone {
+        add(SETTLE, press(Control::NaviPick, 0));
+        shot(add, "navi-sheet", Pair::None);
+        add(SETTLE, press(Control::SheetNavi, 4));
+    } else {
+        add(SETTLE, press(Control::Navi, 4));
+    }
+    shot(add, "navi-other", Pair::None);
     add(SETTLE, end());
 }
 
@@ -1905,22 +1946,33 @@ fn to_slot(spot: PartySpot, enter: bool) -> Step {
 
 /// The pointer at slot `spot`'s middle, `dy` down from it.
 fn slot_point(spot: PartySpot, dy: f32) -> impl Fn(&nettai_ui::AppWindow, &App) -> Option<Point> + Clone + 'static {
+    // (A head by its top, which is in view where its foot isn't.)
+    let dy = if matches!(spot, PartySpot::Head(_)) { dy - 28.0 } else { dy };
     move |ui, _| party_row(ui, spot).map(|row| Point::Below(Control::Slots, row, dy))
 }
 
-/// Enter on the first of the library's rows `which` takes (none: the report says so).
-fn pick_row(which: fn(&nettai_ui::PartyRow) -> bool) -> Step {
+/// Enter on the first of the library's navis `which` takes (none: the report says so).
+fn pick_navi(which: fn(&nettai_ui::PartyFace) -> bool) -> Step {
     Box::new(move |ui, app, tour| {
         if tour.passing.get() {
             return;
         }
-        let Some(at) = ui.global::<nettai_ui::PartyView>().get_rows().iter().position(|r| which(&r)) else {
-            tour.key_wrong("the Party tab's library has no row to pick".to_string());
+        let Some(at) = ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| which(&r)) else {
+            tour.key_wrong("the Party tab has no navi to pick".to_string());
             return;
         };
         let mut app = app.borrow_mut();
-        app.shell.nav.focus(Control::LibRows, at as i32);
+        app.shell.nav.focus(Control::LibNavis, at as i32);
         app.act(Action::Confirm);
+    })
+}
+
+/// The first navi after two that can be a partner (Meddy, for the bans its programs have), kept in `picked`.
+fn pick_face(picked: &Rc<RefCell<Picked>>) -> Step {
+    pick(picked, |ui| {
+        let navis = ui.global::<nettai_ui::PartnersView>().get_navis();
+        let (i, navi) = navis.iter().enumerate().skip(2).find(|(_, n)| n.why.is_empty())?;
+        Some(Picked { list: Control::LibNavis, row: i as i32, name: navi.name.to_string(), ..Default::default() })
     })
 }
 
@@ -2060,7 +2112,8 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         shot(add, "party-phone", Pair::None);
         add(SETTLE, to_slot(PartySpot::Open, true));
         shot(add, "party-phone-navis", Pair::None);
-        add(SETTLE, pick_row(|r| r.why.is_empty()));
+        add(SETTLE, pick_navi(|r| r.why.is_empty()));
+        shot(add, "party-phone-programs", Pair::None);
         add(SETTLE, act(Action::Back));
         add(SETTLE, to_slot(PartySpot::End(0), false));
         shot(add, "party-phone-programs-slot", Pair::None);
@@ -2076,7 +2129,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     // The first partner by Enter on an Empty head and on a navi; the second Empty head marked (the navis, the one in the
     // party refused: shot, and it under the cursor: the strip says why); the second partner.
     add(SETTLE, to_slot(PartySpot::Open, true));
-    add(SETTLE, pick_row(|r| r.why.is_empty()));
+    add(SETTLE, pick_navi(|r| r.why.is_empty()));
     add(SETTLE, expect(|ui, _| (party_of(ui).len() != 1).then(|| format!("a navi picked for an Empty head: the party is {:?}", party_of(ui)))));
     add(SETTLE, to_slot(PartySpot::Open, false));
     shot(add, "party-navi-empty", Pair::None);
@@ -2084,13 +2137,13 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         if tour.passing.get() {
             return;
         }
-        if let Some(at) = ui.global::<PartyView>().get_rows().iter().position(|r| !r.why.is_empty()) {
-            app.borrow_mut().shell.nav.focus(Control::LibRows, at as i32);
+        if let Some(at) = ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| !r.why.is_empty()) {
+            app.borrow_mut().shell.nav.focus(Control::LibNavis, at as i32);
         }
     }));
     shot(add, "party-navi-refused", Pair::None);
     add(SETTLE, to_slot(PartySpot::Open, true));
-    add(SETTLE, pick_row(|r| r.why.is_empty()));
+    add(SETTLE, pick_navi(|r| r.why.is_empty()));
     add(SETTLE, expect(|ui, _| (party_of(ui).len() != 2).then(|| format!("a navi picked for the second Empty head: the party is {:?}", party_of(ui)))));
     add(SETTLE, to_slot(PartySpot::Head(0), false));
     shot(add, "party-navi-filled", Pair::None);
@@ -2186,29 +2239,32 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         let (was, now) = (was.borrow(), party_of(ui));
         (now.get(1).map(|p| p.1.len() + 1) != was.get(1).map(|p| p.1.len())).then(|| format!("the second partner's first program dragged onto the library: the party is {now:?} (was {was:?})"))
     }));
-    // The first partner's first program onto the second's head: at its top.
-    add(SETTLE, keep(&kept));
-    party_drag(add, slot_point(PartySpot::Program(0, 0), 0.0), slot_point(PartySpot::Head(1), 0.0));
-    shot(add, "party-drag-between", Pair::None);
-    add(SETTLE, hand_at(slot_point(PartySpot::Head(1), 0.0), Ev::Release));
-    let was = kept.clone();
-    add(SETTLE, expect(move |ui, _| {
-        let (was, now) = (was.borrow(), party_of(ui));
-        let moved = was.first().and_then(|p| p.1.first().cloned());
-        let ok = now.len() == 2 && was.len() == 2 && now[0].1.len() + 1 == was[0].1.len() && now[1].1.len() == was[1].1.len() + 1 && now[1].1.first() == moved.as_ref();
-        (!ok).then(|| format!("the first partner's first program dragged onto the second's head: the party is {now:?} (was {was:?})"))
-    }));
-    // The second partner's head onto the first's: they trade places, their programs with them.
-    add(SETTLE, keep(&kept));
-    party_drag(add, slot_point(PartySpot::Head(1), 0.0), slot_point(PartySpot::Head(0), 0.0));
-    shot(add, "party-drag-head", Pair::None);
-    add(SETTLE, hand_at(slot_point(PartySpot::Head(0), 0.0), Ev::Release));
-    let was = kept.clone();
-    add(SETTLE, expect(move |ui, _| {
-        let (was, now) = (was.borrow(), party_of(ui));
-        let want: Vec<(String, Vec<String>)> = was.iter().rev().cloned().collect();
-        (now != want).then(|| format!("the second partner's head dragged onto the first's: the party is {now:?}, not {want:?}"))
-    }));
+    // (Sideways the other partner is scrolled out of view: the pointer can't press it.)
+    if size != "sideways" {
+        // The first partner's first program onto the second's head: at its top.
+        add(SETTLE, keep(&kept));
+        party_drag(add, slot_point(PartySpot::Program(0, 0), 0.0), slot_point(PartySpot::Head(1), 0.0));
+        shot(add, "party-drag-between", Pair::None);
+        add(SETTLE, hand_at(slot_point(PartySpot::Head(1), 0.0), Ev::Release));
+        let was = kept.clone();
+        add(SETTLE, expect(move |ui, _| {
+            let (was, now) = (was.borrow(), party_of(ui));
+            let moved = was.first().and_then(|p| p.1.first().cloned());
+            let ok = now.len() == 2 && was.len() == 2 && now[0].1.len() + 1 == was[0].1.len() && now[1].1.len() == was[1].1.len() + 1 && now[1].1.first() == moved.as_ref();
+            (!ok).then(|| format!("the first partner's first program dragged onto the second's head: the party is {now:?} (was {was:?})"))
+        }));
+        // The second partner's head onto the first's: they trade places, their programs with them.
+        add(SETTLE, keep(&kept));
+        party_drag(add, slot_point(PartySpot::Head(1), 0.0), slot_point(PartySpot::Head(0), 0.0));
+        shot(add, "party-drag-head", Pair::None);
+        add(SETTLE, hand_at(slot_point(PartySpot::Head(0), 0.0), Ev::Release));
+        let was = kept.clone();
+        add(SETTLE, expect(move |ui, _| {
+            let (was, now) = (was.borrow(), party_of(ui));
+            let want: Vec<(String, Vec<String>)> = was.iter().rev().cloned().collect();
+            (now != want).then(|| format!("the second partner's head dragged onto the first's: the party is {now:?}, not {want:?}"))
+        }));
+    }
     // The second partner's head onto the library: taken out, an Empty head in its place.
     add(SETTLE, keep(&kept));
     party_drag(add, slot_point(PartySpot::Head(1), 0.0), |_, _| Some(Point::Middle(Control::LibRows, 0.0)));
@@ -2216,7 +2272,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     add(SETTLE, expect(|ui, _| (party_of(ui).len() != 1).then(|| format!("the second partner's head dragged onto the library: the party is {:?}", party_of(ui)))));
     // A library's navi onto the Empty head: held there (outlined), let go: it goes in.
     add(SETTLE, to_slot(PartySpot::Open, false));
-    add(SETTLE, pick_program(&picked, |r| r.why.is_empty()));
+    add(SETTLE, pick_face(&picked));
     drag_in(add, &picked, |ui, app| slot_point(PartySpot::Open, 0.0)(ui, app));
     shot(add, "party-drag-navi", Pair::None);
     add(SETTLE, hand_at(|ui, app| slot_point(PartySpot::Open, 0.0)(ui, app), Ev::Release));
@@ -2258,7 +2314,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         // and its strip saying "Mixed versions" (shot); its head marked, the navis' library beside it, the cursor on another
         // of Team Colonel's, which says nothing past its version's mark (shot). Then Meddy back.
         add(SETTLE, to_slot(PartySpot::Head(1), true));
-        add(SETTLE, pick_row(|r| r.name == "Colonel"));
+        add(SETTLE, pick_navi(|r| r.name == "Colonel"));
         add(SETTLE, to_slot(PartySpot::Head(1), false));
         add(SETTLE, expect(|ui, _| {
             let view = ui.global::<PartyView>();
@@ -2272,15 +2328,15 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
             if tour.passing.get() {
                 return;
             }
-            match ui.global::<PartyView>().get_rows().iter().position(|r| r.name == "ShadowMan") {
-                Some(at) => app.borrow_mut().shell.nav.focus(Control::LibRows, at as i32),
+            match ui.global::<nettai_ui::PartnersView>().get_navis().iter().position(|r| r.name == "ShadowMan") {
+                Some(at) => app.borrow_mut().shell.nav.focus(Control::LibNavis, at as i32),
                 None => tour.key_wrong("the navis' library has no ShadowMan".to_string()),
             }
         }));
         add(SETTLE, expect(|ui, _| {
-            let rows = ui.global::<PartyView>().get_rows();
+            let rows = ui.global::<nettai_ui::PartnersView>().get_navis();
             let why = |name: &str| rows.iter().find(|r| r.name == name).map(|r| r.why.to_string());
-            (why("ShadowMan") != Some(String::new()) || why("Colonel").is_none_or(|w| w.is_empty())).then(|| format!("the navis' library by Colonel's head: ShadowMan says {:?}, Colonel {:?}", why("ShadowMan"), why("Colonel")))
+            (why("ShadowMan") != Some(String::new()) || !rows.iter().any(|r| !r.why.is_empty())).then(|| format!("the navis' library by Colonel's head: ShadowMan says {:?}, in the party {:?}", why("ShadowMan"), party_of(ui)))
         }));
         shot(add, "party-mixed-navi-library", Pair::None);
         // (The same party under Unrestricted, the versions mixed: no head red, each with its version's mark.)
@@ -2294,7 +2350,7 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         shot(add, "party-unrestricted-navis", Pair::None);
         add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
         add(SETTLE, to_slot(PartySpot::Head(1), true));
-        add(SETTLE, pick_row(|r| r.name == "Meddy"));
+        add(SETTLE, pick_navi(|r| r.name == "Meddy"));
         add(SETTLE, expect(|ui, _| (party_of(ui).get(1).map(|p| p.0.as_str()) != Some("Meddy")).then(|| format!("Meddy put back: the party is {:?}", party_of(ui)))));
     }
     // For comparing: the Patch cards library, three cards in, by MB the most first, one refused; the NaviCust's list.

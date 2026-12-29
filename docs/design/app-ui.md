@@ -1963,6 +1963,18 @@ Each is settled unless the user changes it.
       less noto sans". The names of things and their values are in it everywhere; Noto Sans has what is read (a
       description, a note) and what is typed. In battle a chip's name has its class's color too, and the HP's
       digits have a place each, so that they stand still as they count.
+110. **The other tabs in cards** (2026-12-29). The user, of the mockups of NaviCust, Patch cards, Auto battle and Party:
+    "i like those mockups"; of the two for Navi: "navi view A". What the build holds is framed at the left, and what can go
+    in it is cards at the right, as the Folder's. No tab has a strip over its library but Auto battle: what a card is, is
+    on the card.
+    - *Navi* (A; B had the navi large, all the others in a strip of faces): the build's navi with its art at the right of
+      its name, its choices, then its forms as tiles, two versions' side by side; the navis are cards, the name over the art.
+    - *NaviCust:* "you can also place an ncp more than once on the board", so a placed program's card stays pickable,
+      with how many are placed at its corner.
+    - *Patch cards* are their printed cards, three across, their effects and bugs under each.
+    - *Auto battle's* places are three across, each with its chip's picture.
+    - *Party:* a card for each partner; the navis, a face each, are over the programs always, so that a partner is changed
+      without leaving its programs.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2425,32 +2437,25 @@ DUPLICATE and DELETE.
   them); the editor opens on NAVI every time, whichever tab was last used (the user: "don't remember the tab"). With a navi other than MegaMan the last three stay in place, greyed, and keep their contents: the build's file
   keeps MegaMan's NaviCust, cards and auto battle data aside, outside the side it hands to a match (the rules
   refuse a NaviCust on a navi that compiles none), and puts them back when MegaMan is chosen again.
-- **Navi:** the game's navis as a grid of cards (140 tall); the chosen one's HP and element beside it (no charge
-  shot: no game's content names a navi's, and the user chose to leave it out), the face the round starts it with. No
-  strip (§2.66: the user, "i don't like having an info thing on the navi view, it's redundant"). Under them, one
-  after the other (§2.63): in EXE4 and EXE5 MegaMan's Light or Dark, a segmented control (LIGHT | DARK) as tall as
-  the editor's rows (EXE6's choice of MegaMan is cards of the grid instead: MegaMan, GBeast, FBeast and Link
-  MegaMan, §2.106); the selector of the build's forms (§2.60, §2.61): EXE6's Beast Out (BEAST OUT: GBeast and
-  FBeast side by side under their versions' heads) and Crosses, EXE4's and EXE5's souls, each fact's heading with its
-  count (in the error red where it has a problem) over its forms' rows grouped by version. The note,
-  "NaviCust and patch cards are MegaMan only.", is for another navi alone, on the problems' line where it says
-  nothing (§2.85). Nothing there moves when a
-  problem appears (§2.65, §2.66): a fact's heading in the error red, a chosen form's name a problem is about in it
-  (in a mix of versions, every form of each version the build has), "Not allowed" in the error red at the end of a
-  form's row the ruleset holds back (it isn't put in, and ALL leaves it out; one the build has can be taken out,
-  §2.68; a navi it holds back is dimmed, "Not allowed" at its card's top, and isn't chosen), and on a line kept
-  under the navi's facts (HP, element; §2.70), in the same place whatever the selector holds, what the build's
-  problems have against the form under the cursor or the pointer, else against the navi, the ruleset's among them
-  (the problem's mark, the first and " ·
-  +n more"). A list of forms (Crosses, souls; not the Beast Out, one always chosen) has ALL and NONE at the right end
-  of each version's head, or of its heading where it shows no versions (§2.69): ALL puts that group's forms in, in
-  order, while the list has room, and refuses the rest; NONE takes them out; each one change, dim where it would do
-  nothing. The grid scrolls where it has more rows than its room. On a phone (§2.102) the panel is the tab's width, as
-  tall as what it shows up to the room the ruleset's select and EDIT and PRACTICE leave under it; the selector's rows
-  are one to a row, their names whole (EXE6's GBeast and FBeast one over the other), and scroll in the panel where
-  they don't fit; the fault line is a desktop's. The grid is a sheet from the bottom, the cards three to a row under
-  NAVI, which the navi's card (its face and facts, an arrow at its name's end as a select has) opens; a navi chosen,
-  a tap on the shade or Back shuts it.
+- **Navi** (§2.110): at the left, framed, the build's navi: its name, its HP and element (no charge shot: no game's
+  content names a navi's, and the user chose to leave it out), its art going into the ground at a slant. No strip (§2.66:
+  the user, "i don't like having an info thing on the navi view, it's redundant"). Under it (§2.63): in EXE4 and EXE5
+  MegaMan's Light or Dark side by side (EXE6's choice of MegaMan is cards of the grid instead: MegaMan, GBeast, FBeast and
+  Link MegaMan, §2.106); the build's forms (§2.60, §2.61): EXE6's Beast Out and Crosses, EXE4's and EXE5's souls, each
+  fact's heading with its count (in the error red where it has a problem) over its forms' tiles: a check mark, the name,
+  the form's art, in color where the build has it. Two versions' are a column each under their names; else two to a row.
+  Nothing there moves when a problem appears (§2.65, §2.66): a fact's heading in the error red, a chosen form's name a
+  problem is about in it (in a mix of versions, every form of each version the build has), "Not allowed" under the name of
+  one the ruleset holds back (it isn't put in, and ALL leaves it out; one the build has can be taken out, §2.68), and on a
+  line kept under the navi (§2.70) what the build's problems have against the form under the cursor or the pointer, else
+  against the navi; where nothing is wrong, for another navi alone, "NaviCust and patch cards are MegaMan only." (§2.85).
+  A list of forms (Crosses, souls; not the Beast Out, one always chosen) has ALL and NONE at the right end of each
+  version's head, or of its heading where it shows no versions (§2.69): ALL puts that group's forms in, in order, while the
+  list has room, and refuses the rest; NONE takes them out; each one change, dim where it would do nothing. At the right
+  the game's navis, a card each: its name over its art, a check at the build's; one the ruleset holds back is dim, "Not
+  allowed" at its corner, and isn't chosen. On a phone (§2.102) the build's navi has the page, over the ruleset's select,
+  EDIT and PRACTICE, and pressed it opens the navis as a sheet, three across; a navi chosen, a tap on the shade or Back
+  shuts it. Sideways the two are side by side.
 - **Folder** (§2.11 to §2.14): a strip at the right, over the library, describes the chip under the cursor from either pane (its
   art, name and code, the game's description, element, class, MB, attack, how many are in the folder). At the left,
   the page's whole height:
@@ -2470,22 +2475,17 @@ DUPLICATE and DELETE.
   against the entry described (an empty one: the folder's size; a version's Giga chip in a build that mixes versions
   under one version per build: the mix, of which every such chip, form and card variant has its name red); an entry a
   problem is about has its name in the error red.
-- **NaviCust** (§2.10, §2.26, §2.64): a strip at the right, over the list and the effects, describes the program under the cursor (or the
-  pointer, on a row of the list): its compressed shape then its whole one over COMPRESSED and UNCOMPRESSED (a
-  program of one shape, that one with no word; §2.65), its name in its color, the game's words (the user: "you
-  should show ncp descriptions") and its colors; the board framed at the left with a key under it; PROGRAMS, an
-  open list, in the middle, each program once (in its color chosen, a cross if a plus part; its chosen color's part
-  Placed, Placed ×2 where more than one copy is, In hand, Out of bounds or, where none is placed, Not allowed in the
-  error red, the row dimmed (the ruleset holds it back: it isn't taken, the strip saying so; a copy a
-  build has placed all the same is red, §2.68); then at the row's right edge
-  its colors as small boxes where it has more than one, Left and Right choosing, a click or a tap choosing it alone (§2.72); its name in the error red where a placed copy has a problem, which the strip
-  says of the program it describes, §2.66; a phone's line under the key and its sheet's title's line), and CLEAR at
-  the right end of the board's pane's
-  header, NAVICUST (§2.72), which takes every placed program off the board, asked first (X; §2.71); after NAVICUST
-  the color bar, as the game's: its slots (the colors the game's rules place without a bug) each a color placed, in
-  the order placed, or empty, the colors past them spilling out of its frame (the color bug; §2.76); Effects and Bugs at
-  the right, what the NaviCust does and the bugs it brings
-  (not a patch card's). The command line is marked three ways: a line above and below its whole row that runs over
+- **NaviCust** (§2.10, §2.26, §2.64, §2.110): at the left, framed, the board, with the program in hand, or under the
+  cursor or the pointer, beside or under it (its name, the game's words: the user, "you should show ncp descriptions";
+  why it can't be put down, or what the build's problems have against it), then Effects and Bugs, what the NaviCust does
+  and the bugs it brings (not a patch card's). NAVICUST, the header, has after it the color bar, as the game's: its slots
+  (the colors the game's rules place without a bug) each a color placed, in the order placed, or empty, the colors past
+  them spilling out of its frame (the color bug; §2.76), and at its end CLEAR (§2.72), which takes every placed program off
+  the board, asked first (X; §2.71). At the right the programs, a card each: its color at its edge, its shape as it is taken
+  (compressed where it compresses) and small its other one, its name, what it does, its colors as small boxes where it has
+  more than one, how many are placed at its corner; C chooses the color of the card under the cursor (§2.72). One the
+  ruleset holds back is dim and says "Not allowed" (§2.68); its name is in the error red where a placed copy has a problem
+  (§2.66). They are searched, and sorted by the library's order, the name, the color or the size. The command line is marked three ways: a line above and below its whole row that runs over
   placed pieces, an arrow at each end outside the grid, and a tint in its empty cells. EXE6's board has a white
   outline at its edge, a hatched ring outside it, and no cells at the corners. Arrows move the piece in hand, A and
   S turn it, C compresses or uncompresses it (in place, turned as it is: "rotating the ncp on compression is so
@@ -2506,29 +2506,19 @@ DUPLICATE and DELETE.
   bottom: a program taken shuts it, the piece in hand over the board; with a piece in hand the button is PUT AWAY,
   and the buttons that turn the piece and compress it come before it in its row (§2.104; sideways in the column beside
   the board).
-- **Patch cards** (§2.19, §2.20, §2.64): the folder's shape. EXE5 and EXE6: the installed cards in order in the
-  framed panel, rows as the folder's (number, name, its version's mark, MB), Cards and MB used in its header (a phone's
-  with what the game's rules have against the cards after them) and CLEAR at its right end, which takes every card
-  out (EXE4: empties every slot), asked first (X; §2.71); in three columns as the NaviCust's (the user, 2026-10-18:
-  "should patch cards have effects and bugs on the right side just like navicust?"): the cards, the library (its
-  title over its search, sort and direction) and at the right what the cards add up to, Effects over Bugs, the
-  NaviCust tab's panels (on a phone a line each under the cards); the library's rows the same, with their note ("Not allowed" in the
-  error red, greyed, where the ruleset holds the card or its variant back: it isn't put in nor chosen, §2.68); the
-  strip, over the library and the effects,
-  lays the card under the cursor (or the pointer) out: its lines in its two groups, Parameter then Ability, bug
-  lines purple, and under its facts why a library's card can't go in ("Needs 70 MB") or wasn't put in (§2.66); an
-  installed card a problem is about (a version's variant in a build that mixes versions, one held back) has its name
-  in the error red, and what the build's problems have against it (the mix, the cards' MB past the list's, MB in the
-  error red) is said, where nothing was refused, in the strip, under the facts of the card it describes (a phone's after
-  the counts). Where the game is loaded from the Legacy Collection installed, the strip starts with
-  the card as it was printed (in Japanese, the collection's scan; no setting), and a click on it shows it large over the
-  window until a click, a key or a button. The strip is the card's name, facts and problem in one column, then the two groups,
-  so a group's lines never run under it. EXE4:
-  six slots
-  named 0A to 0F, each with its card or Empty. A card belongs in one slot, which its library row names, and Enter
-  puts it there, in place of the card that slot held; so does a drag of it onto the slots, and a slot's card dragged
-  onto the library is taken out (it can move to no other slot). A two-part card says where its other half must be; a card
-  shows its effect and the bugs it adds to or clears.
+- **Patch cards** (§2.19, §2.20, §2.64, §2.110): at the left, framed, the installed cards in their order, each with its
+  printed card going into the ground at a slant, its name, its effects and its bugs (purple) and its MB; over them the MB
+  used against the limit, a bar of it, and CLEAR, which takes every card out (EXE4: empties every slot), asked first (X;
+  §2.71); under them what the cards add up to, Effects and Bugs. At the right the library, the cards as they were printed
+  (in Japanese, the Legacy Collection's scans; no setting; a game loaded without the collection has cards of words alone),
+  each with its name, MB, effects and bugs under it, "Installed" at its corner. A mark on a card the pointer is on shows it large
+  over the window until a click, a key or a button. One that can't go in is dim and says why in the error red ("Needs 70
+  MB"; "Not allowed", §2.68). An installed card a problem is about (a version's variant in a build that mixes versions, one
+  held back) has its name in the error red, and what the build's problems have against it is said in the header (§2.66).
+  EXE4: six slots named 0A to 0F, each with its card or Empty, and no MB. A card belongs in one slot, which its library
+  card names, and Enter puts it there, in place of the card that slot held; so does a drag of it onto the slots, and a
+  slot's card dragged onto the library is taken out (it can move to no other slot). On a phone the installed cards have the
+  page and the library is a sheet, two across.
 - **The mouse on the build's lists** (§2.37, §2.38, §2.64): the pointer on a row shows what it holds in the strip,
   the focus staying where it is; a click marks a row (a folder's entry, a patch card or slot, an
   auto battle place) and removes nothing; a right click takes out what it holds; a row
@@ -2540,17 +2530,29 @@ DUPLICATE and DELETE.
   on (EXE4: in its own slot, wherever over the slots), refused as a click is; elsewhere, nothing. On a phone, a tap
   opens the library's sheet (its REMOVE takes out) and a held touch drags, to reorder only; the sheet's rows aren't
   dragged.
-- **Auto battle** (EXE4, EXE5): the same shape, its places grouped under their lists in the framed panel, CLEAR at
-  its header's right end emptying every place, asked first (X; §2.71; a phone's at the right end of its problem line). The
+- **Auto battle** (EXE4, EXE5; §2.110): at the left, framed, its places under their lists' names, three across (a phone's
+  two), each its chip's picture and name or, empty, its number, how many of a list's are filled at its line's end; CLEAR at
+  the header's right end empties every place, asked first (X; §2.71). At the right the chip under the cursor or the pointer
+  (its picture, name, the game's words, element, class, MB, attack), and the library, the Folder's cards, with how many places
+  hold each. On a phone the places have the page, and one tapped opens the library as a sheet. The
   library offers what the place being filled can hold (§2.27): a Mega place the Mega chips, the Giga place the Giga
   chips, the Program Advance place the Program Advances (which no folder holds), any other place the chips a
   folder can hold. A Program Advance has no picture and no element, and none is shown ("program advances don't
-  have elements or chip art, so don't show those"). A chip of another class in one of those three lists (a build or save made by hand) is a
+  have elements or chip art, so don't show those"): its card is its name and damage. A chip of another class in one of those three lists (a build or save made by hand) is a
   problem of the build, shown as any other: its place's name in the error red, and the strip says why of
   the place it describes ("Cannon can't be in the Mega list"; §2.66; a phone's, a line of its own over the places).
   The ruleset's AUTO BATTLE category holds chips back here apart from the folder's Chips (§2.68): a library row of one
   is greyed and says "Not allowed", and it isn't put in (its row shakes, the strip says so); a build that holds one
   all the same has each place of it red, the strip saying it.
+
+- **Party** (EXE5; §2.110): at the left, framed, a card for each partner: its art, its name with its version's mark, HP, Attack
+  and Special chip attack (cyan where its programs raise them) and its element, its PartyCust gauge, its programs with their
+  slots, and an Empty line while it takes more; an Empty card for each place the party has no partner in. CLEAR takes every
+  partner out, asked first. At the right PARTNER, the navis, a face each, the marked partner's lit, one in the party or not
+  allowed dim, the name of the one under the cursor or the pointer (and why it can't be the partner) over them; under them
+  the programs for the marked partner, with its slots free: its color at its edge, its name, what it does, its slots, and
+  "Needs 7 slots" or "Not allowed" where it can't go in. A navi picked takes the marked partner's place, its programs going
+  with the one it replaces. On a phone the partners have the page, and one tapped opens the navis and programs as a sheet.
 
 ### Replays
 - **The tabs:** REPLAYS and QUEUE (§2.91) over the list.

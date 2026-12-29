@@ -424,6 +424,12 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
             shot(&mut add, "folder-opened", Pair::None);
             return build_tabs::folder(&mut add, &shot, size == "phone");
         }
+        // (`navi`: its Navi tab.)
+        Ok("navi") => {
+            add(SETTLE * 30, Box::new(|_, _, _| {}));
+            build_tabs::open_build(&mut add);
+            return build_tabs::navi(&mut add, &shot, size == "phone");
+        }
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),
         Ok("keys") => return confirm_keys::steps(&mut add, &shot),
@@ -542,9 +548,11 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     taking.set(walks("builds"));
     builds::steps(&mut add, &shot, lang, size);
     taking.set(walks("build-tabs"));
+    add(SETTLE * 30, Box::new(|_, _, _| {}));
     build_tabs::steps(&mut add, &shot, lang, size);
     // (The Party tab, `party`: a game without one passes it by.)
     taking.set(walks("party"));
+    add(SETTLE * 30, Box::new(|_, _, _| {}));
     build_tabs::party_steps(&mut add, &shot, lang, size);
 
     // Play, with a second player (its own steps: `screens/play/tour.rs`).
@@ -1036,6 +1044,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
     taking.set(walks("builds"));
     builds::motion(&mut add, &burst);
     taking.set(walks("build-tabs"));
+    add(SETTLE * 30, Box::new(|_, _, _| {}));
     build_tabs::motion(&mut add, &burst);
     // The lobby's set pieces, with a second player (`screens/play/tour.rs`).
     taking.set(walks("play"));
