@@ -363,6 +363,10 @@ pub struct BattleAudio {
 /// under the games' own music, which leaves theirs room for the sound effects.
 const REMIX_GAIN: f32 = 1.4;
 
+/// The tempo at which a remix keeps up with the driver, for each of its steps a frame: a step is a beat a minute at 60
+/// frames a second, and the console's are fewer (a frame is 4389/8 samples).
+const PACE: f64 = SAMPLE_RATE as f64 / (4389.0 / 8.0) / 60.0 * (192.0 / nettai_remix::player::UPDATE_RATE);
+
 /// A bank's remixes, for [`BattleAudio::set_remixes`].
 pub type BankRemixes = (Arc<SoundBank>, Arc<Remixes>);
 
@@ -371,8 +375,6 @@ pub type BankRemixes = (Arc<SoundBank>, Arc<Remixes>);
 struct Remixed {
     song: SongId,
     player: nettai_remix::Player,
-    /// The game's own volume for the music ([`Request::Volume`]), 0x100: full.
-    volume: u16,
 }
 
 /// `driver` at the host's levels, the music's and the effects'
@@ -395,12 +397,22 @@ struct BankSound {
     /// The music playing, if it is a remix: the driver plays the song it is of
     /// along with it, unheard.
     remixed: Option<Remixed>,
+    asked: Asked,
 }
+
+/// What the game has asked of the music playing, beside its song and tempo: its pitch and volume, 0 and 0x100 as written.
+#[derive(Clone, Copy)]
+struct Asked {
+    pitch: i16,
+    volume: u16,
+}
+
+const AS_WRITTEN: Asked = Asked { pitch: 0, volume: 0x100 };
 
 impl BankSound {
     fn new(bank: Arc<SoundBank>, remixes: &[BankRemixes]) -> BankSound {
         let remixes = remixes.iter().find(|(b, _)| Arc::ptr_eq(b, &bank)).map(|(_, r)| r.clone());
-        BankSound { driver: Driver::new(bank), calls: SoundCalls::new(), queue: Vec::new(), remixes, remixed: None }
+        BankSound { driver: Driver::new(bank), calls: SoundCalls::new(), queue: Vec::new(), remixes, remixed: None, asked: AS_WRITTEN }
     }
 
     /// The host's levels: the driver's own music silent under a remix.
@@ -408,26 +420,58 @@ impl BankSound {
         leveled(&mut self.driver, (if self.remixed.is_some() { 0.0 } else { music }, effects));
     }
 
+    /// `song`'s remix from its start, if it has one.
+    fn remix(&self, song: SongId) -> Option<Remixed> {
+        let remixes = self.remixes.as_ref()?;
+        let sequence = remixes.songs.get(&song.0)?.clone();
+        Some(Remixed { song, player: nettai_remix::Player::new(remixes.bank.clone(), sequence, SAMPLE_RATE) })
+    }
+
+    /// The remix at the driver's own pace, which the game's tempo for it is in, and at the game's pitch: the two stay at one
+    /// place in the song.
+    fn follow(&mut self) {
+        if let Some(remixed) = &mut self.remixed {
+            let step = self.driver.player(MUSIC_PLAYER).map_or(0, |p| p.tempo_step());
+            remixed.player.set_tempo(step as f64 * PACE);
+            remixed.player.set_pitch(self.asked.pitch as f32 / 256.0);
+        }
+    }
+
     /// `request`, to the driver and to the remix that plays its music.
     fn apply(&mut self, request: Request, levels: (f32, f32)) {
         request.apply(&mut self.driver);
         match request {
             Request::Start(song) if self.driver.bank().song(song).is_some_and(|s| s.player == MUSIC_PLAYER) => {
-                let remix = self.remixes.as_ref().and_then(|r| Some((r.bank.clone(), r.songs.get(&song.0)?.clone())));
-                self.remixed = remix.map(|(bank, sequence)| Remixed { song, player: nettai_remix::Player::new(bank, sequence, SAMPLE_RATE), volume: 0x100 });
+                self.remixed = self.remix(song);
+                self.asked = AS_WRITTEN;
                 self.level(levels);
             }
             Request::Stop(song) if self.remixed.as_ref().is_some_and(|r| r.song == song) => self.remixed = None,
             Request::StopAll => self.remixed = None,
+            Request::Pitch { player: MUSIC_PLAYER, pitch, .. } => self.asked.pitch = pitch,
+            Request::Volume { player: MUSIC_PLAYER, volume, .. } => self.asked.volume = volume,
             _ => {}
         }
-        let Some(remixed) = &mut self.remixed else { return };
-        match request {
-            Request::Tempo { player: MUSIC_PLAYER, tempo } => remixed.player.set_tempo_scale(tempo as f32 / 256.0),
-            Request::Pitch { player: MUSIC_PLAYER, pitch, .. } => remixed.player.set_pitch(pitch as f32 / 256.0),
-            Request::Volume { player: MUSIC_PLAYER, volume, .. } => remixed.volume = volume,
-            _ => {}
+        self.follow();
+    }
+
+    /// Play the bank's music as `remixes` has it from now on: the song playing goes on from where it is. (The driver
+    /// plays it either way, so where it is, is the driver's.)
+    fn set_remixes(&mut self, remixes: Option<Arc<Remixes>>, levels: (f32, f32)) {
+        self.remixes = remixes;
+        let playing = self.driver.player(MUSIC_PLAYER).filter(|p| p.is_playing());
+        let (song, clock) = (playing.and_then(|p| p.song()), playing.map_or(0, |p| p.clock()));
+        let remixed = song.and_then(|song| self.remix(song));
+        if remixed.is_some() == self.remixed.is_some() {
+            return;
         }
+        self.remixed = remixed;
+        self.follow();
+        if let Some(remixed) = &mut self.remixed {
+            // (The driver's last tick is done; the remix's own second half of it is to come.)
+            remixed.player.skip((clock * nettai_remix::TICKS).saturating_sub(1));
+        }
+        self.level(levels);
     }
 }
 
@@ -596,24 +640,13 @@ impl BattleAudio {
     /// Play the music of `remixes`' banks as remixed there; a song without a
     /// remix, or a bank not among them, plays as the game has it. The sound
     /// effects are always the game's. The music playing now, where this changes
-    /// it, starts again from its beginning (the low-HP switch kept on).
+    /// it, goes on from the same place in the song.
     pub fn set_remixes(&mut self, remixes: Vec<BankRemixes>) {
         for p in &mut self.banks {
-            p.remixes = remixes.iter().find(|(b, _)| Arc::ptr_eq(b, p.driver.bank())).map(|(_, r)| r.clone());
+            let own = remixes.iter().find(|(b, _)| Arc::ptr_eq(b, p.driver.bank())).map(|(_, r)| r.clone());
+            p.set_remixes(own, self.levels);
         }
         self.remixes = remixes;
-        let Some(at) = self.music else { return };
-        let p = &self.banks[at];
-        let song = p.calls.music;
-        let remixed = p.remixes.as_ref().is_some_and(|r| r.songs.contains_key(&song));
-        if song == NO_INDICATOR || song == NO_MUSIC.0 || remixed == p.remixed.is_some() {
-            return;
-        }
-        let mut again = vec![Request::Start(SongId(song))];
-        if self.pinch {
-            self.banks[at].calls.requests(SoundCue::Pinch(true), &mut again);
-        }
-        self.queue(at, again);
     }
 
     /// Mix every bank's Direct Sound as `mixer` says from the next frame on
@@ -697,6 +730,7 @@ impl BattleAudio {
         let start = out.len();
         for (i, p) in self.banks.iter_mut().enumerate() {
             p.driver.step_frame();
+            p.follow();
             // (What was asked for in the frame before: the calls queued since run after it.)
             let queue = std::mem::take(&mut p.queue);
             if i == 0 {
@@ -710,7 +744,7 @@ impl BattleAudio {
                 }
             }
             if let Some(remixed) = &mut p.remixed {
-                let gain = REMIX_GAIN * self.levels.0.clamp(0.0, 1.0) * remixed.volume as f32 / 256.0;
+                let gain = REMIX_GAIN * self.levels.0.clamp(0.0, 1.0) * p.asked.volume as f32 / 256.0;
                 remixed.player.mix(&mut out[start..], gain);
             }
             for r in queue {

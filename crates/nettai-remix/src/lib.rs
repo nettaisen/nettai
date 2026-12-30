@@ -35,6 +35,7 @@ pub use arrange::{arrange, arrange_named};
 pub use bank::Bank;
 pub use player::Player;
 pub use recipe::Recipe;
+pub use score::TICKS;
 pub use seq::Sequence;
 
 use std::collections::HashMap;

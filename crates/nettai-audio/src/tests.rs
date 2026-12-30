@@ -427,7 +427,7 @@ fn remixes(song: SoundId) -> Arc<Remixes> {
     let region = nettai_remix::bank::Region { source: nettai_remix::bank::Source::Square { duty: 3 }, base_key: 60, envelope, pan: 64 };
     let square = nettai_remix::bank::Instrument { low: 0, regions: vec![(127, region)] };
     let track = nettai_remix::seq::Track {
-        commands: vec![Ds::Tempo(120), Ds::LoopStart(0), Ds::Note { key: 60, velocity: 127, length: 96 }, Ds::LoopEnd],
+        commands: vec![Ds::Tempo(150), Ds::LoopStart(0), Ds::Note { key: 60, velocity: 127, length: 96 }, Ds::LoopEnd],
     };
     let bank = nettai_remix::Bank { instruments: vec![Some(square)], waves: vec![] };
     let sequence = nettai_remix::Sequence { volume: 127, tracks: vec![track] };
@@ -530,4 +530,32 @@ fn remixes_given_or_taken_are_heard_at_once() {
     heard(&mut audio);
     audio.set_remixes(vec![(bank.clone(), remixes(VIRUS_BATTLE))]);
     assert!(loudest(&heard(&mut audio).0) < SILENCE, "stopped music stays stopped");
+}
+
+#[test]
+fn a_song_goes_on_from_its_place_as_remixes_change() {
+    let bank = bank();
+    let own = || BattleAudio::new(bank.clone(), Songs::numbers(bank.songs.len()));
+    let given = || vec![(bank.clone(), remixes(VIRUS_BATTLE))];
+    let (mut game, mut whole, mut switched) = (own(), remixed(&bank), own());
+    let all = |f: &dyn Fn(&mut BattleAudio), of: [&mut BattleAudio; 3]| of.into_iter().for_each(f);
+    all(
+        &|a| {
+            a.handle(&[SoundCue::Music(VIRUS_BATTLE), SoundCue::Pinch(true)]);
+            // (Long enough that two clocks would come apart.)
+            (0..240).for_each(|_| drop(heard(a)));
+        },
+        [&mut game, &mut whole, &mut switched],
+    );
+    let place = |a: &BattleAudio| a.banks[0].remixed.as_ref().expect("a remix").player.ticks();
+    switched.set_remixes(given());
+    let (at, of) = (place(&switched), place(&whole));
+    assert!(at.abs_diff(of) <= 4, "the remix is where it would be: {at} ticks, not {of}");
+    let (_, pitch) = heard(&mut switched);
+    assert_eq!(pitch, heard(&mut whole).1, "at the low-HP pitch");
+    // And back: the game's own as if it had never been away.
+    switched.set_remixes(Vec::new());
+    heard(&mut game);
+    all(&|a| drop(heard(a)), [&mut game, &mut whole, &mut switched]);
+    assert_eq!(heard(&mut switched).0, heard(&mut game).0);
 }

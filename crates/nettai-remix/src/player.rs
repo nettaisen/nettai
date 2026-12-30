@@ -5,17 +5,19 @@
 //! channels and no interpolation.
 
 use crate::bank::{Bank, Envelope, Region, Source, Wave};
-use crate::seq::{Command, Sequence};
+use crate::seq::{Command, QUARTER, Sequence};
 use std::sync::Arc;
 
 /// The driver's updates a second: the DS's bus clock by its timer.
 pub const UPDATE_RATE: f64 = 33_513_982.0 / (64.0 * 2728.0);
 /// The tempo counter's worth of a tick.
-const TICK: u32 = 240;
+const TICK: f64 = 240.0;
 /// Silence, in the driver's tenths of a decibel.
 const SILENT: i32 = -723;
 /// Commands a track runs in one tick before it is taken to be stuck.
 const STUCK: usize = 100_000;
+/// How much of what [`Player::skip`] passes is played, unheard, for the notes that still sound after it: eight bars.
+const WARM: u32 = 8 * 4 * QUARTER;
 /// Voices at once; more, and the quietest gives way.
 const VOICES: usize = 64;
 
@@ -167,12 +169,14 @@ pub struct Player {
     voices: Vec<Voice>,
     tempo: u16,
     main_volume: u8,
-    counter: u32,
+    counter: f64,
+    /// Ticks played.
+    ticks: u32,
     /// Samples until the next update.
     until_update: f64,
-    /// The host's: tempo and pitch (semitones) over the sequence's own, and
-    /// a track of its own to hear.
-    tempo_scale: f32,
+    /// The host's: a tempo in place of the sequence's, a pitch (semitones) over
+    /// its own, and a track of its own to hear.
+    host_tempo: Option<f64>,
     pitch: f32,
     solo: Option<usize>,
 }
@@ -188,9 +192,10 @@ impl Player {
             voices: Vec::new(),
             tempo: 120,
             main_volume: 127,
-            counter: 0,
+            counter: 0.0,
+            ticks: 0,
             until_update: 0.0,
-            tempo_scale: 1.0,
+            host_tempo: None,
             pitch: 0.0,
             solo: None,
         }
@@ -200,9 +205,9 @@ impl Player {
         &self.sequence
     }
 
-    /// Play this many times as fast as the sequence says.
-    pub fn set_tempo_scale(&mut self, scale: f32) {
-        self.tempo_scale = scale;
+    /// Play at this tempo, in beats a minute, whatever the sequence says.
+    pub fn set_tempo(&mut self, tempo: f64) {
+        self.host_tempo = Some(tempo);
     }
 
     /// Play this many semitones above the sequence's pitch.
@@ -236,6 +241,52 @@ impl Player {
         }
     }
 
+    /// Ticks played since the start.
+    pub fn ticks(&self) -> u32 {
+        self.ticks
+    }
+
+    /// Go `ticks` on, as if they had been played: what sounds then is as far along as it would be.
+    pub fn skip(&mut self, ticks: u32) {
+        let bare = ticks.saturating_sub(WARM);
+        // (No track's notes: the commands alone.)
+        let solo = self.solo.replace(usize::MAX);
+        (0..bare).for_each(|_| self.tick());
+        self.solo = solo;
+        let samples = self.rate / UPDATE_RATE;
+        let mut left = ticks - bare;
+        while left > 0 {
+            left = left.saturating_sub(self.update());
+            self.aim(samples as usize, 1.0);
+            self.pass(samples);
+        }
+        self.until_update = 0.0;
+    }
+
+    /// The voices `samples` on, unheard.
+    fn pass(&mut self, samples: f64) {
+        for v in &mut self.voices {
+            match &mut v.oscillator {
+                Oscillator::Wave { wave, at } => {
+                    let wave = &self.bank.waves[*wave];
+                    *at += v.ratio * wave.rate as f64 / self.rate * samples;
+                    if sample(wave, at).is_none() {
+                        v.level = SILENT * 128;
+                        v.phase = Phase::Release;
+                    }
+                }
+                Oscillator::Square { phase, .. } => {
+                    let step = v.ratio * 440.0 * 2f64.powf((v.region.base_key as f64 - 69.0) / 12.0) / self.rate;
+                    *phase = (*phase + step * samples).fract();
+                }
+                // (Noise is noise.)
+                Oscillator::Noise { .. } => {}
+            }
+            // (Its level is the next update's at once.)
+            v.fresh = true;
+        }
+    }
+
     /// Add the next samples (left, right) to `out`, at `gain`.
     pub fn mix(&mut self, out: &mut [[f32; 2]], gain: f32) {
         let mut done = 0;
@@ -252,19 +303,21 @@ impl Player {
         }
     }
 
-    fn update(&mut self) {
+    /// One update: how many ticks it ran.
+    fn update(&mut self) -> u32 {
         for v in &mut self.voices {
             v.update();
         }
         self.voices.retain(|v| v.level > SILENT * 128 || v.phase == Phase::Attack);
-        self.counter += (self.tempo as f32 * self.tempo_scale).round() as u32;
-        while self.counter >= TICK {
-            self.counter -= TICK;
-            self.tick();
-        }
+        self.counter += self.host_tempo.unwrap_or(self.tempo as f64);
+        let ticks = (self.counter / TICK) as u32;
+        self.counter %= TICK;
+        (0..ticks).for_each(|_| self.tick());
+        ticks
     }
 
     fn tick(&mut self) {
+        self.ticks += 1;
         for v in &mut self.voices {
             if v.slide_by_tick && v.slide_at < v.slide_length {
                 v.slide_at += 1;

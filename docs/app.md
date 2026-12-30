@@ -299,7 +299,9 @@ What plays each part is the game's content's (`remix.toml`, docs/content.md); it
 wanted (some 2 ms a game) and given to whatever makes sound from its bank (`BattleAudio::set_remixes`): battles, the
 replay viewer and its index, exported videos, the title music. A song with no arrangement, and every sound effect, is the
 game's own.
-In Settings the title music changes at once, from its beginning.
+In Settings, and in a battle's menu, the music playing changes at once and goes on from the same place in the song: the
+game's own plays on unheard under a remix, and a remix turned on is run to where that is (`BattleAudio::set_remixes`,
+`nettai_remix::Player::skip`).
 
 **A party battle's party** (`battle/party.rs`, nettai-frontend's `party`; EXE5 DS's bottom screen, its party panel:
 docs/design/exe5ds-map.md §4.2). Where the player's side has partners, the window shows the party beside the battle, in

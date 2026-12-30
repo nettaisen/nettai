@@ -2037,7 +2037,7 @@ Each is settled unless the user changes it.
     - SETTINGS in the practice menu and the match menu was a list of its own that new settings weren't added to. It is the
       Settings screen's own rows now (`SettingsRows`), in the same groups, General to Online, without their notes. The rest
       has its page, CONTROLS, with Mouse and touch at its foot in the Classic layout; About is the Settings screen's alone.
-    - Each changes at once, 5DS-style music in the battle being played too. A name changed is the next match's.
+    - Each changes at once, 5DS-style music in the battle being played too, from the same place in the song. A name changed is the next match's.
 
 ## 3. Chosen where the user gave no answer
 
