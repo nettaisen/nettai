@@ -1329,7 +1329,14 @@ fn tick(b: &mut Battle, r: ObjectRef) {
         b.rules_navi_tick(side, r);
     }
     intake::collect_hits(b, r);
+    let own_tick_first = b.game_rules().own_tick_before_status;
+    if own_tick_first {
+        own_tick(b, r);
+    }
     status::update(b, r);
+    if !own_tick_first {
+        own_tick(b, r);
+    }
     per_form_tick(b, r);
     tick_cooldowns(b, r);
     full_synchro_effect(b, r);
@@ -1405,21 +1412,25 @@ fn palette_pick(b: &mut Battle, r: ObjectRef) -> u8 {
     palette
 }
 
-/// `off_80EA93C[AIIndex]`: the per-form tick hook, which only MegaMan's
-/// and ChargeMan's actor records have (`sub_80F0608`): the Fire chip's
-/// charge for a navi or a form that has one (ChargeMan's limit by his
-/// level, `byte_802136D`: the navi's `fire_charge`; ChargeCross's 100:
-/// the form's), and the height clamp of a navi that changes form.
-fn per_form_tick(b: &mut Battle, r: ObjectRef) {
-    // The form's own part (EXE5's MegaMan's routine, 0x080F04CE: by soul),
-    // or the navi's own, for one that doesn't change form (EXE5's
-    // GyroMan's, 0x080F09EC: the table's entry for his AI index).
+/// The per-form tick hook's part of the game's content: the form's own (EXE5's
+/// MegaMan's routine, 0x080F04CE: by soul), or the navi's own, for one that
+/// doesn't change form (EXE5's GyroMan's, 0x080F09EC: the table's entry for
+/// his AI index).
+fn own_tick(b: &mut Battle, r: ObjectRef) {
     let (navi, form) = (stats(b, r).navi, stats(b, r).form);
     let own = if is_megaman(b, r) { b.content.defs.form(form).tick } else { b.content.defs.navi(navi).tick };
     if let Some(f) = own {
         crate::behavior::call_hook(b, f, nettai_content_api::HookCall::FormNavi { navi: r });
     }
-    // (EXE5's runs none of the rest: the status rules' `form_tick`.)
+}
+
+/// `off_80EA93C[AIIndex]`: the per-form tick hook, which only MegaMan's
+/// and ChargeMan's actor records have (`sub_80F0608`): the Fire chip's
+/// charge for a navi or a form that has one (ChargeMan's limit by his
+/// level, `byte_802136D`: the navi's `fire_charge`; ChargeCross's 100:
+/// the form's), and the height clamp of a navi that changes form. (EXE5's
+/// and EXE4's run none of it: the status rules' `form_tick`.)
+fn per_form_tick(b: &mut Battle, r: ObjectRef) {
     if !b.game_rules().form_tick {
         return;
     }

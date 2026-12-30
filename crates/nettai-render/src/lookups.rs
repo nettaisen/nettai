@@ -285,10 +285,11 @@ pub fn mugshot<'a>(graphics: &Graphics<'a>, c: &Content, id: MugshotId, problems
     face
 }
 
-/// A link navi's own face (its definition's mugshot): the picture and its
+/// A link navi's own face (its definition's mugshot; none for a navi its
+/// game drew none of, EXE4's others than MegaMan): the picture and its
 /// palettes (the second Full Synchro's).
 pub fn navi_face<'a>(graphics: &Graphics<'a>, c: &Content, navi: NaviHandle, problems: &mut Problems) -> Option<(&'a Tiles, &'a [Palette], u8)> {
-    let picture = c.navi(navi).mugshot.and_then(|m| graphics.mugshot(m));
+    let picture = graphics.mugshot(c.navi(navi).mugshot?);
     let face = picture.and_then(|n| graphics.bundle().hud.mugshot(n).map(|(t, p)| (t, p, n)));
     if problems.lookup(Lookup::NaviFace(navi)) && face.is_none() {
         problems.note(format!("navi {:?} has no mugshot in the game's graphics", c.defs.navi(navi).key));

@@ -2205,6 +2205,11 @@ pub struct Rules {
     /// table (0x080EB1E8) has none of it (rule section `status`), its
     /// MegaMan's routine being the forms' own (`FormDef::tick`).
     pub form_tick: bool,
+    /// The navi's or the form's own tick (`NaviDef::tick`,
+    /// `FormDef::tick`) runs before its statuses and its action, as EXE4's
+    /// does (0x080EAECC); none stated: after them, as EXE5's and EXE6's
+    /// (rule section `status`).
+    pub own_tick_before_status: bool,
     /// A form's weapon load leaves the B+Left special as the status reset
     /// loaded it (rule section `status`): EXE4's (0x0800BD48 in a soul sets
     /// only AIData +0x0C to +0x0F; +0x00 is the navi's, 0x0800D8C2, or the

@@ -3423,6 +3423,9 @@ export type NaviDef = {
     -- soul button offers).
     forms: { [string]: any }?,
     identity: Identity,
+    -- Its game's rules' fields (their `extends.navi`: EXE4's `held_flame`,
+    -- `shield`, ...; content/exe4/types.d.luau types them).
+    [string]: any,
     -- What a navi switch brings it with: its weapons, the rest of its
     -- fresh stats, and its HP after the change, by side.
     weapons: FormWeapons?,

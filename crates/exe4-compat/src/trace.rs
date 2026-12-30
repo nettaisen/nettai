@@ -905,10 +905,7 @@ pub fn navi_stats(content: &Content, compat: &Compat, s: &NaviStats) -> Result<E
     let navi_key = compat.navi_key(s.navi).ok_or_else(|| format!("navi {:#04x} has no key", s.navi))?;
     let navi = content.defs.navi_by_key(navi_key).ok_or_else(|| format!("the content has no {navi_key}"))?;
     let mut stats = EngineNaviStats::fresh(navi, content).ok_or_else(|| format!("{navi_key} has no fresh stats"))?;
-    let weapon = |n: u8| -> Result<WeaponHandle, String> {
-        let k = compat.weapon(n)?;
-        content.defs.weapon_by_key(&k).ok_or_else(|| format!("the content has no weapon {k}"))
-    };
+    let weapon = |n: u8| weapon(content, compat, n);
     let form = compat.form(s.soul).ok_or_else(|| format!("soul {}", s.soul))?;
     let form = content.defs.form_by_key(form).ok_or_else(|| format!("the content has no form {form}"))?;
     let first_barrier = match compat.barrier(s.aura)? {
@@ -1045,6 +1042,12 @@ fn compiled_bytes(v: [u8; 21], max_hp: u16) -> String {
     out.join(", ")
 }
 
+/// The content's weapon of an EXE4 weapon routine's number.
+fn weapon(content: &Content, compat: &Compat, n: u8) -> Result<WeaponHandle, String> {
+    let k = compat.weapon(n)?;
+    content.defs.weapon_by_key(&k).ok_or_else(|| format!("the content has no weapon {k}"))
+}
+
 /// A side's stats as EXE4's reload starts from them (0x08036CC0: the navi's
 /// fresh stats, keeping the mood, the sun and the light/dark value), with the save's
 /// HP and what the battle's start writes after the PET (the move lag's
@@ -1060,6 +1063,11 @@ pub fn reset(content: &Content, compat: &Compat, s: &NaviStats) -> Result<Engine
     stats.max_base_hp = s.max_base_hp;
     stats.hp = s.hp;
     stats.max_hp = s.max_base_hp;
+    // Another navi than MegaMan: the weapons the original gave him, MegaMan's, where the content's are his own.
+    if !content.navi(navi).changes_form() {
+        stats.weapons.buster = Some(weapon(content, compat, s.buster_weapon)?);
+        stats.weapons.charge_shot = Some(weapon(content, compat, s.charged_weapon)?);
+    }
     Ok(stats)
 }
 
@@ -1320,6 +1328,9 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
     let (ours, theirs) = shows(b.remote_telop.active || b.used_chip_for(r.local_side).is_some(), SECOND_BLOCK_TASK);
     check("second block", ours, theirs);
     if let (Some(id), true) = (b.banner_for(r.local_side), tasks & BANNER_TASK != 0) {
+        // (A deleted navi's own banner, where a netbattle of the original's shows MegaMan's, 0x080072C0.)
+        let deleted = [0, 1].map(|s| b.navi(s)).into_iter().any(|n| !n.changes_form() && n.lose_banner == id);
+        let id = b.content.form_changing_navi().filter(|_| deleted).map_or(id, |n| b.content.navi(n).lose_banner);
         let ours = b.content.assets.name(nettai_content_api::AssetKind::Banner, id.0).and_then(|n| compat.assets.banners.get(n).copied());
         let theirs = unhex(&banner.banner).ok().and_then(|x| x.get(1).copied());
         let show = |n: Option<u8>| n.map_or("none".to_string(), |n| format!("{n:#04x}"));
@@ -1370,13 +1381,21 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
         }
     }
     let entry_of =|o: nettai_battle::object::ObjectRef| compat.kinds.get(&b.content.defs.kind(b.objects.get(o).kind).key);
-    let entries: Vec<Option<&crate::KindEntry>> = b.objects.in_order().map(entry_of).collect();
-    // (Whether each object's owner, its first related object, is of a kind
-    // whose position is scratch.)
-    let owners_scratch: Vec<bool> = b
+    // (Another navi than MegaMan has the Full Synchro aura too, which the original gives MegaMan alone, 0x0800D98A.)
+    let order: Vec<_> = b
         .objects
         .in_order()
-        .map(|o| b.objects.get(o).related[0].and_then(entry_of).is_some_and(|k| k.scratch_position))
+        .filter(|&o| {
+            let x = b.objects.get(o);
+            !matches!(x.vars, nettai_battle::kinds::Vars::FullSynchroAura(_)) || b.navi(x.alliance as usize).changes_form()
+        })
+        .collect();
+    let entries: Vec<Option<&crate::KindEntry>> = order.iter().copied().map(entry_of).collect();
+    // (Whether each object's owner, its first related object, is of a kind
+    // whose position is scratch.)
+    let owners_scratch: Vec<bool> = order
+        .iter()
+        .map(|&o| b.objects.get(o).related[0].and_then(entry_of).is_some_and(|k| k.scratch_position))
         .collect();
     let panel_garbage = |i: usize| entries.get(i).copied().flatten().is_some_and(|k| k.scratch_panel);
     let skip = |i: usize, flags: u8| -> (bool, bool) {
@@ -1398,9 +1417,9 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
         }
     };
     type Fields = Vec<(&'static str, String)>;
-    let ours: Vec<Fields> = b
-        .objects
-        .in_order()
+    let ours: Vec<Fields> = order
+        .iter()
+        .copied()
         .enumerate()
         .map(|(i, o)| {
             let x = b.objects.get(o);
@@ -1442,7 +1461,6 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
             ]
         })
         .collect();
-    let order: Vec<_> = b.objects.in_order().collect();
     let theirs: Vec<Fields> = f
         .objects
         .iter()
