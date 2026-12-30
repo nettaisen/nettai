@@ -246,8 +246,8 @@ Damage words (0x080F24E0): balls 20·L | 20 << 16; lightning 20·L | 30 << 16.
 | 0x57 | Balls | Animation 7, eight of attack 0x70 (sprite 10-2E, missing). |
 
 **Hooks.** The init hook (0x0800DBAC) spawns actor 0x33 by his level and controller: his clouds, which are
-attacks 0x6A and their lightning 0x6F (actor 0x32 is his story enemy, not a cloud). Ported
-(navis/thunderman/clouds.luau).
+attacks 0x6A and their lightning 0x6F (actor 0x32 is his story enemy, not a cloud). Ported at EXE4.5's
+strength, without the lightning (navis/thunderman/clouds.luau, §9.7).
 
 ### 2.7 ProtoMan (navi 7; decoder 0x080F2FAC)
 
@@ -607,6 +607,15 @@ banner.
    code: worried, normal and Full Synchro, but no anger (0x0800D0FC and EXE4's 0x0800C560: MegaMan alone). EXE4.5's
    emotion window (0x08015640) is EXE4's too, with MegaMan's and the souls' faces alone, so the window is hidden for
    them. No Double Soul, dark chips or dark soul.
+6. **JunkMan's junk and MetalMan's gears:** EXE4.5's strength, not EXE4's. Its normal mode gives the junk the damage word
+   0x0080000A (0x0800EABA: 10 damage, a counter byte of 0x80) and always 120 ticks between two (0x0808DDC8), the junk's
+   own code being EXE4's; MetalMan's init there (0x0800EA5C) sets no gears. The controller-0 recordings of both are made on
+   ROMs patched to it (`gen_exe4.py`'s `navi_scenarios`).
+7. **ThunderMan's cloud:** EXE4.5's strength, not EXE4's. Its normal mode gives the cloud the damage word 0
+   (0x0800E9FE), so it does no damage and can't counter, but it still circles and still paralyzes for 90 ticks what it
+   touches (0x080A177C: status 16, no flinch). It is armed as it comes onto a panel and every 100 ticks on one, until it
+   touches something (0x080A17A8), and it never sends a bolt along a row or column (0x080A17EC). The controller-0
+   recordings are made on ROMs patched to it (`gen_exe4.py`'s `THUNDERMAN_CLOUDS`).
 
 Open: whether to port the decoders as AI (§6.2).
 
@@ -617,9 +626,11 @@ Open: whether to port the decoders as AI (§6.2).
 - **The navis:** `content/exe4/navis/<name>/init.luau`, all twelve, with what they share in `navis/other_navi.luau`. Each
   has its sprite, element, banners, identity, shadow (JunkMan none), `fresh`, names in the four languages, init hook and
   worn parts. MegaMan's buster is on B, MetalSoul's breaking one on MetalMan's.
-- **The passive hooks**, which the ROM runs under controller 0 too: ThunderMan's clouds, MetalMan's two gears on the
-  row between the sides, and JunkMan's junk, one every 30 ticks in a netbattle (120 in the operated mode). Their damage is
-  by the level: 80 and paralysis, 200, 200 at level 10. EXE4.5's normal mode is milder (clouds 0, no gears, junk 10).
+- **The passive hooks**, which the ROM runs under controller 0 too: ThunderMan's clouds and JunkMan's junk. EXE4 also
+  sets two gears rolling between the sides for MetalMan. JunkMan's and MetalMan's are at EXE4.5's strength (§9.6): the
+  junk does 10 damage that can't counter, one every 120 ticks, and there are no gears. (EXE4's at level 10: 200 damage
+  every 30 ticks, 120 in the operated mode, and gears of 200.) ThunderMan's cloud
+  paralyzes and does no damage (§9.7; EXE4's does 80 and sends bolts).
 - **JunkMan's own tick** (0x0800DFCC) runs before the statuses and the action: the status rule `own_tick_before_status`.
 - **The deletion** of another navi (0x08010D4C). The banner is the navi's own; the ROM's netbattle shows MegaMan's
   (0x080072C0).
@@ -690,4 +701,4 @@ The engine has no decoder, so a controller-1 recording can't be replayed whole y
 - What the operated mode scales its commands' damage by (§1.3).
 - The collision kind 3 (0x0800C974), and a light- or dark-only chip on a navi (record +0x15).
 - The run message's portrait.
-- The passive hooks' strength, the move lag of 4 and WindMan's endless wind: to settle by play.
+- The passive hooks' strength (but §9.6's and §9.7's), the move lag of 4 and WindMan's endless wind: to settle by play.
