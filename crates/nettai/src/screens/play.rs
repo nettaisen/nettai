@@ -283,7 +283,7 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
 /// A build as `BuildPoster` has it: its overview (`overview::sheet`), the game's faces of its navi and partners, and what
 /// makes its navi's art at a size (the last one made is kept: it is asked for again at the same size).
 fn poster(shell: &Shell, kit: &Rc<builds::Kit>, label: &str, name: &str, side: &Side) -> (BuildSheet, slint::Image, impl Fn(f32, f32, f32) -> slint::Image + 'static) {
-    let (sheet, face) = overview::sheet_and_face(shell, kit, label, name, side);
+    let (sheet, face) = overview::sheet(shell, kit, label, name, side);
     let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
     let faces = kit.pictures.faces(&cast).unwrap_or_default();
     let (kit, made) = (kit.clone(), RefCell::new(None));

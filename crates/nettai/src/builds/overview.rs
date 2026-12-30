@@ -115,13 +115,8 @@ fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> 
 }
 
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
-/// in the language shown.
-pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> BuildSheet {
-    sheet_and_face(shell, kit, label, name, side).0
-}
-
-/// [`sheet`], and the face the round starts its navi with (none: the round doesn't start).
-pub fn sheet_and_face(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> (BuildSheet, Option<Face>) {
+/// in the language shown; and the face the round starts its navi with (none: the round doesn't start).
+pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> (BuildSheet, Option<Face>) {
     let ui = shell.ui();
     let graphics = kit.ready.graphics(shell.i18n.code);
     let names = Names::of(kit.content(), &graphics);

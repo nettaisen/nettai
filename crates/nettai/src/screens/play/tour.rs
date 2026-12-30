@@ -241,8 +241,8 @@ fn crowd(app: &mut App) {
     let ui = shell.ui();
     let view = ui.global::<PlayView>();
     let pair = ui.global::<nettai_ui::PairView>();
-    pair.set_left(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side));
-    pair.set_right(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side));
+    pair.set_left(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side).0);
+    pair.set_right(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side).0);
 }
 
 /// The connection's figures as the pass shows them in the lobby: what two players of one process measure

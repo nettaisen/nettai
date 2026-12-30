@@ -1974,7 +1974,7 @@ component, and its module fills the model from a side:
 
     // src/screens/play.rs
     let Some(kit) = crate::builds::kit(shell) else { return };
-    view.set_build(crate::builds::overview::sheet(shell, &kit, "", &build.name, &build.side));
+    view.set_build(crate::builds::overview::sheet(shell, &kit, "", &build.name, &build.side).0);
 
 The component is framed and takes the size it is given, scrolling in it; a phone's (`narrow`) has the poster as a band
 along its top and all of it scrolls (docs/design/app-ui.md §6). It has the

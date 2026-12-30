@@ -27,7 +27,7 @@ impl Posters {
         let ui = shell.ui();
         let view = ui.global::<PairView>();
         let poster = |(label, name, side): (&str, &str, &Side)| {
-            let (sheet, face) = overview::sheet_and_face(shell, kit, label, name, side);
+            let (sheet, face) = overview::sheet(shell, kit, label, name, side);
             let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
             let faces = kit.pictures.faces(&cast).unwrap_or_default();
             let later = factor.map(|factor| (factor, kit.pictures.standing_later(cast, FOOT, self.arrived.clone())));
