@@ -466,18 +466,25 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   | SearchMan | shots 0x3C | seek bombs 0x3B | ours |
   | FireMan | flamethrower 0x4B | fire tower 0x4C | ours |
   | ThunderMan | lightning 0x56 | balls 0x57 | ours |
-  | ProtoMan | LongSwrd | WideSwrd | ours |
-  | NumberMan | dice 0x50 | number balls 0x4E | ours |
+  | ProtoMan | LongSwrd | WideSwrd | ours: charge 40, 40–120 |
+  | NumberMan | dice 0x50 | number balls 0x4E | ours: charge 60, 20–100 |
   | MetalMan | blade 0x66 | fist 0x68 | EXE4.5: charge 120, 90–210 |
   | JunkMan | press 0x6F | Poltrgst | EXE4.5: charge 90, 60–140 |
-  | AquaMan | shot 0x52 | water gun 0x54 | ours |
+  | AquaMan | shot 0x52 | water gun 0x54 | ours: charge 60, 20–60 a spray |
   | WoodMan | wood tower 0x6B | leaves 0x6C | EXE4.5: charge 80, 10–50 |
 
 - **Damage** is EXE4.5's by the Attack level, **charge times** EXE4.5's against MegaMan's 60, scaled to EXE4's.
 - **The machine gun on six presses** is GutsSoul's input (0x0800BE50); EXE4.5 gives him it as a command.
 - **Left out:** EXE4.5's shield for five navis (a filler for navis without a second move: in EXE4 it is a NaviCust
   part).
-- **To settle by play:** WindMan's wind (a push without end may need a limit) and his tornados' damage and charge time.
+- **How ProtoMan's to WoodMan's moves differ from the story's:** the navis blink on the spot where the story's go to
+  another panel. WoodMan raises one set of towers and recovers in 11 ticks, as EXE4.5's (the story's: up to three
+  sets). ProtoMan's guard has no cooldown (the ROM's has none), and his story slashes' parry (0x080C5FFC) is left out,
+  since no button starts them.
+- **What the ROM's code gives them:** while a water gun stands, a charged one is only the gesture. Poltrgst does
+  nothing with no obstacle on the field, and JunkMan's own junk is none.
+- **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns ("ours"), and WindMan's wind
+  (a push without end may need a limit) and his tornados' damage and charge time.
 
 ## 5. Rules impact (content/exe4/rules)
 
@@ -658,9 +665,7 @@ Unported parts of the init and tick hooks belong with the moves that use them:
 
 | Navi | What waits |
 |---|---|
-| ProtoMan | the guard's tick (0x0800E02A: +0x64 → 0x080C5FFC); the init's tier and damage word (+0x64, AIData +0x78) |
 | WindMan | the slot of his wind's object (+0x60) |
-| MetalMan | the slots of his gears (+0x60; an empty one ends the gear, 0x080DBE88), for action 0x69 |
 
 ### 10.3 To record one
 
@@ -686,6 +691,10 @@ Not seen yet, and wanted by §4.3: GutsMan's punch 0x45, WindMan's tornados 0x42
 FireMan's flamethrower 0x4B and tower 0x4C, ThunderMan's lightning 0x56, NumberMan's dice 0x50, JunkMan's press 0x6F and
 WoodMan's leaves 0x6C.
 
+**The charged moves** are recorded under controller 0 instead: `gen_exe4.py`'s `OWN_MOVES` patches a weapon routine of
+ours into the ROM (and EXE4.5's strength), so the pad starts the ROM's own action in both. It also patches the ROM's
+shuffle and its panel lines to the engine's (the side-fair choices), so that what follows them compares too.
+
 The engine has no decoder, so a controller-1 recording can't be replayed whole yet (§6.2 gives the two ways).
 
 ### 10.4 How it was checked
@@ -694,6 +703,10 @@ The engine has no decoder, so a controller-1 recording can't be replayed whole y
   a column's line, on side 0), listed in `side_fair_deviations.rs`. Sound calls are the same in all 84.
 - Frames of 24 of them are the original's but for the emotion window's place, the deletion banner's words and the
   intro's fade.
+- ProtoMan's, NumberMan's, MetalMan's, JunkMan's, AquaMan's and WoodMan's charged moves and guard: 50 recordings by the
+  pad, on both sides. States and sounds match to the end but for one list order on side 0 (WoodMan's towers), listed in
+  `side_fair_deviations.rs`. Every frame of the fight is the original's but for the emotion window's place and the full
+  gauge's blinking words, 4 frames late. Their tests are nettai-match's `exe4_navis.rs`.
 - The charge switch has no original: it is tested by rollback, digest and random play (nettai-match `games.rs`).
 
 ### 10.5 Still open or unread

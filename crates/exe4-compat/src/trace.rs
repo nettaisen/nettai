@@ -1441,6 +1441,9 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
         }
     };
     type Fields = Vec<(&'static str, String)>;
+    // (A navi that doesn't change form may keep a byte of his moves' own at
+    // +7, which the engine has in his content's state.)
+    let params = |side: u8, p: u32| format!("{:#010x}", if b.navi(side.into()).changes_form() { p } else { p & 0x00FF_FFFF });
     let ours: Vec<Fields> = order
         .iter()
         .copied()
@@ -1481,7 +1484,7 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
                 // (A navi's four parameter bytes, +4: the one kind whose
                 // object keeps the original's; the other kinds take their
                 // parameters as their own state.)
-                ("params", if type_of_pool(o.pool) == 1 && entries[i].is_some_and(|k| k.index == 0) { format!("{:#010x}", u32::from_le_bytes(x.params)) } else { "-".to_string() }),
+                ("params", if type_of_pool(o.pool) == 1 && entries[i].is_some_and(|k| k.index == 0) { params(x.alliance, u32::from_le_bytes(x.params)) } else { "-".to_string() }),
             ]
         })
         .collect();
@@ -1509,7 +1512,7 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
                 ("status", format!("{:#x}", o.status)),
                 ("f1", format!("{:#x}", o.f1)),
                 ("palette", o.sprite[0].to_string()),
-                ("params", if o.kind == 1 && o.index == 0 { format!("{:#010x}", o.params) } else { "-".to_string() }),
+                ("params", if o.kind == 1 && o.index == 0 { params(o.alliance, o.params) } else { "-".to_string() }),
             ]
         })
         .collect();

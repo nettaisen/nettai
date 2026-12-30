@@ -133,3 +133,113 @@ fn protoman_guards() {
         assert!(hp(&b, side) < full, "side {side}'s guard ends");
     }
 }
+
+/// `navi`'s charged move `place` from `at` on a MegaMan at each of `on`, twice over, on either side: each time it takes
+/// off what it says, hit by hit, in units of the move's damage, `at_1` and `per_level`.
+fn deals(navi: &str, place: u8, (at_1, per_level): (i32, i32), at: (u8, u8), on: &[((u8, u8), &[i32])]) {
+    for side in 0..2 {
+        for &(megaman_at, hits) in on {
+            let mut b = against(navi, side, at, megaman_at);
+            let d = damage(&b, side, at_1, per_level);
+            let hits: Vec<_> = hits.iter().map(|n| n * d).collect();
+            for time in ["first", "second"] {
+                assert_eq!(charged(&mut b, side, place, 150), hits, "side {side}'s {navi} at {megaman_at:?}, the {time} time");
+            }
+        }
+    }
+}
+
+/// The die comes down three columns ahead, over who stands right before him, and takes off its damage times its face,
+/// from the panels around too.
+#[test]
+fn numberman_throws_a_die() {
+    let mut faces = std::collections::BTreeSet::new();
+    for side in 0..2 {
+        for wait in 0..24 {
+            let mut b = against("numberman", side, (2, 2), (5, if wait % 2 == 0 { 2 } else { 1 }));
+            run(&mut b, wait);
+            let d = damage(&b, side, 10, 10);
+            let &[hit] = &charged(&mut b, side, 0, 150)[..] else { panic!("side {side}'s die hits once") };
+            assert!(hit % d == 0 && (1..=6).contains(&(hit / d)), "side {side}'s die: {hit}");
+            faces.insert(hit / d);
+        }
+    }
+    assert!(faces.len() > 1, "the faces differ: {faces:?}");
+    deals("numberman", 0, (10, 10), (3, 2), &[((4, 2), &[])]);
+}
+
+/// A ball rolls down each row.
+#[test]
+fn numberman_rolls_a_ball_on_each_row() {
+    deals("numberman", 1, (20, 20), (2, 2), &[((5, 1), &[1]), ((5, 2), &[1]), ((5, 3), &[1])]);
+}
+
+/// The blade flies along his row, and hits as it is thrown at one near him too.
+#[test]
+fn metalman_throws_his_blade() {
+    deals("metalman", 0, (20, 20), (2, 2), &[((4, 2), &[1]), ((6, 2), &[1]), ((5, 1), &[])]);
+}
+
+/// The fist hits the panel ahead.
+#[test]
+fn metalman_punches() {
+    deals("metalman", 1, (90, 30), (3, 2), &[((4, 2), &[1]), ((5, 2), &[]), ((4, 1), &[])]);
+}
+
+/// The press runs out along his row, once a use, and pushes to the back.
+#[test]
+fn junkman_presses() {
+    deals("junkman", 0, (60, 20), (3, 2), &[((4, 1), &[])]);
+    for side in 0..2 {
+        for megaman_at in [4, 5, 6] {
+            let mut b = against("junkman", side, (3, 2), (megaman_at, 2));
+            let d = damage(&b, side, 60, 20);
+            assert_eq!(charged(&mut b, side, 0, 150), [d], "side {side}'s press at column {megaman_at}");
+            let x = b.objects.get(b.player(1 - side as u8).unwrap()).panel.x;
+            assert_eq!(if side == 0 { x } else { 7 - x }, 6, "side {side}'s press pushes");
+        }
+    }
+}
+
+/// Poltrgst does nothing with no obstacle to throw, and his junk is none.
+#[test]
+fn junkman_has_nothing_to_throw() {
+    deals("junkman", 1, (60, 20), (2, 2), &[((5, 1), &[])]);
+}
+
+/// The shot comes down two and three columns ahead, over who stands right before him.
+#[test]
+fn aquaman_lobs_a_shot() {
+    deals("aquaman", 0, (20, 20), (2, 2), &[((4, 2), &[1]), ((5, 2), &[1]), ((6, 2), &[]), ((5, 1), &[])]);
+}
+
+/// His water guns stand by turns on his own side's outer rows and among the other side's, on the middle row; no more
+/// come up while one stands.
+#[test]
+fn aquaman_sets_water_guns_by_turns() {
+    for side in 0..2 {
+        for (row, first, second) in [(1, 3, 0), (2, 0, 3), (3, 3, 0)] {
+            // (Off its row: his buster shoots as B goes down.)
+            let mut b = against("aquaman", side, (2, if row == 2 { 1 } else { 2 }), (5, row));
+            let d = damage(&b, side, 20, 10);
+            for sprays in [first, second] {
+                let full = hp(&b, 1 - side);
+                charged(&mut b, side, 1, 60);
+                charged(&mut b, side, 1, 640);
+                assert_eq!(full - hp(&b, 1 - side), d * sprays, "side {side}'s water guns on row {row}");
+            }
+        }
+    }
+}
+
+/// One of the towers rises under the other navi, wherever that stands.
+#[test]
+fn woodman_raises_towers() {
+    deals("woodman", 0, (40, 20), (2, 2), &[((4, 1), &[1]), ((5, 2), &[1]), ((6, 2), &[1])]);
+}
+
+/// Three leaves go down his row.
+#[test]
+fn woodman_shoots_leaves() {
+    deals("woodman", 1, (10, 10), (2, 2), &[((4, 2), &[1, 1, 1]), ((6, 2), &[1, 1, 1]), ((5, 1), &[])]);
+}
