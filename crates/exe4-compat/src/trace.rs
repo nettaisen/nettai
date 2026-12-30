@@ -1067,6 +1067,7 @@ pub fn reset(content: &Content, compat: &Compat, s: &NaviStats) -> Result<Engine
     if !content.navi(navi).changes_form() {
         stats.weapons.buster = Some(weapon(content, compat, s.buster_weapon)?);
         stats.weapons.charge_shot = Some(weapon(content, compat, s.charged_weapon)?);
+        stats.weapons.back_special = s.back_special.map(|n| weapon(content, compat, n)).transpose()?;
     }
     Ok(stats)
 }
