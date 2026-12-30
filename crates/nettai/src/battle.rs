@@ -167,9 +167,10 @@ impl Battle {
         battle.round.mode == nettai_battle::battle::mode::CUSTOM || battle.presented(self.viewer).is_some()
     }
 
-    /// The player has partners to switch to.
-    pub fn has_partners(&self) -> bool {
-        nettai_frontend::party::view(self.stage.player.battle(), self.viewer).is_some()
+    /// The player has something to switch: partners, or a navi with two charged moves.
+    pub fn switches(&self) -> bool {
+        let battle = self.stage.player.battle();
+        nettai_frontend::party::view(battle, self.viewer).is_some() || nettai_frontend::party::charged_move(battle, self.viewer).is_some()
     }
 
     pub fn menu_open(&self) -> bool {

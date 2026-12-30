@@ -2167,8 +2167,8 @@ impl App {
                 }
             } else if let Some(key) = events.pressed.hand_key()
                 && let Some(b) = &mut self.shell.battle
-                // (A party battle's switch goes before what else its button does.)
-                && !(b.has_partners() && events.pressed.intersects(Acts::SWITCHES))
+                // (A switch goes before what else its button does.)
+                && !(b.switches() && events.pressed.intersects(Acts::SWITCHES))
             {
                 b.stage.player.press_key(key);
             }

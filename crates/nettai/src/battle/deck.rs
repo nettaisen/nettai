@@ -1093,8 +1093,8 @@ impl DeckState {
         // (Its key of the number row, in a window.)
         if let (Outline::Wide, false, Some(place)) = (room.shape, room.touch, i.key) {
             out.key = made.bindings.row_cap(place).into();
-            // (In a party's battle a button that switches does nothing else.)
-            let switches: &[Acts] = if made.party.shown { &[Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT] } else { &[] };
+            // (A button that switches does nothing else, where there is something to switch.)
+            let switches: &[Acts] = if made.party.shown || !made.party.charged_move.is_empty() { &[Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT] } else { &[] };
             out.pad = hand_act(place).map(|act| made.bindings.pad_drawn(act, switches)).unwrap_or_default();
         }
         out.kind = match i.kind {

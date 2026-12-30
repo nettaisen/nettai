@@ -1123,7 +1123,8 @@ fn a_switch_request_without_partners_is_nothing() {
 }
 
 /// EXE4's other navis have two charged moves, which their player's switch
-/// request picks between in battle (content/exe4/rules/charge_switch): the
+/// request picks between in the fight and on the custom screen
+/// (content/exe4/rules/charge_switch): the
 /// charge starts over, a round starts on the first, a rollback plays it the
 /// same, and MegaMan, who has one, has nothing to ask for.
 #[test]
@@ -1150,10 +1151,18 @@ fn an_exe4_navis_switch_request_puts_his_other_charged_move_on() {
         let a = b.objects.get(b.player(0).unwrap()).actor.unwrap();
         (b.actors.get(a).charge_shot, b.actors.get(a).charge_counter)
     };
-    // Before the fight there is nothing to switch.
-    ask_switch(&mut b, 1);
-    assert_eq!(on(&b), first);
+    // On the custom screen too: what is on there is on in the fight.
+    while !b.custom.sides[0].in_custom {
+        b.tick(&Default::default(), Default::default());
+    }
+    for (place, weapon) in [(1, second), (0, first), (1, second)] {
+        ask_switch(&mut b, place);
+        assert_eq!(on(&b), weapon, "on the custom screen");
+    }
     fight(&mut b);
+    assert_eq!((on(&b), charge(&b).0), (second, second));
+    ask_switch(&mut b, 0);
+    assert_eq!((on(&b), charge(&b).0), (first, first));
     let hold = [PlayerTick::buttons(Keys::B), PlayerTick::default()];
     for _ in 0..30 {
         b.tick(&hold, Default::default());

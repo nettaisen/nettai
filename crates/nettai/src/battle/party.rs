@@ -9,7 +9,7 @@
 //! is its own, with its sound.
 //!
 //! **A navi with two charged moves** and no partners (EXE4's twelve) switches between them with the same two controls:
-//! either asks for the one that isn't on, in the fight, and one button names the one that is.
+//! either asks for the one that isn't on, and one button names the one that is.
 //!
 //! **What is shown** is read from the battle each frame through the frontend (`nettai_frontend::party::view`: the
 //! members, their HP, the member on the field, the switches made), with the panel's two buttons and the round's limit,
@@ -64,9 +64,7 @@ impl PartyState {
             None
         };
         let b = player.battle();
-        // (Its other charged move, only in the fight: on the custom screen the controls may be the hand's.)
-        let fighting = b.round.mode == nettai_battle::battle::mode::FIGHTING;
-        let other = party::charged_move(b, side).filter(|_| fighting).map(|on| on ^ 1);
+        let other = party::charged_move(b, side).map(|on| on ^ 1);
         if let Some(place) = button.and_then(|b| self.panel.member(b).or(other)) {
             player.ask_switch(place);
         }
@@ -154,6 +152,17 @@ mod tests {
         let m = nettai_match::parse(&content, &format!("game = \"exe4\"\nseed = 7\n[[round]]\n[left]\n{side}[right]\n{side}")).unwrap();
         let live = LivePlayer::against(nettai_match::Set::of(&content, &m, 7), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
         let mut p = nettai_frontend::Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+        let mut state = PartyState::default();
+        while !p.battle().custom.sides[0].in_custom {
+            assert!(p.tick(Keys::empty()));
+        }
+        for (button, on) in [(Buttons::SWITCH_RIGHT, 1), (Buttons::SWITCH_LEFT, 0)] {
+            for held in [button, button, Buttons::empty()] {
+                assert_eq!(state.take_switches(&mut p, 0, held), Buttons::empty());
+                assert!(p.tick(Keys::empty()));
+            }
+            assert_eq!(party::charged_move(p.battle(), 0), Some(on), "{button:?} on the custom screen");
+        }
         while p.battle().round.mode != nettai_battle::battle::mode::FIGHTING {
             let input = bot_tick(p.battle(), 0, p.ticks() as u32);
             if let Some(choice) = input.choice {
@@ -164,7 +173,6 @@ mod tests {
         for _ in 0..120 {
             assert!(p.tick(Keys::empty()));
         }
-        let mut state = PartyState::default();
         assert_eq!(party::charged_move(p.battle(), 0), Some(0));
         for (button, on) in [(Buttons::SWITCH_RIGHT, 1), (Buttons::SWITCH_RIGHT, 0), (Buttons::SWITCH_LEFT, 1), (Buttons::SWITCH_LEFT, 0)] {
             for held in [button, button, button, Buttons::empty(), Buttons::empty()] {

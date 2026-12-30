@@ -64,16 +64,20 @@ fn gutsman_fires_his_machine_gun() {
     }
 }
 
-/// Three tornados come up the row ahead of the other side's, or two bombs around the field; each as his wind blows.
+/// Three tornados come up the row ahead of the other side's, or two bombs around the field; neither starts his wind.
 #[test]
 fn windman_charges_tornados_and_bombs() {
+    let wind = exe4_content().defs.kind_by_key("wind").unwrap();
+    let still = |b: &Battle| !b.objects.in_order().any(|r| b.objects.get(r).kind == wind);
     for side in 0..2 {
         let mut b = against("windman", side, (3, 2), (4, 3));
         let d = damage(&b, side, 20, 10);
         assert_eq!(charged(&mut b, side, 0, 260).first(), Some(&d), "side {side}'s tornados");
+        assert!(still(&b), "side {side}'s tornados bring no wind");
         let mut b = against("windman", side, (2, 2), (5, 2));
         let d = damage(&b, side, 40, 20);
         assert_eq!(charged(&mut b, side, 1, 260).first(), Some(&d), "side {side}'s bombs");
+        assert!(still(&b), "side {side}'s bombs bring no wind");
     }
 }
 

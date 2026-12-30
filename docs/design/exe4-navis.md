@@ -484,8 +484,8 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 - **What the ROM's code gives them:** while a water gun stands, a charged one is only the gesture. Poltrgst does
   nothing with no obstacle on the field, and JunkMan's own junk is none.
 - **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns, and every other number marked ours.
-- **WindMan's wind** (his charged moves start it, B+Left turns it on and off) ends after 300 ticks and with him, which is
-  ours: the original's blows until his next.
+- **WindMan's wind** is B+Left's alone, on and off, and ends after 300 ticks and with him, which is ours: the original's
+  charged moves start it, wait on it, and it blows until his next. His recordings are of a ROM patched not to.
 - **FireMan's flames** run EXE4's five panels (EXE4.5's three).
 - **SearchMan** isn't acting while he hides, as in the story: acting, the ROM would leave him open to hits.
 
@@ -496,7 +496,7 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 | Anger and emotions | 0x0800C560 tests +0x23: MegaMan alone gets angry. | No anger for a navi. The emotion window has no navi face: open question. |
 | Souls and Double Soul | The custom screen offers souls by emotion (0x0801E0B4). The souls' rows are MegaMan's sprites. | `forms` absent for navis. Double Soul off for them, as for EXE5's team navis. |
 | Dark chips, dark soul | Offered by emotion 5 (0x0801DE90). The dark soul needs MegaMan's mood 0. | None for navis. Whether the ROM blocks a navi's dark chip (EXE5's 0x08010056) is to read. A light/dark-only chip (record +0x15) is to read by navi. |
-| Full Synchro | The aura (0x0800D98A, EXE5's code) by owner. | The aura's animation for a navi is to read. EXE5 uses the AI index. |
+| Full Synchro | The aura (0x0800D98A, EXE5's code) by owner. | EXE4's has one animation (0x080CD1C4). EXE5's are by the AI index, and each navi here takes one of those by size. |
 | Banners | Win 0x08008534, deleted by navi. | The navi's own banners. |
 | Deletion | A navi other than MegaMan dies by 0x08010D4C (effect object 0x11, a 90-tick explosion). | Ported (rules/deletion.luau). |
 | Hit sound | 0x6D for +0x26 = 1, 0x6B otherwise (item 45). | Stays 0x6B under controller 0. |
@@ -645,11 +645,12 @@ Open: whether to port the decoders as AI (§6.2).
 - **The deletion** of another navi (0x08010D4C). The banner is the navi's own; the ROM's netbattle shows MegaMan's
   (0x080072C0).
 - **Rules:** the build check refuses a NaviCust and patch cards; the editor keeps them aside for MegaMan. No Double Soul, dark
-  chips, dark soul or anger. Mood, worried and Full Synchro work. The emotion window is hidden. Full Synchro's aura shows
-  for these navis (§9.5), where the ROM gives it to navi 0 alone (0x0800D98A).
+  chips, dark soul or anger. Mood, worried and Full Synchro work. The emotion window shows MegaMan's
+  faces, as the game drew none of theirs. Full Synchro's aura shows for these navis (§9.5), where the ROM gives it to
+  navi 0 alone (0x0800D98A): EXE5's rings, by size (`content/exe4/sprites.toml`).
 - **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`. The player's request
   is the party's (`PlayerTick::switch_to`, 0 or 1), and `rules/charge_switch.luau` says what it does: in the fight, not
-  while paused or dimmed. A request on the fight's first tick is not taken.
+  while paused or dimmed, and on the custom screen. A request on the fight's first tick is not taken.
 - **The charge's glow** stands where the table at 0x080E2274 puts it, by navi (`charge_glow`).
 - **The assets** §7 lists, with 10-29 and 10-3C, which it missed: `compat/assets.toml`, by the object that loads each.
 
