@@ -250,7 +250,7 @@ pub fn figure(i: &Image, Drawn { solid, smoke, white, paper: within }: Drawn) ->
     // smoke, what is beside the line is the smoke.)
     let line = |at: usize| -> Option<(f32, [f32; 3])> {
         let (p, g) = (pixel(at), ground[at / w]);
-        if smoke || g <= 245.0 || bare(at) || !(seen[at] || beside(at).any(|n| seen[n])) {
+        if smoke || bare(at) || !(seen[at] || beside(at).any(|n| seen[n])) {
             return None;
         }
         // (Such an edge is two pixels at most.)
