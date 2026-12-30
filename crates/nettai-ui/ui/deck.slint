@@ -12,7 +12,7 @@ import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { Pulse } from "motion.slint";
+import { Pulse, Tween } from "motion.slint";
 import { CrossKey } from "cross.slint";
 
 export enum DeckKind {
@@ -39,6 +39,7 @@ export enum DeckKind {
     description,
     telop,
     counter-hit,
+    advance,
     // A row with no piece now.
     nothing,
 }
@@ -49,6 +50,7 @@ export enum DeckClass {
     mega,
     giga,
     dark,
+    advance,
 }
 
 // An icon over the player's navi: its top left in the picture's own pixels, or between them.
@@ -87,6 +89,8 @@ export struct DeckItem {
     element: image,
     class: DeckClass,
     picked: int,
+    // A picked card that doesn't stand up out of the others.
+    lies: bool,
     dim: bool,
     focus: bool,
     on: bool,
@@ -100,7 +104,7 @@ export struct DeckItem {
     tone: int,
     // It is the battle's last turn (the turn's, and the gauge's, which is the time left in its fight).
     last: bool,
-    // A plate's: what is set is being set now.
+    // A plate's: what is set is being set now. A card's: the picks have just become it, a Program Advance.
     fresh: bool,
     // The turn hasn't begun, and this many are left with it (0: it has).
     turns-left: int,
@@ -310,7 +314,7 @@ export global DeckWords {
 // A class's color, as its cards' edges and its chips' names have it.
 global DeckTone {
     public pure function of(class: DeckClass) -> color {
-        return class == DeckClass.mega ? Theme.mega : class == DeckClass.giga ? Theme.giga : class == DeckClass.dark ? Theme.bug : Theme.line;
+        return class == DeckClass.mega ? Theme.mega : class == DeckClass.giga ? Theme.giga : class == DeckClass.dark ? Theme.bug : class == DeckClass.advance ? Theme.action : Theme.line;
     }
 }
 
@@ -485,6 +489,34 @@ component Mixed inherits Rectangle {
     }
 }
 
+// The light over a card a Program Advance's parts have just become, and a ring going out from it.
+component Made inherits Rectangle {
+    comes := Pulse {
+        at-start: true;
+        duration: Theme.set-piece;
+    }
+
+    Rectangle {
+        property <length> out: 34px * (1 - comes.v * comes.v);
+        x: -self.out;
+        y: -self.out;
+        width: root.width + 2 * self.out;
+        height: root.height + 2 * self.out;
+        visible: comes.v > 0;
+        opacity: comes.v;
+        border-width: 4px;
+        border-color: Theme.action;
+    }
+
+    Cut {
+        cut: 9px;
+        visible: comes.v > 0;
+        opacity: comes.v;
+        background: white;
+        line: white;
+    }
+}
+
 // A chip's card: the icon the game's own screen has for it by its name, to go along the hand by; its art whole under
 // them; its code, element and damage at the foot. Its place in the picks is at the art's corner. A narrow card (a phone's
 // held sideways) has the code by the icon and the name under the art.
@@ -503,7 +535,8 @@ component Card inherits Rectangle {
     property <length> head: 3px + root.icon + 3px;
     // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
-    property <length> art-height: root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
+    // (A Program Advance's is made for the room there is.)
+    property <length> art-height: root.item.class == DeckClass.advance ? root.most - (root.narrow ? 4px : 0px) : root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
     property <length> art-y: root.head + (root.most - root.art-height) / 2;
     opacity: root.item.dim ? 0.45 : 1;
     animate opacity {
@@ -569,7 +602,7 @@ component Card inherits Rectangle {
         height: root.narrow ? 13px : root.icon;
         text: root.item.text;
         color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
-        size: parent.width < 70px ? 11px : 12px;
+        size: parent.width < 70px ? 11px : root.item.fresh ? 17px : 12px;
         horizontal-alignment: root.narrow ? center : left;
     }
 
@@ -601,7 +634,7 @@ component Card inherits Rectangle {
         height: root.foot;
         damage: root.item.damage;
         doubled: root.item.doubled;
-        size: root.narrow ? 10px : parent.width < 70px ? 11px : 13px;
+        size: root.narrow ? 10px : parent.width < 70px ? 11px : root.item.fresh ? 17px : 13px;
         lit: root.chosen;
         own-color: Theme.text;
     }
@@ -668,7 +701,50 @@ component Card inherits Rectangle {
         }
     }
 
+    if root.item.fresh: Made { }
+
     if root.item.focus: Focus { }
+}
+
+// What the picks are being made into, a tab with leaning ends over them. It sweeps in from the left and out again the same way,
+// as the banners do.
+component AdvanceTab inherits Rectangle {
+    // How far out again it is.
+    in property <float> gone;
+    comes := Tween { }
+
+    Rectangle {
+        x: root.gone * root.width;
+        width: max(0px, comes.t * root.width - self.x);
+        height: 100%;
+        clip: true;
+        Path {
+            x: -parent.x;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            viewbox-width: root.width / 1px;
+            viewbox-height: root.height / 1px;
+            fill: Theme.action;
+            MoveTo { x: 8; y: 0; }
+            LineTo { x: root.width / 1px; y: 0; }
+            LineTo { x: root.width / 1px - 8; y: root.height / 1px; }
+            LineTo { x: 0; y: root.height / 1px; }
+            Close { }
+        }
+
+        Line {
+            x: 12px - parent.x;
+            y: 0;
+            width: root.width - 24px;
+            height: root.height;
+            text: I18n.upper(@tr("Program Advance"));
+            color: Theme.action-ink;
+            size: 15px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+        }
+    }
 }
 
 // A cross in a corner, on what a press takes back.
@@ -3002,7 +3078,7 @@ export component DeckPiece inherits Rectangle {
     // (The custom screen's pieces rise a little to the mouse or the focus, and go down as they are pressed. The hand's
     // cards rise more, and a picked one stands up out of the hand.)
     property <bool> card: root.kind == DeckKind.chip && !root.beside;
-    property <length> stands: root.card && root.item.picked > 0 ? 8px : 0px;
+    property <length> stands: root.card && root.item.picked > 0 && !root.item.lies ? 8px : 0px;
     property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.switch && root.kind != DeckKind.charged-move);
     // (A card pressed doesn't go down: it is on its way up, picked.)
     property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
@@ -3012,7 +3088,8 @@ export component DeckPiece inherits Rectangle {
     }
     x: root.item.x + root.after + root.item.dx;
     y: root.item.y + root.lift + root.item.dy;
-    opacity: root.item.shows;
+    // (The word for a Program Advance goes as it came.)
+    opacity: root.kind == DeckKind.advance ? 1 : root.item.shows;
     width: root.item.width - root.after;
     height: root.item.height;
     if (root.kind == DeckKind.chip || root.kind == DeckKind.blank) && !root.beside: Card {
@@ -3033,6 +3110,9 @@ export component DeckPiece inherits Rectangle {
     }
     if root.kind == DeckKind.counter-hit: CounterHit {
         item: root.item;
+    }
+    if root.kind == DeckKind.advance: AdvanceTab {
+        gone: 1 - root.item.shows;
     }
     if root.kind == DeckKind.telop: Telop {
         item: root.item;

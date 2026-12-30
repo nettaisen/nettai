@@ -10,6 +10,7 @@ use nettai_battle::Battle;
 use nettai_battle::content::{ChipClass, ChipFamily};
 use nettai_battle::kinds::player::emotion_name;
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
+use nettai_frontend::deck::Parts;
 use nettai_match::build::Face;
 use nettai_render::chip_pictures::{self, ChipPictures};
 use nettai_render::figures::{self, Leans, Shape};
@@ -161,6 +162,8 @@ pub struct Pictures {
     /// The chips' on their telops, the dimming band's and the small ones', by whether redrawn, the place, and whose.
     dimming: RefCell<HashMap<(ChipHandle, bool, [u32; 3], bool), slint::Image>>,
     wanted: Cell<bool>,
+    /// The Program Advances' of their parts', by the parts, whether redrawn, and the size.
+    advances: RefCell<HashMap<(Parts, bool, [u32; 2]), slint::Image>>,
     placed: RefCell<HashMap<(String, Shape), Option<slint::Image>>>,
     elements: RefCell<HashMap<ChipFamily, slint::Image>>,
     /// The collection\'s, by how wide.
@@ -301,6 +304,7 @@ impl Pictures {
             portraits,
             dimming: Default::default(),
             wanted: Default::default(),
+            advances: Default::default(),
             placed: Default::default(),
             ready,
             graphics,
@@ -448,6 +452,27 @@ impl Pictures {
                 },
             }?;
             Some(figures::faded(&figures::cornered(figures::strip(&whole, w, h, self.portraits.dimming_focus(key)), corner), mine))
+        })
+    }
+
+    /// A Program Advance's picture, which no game has: those of the chips it is made of, side by side in `width` by
+    /// `height` pixels. `redrawn`: the redrawn ones, where they have them.
+    pub fn advance(&self, parts: &Parts, redrawn: bool, [width, height]: [u32; 2]) -> slint::Image {
+        if self.advances.borrow().len() >= DIMMING_KEPT {
+            self.advances.borrow_mut().clear();
+        }
+        kept(&self.advances, (*parts, redrawn, [width, height]), || {
+            let (content, view) = (self.ready.content(), self.graphics.view());
+            let whole = |chip: ChipHandle| {
+                let of = self.pictured(chip)?;
+                let key = &content.defs.chip(of).key;
+                let drawn = view.chip_picture(key).filter(|_| redrawn).map(|p| (*p.image).clone());
+                drawn.or_else(|| pictures::chip_art(&view, content, of))
+            };
+            let own: Vec<Image> = parts.iter().flatten().filter_map(|&c| whole(c)).collect();
+            let of = |k: usize, w: u32, h: u32| figures::filling(&own[k], w, h);
+            let (w, h) = (width.max(1), height.max(1));
+            Some(figures::abreast(own.len(), of, [w, h, h / 5, (h / 36).max(1)], 0x07_0D1C))
         })
     }
 

@@ -46,6 +46,11 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
         let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
         return (lines, &[("protoman", "B"), ("roll", "R"), ("invisible", "*")]);
     }
+    // (`NETTAI_TOUR_DECK=advance`: a Program Advance as it is made, a few frames of it.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "advance") {
+        let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
+        return (lines, &[("sword", "S"), ("wide_sword", "S"), ("long_sword", "S")]);
+    }
     // (`NETTAI_TOUR_DECK=traps`: traps alone, on both sides.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "traps") {
         let lines = if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
@@ -589,6 +594,35 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         shot(add, "area");
         add(3000, tick(900, Keys::L));
         shot(add, "chute");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "advance") {
+        add(5000, Box::new(|ui, _, _| ui.global::<Theme>().set_motion(true)));
+        add(4000, Box::new(|_, _, _| {}));
+        // (One of them twice, first: a pick that is no part of it.)
+        for of in [None, Some("sword"), Some("wide_sword"), Some("long_sword")] {
+            add(SETTLE, Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                let found = app.shell.battle.as_ref().and_then(|b| {
+                    let player = &b.stage.player;
+                    let defs = &player.battle().content.defs;
+                    let cards: Vec<Item> = player.deck_items().into_iter().filter(|i| i.kind == Kind::Chip && i.picked == 0).collect();
+                    let named = |i: &Item| i.chip.is_some_and(|c| of.is_some_and(|of| nettai_content_api::keys::local(&defs.chip(c).key) == of));
+                    let again = |(k, i): &(usize, &Item)| cards[..*k].iter().any(|j| j.chip == i.chip);
+                    if of.is_some() { cards.iter().find(|i| named(i)).copied() } else { cards.iter().enumerate().find(again).map(|(_, i)| *i) }
+                });
+                if let Some(i) = found {
+                    let (x, y) = i.at.middle();
+                    app.shell.deck_pointer(0, 0, x, y);
+                    app.shell.deck_pointer(1, 0, x, y);
+                }
+            }));
+        }
+        add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+        for k in 0..60 {
+            add(10, Box::new(move |ui, _, tour| drop(write(ui, tour, &format!("deck-advance{k:02}-{lang}-{size}")))));
+        }
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }

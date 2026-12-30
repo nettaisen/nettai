@@ -262,10 +262,11 @@ pub struct Renderer {
     /// picture (the battle deck, docs/design/battle-deck.md): the custom
     /// screen's window, with the camera left where the fight has it, its
     /// chatbox, and the HUD's HP box, emotion window, gauge, time limit,
-    /// wait for the other player, next chip, the cut-in flash, and the banners that announce
+    /// wait for the other player, next chip, the cut-in flash, the Program
+    /// Advance's banner and names, and the banners that announce
     /// something with the judge's numbers (`Battle::announcement_for`). The
-    /// field, what is over it (the navis' chips, HP numbers, the Program
-    /// Advance's banner and names) and the screen's fades stay.
+    /// field, what is over it (the navis' chips, HP numbers) and the screen's
+    /// fades stay.
     pub bare: bool,
     /// How far the camera is from the flat view (0) to the perspective one
     /// (1), while a host moves it from one to the other: none, where the
@@ -723,9 +724,7 @@ impl Renderer {
             // `Seat::clip`.)
             let clip = seat.clip(b, screen_layers, &seats, size);
             list.clip = clip;
-            // (Of a bare frame's, the Program Advance's names alone.)
-            let shown = pieces.own || crate::custom::advancing(b, seat.side);
-            let found = if !shown { Vec::new() } else { crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems) };
+            let found = if !pieces.own { Vec::new() } else { crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems) };
             targets.extend(found.into_iter().map(|(t, r)| (seat.side, t, r)));
             crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer), pieces, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
             list.clip = None;

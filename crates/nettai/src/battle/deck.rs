@@ -219,6 +219,9 @@ fn plate_head(place: Place, factor: f32) -> (u32, u32) {
     ((high * 96.0 / 51.0).round() as u32, high.round() as u32)
 }
 
+/// About how much of a card's height its picture hasn't: the lines over and under it.
+const ART_LEAVES: f32 = 48.0;
+
 /// How wide a card's element icon is.
 const ELEMENT: f32 = 14.0;
 
@@ -364,6 +367,8 @@ impl Glides {
                     Some(one) if one.chip == i.chip && one.at == at => one,
                     // (Of a hand being shuffled, or what that lands on.)
                     Some(one) if one.at == at && (i.shuffled || one.snaps) && motion => Seen { chip: i.chip, at, from: (0.0, -DROP), since: now, shows_anew: false, snaps: i.shuffled, size, grew: (0.0, 0.0) },
+                    // (What a Program Advance's parts became is there at once, over the first of them.)
+                    Some(_) if i.fresh && i.parts[0].is_some() => Seen { chip: i.chip, at, from: (0.0, 0.0), since: now, shows_anew: false, snaps: false, size, grew: (0.0, 0.0) },
                     // (The description stays there as what it says changes.)
                     Some(one) if key == Followed::Description => Seen { chip: i.chip, at, from: (0.0, 0.0), size, ..one },
                     // (On its way already, it goes on from where it is drawn.)
@@ -390,8 +395,9 @@ impl Glides {
     }
 
     /// How much larger the fight's next chip is drawn than its button is: it grows from its size in the queue on its way.
+    /// So does a Program Advance's card, from as wide as its parts were.
     fn grown(&self, i: &Item, now: Instant) -> (f32, f32) {
-        let Some(one) = Glides::of(i).filter(|_| i.kind == Kind::Next).and_then(|key| self.was.get(&key)) else { return (0.0, 0.0) };
+        let Some(one) = Glides::of(i).filter(|_| i.kind == Kind::Next || i.parts[0].is_some()).and_then(|key| self.was.get(&key)) else { return (0.0, 0.0) };
         let left = left_of(one.since, now);
         (one.grew.0 * left, one.grew.1 * left)
     }
@@ -420,11 +426,11 @@ impl Glides {
     }
 }
 
-/// The telops under the plates, and a counter hit's plate: one that goes leaves over [`bands::LEAVE`], a telop the way
+/// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop the way
 /// it came, up under its plate.
 #[derive(Default)]
 struct Telops {
-    up: [Option<(Item, Option<Instant>)>; 3],
+    up: [Option<(Item, Option<Instant>)>; 4],
     /// The ticks the chip just used has left of its showing, and how many have come over another still up: each comes
     /// as the first did, the same chip again too.
     left: u8,
@@ -437,6 +443,7 @@ impl Telops {
         match kind {
             Kind::Telop(k) => Some(k as usize),
             Kind::CounterHit(_) => Some(2),
+            Kind::Advance => Some(3),
             _ => None,
         }
     }
@@ -454,7 +461,7 @@ impl Telops {
     }
 
     /// Keeps in `items` a telop on its way out, and says how far out each is.
-    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 3] {
+    fn follow(&mut self, items: &mut Vec<Item>, now: Instant, motion: bool) -> [f32; 4] {
         std::array::from_fn(|k| {
             if let Some(i) = items.iter().find(|i| Telops::of(i.kind) == Some(k)) {
                 self.up[k] = Some((*i, None));
@@ -483,7 +490,7 @@ const PAD: usize = FORMS + 8;
 const LEAVES: usize = PAD + 4;
 const REST: usize = LEAVES + 1;
 const NEXT: usize = REST + 3;
-const ROWS: usize = REST + 11;
+const ROWS: usize = REST + 12;
 
 /// The row each item has: its own, or for the cards and the buttons its slot's, or for the forms and the pad its place among them.
 fn rows(items: &[Item]) -> Vec<Option<usize>> {
@@ -526,6 +533,7 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::SwitchesLeft => Some(REST + 7),
             Kind::CounterHit(_) => Some(REST + 9),
             Kind::Mic => Some(REST + 10),
+            Kind::Advance => Some(REST + 11),
             // (Their own lists: `bands`, `dimming`.)
             Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) | Kind::AttacksAfter(_) => None,
         })
@@ -687,7 +695,7 @@ impl DeckState {
         let stack = if paused { player.picked_icons() } else { self.stack.clone() };
         if room.seat == Seat::Right {
             // (The left one's deck says the rest.)
-            items.retain(|i| matches!(i.kind, Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description));
+            items.retain(|i| matches!(i.kind, Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description | Kind::Advance));
         }
         if self.stack != stack {
             let icons: Vec<StackIcon> = stack.iter().rev().map(|&(chip, x, y)| StackIcon { icon: made.kit.pictures.icon(chip), x, y }).collect();
@@ -724,6 +732,7 @@ impl DeckState {
             .map(|(i, moved)| match i.kind {
                 Kind::Telop(k) => (i, (0.0, -14.0 * gone[k as usize], 1.0 - gone[k as usize])),
                 Kind::CounterHit(_) => (i, (0.0, 0.0, 1.0 - gone[2])),
+                Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
                 _ => (i, moved),
             })
             .map(|(i, (dx, dy, shows))| {
@@ -766,6 +775,13 @@ impl DeckState {
             let (wider, taller) = moved.grown;
             (item.width, item.height) = (item.width + wider, item.height + taller);
             (item.x, item.y) = (item.x - wider / 2.0, item.y - taller / 2.0);
+            if original.parts[0].is_some() {
+                // (All the room the window's `Card` and `Main` have for it.)
+                let factor = made.redrawn.unwrap_or(1.0);
+                let size = [item.width - 2.0, item.height - ART_LEAVES].map(|v| (v * factor).round().max(1.0) as u32);
+                item.picture = made.kit.pictures.advance(&original.parts, made.redrawn.is_some(), size);
+                item.redrawn = made.redrawn.is_some();
+            }
             // (It grows from its size in the hand to the button's, which goes from under it once it is there.)
             if let Some((held, on_way)) = held.filter(|(h, _)| h.held && of_held(h, original)) {
                 if original.held {
@@ -1126,7 +1142,7 @@ impl DeckState {
         if let Some(chip) = i.chip {
             let data = content.chip(chip);
             // (A card's line has no room for most whole names.)
-            out.text = names.chip_short(chip).into();
+            out.text = if i.fresh && i.parts[0].is_some() { names.chip(chip) } else { names.chip_short(chip) }.into();
             // (Up to the line round the card.)
             let redrawn = made.redrawn.filter(|_| matches!(i.kind, Kind::Chip | Kind::Next)).and_then(|factor| pictures.redrawn(chip, ((i.at.w - 2.0) * factor).round() as u32));
             out.redrawn = redrawn.is_some();
@@ -1134,6 +1150,7 @@ impl DeckState {
             out.icon = pictures.icon(chip);
             out.element = pictures.chip_element(chip, made.redrawn.map(|f| (ELEMENT * f).round() as u32));
             out.class = match data.class {
+                ChipClass::ProgramAdvance => DeckClass::Advance,
                 _ if data.flags.contains(ChipFlags::DARK) => DeckClass::Dark,
                 ChipClass::Mega => DeckClass::Mega,
                 ChipClass::Giga => DeckClass::Giga,
@@ -1228,6 +1245,11 @@ impl DeckState {
             Kind::Chip => {
                 // (One a button holds is chosen as a pick is. It lights as it lands.)
                 out.on = i.held;
+                // (What a Program Advance is made of has its place in the picks as it lights, and what is made none.)
+                if i.waits || i.parts[0].is_some() {
+                    out.picked = 0;
+                }
+                out.lies = i.lies;
                 out.value = i.slot.and_then(|s| self.glides.landed.get(&s)).map_or(0, |l| l.0);
                 DeckKind::Chip
             }
@@ -1278,6 +1300,7 @@ impl DeckState {
                 DeckKind::Ok
             }
             Kind::Waiting => DeckKind::Waiting,
+            Kind::Advance => DeckKind::Advance,
             Kind::Custom => {
                 hint(&mut out, Acts::OPEN_CUSTOM);
                 DeckKind::Custom

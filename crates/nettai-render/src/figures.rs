@@ -43,9 +43,13 @@ pub fn part(i: &Image, left: i32, top: i32, width: u32, height: u32) -> Image {
 pub fn strip(i: &Image, width: u32, height: u32, focus: f32) -> Image {
     let high = (i.width * height).div_ceil(width).clamp(1, i.height);
     let top = ((i.height - high) as f32 * focus).round() as i32;
-    let strip = part(i, 0, top, i.width, high);
-    if i.width >= 200 {
-        return scaled(&strip, width as usize, height as usize);
+    fitted(&part(i, 0, top, i.width, high), i.width >= 200, width, height)
+}
+
+/// A part of a picture at a size: smooth, or by its nearest pixels.
+fn fitted(strip: &Image, smooth: bool, width: u32, height: u32) -> Image {
+    if smooth {
+        return scaled(strip, width as usize, height as usize);
     }
     let mut out = Image { width, height, rgba: Vec::with_capacity(4 * (width * height) as usize) };
     for y in 0..height {
@@ -335,6 +339,44 @@ fn cut(mut out: Image, shape: Shape) -> Image {
         let side = x - shape.slant as f32 * (1.0 - y / h as f32) + 0.5;
         let corner = (w as f32 - x) + (h as f32 - y) - shape.corner as f32 + 0.5;
         p[3] = (255.0 * side.clamp(0.0, 1.0) * corner.clamp(0.0, 1.0)).round() as u8;
+    }
+    out
+}
+
+/// The middle of a picture that is the shape of a place `width` by `height`, all its width or all its height, at the
+/// place's size.
+pub fn filling(i: &Image, width: u32, height: u32) -> Image {
+    let wide = (i.height * width).div_ceil(height.max(1)).clamp(1, i.width);
+    if wide == i.width {
+        return strip(i, width, height, 0.5);
+    }
+    fitted(&part(i, ((i.width - wide) / 2) as i32, 0, wide, i.height), i.width >= 200, width, height)
+}
+
+/// Pictures side by side in one, `w` by `h`: each as much of the width, the edges between them leaning by `lean` with a
+/// `gap` of `ground` (0xRRGGBB) there. `of`: picture `k` cut to a size.
+pub fn abreast(count: usize, of: impl Fn(usize, u32, u32) -> Image, [w, h, lean, gap]: [u32; 4], ground: u32) -> Image {
+    let [_, r, g, b] = ground.to_be_bytes();
+    let mut out = Image { width: w, height: h, rgba: [r, g, b, 0xFF].repeat((w * h) as usize) };
+    let (each, lean, half) = (w as f32 / count.max(1) as f32, lean as f32, gap as f32 / 2.0);
+    for k in 0..count {
+        let (first, last) = (k == 0, k + 1 == count);
+        let from = if first { 0 } else { (each * k as f32 - lean / 2.0).max(0.0) as u32 };
+        let to = if last { w } else { ((each * (k + 1) as f32 + lean / 2.0).ceil() as u32).min(w) };
+        let own = of(k, (to - from).max(1), h);
+        for y in 0..h {
+            let by = lean * (0.5 - (y as f32 + 0.5) / h as f32);
+            for x in from..to {
+                let at = x as f32 + 0.5;
+                let left = if first { 1.0 } else { (at - (each * k as f32 + by + half) + 0.5).clamp(0.0, 1.0) };
+                let right = if last { 1.0 } else { (each * (k + 1) as f32 + by - half - at + 0.5).clamp(0.0, 1.0) };
+                let (p, q) = (4 * (y * w + x) as usize, 4 * (y * own.width + x - from) as usize);
+                for c in 0..3 {
+                    let was = f32::from(out.rgba[p + c]);
+                    out.rgba[p + c] = (was + (f32::from(own.rgba[q + c]) - was) * left * right).round() as u8;
+                }
+            }
+        }
     }
     out
 }

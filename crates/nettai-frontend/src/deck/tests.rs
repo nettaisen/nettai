@@ -1286,6 +1286,69 @@ fn a_program_advance_takes_its_chips_places() {
     assert!(item(&p, |i| i.kind == Kind::Chip).is_none(), "the three went into it");
 }
 
+/// The picks a Program Advance is made of light one after another, rise together, are named, close up and are one card as wide as they were, in the
+/// first one's slot; then it is one of the queue's, and stays what it is in the fight. A pick that is no part of it
+/// never lights.
+#[test]
+fn a_program_advance_is_made_in_the_hand() {
+    let chips = [("sword", "S"), ("wide_sword", "S"), ("long_sword", "S")];
+    for game in ["exe4", "exe5", "exe6"] {
+        for room in ROOMS.into_iter().chain([Room { seat: Seat::Left, touch: false, ..WIDE }]) {
+            let mut p = player(game, &chips, "", room);
+            let of = |p: &Player, name: &str| {
+                let content = p.battle().content.clone();
+                item(p, |i| i.kind == Kind::Chip && i.picked == 0 && nettai_content_api::keys::local(&content.defs.chip(i.chip.unwrap()).key) == name)
+            };
+            until(&mut p, "the custom screen", chooses);
+            let recipe: Vec<Item> = chips.iter().filter_map(|(n, _)| of(&p, n)).collect();
+            assert_eq!(recipe.len(), 3, "{game}: the hand has one of each");
+            // (One of them twice, first.)
+            let first = item(&p, |i| i.kind == Kind::Chip && i.target.is_some() && recipe.iter().all(|r| r.slot != i.slot)).unwrap();
+            let dealt: Vec<Item> = std::iter::once(first).chain(recipe).collect();
+            for i in &dealt {
+                click(&mut p, i.target.unwrap());
+            }
+            click(&mut p, Target::Slot(OK_SLOT));
+            let cards = |p: &Player| p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip).collect::<Vec<_>>();
+            let (mut steps, mut wide, mut queued) = (Vec::new(), None, None);
+            until(&mut p, "the fight", |p| p.battle().presented(0).is_some_and(|s| s.screen.program_advance.is_some()));
+            for _ in 0..1000 {
+                if p.battle().presented(0).is_none() {
+                    break;
+                }
+                let now = cards(&p);
+                let named = item(&p, |i| i.kind == Kind::Advance).is_some();
+                assert!(now.iter().all(|i| i.at.x >= 0.0 && i.at.right() <= room.width && i.at.y >= 0.0 && i.at.bottom() <= room.height), "{game}");
+                assert!(item(&p, |i| i.kind == Kind::Waiting).is_some_and(|w| now.iter().all(|i| i.at.right() <= w.at.x || i.at.bottom() <= w.at.y)), "{game}: {room:?}");
+                match now.iter().find(|i| i.parts[0].is_some()) {
+                    None => {
+                        assert_eq!(now.len(), 4, "{game}");
+                        let count = |is: fn(&Item) -> bool| now.iter().filter(|i| is(i)).count();
+                        assert!(now[0].waits, "{game}: the first is no part");
+                        let step = (count(|i| !i.waits), count(|i| !i.waits && !i.lies), named);
+                        if steps.last() != Some(&step) {
+                            steps.push(step);
+                        }
+                    }
+                    Some(made) => {
+                        assert_eq!((now.len(), made.slot), (2, dealt[1].slot), "{game}");
+                        assert_eq!(made.parts.iter().flatten().copied().collect::<Vec<_>>(), dealt[1..].iter().map(|i| i.chip.unwrap()).collect::<Vec<_>>());
+                        assert_eq!(made.fresh, named, "{game}");
+                        *(if made.fresh { &mut wide } else { &mut queued }) = Some(*made);
+                    }
+                }
+                p.tick(Keys::empty());
+            }
+            assert_eq!(steps, [(0, 0, false), (1, 0, false), (2, 0, false), (3, 3, false), (3, 3, true)], "{game}");
+            let (wide, queued) = (wide.unwrap(), queued.unwrap());
+            assert!((wide.at.w - 3.0 * queued.at.w).abs() < 0.1 && wide.damage == queued.damage && wide.damage != ShownDamage::None, "{game}");
+            until(&mut p, "the fight", fights);
+            let made = cards(&p).into_iter().find(|i| i.parts[0].is_some()).unwrap();
+            assert_eq!((made.chip, made.parts, made.slot), (wide.chip, wide.parts, wide.slot), "{game}");
+        }
+    }
+}
+
 /// A key held as the screen opens or as the fight starts belongs to neither
 /// the other: the fight's direction moves nothing on the deck, and the
 /// fight has its keys as they are.

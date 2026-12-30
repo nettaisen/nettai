@@ -19,7 +19,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   item in its place.
 - **The picture** leaves out what the deck shows (`Renderer::bare`): the custom screen's window, the HP box, the
   gauge, the next chip's name, the emotion window, the time limit, the chatbox, the telops and the "????" of a trap
-  that is set. It keeps what belongs to the field: a Program Advance's banner, the numbers under the navis, the chips over a navi's head, a Program Advance as it is made.
+  that is set. It keeps what belongs to the field: the numbers under the navis, the chips over a navi's head.
 
 ## 2. The items
 
@@ -65,7 +65,14 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **EXE6's Crosses** are a list, one under the other as in the game, each its key, its name and at its end its picture, cut as the build editor's tiles are, up from the Cross button with the hand to be seen beside
   it (upright in the chips' place), while that button is on. With one
   chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.
-- **A Program Advance** made of the hand is in the queue for its chips.
+- **A Program Advance** (picked from mockups on 2026-12-30) is made in the hand (`Deck::advance`), in the game's own
+  time. On OK the picks go to the queue's places left of OK's. As the game names a part, its card lights where it is;
+  the rest are dim. With all of them lit they stand up together, and then PROGRAM ADVANCE sweeps in on a tab over them
+  (`Kind::Advance`; it sweeps out as the game's banner goes). Then the parts close up, and as the game names what they
+  make they are one card, as wide as they were, with a flash and a ring going out from it, its whole name on it. As
+  the game's banner goes, it shrinks to one of the queue's. No game has a picture of one: its card has its parts' side
+  by side (`Pictures::advance`), as wide or small as it is, in the queue and on the next chip's button too, and the
+  action's color round it. Only its player sees it made.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot, and stays: it follows
   the cursor from card to card, into the form list and onto its button, which has the form chosen's, its text alone
   changing, and chips are picked under it. With the cursor
@@ -286,4 +293,4 @@ lands on the deck as it was played. It takes no presses, shows no keys, and has 
   and that no two presses are over each other.
 - `NETTAI_TOUR_ONLY=deck` in the screenshot pass (docs/app.md §13) takes a turn's pictures of the game selected
   (`NETTAI_TOUR_SCALE=150`: sideways; `NETTAI_TOUR_DECK=telops`: a dimming chip and a trap, `foe`: the opponent's
-  traps, `full`: ten cards or a party). It is walked only where it is named.
+  traps, `full`: ten cards or a party, `advance`: a Program Advance as it is made). It is walked only where it is named.

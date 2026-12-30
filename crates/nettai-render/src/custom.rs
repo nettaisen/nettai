@@ -141,11 +141,6 @@ pub fn chip_damage(b: &Battle, c: FolderChip, side: u8) -> ShownDamage {
     if hidden { ShownDamage::Unknown } else { ShownDamage::Of(nettai_battle::hand::chip_damage(b, Some(c.id), side).min(999)) }
 }
 
-/// Whether side `side`'s screen shows its Program Advance.
-pub(crate) fn advancing(b: &Battle, side: u8) -> bool {
-    screen_of(b, side).is_some_and(|(_, s)| matches!(s.phase, Phase::ProgramAdvance { .. }))
-}
-
 /// Side `side`'s custom screen while the battle is on the custom screen.
 pub fn screen_of(b: &Battle, side: u8) -> Option<(&Side, &Screen)> {
     if !screens_open(b) {

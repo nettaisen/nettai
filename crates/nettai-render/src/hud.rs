@@ -1315,8 +1315,9 @@ pub fn draw<'a>(
     let banner = banner_of(b, seat);
     let block = b.banner_block_for(seat.side);
     let telops = telops_of(b, seat);
-    // (What a banner announces a bare frame's host says.)
-    let banner = banner.filter(|_| pieces.own || b.banner_announces(seat.side).is_none());
+    // (What a banner announces a bare frame's host says, and how it makes a Program Advance.)
+    let advances = || crate::custom::screen_of(b, seat.side).is_some_and(|(_, s)| s.program_advance.is_some());
+    let banner = banner.filter(|_| pieces.own || b.banner_announces(seat.side).is_none() && !advances());
     if let (Some(id), None) = (banner, telops[0]) {
         let mut group = Vec::new();
         let mut words = Vec::new();

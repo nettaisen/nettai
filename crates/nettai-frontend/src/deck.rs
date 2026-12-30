@@ -14,7 +14,8 @@
 use nettai_battle::battle::{fight, mode};
 use nettai_battle::content::ButtonHandle;
 use nettai_battle::custom::layer::{Gesture, Layer, Presented, Sub, Target};
-use nettai_battle::custom::screen::MAX_SELECTIONS;
+use nettai_battle::custom::builder::FormedAdvance;
+use nettai_battle::custom::screen::{MAX_SELECTIONS, ProgramAdvanceStep};
 use nettai_battle::custom::{ButtonCell, FolderChip, Phase, SlotKind, SlotState};
 use nettai_battle::input::{Joypad, Keys};
 use nettai_battle::Battle;
@@ -188,6 +189,8 @@ pub enum Kind {
     Mic,
     /// What R says of a chip or a form, or L's message (neither).
     Description,
+    /// What is made of the picks, over them: a Program Advance.
+    Advance,
     /// What a banner of the game's or the damage judge says, over the field.
     Banner(Announcement),
 }
@@ -261,9 +264,24 @@ pub struct Item {
     /// A card's: a button holds its chip (EXE5's Arm Change), so it is in
     /// the button's place, all of it, and in the hand there is none.
     pub held: bool,
+    /// A Program Advance's: the chips it was made of, in the recipe's order.
+    pub parts: Parts,
+    /// A card's, while a Program Advance is made of the picks: it isn't lit as
+    /// one of its parts, or not yet.
+    pub waits: bool,
+    /// Lit, it stays down until all of them are, which rise together.
+    pub lies: bool,
     /// The gauge's: how many panels of the field are the player's, and the
     /// other's.
     pub panels: [u8; 2],
+}
+
+/// The chips a Program Advance was made of; none of any other chip.
+pub type Parts = [Option<ChipHandle>; 6];
+
+fn parts(pa: &FormedAdvance) -> Parts {
+    let mut own = pa.names.iter().skip(pa.start as usize).take(pa.len as usize);
+    std::array::from_fn(|_| own.next().copied().flatten().map(|n| n.chip))
 }
 
 impl Item {
@@ -304,6 +322,9 @@ impl Item {
             shuffled: false,
             mixed: None,
             held: false,
+            parts: Parts::default(),
+            waits: false,
+            lies: false,
             panels: [0; 2],
         }
     }
@@ -387,6 +408,10 @@ pub struct Deck {
     /// The same of the screen the hand was picked on: another hand's chips
     /// stay where a screen sends none.
     hand_of: ([Dealt; HAND + 2], [Option<u8>; 6]),
+    /// The Program Advance OK made of the screen's picks, and the one in the
+    /// hand.
+    forms: Option<FormedAdvance>,
+    formed: Option<FormedAdvance>,
     /// How many buttons the last hand had at its end: its cards' size goes by
     /// it, and the queue's are of that size.
     ended: usize,
@@ -776,7 +801,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0, breath: Default::default() }
+        Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), forms: None, formed: None, ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0, breath: Default::default() }
     }
 
     /// It as it is, in another room.
@@ -804,10 +829,12 @@ impl Deck {
             // (Sent: the hand is these picks', or with none the one it was.)
             if self.picks[0].is_some() {
                 self.hand_of = (self.dealt, self.picks);
+                self.formed = self.forms;
                 self.picks = [None; 6];
             }
             return;
         };
+        self.forms = p.screen.program_advance;
         if !still_chooses(&p) {
             // (A party's switch comes back to the cards.)
             if !matches!(p.screen.phase, Phase::Switching { .. }) {
@@ -1037,6 +1064,11 @@ impl Deck {
     /// The custom screen's items.
     fn screen(&self, b: &Battle, p: &Presented, layer: &Layer, side: u8, places: &Places, out: &mut Vec<Item>) {
         let screen = p.screen;
+        if let Some(pa) = screen.program_advance.filter(|_| matches!(screen.phase, Phase::Closing { .. } | Phase::ProgramAdvance { .. } | Phase::Sending { .. })) {
+            self.advance(b, screen.phase, &pa, side, out);
+            out.push(Item::new(Kind::Waiting, places.ok));
+            return;
+        }
         // (It takes a choice while it chooses; the window of a choice made,
         // a re-deal, plays with the cards where they are.)
         let takes = screen.phase == Phase::Choosing;
@@ -1156,6 +1188,97 @@ impl Deck {
         }
     }
 
+    /// The picks as OK makes a Program Advance of them, in the queue's places
+    /// left of OK's: its parts light one after another as the game names them,
+    /// rise together, are said to be one, close up and are one card, as wide as they were, which is one of the
+    /// queue's once the game's banner goes.
+    fn advance(&self, b: &Battle, phase: Phase, pa: &FormedAdvance, side: u8, out: &mut Vec<Item>) {
+        /// The ticks the parts have to rise before the word comes.
+        const RISES: u16 = 8;
+        let (mut named, mut rises, mut lights, mut closes, mut made, mut over) = (false, false, 0, false, false, false);
+        match phase {
+            Phase::ProgramAdvance { anim } => {
+                rises = matches!(anim.step, ProgramAdvanceStep::Pause | ProgramAdvanceStep::Result);
+                named = rises && (anim.step == ProgramAdvanceStep::Result || anim.timer >= RISES);
+                lights = match anim.step {
+                    ProgramAdvanceStep::FadeOut | ProgramAdvanceStep::BannerIn => 0,
+                    ProgramAdvanceStep::Names => (anim.timer as usize).div_ceil(8),
+                    _ => pa.picks as usize,
+                };
+                closes = anim.step == ProgramAdvanceStep::Result;
+                over = matches!(anim.step, ProgramAdvanceStep::BannerOut | ProgramAdvanceStep::FadeIn);
+                made = over || closes && anim.timer >= 0x10;
+            }
+            Phase::Sending { .. } => (made, over) = (true, true),
+            _ => {}
+        }
+        let (start, len) = (pa.start as usize, pa.len as usize);
+        let recipe = start..start + len;
+        // Each pick's slot, as `hand` finds the queue's.
+        let picks: Vec<u8> = self.picks.iter().flatten().copied().collect();
+        let mut slots: Vec<Option<u8>> = Vec::new();
+        for name in pa.names.iter().take(pa.picks as usize).flatten() {
+            let own = |s: u8| self.dealt.get(s as usize).and_then(|d| d.chip).is_some_and(|c| c.id == name.chip);
+            let found = picks.iter().copied().find(|&s| own(s) && !slots.contains(&Some(s)));
+            // (One that is no card: a place none of the picks is in.)
+            slots.push(found.or_else(|| (0..HAND as u8).find(|s| !picks.contains(s) && !slots.contains(&Some(*s)))));
+        }
+        // The queue's cards, back from OK's place.
+        let row = self.room.places(0);
+        let rows = self.room.places(self.ended);
+        let cell = rows.split(HAND + 2, rows.rows).next().unwrap_or(row.cards);
+        let count = slots.len().max(1) as f32;
+        let (w, h) = (cell.w.min((row.cards.w - row.gap * (count - 1.0)) / count), cell.h);
+        let y = if self.room.seat == Seat::Alone { row.cards.y } else { row.cards.bottom() - h };
+        let place = |j: usize| Place::new(row.cards.right() - (w + row.gap) * (j + 1) as f32 + row.gap, y, w, h);
+        let middle = (place(start).right() + place(recipe.end - 1).x) / 2.0;
+        let rise = (h * 0.23).round();
+        for (k, (name, slot)) in pa.names.iter().flatten().zip(&slots).enumerate() {
+            let part = recipe.contains(&k);
+            if part && made {
+                if k == start {
+                    let wide = Place::new(middle - w * len as f32 / 2.0, y - rise, w * len as f32, h + rise);
+                    let built = b.custom.sides[side as usize & 1].built.as_ref().and_then(|(hand, _)| hand.as_ref());
+                    let damage = built.and_then(|hand| hand.damage[hand.ids.iter().position(|&c| c == Some(pa.chip))?].into());
+                    out.push(Item {
+                        chip: Some(pa.chip),
+                        slot: *slot,
+                        damage: worth(b, Some(pa.chip), damage.unwrap_or_default()),
+                        picked: k as u8 + 1,
+                        parts: parts(pa),
+                        fresh: !over,
+                        ..Item::new(Kind::Chip, if over { place(start) } else { wide })
+                    });
+                }
+                continue;
+            }
+            let at = match part {
+                true if closes => Place { x: middle + w * (len as f32 / 2.0 - (k - start) as f32 - 1.0), ..place(k) },
+                false if over && k > start => place(k + 1 - len),
+                _ => place(k),
+            };
+            let dealt = slot.and_then(|s| self.dealt.get(s as usize)).filter(|d| d.chip.is_some_and(|c| c.id == name.chip)).copied().unwrap_or_default();
+            let lit = part && k < lights;
+            out.push(Item {
+                chip: Some(name.chip),
+                slot: *slot,
+                code: dealt.chip.and_then(|c| code_letter(c.code.0)),
+                damage: dealt.damage,
+                mixed: dealt.mixed,
+                picked: k as u8 + 1,
+                waits: !lit,
+                lies: lit && !rises,
+                dim: lights > 0 && !lit && !over,
+                ..Item::new(Kind::Chip, at)
+            });
+        }
+        if named {
+            let tw = 196.0_f32.min(self.room.width - 24.0);
+            let x = (middle - tw / 2.0).clamp(12.0, self.room.width - 12.0 - tw);
+            out.push(Item::new(Kind::Advance, Place::new(x, y - rise - 28.0, tw, 24.0)));
+        }
+    }
+
     /// The card of slot `s` of the hand.
     fn card(&self, p: &Presented, s: u8, at: Place, takes: bool, shows: bool, focused: &impl Fn(Target) -> bool) -> Item {
         let dealt = &self.dealt[s as usize];
@@ -1244,8 +1367,9 @@ impl Deck {
         let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
         let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
         let mixed = |s: usize, k: usize| own(s, k).and(self.hand_of.0[s].mixed);
+        let made_of = |k: usize| self.formed.filter(|pa| hand.ids[k] == Some(pa.chip)).map_or(Parts::default(), |pa| parts(&pa));
         let card = |s: usize, k: usize, at: Place| {
-            Item { slot: Some(s as u8), code: code(s, k), mixed: mixed(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), code: code(s, k), mixed: mixed(s, k), parts: made_of(k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
@@ -1258,7 +1382,7 @@ impl Deck {
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
+            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), parts: made_of(k), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
@@ -1536,9 +1660,13 @@ fn at_the_end(p: &Presented) -> usize {
 /// `item` with chip `k` of side `side`'s hand, worth what the hand has it.
 fn held(b: &Battle, side: u8, k: usize, item: Item) -> Item {
     let hand = &b.hands[side as usize & 1];
-    let chip = hand.ids[k];
+    Item { chip: hand.ids[k], damage: worth(b, hand.ids[k], hand.damage[k]), ..item }
+}
+
+/// What a chip of a hand that has it at `damage` shows.
+fn worth(b: &Battle, chip: Option<ChipHandle>, damage: u16) -> ShownDamage {
     let shows = chip.is_some_and(|c| b.content.chip(c).flags.contains(ChipFlags::HAS_DAMAGE));
-    Item { chip, damage: if shows { ShownDamage::Of(hand.damage[k]) } else { ShownDamage::None }, ..item }
+    if shows { ShownDamage::Of(damage) } else { ShownDamage::None }
 }
 
 /// The nearest target from `from`'s place in a direction: the items level
