@@ -1286,8 +1286,8 @@ fn a_program_advance_takes_its_chips_places() {
     assert!(item(&p, |i| i.kind == Kind::Chip).is_none(), "the three went into it");
 }
 
-/// The picks a Program Advance is made of light one after another under its name, rise together, close up and are one card as wide as they were, in the
-/// first one's slot; then it is one of the queue's, and stays what it is in the fight. A pick that is no part of it
+/// The picks a Program Advance is made of light one after another, rise together, close up and are one card as wide as they were, in the
+/// first one's slot, its name over it; then it is one of the queue's, and stays what it is in the fight. A pick that is no part of it
 /// never lights.
 #[test]
 fn a_program_advance_is_made_in_the_hand() {
@@ -1339,7 +1339,7 @@ fn a_program_advance_is_made_in_the_hand() {
                 }
                 p.tick(Keys::empty());
             }
-            assert_eq!(steps, [(0, 0, false), (1, 0, true), (2, 0, true), (3, 3, true)], "{game}");
+            assert_eq!(steps, [(0, 0, false), (1, 0, false), (2, 0, false), (3, 3, false)], "{game}");
             let (wide, queued) = (wide.unwrap(), queued.unwrap());
             assert!((wide.at.w - 3.0 * queued.at.w).abs() < 0.1 && wide.damage == queued.damage && wide.damage != ShownDamage::None, "{game}");
             until(&mut p, "the fight", fights);

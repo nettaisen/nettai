@@ -497,6 +497,10 @@ component Mixed inherits Rectangle {
 
 // The light over a card a Program Advance's parts have just become, and a ring going out from it.
 component Made inherits Rectangle {
+    // It is going, from the frame after the first.
+    callback began();
+    changed light => { root.began(); }
+    property <float> light: comes.v;
     comes := Pulse {
         at-start: true;
         duration: Theme.set-piece;
@@ -540,6 +544,14 @@ component Card inherits Rectangle {
     property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
     property <length> head: 3px + root.icon + 3px;
     // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
+    // The light over what a Program Advance's parts became has started.
+    property <bool> lit-up;
+    property <bool> fresh: root.item.fresh;
+    changed fresh => {
+        if !root.fresh {
+            root.lit-up = false;
+        }
+    }
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
     // (A Program Advance's is made for the room there is.)
     property <length> art-height: root.item.class == DeckClass.advance ? root.most - (root.narrow ? 4px : 0px) : root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
@@ -707,7 +719,17 @@ component Card inherits Rectangle {
         }
     }
 
-    if root.item.fresh: Made { }
+    // (The card comes white: the light over it starts a frame late.)
+    Cut {
+        cut: 9px;
+        visible: root.item.fresh && !root.lit-up && DeckView.motion;
+        background: white;
+        line: white;
+    }
+
+    if root.item.fresh: Made {
+        began => { root.lit-up = true; }
+    }
 
     if root.item.focus: Focus { }
 }

@@ -1190,9 +1190,9 @@ impl Deck {
 
     /// The picks as OK makes a Program Advance of them, in the queue's places
     /// left of OK's: its parts light one after another as the game names them,
-    /// the word over them from the first, rise together, close up and are one
-    /// card, as wide as they were, which is one of the queue's once the game's
-    /// banner goes.
+    /// rise together, close up and are one card, as wide as they were, the word
+    /// over it as it comes. It is one of the queue's once the game's banner
+    /// goes.
     fn advance(&self, b: &Battle, phase: Phase, pa: &FormedAdvance, side: u8, out: &mut Vec<Item>) {
         let (mut rises, mut lights, mut closes, mut made, mut over) = (false, 0, false, false, false);
         match phase {
@@ -1212,7 +1212,6 @@ impl Deck {
         }
         let (start, len) = (pa.start as usize, pa.len as usize);
         let recipe = start..start + len;
-        let named = lights > start && !over;
         // Each pick's slot, as `hand` finds the queue's.
         let picks: Vec<u8> = self.picks.iter().flatten().copied().collect();
         let mut slots: Vec<Option<u8>> = Vec::new();
@@ -1271,7 +1270,7 @@ impl Deck {
                 ..Item::new(Kind::Chip, at)
             });
         }
-        if named {
+        if made && !over {
             let tw = 196.0_f32.min(self.room.width - 24.0);
             let x = (middle - tw / 2.0).clamp(12.0, self.room.width - 12.0 - tw);
             out.push(Item::new(Kind::Advance, Place::new(x, y - rise - 28.0, tw, 24.0)));
