@@ -1190,16 +1190,14 @@ impl Deck {
 
     /// The picks as OK makes a Program Advance of them, in the queue's places
     /// left of OK's: its parts light one after another as the game names them,
-    /// rise together, are said to be one, close up and are one card, as wide as they were, which is one of the
-    /// queue's once the game's banner goes.
+    /// the word over them from the first, rise together, close up and are one
+    /// card, as wide as they were, which is one of the queue's once the game's
+    /// banner goes.
     fn advance(&self, b: &Battle, phase: Phase, pa: &FormedAdvance, side: u8, out: &mut Vec<Item>) {
-        /// The ticks the parts have to rise before the word comes.
-        const RISES: u16 = 8;
-        let (mut named, mut rises, mut lights, mut closes, mut made, mut over) = (false, false, 0, false, false, false);
+        let (mut rises, mut lights, mut closes, mut made, mut over) = (false, 0, false, false, false);
         match phase {
             Phase::ProgramAdvance { anim } => {
                 rises = matches!(anim.step, ProgramAdvanceStep::Pause | ProgramAdvanceStep::Result);
-                named = rises && (anim.step == ProgramAdvanceStep::Result || anim.timer >= RISES);
                 lights = match anim.step {
                     ProgramAdvanceStep::FadeOut | ProgramAdvanceStep::BannerIn => 0,
                     ProgramAdvanceStep::Names => (anim.timer as usize).div_ceil(8),
@@ -1214,6 +1212,7 @@ impl Deck {
         }
         let (start, len) = (pa.start as usize, pa.len as usize);
         let recipe = start..start + len;
+        let named = lights > start && !over;
         // Each pick's slot, as `hand` finds the queue's.
         let picks: Vec<u8> = self.picks.iter().flatten().copied().collect();
         let mut slots: Vec<Option<u8>> = Vec::new();
