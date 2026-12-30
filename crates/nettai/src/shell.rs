@@ -1671,7 +1671,7 @@ impl App {
                 }
             }
             // (The mouse on the on-screen pad: one pointer, through the UI. Fingers come by `touched`.)
-            // (A button's bit: the GBA's ten, and the party battle's switches, 14 and 15.)
+            // (A button's bit: the GBA's ten, the microphone's, 13, and the party battle's switches, 14 and 15.)
             NavInput::Touch(bit, down) => {
                 self.shell.touch.press(down.then_some(bit.clamp(0, 15) as u8));
                 self.shell.show_pad();

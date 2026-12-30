@@ -131,9 +131,9 @@ sends `unpick`, `unchoose` and `release`.
   20-31 hold the choice's number alone (`CustomScreenChoice::code`, 0-49). Nothing of the pointer is recorded or sent:
   only what it chose, as keys' choices are. *As built (narrow words; the user: "the custom screen inputs are so
   big, do they have to be this wide?", and "microphone input can be 1 bit: max volume or silent"):* the microphone
-  is bit 12 and the choice bits 13-18 (six bits hold its 50 numbers), so the word is 19 bits
+  is bit 12 and the choice bits 13-18 (six bits hold its 50 numbers), so the word was 19 bits
   (`PlayerTick::WORD_BITS`), and the replay writes each input as LEB128 (layout 2): a choice is three bytes there
-  and on the wire.
+  and on the wire. (The microphone took a second bit on 2026-12-29: the choice is bits 14-19 of 20.)
 - **The wire** (nettai-netplay `protocol.rs`): the event flags move up past the action; a tick with an action is a
   4-byte element instead of 3. Actions are a few dozen a screen, so the mean frame doesn't change. *As built (B2):*
   the flags sit at bit 32 of the head, past the gesture; a tick with a gesture is 4 or 5 bytes, one with flags 5 or

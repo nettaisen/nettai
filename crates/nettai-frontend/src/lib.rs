@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod breath;
 pub mod coming;
 pub mod connection;
 pub mod deck;

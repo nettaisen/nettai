@@ -569,6 +569,8 @@ impl Shell {
         shell.set_connection_shown(false);
         shell.set_connection_open(false);
         shell.set_party(Default::default());
+        shell.set_hears_mic(false);
+        shell.set_breath(0);
         b.deck.hide(&ui.global::<nettai_ui::DeckView>(), &mut self.touch);
         self.keys.release();
     }
@@ -592,6 +594,9 @@ impl Shell {
         }
         b.deck.keyed(self.keys.held, self.pad.held(&self.bindings));
         b.stage.player.hide_deck_focus(!b.deck.padded());
+        // (The microphone's button is heard in the fight.)
+        let hears = b.playing() && !b.kept && self.dialog.is_none() && !b.on_custom();
+        b.stage.player.breathe(hears.then(|| held.contains(Buttons::MIC)));
         // (A party battle's switches are asked of the player; the battle's buttons alone go on.)
         let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, held);
         let ran = b.stage.advance(now, buttons.keys(), &mut self.keys.pressed);
@@ -608,6 +613,8 @@ impl Shell {
         // The connection's corner, and the party beside the battle.
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
+        shell.set_hears_mic(b.stage.player.hears_mic());
+        shell.set_breath(b.stage.player.breath().shown() as i32);
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| nettai_ui::Hint {
             key: self.bindings.key_cap(act).into(),

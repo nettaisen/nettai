@@ -2531,7 +2531,7 @@ DUPLICATE and DELETE.
   codes (the user: "navicust pieces should probably be split out by color just like chips by code", taking back §2.64's
   once each and the color boxes). One the
   ruleset holds back is dim and says "Not allowed" (§2.68); its name is in the error red where a placed copy has a problem
-  (§2.66). They are searched, and sorted by the library's order (the programs, then the plus parts), the name, the color or the size, in groups with the
+  (§2.66). They are searched, and sorted by the library's order (the solid parts, then the plus parts: the user's words), the name, the color or the size, in groups with the
   Folder's rail. The command line is marked three ways: a line above and below its whole row that runs over
   placed pieces, an arrow at each end outside the grid, and a tint in its empty cells. EXE6's board has a white
   outline at its edge, a hatched ring outside it, and no cells at the corners. Arrows move the piece in hand, A and

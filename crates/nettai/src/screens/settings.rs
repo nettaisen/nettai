@@ -193,7 +193,7 @@ pub fn set_full_screen(shell: &mut Shell, on: bool) {
 
 /// The controls' rows (`SettingsView.acts`' names, in its groups): what each binds. The hand's chips by number,
 /// last, are the number row's and bind nothing.
-const ROWS: [Acts; 15] = [
+const ROWS: [Acts; 16] = [
     Acts::WAYS,
     Acts::SWITCH_LEFT,
     Acts::SWITCH_RIGHT,
@@ -202,6 +202,7 @@ const ROWS: [Acts; 15] = [
     Acts::BUSTER,
     Acts::OPEN_CUSTOM,
     Acts::MENU,
+    Acts::MIC,
     Acts::CHOOSE,
     Acts::TAKE_BACK,
     Acts::OK,

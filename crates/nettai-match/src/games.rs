@@ -1328,46 +1328,55 @@ fn the_soul_button_follows_the_screens_navi() {
     assert!(soul_button(&b), "MegaMan's again: the button again");
 }
 
-/// EXE5 DS's shout (rules/shout), which nothing in nettai makes: a worried
-/// MegaMan at a quarter of his HP who shouts is healed, charged or
-/// barriered once a battle, and put in Full Synchro first (nettai's
-/// microphone is silent or full, the strongest shout). A silent tick, or a
-/// second shout, does nothing.
+/// EXE5 DS's shout (rules/shout): a worried MegaMan at a quarter of his HP who
+/// shouts is healed, charged or barriered once a battle, by how loud he does,
+/// and at the loudest put in Full Synchro first. A silent tick, or a second
+/// shout, does nothing.
 #[test]
-fn a_shout_helps_once_a_battle() {
+fn a_shout_helps_once_a_battle_by_its_level() {
     use nettai_battle::input::PlayerTick;
     let content = exe5_content();
     let m = parse(&content, &exe5(&TANGO_EXE5, ""), &exe5(&TANGO_EXE5, "")).unwrap();
-    let mut setup = m.round(&content, 0x5EED);
-    setup.custom_screen_limit = Some(1);
-    let mut b = nettai_battle::Battle::new(setup, content.clone());
-    fight(&mut b);
-    let r = b.player(0).unwrap();
-    b.objects.get_mut(r).hp = 200;
-    b.stats[0].mood = 0x30;
-    let shout = |b: &mut nettai_battle::Battle, mic_loud: bool| {
-        b.tick(&[PlayerTick { mic_loud, ..Default::default() }, Default::default()], Default::default());
-    };
-    // Silent.
-    shout(&mut b, false);
-    assert!(!b.is_dimmed());
-    let before = (b.stats[0].attack, b.stats[0].charge, b.stats[0].rapid);
-    shout(&mut b, true);
-    assert!(b.is_dimmed(), "the shout dims the battle");
-    for _ in 0..200 {
-        b.tick(&Default::default(), Default::default());
+    for (level, healed) in [(1, 300), (2, 400), (3, 500)] {
+        // (Which help comes is drawn: rounds enough to see each.)
+        let mut heals = 0;
+        for seed in 0..12u32 {
+            let mut setup = m.round(&content, 0x5EED + seed);
+            setup.custom_screen_limit = Some(1);
+            let mut b = nettai_battle::Battle::new(setup, content.clone());
+            fight(&mut b);
+            let r = b.player(0).unwrap();
+            b.objects.get_mut(r).hp = 200;
+            b.stats[0].mood = 0x30;
+            let shout = |b: &mut nettai_battle::Battle, mic: u8| {
+                b.tick(&[PlayerTick { mic, ..Default::default() }, Default::default()], Default::default());
+            };
+            // Silent.
+            shout(&mut b, 0);
+            assert!(!b.is_dimmed());
+            let before = (b.stats[0].attack, b.stats[0].charge, b.stats[0].rapid);
+            shout(&mut b, level);
+            assert!(b.is_dimmed(), "the shout dims the battle");
+            for _ in 0..200 {
+                b.tick(&Default::default(), Default::default());
+            }
+            assert!(!b.is_dimmed());
+            assert_eq!(b.stats[0].mood == 0xFF, level == 3, "level {level}: the loudest alone is Full Synchro");
+            let hp = b.objects.get(r).hp;
+            assert!(hp == 200 || hp == healed, "level {level}: {hp} HP");
+            heals += u32::from(hp == healed);
+            let helped = hp == healed
+                || (b.stats[0].attack, b.stats[0].charge, b.stats[0].rapid) != before
+                || b.collision.get(b.objects.get(r).collision.unwrap()).barrier != 0;
+            assert!(helped, "healed, charged or barriered");
+            // Once a battle.
+            b.objects.get_mut(r).hp = 200;
+            b.stats[0].mood = 0x30;
+            shout(&mut b, level);
+            assert!(!b.is_dimmed());
+        }
+        assert!(heals > 0, "level {level}: some heal");
     }
-    assert!(!b.is_dimmed());
-    assert_eq!(b.stats[0].mood, 0xFF, "the strongest shout: Full Synchro");
-    let helped = b.objects.get(r).hp == 500
-        || (b.stats[0].attack, b.stats[0].charge, b.stats[0].rapid) != before
-        || b.collision.get(b.objects.get(r).collision.unwrap()).barrier != 0;
-    assert!(helped, "healed, charged or barriered");
-    // Once a battle.
-    b.objects.get_mut(r).hp = 200;
-    b.stats[0].mood = 0x30;
-    shout(&mut b, true);
-    assert!(!b.is_dimmed());
 }
 
 /// EXE5's emotion-swing bug (content/exe5/rules/emotion, 0x080113F8) goes on

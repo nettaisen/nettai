@@ -1183,7 +1183,8 @@ EXE5 content on its hooks below) and the supports (step 10).
   level 12–19): the wire's tick element, replays (a u32 a side where it changes) and the frontend's netplay. *Since
   0.21:* the microphone is one bit, `mic_loud` (the user: "microphone input can be 1 bit: max volume or silent"),
   which the battle's record holds as 255 or 0, and the word is 19 bits (docs/design/rollback.md). Nothing in
-  nettai sets either yet: the app's X/Y bindings are step 13, and the microphone is wired to nothing (the user).
+  nettai set either then: the app's X/Y bindings are step 13. *Since 2026-12-29:* the microphone is two bits, `mic`, 0
+  to 3 by the lines the shout tells apart, the word is 20 bits, and a button blows it.
 - **The state.** `Battle::party: [Party; 2]` in place of `reserves`: the members' stats blocks (member 0 the side's
   own navi, a copy of its stats as the battle starts: the GBA's one reserve, which a side without partners still is),
   the count, the member on the field and the switches made. `Battle::switch_inputs` (the input record's +8, after the
@@ -1236,7 +1237,9 @@ EXE5 content on its hooks below) and the supports (step 10).
    saves hold reads alike).
 5. **The switch's panel is the sim's refusal, its buttons the frontend's.** The input names the member, as the DS's
    packet does; which member X and Y name is the app's (step 13).
-6. **The shout** is ported as read and wired to nothing. A netbattle recording shows its level arriving and no heal;
+6. **The shout** is ported as read; since 2026-12-29 a button blows it (docs/app.md, "The microphone"), at one of four
+   levels, two bits of the input: the level's readers (0x022261CA, and 0x0203C1A2's copy to AIData +0x71, which
+   nothing found reads) tell no more apart. A netbattle recording shows its level arriving and no heal;
    which of its conditions held it back is open.
 7. **The DS words** (the three NaviCust programs, PartyCust's names and descriptions, HPRecov) and the three programs'
    parts are generated from the DS ROMs by the verification workspace's gen_content (gen_ds.py): data and text only.

@@ -166,6 +166,8 @@ pub struct Player {
     switch: Option<u8>,
     /// The custom screen choice the player made of their own ([`Player::choose`]), until a tick carries it.
     choice: Option<nettai_battle::CustomScreenChoice>,
+    /// The button that stands in for the player's microphone ([`Player::breathe`]).
+    breath: crate::breath::Breath,
     /// The pointer on the local player's custom screen ([`Player::point`]).
     pointer: crate::pointer::ScreenPointer,
     /// The battle deck round the picture, where the host shows one
@@ -223,6 +225,7 @@ impl Player {
             held: false,
             switch: None,
             choice: None,
+            breath: Default::default(),
             pointer: crate::pointer::ScreenPointer::default(),
             deck: None,
             speed: NORMAL,
@@ -318,6 +321,27 @@ impl Player {
     /// (EXE5 DS's X and Y, its panel's two buttons: [`crate::party::Panel`]).
     pub fn ask_switch(&mut self, member: u8) {
         self.switch = Some(member);
+    }
+
+    /// The button that blows into the player's microphone, as it is held now
+    /// (`crate::breath`: let go, the blow is heard by the next ticks, louder
+    /// the longer it was held); none, the battle doesn't have the player's
+    /// buttons, and what was breathed in is lost.
+    pub fn breathe(&mut self, held: Option<bool>) {
+        match held.filter(|_| self.hears_mic()) {
+            Some(held) => self.breath.hold(held),
+            None => self.breath.drop(),
+        }
+    }
+
+    /// The player's breath, for a host to show.
+    pub fn breath(&self) -> crate::breath::Breath {
+        self.breath
+    }
+
+    /// Whether the battle's game hears a microphone.
+    pub fn hears_mic(&self) -> bool {
+        crate::deck::hears_mic(&self.session.battle)
     }
 
     /// Choose on the local player's custom screen (`nettai_battle::CustomScreenChoice`: a chip picked, a button pressed,
@@ -436,6 +460,8 @@ impl Player {
     pub fn deck_items(&self) -> Vec<crate::deck::Item> {
         let side = self.session.battle.setup.local_side & 1;
         let (Some(deck), Some(layer)) = (&self.deck, self.session.driver.layers()[side as usize]) else { return Vec::new() };
+        let mut deck = *deck;
+        deck.breath = self.breath;
         deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
     }
 
@@ -519,13 +545,14 @@ impl Player {
         };
         // (The tick's input: the buttons, and the switch asked for and the choice made until a tick that ran
         // carried them. A driver that runs the battle itself may wait this frame: they wait with it.)
-        let input = nettai_battle::PlayerTick { held: buttons & Keys::BUTTONS, switch_to: self.switch, choice: self.choice, ..Default::default() };
+        let input = nettai_battle::PlayerTick { held: buttons & Keys::BUTTONS, switch_to: self.switch, choice: self.choice, mic: self.breath.level() };
         if !self.session.step(input) {
             return false;
         }
         if self.session.fresh {
             self.switch = None;
             self.choice = None;
+            self.breath.ran();
             // (A finger held long on the custom screen describes what it is on.)
             let side = self.session.battle.setup.local_side;
             if let (Some(g), Some(layer)) = (self.pointer.tick(), self.session.driver.layer_mut(side)) {
@@ -697,6 +724,7 @@ impl Player {
         let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
         live.redeal(seed, &mut session.battle);
         self.choice = None;
+        self.breath.drop();
         true
     }
 

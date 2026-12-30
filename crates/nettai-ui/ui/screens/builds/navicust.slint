@@ -52,7 +52,7 @@ export global NavicustWords {
     // The list's sorts, for its select.
     out property <[string]> sorts: Words.program-sorts;
     // The list's groups in its library order, and by size.
-    out property <string> programs: @tr("Programs");
+    out property <string> solid-parts: @tr("Solid parts");
     out property <string> plus-parts: @tr("Plus parts");
     public pure function blocks(n: int) -> string {
         return @tr("{n} block" | "{n} blocks" % n);

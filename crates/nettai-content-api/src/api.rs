@@ -1851,10 +1851,8 @@ pub trait CoreApi {
     /// Side `side`'s party (`Battle::party`): its members, the one on the
     /// field and the switches made.
     fn party(&self, side: u8) -> PartyInfo;
-    /// Side `side`'s microphone level this tick, 0 to 255 (its input
-    /// record's): 255 where its player's input heard them
-    /// (`PlayerTick::mic_loud`: nettai's microphone is silent or full),
-    /// else 0.
+    /// Side `side`'s microphone level this tick (its input record's): 0
+    /// silent, 1 to 3 louder and louder (`PlayerTick::mic`).
     fn mic_level(&self, side: u8) -> u8;
     /// While the round is set up (the rules' `round_setup`): a navi joins
     /// side `side`'s party, with its fresh stats; its member number, which

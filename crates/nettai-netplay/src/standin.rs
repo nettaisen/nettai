@@ -254,7 +254,7 @@ mod tests {
     /// its switch request or its choice.
     #[test]
     fn a_choice_and_a_switch_are_not_predicted() {
-        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(CustomScreenChoice::Pick(3)) };
+        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic: 2, choice: Some(CustomScreenChoice::Pick(3)) };
         let predicted = PlayerTick::from_word(<StandInBattle as Game>::predict(&t.word()));
         assert_eq!(predicted, PlayerTick { switch_to: None, choice: None, ..t });
     }

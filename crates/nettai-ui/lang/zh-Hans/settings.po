@@ -225,6 +225,10 @@ msgstr "领航员更换（左）"
 msgid "Navi change right"
 msgstr "领航员更换（右）"
 
+# The button that stands in for a microphone (EXE5 DS's shout).
+msgid "Blow into the mic"
+msgstr "对麦克风吹气"
+
 # The controls: what a battle asks of the player.
 msgid "Any time"
 msgstr "随时"

@@ -21,7 +21,7 @@ use web_time::Instant;
 
 bitflags::bitflags! {
     /// The battle's buttons as the app binds and holds them: the GBA's ten (`nettai_battle::input::Keys`, the same
-    /// bits), and the party battle's two switches, buttons of the app's own past the GBA's ten bits, which the battle
+    /// bits), and the microphone's and the party battle's two switches, buttons of the app's own past the GBA's ten bits, which the battle
     /// never sees as buttons (`crate::battle`'s frame asks the switch of the player: `Player::ask_switch`).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
     pub struct Buttons: u16 {
@@ -35,6 +35,9 @@ bitflags::bitflags! {
         const DOWN = GbaKeys::DOWN.bits();
         const R = GbaKeys::R.bits();
         const L = GbaKeys::L.bits();
+        /// Blows into the player's microphone (EXE5 DS's shout), held to blow louder: no button of the battle's either
+        /// (`Player::breathe`).
+        const MIC = 1 << 13;
         /// A party battle's switch to the member the left of the party panel's two buttons names (EXE5 DS's Y,
         /// docs/design/exe5ds-map.md §4.2).
         const SWITCH_LEFT = 1 << 14;
@@ -42,6 +45,8 @@ bitflags::bitflags! {
         const SWITCH_RIGHT = 1 << 15;
         /// Both switches.
         const SWITCHES = Self::SWITCH_LEFT.bits() | Self::SWITCH_RIGHT.bits();
+        /// Those a finger takes only as it lands on one ([`TouchPad`]).
+        const LANDED_ON = Self::SWITCHES.bits() | Self::MIC.bits();
         const _ = !0;
     }
 }
@@ -83,6 +88,8 @@ bitflags::bitflags! {
         const SPECIAL = 1 << 16;
         /// The menus' alone: the tab or the game before ([`Action::Previous`]). The controls don't show it.
         const PREVIOUS = 1 << 17;
+        /// In the fight, where the game hears a microphone ([`Buttons::MIC`]).
+        const MIC = 1 << 18;
 
         const WAYS = Self::UP.bits() | Self::DOWN.bits() | Self::LEFT.bits() | Self::RIGHT.bits();
         const SWITCHES = Self::SWITCH_LEFT.bits() | Self::SWITCH_RIGHT.bits();
@@ -106,7 +113,7 @@ impl Acts {
         ];
         let own: &[(Acts, Buttons)] = match custom {
             true => &[(Acts::CHOOSE, Buttons::A), (Acts::TAKE_BACK, Buttons::B), (Acts::OK, Buttons::START), (Acts::DETAILS, Buttons::R)],
-            false => &[(Acts::USE_CHIP, Buttons::A), (Acts::BUSTER, Buttons::B), (Acts::OPEN_CUSTOM, Buttons::L), (Acts::MENU, Buttons::START)],
+            false => &[(Acts::USE_CHIP, Buttons::A), (Acts::BUSTER, Buttons::B), (Acts::OPEN_CUSTOM, Buttons::L), (Acts::MENU, Buttons::START), (Acts::MIC, Buttons::MIC)],
         };
         BOTH.iter().chain(own).filter(|(act, _)| self.contains(*act)).map(|(_, button)| *button).collect()
     }
@@ -137,6 +144,7 @@ impl Bound for Acts {
         Acts::CROSSES,
         Acts::SPECIAL,
         Acts::PREVIOUS,
+        Acts::MIC,
     ];
 
     fn name(self) -> &'static str {
@@ -159,12 +167,13 @@ impl Bound for Acts {
             Acts::CROSSES => "crosses",
             Acts::SPECIAL => "special",
             Acts::PREVIOUS => "previous",
+            Acts::MIC => "mic",
             _ => unreachable!("{self:?} isn't one act"),
         }
     }
 
     /// Z is A, X is B, A is L, S is R, Enter is START as each screen of the battle has them, and C and V switch navis
-    /// (EXE5 DS's Y and X: X is B's here). On a pad, as a Nintendo pad's face buttons lie: the east button A, the south
+    /// (EXE5 DS's Y and X: X is B's here), and B blows into the microphone. On a pad, as a Nintendo pad's face buttons lie: the east button A, the south
     /// button B, the west and north buttons the switches, or beside the custom screen's cards the button there and the
     /// form list.
     fn usual(self) -> Vec<Input> {
@@ -195,6 +204,7 @@ impl Bound for Acts {
             Acts::CROSSES => both("Minus", Button::North),
             Acts::SPECIAL => both("Equal", Button::West),
             Acts::PREVIOUS => both("KeyA", Button::LeftShoulder),
+            Acts::MIC => both("KeyB", Button::RightStick),
             _ => Vec::new(),
         }
     }
@@ -792,7 +802,7 @@ fn is_use(event: EventKind) -> bool {
 /// from the middle, so a thumb needn't land on a key; in the very middle it holds none. A thumb already on them
 /// holds the direction it is toward however far past the square it slides, until it is on another button.
 ///
-/// A party battle's switches are taken only by a finger that comes down on one: none slides onto them (a thumb off
+/// A party battle's switches and the microphone's button are taken only by a finger that comes down on one: none slides onto them (a thumb off
 /// the buster), and the finger that did holds nothing else until it lifts.
 #[derive(Default)]
 pub struct TouchPad {
@@ -815,9 +825,9 @@ impl TouchPad {
     /// The directions' bits: right, left, up, down.
     const DIRECTIONS: [u8; 4] = [4, 5, 6, 7];
 
-    /// A party battle's switch.
-    fn is_switch(button: u8) -> bool {
-        Buttons::SWITCHES.contains(Buttons::from_bits_retain(1 << button))
+    /// One only a finger that lands on it takes.
+    fn landed_on(button: u8) -> bool {
+        Buttons::LANDED_ON.contains(Buttons::from_bits_retain(1 << button))
     }
 
     /// The UI laid a button out at `rect`.
@@ -872,7 +882,7 @@ impl TouchPad {
     fn at(&self, x: f32, y: f32, thumb: bool, lands: bool) -> Option<Option<u8>> {
         let within = |r: &Rect, reach: f32| x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach;
         let directions = TouchPad::DIRECTIONS.iter().fold(Buttons::empty(), |m, b| m | Buttons::from_bits_retain(1 << b));
-        let open = |b: u8| !self.away.contains(Buttons::from_bits_retain(1 << b)) && (lands || !TouchPad::is_switch(b));
+        let open = |b: u8| !self.away.contains(Buttons::from_bits_retain(1 << b)) && (lands || !TouchPad::landed_on(b));
         let on_other = self.keys.iter().any(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && open(*b) && within(r, 0.0));
         let takes = |r: &Rect| within(r, 0.0) || !on_other && (thumb || within(r, TouchPad::DIRECTIONS_REACH));
         if let Some(square) = self.directions().filter(|r| !self.away.intersects(directions) && takes(r)) {
@@ -886,7 +896,7 @@ impl TouchPad {
         let near = |r: &Rect| (x - (r.x + r.w / 2.0)).abs() + (y - (r.y + r.h / 2.0)).abs();
         self.keys
             .iter()
-            .filter(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && open(*b) && within(r, if TouchPad::is_switch(*b) { 0.0 } else { TouchPad::REACH }))
+            .filter(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && open(*b) && within(r, if TouchPad::landed_on(*b) { 0.0 } else { TouchPad::REACH }))
             .min_by(|a, b| near(&a.1).total_cmp(&near(&b.1)))
             .map(|(b, _)| Some(*b))
     }
@@ -902,7 +912,7 @@ impl TouchPad {
     /// A finger moved. True if it is one of the pad's: it holds what is under it now, or nothing.
     pub fn moved(&mut self, finger: u64, x: f32, y: f32) -> bool {
         let thumb = self.under(finger).is_some_and(|b| TouchPad::DIRECTIONS.contains(&b));
-        let under = self.under(finger).filter(|b| TouchPad::is_switch(*b)).or_else(|| self.at(x, y, thumb, false).flatten());
+        let under = self.under(finger).filter(|b| TouchPad::landed_on(*b)).or_else(|| self.at(x, y, thumb, false).flatten());
         match self.fingers.iter_mut().find(|(f, _)| *f == finger) {
             Some(held) => {
                 held.1 = under;

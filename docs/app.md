@@ -216,6 +216,8 @@ one away; the row is lit while the button is held. The defaults:
 
 - the arrows move; Z is A, X is B, A is L, S is R; Enter is START, Backspace is SELECT;
 - C and V are a party battle's two navi changes, left and right (EXE5 DS's Y and X: below, "A party battle's party");
+- B blows into the microphone, in an EXE5 fight (EXE5 DS's shout: below, "The microphone"); on a pad the right stick
+  pressed;
 - Esc opens nettai's menu;
 - in a practice battle, R (or F5) starts the set over, unless the player bound it to a button;
 - in an online match, Tab held shows both builds (§4), whatever else it is bound to.
@@ -317,10 +319,19 @@ word), the left the DS's Y and the right its X. The panel follows the DS's (`par
 2 on the right as a round starts, a switch putting the member that leaves on the button that named the one that came.
 A button with no member does nothing; what the battle refuses (the round's limit, a member at 0 HP) it refuses with
 its own sound. The DS's touch on a button repeats while held; a phone's button here asks once a press, as a key does.
-Practice's dummy on a second pad has no switches. The microphone the DS hears is wired to nothing (the user). A
+Practice's dummy on a second pad has no switches. The microphone the DS hears is a button (below). A
 replay's viewer shows the parties too (`screens/replays/viewer.rs`, from the battle it shows; on a desktop): the console
 shown's side's on the field's foot at the picture's left, as a battle's, and the other side's over its picture in the
 corner while that is on; a replay's strips name no controls.
+
+**The microphone** (EXE5 DS's shout: docs/design/exe5ds-map.md §4.2 and §11). The user: "i dn't want to actually manage
+the mic, just have a button to blow into the mic i guess". No microphone is listened to; a control of the app's own
+(`Acts::MIC`, bit 13 of the pad's) is blown with. How loud is by how long it is held (nettai-frontend's `breath`): a tap
+is the first of the three levels the DS's shout tells apart, 24 ticks more each louder one, and it is blown as the button
+is let go. The bars beside the microphone's sign fill as it is held. It is there in the fight where the game's rules
+hear one (`Player::hears_mic`): on the deck in the menu's place, or beside it by touch; on the pads without the deck a
+key of their own; with neither, the bars alone, while it is held. What it does is the rules': a worried MegaMan (or a
+partner) at a quarter of his HP, once a battle. The DS's netbattles didn't answer it; nettai's do.
 
 **The battle's music** (`music.rs`; docs/design/app-ui.md §2.29). The user: "you should also allow for
 selectable battle themes (bn4 virus battle, bn4 boss battle, bn4 tournament battle, bn4 vs duo, bn5 virus battle,

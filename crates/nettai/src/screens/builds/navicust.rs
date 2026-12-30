@@ -382,7 +382,7 @@ impl Navicust {
             }
             let group = |&row: &(u16, u8)| match sort {
                 Sort::Library => {
-                    let word = if plus(row.0) { own.get_plus_parts() } else { own.get_programs() };
+                    let word = if plus(row.0) { own.get_plus_parts() } else { own.get_solid_parts() };
                     (plus(row.0) as i32, FolderGroup { title: word.clone(), short: word, ..Default::default() })
                 }
                 Sort::Name => folder::named(Group::of_name(&words.names.entry(EntryHandle(row.0)))),
@@ -937,11 +937,6 @@ impl Navicust {
         editor::show_sheet(shell, EditorTab::None);
         shell.nav.close(SHEET);
         true
-    }
-
-    /// The list's row the cursor is on, if it is on one.
-    fn focused_row(&self, shell: &Shell) -> Option<usize> {
-        shell.nav.focused().filter(|k| k.id == Control::Programs).map(|k| k.index.max(0) as usize)
     }
 
     /// The cell the cursor is on, if it is on one.

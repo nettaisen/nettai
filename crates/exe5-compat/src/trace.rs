@@ -794,13 +794,13 @@ impl Round {
         let f = frames[i];
         // (A DS recording's switch request and microphone level are its
         // input record's on the frame, +8 the member + 1 and +9, which both
-        // its fight and its custom screen read. nettai's microphone is one
-        // bit: a level other than 0 is full, 255.)
+        // its fight and its custom screen read. nettai's microphone
+        // has the four levels the shout tells apart: `mic_of`.)
         let input = std::array::from_fn(|p| {
             let mut t = PlayerTick::buttons(Keys::from_bits_retain(self.fed(i, frames, p) | self.ds_early_direction(i, frames, p)));
             if let Some(sw) = f.switch {
                 t.switch_to = sw[p][0].checked_sub(1);
-                t.mic_loud = sw[p][2] != 0;
+                t.mic = mic_of(sw[p][2]);
             }
             t
         });
@@ -1547,6 +1547,22 @@ pub fn compare_at(b: &Battle, round: &Round, frames: &[&Frame], i: usize, compat
     d
 }
 
+/// Whether side `side`'s rules' state says yes to `name`.
+fn rules_bool(b: &Battle, side: u8, name: &str) -> bool {
+    b.rules_state(side).is_some_and(|(schema, state)| schema.index_of(name).is_some_and(|i| state.get(schema, i) == nettai_content_api::FieldValue::Bool(true)))
+}
+
+/// The microphone's level as nettai's input has it (`PlayerTick::mic`), of the DS's 0 to 255: by the lines its shout
+/// tells apart (0x022261A4), the one thing that reads it.
+fn mic_of(level: u8) -> u8 {
+    match level {
+        0..0x1E => 0,
+        0x1E..=0x28 => 1,
+        0x29..=0x4B => 2,
+        _ => 3,
+    }
+}
+
 /// A DS party line against the engine's parties: each console's panel (its
 /// own side's: +0xE the switches used; +4 the member on the field, outside
 /// the pause alone, as the custom screen's switch shows its member on the
@@ -1765,7 +1781,11 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, exchange:
             check("round", r.round.to_string(), bs[0x1A].to_string());
             check("result", r.result.to_string(), bs[0x1F].to_string());
             check("delay", r.delay.to_string(), i16::from_le_bytes([bs[0x28], bs[0x29]]).to_string());
-            check("battle flags", format!("{:#x}", r.flags), format!("{:#x}", u16::from_le_bytes([bs[0x32], bs[0x33]])));
+            // (The DS's flags for what a side has spent this battle are the rules' state: Mag-Barr's 0x200 and 0x400,
+            // the shout's 0x800 and 0x1000. The GBA has neither.)
+            let spent = [("mag_barr", 0x200), ("shouted", 0x800)].into_iter().flat_map(|(name, bit)| [(0u8, name, bit), (1, name, bit << 1)]);
+            let spent = spent.filter(|&(side, name, _)| rules_bool(b, side, name)).fold(0, |all, (_, _, bit)| all | bit);
+            check("battle flags", format!("{:#x}", r.flags.bits() | spent), format!("{:#x}", u16::from_le_bytes([bs[0x32], bs[0x33]])));
             check("battle time", r.battle_time.to_string(), u32::from_le_bytes([bs[0x40], bs[0x41], bs[0x42], bs[0x43]]).to_string());
             check("intro bits", format!("{:#x}", r.intro_bits & 0x0F), format!("{:#x}", bs[0x5C] & 0x0F));
         }
@@ -1920,11 +1940,11 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, exchange:
             let (guarded, diving) = (ActorStatus::GUARDED.bits(), ActorStatus::DIVING.bits());
             let ours = if own("guarded") { guarded } else { 0 } | if own("diving") { diving } else { 0 };
             check(&format!("side {side}'s navi's guard and dive (+0x48)"), format!("{ours:#x}"), format!("{:#x}", status & (guarded | diving)));
-            let ours = [a.switch_input.map_or(0, |m| m + 1), (b.mic_levels[side] != 0) as u8, a.switch_member.unwrap_or(0)];
+            let ours = [a.switch_input.map_or(0, |m| m + 1), b.mic_levels[side], a.switch_member.unwrap_or(0)];
             match unhex(hex) {
                 Ok(raw) if raw.len() >= 3 => {
-                    let theirs = [raw[0], (raw[1] != 0) as u8, raw[2]];
-                    check(&format!("side {side}'s navi's switch (+0x70..+0x72, the level heard or not)"), format!("{ours:?}"), format!("{theirs:?}"))
+                    let theirs = [raw[0], mic_of(raw[1]), raw[2]];
+                    check(&format!("side {side}'s navi's switch (+0x70..+0x72, the level the shout hears)"), format!("{ours:?}"), format!("{theirs:?}"))
                 }
                 _ => check(&format!("side {side}'s navi's switch"), "AIData +0x70..+0x73".to_string(), hex.clone()),
             }

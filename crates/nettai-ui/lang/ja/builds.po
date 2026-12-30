@@ -654,7 +654,11 @@ msgstr "{}のプログラム"
 msgid "{} of {} partners"
 msgstr "パートナー {}/{}"
 
-# The NaviCust's list's groups: its plus parts, and its programs by how many blocks they are.
+# The NaviCust's list's groups: its solid parts, its plus parts, and all by how
+# many blocks they are.
+msgid "Solid parts"
+msgstr "ソリッドパーツ"
+
 msgid "Plus parts"
 msgstr "プラスパーツ"
 

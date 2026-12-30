@@ -34,6 +34,7 @@ export enum DeckKind {
     switch,
     switches-left,
     menu,
+    mic,
     description,
     telop,
     counter-hit,
@@ -2170,6 +2171,55 @@ component Buster inherits Rectangle {
     }
 }
 
+// The microphone's button (EXE5 DS's shout): its sign, and how loud the blow is so far, a bar for each level, all three
+// there to say it can be louder.
+export component MicSign inherits Rectangle {
+    in property <int> level;
+    in property <bool> blows;
+    width: 42px;
+    height: 24px;
+    Path {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: root.level > 0 ? Theme.text : Theme.muted;
+        commands: "M 10 2 L 14 2 L 15.5 3.5 L 15.5 12.5 L 14 14 L 10 14 L 8.5 12.5 L 8.5 3.5 Z M 5 10 L 7 10 L 7 13.5 L 9 16 L 15 16 L 17 13.5 L 17 10 L 19 10 L 19 14.5 L 16 18 L 13 18 L 13 20 L 16 20 L 16 22 L 8 22 L 8 20 L 11 20 L 11 18 L 8 18 L 5 14.5 Z";
+    }
+
+    for bar in 3: Rectangle {
+        x: 23px + bar * 7px;
+        y: (parent.height + 20px) / 2 - self.height;
+        width: 5px;
+        height: 8px + bar * 6px;
+        background: root.level > bar ? (root.blows ? Theme.cursor : Theme.action) : Theme.line;
+    }
+}
+
+component MicPiece inherits Rectangle {
+    in property <DeckItem> item;
+    Ground {
+        background-now: root.item.held ? Theme.line : Theme.shade;
+        over: root.item.over;
+    }
+
+    MicSign {
+        x: 9px;
+        y: (parent.height - self.height) / 2;
+        level: root.item.value;
+        blows: root.item.on;
+    }
+
+    if root.item.key != "" || Nav.pad: KeyHint {
+        x: 58px;
+        y: (parent.height - self.height) / 2;
+        key: root.item.key;
+        pad: root.item.pad;
+    }
+}
+
 // The menu's button, by touch.
 component MenuPiece inherits Rectangle {
     in property <DeckItem> item;
@@ -2882,9 +2932,9 @@ export component DeckPiece inherits Rectangle {
     // cards rise more, and a picked one stands up out of the hand.)
     property <bool> card: root.kind == DeckKind.chip && !root.beside;
     property <length> stands: root.card && root.item.picked > 0 ? 8px : 0px;
-    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.switch);
+    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.switch);
     // (A card pressed doesn't go down: it is on its way up, picked.)
-    property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
+    property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
     animate lift {
         duration: Theme.quick;
         easing: ease-out;
@@ -2931,6 +2981,9 @@ export component DeckPiece inherits Rectangle {
         item: root.item;
     }
     if root.kind == DeckKind.menu: MenuPiece {
+        item: root.item;
+    }
+    if root.kind == DeckKind.mic: MicPiece {
         item: root.item;
     }
     if root.kind == DeckKind.switch: SwitchPiece {

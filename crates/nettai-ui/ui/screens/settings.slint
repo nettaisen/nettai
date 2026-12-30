@@ -40,13 +40,13 @@ export global SettingsView {
     // What a battle's acts are called, in the controls' order (settings.rs's `ROWS`), and what each is bound to.
     out property <[string]> acts: [
         @tr("Move"), @tr("Navi change left"), @tr("Navi change right"), @tr("Show both builds"),
-        @tr("Use chip"), @tr("Buster"), @tr("Open custom screen"), @tr("Open menu"),
+        @tr("Use chip"), @tr("Buster"), @tr("Open custom screen"), @tr("Open menu"), @tr("Blow into the mic"),
         @tr("Choose"), @tr("Take back"), "OK", @tr("Chip details"), @tr("Cross list"), @tr("Beast Out or Unite"), @tr("Chips by number"),
     ];
     out property <[BindingGroup]> act-groups: [
         { title: I18n.upper(@tr("Any time")), first: 0, count: 4 },
-        { title: I18n.upper(@tr("In the fight")), first: 4, count: 4 },
-        { title: I18n.upper(@tr("Custom screen")), first: 8, count: 7 },
+        { title: I18n.upper(@tr("In the fight")), first: 4, count: 5 },
+        { title: I18n.upper(@tr("Custom screen")), first: 9, count: 7 },
     ];
     out property <string> keyboard: I18n.upper(@tr("Keyboard"));
     out property <string> controller: I18n.upper(@tr("Controller"));

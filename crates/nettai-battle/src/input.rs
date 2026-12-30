@@ -238,14 +238,15 @@ pub struct PlayerTick {
     /// without partners has nothing to switch to, and a request of it does
     /// nothing.
     pub switch_to: Option<u8>,
-    /// The player's microphone heard them at full volume on this tick; else
-    /// it heard nothing. The DS's battle packet carries a level, 0 to 255
-    /// (its +5: the average of its sampler's last loud burst, 0x0215F208
-    /// +0x3E, which its input record keeps at +9): nettai's input is one
-    /// bit of it, silent or 255 (the user: "microphone input can be 1 bit:
-    /// max volume or silent"). A game's rules may hear it (`mic_heard`).
-    /// Nothing in nettai sets it: every match and replay is silent.
-    pub mic_loud: bool,
+    /// How loud the player's microphone heard them on this tick: 0 not at
+    /// all, 1 to 3 louder and louder ([`PlayerTick::LOUDEST`]). The DS's
+    /// battle packet carries a level, 0 to 255 (its +5: the average of its
+    /// sampler's last loud burst, 0x0215F208 +0x3E, which its input record
+    /// keeps at +9), but the one thing that reads it, its shout
+    /// (0x022261A4), tells only these four apart. A game's rules may hear
+    /// it (`mic_heard`). No microphone is listened to: the host has a
+    /// button for it (`Player::blow` in nettai-frontend).
+    pub mic: u8,
     /// What the player chose on their custom screen this tick, if anything
     /// ([`CustomScreenChoice`]): taken if the screen chooses as it comes in,
     /// else nothing.
@@ -255,7 +256,7 @@ pub struct PlayerTick {
 impl PlayerTick {
     /// A tick of these buttons alone.
     pub const fn buttons(held: Keys) -> PlayerTick {
-        PlayerTick { held, switch_to: None, mic_loud: false, choice: None }
+        PlayerTick { held, switch_to: None, mic: 0, choice: None }
     }
 
     /// The tick with this choice besides.
@@ -266,9 +267,9 @@ impl PlayerTick {
     /// The tick as one word, for the hosts that carry a tick as a number
     /// (netplay's wire, replays, a frontend's input): the buttons in the
     /// low ten bits, the switch request in bits 10 and 11 (the member plus
-    /// one, 0 none), the microphone heard loud in bit 12, and the screen's
-    /// choice's number ([`CustomScreenChoice::code`], 0 none) in bits 13 to 18:
-    /// 19 bits ([`PlayerTick::WORD_BITS`]).
+    /// one, 0 none), the microphone's level in bits 12 and 13, and the screen's
+    /// choice's number ([`CustomScreenChoice::code`], 0 none) in bits 14 to 19:
+    /// 20 bits ([`PlayerTick::WORD_BITS`]).
     pub const fn word(self) -> u32 {
         let switch = match self.switch_to {
             Some(m) => (m as u32 & 3) + 1,
@@ -278,22 +279,25 @@ impl PlayerTick {
             Some(c) => c.code(),
             None => 0,
         };
-        (self.held.bits() as u32 & Keys::BUTTONS.bits() as u32) | (switch & 3) << 10 | (self.mic_loud as u32) << 12 | (choice & 0x3F) << 13
+        (self.held.bits() as u32 & Keys::BUTTONS.bits() as u32) | (switch & 3) << 10 | (self.mic as u32 & 3) << 12 | (choice & 0x3F) << 14
     }
 
+    /// The microphone's highest level.
+    pub const LOUDEST: u8 = 3;
+
     /// The bits a word ([`PlayerTick::word`]) uses, from its lowest.
-    pub const WORD_BITS: u32 = 19;
+    pub const WORD_BITS: u32 = 20;
 
     /// The tick a word ([`PlayerTick::word`]) holds; a choice's number
-    /// none has, and the bits past its 19, are ignored. (A word's switch
+    /// none has, and the bits past its 20, are ignored. (A word's switch
     /// field of 3 names member 2.)
     pub const fn from_word(word: u32) -> PlayerTick {
         let switch = (word >> 10) & 3;
         PlayerTick {
             held: Keys::from_bits_retain((word & Keys::BUTTONS.bits() as u32) as u16),
             switch_to: if switch == 0 { None } else { Some(switch as u8 - 1) },
-            mic_loud: (word >> 12) & 1 != 0,
-            choice: CustomScreenChoice::from_code((word >> 13) & 0x3F),
+            mic: ((word >> 12) & 3) as u8,
+            choice: CustomScreenChoice::from_code((word >> 14) & 0x3F),
         }
     }
 
@@ -334,28 +338,28 @@ mod tests {
 
     #[test]
     fn a_tick_word_holds_the_buttons_the_switch_the_microphone_and_the_choice() {
-        let t = |held, switch_to, mic_loud, choice| PlayerTick { held, switch_to, mic_loud, choice };
+        let t = |held, switch_to, mic, choice| PlayerTick { held, switch_to, mic, choice };
         for t in [
             PlayerTick::buttons(Keys::empty()),
             PlayerTick::buttons(Keys::BUTTONS),
-            t(Keys::A, Some(0), false, None),
-            t(Keys::L, Some(2), true, Some(CustomScreenChoice::Ok)),
-            t(Keys::empty(), None, true, Some(CustomScreenChoice::ChooseForm(4))),
-            t(Keys::A, None, false, Some(CustomScreenChoice::Pick(11))),
-            t(Keys::empty(), Some(1), false, Some(CustomScreenChoice::Press(8))),
-            t(Keys::empty(), None, false, Some(CustomScreenChoice::TakeBack)),
-            t(Keys::empty(), None, false, Some(CustomScreenChoice::Unpick(4))),
-            t(Keys::B, None, false, Some(CustomScreenChoice::Unchoose)),
-            t(Keys::BUTTONS, Some(2), true, Some(CustomScreenChoice::Release(11))),
-            t(Keys::BUTTONS, Some(2), true, None),
+            t(Keys::A, Some(0), 0, None),
+            t(Keys::L, Some(2), 1, Some(CustomScreenChoice::Ok)),
+            t(Keys::empty(), None, 2, Some(CustomScreenChoice::ChooseForm(4))),
+            t(Keys::A, None, 0, Some(CustomScreenChoice::Pick(11))),
+            t(Keys::empty(), Some(1), 0, Some(CustomScreenChoice::Press(8))),
+            t(Keys::empty(), None, 0, Some(CustomScreenChoice::TakeBack)),
+            t(Keys::empty(), None, 0, Some(CustomScreenChoice::Unpick(4))),
+            t(Keys::B, None, 0, Some(CustomScreenChoice::Unchoose)),
+            t(Keys::BUTTONS, Some(2), PlayerTick::LOUDEST, Some(CustomScreenChoice::Release(11))),
+            t(Keys::BUTTONS, Some(2), PlayerTick::LOUDEST, None),
         ] {
             assert_eq!(PlayerTick::from_word(t.word()), t);
         }
         // A tick of buttons alone is its buttons: what every match and
         // replay before the party battle held.
         assert_eq!(PlayerTick::buttons(Keys::A | Keys::B).word(), (Keys::A | Keys::B).bits() as u32);
-        // Every field at its most fills the word's 19 bits.
-        let most = t(Keys::BUTTONS, Some(2), true, CustomScreenChoice::from_code(CustomScreenChoice::CODES - 1));
+        // Every field at its most fills the word's 20 bits.
+        let most = t(Keys::BUTTONS, Some(2), PlayerTick::LOUDEST, CustomScreenChoice::from_code(CustomScreenChoice::CODES - 1));
         assert_eq!(most.word() >> PlayerTick::WORD_BITS, 0);
         assert!(most.word() >= 1 << (PlayerTick::WORD_BITS - 1));
     }
@@ -363,7 +367,7 @@ mod tests {
     #[test]
     fn a_word_holds_every_choice() {
         for choice in (0..CustomScreenChoice::CODES).map(CustomScreenChoice::from_code) {
-            let t = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic_loud: true, choice };
+            let t = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic: PlayerTick::LOUDEST, choice };
             assert_eq!(PlayerTick::from_word(t.word()), t);
         }
     }

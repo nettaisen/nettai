@@ -37,12 +37,13 @@
 //! ```
 //!
 //! Numbers are little-endian. A side's input is its tick's word
-//! (`nettai_battle::PlayerTick::word`, 19 bits): the GBA's buttons in the
+//! (`nettai_battle::PlayerTick::word`, 20 bits): the GBA's buttons in the
 //! low ten bits, the party switch request in bits 10 and 11 (the member +
-//! 1, 0 none), the microphone heard (full) or not (silent) in bit 12, and
-//! in bits 13 to 18 the custom screen's choice (its `CustomScreenChoice::code`, 0
+//! 1, 0 none), the microphone's level (0 to 3) in bits 12 and 13, and
+//! in bits 14 to 19 the custom screen's choice (its `CustomScreenChoice::code`, 0
 //! none). It is written as LEB128 (one byte for A, B and the directions,
-//! two with other buttons, a switch or the microphone, three with a choice)
+//! two with other buttons, a switch or the quiet microphone, three with a
+//! louder one or a choice)
 //! when it changes: before the first tick nothing is held, and it carries
 //! across a round's end. A writer flushes each record as it is written, so
 //! a file cut short (a crash) holds every tick before the cut, and a reader
@@ -244,7 +245,7 @@ impl Info {
 }
 
 /// One tick: both players' input by side (each a tick word: the buttons,
-/// the switch request, the microphone heard or not and the custom screen's
+/// the switch request, the microphone's level and the custom screen's
 /// choice), each side's screen delay, and what a recording marks of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tick {

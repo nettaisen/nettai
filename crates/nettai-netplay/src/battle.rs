@@ -38,7 +38,7 @@ pub fn tick_input(inputs: [&PlayerInput; 2]) -> TickInput {
 }
 
 /// A player's input on the wire: the tick's word (the buttons, the switch
-/// request, the microphone heard or not and the custom screen's choice), and the
+/// request, the microphone's level and the custom screen's choice), and the
 /// events as flags
 /// ([`TickFlags`]).
 impl WireInput for PlayerInput {
@@ -199,11 +199,11 @@ mod tests {
         let tick = PlayerTick {
             held: Keys::B,
             switch_to: Some(2),
-            mic_loud: true,
+            mic: 2,
             choice: Some(nettai_battle::CustomScreenChoice::Ok),
         };
         let last = PlayerInput { tick, events: TickEvents { link_closed: true } };
         let p = <Battle as Game>::predict(&last);
-        assert_eq!(p, PlayerInput { tick: PlayerTick { mic_loud: true, ..PlayerTick::buttons(Keys::B) }, events: TickEvents::default() });
+        assert_eq!(p, PlayerInput { tick: PlayerTick { mic: 2, ..PlayerTick::buttons(Keys::B) }, events: TickEvents::default() });
     }
 }

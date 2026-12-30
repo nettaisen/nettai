@@ -8,7 +8,7 @@ fn info() -> Info {
     Info { when: 1_790_000_000, side: 1, kind: MatchKind::Online, open_setups: false, names: ["Lan".into(), String::new()] }
 }
 
-/// OK's number in a word's choice (bits 13 to 18: `PlayerTick::word`).
+/// OK's number in a word's choice (bits 14 to 19: `PlayerTick::word`).
 const OK: u32 = 25;
 
 /// A set of two rounds: input that changes now and then (a custom screen's
@@ -18,7 +18,7 @@ fn ticks() -> Vec<Tick> {
     let mut out: Vec<Tick> = (0..300u32)
         .map(|i| Tick {
             inputs: [
-                if i % 20 < 5 { 0x001 } else if i % 70 == 11 { OK << 13 } else { 0 },
+                if i % 20 < 5 { 0x001 } else if i % 70 == 11 { OK << 14 } else { 0 },
                 if i % 33 < 3 { 0x220 } else if i % 50 == 7 { 0x1600 } else { 0x200 },
             ],
             delays: [0, if i < 120 { 4 } else { 2 }],
@@ -246,12 +246,12 @@ fn a_head_reads_whatever_follows_it() {
 /// A side's screen delay is written as it changes, a byte after the inputs
 /// (control bit 5 for side 0, 6 for side 1), and carried by the reader; an
 /// input is LEB128: A alone one byte, a word with a custom screen's choice
-/// (bits 13 to 18) three, any 32-bit word at most five; a word cut short is
+/// (bits 14 to 19) three, any 32-bit word at most five; a word cut short is
 /// the file's cut, one past 32 bits damage.
 #[test]
 fn screen_delays_and_inputs_read_back() {
     // (A held, the highest choice's number.)
-    let choice: u32 = 1 | 49 << 13;
+    let choice: u32 = 1 | 49 << 14;
     let ticks = [
         Tick { inputs: [0, 0], delays: [4, 0], ..Tick::default() },
         Tick { inputs: [choice, 0], delays: [4, 0], ..Tick::default() },
@@ -264,7 +264,7 @@ fn screen_delays_and_inputs_read_back() {
     // Side 0's delay alone; side 0's input alone (three bytes); both
     // delays and side 1's input (a byte); side 0's input (five bytes).
     assert_eq!(bytes[start..start + 2], [0x20, 4]);
-    assert_eq!(bytes[start + 2..start + 6], [0x01, 0x81, 0xC0, 0x18]);
+    assert_eq!(bytes[start + 2..start + 6], [0x01, 0x81, 0x80, 0x31]);
     assert_eq!(bytes[start + 6..start + 10], [0x62, 0x01, 2, 7]);
     assert_eq!(bytes[start + 10..start + 16], [0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]);
     let r = Replay::read(&bytes).unwrap();

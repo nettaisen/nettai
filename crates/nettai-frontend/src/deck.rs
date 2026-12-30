@@ -163,6 +163,9 @@ pub enum Kind {
     /// The round's switches left, the two's together, under them.
     SwitchesLeft,
     Menu,
+    /// Blows into the player's microphone, where the game hears one
+    /// (`crate::breath`): its `value` the level so far, `on` as it blows.
+    Mic,
     /// What R says of a chip or a form, or L's message (neither).
     Description,
     /// What a banner of the game's or the damage judge says, over the field.
@@ -345,12 +348,23 @@ pub struct Deck {
     reads: Option<Read>,
     /// The ticks since the cursor left what it is of for nothing that has one.
     left: u8,
+    /// The player's breath, as the player it is of has it.
+    pub breath: crate::breath::Breath,
+}
+
+/// Whether the game of `b` hears a microphone (its rules' `mic_heard`).
+pub fn hears_mic(b: &Battle) -> bool {
+    b.content.defs.rules().is_some_and(|r| r.hook(nettai_content_api::RulesHook::MicHeard).is_some())
 }
 
 /// How wide and high the menu's button is.
 const GEAR: f32 = 40.0;
 /// Upright, where it is under the pad.
 const LOW_GEAR: f32 = 36.0;
+/// How wide the microphone's is: its sign and its levels, and its key where
+/// there are keys.
+const MIC: f32 = 60.0;
+const MIC_KEY: f32 = 28.0;
 
 /// The ticks the description keeps what the cursor left before it is empty: the
 /// time a pointer takes over the gap from one card to the next.
@@ -644,7 +658,7 @@ impl Places {
 
 impl Deck {
     pub fn new(room: Room) -> Deck {
-        Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0 }
+        Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0, breath: Default::default() }
     }
 
     /// Another round: nothing dealt.
@@ -828,6 +842,12 @@ impl Deck {
         }
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.menu));
+        }
+        // (The fight alone hears it. Without touch it has the menu's place.)
+        if p.is_none() && fighting && !bare && hears_mic(b) {
+            let (x, w) = if self.room.touch { (places.menu.right() + 8.0, MIC) } else { (places.menu.x, MIC + MIC_KEY) };
+            let at = Place { x, w, ..places.menu };
+            out.push(Item { value: self.breath.shown() as i32, on: self.breath.blows(), ..Item::new(Kind::Mic, at) });
         }
         match p {
             Some(p) => self.screen(b, &p, layer, side, &places, &mut out),

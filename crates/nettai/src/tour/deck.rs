@@ -744,6 +744,25 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         );
         return;
     }
+    // (`NETTAI_TOUR_DECK=mic`: EXE5's microphone in the fight: at rest, breathed in, and blown.)
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "mic") {
+        let hold = |held: bool| -> Step {
+            Box::new(move |_, app, _| {
+                let mut app = app.borrow_mut();
+                app.shell.keys.held.set(crate::input::Acts::MIC, held);
+            })
+        };
+        add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
+        add(5000, Box::new(|_, _, _| {}));
+        shot(add, "mic");
+        add(SETTLE, hold(true));
+        add(550, Box::new(|_, _, _| {}));
+        shot(add, "mic-held");
+        add(SETTLE, hold(false));
+        shot(add, "mic-blown");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
     // (`NETTAI_TOUR_DECK=switch`: EXE5's party, a member chosen on the custom screen and one in the fight, in motion; then
     // the hand used up.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "switch") {

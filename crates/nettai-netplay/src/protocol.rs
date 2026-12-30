@@ -10,11 +10,11 @@
 //!
 //! - [`Element::Tick`]: one tick of the player's input, its word
 //!   (`nettai_battle::PlayerTick::word`: their held buttons, a party switch
-//!   request, the microphone heard or not and their custom screen's
-//!   choice: 19 bits) and a few flags for the tick's events. A tick with no
+//!   request, their microphone's level and their custom screen's
+//!   choice: 20 bits) and a few flags for the tick's events. A tick with no
 //!   flags, switch, microphone or choice and only A, B and the directions
-//!   held is one byte; any other buttons, a switch or the microphone, two;
-//!   a choice, three; flags, five or six. A player makes a few dozen
+//!   held is one byte; any other buttons, a switch or the microphone at its
+//!   lowest level, two; a louder one or a choice, three; flags, five or six. A player makes a few dozen
 //!   choices a screen: the mean frame hardly grows.
 //! - [`Element::RoundEnd`] and [`Element::MatchEnd`]: the in-band markers.
 //!   The sender's round is over, and what follows is the next round's
@@ -37,7 +37,7 @@
 //!
 //! ```text
 //! head & 1 == 0   a tick: head >> 1 = buttons (10 bits, in WIRE_ORDER) | switch << 10 (2 bits: the member
-//!                 + 1, 0 none) | microphone heard << 12 (1 bit) | choice << 13 (6 bits: the choice's
+//!                 + 1, 0 none) | microphone's level << 12 (2 bits) | choice << 14 (6 bits: the choice's
 //!                 `CustomScreenChoice::code`, 0 none: `PlayerTick::word`) | flags << 32
 //! head & 1 == 1   head >> 1: 0 the round's end, 1 the match's end, 2 + d the sender's present delay d (0-255)
 //! ```
@@ -52,7 +52,7 @@ use rennet::{read_svarint, read_uvarint, write_svarint, write_uvarint};
 /// on that the content's version doesn't say:
 ///
 /// - the stream's elements and their wire form (this module): a tick is its
-///   buttons, its switch request, its microphone heard or not, its custom screen's choice and its flags
+///   buttons, its switch request, its microphone's level, its custom screen's choice and its flags
 ///   (`battle::TickFlags`: the link closing), and the round's and the match's end and the sender's present delay are
 ///   markers;
 /// - the lobby and the handshake (nettai-frontend's `lobby`): the lobby's
@@ -125,7 +125,7 @@ pub type Frame = rennet::Frame<Netplay>;
 pub enum Element {
     /// One tick of the player's input: its word (`PlayerTick::word`: the
     /// buttons they hold, the GBA's bits, `nettai_battle::input::Keys`,
-    /// their switch request, their microphone heard or not and their custom
+    /// their switch request, their microphone's level and their custom
     /// screen's choice) and the game's flags for the tick's events
     /// ([`WireInput`]).
     Tick { word: u32, flags: u8 },
@@ -243,7 +243,7 @@ pub trait WireInput: Sized {
 }
 
 /// A tick word alone (the stand-in battle's input: buttons, the switch
-/// request, the microphone heard or not and the custom screen's choice).
+/// request, the microphone's level and the custom screen's choice).
 impl WireInput for u32 {
     fn encode(&self) -> (u32, u8) {
         (*self, 0)
@@ -289,7 +289,7 @@ mod tests {
     }
 
     /// Ticks with A, B and the directions are a byte, other buttons or a
-    /// switch or the microphone two, a choice three, flags five or six;
+    /// switch or the quiet microphone two, a louder one or a choice three, flags five or six;
     /// markers one.
     #[test]
     fn element_sizes() {
@@ -299,13 +299,15 @@ mod tests {
         assert_eq!(bytes(Element::Tick { word: (Keys::L).bits() as u32, flags: 0 }).len(), 2);
         assert_eq!(bytes(Element::Tick { word: BUTTONS as u32, flags: 1 }).len(), 5);
         assert_eq!(bytes(Element::Tick { word: BUTTONS as u32, flags: 0xFF }).len(), 6);
-        assert_eq!(bytes(Element::Tick { word: PlayerTick { mic_loud: true, ..PlayerTick::buttons(Keys::empty()) }.word(), flags: 0 }).len(), 2);
+        for (mic, len) in [(1, 2), (2, 3), (PlayerTick::LOUDEST, 3)] {
+            assert_eq!(bytes(Element::Tick { word: PlayerTick { mic, ..PlayerTick::buttons(Keys::empty()) }.word(), flags: 0 }).len(), len);
+        }
         assert_eq!(bytes(Element::Tick { word: 1 << 10, flags: 0 }).len(), 2);
         let choice = |c: CustomScreenChoice| PlayerTick { choice: Some(c), ..PlayerTick::buttons(Keys::empty()) }.word();
         assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Ok), flags: 0 }).len(), 3);
         assert_eq!(bytes(Element::Tick { word: Keys::A.bits() as u32 | choice(CustomScreenChoice::Release(11)), flags: 0 }).len(), 3);
         assert_eq!(bytes(Element::Tick { word: choice(CustomScreenChoice::Unpick(4)), flags: 0 }).len(), 3);
-        let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic_loud: true, choice: Some(CustomScreenChoice::Release(11)) };
+        let most = PlayerTick { held: Keys::BUTTONS, switch_to: Some(2), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) };
         assert_eq!(bytes(Element::Tick { word: most.word(), flags: 0 }).len(), 3);
         assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0 }).len(), 5);
         assert_eq!(bytes(Element::Tick { word: u32::MAX, flags: 0xFF }).len(), 6);
@@ -335,7 +337,7 @@ mod tests {
         }
         // A tick's word through the wire is the player's tick: its choice
         // too.
-        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic_loud: true, choice: Some(CustomScreenChoice::Release(11)) };
+        let t = PlayerTick { held: Keys::A | Keys::UP, switch_to: Some(1), mic: PlayerTick::LOUDEST, choice: Some(CustomScreenChoice::Release(11)) };
         let b = bytes(Element::Tick { word: t.word(), flags: 0 });
         let Some(Element::Tick { word, .. }) = Element::decode(&mut &b[..]).unwrap() else { panic!() };
         assert_eq!(PlayerTick::from_word(word), t);

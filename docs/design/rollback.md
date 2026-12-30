@@ -98,11 +98,10 @@ the frame's record combines both shares (`exe6::tick_input`).
 
 **A player's tick** (`PlayerTick`) is their buttons, the member of their side's party they ask to switch to
 (`switch_to`: the DS's party battle, docs/design/exe5ds-map.md §11; none in a battle without partners), their
-microphone (`mic_loud`: silent or full, the DS's shout at its loudest, which nothing in nettai sets; the battle's
-record holds 255 or 0 for the rules), and what they chose on their custom screen this tick (`choice`, a
+microphone (`mic`: 0 silent, 1 to 3 louder and louder, the levels the DS's shout tells apart), and what they chose on their custom screen this tick (`choice`, a
 `CustomScreenChoice`: a chip picked, a rules' button pressed, OK, a take-back, a form list's entry, a pick or the Cross
 taken back by pointer, a held chip released). Hosts that carry a tick as a number carry its word (`PlayerTick::word`,
-19 bits: the buttons in bits 0–9, the switch in 10–11 as the member + 1, the microphone in 12, the choice in 13–18 as
+20 bits: the buttons in bits 0–9, the switch in 10–11 as the member + 1, the microphone in 12–13, the choice in 14–19 as
 `CustomScreenChoice::code`, 0 none): the wire, replays (LEB128), the frontend's netplay and the stand-in battle. A tick of buttons
 alone is its buttons' word, as before. Buttons and a choice, not one or the other: a word decided while the player
 sees the fight lands the input delay later, maybe on the screen, so it says both; the screen takes the choice and
@@ -504,7 +503,7 @@ which says what an element and the meta are. nettai's (`protocol::Netplay`):
 
 | Element | What | Wire form (a LEB128 head; bit 0 tells a tick from the rest) |
 |---|---|---|
-| `Tick { word, flags }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice), and the game's flags for the tick's events | `(buttons \| switch << 10 \| level << 12 \| choice << 20 \| flags << 26) << 1`: buttons in the wire order A, B, right, left, up, down, SELECT, START, R, L, so that a tick with only A, B and directions is one byte, with any button or a switch two, with a level three, with a choice four, with flags up to five |
+| `Tick { word, flags }` | One tick of a player's input: its word (`PlayerTick::word`: the buttons, the switch request, the microphone level, the custom screen choice), and the game's flags for the tick's events | `(buttons \| switch << 10 \| level << 12 \| choice << 14 \| flags << 32) << 1`: buttons in the wire order A, B, right, left, up, down, SELECT, START, R, L, so that a tick with only A, B and directions is one byte, with any button, a switch or the lowest level two, with a louder one or a choice three, with flags five or six |
 | `RoundEnd` | The sender's round is over: what follows is the next round's | `0x01` |
 | `MatchEnd` | The sender left | `0x03` |
 | `Delay(d)` | The sender's present delay (its input delay): the ticks between the frame its player's layer read and the tick its word lands on. Sent before its first tick, and again before the first tick decided after it changes (`Peer::decide`, from `PeerConfig::present_delay`). Presentation, for a replay: no part of the input, the prediction or the digest | `(2 + d) << 1 \| 1` (one byte up to 61) |

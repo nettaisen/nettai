@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, Hint, HintView, PartyMember, PartyHud } from "../shell.slint";
-import { LinkWarning, DeckView, DeckPiece, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
+import { LinkWarning, DeckView, DeckPiece, MicSign, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
 import { CrossKey } from "../cross.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
@@ -420,6 +420,21 @@ component SwitchKey inherits Rectangle {
     }
 }
 
+// The microphone's button on the pad, with how loud the blow is so far.
+component MicKey inherits Rectangle {
+    in property <bool> over;
+    PadKey {
+        button: 13;
+        over: root.over;
+    }
+
+    MicSign {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        level: Shell.breath;
+    }
+}
+
 // The pad under the picture on a phone: the GBA's buttons where thumbs reach, and MENU, with what the battle is
 // beside it (`Shell.battle-note`: its owner's words). In a party battle, under MENU: the switches' two buttons, each
 // with the member it names, and between them the navi changes left (EXE5 DS's bottom screen's party panel, as its touch
@@ -435,7 +450,7 @@ component TouchPad inherits Rectangle {
     Text {
         x: menu.width + 12px;
         y: 0;
-        width: parent.width - self.x;
+        width: parent.width - self.x - (Shell.hears-mic ? 80px : 0px);
         height: menu.height;
         text: Shell.battle-note;
         color: Theme.muted;
@@ -443,6 +458,13 @@ component TouchPad inherits Rectangle {
         font-size: 12px;
         vertical-alignment: center;
         overflow: elide;
+    }
+
+    if Shell.hears-mic: MicKey {
+        x: parent.width - self.width;
+        y: 0;
+        width: 68px;
+        height: menu.height;
     }
 
     // (The party's: shown in a party battle; a button with no member does nothing.)
@@ -698,6 +720,15 @@ component TouchOverlay inherits Rectangle {
         font-size: root.text-size * 0.8;
         text: "SELECT";
         button: 2;
+        visible: !Shell.pad-gives-way;
+    }
+
+    if Shell.hears-mic: MicKey {
+        x: root.margin + 28 * root.u;
+        y: root.margin;
+        width: 68px;
+        height: 10.5 * root.u;
+        over: true;
         visible: !Shell.pad-gives-way;
     }
 
@@ -970,6 +1001,18 @@ export component BattleScreen inherits Rectangle {
         y: DeckView.shown ? DeckView.foe-y + DeckView.foe-height + 8px : max(8px, corner.y - self.height - 8px);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
+    // (With neither the deck nor a pad, how loud the blow is so far, while there is one.)
+    if Shell.breath > 0 && !DeckView.shown && !Theme.phone && !root.overlay: Rectangle {
+        x: 12px;
+        y: parent.height - self.height - 12px;
+        width: 60px;
+        height: 40px;
+        background: Theme.shade;
+        MicSign {
+            level: Shell.breath;
+        }
     }
 
     if Theme.phone && !DeckView.shown: TouchPad {
