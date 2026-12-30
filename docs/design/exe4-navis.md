@@ -461,11 +461,11 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   | Navi | First | Second | The second's numbers |
   |---|---|---|---|
   | Roll | arrow 0x2D | Barrier (10 HP) | EXE4.5: charge 180 |
-  | GutsMan | quake 0x44 | punch 0x45 | ours |
-  | WindMan | tornados 0x42 | prop bombs 0x41 | ours (the first's too) |
-  | SearchMan | shots 0x3C | seek bombs 0x3B | ours |
-  | FireMan | flamethrower 0x4B | fire tower 0x4C | ours |
-  | ThunderMan | lightning 0x56 | balls 0x57 | ours |
+  | GutsMan | quake 0x44 | punch 0x45 | ours: charge 60, 40–120 |
+  | WindMan | tornados 0x42 | prop bombs 0x41 | ours: tornados charge 70, 20–60 a hit; bombs charge 80, 40–120 |
+  | SearchMan | shots 0x3C | seek bombs 0x3B | ours: charge 80, 40–120 |
+  | FireMan | flamethrower 0x4B | fire tower 0x4C | ours: charge 70, 40–120 |
+  | ThunderMan | lightning 0x56 | bolt down his row 0x57 | ours: charge 80, 20–60 |
   | ProtoMan | LongSwrd | WideSwrd | ours: charge 40, 40–120 |
   | NumberMan | dice 0x50 | number balls 0x4E | ours: charge 60, 20–100 |
   | MetalMan | blade 0x66 | fist 0x68 | EXE4.5: charge 120, 90–210 |
@@ -483,8 +483,11 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   since no button starts them.
 - **What the ROM's code gives them:** while a water gun stands, a charged one is only the gesture. Poltrgst does
   nothing with no obstacle on the field, and JunkMan's own junk is none.
-- **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns ("ours"), and WindMan's wind
-  (a push without end may need a limit) and his tornados' damage and charge time.
+- **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns, and every other number marked ours.
+- **WindMan's wind** (his charged moves start it, B+Left turns it on and off) ends after 300 ticks and with him, which is
+  ours: the original's blows until his next.
+- **FireMan's flames** run EXE4's five panels (EXE4.5's three).
+- **SearchMan** isn't acting while he hides, as in the story: acting, the ROM would leave him open to hits.
 
 ## 5. Rules impact (content/exe4/rules)
 
@@ -651,21 +654,16 @@ Open: whether to port the decoders as AI (§6.2).
 
 ### 10.2 To port a navi's moves
 
-1. Write the two weapons and their actions under `navis/<name>/`, and name them in his `weapons` in place of
-   `placeholder_charges.first` and `.second`. When no navi names it, delete `navis/placeholder_charges.luau`.
+1. Write the two weapons and their actions under `navis/<name>/`, and name them in his `weapons`
+   (`navis/moves.luau` runs an action that is a list of timed steps).
 2. Name both by weapon key in `[weapons]` of the four `locales/*.toml`. The content check asks for the English ones. Keep a
    name to about 12 letters: it stands under the HP box.
-3. Take the placeholders' names out of `[weapons]` with the last use.
-4. Damage and charge times are §4.2's and §4.3's, not the story's by level. A weapon's action gets its damage from the
+3. Damage and charge times are §4.2's and §4.3's, not the story's by level. A weapon's action gets its damage from the
    attack block, so the ROM's action routine ports unchanged.
-5. Free an object's collision record (`c:free()`) before the object where the ROM does: ThunderMan's bolt and JunkMan's
+4. Free an object's collision record (`c:free()`) before the object where the ROM does: ThunderMan's bolt and JunkMan's
    junk leaked theirs at first.
-
-Unported parts of the init and tick hooks belong with the moves that use them:
-
-| Navi | What waits |
-|---|---|
-| WindMan | the slot of his wind's object (+0x60) |
+5. A recording that matches in every state can still be drawn wrong (Roll's arrow was, 36 pixels low; a `sprite:step()`
+   in the init ran the cloud's and the seek bomb's animations a tick early): compare the frames of each new drawn thing.
 
 ### 10.3 To record one
 
@@ -687,13 +685,14 @@ In the chip lab a side takes `navi = n` (1 to 12), `controller = 0` or `1`, and 
 | FireMan | 0x48–0x4A | AquaMan | 0x51–0x54 |
 | ThunderMan | 0x55, 0x57 | WoodMan | 0x6A, 0x6B |
 
-Not seen yet, and wanted by §4.3: GutsMan's punch 0x45, WindMan's tornados 0x42,
-FireMan's flamethrower 0x4B and tower 0x4C, ThunderMan's lightning 0x56, NumberMan's dice 0x50, JunkMan's press 0x6F and
-WoodMan's leaves 0x6C.
-
 **The charged moves** are recorded under controller 0 instead: `gen_exe4.py`'s `OWN_MOVES` patches a weapon routine of
 ours into the ROM (and EXE4.5's strength), so the pad starts the ROM's own action in both. It also patches the ROM's
-shuffle and its panel lines to the engine's (the side-fair choices), so that what follows them compares too.
+shuffle and its panel lines to the engine's (the side-fair choices), so that what follows them compares too. A few moves need a patch of their own, each said there:
+SearchMan's five shots, the end of FireMan's flamethrower, GutsMan's six presses.
+
+These recordings check the action, its objects, its sounds and its drawing. The weapon routine sets the attack's
+variables, so **the button mapping, the damage and the charge times are not checked by them**: they are EXE4.5's or
+nettai's own.
 
 The engine has no decoder, so a controller-1 recording can't be replayed whole yet (§6.2 gives the two ways).
 
@@ -707,6 +706,12 @@ The engine has no decoder, so a controller-1 recording can't be replayed whole y
   pad, on both sides. States and sounds match to the end but for one list order on side 0 (WoodMan's towers), listed in
   `side_fair_deviations.rs`. Every frame of the fight is the original's but for the emotion window's place and the full
   gauge's blinking words, 4 frames late. Their tests are nettai-match's `exe4_navis.rs`.
+- Roll's, GutsMan's, WindMan's, SearchMan's, FireMan's and ThunderMan's charged moves: 49 recordings by the pad, on both
+  sides. All match to the end but for GutsMan's rocks' order on side 0. In the 22 compared frame by frame, the fight is
+  the original's but for the same two things and the shadow of SearchMan's bomb, which passes under the hole he leaves
+  and not over it. Their tests are nettai-match's `exe4_navis/first.rs`.
+- Not recorded: WindMan's B+Left and the end of his wind (nettai's own), SearchMan found while he hides, his bomb on a
+  hole, and SearchMan's, ThunderMan's and GutsMan's moves confused or blind.
 - The charge switch has no original: it is tested by rollback, digest and random play (nettai-match `games.rs`).
 
 ### 10.5 Still open or unread
@@ -714,4 +719,4 @@ The engine has no decoder, so a controller-1 recording can't be replayed whole y
 - What the operated mode scales its commands' damage by (§1.3).
 - The collision kind 3 (0x0800C974), and a light- or dark-only chip on a navi (record +0x15).
 - The run message's portrait.
-- The passive hooks' strength (but §9.6's and §9.7's), the move lag of 4 and WindMan's endless wind: to settle by play.
+- The passive hooks' strength (but §9.6's and §9.7's), the move lag of 4 and the numbers §4.3 calls ours: to settle by play.

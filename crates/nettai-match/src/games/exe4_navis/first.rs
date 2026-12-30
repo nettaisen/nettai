@@ -141,3 +141,26 @@ fn fireman_charges_his_flamethrower_and_a_tower() {
         assert!(charged(&mut b, side, 1, 60).is_empty(), "side {side}'s tower leaves its middle");
     }
 }
+
+/// Every panel a normal one (elec hits twice as hard on ice, which the stage has).
+fn plain_field(b: &mut Battle) {
+    let normal = b.content.rules().panels.roles.normal;
+    for (x, y) in (1..=6).flat_map(|x| (1..=3).map(move |y| (x, y))) {
+        b.set_panel_type(x, y, normal);
+    }
+}
+
+/// His lightning finds the other navi on any row; his bolt goes down his own to the field's end.
+#[test]
+fn thunderman_charges_lightning_and_a_bolt() {
+    for side in 0..2 {
+        let mut b = against("thunderman", side, (1, 2), (5, 3));
+        let d = damage(&b, side, 40, 10);
+        plain_field(&mut b);
+        assert_eq!(charged(&mut b, side, 0, 160).first(), Some(&d), "side {side}'s lightning");
+        let mut b = against("thunderman", side, (1, 2), (5, 2));
+        let d = damage(&b, side, 20, 10);
+        plain_field(&mut b);
+        assert_eq!(charged(&mut b, side, 1, 80), [d], "side {side}'s bolt");
+    }
+}
