@@ -448,10 +448,23 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 | AquaMan | buster | shot 0x52 | — | EXE4.5, operated mode |
 | WoodMan | buster | wood tower | — | EXE4.5, operated mode, his chip |
 
+- **The charge is a choice where a navi has two** (the user, 2026-12-29: "there should be an option to switch the charge
+  shot right?"). EXE4.5 has it: a menu screen (0x0803C390) cycles the navi's command among the three and saves it
+  (NaviStats +0x38; a second pick at +0x39), and the battle takes the move and its charge time from it. Here it is part
+  of the build, set before the battle, the table's charge first:
+
+  | Navi | Charge | Or |
+  |---|---|---|
+  | Roll | arrow | Barrier (10 HP), charge 180 |
+  | MetalMan | blade, charge 60 | fist, charge 120 |
+  | JunkMan | press | Poltrgst, both charge 90 |
+  | WoodMan | wood tower, charge 70 | leaves, charge 80 |
+
+  The other navis' second commands take no charge (the shields, the guard, the machine gun, the wind): no choice.
 - **Damage** is EXE4.5's by the Attack level, **charge times** EXE4.5's against MegaMan's 60, scaled to EXE4's.
 - **The machine gun on six presses** is GutsSoul's input (0x0800BE50); EXE4.5 gives him it as a command.
 - **Left out:** EXE4.5's shield for five navis (a filler for navis without a second move: in EXE4 it is a NaviCust
-  part) and Roll's Barrier (free on a button, it would stop a hit each time).
+  part).
 - **To settle by play:** WindMan's wind (a push without end may need a limit) and his tornados' damage and charge time.
 
 ## 5. Rules impact (content/exe4/rules)
