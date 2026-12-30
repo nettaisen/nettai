@@ -69,10 +69,11 @@ netplay and the games' content know nothing of it: two players can each have eit
   time. On OK the picks go to the queue's places left of OK's. As the game names a part, its card lights where it is;
   the rest are dim. With all of them lit they stand up together. Then they close up, and as the game names what they
   make they are one card, as wide as they were, with a flash and a ring going out from it, its whole name on it, and
-  PROGRAM ADVANCE sweeps in with it on a tab over it (`Kind::Advance`). As the game's banner goes, the tab sweeps out
-  and the card shrinks to one of the queue's. No game has a picture of one: its card has its parts' side by side
-  (`Pictures::advance`), as wide or small as it is, in the queue and on the next chip's button too, and the action's
-  color round it. Only its player sees it made.
+  PROGRAM ADVANCE sweeps in with it on a tab over it (`Kind::Advance`). The flash and the sweep go by the battle's
+  ticks since (`Item::since`), so a replay paused, slowed or sought shows them as they were. As the game's banner
+  goes, the tab sweeps out and the card shrinks to one of the queue's. No game has a picture of one: its card has its
+  parts' side by side (`Pictures::advance`), as wide or small as it is, in the queue and on the next chip's button
+  too, and the action's color round it. Only its player sees it made.
 - **A description** (R, a right-click, a finger held) shows whole over the field's foot, and stays: it follows
   the cursor from card to card, into the form list and onto its button, which has the form chosen's, its text alone
   changing, and chips are picked under it. With the cursor

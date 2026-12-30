@@ -271,6 +271,9 @@ pub struct Item {
     pub waits: bool,
     /// Lit, it stays down until all of them are, which rise together.
     pub lies: bool,
+    /// The ticks since a Program Advance's parts became its card, on the card
+    /// and on the word over it.
+    pub since: u16,
     /// The gauge's: how many panels of the field are the player's, and the
     /// other's.
     pub panels: [u8; 2],
@@ -325,6 +328,7 @@ impl Item {
             parts: Parts::default(),
             waits: false,
             lies: false,
+            since: 0,
             panels: [0; 2],
         }
     }
@@ -1194,7 +1198,9 @@ impl Deck {
     /// over it as it comes. It is one of the queue's once the game's banner
     /// goes.
     fn advance(&self, b: &Battle, phase: Phase, pa: &FormedAdvance, side: u8, out: &mut Vec<Item>) {
-        let (mut rises, mut lights, mut closes, mut made, mut over) = (false, 0, false, false, false);
+        /// The tick the game names what they make on.
+        const NAMED: u16 = 0x10;
+        let (mut rises, mut lights, mut closes, mut made, mut over, mut since) = (false, 0, false, false, false, 0);
         match phase {
             Phase::ProgramAdvance { anim } => {
                 rises = matches!(anim.step, ProgramAdvanceStep::Pause | ProgramAdvanceStep::Result);
@@ -1205,7 +1211,8 @@ impl Deck {
                 };
                 closes = anim.step == ProgramAdvanceStep::Result;
                 over = matches!(anim.step, ProgramAdvanceStep::BannerOut | ProgramAdvanceStep::FadeIn);
-                made = over || closes && anim.timer >= 0x10;
+                made = over || closes && anim.timer >= NAMED;
+                since = if closes { anim.timer.saturating_sub(NAMED) } else { 0 };
             }
             Phase::Sending { .. } => (made, over) = (true, true),
             _ => {}
@@ -1245,6 +1252,7 @@ impl Deck {
                         picked: k as u8 + 1,
                         parts: parts(pa),
                         fresh: !over,
+                        since,
                         ..Item::new(Kind::Chip, if over { place(start) } else { wide })
                     });
                 }
@@ -1273,7 +1281,7 @@ impl Deck {
         if made && !over {
             let tw = 196.0_f32.min(self.room.width - 24.0);
             let x = (middle - tw / 2.0).clamp(12.0, self.room.width - 12.0 - tw);
-            out.push(Item::new(Kind::Advance, Place::new(x, y - rise - 28.0, tw, 24.0)));
+            out.push(Item { since, ..Item::new(Kind::Advance, Place::new(x, y - rise - 28.0, tw, 24.0)) });
         }
     }
 

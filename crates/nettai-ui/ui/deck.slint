@@ -12,7 +12,7 @@ import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { Pulse, Tween } from "motion.slint";
+import { Pulse } from "motion.slint";
 import { CrossKey } from "cross.slint";
 
 export enum DeckKind {
@@ -91,6 +91,8 @@ export struct DeckItem {
     picked: int,
     // A picked card that doesn't stand up out of the others.
     lies: bool,
+    // The ticks since a Program Advance's parts became its card, on the card and on the word over it.
+    since: int,
     dim: bool,
     focus: bool,
     on: bool,
@@ -495,33 +497,29 @@ component Mixed inherits Rectangle {
     }
 }
 
-// The light over a card a Program Advance's parts have just become, and a ring going out from it.
+// The light over a card a Program Advance's parts have just become, and a ring going out from it. It goes by the battle's
+// ticks, as the word over it does: a replay paused, slowed or sought has it as it was.
 component Made inherits Rectangle {
-    // It is going, from the frame after the first.
-    callback began();
-    changed light => { root.began(); }
-    property <float> light: comes.v;
-    comes := Pulse {
-        at-start: true;
-        duration: Theme.set-piece;
-    }
+    in property <bool> on;
+    in property <int> since;
+    property <float> left: root.on && DeckView.motion ? max(0, 1 - root.since / 29) : 0;
 
     Rectangle {
-        property <length> out: 34px * (1 - comes.v * comes.v);
+        property <length> out: 34px * (1 - root.left * root.left);
         x: -self.out;
         y: -self.out;
         width: root.width + 2 * self.out;
         height: root.height + 2 * self.out;
-        visible: comes.v > 0;
-        opacity: comes.v;
+        visible: root.left > 0;
+        opacity: root.left;
         border-width: 4px;
         border-color: Theme.action;
     }
 
     Cut {
         cut: 9px;
-        visible: comes.v > 0;
-        opacity: comes.v;
+        visible: root.left > 0;
+        opacity: root.left;
         background: white;
         line: white;
     }
@@ -544,14 +542,6 @@ component Card inherits Rectangle {
     property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
     property <length> head: 3px + root.icon + 3px;
     // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
-    // The light over what a Program Advance's parts became has started.
-    property <bool> lit-up;
-    property <bool> fresh: root.item.fresh;
-    changed fresh => {
-        if !root.fresh {
-            root.lit-up = false;
-        }
-    }
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
     // (A Program Advance's is made for the room there is.)
     property <length> art-height: root.item.class == DeckClass.advance ? root.most - (root.narrow ? 4px : 0px) : root.item.picture.width > 0 ? min(root.most, (self.width - 2px) * root.item.picture.height / root.item.picture.width) : root.most;
@@ -719,16 +709,10 @@ component Card inherits Rectangle {
         }
     }
 
-    // (The card comes white: the light over it starts a frame late.)
-    Cut {
-        cut: 9px;
-        visible: root.item.fresh && !root.lit-up && DeckView.motion;
-        background: white;
-        line: white;
-    }
-
-    if root.item.fresh: Made {
-        began => { root.lit-up = true; }
+    // (Not made as it comes: that would be a frame after the card.)
+    Made {
+        on: root.item.fresh;
+        since: root.item.since;
     }
 
     if root.item.focus: Focus { }
@@ -739,11 +723,12 @@ component Card inherits Rectangle {
 component AdvanceTab inherits Rectangle {
     // How far out again it is.
     in property <float> gone;
-    comes := Tween { }
+    in property <int> since;
+    property <float> come: DeckView.motion ? 1 - pow(1 - min(1, root.since / 12), 3) : 1;
 
     Rectangle {
         x: root.gone * root.width;
-        width: max(0px, comes.t * root.width - self.x);
+        width: max(0px, root.come * root.width - self.x);
         height: 100%;
         clip: true;
         Path {
@@ -3141,6 +3126,7 @@ export component DeckPiece inherits Rectangle {
     }
     if root.kind == DeckKind.advance: AdvanceTab {
         gone: 1 - root.item.shows;
+        since: root.item.since;
     }
     if root.kind == DeckKind.telop: Telop {
         item: root.item;

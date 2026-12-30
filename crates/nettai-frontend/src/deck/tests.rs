@@ -1311,6 +1311,7 @@ fn a_program_advance_is_made_in_the_hand() {
             click(&mut p, Target::Slot(OK_SLOT));
             let cards = |p: &Player| p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip).collect::<Vec<_>>();
             let (mut steps, mut wide, mut queued) = (Vec::new(), None, None);
+            let mut since = Vec::new();
             until(&mut p, "the fight", |p| p.battle().presented(0).is_some_and(|s| s.screen.program_advance.is_some()));
             for _ in 0..1000 {
                 if p.battle().presented(0).is_none() {
@@ -1334,12 +1335,17 @@ fn a_program_advance_is_made_in_the_hand() {
                         assert_eq!((now.len(), made.slot), (2, dealt[1].slot), "{game}");
                         assert_eq!(made.parts.iter().flatten().copied().collect::<Vec<_>>(), dealt[1..].iter().map(|i| i.chip.unwrap()).collect::<Vec<_>>());
                         assert_eq!(made.fresh, named, "{game}");
+                        if made.fresh {
+                            assert_eq!(item(&p, |i| i.kind == Kind::Advance).map(|i| i.since), Some(made.since), "{game}");
+                            since.push(made.since);
+                        }
                         *(if made.fresh { &mut wide } else { &mut queued }) = Some(*made);
                     }
                 }
                 p.tick(Keys::empty());
             }
             assert_eq!(steps, [(0, 0, false), (1, 0, false), (2, 0, false), (3, 3, false)], "{game}");
+            assert!(since.iter().copied().eq(0..since.len() as u16) && since.len() > 30, "{game}: {since:?}");
             let (wide, queued) = (wide.unwrap(), queued.unwrap());
             assert!((wide.at.w - 3.0 * queued.at.w).abs() < 0.1 && wide.damage == queued.damage && wide.damage != ShownDamage::None, "{game}");
             until(&mut p, "the fight", fights);

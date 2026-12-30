@@ -1250,6 +1250,7 @@ impl DeckState {
                     out.picked = 0;
                 }
                 out.lies = i.lies;
+                out.since = i.since.into();
                 out.value = i.slot.and_then(|s| self.glides.landed.get(&s)).map_or(0, |l| l.0);
                 DeckKind::Chip
             }
@@ -1300,7 +1301,10 @@ impl DeckState {
                 DeckKind::Ok
             }
             Kind::Waiting => DeckKind::Waiting,
-            Kind::Advance => DeckKind::Advance,
+            Kind::Advance => {
+                out.since = i.since.into();
+                DeckKind::Advance
+            }
             Kind::Custom => {
                 hint(&mut out, Acts::OPEN_CUSTOM);
                 DeckKind::Custom
