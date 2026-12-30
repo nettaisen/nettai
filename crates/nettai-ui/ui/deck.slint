@@ -84,9 +84,6 @@ export struct DeckItem {
     icon: image,
     // It is in the column of buttons (a chip there: one offered, EXE4's dark chips).
     beside: bool,
-    // It is on the fight's pile; and another lies over it, but for a strip at its left.
-    piled: bool,
-    covered: bool,
     element: image,
     class: DeckClass,
     picked: int,
@@ -476,8 +473,6 @@ component Card inherits Rectangle {
     // (And so is one a button holds.)
     property <bool> chosen: root.item.picked > 0 || root.item.on;
     property <bool> narrow: self.width < 56px;
-    // (On the pile nothing of the one under it shows through.)
-    property <color> ground: root.item.piled ? Theme.shade.with-alpha(1) : Theme.shade;
     // How far up it is (`DeckPiece`'s `lift`).
     in property <length> raised;
     property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
@@ -492,7 +487,7 @@ component Card inherits Rectangle {
         duration: Theme.quick;
     }
     Ground {
-        background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.chosen ? Theme.action : root.ground;
+        background-now: root.blank ? Theme.inset.with-alpha(0.55) : root.chosen ? Theme.action : Theme.shade;
         line-now: root.blank ? Theme.line.with-alpha(0.4) : root.chosen ? Theme.action : root.class;
         // (`value`: the shuffles it has landed from.)
         seq: root.item.picked + 10 * root.item.value;
@@ -549,34 +544,13 @@ component Card inherits Rectangle {
         y: root.narrow ? parent.height - root.foot - 15px : 3px;
         width: parent.width - self.x - (root.narrow ? 1px : 3px);
         height: root.narrow ? 13px : root.icon;
-        visible: !root.item.covered;
         text: root.item.text;
         color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
         size: parent.width < 70px ? 11px : 12px;
         horizontal-alignment: root.narrow ? center : left;
     }
 
-    // (Covered, its code is under its icon, in the strip that shows.)
-    if root.item.covered && root.item.code != "": Rectangle {
-        x: 1px;
-        y: root.head;
-        width: root.icon + 4px;
-        height: 18px;
-        background: root.ground;
-        Text {
-            y: Theme.code-drop(root.item.code) * self.font-size;
-            height: parent.height;
-            text: root.item.code;
-            color: Theme.code;
-            font-family: Theme.latin;
-            font-size: 13px * Theme.code-size(root.item.code);
-            font-weight: 700;
-            vertical-alignment: center;
-        }
-    }
-
     code := Text {
-        visible: !root.item.covered;
         x: root.narrow ? 3px + root.icon + 3px : 5px;
         y: (root.narrow ? 3px : parent.height - root.foot - 2px) + Theme.code-drop(root.item.code) * self.font-size;
         height: root.narrow ? root.icon : root.foot;
@@ -589,7 +563,7 @@ component Card inherits Rectangle {
     }
 
     Image {
-        x: root.narrow || root.item.covered ? 5px : code.x + code.width + 2px;
+        x: root.narrow ? 4px : code.x + code.width + 2px;
         y: parent.height - root.foot - 2px + (root.foot - self.height) / 2;
         width: root.narrow ? 11px : min(14px, root.width / 5);
         height: self.width;
@@ -1176,7 +1150,7 @@ component Main inherits Rectangle {
     Ground {
         // (The next chip is a card, as those beside it.)
         cut: root.next ? 9px : 12px;
-        background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : root.next ? Theme.shade.with-alpha(1) : Theme.shade;
+        background-now: root.item.held ? Theme.line : root.lit || root.cuts ? Theme.action : Theme.shade;
         line-now: root.lit || root.cuts ? Theme.action : root.next && !root.item.dim ? (root.item.moody ? root.item.mood-line : Theme.action) : Theme.line;
         // (Lit at a pick, at each of the last seconds, and as Custom can be pressed.)
         seq: root.item.value + (root.custom && root.lit ? 1 : 0) + (root.last ? root.item.seconds * 100 : 0);

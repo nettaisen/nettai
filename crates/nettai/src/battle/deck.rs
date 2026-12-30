@@ -474,9 +474,7 @@ impl Telops {
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
 const BLANKS: usize = 8;
 const CARDS: usize = BLANKS + 10;
-/// The fight's pile, by the picks: the last at the bottom.
-const QUEUE: usize = CARDS + 10;
-const BESIDE: usize = QUEUE + 6;
+const BESIDE: usize = CARDS + 10;
 const FORMS: usize = BESIDE + 6;
 const PAD: usize = FORMS + 8;
 /// The chip just used, under the one that takes its place.
@@ -512,8 +510,7 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Chip if i.held => Some(REST + 8),
             // (Under every card: one on its way goes over them.)
             Kind::Blank => i.slot.map(|s| BLANKS + s as usize).filter(|&row| row < CARDS),
-            Kind::Chip if let Some(k) = i.queued => (BESIDE - 1).checked_sub(k as usize).filter(|&row| row >= QUEUE),
-            Kind::Chip => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < QUEUE),
+            Kind::Chip => i.slot.map(|s| CARDS + s as usize).filter(|&row| row < BESIDE),
             Kind::Button(_) => None,
             Kind::FormTab => Some(BESIDE + 4),
             Kind::Form => next(&mut forms, FORMS, PAD),
@@ -1030,8 +1027,6 @@ impl DeckState {
             damage: damage(i).into(),
             doubled: doubled(i),
             beside: i.beside,
-            piled: i.queued.is_some(),
-            covered: i.covered,
             picked: i.picked as i32,
             dim: i.dim,
             focus: i.focus && focus,
@@ -1521,10 +1516,6 @@ mod tests {
         more.insert(4, Item::of(Kind::Custom));
         let of = |items: &[Item]| items.iter().map(|i| i.kind).zip(rows(items)).filter(|(k, _)| !matches!(k, Kind::Telop(_) | Kind::Custom)).collect::<Vec<_>>();
         assert_eq!(of(&fight), of(&more));
-        // (The pile's are drawn from the last used up, the next chip over them all.)
-        let pile: Vec<Item> = (1..6).map(|k| Item { queued: Some(k), ..slot(Kind::Chip, 6 - k) }).chain([slot(Kind::Next, 0)]).collect();
-        let drawn: Vec<usize> = rows(&pile).into_iter().map(|r| r.expect("each has a row")).collect();
-        assert!(drawn[..5].windows(2).all(|w| w[0] > w[1]) && drawn[5] > drawn[0], "{drawn:?}");
         let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::BackSpecial), Item::of(Kind::ChargedMove), Item::of(Kind::SwitchesLeft), Item::of(Kind::Menu), Item::of(Kind::Mic), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
         all.extend(more);
         all.extend([Item::of(Kind::Direction); 4]);

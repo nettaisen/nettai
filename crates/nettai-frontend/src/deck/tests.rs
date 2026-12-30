@@ -600,13 +600,6 @@ fn the_hand_is_in_the_games_cells() {
         until(&mut p, "the fight", fights);
         let queue: Vec<_> = p.deck_items().iter().filter(|i| i.kind == Kind::Chip).map(size).collect();
         assert_eq!(queue, vec![cell; picked - 1], "{room:?}");
-        // (On a pile, each farther left than the one used before it; the next chip's button is over it but by touch.)
-        let items = p.deck_items().to_vec();
-        let pile: Vec<_> = items.iter().filter(|i| i.kind == Kind::Chip).collect();
-        assert!(pile.windows(2).all(|w| w[1].queued > w[0].queued && w[1].at.x < w[0].at.x && w[1].at.right() > w[0].at.x && w[1].covered), "{room:?}");
-        let next = items.iter().find(|i| i.kind == Kind::Next).unwrap().at;
-        assert_eq!(pile[0].covered, !room.touch, "{room:?}");
-        assert!(room.touch || pile[0].at.x < next.x && pile[0].at.right() > next.x, "{room:?}");
     }
 }
 
