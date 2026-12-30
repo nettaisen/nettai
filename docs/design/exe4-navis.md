@@ -10,18 +10,18 @@ not yet confirmed.
 
 | # | Navi | Its AI's moves (actions) | Proposed B / charged / B+Left | Pack today |
 |---|---|---|---|---|
-| 1 | Roll | whip 0x2C, arrow 0x2D, move 0x2E, move-to 0x30 (0x2F: an enemy's) | buster / arrow / whip | sprite, whip and arrow sounds, ribbon, arrow |
-| 2 | GutsMan | move 0x43, quake 0x44, punch 0x45, machine gun 0x46 | buster (six presses: machine gun) / quake / punch | all but the machine gun's row |
-| 3 | WindMan | move 0x3F, gust 0x40, prop bombs 0x41, tornados 0x42 | AirShot / tornados / gust | gust debris sprite 10-2A and sound 0xB2 missing |
-| 4 | SearchMan | move 0x3A, seek bombs 0x3B, shots 0x3C, scope 0x3D | buster / shots / scope | all |
-| 5 | FireMan | move 0x48, 0x49, fire bombs 0x4A, flamethrower 0x4B, 0x4C | buster / flamethrower / 0x4C | 0x49's sound 0x8F, 0x1A's and 0x21's sprites to check |
-| 6 | ThunderMan | move 0x55, lightning 0x56, balls 0x57 (+ clouds, actor 0x33) | buster / balls / lightning | balls' sprite 10-2E, clouds missing |
-| 7 | ProtoMan | move 0x5B, slashes 0x5C, 0x5D, 0x5E, 0x5F | buster / WideSwrd slash / guard | sword parts in content; 0x5E/0x5F to read |
-| 8 | NumberMan | move 0x48, wait 0x4D, balls 0x4E, boomerang 0x4F, dice 0x50 | buster / dice / number balls | boomerang's sprite 10-07 missing |
-| 9 | MetalMan | move 0x65, blade 0x66, spray 0x67, fist 0x68, gears 0x69 | breaking buster / fist / blade | blade 0C-09 and spray 0C-49 sprites missing |
-| 10 | JunkMan | move 0x6D, junk 0x6E, press 0x6F | buster / press / junk | 10-3A, 10-3B and sound 0x14A missing |
-| 11 | AquaMan | move 0x51, 0x52, bombs 0x53, water gun 0x54 | buster / 0x52 shot / water gun | 0x52's sprite 10-0F missing |
-| 12 | WoodMan | move 0x6A, tower 0x6B, leaves 0x6C, wait 0x4D | buster / wood tower / leaves | move's 0x94 and 0x95 to check |
+| 1 | Roll | whip 0x2C, arrow 0x2D, move 0x2E, move-to 0x30 (0x2F: an enemy's) | buster / arrow / — | sprite, whip and arrow sounds, ribbon, arrow |
+| 2 | GutsMan | move 0x43, quake 0x44, punch 0x45, machine gun 0x46 | buster (six presses: machine gun) / quake / — | all but the machine gun's row |
+| 3 | WindMan | move 0x3F, gust 0x40, prop bombs 0x41, tornados 0x42 | buster / tornados / wind | gust debris sprite 10-2A and sound 0xB2 missing |
+| 4 | SearchMan | move 0x3A, seek bombs 0x3B, shots 0x3C, scope 0x3D | buster / shots / — | all |
+| 5 | FireMan | move 0x48, 0x49, fire bombs 0x4A, flamethrower 0x4B, 0x4C | buster / flamethrower / — | 0x49's sound 0x8F, 0x1A's and 0x21's sprites to check |
+| 6 | ThunderMan | move 0x55, lightning 0x56, balls 0x57 (+ clouds, actor 0x33) | buster / lightning / — | balls' sprite 10-2E, clouds missing |
+| 7 | ProtoMan | move 0x5B, slashes 0x5C, 0x5D, 0x5E, 0x5F | buster / LongSwrd / guard | sword parts in content; 0x5E/0x5F to read |
+| 8 | NumberMan | move 0x48, wait 0x4D, balls 0x4E, boomerang 0x4F, dice 0x50 | buster / dice / — | boomerang's sprite 10-07 missing |
+| 9 | MetalMan | move 0x65, blade 0x66, spray 0x67, fist 0x68, gears 0x69 | breaking buster / blade / — | blade 0C-09 and spray 0C-49 sprites missing |
+| 10 | JunkMan | move 0x6D, junk 0x6E, press 0x6F | buster / press / — | 10-3A, 10-3B and sound 0x14A missing |
+| 11 | AquaMan | move 0x51, 0x52, bombs 0x53, water gun 0x54 | buster / 0x52 shot / — | 0x52's sprite 10-0F missing |
+| 12 | WoodMan | move 0x6A, tower 0x6B, leaves 0x6C, wait 0x4D | buster / wood tower / — | move's 0x94 and 0x95 to check |
 | 13 | (generic navi) | none: **dropped** (§8) | — | — |
 | 14 | HealNavi | none: **dropped** (§8) | — | — |
 
@@ -394,62 +394,65 @@ byte of 30/60/120/200 (Roll's: the attack base, guess). HP by version:
 
 ## 4. Proposed controls
 
-### 4.1 The shape
+(Worked out again from the start on 2026-12-29: the first proposal, a move on B+Left for every navi, is gone.)
 
-The shape follows EXE5's team navis (content/exe5/navis/*: `weapons = { buster, charge_shot, back_special }`,
-`fresh`, `identity`, banners, mugshot) and the ROM's own (§1.1):
+### 4.1 What a playable navi is
 
-- **Movement** is the player's step (action 7), as controller 0 already gives navis 1 to 12. **ROM.**
-- **B** is MegaMan's buster (weapon 0), as the operated mode's B command is for eleven of the twelve. **ROM.**
-  WindMan's and MetalMan's follow their souls (below).
-- **Charged shot** and **B+Left** are new weapon routines. Each fills the attack block as the decoder does at L = 10
-  and returns the navi's action, as weapon 0x18 does for WoodMan.
-- **Chips** are used as MegaMan uses them: the A button and the custom screen. Souls, Double Soul and the dark soul
-  stay MegaMan's (navis have no `forms`).
-- **No own chip.** EXE4 has no counterpart to EXE5's offered chip.
+- **EXE5's and EXE6's 23 other navis** have the buster on B and one signature move charged. (GyroMan and NapalmMan have
+  their own buster; NapalmMan has no charge.) B+Left is empty but for ProtoMan's guard in both games, ShadowMan's stance
+  and TenguMan's wind: defense or wind, never a second attack. The big move is the navi's own chip.
+- **Capcom chose these navis' player moves twice.** EXE4's operated mode (§1.3) has a "B" and a "special" by navi.
+  EXE4.5, where the player picks one of them, has a normal, a second and a special command by navi (0x08023814's three
+  tables), with charge times (0x08024228) and damage by the Attack level (NaviStats +5). Its action numbers and weapon
+  routines are EXE4's (99 of the 108 routines match by code). `tools/exe4/commands45.py` (nettai-verify) reads them.
+- **The souls** say what a navi's move is when MegaMan borrows it.
 
-### 4.2 The table
+So: B is the buster, the charge is the navi's special command, and B+Left is empty unless the navi's identity is there.
+An empty B+Left also leaves NaviCust's and the patch cards' B+Left parts worth something.
 
-| Navi | B | Charged (charge time) | B+Left | Left over |
+### 4.2 EXE4.5's commands
+
+Damage is at Attack 1 to 5; MegaMan's charged shot is 10 to 50 at a charge of 60.
+
+| Navi | Second | Special | Special's charge | Special's damage |
 |---|---|---|---|---|
-| Roll | buster | arrow 0x2D, 120 | whip 0x2C, 40 ×3 | — |
-| GutsMan | buster; six quick presses: machine gun 0x46, 50 ×5 | quake 0x44, 200 | punch 0x45, 200 | — |
-| WindMan | AirShot (WindSoul's B, routine 0x6B) | tornados 0x42, 200 | gust 0x40, 200 | prop bombs 0x41 |
-| SearchMan | buster | shots 0x3C, 50 ×3 | scope 0x3D, 200 | seek bombs 0x3B |
-| FireMan | buster | flamethrower 0x4B | fire tower 0x4C, 300 | 0x49, fire bombs 0x4A |
-| ThunderMan | buster | balls 0x57, 200 | lightning 0x56, 200 | — |
-| ProtoMan | buster | WideSwrd slash (sword action 0x0A) | guard 0x25 (0x13C) | 0x5D, 0x5E, 0x5F |
-| NumberMan | buster | dice 0x50, 50 × the face | number balls 0x4E, 200 | boomerang 0x4F |
-| MetalMan | breaking buster (MetalSoul's B, routine 0x0B) | fist 0x68, 300 | blade 0x66, 200 | spray 0x67, gears 0x69 |
-| JunkMan | buster | press 0x6F, 300 | junk 0x6E, 200 | — |
-| AquaMan | buster | shot 0x52 | water gun 0x54 | bombs 0x53 |
-| WoodMan | buster | wood tower 0x6B (weapon 0x18: 80, wood) | leaves 0x6C, 100 | — |
+| Roll | Barrier (charge 180) | arrow 0x2D | 20 | 10–50 |
+| GutsMan | machine gun 0x46, 2–10 | quake 0x44 | 100 | 60–100 |
+| WindMan | wind on, one way | wind on, the other way | 0 | — |
+| SearchMan | shield | shots 0x3C, five | 80 | 5–25 a shot |
+| FireMan | shield | flamethrower 0x4B | 60 | 30–150 |
+| ThunderMan | shield | lightning 0x56 | 60 | 40–80 |
+| ProtoMan | guard 0x13C | LongSwrd | 40 | 40–120 |
+| NumberMan | shield | dice 0x50 | 90 | 10–50 × the face |
+| MetalMan | fist 0x68 (charge 120), 90–210 | blade 0x66 | 60 | 20–100 |
+| JunkMan | Poltrgst (charge 90), 60–140 | press 0x6F | 90 | 60–140 |
+| AquaMan | shield | shot 0x52 | 30 | 20–100 |
+| WoodMan | leaves 0x6C (charge 80), 10–50 | tower 0x6B | 70 | 40–120 |
 
-Where the charged move comes from:
+Every normal command is the buster; MetalMan's has the parameter 0x10 (a breaking buster, by MetalSoul's: to confirm).
 
-- **The operated mode's special command:** Roll, GutsMan, SearchMan, FireMan, ThunderMan, ProtoMan, JunkMan, AquaMan,
-  WoodMan.
-- **The navi's soul's charged shot:** NumberMan's dice is NumberSoul's. MetalMan's fist is MetalSoul's routine 0x13.
-- **The navi's soul:** WindMan's charged tornado follows WindSoul's charged WindRack in spirit only (invented).
-- ProtoMan's guard on B+Left is the operated mode's B for him and EXE5's ProtoMan's B+Back. GutsMan's six presses
-  are GutsSoul's input (0x0800BE50).
+### 4.3 The table
 
-### 4.3 What is invented, separately from the ROM
+| Navi | B | Charged | B+Left | Sources for the charge |
+|---|---|---|---|---|
+| Roll | buster | arrow (destroys a chip) | — | EXE4.5, operated mode, RollSoul |
+| GutsMan | buster; six quick presses: machine gun | quake | — | EXE4.5, operated mode, his chip |
+| WindMan | buster | tornados 0x42 | wind on or off | his chip (**ours**: no game gives him a charge) |
+| SearchMan | buster | scope shots 0x3C | — | EXE4.5, operated mode, SearchSoul |
+| FireMan | buster | flamethrower | — | EXE4.5, operated mode, FireSoul, his chip |
+| ThunderMan | buster | lightning | — | EXE4.5, his chip (operated mode: balls) |
+| ProtoMan | buster | LongSwrd | guard | EXE4.5, operated mode (ProtoSoul: WideSwrd) |
+| NumberMan | buster | dice | — | EXE4.5, NumberSoul, his chip |
+| MetalMan | breaking buster | blade | — | EXE4.5, operated mode (MetalSoul, his chip: fist) |
+| JunkMan | buster | press | — | EXE4.5, operated mode (JunkSoul, his chip: Poltrgst) |
+| AquaMan | buster | shot 0x52 | — | EXE4.5, operated mode |
+| WoodMan | buster | wood tower | — | EXE4.5, operated mode, his chip |
 
-1. **Every button assignment.** The ROM only proves the moves, the B and special commands (§1.3) and weapon 0x18.
-2. **Charge times.** No navi charge row exists. Proposal:
-   - where a soul has the same move, the soul's row: GutsSoul's 0x24 row (100 ticks a level, 60 at Charge 5),
-     NumberSoul's die row, MetalSoul's fist row;
-   - otherwise MegaMan's charged shot row.
-3. **Damage at a fixed level 10** rather than the save's HP. It follows from HP 1000 (§3.1). The tables stand as the
-   ROM's.
-4. **Elements** from the enemy records, which the player path never reads.
-5. **Leaving moves out** (the "left over" column), and the operated mode's own damage tables (§1.3), which are not
-   used.
-6. **The AI's approaches before an attack** (the punch's, the whip's warp, the flamethrower's): the proposal keeps
-   them as the actions do them.
-7. **Lockouts after each move.** Taken from the counter byte the decoder writes (+0xA) and the action's own wait.
-   The weapon routines' +5 (chip lockout) is 0 unless chosen.
+- **Damage** is EXE4.5's by the Attack level, **charge times** EXE4.5's against MegaMan's 60, scaled to EXE4's.
+- **The machine gun on six presses** is GutsSoul's input (0x0800BE50); EXE4.5 gives him it as a command.
+- **Left out:** EXE4.5's shield for five navis (a filler for navis without a second move: in EXE4 it is a NaviCust
+  part) and Roll's Barrier (free on a button, it would stop a hit each time).
+- **To settle by play:** WindMan's wind (a push without end may need a limit) and his tornados' damage and charge time.
 
 ## 5. Rules impact (content/exe4/rules)
 
@@ -570,7 +573,7 @@ banner.
 
 ## 9. Open questions for the user
 
-1. **The button table (§4.2).** Each row's B, charged and B+Left, and the left-over moves.
+1. **The button table (§4.3).** Each row's B, charged and B+Left.
 2. **The emotion window for a navi.** The ROM has no face. Options: hide the window for navis, or draw MegaMan's (what
    the ROM would do, to confirm by recording).
 3. **Elements.** Give FireMan, ThunderMan, AquaMan and WoodMan their enemy records' elements, or keep the player
