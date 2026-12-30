@@ -63,3 +63,44 @@ fn gutsman_fires_his_machine_gun() {
         }
     }
 }
+
+/// Three tornados come up the row ahead of the other side's, or two bombs around the field; each as his wind blows.
+#[test]
+fn windman_charges_tornados_and_bombs() {
+    for side in 0..2 {
+        let mut b = against("windman", side, (3, 2), (4, 3));
+        let d = damage(&b, side, 20, 10);
+        assert_eq!(charged(&mut b, side, 0, 260).first(), Some(&d), "side {side}'s tornados");
+        let mut b = against("windman", side, (2, 2), (5, 2));
+        let d = damage(&b, side, 40, 20);
+        assert_eq!(charged(&mut b, side, 1, 260).first(), Some(&d), "side {side}'s bombs");
+    }
+}
+
+/// B+Left turns his wind on, which pulls the other navi forward, and off; it ends by itself after 300 ticks.
+#[test]
+fn windman_turns_his_wind_on_and_off() {
+    let content = exe4_content();
+    let wind = content.defs.kind_by_key("wind").unwrap();
+    let winds = |b: &Battle| b.objects.in_order().filter(|&r| b.objects.get(r).kind == wind).count();
+    let turn = |b: &mut Battle, side: usize| {
+        let mut held = [PlayerTick::default(); 2];
+        held[side] = PlayerTick::buttons(Keys::LEFT | Keys::B);
+        b.tick(&held, Default::default());
+        run(b, 40);
+    };
+    for side in 0..2 {
+        let mut b = against("windman", side, (1, 2), (6, 2));
+        turn(&mut b, side);
+        assert_eq!(winds(&b), 1, "side {side}'s wind is on");
+        let panel = |b: &Battle| b.objects.get(b.player(1 - side as u8).unwrap()).panel.x;
+        run(&mut b, 120);
+        assert_ne!(panel(&b), if side == 0 { 6 } else { 1 }, "side {side}'s wind pulls");
+        turn(&mut b, side);
+        assert_eq!(winds(&b), 0, "side {side}'s wind is off");
+        turn(&mut b, side);
+        assert_eq!(winds(&b), 1);
+        run(&mut b, 300);
+        assert_eq!(winds(&b), 0, "side {side}'s wind ends");
+    }
+}
