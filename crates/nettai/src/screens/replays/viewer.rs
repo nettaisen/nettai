@@ -208,7 +208,7 @@ pub struct Watching {
     inset: Surface,
     held: Option<[nettai_battle::input::Keys; 2]>,
     /// When it played to its end, while it is still there (a seek or a step to the end isn't playing to it): the
-    /// play queue's next starts a moment after (`Replays::frame`).
+    /// play queue's next starts then (`Replays::follow_viewer`).
     ended: Option<Instant>,
     /// The bar's previews, from the first hover over it.
     thumbs: Option<Thumbnails>,
@@ -276,9 +276,14 @@ impl Watching {
         !self.viewer.paused() && self.drag.is_none() && !self.viewer.at_end() && self.viewer.stopped().is_none()
     }
 
-    /// How long since it played to its end, while it is still there.
-    pub fn ended_for(&self, now: Instant) -> Option<Duration> {
-        self.ended.map(|at| now.saturating_duration_since(at))
+    /// It played to its end, and is still there.
+    pub fn ended(&self) -> bool {
+        self.ended.is_some()
+    }
+
+    /// The whole replay is indexed: its threads are done.
+    pub fn indexed(&self) -> bool {
+        self.whole || matches!(self.indexing, IndexThread::Done)
     }
 
     /// Both builds are shown over the picture.

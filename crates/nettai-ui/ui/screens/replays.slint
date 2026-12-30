@@ -987,6 +987,12 @@ component ListPage inherits Page {
     property <bool> queued: ReplaysView.queue.length > 0;
     // (How wide the replays are, less the queue beside them.)
     property <bool> beside: root.docked && root.queued;
+    // How far out of the window the queue is, of its width: 0 in its place, 1 gone.
+    property <float> away: root.beside ? 0 : 1;
+    animate away {
+        duration: Theme.settle;
+        easing: ease-out;
+    }
     property <length> main-width: root.body-width - (root.beside ? 336px : 0px);
     // (The filter at the search's right; on a phone under it.)
     property <length> filter-room: ReplaysView.kinds && !Theme.phone ? kind.width + 8px : 0px;
@@ -1081,12 +1087,12 @@ component ListPage inherits Page {
         }
     }
 
-    // (Made as the first replay is queued: it comes in from the window's side.)
-    if root.beside: Arrive {
+    // (It comes in from the window's side as the first replay is queued, and goes out there with the last.)
+    if root.beside || root.away < 1: Arrive {
         order: 1;
-        from-x: 336px;
         Rectangle {
-            x: root.body-width - self.width;
+            x: root.body-width - self.width + root.away * 336px;
+            opacity: 1 - root.away;
             y: 0;
             width: 312px;
             height: root.body-height;

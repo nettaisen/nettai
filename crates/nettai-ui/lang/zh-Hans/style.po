@@ -7,20 +7,5 @@ msgstr ""
 msgid "Choose your battle style"
 msgstr "选择你的战斗风格"
 
-msgid "New layout, sharp graphics and perspective view."
-msgstr "新布局、高清画面和透视视角。"
-
-msgid "New layout, sharp graphics."
-msgstr "新布局、高清画面。"
-
-msgid "Original layout, sharp graphics."
-msgstr "原版布局、高清画面。"
-
-msgid "Original layout and graphics."
-msgstr "原版布局和画面。"
-
-msgid "Original"
-msgstr "原版"
-
 msgid "You can change this in Settings."
 msgstr "可在设置中更改。"

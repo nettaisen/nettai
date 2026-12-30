@@ -35,7 +35,7 @@ export component BattleControls inherits Rectangle {
         width: root.width + 12px;
         height: max(0px, root.height - 52px);
         nav: Control.menu-keys-page;
-        content-height: rows.height + (SettingsView.battle-deck ? 0px : 52px);
+        content-height: rows.height + (SettingsView.deck ? 0px : 52px);
         rows := Bindings {
             x: 0;
             y: 0;
@@ -52,7 +52,7 @@ export component BattleControls inherits Rectangle {
         }
 
         // (The modern layout is always played by them.)
-        if !SettingsView.battle-deck: Rectangle {
+        if !SettingsView.deck: Rectangle {
             x: 0;
             y: rows.height + 4px;
             width: root.width;

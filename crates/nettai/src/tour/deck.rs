@@ -4,6 +4,7 @@
 //! description, the hand sent, the fight, the full gauge) into the next custom screen, a shot at each.
 //! At a UI scale past 100% (`NETTAI_TOUR_SCALE=150`) it is as a phone held sideways has it.
 
+use crate::settings::Style;
 use super::{SETTLE, Step, write};
 use crate::battle::{BattleMusic, BattleStart, Play};
 use crate::screens::ScreenId;
@@ -420,7 +421,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         shot(add, "party-cards");
         add(SETTLE, Box::new(|_, app, _| {
             let shell = &mut app.borrow_mut().shell;
-            (shell.hold_cards, shell.settings.battle_deck) = (false, false);
+            (shell.hold_cards, shell.settings.style) = (false, Some(Style::Enhanced));
         }));
         add(4000, Box::new(|_, _, _| {}));
         shot(add, "party-custom");
@@ -740,7 +741,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     }
     // (`NETTAI_TOUR_DECK=classic`: on the game's own screens: chips picked by the number row, and the form list.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "classic") {
-        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.battle_deck = false));
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.style = Some(Style::Enhanced)));
         for code in [KeyCode::Digit3, KeyCode::Digit1] {
             add(SETTLE, Box::new(move |_, app, _| _ = app.borrow_mut().key_of(code, true, None, false)));
         }
@@ -766,7 +767,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             SETTLE,
             Box::new(|_, app, _| {
                 let mut app = app.borrow_mut();
-                app.shell.settings.battle_deck = true;
+                app.shell.settings.style = Some(Style::Modern);
                 app.shell.end_battle();
             }),
         );
@@ -796,7 +797,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         );
         shot(add, "mic");
         // (And the game's own picture of the face.)
-        let classic = |classic: bool| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.settings.battle_deck = !classic) };
+        let classic = |classic: bool| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.settings.style = Some(if classic { Style::Enhanced } else { Style::Modern })) };
         add(SETTLE, classic(true));
         shot(add, "mic-classic");
         add(SETTLE, classic(false));

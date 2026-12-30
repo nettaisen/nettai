@@ -35,39 +35,20 @@ pub struct Settings {
     pub reduce_motion: Option<bool>,
     /// An installed app asks nettai's GitHub releases at start whether a newer one is out (kickup).
     pub check_updates: bool,
-    /// The graphics enhancements battles are drawn with (`Enhancements`), each on or off; all off, as the game
-    /// draws them. Sharp text: the strings in a font at the window's resolution.
-    pub sharp_text: bool,
-    /// Sharp HUD: the HUD's and the custom screen's frames, words and numbers redrawn at the window's resolution.
-    pub sharp_hud: bool,
-    /// Smooth motion: what the game moves in whole pixels drawn between them (the background's glide, the gauge's
-    /// fill, the banners' squash, the custom screen's slide).
-    pub smooth_motion: bool,
-    /// Fill the window: the picture as wide and as tall as the window at its multiple, the HUD to its edges.
-    pub fill_window: bool,
-    /// HD chip art: the chips' pictures as the Legacy Collection has them redrawn, where it does.
-    pub hd_chip_art: bool,
-    /// Perspective view: the field seen from over its front edge, not from the game's flat view.
-    pub perspective: bool,
+    /// How battles look and sound, as the app asks once, before the menu; none: it is still to be asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
     /// 0 to 100.
     pub music: u32,
     pub effects: u32,
     /// Netplay's input delay, in frames: the value the lobby starts with (the library's
     /// `NetOptions::input_delay`).
     pub input_delay: u32,
-    /// Battles are played on the battle deck (docs/design/battle-deck.md): the cards and the buttons round the picture,
-    /// always there. Off, the game's own screens, over the picture.
-    pub battle_deck: bool,
-    /// The player was asked for a battle style ([`Style`]), as the app does once, the first time it starts.
-    #[serde(default = "asked")]
-    pub style_chosen: bool,
     /// The custom screen takes the mouse and touch (docs/design/custom-screen-actions.md §5).
     pub custom_pointer: bool,
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
-    /// 5DS-style music: the games' music as Rockman EXE 5 DS would play it (`crate::remix`).
-    pub ds_music: bool,
     /// What presses each of the battle's buttons, by the button's name; left out while they are the usual ones.
     #[serde(skip_serializing_if = "Bindings::are_usual")]
     pub bindings: Bindings,
@@ -75,39 +56,40 @@ pub struct Settings {
     pub remembered: BTreeMap<String, String>,
 }
 
-/// (Settings that say nothing of it are a player's who has been playing.)
-fn asked() -> bool {
-    true
-}
+/// The perspective view is offered: in the app, not in a browser, until it is measured there. (Upright a battle is always
+/// flat: `Shell::enhancements`.)
+const PERSPECTIVE: bool = !cfg!(target_family = "wasm");
 
-/// How battles look, as the first start offers it: what it sets is [`Settings::battle_deck`] and the enhancements,
-/// each its own setting after.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How battles look and sound: the first start asks for it, and Settings has it after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// The battle deck, with every enhancement and the 5DS-style music.
-    Modern,
-    /// The game's own screens, enhanced.
-    Classic,
     /// The game's own screens, as it draws them.
     Original,
+    /// The game's own screens, drawn sharp, in the frame they have.
+    Enhanced,
+    /// The battle deck, with every enhancement and the 5DS-style music.
+    Modern,
 }
 
 impl Style {
-    pub const ALL: [Style; 3] = [Style::Modern, Style::Classic, Style::Original];
+    /// As they are offered.
+    pub const ALL: [Style; 3] = [Style::Original, Style::Enhanced, Style::Modern];
 
+    /// Battles are played on the battle deck (docs/design/battle-deck.md): the cards and the buttons round the picture,
+    /// always there. Else on the game's own screens, over the picture.
     pub fn deck(self) -> bool {
         self == Style::Modern
     }
 
-    /// The music is the 5DS-style's.
+    /// The music is the 5DS-style's (`crate::remix`).
     pub fn ds_music(self) -> bool {
         self == Style::Modern
     }
 
-    /// `perspective`: the perspective view is offered here.
-    pub fn enhancements(self, perspective: bool) -> nettai_frontend::game::Enhancements {
-        let on = self != Style::Original;
-        nettai_frontend::game::Enhancements { text: on, hud: on, motion: on, fill: on, chips: on, perspective: self == Style::Modern && perspective }
+    pub fn enhancements(self) -> nettai_frontend::game::Enhancements {
+        let (on, modern) = (self != Style::Original, self == Style::Modern);
+        nettai_frontend::game::Enhancements { text: on, hud: on, motion: on, chips: on, fill: modern, perspective: modern && PERSPECTIVE }
     }
 }
 
@@ -122,19 +104,11 @@ impl Default for Settings {
             full_screen: false,
             reduce_motion: None,
             check_updates: true,
-            sharp_text: true,
-            sharp_hud: true,
-            smooth_motion: true,
-            fill_window: true,
-            hd_chip_art: true,
-            perspective: false,
+            style: None,
             music: 80,
             effects: 100,
             input_delay: nettai_frontend::netplay::DEFAULT_INPUT_DELAY,
-            battle_deck: true,
-            style_chosen: false,
             custom_pointer: false,
-            ds_music: false,
             bindings: Bindings::default(),
             legacy_collection: None,
             remembered: BTreeMap::new(),
@@ -149,12 +123,13 @@ impl Settings {
     }
 
     /// The graphics enhancements battles are drawn with.
-    pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
-        nettai_frontend::game::Enhancements { text: self.sharp_text, hud: self.sharp_hud, motion: self.smooth_motion, fill: self.fill_window, chips: self.hd_chip_art, perspective: self.perspective }
+    /// The battle style: Modern until one is chosen.
+    pub fn style(&self) -> Style {
+        self.style.unwrap_or(Style::Modern)
     }
 
-    pub fn set_enhancements(&mut self, e: nettai_frontend::game::Enhancements) {
-        (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.hd_chip_art, self.perspective) = (e.text, e.hud, e.motion, e.fill, e.chips, e.perspective);
+    pub fn enhancements(&self) -> nettai_frontend::game::Enhancements {
+        self.style().enhancements()
     }
 }
 
@@ -233,7 +208,7 @@ mod tests {
             music: 30,
             full_screen: true,
             input_delay: 2,
-            ds_music: true,
+            style: Some(Style::Enhanced),
             legacy_collection: Some("Steam Library/Legacy Collection Vol. 2".into()),
             ..Settings::default()
         };
@@ -243,8 +218,8 @@ mod tests {
         let text = toml::to_string(&s).unwrap();
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();
-        assert_eq!(other, Settings { music: 40, style_chosen: true, ..Settings::default() });
-        assert!(!Settings::default().style_chosen, "without a file, the first start asks for a style");
+        assert_eq!(other, Settings { music: 40, ..Settings::default() });
+        assert_eq!(other.style, None, "settings that name no style have the player asked for one");
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");
         assert!(!Settings::default().custom_pointer, "the custom screen takes no pointer until the player turns it on");
     }

@@ -340,44 +340,11 @@ impl Showing {
     }
 }
 
-/// The camera on its way between the flat view and the perspective one, by the window's clock: a menu that holds the
-/// battle doesn't hold it. Where it is (0 to 1) is kept before the easing, so that one turned back goes back the way
-/// it came.
-#[derive(Clone, Copy)]
-struct CameraMove {
-    start: Instant,
-    from: f32,
-    to: f32,
-}
-
-impl CameraMove {
-    const LENGTH: Duration = Duration::from_millis(360);
-
-    /// To the perspective view (`on`) or back, from where `moving` is, if the camera is on its way already.
-    fn new(now: Instant, on: bool, moving: Option<CameraMove>) -> CameraMove {
-        let to = if on { 1.0 } else { 0.0 };
-        CameraMove { start: now, from: moving.map_or(1.0 - to, |m| m.at(now)), to }
-    }
-
-    fn at(self, now: Instant) -> f32 {
-        let gone = now.saturating_duration_since(self.start).as_secs_f32() / CameraMove::LENGTH.as_secs_f32();
-        if self.to > self.from { (self.from + gone).min(self.to) } else { (self.from - gone).max(self.to) }
-    }
-
-    /// Where the camera is, eased; none once it is there.
-    fn eased(self, now: Instant) -> Option<f32> {
-        let t = self.at(now);
-        (t != self.to).then(|| t * t * (3.0 - 2.0 * t))
-    }
-}
-
 /// A battle being shown: the player, and its picture.
 pub struct Stage {
     pub player: Player,
     pub surface: Surface,
     last: Option<Instant>,
-    /// The camera going from one view to the other.
-    camera: Option<CameraMove>,
     pub samples: Vec<[f32; 2]>,
     pub stats: Option<Stats>,
     /// The first key a tick since the last picture saw, when it came; and
@@ -392,7 +359,6 @@ impl Stage {
             player,
             surface: Surface::new(),
             last: None,
-            camera: None,
             samples: Vec::new(),
             stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()),
             seen: None,
@@ -439,11 +405,8 @@ impl Stage {
         ran
     }
 
-    /// Show the battle in the perspective view or the flat one, the camera moving over to it (`moves`) or there at
-    /// once.
-    pub fn set_perspective(&mut self, on: bool, moves: bool) {
-        self.camera = moves.then(|| CameraMove::new(Instant::now(), on, self.camera));
-        self.player.renderer().camera = None;
+    /// Show the battle in the perspective view or the flat one.
+    pub fn set_perspective(&mut self, on: bool) {
         self.player.renderer().set_perspective(on);
         self.surface.stale = true;
     }
@@ -458,14 +421,6 @@ impl Stage {
     /// the latency figures.
     pub fn picture(&mut self, fit: Fit) -> Option<Image> {
         let started = Instant::now();
-        if let Some(camera) = self.camera {
-            let at = camera.eased(started);
-            self.player.renderer().camera = at;
-            self.surface.stale = true;
-            if at.is_none() {
-                self.camera = None;
-            }
-        }
         let player = &mut self.player;
         let shown = self.surface.picture(fit, |size, buffer, w, h| {
             player.renderer().size = size;
@@ -559,19 +514,6 @@ mod tests {
             assert!((fit.size().clear as u32 * scale) as f32 <= within || scale == 1);
             assert!((fit.columns * scale) as f32 >= width && (fit.rows * scale) as f32 >= height);
         }
-    }
-
-    #[test]
-    fn a_camera_move_eases_and_can_turn_back_without_a_jump() {
-        let start = Instant::now();
-        let quarter = CameraMove::LENGTH / 4;
-        let there = CameraMove::new(start, true, None);
-        assert_eq!(there.eased(start), Some(0.0));
-        assert_eq!(there.eased(start + 2 * quarter), Some(0.5));
-        assert_eq!(there.eased(start + 4 * quarter), None);
-        let back = CameraMove::new(start + quarter, false, Some(there));
-        assert_eq!(back.eased(start + quarter), there.eased(start + quarter));
-        assert_eq!(back.eased(start + 2 * quarter), None);
     }
 
     #[test]

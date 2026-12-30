@@ -19,7 +19,6 @@ use crate::nav::{Did, Direction, Key, Nav, Rect};
 use crate::screens::{self, Screen, ScreenId};
 use crate::settings::{Settings, UI_SCALES};
 use crate::sound::{Cue, Sound};
-use nettai_frontend::game::Enhancements;
 use crate::page::text_entry::Entry;
 use tayne::files::Filter;
 use nettai_ui::{AppWindow, ButtonKind, DialogButton, Theme};
@@ -560,21 +559,14 @@ impl Shell {
         self.show_language();
     }
 
-    /// The graphics enhancements, kept in the settings: a battle being played is drawn with them from its next
-    /// frame (its text by the game's font, or the frames' own), its picture fitted again (its size and density
-    /// are theirs: `stage::fit`); one being made ready is made with them.
-    pub fn set_enhancements(&mut self, enhancements: Enhancements) {
-        let before = self.settings.enhancements();
-        self.settings.set_enhancements(enhancements);
+    /// The battle style, kept in the settings: a battle being played is drawn by it from its next frame (its text by the
+    /// game's font, or the frames' own; `run_battle` has its deck), its picture fitted again (its size and density are the
+    /// enhancements': `stage::fit`), and one being made ready is made with it; the menus' and the battle's music are the
+    /// style's at once.
+    pub fn set_style(&mut self, style: crate::settings::Style) {
+        self.settings.style = Some(style);
         self.save_settings();
-        // (Only the view: its text and font are as they are, and the camera moves over.)
-        if before != enhancements && before == (Enhancements { perspective: before.perspective, ..enhancements }) {
-            let moves = !self.reduces_motion();
-            if let Some(b) = &mut self.battle {
-                b.stage.set_perspective(enhancements.perspective, moves);
-            }
-            return;
-        }
+        let enhancements = self.enhancements();
         if let Some(b) = &mut self.battle
             && let Some(ready) = self.games.ready(&b.game)
         {
@@ -582,6 +574,7 @@ impl Shell {
             b.stage.player.set_enhancements(enhancements, font);
             b.stage.surface.stale = true;
         }
+        crate::remix::follow(self);
     }
 
     /// The battle and the screen shown, in the language as far as it is loaded.
@@ -1282,7 +1275,7 @@ impl App {
             None => shell.set_no_games(true),
         }
         // (The first start asks how battles look, before the menu.)
-        let home = if self.shell.settings.style_chosen || self.shell.still { ScreenId::Menu } else { ScreenId::Style };
+        let home = if self.shell.settings.style.is_some() || self.shell.still { ScreenId::Menu } else { ScreenId::Style };
         self.shell.screen = home;
         shell.set_screen(home.view());
         let main = self.screen(home).map_or(Control::Back, |s| s.main());

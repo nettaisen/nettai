@@ -1475,7 +1475,7 @@ Each is settled unless the user changes it.
       the last one's speed, the input display and the other console's picture as they were; Back goes to the list
       with the queue's head chosen in the Queue tab.
     - *Autoplay next,* the switch at the top of the queue's popup (§2.94), on at first and remembered (the settings'
-      `replays.autoplay`): a replay played to its end starts the next that plays two seconds after (not while the
+      `replays.autoplay`): a replay played to its end starts the next that plays (two seconds after, then; at once since §2.123, behind the cards; not while the
       builds, the export, the ⋯ menu or the queue's popup are open); off, or at the queue's end, the viewer stays at the end
       with its controls, as before.
     - *Loose ends,* the user: "fix the loose ends". The pointer hides with the controls, over the picture and
@@ -2061,7 +2061,9 @@ Each is settled unless the user changes it.
     Then, of it built: the queue beside the replays comes in from the window's side as the first replay is queued ("the queue
     should probably animate in"); the viewer's popup up next has the queue's entries, heading and total, with NEXT and
     Autoplay next under them ("the queue in the player should match the queue in the replays view more"); and controls that
-    are hidden as the queue's next starts by itself stay hidden.
+    are hidden as the queue's next starts by itself stay hidden. The queue goes out the way it came in with its last replay.
+    The next replay takes the last one's place in the viewer behind the two cards alone, made ready before it is needed ("it goes back to the replays
+    page first then also stalls before loading the new replay when playback ends").
 
 ## 3. Chosen where the user gave no answer
 
@@ -2289,14 +2291,21 @@ Each is in the mockups under the same name.
   its first frames, and nothing waits on it.
 
 ### Battle style
-Asked once, the first time the app starts (no settings file yet), when the first game has loaded and before the menu:
-CHOOSE YOUR BATTLE STYLE over three cards, each the button itself. **Modern**, the battle deck with every enhancement
-and, outside the browser, the perspective view (but upright, where battles are always flat); **Classic**, the game's own screens with the enhancements; **Original**, the
-game's own screens with none. The words under them are short and plain. Each card's picture is the window in small, at
-the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
-Battle layout and the enhancements (all of them in Settings after, one by one) and goes to the menu; Back does nothing.
-The cards are side by side, and upright on a phone one under the other, the picture at the left. Modern turns
-the 5DS-style music on too, and the others off.
+Asked once, when the first game has loaded and before the menu, until the settings have one: CHOOSE YOUR BATTLE STYLE over
+three cards, each the button itself (the user: "original, enhanced, modern"), in the order Settings lists them:
+
+| | Original | Enhanced | Modern |
+|---|---|---|---|
+| Battle layout | the game's own | the game's own | the battle deck |
+| Sharp text, sharp HUD, smooth motion, HD chip art | – | on | on |
+| Fills the window | – | – | on |
+| Perspective view (not in the browser, nor upright) | – | – | on |
+| 5DS-style music | – | – | on |
+
+None of these is a setting of its own any more. The words under a card are short and plain. Its picture is the window in
+small, at the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
+the style and goes to the menu; the cursor starts on Modern; Back does nothing. The cards are side by side, and upright on a
+phone one under the other, the picture at the left.
 
 ### Main menu
 - Left (§2.118): a panel 560 wide at its top and 480 at its foot, with PLAY, REPLAYS, SETTINGS and EXIT (§2.50), each the
@@ -2747,13 +2756,12 @@ The mockups show no screen for this; it is decided here.
   match's end does. Leaving the opponent altogether is the lobby's LEAVE.
 - **Practice** has no end: the practice menu's RESTART and EXIT are the ways out of a set.
 - **A replay** stops at its end with the transport still there; in the play queue with Autoplay next on, the next one
-  starts two seconds after (§2.90).
+  takes its place at once (§2.123).
 
 ### Settings
 One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language),
-Video (Picture size, UI scale, Full screen, Reduce motion), Enhancements (Battle layout: Modern / Classic; Sharp text, Sharp
-HUD, Smooth motion, Fill the window, HD chip art, each Off / On, all on at first; Perspective view, off at first; 5DS-style
-music: Off / On, off at first; the first On opens the file dialog for the DS game's ROM, docs/app.md §1), Audio (Music, Sound
+Video (Battle style: Original, Enhanced or Modern, with what it is under its name; Picture size, UI scale, Full screen, Reduce
+motion), Audio (Music, Sound
 effects), Online (Input delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with all that presses
 it, keys and a pad's inputs, to add to and take from as in Tango), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).
 

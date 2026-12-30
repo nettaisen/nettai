@@ -1,4 +1,4 @@
-//! Settings (docs/design/app-ui.md §6): General, Video, Enhancements, Audio, Online, Controls, About, on one scrolling page.
+//! Settings (docs/design/app-ui.md §6): General, Video, Audio, Online, Controls, About, on one scrolling page.
 //! Every change is applied and kept at once (`crate::settings`). The About group's SHOW LICENSES opens About in
 //! the page's place (`about`), and Back there comes back to the page.
 //!
@@ -13,16 +13,15 @@ use crate::control::ControlExt;
 use crate::input::{Action, Acts, Bindings, KeyPress, Scroll, input_name, key_name, pad_input};
 use crate::nav::Key;
 use crate::screens::{Screen, ScreenId};
-use crate::settings::{MAX_INPUT_DELAY, UI_SCALES, clean_name};
+use crate::settings::{MAX_INPUT_DELAY, Style, UI_SCALES, clean_name};
 use crate::shell::Shell;
 use crate::sound::Cue;
-use nettai_frontend::game::Enhancements;
 use anypad::Button;
 use nettai_ui::{PadInput, SettingsView};
 use tayne::controls::{self, Answer, Asking, Shown, Whole};
 use tayne::input::Input;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// Where a font's or a package's row is in About's list (the screenshot pass reads Slint's license).
 #[cfg(any(test, feature = "tour"))]
@@ -30,7 +29,7 @@ pub(crate) use about::place_of;
 
 /// Each group's first control, and the room over it for what the group has above it (its title; in
 /// About the version's row): where the list at the left jumps to.
-const GROUPS: [(Control, f32); 7] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetDeck, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 76.0), (Control::SetFolder, 92.0)];
+const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetStyle, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 76.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -39,42 +38,13 @@ const SIZES: u32 = 8;
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
         Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion => 1,
-        Control::SetDeck | Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective | Control::SetDsMusic => 2,
-        Control::SetMusic | Control::SetEffects => 3,
-        Control::SetDelay => 4,
-        Control::SetPointer | Control::SetBinding | Control::SetReset => 5,
-        Control::SetFolder | Control::SetAbout => 6,
+        Control::SetStyle | Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion => 1,
+        Control::SetMusic | Control::SetEffects => 2,
+        Control::SetDelay => 3,
+        Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
+        Control::SetFolder | Control::SetAbout => 5,
         _ => return None,
     })
-}
-
-/// The graphics enhancement a switch is of: Settings' and the match menu's.
-fn enhancement(e: &mut Enhancements, id: Control) -> Option<&mut bool> {
-    Some(match id.off_menu() {
-        Control::SetText => &mut e.text,
-        Control::SetHud => &mut e.hud,
-        Control::SetSmooth => &mut e.motion,
-        Control::SetFill => &mut e.fill,
-        Control::SetChips => &mut e.chips,
-        Control::SetPerspective => &mut e.perspective,
-        _ => return None,
-    })
-}
-
-/// Turn the graphics enhancement switch `id` is on or off (none: the other way, as Enter does), as the Settings
-/// screen and the match's menu do.
-fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
-    let mut e = shell.settings.enhancements();
-    if let Some(switch) = enhancement(&mut e, id) {
-        *switch = on.unwrap_or(!*switch);
-        shell.set_enhancements(e);
-    }
-}
-
-/// Whether `id` is a graphics enhancement's switch.
-fn is_enhancement(id: Control) -> bool {
-    enhancement(&mut Enhancements::default(), id).is_some()
 }
 
 /// Set the sound's two levels, of 100.
@@ -111,17 +81,11 @@ fn scale_label(scale: u32) -> String {
 
 /// Turn a switch of the settings on or off (none: the other way, as Enter does): whether `id` is one.
 fn switch(shell: &mut Shell, id: Control, on: Option<bool>) -> bool {
-    if is_enhancement(id) {
-        set_enhancement(shell, id, on);
-        return true;
-    }
     let s = &shell.settings;
     let now = match id.off_menu() {
         Control::SetFullscreen => s.full_screen,
         Control::SetMotion => shell.reduces_motion(),
         Control::SetUpdates => s.check_updates,
-        Control::SetDsMusic => s.ds_music,
-        Control::SetDeck => s.battle_deck,
         Control::SetPointer => s.custom_pointer,
         _ => return false,
     };
@@ -138,11 +102,6 @@ fn switch(shell: &mut Shell, id: Control, on: Option<bool>) -> bool {
                 shell.games.download(true);
             }
         }
-        Control::SetDsMusic => crate::remix::set(shell, on),
-        Control::SetDeck => {
-            shell.settings.battle_deck = on;
-            shell.save_settings();
-        }
         _ => {
             shell.settings.custom_pointer = on;
             shell.save_settings();
@@ -155,6 +114,7 @@ fn switch(shell: &mut Shell, id: Control, on: Option<bool>) -> bool {
 pub fn activate(shell: &mut Shell, id: Control) -> bool {
     match id.off_menu() {
         Control::SetLanguage => pick_language(shell, id),
+        Control::SetStyle => pick_style(shell, id),
         Control::SetPicture => pick_picture_size(shell, id),
         Control::SetUiScale => shell.pick(id, 0, UI_SCALES.into_iter().map(scale_label).collect(), shell.settings.ui_scale_at()),
         _ => return switch(shell, id, None),
@@ -167,6 +127,7 @@ pub fn step(shell: &mut Shell, id: Control, by: i32) -> bool {
     let (music, effects) = (shell.settings.music as i32, shell.settings.effects as i32);
     match id.off_menu() {
         Control::SetLanguage => set_language(shell, crate::lang::step(shell.i18n.code, by)),
+        Control::SetStyle => set_style(shell, (shell.settings.style() as i32 + by).rem_euclid(Style::ALL.len() as i32)),
         Control::SetPicture => step_picture_size(shell, by),
         Control::SetUiScale => set_ui_scale(shell, shell.settings.ui_scale_at() as i32 + by),
         Control::SetMusic => set_levels(shell, music + 5 * by, effects),
@@ -175,8 +136,6 @@ pub fn step(shell: &mut Shell, id: Control, by: i32) -> bool {
             shell.sound.play(Cue::Cursor);
         }
         Control::SetDelay => set_input_delay(shell, shell.settings.input_delay as i32 + by),
-        // (Modern is the first of its two.)
-        Control::SetDeck => return switch(shell, id, Some(by < 0)),
         _ => return switch(shell, id, Some(by > 0)),
     }
     true
@@ -186,11 +145,11 @@ pub fn step(shell: &mut Shell, id: Control, by: i32) -> bool {
 pub fn choose(shell: &mut Shell, id: Control, choice: i32) -> bool {
     match id.off_menu() {
         Control::SetLanguage => choose_language(shell, choice),
+        Control::SetStyle => set_style(shell, choice),
         Control::SetPicture => set_picture_size(shell, choice.max(0) as u32),
         Control::SetUiScale => set_ui_scale(shell, choice),
         Control::SetMusic => set_levels(shell, choice, shell.settings.effects as i32),
         Control::SetEffects => set_levels(shell, shell.settings.music as i32, choice),
-        Control::SetDeck => return switch(shell, id, Some(choice == 0)),
         _ => return switch(shell, id, Some(choice == 1)),
     }
     true
@@ -220,17 +179,11 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_full_screen(s.full_screen);
     view.set_reduce_motion(shell.reduces_motion());
     view.set_check_updates(s.check_updates);
-    view.set_sharp_text(s.sharp_text);
-    view.set_sharp_hud(s.sharp_hud);
-    view.set_smooth_motion(s.smooth_motion);
-    view.set_fill_window(s.fill_window);
-    view.set_hd_chip_art(s.hd_chip_art);
-    view.set_perspective(s.perspective);
+    view.set_style(s.style() as i32);
+    view.set_deck(s.style().deck());
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
-    view.set_battle_deck(s.battle_deck);
     view.set_custom_pointer(s.custom_pointer);
-    crate::remix::show(shell);
     view.set_input_delay(s.input_delay as i32);
     view.set_data_folder(crate::paths::data().display().to_string().into());
     binding.show(shell);
@@ -255,6 +208,18 @@ fn set_language(shell: &mut Shell, code: &'static str) {
     shell.settings.language = Some(code.to_string());
     shell.save_settings();
     shell.set_language(code);
+}
+
+/// The battle styles for their select (control `id`).
+fn pick_style(shell: &mut Shell, id: Control) {
+    let names = shell.ui().global::<SettingsView>().get_styles().iter().map(|style| style.name.to_string()).collect();
+    shell.pick(id, 0, names, shell.settings.style() as usize);
+}
+
+fn set_style(shell: &mut Shell, at: i32) {
+    if let Some(&style) = Style::ALL.get(at.max(0) as usize) {
+        shell.set_style(style);
+    }
 }
 
 /// The picture sizes for their select (control `id`): the largest that fits, then 1 to [`SIZES`] times.

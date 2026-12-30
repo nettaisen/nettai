@@ -1325,9 +1325,8 @@ keys say where they are in front. The camera looks straight along the board, so
 an output row shows it at one distance and reads its pixels at even steps;
 which pixel each output pixel shows is kept from frame to frame, until the
 picture's size, the panels or the camera change. `Renderer::camera` puts the
-camera part of the way there: the app moves it over in 0.36 s when the setting
-is changed. The setting is the app's, on a desktop and on a phone held
-sideways (`Theme.has-perspective`); upright a battle is always flat. It isn't
+camera part of the way there. In the app it is the Modern battle style's, on a
+desktop and on a phone held sideways (`Theme.has-perspective`); upright a battle is always flat. It isn't
 in the browser. A GPU version of this view was too slow on a phone, and this
 one isn't timed on one yet.
 

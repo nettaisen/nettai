@@ -11,6 +11,7 @@
 //! keeps a new build of each version as files in its own builds folder, which Practice then lists as a player's
 //! (`Shared::tour_files`).
 
+use crate::settings::Style;
 use nettai_ui::Control;
 use super::{Burst, SETTLE, Step, Tour, compare, flush_burst, write};
 use crate::input::Acts;
@@ -285,16 +286,16 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         if id == Control::MenuSettings {
             add(SETTLE, focus(Control::MenuSetDelay, 0));
             shot(add, "practice-menu-settings-end", lang, size, Differs::Unheld, false);
-            // (The classic layout, at once behind the menu; its Controls have the mouse's switch.)
-            add(SETTLE, focus(Control::MenuSetDeck, 0));
-            for action in [Action::Confirm, Action::Right, Action::Confirm] {
+            // (Enhanced, the game's own layout, at once behind the menu; its Controls have the mouse's switch.)
+            add(SETTLE, focus(Control::MenuSetStyle, 0));
+            for action in [Action::Confirm, Action::Up, Action::Confirm] {
                 add(SETTLE, act(action));
             }
-            shot(add, "practice-menu-settings-classic", lang, size, Differs::Unheld, false);
+            shot(add, "practice-menu-settings-enhanced", lang, size, Differs::Unheld, false);
         } else {
             add(SETTLE, focus(Control::MenuSetPointer, 0));
             shot(add, "practice-menu-controls-end", lang, size, Differs::Unheld, false);
-            add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.battle_deck = true));
+            add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.style = Some(Style::Modern)));
             add(SETTLE, focus(Control::MenuBack, 0));
         }
     }

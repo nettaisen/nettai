@@ -20,8 +20,8 @@
 //! or from an entry. The queue is what is still to watch: while it plays its head is the replay watched, which
 //! leaves it once played to its end or skipped. The viewer's transport then has the queue's button with the count
 //! up next, which opens a small popup of them with the queue's next (skip; N) and Autoplay next (the settings
-//! remember it: [`AUTOPLAY`]), which starts the next a moment after one ends ([`NEXT_AFTER`]), behind the two cards
-//! as the first was (§2.90). A queue is the selected game's, kept while the app runs and never saved.
+//! remember it: [`AUTOPLAY`]), which starts the next as one ends, behind the two cards as the first was (§2.90) and
+//! in the viewer still ([`next`]). A queue is the selected game's, kept while the app runs and never saved.
 //!
 //! The transport keeps few buttons (§2.94, §2.95): to the round's start, play or pause, the next round, and ⋯, whose
 //! menu (`Shell::pick_marked`, [`viewer::MenuItem`]) has the side watched from, the builds, the input display, the
@@ -31,6 +31,7 @@
 
 mod batch;
 mod export;
+mod next;
 mod indexing;
 mod queue;
 mod thumbnails;
@@ -82,9 +83,6 @@ const HUD_IDLE: Duration = Duration::from_millis(2500);
 
 /// How far Left and Right seek in the viewer, in seconds (Shift: one).
 const SKIP: i32 = 5;
-
-/// How long a replay of the queue stays at its end before the next starts, with Autoplay next on.
-const NEXT_AFTER: Duration = Duration::from_secs(2);
 
 /// The settings' key Autoplay next is remembered by (`Settings::remembered`): "off", else it is on.
 const AUTOPLAY: &str = "replays.autoplay";
@@ -249,6 +247,34 @@ struct Elsewhere {
     pending: Option<(PathBuf, Option<u8>, bool)>,
 }
 
+/// A replay read, and what it plays on: its set, the side it is seen from, the match's two sides where its builds may be
+/// shown, and the game as it plays it where that isn't the game's own.
+struct Opened {
+    game: String,
+    replay: Box<nettai_frontend::replay::Replay>,
+    set: nettai_match::Set,
+    side: u8,
+    sides: Option<Box<[nettai_match::Side; 2]>>,
+    other: Option<Rc<Ready>>,
+}
+
+/// The two cards of a replay seen from `side`, whose side is at the left. (A card says who played, and nothing of what
+/// they brought.)
+fn cards(shell: &Shell, info: &Info, side: u8) -> [VersusCard; 2] {
+    let ui = shell.ui();
+    let view = ui.global::<ReplaysView>();
+    [side, side ^ 1].map(|of| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: info.names[of as usize].as_str().into(), ..VersusCard::default() })
+}
+
+/// Why a replay can't be watched now: its content (a bundle of the store, of a game) is to be read, or to be downloaded;
+/// or it can't be at all.
+enum Unopened {
+    Waits(String, PathBuf),
+    Listed(String, ContentSeries),
+    Failed(UserError),
+    NoGame,
+}
+
 #[derive(Default)]
 pub struct Replays {
     library: Library,
@@ -309,6 +335,10 @@ pub struct Replays {
     current: bool,
     /// The viewer's popup of what is up next is open.
     up_next: bool,
+    /// The queue's next, made ready beside the replay watched; and whether that one is done with, the next to take its
+    /// place as soon as it is ready.
+    next: Option<next::Next>,
+    moving: bool,
     /// The speed the queue's next replay starts at, the last one's, and whether its controls are hidden, as the last
     /// one's were.
     carried: Option<(i32, bool)>,
@@ -801,52 +831,24 @@ impl Replays {
     /// ready, then the viewer (`BattleEvent::Watching`); with `export`, in its export mode, paused at its start.
     fn watch(&mut self, shell: &mut Shell, path: &Path, side: Option<u8>, export: bool) {
         self.export_due = export;
-        let Some((game, ready)) = shell.ready() else { return };
-        let doing = format!("opening {}", path.display());
-        let replay = match crate::replays::read(path) {
-            Ok(replay) => replay,
-            Err(why) => return shell.fail(UserError::of_replay_read(&doing, &why)),
-        };
-        // What it plays on: the game's own content, else the content it was made on, once that is ready (it is
-        // asked for, and watched as soon as it is).
-        let here = ready.content().series();
-        let Some(made) = made_on(&game, &replay.head) else { return shell.fail(UserError::ReplayContentMissing) };
-        let (ready, other) = match self.plays_on(&shell.games, &game, here, made) {
-            Plays::Here => (ready, None),
-            Plays::Stored(dir) => match shell.games.other_ready(&dir) {
-                Some(other) => (other.clone(), Some(other)),
-                None => {
-                    self.elsewhere.wanted = Some((game.clone(), dir));
-                    self.elsewhere.was_ready = false;
-                    self.elsewhere.pending = Some((path.to_path_buf(), side, export));
-                    return;
-                }
-            },
-            Plays::Listed => {
+        let Opened { game, replay, set, side, sides, other } = match self.open(shell, path, side) {
+            Ok(opened) => opened,
+            Err(Unopened::Waits(game, dir)) => {
+                self.elsewhere.wanted = Some((game, dir));
+                self.elsewhere.was_ready = false;
+                self.elsewhere.pending = Some((path.to_path_buf(), side, export));
+                return;
+            }
+            Err(Unopened::Listed(game, made)) => {
                 self.download(&game, made);
                 self.elsewhere.pending = Some((path.to_path_buf(), side, export));
                 return;
             }
-            Plays::Nowhere => return shell.fail(UserError::ReplayContentMissing),
+            Err(Unopened::Failed(error)) => return shell.fail(error),
+            Err(Unopened::NoGame) => return,
         };
-        // (Its set is started to be checked: an engine that stops there is a failure, not a crash.)
-        let set = match nettai_frontend::session::in_engine(|| nettai_frontend::replay::set_of(ready.content(), &replay)) {
-            Ok(Ok(set)) => set,
-            Ok(Err(refused)) => return shell.fail(UserError::of_refusal(&doing, &refused)),
-            Err(panic) => {
-                crate::errors::log(&doing, &format_args!("the engine stopped starting its set: {}", nettai_frontend::session::panic_message(panic.as_ref())));
-                return shell.fail(UserError::Other);
-            }
-        };
-        let side = side.unwrap_or(replay.info.side).min(1);
-        // (The sides of a match whose setups weren't open aren't kept at all.)
-        self.sides = replay.info.open_setups.then(|| nettai_match::binary::read_match(ready.content(), &replay.match_bytes).ok()).flatten().map(|m| Box::new(m.sides));
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        // (The console shown has its side at the left. A card says who played, and nothing of what they
-        // brought.)
-        let card = |of: u8| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: replay.info.names[of as usize].as_str().into(), ..VersusCard::default() };
-        let cards = [card(side), card(side ^ 1)];
+        self.sides = sides;
+        let cards = cards(shell, &replay.info, side);
         self.close_sheet(shell);
         self.opening = Some(path.to_path_buf());
         self.opening_ready = other.clone();
@@ -856,7 +858,7 @@ impl Replays {
             game,
             ready: other,
             set,
-            play: Play::Watch(Box::new(replay), Some(side)),
+            play: Play::Watch(replay, Some(side)),
             viewer: side,
             recorder: None,
             cards: Some(cards),
@@ -865,9 +867,64 @@ impl Replays {
         });
     }
 
+    /// The replay at `path` read, on what it plays on: the game's own content, else the content it was made on, once that
+    /// is ready. Seen from `side`; none: the side that recorded it.
+    fn open(&mut self, shell: &Shell, path: &Path, side: Option<u8>) -> Result<Opened, Unopened> {
+        let (game, ready) = shell.ready().ok_or(Unopened::NoGame)?;
+        let doing = format!("opening {}", path.display());
+        let replay = crate::replays::read(path).map_err(|why| Unopened::Failed(UserError::of_replay_read(&doing, &why)))?;
+        let here = ready.content().series();
+        let made = made_on(&game, &replay.head).ok_or(Unopened::Failed(UserError::ReplayContentMissing))?;
+        let (ready, other) = match self.plays_on(&shell.games, &game, here, made) {
+            Plays::Here => (ready, None),
+            Plays::Stored(dir) => match shell.games.other_ready(&dir) {
+                Some(other) => (other.clone(), Some(other)),
+                None => return Err(Unopened::Waits(game, dir)),
+            },
+            Plays::Listed => return Err(Unopened::Listed(game, made)),
+            Plays::Nowhere => return Err(Unopened::Failed(UserError::ReplayContentMissing)),
+        };
+        // (Its set is started to be checked: an engine that stops there is a failure, not a crash.)
+        let set = match nettai_frontend::session::in_engine(|| nettai_frontend::replay::set_of(ready.content(), &replay)) {
+            Ok(Ok(set)) => set,
+            Ok(Err(refused)) => return Err(Unopened::Failed(UserError::of_refusal(&doing, &refused))),
+            Err(panic) => {
+                crate::errors::log(&doing, &format_args!("the engine stopped starting its set: {}", nettai_frontend::session::panic_message(panic.as_ref())));
+                return Err(Unopened::Failed(UserError::Other));
+            }
+        };
+        let side = side.unwrap_or(replay.info.side).min(1);
+        // (The sides of a match whose setups weren't open aren't kept at all.)
+        let sides = replay.info.open_setups.then(|| nettai_match::binary::read_match(ready.content(), &replay.match_bytes).ok()).flatten().map(|m| Box::new(m.sides));
+        Ok(Opened { game, replay: Box::new(replay), set, side, sides, other })
+    }
+
+    /// The replay at `path` watched from the list, the viewer left: behind the two cards.
+    fn watch_anew(&mut self, shell: &mut Shell, path: &Path) {
+        self.stop_watching(shell);
+        self.watch(shell, path, None, false);
+    }
+
+    /// The replay `watching` is of in the viewer, from its start.
+    fn begin(&mut self, shell: &mut Shell, mut watching: Watching) {
+        self.moving = false;
+        let (speed, hidden) = self.carried.take().unzip();
+        if let Some(speed) = speed {
+            watching.set_speed(speed);
+        }
+        self.watching = Some(watching);
+        self.woke = (hidden != Some(true)).then(Instant::now);
+        // (`show` sets the viewer's view.)
+        shell.refresh();
+    }
+
     /// Leave the viewer for the list.
     fn stop_watching(&mut self, shell: &mut Shell) {
         let Some(w) = self.watching.take() else { return };
+        if std::mem::take(&mut self.moving) {
+            shell.drop_cards(false);
+        }
+        self.next = None;
         let played = w.path().to_path_buf();
         if let Some(e) = self.export.take() {
             e.close(shell);
@@ -918,8 +975,17 @@ impl Replays {
         }
         self.queue_chosen = 0;
         self.current = true;
-        self.stop_watching(shell);
-        self.watch(shell, &path, None, false);
+        self.fill_queue(shell);
+        self.make_next(shell, &path);
+        if self.next.as_ref().is_some_and(next::Next::comes) {
+            // (The one before it stands where it is until the cards are up.)
+            self.moving = true;
+            if let Some(w) = &mut self.watching {
+                w.pause();
+            }
+        } else {
+            self.watch_anew(shell, &path);
+        }
     }
 
     /// The queue's next (the replay watched skipped, if it is still the head): refused where none plays after it,
@@ -1391,24 +1457,24 @@ impl Replays {
     /// ends that the queue's next follows by itself, they stay hidden, and into the next.
     ///
     /// A replay of the queue played to its end leaves the queue at once; with Autoplay next on, the next that plays
-    /// starts [`NEXT_AFTER`] later.
+    /// takes its place.
     fn follow_viewer(&mut self, shell: &mut Shell, now: Instant) {
         let Some(w) = &self.watching else { return };
         let lately = [shell.last_input, self.woke].into_iter().flatten().any(|at| now.saturating_duration_since(at) < HUD_IDLE);
         let open = w.builds_shown() || self.export.is_some() || self.up_next || shell.picker_open();
-        let ended = w.ended_for(now);
-        let follows = self.queued && ended.is_some() && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
+        let ended = w.ended();
+        let follows = self.moving || self.queued && ended && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
         let shown = shell.scale.phone || lately || !(w.playing() || follows) || shell.nav.grabbed() || open;
         if self.hud != Some(shown) {
             self.hud = Some(shown);
             shell.ui().global::<ReplaysView>().set_hud(shown);
         }
         let held = open || shell.dialog.is_some();
-        if !self.queued || ended.is_none() {
+        if !self.queued || !ended || self.moving {
             return;
         }
         self.played_out(shell);
-        if ended.is_some_and(|t| t >= NEXT_AFTER) && autoplay(shell) && !held && Queue::first_from(0, &self.plays()).is_some() {
+        if autoplay(shell) && !held && Queue::first_from(0, &self.plays()).is_some() {
             self.play_from(shell, 0);
         }
     }
@@ -2122,15 +2188,8 @@ impl Screen for Replays {
     fn battle(&mut self, shell: &mut Shell, event: BattleEvent) {
         let BattleEvent::Watching(viewer) = event else { return };
         let Some(path) = self.opening.take() else { return };
-        let mut watching = Watching::new(viewer, path, self.sides.take(), self.overlays, self.opening_ready.take());
-        let (speed, hidden) = self.carried.take().unzip();
-        if let Some(speed) = speed {
-            watching.set_speed(speed);
-        }
-        self.watching = Some(watching);
-        self.woke = (hidden != Some(true)).then(Instant::now);
-        // (`show` sets the viewer's view.)
-        shell.refresh();
+        let watching = Watching::new(viewer, path, self.sides.take(), self.overlays, self.opening_ready.take());
+        self.begin(shell, watching);
     }
 
     fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
@@ -2146,11 +2205,11 @@ impl Screen for Replays {
         if let Some(e) = &mut self.export {
             e.frame(shell);
         }
-        // A video being made goes on whatever covers the window, and a replay playing in a window that is drawn
+        // A video being made goes on whatever covers the window, as does the queue's next on its way, and a replay playing in a window that is drawn
         // keeps the display on with no key pressed. A replay in a window that isn't drawn stands still (the
         // frame is the shell's timer's then: `Shell::drawing`), and asks for nothing.
         self.follow_batch(shell);
-        let busy = self.batch_running() || self.export.as_ref().is_some_and(Export::running) || (shell.drawing && self.watching.as_ref().is_some_and(Watching::playing));
+        let busy = self.moving || self.batch_running() || self.export.as_ref().is_some_and(Export::running) || (shell.drawing && self.watching.as_ref().is_some_and(Watching::playing));
         if busy != self.awake {
             self.awake = busy;
             shell.stay_awake = busy;
@@ -2173,6 +2232,7 @@ impl Screen for Replays {
                 return;
             }
             self.follow_viewer(shell, now);
+            self.follow_next(shell, now);
             return;
         }
         // (An import's: the replay is listed, and the focus is where it was going.)

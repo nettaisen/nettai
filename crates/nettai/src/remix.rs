@@ -1,11 +1,9 @@
-//! 5DS-style music (Settings): the games' music as Rockman EXE 5 DS would play it (`nettai-remix`), in place of their
+//! 5DS-style music (the Modern battle style's): the games' music as Rockman EXE 5 DS would play it (`nettai-remix`), in place of their
 //! own in battles, replays, exported videos and on the menus.
 
 use crate::games::{Games, Ready};
 use crate::shell::Shell;
 use nettai_audio::BankRemixes;
-use nettai_ui::SettingsView;
-use slint::ComponentHandle;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -38,16 +36,13 @@ impl Remixing {
     }
 }
 
-/// What a sound made now for a battle or a replay of game `ready` is to play as remixed: nothing with the setting off.
+/// What a sound made now for a battle or a replay of game `ready` is to play as remixed: nothing in another style than Modern.
 pub fn remixes(shell: &Shell, ready: &Ready) -> Vec<BankRemixes> {
-    if shell.settings.ds_music { shell.remixing.of(&shell.games, ready) } else { Vec::new() }
+    if shell.settings.style().ds_music() { shell.remixing.of(&shell.games, ready) } else { Vec::new() }
 }
 
-/// Turn the setting on or off.
-pub fn set(shell: &mut Shell, on: bool) {
-    shell.settings.ds_music = on;
-    shell.save_settings();
-    show(shell);
+/// Have what plays now play as the battle style has it.
+pub fn follow(shell: &mut Shell) {
     // The menus' music changes at once, and a battle's.
     if let Some((_, ready)) = shell.ready() {
         let remixes = remixes(shell, &ready);
@@ -59,9 +54,4 @@ pub fn set(shell: &mut Shell, on: bool) {
             b.stage.player.set_remixes(remixes);
         }
     }
-}
-
-/// The setting as its row shows it.
-pub fn show(shell: &Shell) {
-    shell.ui().global::<SettingsView>().set_ds_music(shell.settings.ds_music);
 }

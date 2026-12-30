@@ -1,5 +1,5 @@
-//! The battle style (docs/design/app-ui.md §6), asked once, before the menu the first time the app starts: Modern,
-//! Classic or Original (`crate::settings::Style`), each card a small view of the window with the game's own custom
+//! The battle style (docs/design/app-ui.md §6), asked once, before the menu, until the player has chosen: Original,
+//! Enhanced or Modern (`crate::settings::Style`), each card a small view of the window with the game's own custom
 //! screen in it, drawn as the style draws it.
 
 use crate::battle::deck::{self, DeckState, Made};
@@ -11,6 +11,7 @@ use crate::stage::{self, Fit, Surface};
 use nettai_battle::battle::mode;
 use nettai_frontend::deck::Shape;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use nettai_frontend::game::Enhancements;
 use nettai_frontend::player::Player;
 use nettai_ui::{Control, DeckView, StylePicture, StyleView, Theme};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -44,6 +45,8 @@ impl Screen for Style {
     fn show(&mut self, shell: &mut Shell) {
         shell.lock_game(true);
         self.drawn = None;
+        // (Modern, the last of them.)
+        shell.nav.focus(Control::StyleCard, BattleStyle::Modern as i32);
     }
 
     fn hide(&mut self, shell: &mut Shell) {
@@ -54,12 +57,7 @@ impl Screen for Style {
         if id == Control::StyleCard
             && let Some(&style) = BattleStyle::ALL.get(index.max(0) as usize)
         {
-            // (Whatever the window's layout is now: it is for the wide one.)
-            let perspective = shell.ui().global::<Theme>().get_offers_perspective();
-            shell.settings.style_chosen = true;
-            shell.settings.battle_deck = style.deck();
-            shell.set_enhancements(style.enhancements(perspective));
-            crate::remix::set(shell, style.ds_music());
+            shell.set_style(style);
             shell.go(ScreenId::Menu);
         }
     }
@@ -96,16 +94,17 @@ impl Style {
         };
         let ui = shell.ui();
         let theme = ui.global::<Theme>();
-        let perspective = theme.get_has_perspective();
         let graphics = ready.graphics(lang);
         let font = ready.loaded.font_in(lang);
         let driver = LivePlayer::against(set, Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing }, SEED as u64);
-        let mut player = Player::with(graphics.renderer(BattleStyle::Original.enhancements(perspective), None), None, None, Box::new(driver));
+        let mut player = Player::with(graphics.renderer(BattleStyle::Original.enhancements(), None), None, None, Box::new(driver));
         open_custom_screen(&mut player);
         let (width, height) = (*width as f32, *height as f32);
         let mut pictures = Vec::new();
         for style in BattleStyle::ALL {
-            let enhancements = style.enhancements(perspective);
+            // (Upright a battle is always flat.)
+            let enhancements = style.enhancements();
+            let enhancements = Enhancements { perspective: enhancements.perspective && !shell.scale.phone, ..enhancements };
             player.set_enhancements(enhancements, font.clone());
             let room = style.deck().then(|| deck::room(width, height, shell.scale.phone, shell.scale.sideways, theme.get_phone_app()));
             player.set_deck(room);
@@ -178,7 +177,7 @@ mod tests {
             let set = nettai_match::Set::of(&content, &menu::starter_match(&content, game, SEED).unwrap(), SEED);
             let driver = LivePlayer::against(set, Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing }, SEED as u64);
             let graphics = nettai_frontend::testing::graphics(&content, 0x7FFF);
-            let mut player = Player::with(graphics.renderer(BattleStyle::Original.enhancements(false), None), None, None, Box::new(driver));
+            let mut player = Player::with(graphics.renderer(BattleStyle::Original.enhancements(), None), None, None, Box::new(driver));
             open_custom_screen(&mut player);
             assert_eq!(player.battle().round.mode, mode::CUSTOM, "{game}");
             player.set_deck(Some(deck::room(1280.0, 800.0, false, false, false)));

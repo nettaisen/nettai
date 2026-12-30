@@ -57,56 +57,11 @@ msgstr "フルスクリーン"
 msgid "Reduce motion"
 msgstr "動きを減らす"
 
-msgid "Enhancements"
-msgstr "強化機能"
-
-msgid "Sharp text"
-msgstr "くっきりした文字"
-
-msgid "High-resolution text."
-msgstr "高解像度の文字。"
-
-msgid "Sharp HUD"
-msgstr "くっきりしたHUD"
-
-msgid "High-resolution HUD."
-msgstr "高解像度のHUD。"
-
-msgid "Smooth motion"
-msgstr "なめらかな動き"
-
-msgid "Smoother scrolling and gauges."
-msgstr "スクロールとゲージをなめらかに。"
-
-msgid "Fill the window"
-msgstr "ウィンドウいっぱいに表示"
-
-msgid "No borders around the battle."
-msgstr "バトルの周りの余白をなくします。"
-
-msgid "HD chip art"
-msgstr "HDチップ画像"
-
-msgid "Chip art from the Legacy Collection."
-msgstr "レガシーコレクションのチップ画像。"
-
-msgid "Perspective view"
-msgstr "立体視点"
-
-msgid "Shows the field at an angle."
-msgstr "フィールドを斜めから表示します。"
-
 msgid "Music"
 msgstr "BGM"
 
 msgid "Sound effects"
 msgstr "効果音"
-
-msgid "5DS-style music"
-msgstr "5DS風BGM"
-
-msgid "Music in the style of Double Team DS."
-msgstr "「ツインリーダーズ」風のBGM。"
 
 msgid "Input delay"
 msgstr "入力遅延"
@@ -114,17 +69,8 @@ msgstr "入力遅延"
 msgid "In frames. Lower feels faster; higher rolls back less."
 msgstr "フレーム単位。小さいほど反応が速く、大きいほど巻き戻しが減ります。"
 
-msgid "Battle layout"
-msgstr "バトル画面の配置"
-
-msgid "The new layout or the original one."
-msgstr "新しいレイアウトか、元のレイアウト。"
-
 msgid "Modern"
 msgstr "モダン"
-
-msgid "Classic"
-msgstr "クラシック"
 
 msgid "Mouse and touch"
 msgstr "マウスとタッチ操作"
@@ -296,3 +242,24 @@ msgstr "キーを追加"
 
 msgid "Add a button"
 msgstr "ボタンを追加"
+
+msgid "Battle style"
+msgstr "バトルスタイル"
+
+msgid "Enhanced"
+msgstr "高精細"
+
+msgid "Original"
+msgstr "オリジナル"
+
+msgid "Original layout and graphics."
+msgstr "元のレイアウトとグラフィック。"
+
+msgid "Original layout, sharp graphics."
+msgstr "元のレイアウト、高精細。"
+
+msgid "New layout, sharp graphics and perspective view."
+msgstr "新レイアウト、高精細、遠近感のある視点。"
+
+msgid "New layout, sharp graphics."
+msgstr "新レイアウト、高精細。"

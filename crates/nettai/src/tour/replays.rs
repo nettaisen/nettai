@@ -367,14 +367,37 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     // desktop's; `report.txt` has nothing of it: `queue-hidden.txt`).
     add(SETTLE, Box::new(|_, app, _| {
         app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
+            // (The next opens as a player's does: not paused part way for its picture.)
+            // (Nor asked of what the version changes, which would hold the queue.)
+            crate::experimental::read(shell);
+            shell.still = false;
             s.choose(shell, Control::Seek, 1, 9900);
             s.activate(shell, Control::Play, 0);
         })
     }));
+    // (Watched frame by frame: the list never shows between the two, and how long it takes.)
+    add(0, Box::new(|ui, _, tour| {
+        let (weak, dir, began) = (ui.as_weak(), tour.dir.clone(), web_time::Instant::now());
+        let timer = std::rc::Rc::new(slint::Timer::default());
+        let (held, last, told) = (timer.clone(), std::cell::RefCell::new(String::new()), std::cell::RefCell::new(String::new()));
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(4), move || {
+            let Some(ui) = weak.upgrade() else { return held.stop() };
+            let view = ui.global::<ReplaysView>();
+            let cards = ui.global::<nettai_ui::Shell>().get_versus();
+            let now = format!("viewer {}, cards {cards}, playing {}, time {} of {}, up next {}", view.get_watching(), view.get_playing(), view.get_time(), view.get_total(), view.get_up_next().row_count());
+            if *last.borrow() != now {
+                told.borrow_mut().push_str(&format!("{:>6} ms: {now}\n", began.elapsed().as_millis()));
+                last.replace(now);
+                let _ = nettai_files::write(dir.join("queue-followed.txt"), told.borrow().as_str());
+            }
+            if began.elapsed() > std::time::Duration::from_secs(8) {
+                held.stop();
+            }
+        });
+    }));
     add(SETTLE, until(|view| view.get_watching() && view.get_up_next().row_count() == 2));
-    // (The pass has each replay paused as it opens, which shows them: played, well before a replay's start would hide them.)
-    add(SETTLE, activate(Control::Play, 0));
-    add(SETTLE, Box::new(|ui, _, tour| {
+    add(SETTLE, Box::new(|ui, app, tour| {
+        app.borrow_mut().shell.still = true;
         let shown = ui.global::<ReplaysView>().get_hud();
         let _ = nettai_files::write(tour.dir.join("queue-hidden.txt"), format!("the next replay's controls are shown: {shown}\n"));
     }));

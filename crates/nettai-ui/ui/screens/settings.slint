@@ -11,6 +11,12 @@ import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Ma
 import { Arrive } from "../motion.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
 
+// A battle style: its name, and what it is in a few words.
+export struct BattleStyle {
+    name: string,
+    says: string,
+}
+
 // What the settings show: src/screens/settings.rs sets these.
 export global SettingsView {
     // The group the list marks: the one the focus is in.
@@ -22,20 +28,18 @@ export global SettingsView {
     in property <bool> full-screen;
     in property <bool> reduce-motion;
     in property <bool> check-updates;
-    // The graphics enhancements, each on or off.
-    in property <bool> sharp-text;
-    in property <bool> sharp-hud;
-    in property <bool> smooth-motion;
-    in property <bool> fill-window;
-    in property <bool> hd-chip-art;
-    in property <bool> perspective;
+    // The battle style chosen, and what each is called and is, in their order (settings.rs's `Style::ALL`).
+    in property <int> style: 2;
+    out property <[BattleStyle]> styles: [
+        { name: @tr("Original"), says: @tr("Original layout and graphics.") },
+        { name: @tr("Enhanced"), says: @tr("Original layout, sharp graphics.") },
+        { name: @tr("Modern"), says: Theme.has-perspective ? @tr("New layout, sharp graphics and perspective view.") : @tr("New layout, sharp graphics.") },
+    ];
     in property <int> music;
     in property <int> effects;
-    // The games' music as Rockman EXE 5 DS would play it.
-    in property <bool> ds-music;
     in property <int> input-delay;
-    // The custom screen takes the mouse and touch.
-    in property <bool> battle-deck;
+    // Battles are on the battle deck, as the style has it; else whether the custom screen takes the mouse and touch.
+    in property <bool> deck;
     in property <bool> custom-pointer;
     // What a battle's acts are called, in the controls' order (settings.rs's `ROWS`), and what each is bound to.
     out property <[string]> acts: [
@@ -208,6 +212,24 @@ export component SettingsRows inherits VerticalLayout {
     }
 
     Rectangle {
+        height: row-style.height;
+        row-style := SettingLabel {
+            label: @tr("Battle style");
+            note: root.battle ? "" : SettingsView.styles[SettingsView.style].says;
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Select {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-style : Control.set-style;
+            value: SettingsView.styles[SettingsView.style].name;
+        }
+    }
+
+    Rectangle {
         height: row3.height;
         row3 := SettingLabel {
             label: @tr("Picture size");
@@ -279,163 +301,6 @@ export component SettingsRows inherits VerticalLayout {
     }
 
     GroupTitle {
-        text: I18n.upper(@tr("Enhancements"));
-    }
-
-    Rectangle {
-        height: row22.height;
-        row22 := SettingLabel {
-            label: @tr("Battle layout");
-            note: root.battle ? "" : @tr("The new layout or the original one.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-deck : Control.set-deck;
-            first: I18n.upper(@tr("Modern"));
-            second: I18n.upper(@tr("Classic"));
-            chosen: SettingsView.battle-deck ? 0 : 1;
-        }
-    }
-
-    Rectangle {
-        height: row5.height;
-        row5 := SettingLabel {
-            label: @tr("Sharp text");
-            note: root.battle ? "" : @tr("High-resolution text.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-text : Control.set-text;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.sharp-text ? 1 : 0;
-        }
-    }
-
-    Rectangle {
-        height: row17.height;
-        row17 := SettingLabel {
-            label: @tr("Sharp HUD");
-            note: root.battle ? "" : @tr("High-resolution HUD.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-hud : Control.set-hud;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.sharp-hud ? 1 : 0;
-        }
-    }
-
-    Rectangle {
-        height: row18.height;
-        row18 := SettingLabel {
-            label: @tr("Smooth motion");
-            note: root.battle ? "" : @tr("Smoother scrolling and gauges.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-smooth : Control.set-smooth;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.smooth-motion ? 1 : 0;
-        }
-    }
-
-    Rectangle {
-        height: row19.height;
-        row19 := SettingLabel {
-            label: @tr("Fill the window");
-            note: root.battle ? "" : @tr("No borders around the battle.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-fill : Control.set-fill;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.fill-window ? 1 : 0;
-        }
-    }
-
-    Rectangle {
-        height: row-chips.height;
-        row-chips := SettingLabel {
-            label: @tr("HD chip art");
-            note: root.battle ? "" : @tr("Chip art from the Legacy Collection.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-chips : Control.set-chips;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.hd-chip-art ? 1 : 0;
-        }
-    }
-
-    // (Not measured on a phone or in a browser yet.)
-    if Theme.has-perspective: Rectangle {
-        height: row-perspective.height;
-        row-perspective := SettingLabel {
-            label: @tr("Perspective view");
-            note: root.battle ? "" : @tr("Shows the field at an angle.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-perspective : Control.set-perspective;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.perspective ? 1 : 0;
-        }
-    }
-
-    Rectangle {
-        height: row-ds-music.height;
-        row-ds-music := SettingLabel {
-            label: @tr("5DS-style music");
-            note: root.battle ? "" : @tr("Music in the style of Double Team DS.");
-            control-x: root.control-x;
-            control-width: root.control-width;
-        }
-
-        Seg {
-            x: root.control-x;
-            y: 6px;
-            nav: root.battle ? Control.menu-set-ds-music : Control.set-ds-music;
-            first: I18n.upper(@tr("Off"));
-            second: I18n.upper(@tr("On"));
-            chosen: SettingsView.ds-music ? 1 : 0;
-        }
-    }
-
-    GroupTitle {
         text: I18n.upper(@tr("Audio"));
     }
 
@@ -498,7 +363,7 @@ export component SettingsRows inherits VerticalLayout {
 }
 
 component SettingsPage inherits Page {
-    property <[string]> groups: [@tr("General"), @tr("Video"), @tr("Enhancements"), @tr("Audio"), @tr("Online"), @tr("Controls"), @tr("About")];
+    property <[string]> groups: [@tr("General"), @tr("Video"), @tr("Audio"), @tr("Online"), @tr("Controls"), @tr("About")];
     // (A phone has the page alone.)
     property <[string]> shown-groups: Theme.phone ? [] : root.groups;
     property <length> list-width: Theme.phone ? 0px : Theme.sideways ? 172px : 260px;
@@ -581,7 +446,7 @@ component SettingsPage inherits Page {
                 }
 
                 // (The modern layout is always played by them.)
-                if !SettingsView.battle-deck: Rectangle {
+                if !SettingsView.deck: Rectangle {
                     height: row21.height;
                     row21 := SettingLabel {
                         label: @tr("Mouse and touch");

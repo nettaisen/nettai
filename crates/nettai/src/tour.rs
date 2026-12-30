@@ -16,8 +16,8 @@
 //! The app is held still for it: no animation, no sound device, the menu's reel stopped on one picture, the
 //! settings at their defaults and never written. `NETTAI_TOUR_LANGS=en,ja,pseudo` picks the languages,
 //! `NETTAI_TOUR_SIZES=desktop,phone` the sizes, `NETTAI_TOUR_SCALE=<percent>` the UI's scale,
-//! `NETTAI_TOUR_GAME=<game>` the game selected, `NETTAI_TOUR_PERSPECTIVE=1` the battles in the perspective view,
-//! `NETTAI_TOUR_ART=game` the game's own pictures (HD chip art off).
+//! `NETTAI_TOUR_GAME=<game>` the game selected, `NETTAI_TOUR_STYLE=original`
+//! or `enhanced` that battle style, in place of Modern.
 //!
 //! **The motion probe** (`NETTAI_TOUR_MOTION=1`, with the same folder) is the pass with things moving: a
 //! still picture can't show an animation, so it takes a burst of shots through each (a screen leaving and the
@@ -31,6 +31,7 @@
 //!   controls, and a direction held through a scrolling page moves the focus at every repeat, whatever is
 //!   still sliding.
 
+use crate::settings::Style;
 use nettai_ui::Control;
 use crate::errors::UserError;
 use crate::input::Buttons;
@@ -297,8 +298,11 @@ fn begin(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) -> Rc<Tour> {
     if let Some(scale) = scale() {
         app.borrow_mut().shell.settings.ui_scale = scale;
     }
-    app.borrow_mut().shell.settings.perspective = std::env::var_os("NETTAI_TOUR_PERSPECTIVE").is_some();
-    app.borrow_mut().shell.settings.hd_chip_art = !std::env::var("NETTAI_TOUR_ART").is_ok_and(|art| art == "game");
+    app.borrow_mut().shell.settings.style = Some(match std::env::var("NETTAI_TOUR_STYLE").as_deref() {
+        Ok("original") => Style::Original,
+        Ok("enhanced") => Style::Enhanced,
+        _ => Style::Modern,
+    });
     if let Ok(game) = std::env::var("NETTAI_TOUR_GAME") {
         app.borrow_mut().shell.select_game(&game);
     }
@@ -1006,7 +1010,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         &[0, 30, 60, 100, 180],
         act(Action::Right),
     );
-    add(SETTLE, focus(Control::SetText, 0));
+    add(SETTLE, focus(Control::SetFullscreen, 0));
     add(SETTLE, act(Action::Confirm));
     burst(
         &mut add,

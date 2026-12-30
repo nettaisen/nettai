@@ -55,7 +55,7 @@ variables are for development:
 | `NETTAI_PHYSICAL_PIXELS` | Presents the picture at the display's density. |
 | `NETTAI_CATALOG=<url>` | The catalog of games the content is downloaded by (§20), instead of `https://nettai.n1gp.net/catalog.json`: a site of indexes and bundles served from elsewhere, to test with. |
 | `NETTAI_AI_WEIGHTS=<file>` | In a build with the `ai` feature, the practice dummy that fights plays these weights (a `nettai_ai.export` file) instead of downloading the nettai-ai repository's ("The dummy that fights"). |
-| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_ART=game` has HD chip art off; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party, `party` the cards before EXE5's party battle and its switches without the deck, `classic` the game's own screens, `last` a match's last turn, `cuts` dimming chips that cut in on each other, `traps` the same with traps). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
+| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_STYLE=original` or `enhanced` has that battle style in place of Modern; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party, `party` the cards before EXE5's party battle and its switches without the deck, `classic` the game's own screens, `last` a match's last turn, `cuts` dimming chips that cut in on each other, `traps` the same with traps). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
 
 ## 1. The battle in a Slint window
 
@@ -291,7 +291,7 @@ going on and its scenery moving as the game's pause moves it (§15).
   unchanged to the sample. Measured in a practice battle of each game: with Music at 0 the stream is silent
   once the opening effects end; at 50 the music's peak is half (0.30 to 0.39 against 0.6 to 0.7).
 
-**5DS-style music** (`remix.rs`; Settings, off at first, on with the Modern battle style) plays the games' battle, result
+**5DS-style music** (`remix.rs`; the Modern battle style's) plays the games' battle, result
 and title music as Rockman EXE 5 DS would (`crates/nettai-remix`, which plays them as the DS's sound driver does). It needs
 nothing from the player: the instruments are nettai's own, made from sines and noise to sound like that game's, with none
 of its samples. Making them takes seconds, so the crate's build script does it (`build/synth.rs`) and they are embedded.
@@ -934,9 +934,8 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
   SETTINGS, LEAVE MATCH (design §2.83). CONTROLS is what is bound to each button, each box changed as the Settings
   screen's are (`screens::settings::Binding`, which both hold one of: Enter, then the key or the pad's button; the
   focus moving or the page left asks no more), and RESET CONTROLS; the match plays by them as they change.
-  SETTINGS: Language, Picture size, Full screen and the four graphics enhancements, by the Settings screen's own
-  functions (`settings::set_language` and the rest; an enhancement is `settings::set_enhancement`, then
-  `Shell::set_enhancements`, which switches the battle being played from its next frame,
+  SETTINGS: Language, Picture size, Full screen and the battle style, by the Settings screen's own
+  functions (`settings::set_language` and the rest; the style is `Shell::set_style`, which switches the battle being played from its next frame,
   `Player::set_enhancements`, its picture fitted again), the two levels of the sound, and the
   input delay, which changes at once (`Player::set_input_delay`). Both pages show the values by `SettingsView`
   (`settings::show_values`). Its footer (`MenuOverlay`'s `hints`, the menu screens' `Footer` along the window's
@@ -2436,9 +2435,9 @@ the patch cards' lines (`cards`), the auto battle data (`auto`), a list's edits 
 **The settings** are `settings.toml` in the data folder (`settings.rs`), written as each changes and read as the
 app starts: the player's name (their account's on this machine until they choose one), the language, the game
 last used, the picture's size (the largest that fits, or at most 1 to 8 times), the UI's scale, full screen, Reduce motion (as
-the system asks until the player says), the graphics enhancements (`sharp_text`, `sharp_hud`, `smooth_motion`,
-`fill_window`, each on at first: docs/frontend.md §3), the levels of the music and the
-sound effects, the input delay (4), whether battles are played on the battle deck (`battle_deck`, on at first: docs/design/battle-deck.md), whether the game's own custom screen takes the mouse and touch (`custom_pointer`, off at first), 5DS-style music (`ds_music`, as the battle style chosen has it: §1, "5DS-style music"), the folder the player chose the Legacy Collection in (`legacy_collection`,
+the system asks until the player says), the battle style (`style`: `original`, `enhanced` or `modern`, `settings::Style`; none until the
+first start, or the first of a version that has them, has asked: docs/design/app-ui.md §6), the levels of the music and the
+sound effects, the input delay (4), whether the game's own custom screen takes the mouse and touch (`custom_pointer`, off at first), the folder the player chose the Legacy Collection in (`legacy_collection`,
 where Steam doesn't list it: §17), the keys and the pad's buttons bound (those that differ from the defaults),
 and what screens remember by their own keys (`remembered`: what a screen chose last, such as Practice's builds and
 its dummy's setup and options, §15, Play's build and First to, Builds' tab, a video's folder). A setting the file leaves out is the app's default. The battle's
@@ -2660,7 +2659,7 @@ Four rules hold for all of it:
    `calm`), which the screenshot pass doesn't (`Theme.still`). A set piece a press settles (the result) is put at
    its end by its clocks' `settled`. It leaves the battle's picture alone: the battle's smooth motion (the
    background's glide, the gauge's smooth fill, the banners' squash) adds no motion the game doesn't have, and
-   has its own switch, Graphics enhancements' Smooth motion (docs/frontend.md §3, "Graphics enhancements"; a
+   has its own switch, the battle style's Smooth motion (docs/frontend.md §3, "Graphics enhancements"; a
    replay's still never has it).
 
 **A row that is focused as a whole** (the design's rows are: the cursor is around the label and its control
@@ -3959,8 +3958,11 @@ screen runs the ticks due, presents the picture into the window's texture if one
   top the next (`upnext.next`, NEXT, as N, which works with the popup open or not; while an entry that plays is up
   next: `has-next`) and Autoplay next (`upnext.autoplay`, a switch's sign lit while on, with its words). (Until
   §2.94 those two were the transport's, beside the queue's button.) The next skips the replay watched: it leaves the queue,
-  the missing entries after it with it, and the first that plays is made ready behind the two cards as the first
-  was (`Replays::play_from`), its speed carried over, and its controls hidden if they were (`carried`; the overlays already were). There is no
+  the missing entries after it with it, and the first that plays takes its place in the
+  viewer (`Replays::play_from`) behind the two cards, up as long as the first's (`CARDS_SHOWN`), with no list between: it is made ready beside the one watched, a
+  millisecond a frame once that one is indexed (`next.rs`, `Replays::follow_next`), and where it isn't yet, the cards
+  stay until it is. (One whose content has to be downloaded goes by the list, as the first does.)
+  Its speed is carried over, and its controls hidden if they were (`carried`; the overlays already were). There is no
   previous: a replay played leaves the queue, so nothing is before the one watched.
   The queue's button opens a popup of the entries up next (`UpNextPopup`, in `ReplaysOverlay`, over the page and
   under the shell's dialogs), as the queue beside the replays is: 312 wide (a phone's the window's less 32), its right
@@ -3977,7 +3979,7 @@ screen runs the ticks due, presents the picture into the window's texture if one
   played to its end. *Autoplay next* is remembered by `Settings::remembered`'s `replays.autoplay` ("off"; on when
   absent). The viewer notes when a replay played to its end (`Watching::ended_for`: ticks ran and it is there; a
   seek or a step to the end isn't): the screen takes it out of the queue at once (`Replays::played_out`), and with
-  Autoplay next on starts the next that plays `NEXT_AFTER` (2 s) later, unless the builds, the export, the ⋯ menu,
+  Autoplay next on starts the next that plays at once, unless the builds, the export, the ⋯ menu,
   the popup or a dialog are open.
 - *What fails, and what shows under it.* One that fails as it is opened is the error's dialog over the list
   (`Shell::fail`): its file doesn't read now (it changed since the list read it), the library refuses it, the

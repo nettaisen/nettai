@@ -1,11 +1,12 @@
 // The battle style (docs/design/app-ui.md §6): asked once, the first time the app starts, before the menu. Three
-// cards, Modern, Classic and Original, each with the game's own custom screen as that style draws it; a card is the
-// button. What they set is in Settings' Enhancements after.
+// cards, Original, Enhanced and Modern, each with the game's own custom screen as that style draws it; a card is the
+// button. Settings has it after.
 
 import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton } from "../shell.slint";
 import { Focusable, Control } from "../nav.slint";
 import { Arrive } from "../motion.slint";
+import { SettingsView } from "settings.slint";
 import { DeckView, DeckPiece } from "../deck.slint";
 
 // A style's picture: where it is in the view, in the view's units.
@@ -19,7 +20,7 @@ export struct StylePicture {
 
 // What the cards show: src/screens/style.rs sets these.
 export global StyleView {
-    // Modern, Classic, Original.
+    // Original, Enhanced, Modern.
     in property <[StylePicture]> pictures;
     // The window a card is a small view of.
     out property <length> view-width: Theme.phone ? 390px : Theme.sideways ? 844px : 1280px;
@@ -95,7 +96,7 @@ component StyleCard inherits Rectangle {
         width: root.view-width;
         height: root.view-height;
         picture: StyleView.pictures[root.index];
-        deck: root.index == 0;
+        deck: root.index == 2;
     }
 
     title := Text {
@@ -159,11 +160,7 @@ export component StyleScreen inherits Page {
         horizontal-alignment: center;
     }
 
-    for card[i] in [
-        { name: @tr("Modern"), says: Theme.has-perspective ? @tr("New layout, sharp graphics and perspective view.") : @tr("New layout, sharp graphics.") },
-        { name: @tr("Classic"), says: @tr("Original layout, sharp graphics.") },
-        { name: @tr("Original"), says: @tr("Original layout and graphics.") },
-    ]: Arrive {
+    for card[i] in SettingsView.styles: Arrive {
         order: i;
         StyleCard {
             x: Theme.phone ? 0px : i * (root.card-width + root.gap);

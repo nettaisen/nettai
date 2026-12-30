@@ -7,20 +7,5 @@ msgstr ""
 msgid "Choose your battle style"
 msgstr "バトルスタイルを選択"
 
-msgid "New layout, sharp graphics and perspective view."
-msgstr "新レイアウト、高精細、遠近感のある視点。"
-
-msgid "New layout, sharp graphics."
-msgstr "新レイアウト、高精細。"
-
-msgid "Original layout, sharp graphics."
-msgstr "元のレイアウト、高精細。"
-
-msgid "Original layout and graphics."
-msgstr "元のレイアウトとグラフィック。"
-
-msgid "Original"
-msgstr "オリジナル"
-
 msgid "You can change this in Settings."
 msgstr "設定で変更できます。"

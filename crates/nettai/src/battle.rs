@@ -19,6 +19,7 @@ use nettai_ui::Control;
 use crate::builds::cast::Cast;
 use crate::control;
 use crate::errors::UserError;
+use crate::games::Ready;
 use crate::input::{Acts, Buttons};
 use crate::nav::Key;
 use crate::screens::ScreenId;
@@ -48,7 +49,7 @@ pub(crate) mod party;
 
 /// How long the two cards show at the least. A match is ready in a few milliseconds once the game is loaded,
 /// and a screen shown for two frames is a flash; the bars say how far the loading is, not this.
-const CARDS_SHOWN: Duration = Duration::from_millis(500);
+pub(crate) const CARDS_SHOWN: Duration = Duration::from_millis(500);
 
 /// How long a frame of the cards spends making the match ready, at the most.
 const STEP_BUDGET: Duration = Duration::from_millis(6);
@@ -192,6 +193,9 @@ impl Battle {
     }
 }
 
+/// Whether a piece of art is unpacked.
+pub(crate) type Unpacked = Box<dyn Fn() -> bool>;
+
 /// A battle being made ready.
 pub struct Loading {
     pub(crate) start: BattleStart,
@@ -200,7 +204,7 @@ pub struct Loading {
     /// Made on the first frame after the cards are up.
     preload: Option<Preload>,
     /// The art the battle shows, being unpacked: each says when it is.
-    art: Vec<Box<dyn Fn() -> bool>>,
+    art: Vec<Unpacked>,
     theirs: f32,
 }
 
@@ -238,28 +242,67 @@ impl Shell {
         self.nav.close(control::Part::Menu);
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
-        if let Some([left, right]) = &start.cards {
-            // (What an opponent online brings isn't shown before the battle does, unless the setups are open: their
-            // card names it.)
-            let hidden = start.kind == BattleKind::Online && right.navi.is_empty();
+        if let Some(cards) = &start.cards {
             let ready = start.ready.clone().or_else(|| self.games.ready(&start.game));
-            let kit = ready.and_then(|ready| crate::builds::kit_of(&start.game, &ready));
-            let navi = |side: u8| {
-                let (kit, first, side) = (kit.clone()?, start.set.first(), side as usize & 1);
-                let rules = first.players[side].rules.clone().map(|block| nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) });
-                let cast = match rules {
-                    Some(side) => Cast::of_side(kit.content(), &side, None),
-                    None => Cast::alone(first.navi_stats[side].navi),
-                };
-                Some((kit, cast))
-            };
-            self.show_halves(navi(start.viewer), navi(start.viewer ^ 1).filter(|_| !hidden), hidden);
-            shell.set_versus_left(left.clone());
-            shell.set_versus_right(right.clone());
+            self.lay_cards(ready, start.kind, &start.game, &start.set, start.viewer, cards);
         }
         shell.set_battle(BattleKind::None);
         shell.set_battle_menu(false);
         self.loading = Some(Loading { start, began: None, preload: None, art: Vec::new(), theirs: 0.0 });
+    }
+
+    /// The two cards of a set of game `game`, seen from `viewer`'s side, as they are to be shown: their art is drawn from
+    /// now on ([`Shell::raise_cards`] has them up).
+    pub(crate) fn lay_cards(&self, ready: Option<Rc<Ready>>, kind: BattleKind, game: &str, set: &Set, viewer: u8, [left, right]: &[VersusCard; 2]) {
+        // (What an opponent online brings isn't shown before the battle does, unless the setups are open: their card names
+        // it.)
+        let hidden = kind == BattleKind::Online && right.navi.is_empty();
+        let kit = ready.and_then(|ready| crate::builds::kit_of(game, &ready));
+        let navi = |side: u8| {
+            let (kit, first, side) = (kit.clone()?, set.first(), side as usize & 1);
+            let rules = first.players[side].rules.clone().map(|block| nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) });
+            let cast = match rules {
+                Some(side) => Cast::of_side(kit.content(), &side, None),
+                None => Cast::alone(first.navi_stats[side].navi),
+            };
+            Some((kit, cast))
+        };
+        self.show_halves(navi(viewer), navi(viewer ^ 1).filter(|_| !hidden), hidden);
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        shell.set_versus_left(left.clone());
+        shell.set_versus_right(right.clone());
+    }
+
+    /// The cards laid out come up once their art is drawn, whole: whether they did.
+    pub(crate) fn raise_cards(&self) -> bool {
+        if !self.halves_drawn() {
+            return false;
+        }
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        shell.set_versus(true);
+        // (The field's hexagons rush as a battle is entered.)
+        shell.set_rush_seq(shell.get_rush_seq() + 1);
+        true
+    }
+
+    /// How far the two cards' bars are.
+    pub(crate) fn fill_cards(&self, bars: [f32; 2]) {
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        let (mut left, mut right) = (shell.get_versus_left(), shell.get_versus_right());
+        (left.progress, right.progress) = (bars[0], bars[1]);
+        shell.set_versus_left(left);
+        shell.set_versus_right(right);
+    }
+
+    /// The cards go; as what they were for begins (`begins`), with the jack-in.
+    pub(crate) fn drop_cards(&mut self, begins: bool) {
+        self.ui().global::<nettai_ui::Shell>().set_versus(false);
+        if begins {
+            self.jack_in();
+        }
     }
 
     /// A frame of the cards: the match made ready a few steps at a time, and the battle begun once it is, the
@@ -274,14 +317,8 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         let Some(began) = loading.began else {
-            let cards = loading.start.cards.is_some();
-            if !cards || self.halves_drawn() {
+            if loading.start.cards.is_none() || self.raise_cards() {
                 loading.began = Some(now);
-                if cards {
-                    shell.set_versus(true);
-                    // (The field's hexagons rush as a battle is entered.)
-                    shell.set_rush_seq(shell.get_rush_seq() + 1);
-                }
             }
             self.loading = Some(loading);
             return None;
@@ -289,40 +326,10 @@ impl Shell {
         match &mut loading.preload {
             // (The first frame shows the cards; the work starts on the next.)
             None => {
-                // The picture's size as the battle will show it: the text is laid out at it.
-                let size = ui.window().size();
-                let (width, height) = (size.width as f32, size.height as f32);
-                let fit = match loading.start.kind != BattleKind::Replay && self.settings.battle_deck {
-                    true => self.deck_fit(width, height, 0.0, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
-                    false => self.fit(width, height),
-                };
-                let size = fit.presented();
-                let enhancements = self.enhancements();
-                let graphics = ready.graphics(self.i18n.code);
-                let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
-                let renderer = graphics.renderer(enhancements, font.clone());
-                // (The chips' pictures redrawn, unpacked before the first custom screen shows them.)
-                if let Some(pictures) = graphics.chip_pictures.as_ref().filter(|_| enhancements.chips) {
-                    let content = ready.content();
-                    let chips = loading.start.set.folders()[loading.start.viewer as usize & 1].chips.iter();
-                    if let Some(kit) = crate::builds::kit_of(&loading.start.game, &ready) {
-                        kit.pictures.want_portraits();
-                        loading.art.push(Box::new(move || kit.pictures.portraits_unpacked()));
-                    }
-                    if let Some(portraits) = &graphics.form_portraits {
-                        portraits.want();
-                    }
-                    let unpacked = pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
-                    loading.art.push(Box::new(move || unpacked.load(std::sync::atomic::Ordering::Acquire)));
-                }
-                // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else
-                // the backgrounds': `crate::music`.)
-                let music = if loading.start.music == BattleMusic::Picked { self.battle_music() } else { crate::music::Music::Background };
-                let sound = crate::music::sound(&self.games, &ready, &music);
-                let rounds = crate::music::round_music(&self.games, &ready, &music);
-                loading.preload = Some(
-                    Preload::with(renderer, font.map(TextRenderer::new), sound, &loading.start.set, loading.start.viewer, size).round_music(rounds).remixes(crate::remix::remixes(self, &ready)),
-                );
+                let start = &loading.start;
+                let (preload, art) = self.preload(&ready, start.kind, &start.game, &start.set, start.viewer, start.music);
+                loading.preload = Some(preload);
+                loading.art = art;
             }
             Some(preload) => {
                 let began = Instant::now();
@@ -346,10 +353,7 @@ impl Shell {
             let side = |n: u8| (preload.fraction_of(Part::Match) + preload.fraction_of(Part::Side(n))) / 2.0;
             let bars = if loading.start.gate.is_some() { [mine, loading.theirs] } else { [side(0), side(1)] };
             let bars = if loading.start.viewer == 1 && loading.start.gate.is_none() { [bars[1], bars[0]] } else { bars };
-            let (mut left, mut right) = (shell.get_versus_left(), shell.get_versus_right());
-            (left.progress, right.progress) = (bars[0], bars[1]);
-            shell.set_versus_left(left);
-            shell.set_versus_right(right);
+            self.fill_cards(bars);
         }
         let seen = loading.start.cards.is_none() || now.saturating_duration_since(began) >= CARDS_SHOWN;
         // (Nothing of the battle's comes in after it has begun.)
@@ -377,22 +381,9 @@ impl Shell {
                 }
             },
             // A replay's viewer is its screen's: the cards go, and the screen shows it.
-            // (Its set is started again there: an engine that stops is a failure, not a crash.)
             Play::Watch(replay, side) => {
-                shell.set_versus(false);
-                self.jack_in();
-                return match nettai_frontend::session::in_engine(|| preload.viewer(&replay, side)) {
-                    Ok(Ok(viewer)) => Some((start.owner, BattleEvent::Watching(Box::new(viewer)))),
-                    Ok(Err(refused)) => {
-                        self.fail(UserError::of_refusal("opening a replay", &refused));
-                        None
-                    }
-                    Err(panic) => {
-                        crate::errors::log("opening a replay", &format_args!("the engine stopped starting its set: {}", nettai_frontend::session::panic_message(panic.as_ref())));
-                        self.fail(UserError::Other);
-                        None
-                    }
-                };
+                self.drop_cards(true);
+                return self.viewer_of(preload, &replay, side).map(|viewer| (start.owner, BattleEvent::Watching(viewer)));
             }
         };
         let mut player = preload.player(driver);
@@ -405,10 +396,7 @@ impl Shell {
         let (music, effects) = self.sound.battle_levels();
         stage.player.set_sound_levels(if start.music == BattleMusic::None { 0.0 } else { music }, effects);
         stage.hold();
-        shell.set_versus(false);
-        if start.cards.is_some() {
-            self.jack_in();
-        }
+        self.drop_cards(start.cards.is_some());
         shell.set_battle(start.kind);
         shell.set_battle_menu(false);
         shell.set_connection_shown(false);
@@ -416,6 +404,62 @@ impl Shell {
         self.keys.pressed.clear();
         self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), deck: Default::default() });
         Some((start.owner, BattleEvent::Started))
+    }
+
+    /// The work of making a set of game `game` ready to be shown from `viewer`'s side, none of it done yet, and what says
+    /// whether the art it shows is unpacked.
+    pub(crate) fn preload(&self, ready: &Rc<Ready>, kind: BattleKind, game: &str, set: &Set, viewer: u8, music: BattleMusic) -> (Preload, Vec<Unpacked>) {
+        // The picture's size as the battle will show it: the text is laid out at it.
+        let ui = self.ui();
+        let size = ui.window().size();
+        let (width, height) = (size.width as f32, size.height as f32);
+        let fit = match kind != BattleKind::Replay && self.settings.style().deck() {
+            true => self.deck_fit(width, height, 0.0, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
+            false => self.fit(width, height),
+        };
+        let enhancements = self.enhancements();
+        let graphics = ready.graphics(self.i18n.code);
+        let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
+        let renderer = graphics.renderer(enhancements, font.clone());
+        let mut art: Vec<Unpacked> = Vec::new();
+        // (The chips' pictures redrawn, unpacked before the first custom screen shows them.)
+        if let Some(pictures) = graphics.chip_pictures.as_ref().filter(|_| enhancements.chips) {
+            let content = ready.content();
+            let chips = set.folders()[viewer as usize & 1].chips.iter();
+            if let Some(kit) = crate::builds::kit_of(game, ready) {
+                kit.pictures.want_portraits();
+                art.push(Box::new(move || kit.pictures.portraits_unpacked()));
+            }
+            if let Some(portraits) = &graphics.form_portraits {
+                portraits.want();
+            }
+            let unpacked = pictures.want(chips.map(|c| nettai_content_api::keys::local(&content.defs.chip(c.id).key).to_string()).collect());
+            art.push(Box::new(move || unpacked.load(std::sync::atomic::Ordering::Acquire)));
+        }
+        // (The music the player picked, the backgrounds' or a theme, where the battle plays the pick; else the
+        // backgrounds': `crate::music`.)
+        let music = if music == BattleMusic::Picked { self.battle_music() } else { crate::music::Music::Background };
+        let sound = crate::music::sound(&self.games, ready, &music);
+        let rounds = crate::music::round_music(&self.games, ready, &music);
+        let preload = Preload::with(renderer, font.map(TextRenderer::new), sound, set, viewer, fit.presented());
+        (preload.round_music(rounds).remixes(crate::remix::remixes(self, ready)), art)
+    }
+
+    /// The viewer of `replay`, whose set `preload` has made ready; none, and the player is told, where it can't be
+    /// watched. (Its set is started again there: an engine that stops is a failure, not a crash.)
+    pub(crate) fn viewer_of(&mut self, preload: Preload, replay: &Replay, side: Option<u8>) -> Option<Box<Viewer>> {
+        match nettai_frontend::session::in_engine(|| preload.viewer(replay, side)) {
+            Ok(Ok(viewer)) => Some(Box::new(viewer)),
+            Ok(Err(refused)) => {
+                self.fail(UserError::of_refusal("opening a replay", &refused));
+                None
+            }
+            Err(panic) => {
+                crate::errors::log("opening a replay", &format_args!("the engine stopped starting its set: {}", nettai_frontend::session::panic_message(panic.as_ref())));
+                self.fail(UserError::Other);
+                None
+            }
+        }
     }
 
     /// The players' halves of the window (`Halves`): the navi each side brings and its partners after it, whose art is
@@ -596,12 +640,12 @@ impl Shell {
         // The deck round it, where it is played on one.
         let ui = self.ui();
         let deck = ui.global::<nettai_ui::DeckView>();
-        let room = (self.settings.battle_deck && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
+        let room = (self.settings.style().deck() && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
         b.stage.player.set_deck(room);
         // (The window may have turned since.)
         let perspective = self.enhancements().perspective;
         if b.stage.player.renderer().enhancements().perspective != perspective {
-            b.stage.set_perspective(perspective, false);
+            b.stage.set_perspective(perspective);
         }
         b.deck.keyed(self.keys.held, self.pad.held(&self.bindings));
         b.stage.player.hide_deck_focus(!b.deck.padded());
@@ -617,7 +661,7 @@ impl Shell {
         std::mem::swap(samples, &mut b.stage.samples);
         b.stage.samples.clear();
         // (A party's partners are the deck's, or in the picture itself.)
-        let tabs = if self.settings.battle_deck { None } else { b.party.tabs(b.stage.player.battle(), b.viewer) };
+        let tabs = if self.settings.style().deck() { None } else { b.party.tabs(b.stage.player.battle(), b.viewer) };
         b.stage.player.renderer().hud_state.party = tabs;
         self.show(&mut b.stage);
         b.stage.report(now);
@@ -737,7 +781,7 @@ impl Shell {
 
     /// The chips' pictures shown are the redrawn ones, at this many display pixels a unit; none: the game's.
     pub fn redrawn_chips(&self) -> Option<f32> {
-        self.settings.hd_chip_art.then_some(self.pixels())
+        self.settings.enhancements().chips.then_some(self.pixels())
     }
 
     /// How many display pixels a unit is.
