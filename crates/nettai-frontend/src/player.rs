@@ -320,7 +320,8 @@ impl Player {
     /// or to a member at 0 HP). A host maps its own controls to a member
     /// (EXE5 DS's X and Y, its panel's two buttons: [`crate::party::Panel`]).
     /// A navi without partners but with two charged moves switches them so:
-    /// 0 is its first, 1 its second ([`crate::party::charged_move`]).
+    /// 0 is its first, 1 its second ([`crate::party::charged_move`]), and 2
+    /// is its other switch, which its game's rules say the use of.
     pub fn ask_switch(&mut self, member: u8) {
         self.switch = Some(member);
     }

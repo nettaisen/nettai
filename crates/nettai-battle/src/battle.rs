@@ -2102,14 +2102,15 @@ impl Battle {
     /// at 0 HP). Once the battle is over the record keeps what it had.
     ///
     /// The request of a side without partners is for one of its navi's
-    /// charged shots, where he has two: the rules' (`charge_switch`), and
+    /// charged shots, where he has two, or 2, his other switch, which is what
+    /// the rules make of it: theirs (`charge_switch`), and
     /// never in the record.
     fn read_switch_requests(&mut self, input: &[PlayerTick; 2]) {
         if self.is_battle_over() {
             return;
         }
         for side in 0..2u8 {
-            if let (Some(place @ 0..2), false) = (input[side as usize].switch_to, self.party[side as usize].has_partners())
+            if let (Some(place @ 0..=2), false) = (input[side as usize].switch_to, self.party[side as usize].has_partners())
                 && self.navi(side as usize).weapons.second_charge_shot.is_some()
             {
                 self.rules_charge_switch(side, place);

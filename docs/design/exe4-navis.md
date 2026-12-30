@@ -441,7 +441,7 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 |---|---|---|---|---|
 | Roll | buster | arrow (destroys a chip) | — | EXE4.5, operated mode, RollSoul |
 | GutsMan | buster; six quick presses: machine gun | quake | — | EXE4.5, operated mode, his chip |
-| WindMan | buster | tornados 0x42 | wind on or off | his chip (**ours**: no game gives him a charge) |
+| WindMan | buster | tornados 0x42 | wind on or off (Y: the other way) | his chip (**ours**: no game gives him a charge) |
 | SearchMan | buster | scope shots 0x3C | — | EXE4.5, operated mode, SearchSoul |
 | FireMan | buster | flamethrower | — | EXE4.5, operated mode, FireSoul, his chip |
 | ThunderMan | buster | lightning | — | EXE4.5, his chip (operated mode: balls) |
@@ -455,7 +455,8 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 - **Every navi has two charged moves, and X or Y switches between them in battle** (the user, 2026-12-29: "can't you use
   x and y to change the move like 5ds party battle?"). Holding B charges the one that is on. A switch starts the charge
   over; it is input, as the party's switch request is. A round starts on the first. The move's name shows to its own
-  player alone. (EXE4.5's own way: a menu puts one of the navi's three commands on L (NaviStats +0x39) and one on R
+  player alone: EXE4.5's name of the command where it has it (its list, LZ77 at 0x086E1068), else a chip's or ours.
+  (EXE4.5's own way: a menu puts one of the navi's three commands on L (NaviStats +0x39) and one on R
   (+0x38), and in battle L or R orders it.)
 
   | Navi | First | Second | The second's numbers |
@@ -484,7 +485,8 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 - **What the ROM's code gives them:** while a water gun stands, a charged one is only the gesture. Poltrgst does
   nothing with no obstacle on the field, and JunkMan's own junk is none.
 - **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns, and every other number marked ours.
-- **WindMan's wind** is B+Left's alone, on and off, and ends after 300 ticks and with him, which is ours: the original's
+- **WindMan's wind** is B+Left's alone, on and off, and Y turns it around: it pulls (EXE4.5's スイコミ) until he does,
+  then pushes (its トップウ). It stays so for the round. It ends after 300 ticks and with him, which is ours: the original's
   charged moves start it, wait on it, and it blows until his next. His recordings are of a ROM patched not to.
 - **FireMan's flames** run EXE4's five panels (EXE4.5's three).
 - **SearchMan** isn't acting while he hides, as in the story: acting, the ROM would leave him open to hits.
@@ -649,8 +651,9 @@ Open: whether to port the decoders as AI (§6.2).
   faces, as the game drew none of theirs. Full Synchro's aura shows for these navis (§9.5), where the ROM gives it to
   navi 0 alone (0x0800D98A): EXE5's rings, by size (`content/exe4/sprites.toml`).
 - **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`. The player's request
-  is the party's (`PlayerTick::switch_to`, 0 or 1), and `rules/charge_switch.luau` says what it does: in the fight, not
-  while paused or dimmed, and on the custom screen. A request on the fight's first tick is not taken.
+  is the party's (`PlayerTick::switch_to`: 0 or 1 a move, X's; 2 what the navi's Y does, the other move but for
+  WindMan), and `rules/charge_switch.luau` says what it does: in the fight and
+  on the custom screens, not while a chip dims the battle. A request on the fight's first tick is not taken.
 - **The charge's glow** stands where the table at 0x080E2274 puts it, by navi (`charge_glow`).
 - **The assets** §7 lists, with 10-29 and 10-3C, which it missed: `compat/assets.toml`, by the object that loads each.
 

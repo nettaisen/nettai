@@ -1151,16 +1151,22 @@ fn an_exe4_navis_switch_request_puts_his_other_charged_move_on() {
         let a = b.objects.get(b.player(0).unwrap()).actor.unwrap();
         (b.actors.get(a).charge_shot, b.actors.get(a).charge_counter)
     };
-    // On the custom screen too: what is on there is on in the fight.
-    while !b.custom.sides[0].in_custom {
-        b.tick(&Default::default(), Default::default());
+    // On the custom screens too, the first and one the fight waits on: what is on there is on in the fight.
+    for turn in 1..=2 {
+        if turn == 2 {
+            b.gauge.value = nettai_battle::hud::CustomGauge::FULL;
+        }
+        while !b.custom.sides[0].in_custom {
+            b.tick(&[PlayerTick::buttons(Keys::L), PlayerTick::default()], Default::default());
+            b.tick(&Default::default(), Default::default());
+        }
+        for (place, weapon) in [(0, first), (1, second), (0, first), (2, second), (2, first), (1, second)] {
+            ask_switch(&mut b, place);
+            assert_eq!(on(&b), weapon, "on custom screen {turn}");
+        }
+        fight(&mut b);
+        assert_eq!((on(&b), charge(&b).0), (second, second));
     }
-    for (place, weapon) in [(1, second), (0, first), (1, second)] {
-        ask_switch(&mut b, place);
-        assert_eq!(on(&b), weapon, "on the custom screen");
-    }
-    fight(&mut b);
-    assert_eq!((on(&b), charge(&b).0), (second, second));
     ask_switch(&mut b, 0);
     assert_eq!((on(&b), charge(&b).0), (first, first));
     let hold = [PlayerTick::buttons(Keys::B), PlayerTick::default()];

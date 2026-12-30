@@ -109,6 +109,45 @@ fn windman_turns_his_wind_on_and_off() {
     }
 }
 
+/// His other switch turns the wind that blows around, and those he turns on after; the attack that is on stays.
+#[test]
+fn windman_turns_his_wind_around() {
+    for side in 0..2 {
+        let ask = |b: &mut Battle| {
+            let mut asked = [PlayerTick::default(); 2];
+            asked[side].switch_to = Some(2);
+            b.tick(&asked, Default::default());
+        };
+        let turn_on = |b: &mut Battle| {
+            let mut held = [PlayerTick::default(); 2];
+            held[side] = PlayerTick::buttons(Keys::LEFT | Keys::B);
+            b.tick(&held, Default::default());
+        };
+        // (How far the other navi stands from his far edge, 1 the edge.)
+        let from_edge = |b: &Battle| {
+            let x = b.objects.get(b.player(1 - side as u8).unwrap()).panel.x;
+            if side == 0 { 7 - x } else { x }
+        };
+        // Pulled off the edge, then pushed back to it.
+        let mut b = against("windman", side, (1, 2), (6, 2));
+        let on = b.stats[side].weapons.charge_shot;
+        turn_on(&mut b);
+        run(&mut b, 120);
+        assert!(from_edge(&b) > 1, "side {side}'s wind pulls");
+        ask(&mut b);
+        run(&mut b, 150);
+        assert_eq!(from_edge(&b), 1, "side {side}'s wind pushes");
+        assert_eq!(b.stats[side].weapons.charge_shot, on);
+        // Turned around with none on, the next pushes.
+        let mut b = against("windman", side, (1, 2), (4, 2));
+        assert_eq!(from_edge(&b), 3);
+        ask(&mut b);
+        turn_on(&mut b);
+        run(&mut b, 200);
+        assert_eq!(from_edge(&b), 1, "side {side}'s next wind pushes");
+    }
+}
+
 /// His five shots hit wherever the navi stands; out of sight, he can't be hit, and his bombs find it.
 #[test]
 fn searchman_charges_shots_and_seek_bombs() {

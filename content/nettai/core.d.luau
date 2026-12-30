@@ -3021,7 +3021,8 @@ export type RulesSpec = {
         -- into the side's input record: false refuses it (the rules play the refusal's sound). None: it stands.
         switch_requested: ((side: number, member: number) -> boolean?)?,
         -- The player of a side without partners, whose navi has two charged shots, asks this tick for the one at
-        -- `place`: 0 its weapons' `charge_shot`, 1 their `second_charge_shot`.
+        -- `place`: 0 its weapons' `charge_shot`, 1 their `second_charge_shot`. 2: its other switch, whatever the rules
+        -- have it do.
         charge_switch: ((side: number, place: number) -> ())?,
         -- The navi's input sees its switch request (on a tick that asks no chip): false takes it no further. None:
         -- the framework's in-battle switch request follows.

@@ -8,8 +8,9 @@
 //! Panel`). A button that names no member does nothing; what the battle refuses (the round's limit, a member at 0 HP)
 //! is its own, with its sound.
 //!
-//! **A navi with two charged moves** and no partners (EXE4's twelve) switches between them with the same two controls:
-//! either asks for the one that isn't on, and one button names the one that is.
+//! **A navi with two charged moves** and no partners (EXE4's twelve) switches between them with the right one,
+//! whose button names the one that is on; the left one is the rules' to say the use of (WindMan's turns his wind around;
+//! the others' does as the right).
 //!
 //! **What is shown** is read from the battle each frame through the frontend (`nettai_frontend::party::view`: the
 //! members, their HP, the member on the field, the switches made), with the panel's two buttons and the round's limit,
@@ -64,8 +65,9 @@ impl PartyState {
             None
         };
         let b = player.battle();
-        let other = party::charged_move(b, side).map(|on| on ^ 1);
-        if let Some(place) = button.and_then(|b| self.panel.member(b).or(other)) {
+        // (Of a navi with two charged moves, the right asks for the other, the left for what the rules have it do.)
+        let other = |button| party::charged_move(b, side).map(|on| if button == 0 { 2 } else { on ^ 1 });
+        if let Some(place) = button.and_then(|b| self.panel.member(b).or_else(|| other(b))) {
             player.ask_switch(place);
         }
         held - Buttons::SWITCHES
