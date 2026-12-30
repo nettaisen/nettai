@@ -243,3 +243,16 @@ fn woodman_raises_towers() {
 fn woodman_shoots_leaves() {
     deals("woodman", 1, (10, 10), (2, 2), &[((4, 2), &[1, 1, 1]), ((6, 2), &[1, 1, 1]), ((5, 1), &[])]);
 }
+
+/// A low mood worries MegaMan alone; Full Synchro is any navi's.
+#[test]
+fn only_megaman_worries() {
+    use nettai_battle::kinds::player::emotion_name;
+    for side in 0..2 {
+        let mut b = against("roll", side, (2, 2), (5, 2));
+        for (mood, hers, his) in [(30, "normal", "worried"), (0x80, "normal", "normal"), (0xFF, "full_synchro", "full_synchro")] {
+            b.stats.iter_mut().for_each(|s| s.mood = mood);
+            assert_eq!((emotion_name(&b, side as u8), emotion_name(&b, 1 - side as u8)), (hers, his), "a mood of {mood}");
+        }
+    }
+}

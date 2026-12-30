@@ -618,7 +618,8 @@ banner.
 5. **Emotions:** the rules hold for them, as in EXE4.5, whose emotion routine (0x0800FCD8) and mood setters are EXE4's
    code: worried, normal and Full Synchro, but no anger (0x0800D0FC and EXE4's 0x0800C560: MegaMan alone). EXE4.5's
    emotion window (0x08015640) is EXE4's too, with MegaMan's and the souls' faces alone, so the window is hidden for
-   them. No Double Soul, dark chips or dark soul.
+   them. No Double Soul, dark chips or dark soul. Worried is off for them (the user, 2026-12-29): all it does in a
+   netbattle is keep MegaMan from Double Soul.
 6. **JunkMan's junk and MetalMan's gears:** EXE4.5's strength, not EXE4's. Its normal mode gives the junk the damage word
    0x0080000A (0x0800EABA: 10 damage, a counter byte of 0x80) and always 120 ticks between two (0x0808DDC8), the junk's
    own code being EXE4's; MetalMan's init there (0x0800EA5C) sets no gears. The controller-0 recordings of both are made on
@@ -647,7 +648,7 @@ Open: whether to port the decoders as AI (§6.2).
 - **The deletion** of another navi (0x08010D4C). The banner is the navi's own; the ROM's netbattle shows MegaMan's
   (0x080072C0).
 - **Rules:** the build check refuses a NaviCust and patch cards; the editor keeps them aside for MegaMan. No Double Soul, dark
-  chips, dark soul or anger. Mood, worried and Full Synchro work. The emotion window shows MegaMan's
+  chips, dark soul or anger. Mood and Full Synchro work; they are never worried (§9.5). The emotion window shows MegaMan's
   faces, as the game drew none of theirs. Full Synchro's aura shows for these navis (§9.5), where the ROM gives it to
   navi 0 alone (0x0800D98A): EXE5's rings, by size (`content/exe4/sprites.toml`).
 - **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`. The player's request
