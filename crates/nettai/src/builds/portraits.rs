@@ -175,12 +175,10 @@ impl Portraits {
         })?
     }
 
-    /// A whole figure alone (`figures::alone`), its head at `spot`; none: it has no whole picture.
-    pub fn alone(&self, whose: Whose, spot: ([f32; 2], f32), tint: u32, width: u32, height: u32) -> Option<Image> {
-        self.with(whose, |source| {
-            let Source::Whole { headed, .. } = source else { return None };
-            Some(figures::alone(headed, spot, tint, width.max(1), height.max(1)))
-        })?
+    /// `front` whole before its partners, `behind`, in its player's half of the window (`figures::half`), its head at
+    /// `spot`; none: it has no whole picture.
+    pub fn half(&self, front: Whose, behind: &[Whose], spot: figures::Spot, tint: u32, width: u32, height: u32) -> Option<Image> {
+        self.before(front, behind, |headed, behind, _| figures::half(headed, spot, behind, tint, width.max(1), height.max(1)))
     }
 
     /// `front` whole on its own color, before its build's partners, `behind`, as the build's overview has it

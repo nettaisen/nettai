@@ -15,8 +15,20 @@
 
 use crate::input::Buttons;
 use nettai_frontend::party::{self, Panel};
-use nettai_ui::{Hint, PartyHud, PartyMember};
+use nettai_ui::{PadInput, PartyHud, PartyMember};
 use slint::{ModelRc, VecModel};
+
+/// The size in units of a head on a plate of the strip's (`PartyStrip`), as the deck's plates have it.
+pub const HEAD: (f32, f32) = (33.0 * 96.0 / 51.0, 33.0);
+
+/// The pictures of a navi: its face, and its head on a plate (empty: it has none).
+pub fn pictures_of(shell: &crate::shell::Shell, kit: Option<&crate::builds::Kit>, navi: nettai_content_api::NaviHandle) -> [slint::Image; 2] {
+    let Some(kit) = kit else { return Default::default() };
+    let size = |factor: f32| ((HEAD.0 * factor).round() as u32, (HEAD.1 * factor).round() as u32);
+    let head = shell.redrawn_chips().and_then(|factor| kit.pictures.member(navi, size(factor)));
+    // (As wide as the widest place of one: the phone's pad's.)
+    [kit.pictures.navi(navi, shell.face_width(48.0)), head.unwrap_or_default()]
+}
 
 /// What the window keeps of a battle's party.
 #[derive(Default)]
@@ -64,17 +76,17 @@ impl PartyState {
     }
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
-    /// changed. `faces` gives a navi's face; `keys` the two switches' controls as bound.
-    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, game: &str, side: u8, faces: impl Fn(nettai_content_api::NaviHandle) -> slint::Image, keys: [Hint; 2]) {
-        if let Some(hud) = self.hud(b, game, side, faces, keys) {
+    /// changed. `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
+    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, game: &str, side: u8, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
+        if let Some(hud) = self.hud(b, game, side, pictures, keys) {
             shell.set_party(hud);
         }
     }
 
     /// What is shown of side `side`'s party in `b` this frame (a default, not shown: it has no partners), where it
-    /// changed since the last frame (none: as it was). `faces` gives a navi's face; `keys` the two switches' controls
+    /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).
-    pub fn hud(&mut self, b: &nettai_battle::Battle, game: &str, side: u8, faces: impl Fn(nettai_content_api::NaviHandle) -> slint::Image, keys: [Hint; 2]) -> Option<PartyHud> {
+    pub fn hud(&mut self, b: &nettai_battle::Battle, game: &str, side: u8, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
         let view = party::view(b, side);
         self.panel.follow(view.as_ref());
         let hud = match &view {
@@ -82,8 +94,11 @@ impl PartyState {
             Some(v) => {
                 let limit = *self.limit.get_or_insert_with(|| limit_of(b, game, side));
                 let place = |m: Option<u8>| m.map_or(-1, |m| m as i32);
-                let members: Vec<PartyMember> = v.members.iter().map(|m| PartyMember { face: faces(m.navi), hp: m.hp as i32, max_hp: m.max_hp as i32 }).collect();
-                let [left_key, right_key] = keys;
+                let members: Vec<PartyMember> = v.members.iter().map(|m| {
+                    let [face, head] = pictures(m.navi);
+                    PartyMember { face, head, hp: m.hp as i32, max_hp: m.max_hp as i32 }
+                }).collect();
+                let [(left_key, left_pad), (right_key, right_pad)] = keys;
                 PartyHud {
                     shown: true,
                     members: ModelRc::new(VecModel::from(members)),
@@ -94,6 +109,8 @@ impl PartyState {
                     limit: limit.map_or(v.switches as i32, |l| l as i32),
                     left_key,
                     right_key,
+                    left_pad,
+                    right_pad,
                 }
             }
         };
@@ -109,5 +126,5 @@ impl PartyState {
 fn same(a: &PartyHud, b: &PartyHud) -> bool {
     use slint::Model;
     let members = |h: &PartyHud| h.members.iter().map(|m| (m.hp, m.max_hp)).collect::<Vec<_>>();
-    (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key) && members(a) == members(b)
+    (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key, &a.left_pad, &a.right_pad) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key, &b.left_pad, &b.right_pad) && members(a) == members(b)
 }

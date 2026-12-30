@@ -6,7 +6,7 @@
 
 import { Theme, I18n } from "theme.slint";
 import { Shell } from "shell.slint";
-import { PadGlyph, PadInput } from "@tayne/bindings.slint";
+import { PadGlyph, PadIcon, PadInput } from "@tayne/bindings.slint";
 import { KeyCap } from "@tayne/controls.slint";
 import { Nav } from "@tayne/nav.slint";
 import { Cursor } from "@tayne/cursor.slint";
@@ -1474,7 +1474,7 @@ component HpBar inherits Rectangle {
 }
 
 // The round's switches, the two members' together, in a row under them: those left lit, each leaning as the HP's bar does.
-component SwitchesLeft inherits Rectangle {
+export component SwitchesLeft inherits Rectangle {
     in property <DeckItem> item;
     property <length> step: (self.width + 3px) / max(root.item.uses, 1);
     for i in root.item.uses: Path {
@@ -2243,7 +2243,7 @@ component MenuPiece inherits Rectangle {
 }
 
 // One of a party battle's switches, a small copy of the player's plate: the member it names, its key and its HP.
-component SwitchPiece inherits Rectangle {
+export component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
     property <length> from: root.width * 0.38;
     property <length> bar: root.height > 32px ? 6px : 5px;
@@ -2288,6 +2288,7 @@ component SwitchPiece inherits Rectangle {
 
         hint := KeyHint {
             x: root.from;
+            visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
             y: (root.upper - self.height) / 2 + 1px;
             size: Nav.pad ? 18px : 16px;
             key: root.item.key;

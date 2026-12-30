@@ -23,7 +23,7 @@ use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, Hint, PartyHud, StackIcon};
+use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -1222,8 +1222,8 @@ impl DeckState {
                     None => out.dim = true,
                 }
                 // (A replay's are nobody's.)
-                let (key, act) = if k == 0 { (&made.party.left_key, Acts::SWITCH_LEFT) } else { (&made.party.right_key, Acts::SWITCH_RIGHT) };
-                if *key != Hint::default() {
+                let (key, pad, act) = if k == 0 { (&made.party.left_key, &made.party.left_pad, Acts::SWITCH_LEFT) } else { (&made.party.right_key, &made.party.right_pad, Acts::SWITCH_RIGHT) };
+                if !key.is_empty() || *pad != Default::default() {
                     hint(&mut out, act);
                 }
                 DeckKind::Switch

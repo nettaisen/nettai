@@ -16,7 +16,8 @@
 //! The app is held still for it: no animation, no sound device, the menu's reel stopped on one picture, the
 //! settings at their defaults and never written. `NETTAI_TOUR_LANGS=en,ja,pseudo` picks the languages,
 //! `NETTAI_TOUR_SIZES=desktop,phone` the sizes, `NETTAI_TOUR_SCALE=<percent>` the UI's scale,
-//! `NETTAI_TOUR_GAME=<game>` the game selected, `NETTAI_TOUR_PERSPECTIVE=1` the battles in the perspective view.
+//! `NETTAI_TOUR_GAME=<game>` the game selected, `NETTAI_TOUR_PERSPECTIVE=1` the battles in the perspective view,
+//! `NETTAI_TOUR_ART=game` the game's own pictures (HD chip art off).
 //!
 //! **The motion probe** (`NETTAI_TOUR_MOTION=1`, with the same folder) is the pass with things moving: a
 //! still picture can't show an animation, so it takes a burst of shots through each (a screen leaving and the
@@ -297,6 +298,7 @@ fn begin(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) -> Rc<Tour> {
         app.borrow_mut().shell.settings.ui_scale = scale;
     }
     app.borrow_mut().shell.settings.perspective = std::env::var_os("NETTAI_TOUR_PERSPECTIVE").is_some();
+    app.borrow_mut().shell.settings.hd_chip_art = !std::env::var("NETTAI_TOUR_ART").is_ok_and(|art| art == "game");
     if let Ok(game) = std::env::var("NETTAI_TOUR_GAME") {
         app.borrow_mut().shell.select_game(&game);
     }

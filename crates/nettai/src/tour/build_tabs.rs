@@ -2192,6 +2192,10 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     add(SETTLE, expect(|ui, _| (party_of(ui).len() != 2).then(|| format!("a navi picked for the second Empty head: the party is {:?}", party_of(ui)))));
     add(SETTLE, to_slot(PartySpot::Head(0), false));
     shot(add, "party-navi-filled", Pair::None);
+    // (They stand behind the build's navi in the Navi tab.)
+    add(SETTLE, to_tab(EditorTab::Navi));
+    shot(add, "party-navi-tab", Pair::None);
+    add(SETTLE, to_tab(EditorTab::Party));
     add(SETTLE, to_slot(PartySpot::End(0), false));
     shot(add, "party-program-slot", Pair::None);
     let small = |r: &nettai_ui::PartyRow| r.why.is_empty() && r.blocks <= 2;

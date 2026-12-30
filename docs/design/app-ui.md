@@ -2023,6 +2023,15 @@ Each is settled unless the user changes it.
 118. **The main menu is over the demo battle** (2026-12-29; it replaces the words beside a boxed reel). Mockup B of the title
     screens, with the field moved clear of the panel: the reel fills the window, behind the header and the footer; the words
     are on a dark panel at the left with a slanted edge in the cursor's color, the one the cursor is on dark on an amber slab.
+119. **A party wherever its navi is** (2026-12-29). The user: "exe5 battle start doesn't show party navis in the background?",
+    "in classic view the navi switch selector is very out of place compared to the new modern one", "also if hd chip art is
+    off the party isn't shown either anywhere".
+    - The partners stand behind the navi in the lobby's and a battle start's halves, as in a match's result (`figures::half`).
+      Of an opponent online nothing is shown before the battle, as before.
+    - With HD chip art off the game's own faces are in the art's place, the navi's twice as large as its partners': in
+      the halves and the result on the side's stripes (`figures::faces`), and on Play's overview and in the Navi tab's
+      header (`Pictures::faces`).
+    - Without the battle deck the switches are the deck's own two plates, still at the picture's bottom right.
 
 ## 3. Chosen where the user gave no answer
 

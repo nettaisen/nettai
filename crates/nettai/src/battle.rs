@@ -220,6 +220,9 @@ fn pointer_event(kind: i32, button: i32) -> (PointerKind, PointerButton) {
     (kind, button)
 }
 
+/// What a player brings: the game's builds, and the navi with its partners after it.
+type Brought = (Rc<crate::builds::Kit>, Vec<NaviHandle>);
+
 /// A half's place in display pixels, `factor` to a unit.
 fn half_place(factor: f32, upright: bool, width: f32, height: f32, by: f32) -> halves::Place {
     let size = |units: f32| (units * factor).round().max(1.0) as u32;
@@ -239,7 +242,12 @@ impl Shell {
             let hidden = start.kind == BattleKind::Online;
             let ready = start.ready.clone().or_else(|| self.games.ready(&start.game));
             let kit = ready.and_then(|ready| crate::builds::kit_of(&start.game, &ready));
-            let navi = |side: u8| kit.clone().map(|kit| (kit, start.set.first().navi_stats[side as usize & 1].navi));
+            let navi = |side: u8| {
+                let (kit, first, side) = (kit.clone()?, start.set.first(), side as usize & 1);
+                let rules = first.players[side].rules.clone().map(|block| nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) });
+                let partners = rules.map(|rules| crate::builds::party::navis(kit.content(), &rules)).unwrap_or_default();
+                Some((kit, std::iter::once(first.navi_stats[side].navi).chain(partners).collect()))
+            };
             self.show_halves(navi(start.viewer), navi(start.viewer ^ 1).filter(|_| !hidden), hidden);
             shell.set_versus_left(left.clone());
             shell.set_versus_right(right.clone());
@@ -405,23 +413,22 @@ impl Shell {
         Some((start.owner, BattleEvent::Started))
     }
 
-    /// The players' halves of the window (`Halves`): the navi each side brings, whose art is there; `hidden`: the right
-    /// one's isn't to be known yet.
-    pub fn show_halves(&self, left: Option<(Rc<crate::builds::Kit>, NaviHandle)>, right: Option<(Rc<crate::builds::Kit>, NaviHandle)>, hidden: bool) {
+    /// The players' halves of the window (`Halves`): the navi each side brings and its partners after it, whose art is
+    /// there; `hidden`: the right one's aren't to be known yet.
+    pub fn show_halves(&self, left: Option<Brought>, right: Option<Brought>, hidden: bool) {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
-        let factor = self.redrawn_chips();
-        let key = |half: &Option<(Rc<crate::builds::Kit>, NaviHandle)>| match (half, factor) {
-            (Some((kit, navi)), Some(factor)) => slint::format!("{:p} {navi:?} {factor}", Rc::as_ptr(kit)),
+        let (factor, redrawn) = (self.pixels(), self.redrawn_chips().is_some());
+        let key = |half: &Option<Brought>| match half {
+            Some((kit, navis)) => slint::format!("{:p} {navis:?} {factor} {redrawn}", Rc::as_ptr(kit)),
             _ => Default::default(),
         };
         let [left_key, right_key] = [key(&left), key(&right)];
-        let half = |of: Option<(Rc<crate::builds::Kit>, NaviHandle)>, mine| of.filter(|_| factor.is_some()).map(|(kit, navi)| kit.pictures.half(navi, mine));
+        let half = |of: Option<Brought>, mine| of.map(|(kit, navis)| kit.pictures.half(&navis, mine, redrawn));
         self.halves.set(true, left_key.clone(), half(left, true));
         self.halves.set(false, right_key.clone(), half(right, false));
         let (halves, theme) = (self.halves.clone(), ui.as_weak());
         shell.on_half_art(move |_, _, left, width, height, by| {
-            let Some(factor) = factor else { return Default::default() };
             let upright = theme.upgrade().is_some_and(|ui| ui.global::<nettai_ui::Theme>().get_phone());
             halves.get(left, half_place(factor, upright, width, height, by))
         });
@@ -430,10 +437,9 @@ impl Shell {
         shell.set_half_right(right_key);
     }
 
-    /// Whether the halves are drawn as the window has them now, both whole (they are asked for where they aren't). With no
-    /// art of the collection's there is nothing to wait for.
+    /// Whether the halves are drawn as the window has them now, both whole (they are asked for where they aren't).
     fn halves_drawn(&self) -> bool {
-        let Some(factor) = self.redrawn_chips() else { return true };
+        let factor = self.pixels();
         let ui = self.ui();
         let (upright, line) = (ui.global::<nettai_ui::Theme>().get_phone(), ui.global::<nettai_ui::HalfLine>());
         let size = ui.window().size().to_logical(ui.window().scale_factor());
@@ -616,15 +622,9 @@ impl Shell {
         shell.set_hears_mic(b.stage.player.hears_mic());
         shell.set_breath(b.stage.player.breath().shown() as i32);
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
-        let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| nettai_ui::Hint {
-            key: self.bindings.key_cap(act).into(),
-            pad: self.bindings.pad_face(act),
-            ..Default::default()
-        });
-        // (As wide as the widest place of one: the classic layout's.)
-        let face = self.face_width(48.0);
-        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n, face)).unwrap_or_default();
-        b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, faces, keys);
+        let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| (self.bindings.key_cap(act).into(), self.bindings.pad_drawn(act, &[])));
+        let pictures = |n| party::pictures_of(self, kit.as_deref(), n);
+        b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, pictures, keys);
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
@@ -728,7 +728,12 @@ impl Shell {
 
     /// The chips' pictures shown are the redrawn ones, at this many display pixels a unit; none: the game's.
     pub fn redrawn_chips(&self) -> Option<f32> {
-        self.settings.hd_chip_art.then_some(self.scale.os * self.scale.unit)
+        self.settings.hd_chip_art.then_some(self.pixels())
+    }
+
+    /// How many display pixels a unit is.
+    pub fn pixels(&self) -> f32 {
+        self.scale.os * self.scale.unit
     }
 
     /// How many display pixels wide the collection's art is that a face of `units` shows; none: the game's faces are.

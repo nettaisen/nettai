@@ -305,6 +305,11 @@ fn last() -> Option<bool> {
     })
 }
 
+/// Whether the tour is of a party's own: the cards before a battle, and its switches on the game's own screens.
+fn party() -> bool {
+    std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "party")
+}
+
 fn start(app: &mut App) {
     let Some((game, ready)) = app.shell.ready() else { return };
     let (lines, chips) = build(&game);
@@ -315,7 +320,7 @@ fn start(app: &mut App) {
         "exe6" if full => "navicust_programs = [{ program = \"number_open\", color = \"pink\", x = 3, y = 3 }]\n",
         // (`NETTAI_TOUR_DECK=bug`: EXE6's Humor where it brings the emotion bug.)
         "exe6" if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "bug") => "navicust_programs = [{ program = \"humor\", color = \"pink\", x = 2, y = 5 }]\n",
-        "exe5" if full || std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "switch") => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
+        "exe5" if full || std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| ["switch", "party", "last", "lost"].contains(&d.as_str())) => "party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]\n",
         _ => "",
     };
     // (The Regular chip starts the hand: the player's trap, then the navi chips.)
@@ -352,7 +357,8 @@ fn start(app: &mut App) {
         play: Play::Drive(Box::new(live)),
         viewer: 0,
         recorder: None,
-        cards: None,
+        // (`NETTAI_TOUR_DECK=party`: from the two cards on.)
+        cards: party().then(|| ["Left", "Right"].map(|name| nettai_ui::VersusCard { name: name.into(), ..Default::default() })),
         music: BattleMusic::None,
         gate: None,
     });
@@ -405,9 +411,31 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         SETTLE,
         Box::new(|ui, app, _| {
             ui.global::<Theme>().set_phone_app(super::scale().is_some_and(|s| s > 100));
+            app.borrow_mut().shell.hold_cards = party();
             start(&mut app.borrow_mut());
         }),
     );
+    if party() {
+        add(2500, Box::new(|_, _, _| {}));
+        shot(add, "party-cards");
+        add(SETTLE, Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            (shell.hold_cards, shell.settings.battle_deck) = (false, false);
+        }));
+        add(4000, Box::new(|_, _, _| {}));
+        shot(add, "party-custom");
+        for keys in [Keys::START, Keys::empty(), Keys::A] {
+            add(SETTLE, Box::new(move |_, app, _| {
+                if let Some(b) = app.borrow_mut().shell.battle.as_mut() {
+                    b.stage.player.tick(keys);
+                }
+            }));
+        }
+        add(5000, Box::new(|_, _, _| {}));
+        shot(add, "party-fight");
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
     add(9000, Box::new(|_, _, _| {}));
     if let Some(mine) = counter() {
         return film_counter(add, mine);

@@ -707,6 +707,8 @@ export component BuildPoster inherits Rectangle {
     // The navi's art, as large as `poster-width` by the sheet's height, its right edge in by `lean` at the foot; empty: it
     // has none (its face is shown in its place).
     in property <image> art;
+    // The game's faces of the navi and its partners in one picture; empty: it has none.
+    in property <image> faces;
     out property <length> poster-width: round(root.width * 0.315 / 1px) * 1px;
     out property <length> lean: 44px;
     property <length> pad: 16px;
@@ -775,9 +777,9 @@ export component BuildPoster inherits Rectangle {
     Face {
         x: (root.poster-width - self.width) / 2;
         y: root.height * 0.36;
-        width: 128px;
-        height: 64px;
-        source: root.art.width > 0 ? @image-url("") : root.build.face;
+        width: root.faces.width > 0 ? min(200px, root.poster-width - 32px) : 128px;
+        height: root.faces.width > 0 ? self.width * 0.34 : 64px;
+        source: root.art.width > 0 ? @image-url("") : root.faces.width > 0 ? root.faces : root.build.face;
     }
 
     Rectangle {

@@ -574,10 +574,49 @@ const SHEET: Spot = ([0.54, 0.34], 0.52);
 const SHEET_BEHIND: [Spot; 2] = [([0.20, 0.215], 0.27), ([0.79, 0.165], 0.27)];
 const BEHIND: [Spot; 2] = [([0.185, 0.135], 0.18), ([0.70, 0.215], 0.165)];
 
-/// A figure alone, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head's middle at `middle`, of the width
-/// and of the height, and the head `share` of the lesser tall.
-pub fn alone(f: &Headed, (middle, share): Spot, tint: u32, w: u32, h: u32) -> Image {
-    together(f, (middle, share), BEHIND, &[], (tint, shade(tint)), w, h)
+/// A navi in its player's half of the window, `w` by `h`, on stripes of the shade of `tint` (0xRRGGBB): its head at
+/// `spot`, before up to two partners, `behind`, in shades of `tint`.
+pub fn half(front: &Headed, spot: Spot, behind: &[&Headed], tint: u32, w: u32, h: u32) -> Image {
+    together(front, spot, behind_at(spot, w, h), behind, (tint, shade(tint)), w, h)
+}
+
+/// Where those behind a front at `spot` of a half are: about it as about [`HALF`], where they are at [`HALF_BEHIND`].
+fn behind_at(spot: Spot, w: u32, h: u32) -> [Spot; 2] {
+    if spot == HALF {
+        return HALF_BEHIND;
+    }
+    let ([x, y], tall) = spot;
+    let (scale, less) = (tall / HALF.1, w.min(h) as f32);
+    HALF_BEHIND.map(|([bx, by], share)| ([x + (bx - HALF.0[0]) * scale * less / w as f32, y + (by - HALF.0[1]) * scale * less / h as f32], share * scale))
+}
+
+/// The game's own faces, by their pixels, in place of [`half`]'s art: the navi's, and under it in a row up to two partners',
+/// `behind`, each half as large, the block of them about `spot`.
+pub fn faces(front: &Image, spot: Spot, behind: &[&Image], tint: u32, w: u32, h: u32) -> Image {
+    /// How wide the block is, of how tall the head it stands for is; and between the navi's face and the partners', in their pixels.
+    const WIDE: f32 = 1.2;
+    const APART: i32 = 2;
+    let mut out = stripes(tint, w, h);
+    // (A head's place in a half has its body under it: the block is in the middle.)
+    let ([x, y], tall) = if spot == HALF { ([0.5, 0.5], spot.1) } else { spot };
+    let (fw, fh) = (front.width as i32, front.height as i32);
+    let unit = ((WIDE * tall * w.min(h) as f32 / (2 * fw) as f32).round() as i32).max(1);
+    let partners = &behind[..behind.len().min(2)];
+    let high = 2 * fh + if partners.is_empty() { 0 } else { APART + fh };
+    let (middle, top) = ((x * w as f32) as i32, (y * h as f32) as i32 - high * unit / 2);
+    let row = partners.len() as i32 * fw;
+    let under = partners.iter().enumerate().map(|(n, &i)| (i, middle + (n as i32 * fw - row / 2) * unit, top + (2 * fh + APART) * unit, unit));
+    for (i, left, top, scale) in under.chain([(front, middle - fw * unit, top, 2 * unit)]) {
+        for py in top.max(0)..(top + i.height as i32 * scale).min(h as i32) {
+            for px in left.max(0)..(left + i.width as i32 * scale).min(w as i32) {
+                let from = &i.rgba[4 * (((py - top) / scale) as usize * i.width as usize + ((px - left) / scale) as usize)..][..4];
+                if from[3] > 0 {
+                    out.rgba[4 * (py as usize * w as usize + px as usize)..][..4].copy_from_slice(from);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// An opaque picture at the right of stripes of the shade of `tint`, `w` wide, coming out of them by degrees.
@@ -852,6 +891,20 @@ mod tests {
             let [r, g, b, _] = at(&p, x, y);
             assert!(r > 60 && g < 60 && b < 60, "{r} {g} {b}");
         }
+    }
+
+    /// The game's faces are drawn by their pixels, the partners' in a row under the navi's.
+    #[test]
+    fn faces_are_by_their_pixels() {
+        let of = |v: u8| Image { width: 32, height: 16, rgba: [v, v, v, 255].repeat(512) };
+        let (front, one, two) = (of(1), of(2), of(3));
+        let made = faces(&front, HALF, &[&one, &two], 0xFF0000, 400, 400);
+        for ((x, y), v) in [((200, 190), 1), ((160, 240), 2), ((240, 240), 3)] {
+            assert_eq!(at(&made, x, y), [v, v, v, 255]);
+        }
+        let alone = faces(&front, HALF, &[], 0xFF0000, 400, 400);
+        assert_eq!(at(&alone, 200, 200), [1, 1, 1, 255]);
+        assert_eq!(at(&alone, 160, 260), at(&stripes(0xFF0000, 400, 400), 160, 260));
     }
 
     /// Mirrored, a picture's rows are the other way about and in their order.

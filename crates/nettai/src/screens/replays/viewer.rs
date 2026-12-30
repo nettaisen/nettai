@@ -845,14 +845,13 @@ impl Watching {
         }
         let kit = crate::builds::kit(shell);
         let game = kit.as_ref().map_or_else(String::new, |k| k.game.clone());
-        let face = shell.face_width(48.0);
-        let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n, face)).unwrap_or_default();
+        let pictures = |n| crate::battle::party::pictures_of(shell, kit.as_deref(), n);
         let battle = self.viewer.battle();
-        if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, faces, Default::default()) {
+        if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, pictures, Default::default()) {
             view.set_party(hud);
         }
         if self.overlays.inset
-            && let Some(hud) = self.parties[(shown ^ 1) as usize & 1].hud(battle, &game, shown ^ 1, faces, Default::default())
+            && let Some(hud) = self.parties[(shown ^ 1) as usize & 1].hud(battle, &game, shown ^ 1, pictures, Default::default())
         {
             view.set_other_party(hud);
         }

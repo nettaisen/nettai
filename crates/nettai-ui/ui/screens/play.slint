@@ -196,6 +196,7 @@ export global PlayView {
     in property <int> result-time;
     // The chosen build's navi's art, `width` by `height`, its right edge in by `by` at the foot (an empty image: it has
     // none); `seq`: another build's is another.
+    in property <image> sheet-faces;
     pure callback sheet-art(/* seq */ int, /* width */ length, /* height */ length, /* by */ length) -> image;
     in property <int> sheet-seq;
     // The winner's art, `width` by `height`, its inner edge leaning by `by`: the right one for this player (`won`), the
@@ -966,6 +967,7 @@ export component PlayScreen inherits Page {
                 visible: root.usable && PlayView.sheet.name != "";
                 build: PlayView.sheet;
                 art: PlayView.sheet-art(PlayView.sheet-seq, self.poster-width, self.height - 2px, self.lean);
+                faces: PlayView.sheet-faces;
                 tools: edit.width + 8px + root.more-width;
                 scroll <=> PlayView.sheet-y;
                 init => {

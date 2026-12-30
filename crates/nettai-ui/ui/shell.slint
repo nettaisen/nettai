@@ -12,6 +12,7 @@ import { Footer as PlainFooter, Hint, HintView, PadButton } from "@tayne/hints.s
 export { Hint, HintView, PadButton }
 import { Cursor } from "@tayne/cursor.slint";
 import { KeyCap } from "@tayne/controls.slint";
+import { PadInput } from "@tayne/bindings.slint";
 
 export { Cursor }
 import { VersionTag } from "build.slint";
@@ -98,6 +99,8 @@ export struct LinkFigures {
 // round's limit, and the two switches' controls as bound (as the footer's hints show a control).
 export struct PartyMember {
     face: image,
+    // Its head on a plate, where the collection's art is shown and has one (else empty).
+    head: image,
     hp: int,
     max-hp: int,
 }
@@ -110,8 +113,10 @@ export struct PartyHud {
     right: int,
     switches: int,
     limit: int,
-    left-key: Hint,
-    right-key: Hint,
+    left-key: string,
+    right-key: string,
+    left-pad: PadInput,
+    right-pad: PadInput,
 }
 
 // A ground behind the menus (`Backdrop`): a game's look, and the side it sweeps in from over the grounds before it

@@ -55,7 +55,7 @@ variables are for development:
 | `NETTAI_PHYSICAL_PIXELS` | Presents the picture at the display's density. |
 | `NETTAI_CATALOG=<url>` | The catalog of games the content is downloaded by (§20), instead of `https://nettai.n1gp.net/catalog.json`: a site of indexes and bundles served from elsewhere, to test with. |
 | `NETTAI_AI_WEIGHTS=<file>` | In a build with the `ai` feature, the practice dummy that fights plays these weights (a `nettai_ai.export` file) instead of downloading the nettai-ai repository's ("The dummy that fights"). |
-| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party, `classic` the game's own screens, `last` a match's last turn, `cuts` dimming chips that cut in on each other, `traps` the same with traps). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
+| `NETTAI_TOUR=<folder>` | The screenshot pass (§13); `NETTAI_TOUR_MOTION=1` its motion probe; `NETTAI_TOUR_ONLY=replays` one screen's steps alone (`deck`, the battle deck's, are walked only where named; `NETTAI_TOUR_ART=game` has HD chip art off; `NETTAI_TOUR_DECK=full` gives EXE6's a hand of ten and EXE5's a party, `party` the cards before EXE5's party battle and its switches without the deck, `classic` the game's own screens, `last` a match's last turn, `cuts` dimming chips that cut in on each other, `traps` the same with traps). A build with the `tour` feature's alone (`--features tour`): a player's has none of it. |
 
 ## 1. The battle in a Slint window
 
@@ -307,11 +307,9 @@ the app's layer and never in the battle's picture (which shows only what the ori
 desktop a strip at the picture's bottom right (the user: "you should show the navi switcher on the right actually"),
 left of the connection's corner where that shows: under the picture where the window leaves room, else over the field's
 foot, the frame's last 10 rows under the panels' lip (in a frame taller than 160 rows, the background under the
-field), where nothing of the battle is drawn, at any shape of window: one row, 34 tall, the layout the user chose
-(the verification workspace's docs/nettai-ui/party/chosen/battle-strip-2.png):
-each switch, its control as bound, the face of the member it switches to (48 by 24) and its HP, then the round's navi
-changes as pips, those made outlined, those left lit, each switch and the pips a cell of their own with a line between
-(the user: "you should visually separate the two navis and dots"); the member on the field isn't in it, the battle's own
+field), where nothing of the battle is drawn: the battle deck's own two switches (`SwitchPiece`, `SwitchesLeft`), 230 by 45,
+each a small plate with the member's head, its control as bound, its HP and a bar of it, and under them the round's navi
+changes left. (With the deck they are the deck's, under the player's plate.) The member on the field isn't in it, the battle's own
 picture shows it. A replay's viewer keeps the shown side's strip at the picture's bottom left, since the other side's
 inset and strip are at its right. On a phone, under MENU, the switches' two buttons of the pad (its bits 14 and 15), each with the member it
 names, its face, its HP and a bar of it, and the pips between them. All of it is read from the battle each frame through the frontend (`party::view`: the navi on

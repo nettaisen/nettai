@@ -256,7 +256,7 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     // (As large as the window has it now, and made again as that changes.)
     let winner = if outcome == MatchOutcome::Won { b.viewer } else { b.viewer ^ 1 } as usize & 1;
     let tint = if outcome == MatchOutcome::Won { MINE } else { THEIRS };
-    let poster = builds::kit(shell).filter(|_| outcome != MatchOutcome::Drawn).zip(shell.redrawn_chips()).map(|(kit, factor)| (kit.pictures.poster(b.stage.player.battle(), winner, outcome == MatchOutcome::Won, tint), factor));
+    let poster = builds::kit(shell).filter(|_| outcome != MatchOutcome::Drawn).map(|kit| (kit.pictures.poster(b.stage.player.battle(), winner, outcome == MatchOutcome::Won, shell.redrawn_chips().is_some(), tint), shell.pixels()));
     // (The last one made is kept: the lobby coming over the result asks for it again.)
     let made = RefCell::new(None);
     view.on_result_art(move |width, height, by, foot, won| {
@@ -529,6 +529,7 @@ impl Play {
             (Some(kit), Some((name, side))) => {
                 let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side);
                 let (navi, partners, factor) = (side.navi(kit.content()), builds::party::navis(kit.content(), side), shell.redrawn_chips());
+                view.set_sheet_faces(kit.pictures.faces(navi, face.as_ref(), &partners).unwrap_or_default());
                 // (The last one made is kept: it is asked for again at the same size.)
                 let made = RefCell::new(None);
                 view.on_sheet_art(move |_, width, height, by| {
@@ -559,7 +560,8 @@ impl Play {
         let names = Names::of(ready.content(), &graphics);
         let card = PlayBuild { name: build.name().into(), navi: names.navi(side.navi(ready.content())).into() };
         shell.ui().global::<PlayView>().set_card(card);
-        shell.show_halves(builds::kit(shell).map(|kit| (kit, side.navi(ready.content()))), None, true);
+        let navis = std::iter::once(side.navi(ready.content())).chain(builds::party::navis(ready.content(), &side)).collect();
+        shell.show_halves(builds::kit(shell).map(|kit| (kit, navis)), None, true);
     }
 
     /// Choose a build: the one a link brings, and the one the overview shows and its buttons act on.

@@ -285,7 +285,9 @@ impl Tab for Navi {
         let starts = draft.checked.face();
         let dark = kit.pictures.starts_as(chosen, starts.as_ref()) == DARK_MEGAMAN;
         let portrait = if dark { art(DARK_MEGAMAN) } else { card_art(draft, current) };
-        let face = small(&portrait).unwrap_or_else(|| kit.pictures.shown(chosen, starts.as_ref(), None));
+        // (Without any, the game's faces: its partners' too.)
+        let own = || kit.pictures.faces(chosen, starts.as_ref(), &party::navis(&content, draft.side())).unwrap_or_else(|| kit.pictures.shown(chosen, starts.as_ref(), None));
+        let face = small(&portrait).unwrap_or_else(own);
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();
         let overview = draft.checked.overview(&content, &side);
