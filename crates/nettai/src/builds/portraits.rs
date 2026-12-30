@@ -240,6 +240,7 @@ impl Portraits {
                 "worn_out" => figures::ramped(&head, figures::ORANGES, &[], |_| false),
                 "angry" => figures::shaded(&head, [255.0, 120.0, 84.0], 0.75),
                 "worried" => figures::shaded(&head, [150.0, 170.0, 120.0], 0.7),
+                "critical" => figures::ramped(&head, figures::PINKS, &[], |_| false),
                 "tired" => figures::shaded(&head, [190.0, 140.0, 104.0], 0.75),
                 // (A dark MegaMan has art of his own.)
                 "evil" if Whose::Navi(key) != DARK_MEGAMAN => figures::evil(&head),

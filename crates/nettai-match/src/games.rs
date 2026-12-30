@@ -1351,7 +1351,12 @@ fn a_shout_helps_once_a_battle_by_its_level() {
             let shout = |b: &mut nettai_battle::Battle, mic: u8| {
                 b.tick(&[PlayerTick { mic, ..Default::default() }, Default::default()], Default::default());
             };
-            // Silent.
+            // Silent; and critical, as the emotion window says, while it would help.
+            let emotion = |b: &nettai_battle::Battle| nettai_battle::kinds::player::emotion_name(b, 0).to_string();
+            assert_eq!(emotion(&b), "critical");
+            b.objects.get_mut(r).hp = 251;
+            assert_eq!(emotion(&b), "worried", "over a quarter of his HP");
+            b.objects.get_mut(r).hp = 200;
             shout(&mut b, 0);
             assert!(!b.is_dimmed());
             let before = (b.stats[0].attack, b.stats[0].charge, b.stats[0].rapid);
@@ -1372,6 +1377,7 @@ fn a_shout_helps_once_a_battle_by_its_level() {
             // Once a battle.
             b.objects.get_mut(r).hp = 200;
             b.stats[0].mood = 0x30;
+            assert_eq!(emotion(&b), "worried", "the shout spent");
             shout(&mut b, level);
             assert!(!b.is_dimmed());
         }

@@ -1249,6 +1249,10 @@ named_fields! {
         /// Its emotion window glitches now: the save's glitch, as it kept
         /// it (BugFix's `sub_801E658` clears every console's).
         EmotionWindowGlitching = "emotion_window_glitching", Bool, rw;
+        /// The rules listen for the side's microphone: an emotion of the
+        /// game's may hold only then (its order's `mic`: EXE5 DS's critical,
+        /// whose face says a shout would help).
+        Mic = "mic", Bool, rw;
         /// The chips' icons over the console's own navi (draw task 1).
         ChipIcons = "chip_icons", Bool, rw;
         /// The console's chip-icon table has the opponent's navi too (EXE5's

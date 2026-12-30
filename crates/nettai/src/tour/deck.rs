@@ -744,7 +744,8 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         );
         return;
     }
-    // (`NETTAI_TOUR_DECK=mic`: EXE5's microphone in the fight: at rest, breathed in, and blown.)
+    // (`NETTAI_TOUR_DECK=mic`: EXE5's microphone in the fight: not there, then a critical MegaMan's: at rest, breathed in,
+    // and blown.)
     if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "mic") {
         let hold = |held: bool| -> Step {
             Box::new(move |_, app, _| {
@@ -754,7 +755,23 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         };
         add(SETTLE, click(|i| i.kind == Kind::Ok, 0));
         add(5000, Box::new(|_, _, _| {}));
+        shot(add, "mic-none");
+        // (Held critical, as Practice's Emotion holds it.)
+        add(
+            SETTLE,
+            Box::new(|_, app, _| {
+                let mut app = app.borrow_mut();
+                let player = &mut app.shell.battle.as_mut().expect("the battle").stage.player;
+                let critical = player.battle().game_rules().emotion.by_name("critical");
+                player.set_training(nettai_frontend::driver::Training { emotions: [critical, None], ..Default::default() });
+            }),
+        );
         shot(add, "mic");
+        // (And the game's own picture of the face.)
+        let classic = |classic: bool| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.settings.battle_deck = !classic) };
+        add(SETTLE, classic(true));
+        shot(add, "mic-classic");
+        add(SETTLE, classic(false));
         add(SETTLE, hold(true));
         add(550, Box::new(|_, _, _| {}));
         shot(add, "mic-held");

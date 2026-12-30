@@ -1921,6 +1921,15 @@ pub struct EmotionWhen {
     pub exhausted: Option<bool>,
     #[serde(default)]
     pub in_form: Option<bool>,
+    /// Its navi changes form at all (MegaMan; no team navi does).
+    #[serde(default)]
+    pub changes_form: Option<bool>,
+    /// Its navi's HP is a quarter of its maximum or less.
+    #[serde(default)]
+    pub low_hp: Option<bool>,
+    /// The rules listen for its microphone (`Console::mic`).
+    #[serde(default)]
+    pub mic: Option<bool>,
     /// The battle's mode is this.
     #[serde(default)]
     pub battle_mode: Option<u8>,
@@ -1951,6 +1960,9 @@ pub struct EmotionFacts {
     pub tired: bool,
     pub exhausted: bool,
     pub in_form: bool,
+    pub changes_form: bool,
+    pub low_hp: bool,
+    pub mic: bool,
     pub battle_mode: u8,
 }
 
@@ -1963,6 +1975,9 @@ impl EmotionWhen {
             && is(self.tired, f.tired)
             && is(self.exhausted, f.exhausted)
             && is(self.in_form, f.in_form)
+            && is(self.changes_form, f.changes_form)
+            && is(self.low_hp, f.low_hp)
+            && is(self.mic, f.mic)
             && self.battle_mode.is_none_or(|m| f.battle_mode == m)
     }
 }
@@ -1981,6 +1996,9 @@ pub enum EmotionRole {
     WornOut,
     /// Tired: anger doesn't start.
     Tired,
+    /// A blow into the side's microphone does something: a host with a button
+    /// for it shows it (EXE5 DS's critical).
+    HearsMic,
 }
 
 impl EmotionRules {

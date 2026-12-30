@@ -164,8 +164,12 @@ how large (`Shell.picture-room-*`). The app draws the picture in the box's middl
 multiple that fits, counted in the display's pixels (`stage::fit`, held to the settings' picture size), and moved
 onto the display's pixels: the layout is scaled by a fraction (§9), so the box's corner needn't fall on one, and
 a picture drawn across them wouldn't show each of the game's pixels as one square. The box keeps its size
-whatever the multiple, so nothing beside it moves. In a battle the box is the window; on the main menu it is the
-reel's 720 by 480.
+whatever the multiple, so nothing beside it moves. In a battle the box is the window. On the main menu the reel is
+scenery (`Shell::show_scene`, `stage::scene_fit`): the box is as wide again as the menu's panel past the window's right,
+so its middle is the middle of what the panel leaves, and the picture covers all of it at the largest multiple whose 240
+columns fit what the panel leaves, whatever the picture size and the window's filling are set to. It has no HUD and no
+custom screen (`Player::set_bare`), and the reel passes over the ticks of a custom screen. On a phone held upright the
+reel is in a 3:2 box, as the game shows it.
 
 In the enhanced mode a battle's picture is as wide and as tall as its box at that multiple: the frame has as
 many whole columns and rows as the box has at the scale, 240 by 160 at least (`stage::columns`, `stage::rows`,
@@ -328,10 +332,12 @@ corner while that is on; a replay's strips name no controls.
 the mic, just have a button to blow into the mic i guess". No microphone is listened to; a control of the app's own
 (`Acts::MIC`, bit 13 of the pad's) is blown with. How loud is by how long it is held (nettai-frontend's `breath`): a tap
 is the first of the three levels the DS's shout tells apart, 24 ticks more each louder one, and it is blown as the button
-is let go. The bars beside the microphone's sign fill as it is held. It is there in the fight where the game's rules
-hear one (`Player::hears_mic`): on the deck in the menu's place, or beside it by touch; on the pads without the deck a
-key of their own; with neither, the bars alone, while it is held. What it does is the rules': a worried MegaMan (or a
-partner) at a quarter of his HP, once a battle. The DS's netbattles didn't answer it; nettai's do.
+is let go. The bars beside a shouting head fill as it is held. It is
+there only while a blow would do something (`Player::hears_mic`; the user: "only show the micrphone button when it's
+active"): on the deck in the menu's place, or beside it by touch; on the pads without the deck a key of their own; with
+neither, the bars alone, while it is held. When that is is the rules': EXE5 DS's emotion critical, a worried MegaMan (or a
+partner) at a quarter of his HP, once a battle, with a face of its own in the emotion window. Practice's Emotion holds
+it. The DS's netbattles didn't answer it; nettai's do.
 
 **The battle's music** (`music.rs`; docs/design/app-ui.md §2.29). The user: "you should also allow for
 selectable battle themes (bn4 virus battle, bn4 boss battle, bn4 tournament battle, bn4 vs duo, bn5 virus battle,

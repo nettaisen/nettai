@@ -2171,7 +2171,7 @@ component Buster inherits Rectangle {
     }
 }
 
-// The microphone's button (EXE5 DS's shout): its sign, and how loud the blow is so far, a bar for each level, all three
+// The microphone's button (EXE5 DS's shout): a shouting head, and how loud the blow is so far, a bar for each level, all three
 // there to say it can be louder.
 export component MicSign inherits Rectangle {
     in property <int> level;
@@ -2186,7 +2186,7 @@ export component MicSign inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         fill: root.level > 0 ? Theme.text : Theme.muted;
-        commands: "M 10 2 L 14 2 L 15.5 3.5 L 15.5 12.5 L 14 14 L 10 14 L 8.5 12.5 L 8.5 3.5 Z M 5 10 L 7 10 L 7 13.5 L 9 16 L 15 16 L 17 13.5 L 17 10 L 19 10 L 19 14.5 L 16 18 L 13 18 L 13 20 L 16 20 L 16 22 L 8 22 L 8 20 L 11 20 L 11 18 L 8 18 L 5 14.5 Z";
+        commands: "M 3.5 2 L 11 2 L 14 5 L 14 8.5 L 16 11.5 L 14 12.5 L 9 14 L 13.5 17.5 L 12.5 19.5 L 9.5 19.5 L 9.5 23 L 2.5 23 L 2.5 16.5 L 0.5 13 L 0.5 5 Z M 17.2 11.8 L 21.8 8.6 L 22.9 10.3 L 18.2 13.4 Z M 18 14.8 L 23.6 14.8 L 23.6 16.8 L 18 16.8 Z M 18.2 18.2 L 22.9 21.3 L 21.8 23 L 17.2 19.8 Z";
     }
 
     for bar in 3: Rectangle {

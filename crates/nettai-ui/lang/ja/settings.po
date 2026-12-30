@@ -227,8 +227,8 @@ msgid "Navi change right"
 msgstr "ナビチェンジ（右）"
 
 # The button that stands in for a microphone (EXE5 DS's shout).
-msgid "Blow into the mic"
-msgstr "マイクに吹きかける"
+msgid "Shout"
+msgstr "叫ぶ"
 
 # The controls: what a battle asks of the player.
 msgid "Any time"

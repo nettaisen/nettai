@@ -1154,19 +1154,21 @@ fn emotions_of(content: &Content, names: &Names) -> Vec<(Emotion, String)> {
 }
 
 /// Where an emotion goes among the Emotion row's values, by the facts that hold it (the framework's, no game's
-/// names): a mood of 0xFF (Full Synchro), anger, then a low mood or held tired (Worried, Tired), then a mood of 0
+/// names): a mood of 0xFF (Full Synchro), anger, then a low mood or held tired (Worried, Tired), then one that hears the microphone (Critical), then a mood of 0
 /// or exhausted (Evil, Very tired).
 fn menu_place(w: &EmotionWhen) -> u8 {
     if w.mood == Some(0xFF) {
         0
     } else if w.angry == Some(true) {
         1
+    } else if w.mic == Some(true) {
+        3
     } else if w.mood_below.is_some() || w.tired == Some(true) {
         2
     } else if w.mood == Some(0) || w.exhausted == Some(true) {
-        3
-    } else {
         4
+    } else {
+        5
     }
 }
 
@@ -1899,15 +1901,19 @@ mod tests {
     #[test]
     fn the_emotion_row_offers_the_games_emotions() {
         for (game, content, want) in [
-            ("exe4", nettai_match::testing::exe4_content(), ["full_synchro", "angry", "worried", "evil"]),
-            ("exe5", nettai_match::testing::exe5_content(), ["full_synchro", "angry", "worried", "evil"]),
-            ("exe6", nettai_match::testing::exe6_content(), ["full_synchro", "angry", "tired", "worn_out"]),
+            ("exe4", nettai_match::testing::exe4_content(), &["full_synchro", "angry", "worried", "evil"][..]),
+            ("exe5", nettai_match::testing::exe5_content(), &["full_synchro", "angry", "worried", "critical", "evil"]),
+            ("exe6", nettai_match::testing::exe6_content(), &["full_synchro", "angry", "tired", "worn_out"]),
         ] {
             let emotions = emotions_of(&content, &Names { content: &content, strings: None });
             let names: Vec<&str> = emotions.iter().map(|(e, _)| content.rules().emotion.name(*e)).collect();
             assert_eq!(names, want, "{game}");
             let words: Vec<&str> = emotions.iter().map(|(_, w)| w.as_str()).collect();
-            let own = if game == "exe6" { ["Full Synchro", "Angry", "Tired", "Very tired"] } else { ["Full Synchro", "Angry", "Worried", "Evil"] };
+            let own: &[&str] = match game {
+                "exe6" => &["Full Synchro", "Angry", "Tired", "Very tired"],
+                "exe5" => &["Full Synchro", "Angry", "Worried", "Critical", "Evil"],
+                _ => &["Full Synchro", "Angry", "Worried", "Evil"],
+            };
             assert_eq!(words, own, "{game}");
         }
     }

@@ -115,6 +115,9 @@ pub struct Console {
     /// (`battle.hud(side).emotion_window_glitch = ...`: the NaviCust's compile when a
     /// bug applies, the patch cards' routine).
     pub emotion_window_glitch: bool,
+    /// The rules listen for its microphone (`battle.hud(side).mic = ...`: EXE5
+    /// DS's shout, until it is spent). Not until they say so.
+    pub mic: bool,
     /// The HP box's count to its next low-HP sound (`eStruct2035280`+6:
     /// only the sound depends on it).
     pub low_hp_ticks: u8,
@@ -132,6 +135,7 @@ impl Console {
             emotion_window: EmotionWindow::default(),
             tag_pair: setup.tag_pair,
             emotion_window_glitch: false,
+            mic: false,
             low_hp_ticks: 0,
             frames: setup.frames,
         }

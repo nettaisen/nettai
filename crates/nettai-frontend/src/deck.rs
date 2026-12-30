@@ -352,9 +352,11 @@ pub struct Deck {
     pub breath: crate::breath::Breath,
 }
 
-/// Whether the game of `b` hears a microphone (its rules' `mic_heard`).
-pub fn hears_mic(b: &Battle) -> bool {
-    b.content.defs.rules().is_some_and(|r| r.hook(nettai_content_api::RulesHook::MicHeard).is_some())
+/// Whether a blow into side `side`'s microphone would do something now: its
+/// navi's emotion says so (EXE5 DS's critical).
+pub fn hears_mic(b: &Battle, side: u8) -> bool {
+    use nettai_battle::kinds::player::{EmotionRole, emotion_role};
+    b.player(side).is_some() && emotion_role(b, side) == Some(EmotionRole::HearsMic)
 }
 
 /// How wide and high the menu's button is.
@@ -843,8 +845,8 @@ impl Deck {
         if self.room.touch {
             out.push(Item::new(Kind::Menu, places.menu));
         }
-        // (The fight alone hears it. Without touch it has the menu's place.)
-        if p.is_none() && fighting && !bare && hears_mic(b) {
+        // (Only while a blow would do something. Without touch it has the menu's place.)
+        if p.is_none() && fighting && !bare && hears_mic(b, side) {
             let (x, w) = if self.room.touch { (places.menu.right() + 8.0, MIC) } else { (places.menu.x, MIC + MIC_KEY) };
             let at = Place { x, w, ..places.menu };
             out.push(Item { value: self.breath.shown() as i32, on: self.breath.blows(), ..Item::new(Kind::Mic, at) });

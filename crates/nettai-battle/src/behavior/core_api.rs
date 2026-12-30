@@ -561,6 +561,7 @@ impl CoreApi for Battle {
             F::WindowCount => looks.window_count,
             F::EmotionWindowGlitch => console.emotion_window_glitch,
             F::EmotionWindowGlitching => console.emotion_window.glitch,
+            F::Mic => console.mic,
             F::ChipIcons => chips.icons,
             F::OpponentChipIcons => chips.opponent,
             F::ChipWindow => chips.window,
@@ -601,6 +602,7 @@ impl CoreApi for Battle {
                 F::WindowCount => looks.window_count = on,
                 F::EmotionWindowGlitch => console.emotion_window_glitch = on,
                 F::EmotionWindowGlitching => console.emotion_window.glitch = on,
+                F::Mic => console.mic = on,
                 F::ChipIcons => chips.icons = on,
                 F::OpponentChipIcons => chips.opponent = on,
                 // (Not by the custom screen's close alone.)

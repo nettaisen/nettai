@@ -339,9 +339,9 @@ impl Player {
         self.breath
     }
 
-    /// Whether the battle's game hears a microphone.
+    /// Whether a blow into the player's microphone would do something now.
     pub fn hears_mic(&self) -> bool {
-        crate::deck::hears_mic(&self.session.battle)
+        crate::deck::hears_mic(&self.session.battle, self.session.battle.setup.local_side)
     }
 
     /// Choose on the local player's custom screen (`nettai_battle::CustomScreenChoice`: a chip picked, a button pressed,
@@ -448,6 +448,12 @@ impl Player {
             }
         }
         self.renderer.bare = self.deck.is_some();
+    }
+
+    /// Show the battle alone (`bare`): the picture without the HUD and the
+    /// custom screen, for a host that shows it as scenery.
+    pub fn set_bare(&mut self, bare: bool) {
+        self.renderer.bare = bare || self.deck.is_some();
     }
 
     /// The room of the deck shown, if one is.

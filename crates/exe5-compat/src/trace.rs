@@ -1781,10 +1781,13 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, exchange:
             check("round", r.round.to_string(), bs[0x1A].to_string());
             check("result", r.result.to_string(), bs[0x1F].to_string());
             check("delay", r.delay.to_string(), i16::from_le_bytes([bs[0x28], bs[0x29]]).to_string());
-            // (The DS's flags for what a side has spent this battle are the rules' state: Mag-Barr's 0x200 and 0x400,
-            // the shout's 0x800 and 0x1000. The GBA has neither.)
-            let spent = [("mag_barr", 0x200), ("shouted", 0x800)].into_iter().flat_map(|(name, bit)| [(0u8, name, bit), (1, name, bit << 1)]);
-            let spent = spent.filter(|&(side, name, _)| rules_bool(b, side, name)).fold(0, |all, (_, _, bit)| all | bit);
+            // (The DS's flags for what a side has spent this battle are the rules': Mag-Barr's 0x200 and 0x400 their
+            // state, the shout's 0x800 and 0x1000 its microphone listened for no more. The GBA has neither.)
+            let spent: u16 = [0u8, 1].into_iter().fold(0, |all, side| {
+                let mag_barr = if rules_bool(b, side, "mag_barr") { 0x200 << side } else { 0 };
+                let shout = if b.consoles[side as usize].mic { 0 } else { 0x800 << side };
+                all | mag_barr | shout
+            });
             check("battle flags", format!("{:#x}", r.flags.bits() | spent), format!("{:#x}", u16::from_le_bytes([bs[0x32], bs[0x33]])));
             check("battle time", r.battle_time.to_string(), u32::from_le_bytes([bs[0x40], bs[0x41], bs[0x42], bs[0x43]]).to_string());
             check("intro bits", format!("{:#x}", r.intro_bits & 0x0F), format!("{:#x}", bs[0x5C] & 0x0F));

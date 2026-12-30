@@ -362,6 +362,9 @@ pub fn emotion(b: &Battle, side: u8) -> Emotion {
         tired: a.tired,
         exhausted: a.exhausted,
         in_form: !form_of(b, p).base && !form_of(b, p).traits.contains(FormTraits::EMOTIONS_AS_BASE),
+        changes_form: b.content.navi(b.stats[side as usize].navi).changes_form(),
+        low_hp: b.objects.get(p).hp <= b.objects.get(p).max_hp >> 2,
+        mic: b.consoles[side as usize].mic,
         battle_mode: battle_mode(b),
     };
     b.game_rules().emotion.of(&facts)
@@ -385,7 +388,9 @@ pub fn emotion_name(b: &Battle, side: u8) -> &str {
 /// and none of the others: the mood that case states (one under a bound:
 /// half the bound), else 0x80; angry or not (anger kept from running out,
 /// its ticks at [`status::ANGER_TICKS`] again), held tired, exhausted, as
-/// the case asks. Whether `e` is the side's emotion then (in a form whose
+/// the case asks; its HP no more than a quarter where the case asks that,
+/// and its microphone listened for where it does (and not where a case of a
+/// low mood doesn't: EXE5's worried is critical else). Whether `e` is the side's emotion then (in a form whose
 /// emotions are its own, or a battle mode whose order reads otherwise, it
 /// may not be). An emotion the game can't be held in, none.
 pub fn hold_emotion(b: &mut Battle, side: u8, e: Emotion) -> bool {
@@ -407,6 +412,13 @@ pub fn hold_emotion(b: &mut Battle, side: u8, e: Emotion) -> bool {
         (None, Some(below)) => below / 2,
         _ => 0x80,
     };
+    if w.low_hp == Some(true) {
+        let navi = b.objects.get_mut(r);
+        navi.hp = navi.hp.min((navi.max_hp >> 2).max(1));
+    }
+    if w.mic.is_some() || w.mood_below.is_some() {
+        b.consoles[side as usize].mic = w.mic == Some(true);
+    }
     emotion(b, side) == e
 }
 

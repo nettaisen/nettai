@@ -232,7 +232,8 @@ export type DamageWordSpec = {
 -- "emotion_window_glitch", it starts its emotion window glitching (the save's NaviCust bug flag, which the rules
 -- decide in `round_setup`); "emotion_window_glitching", the window glitches now, the save's glitch as it kept it
 -- (BugFix's `sub_801E658` clears every console's; the window then flickers, drawing its console's RNG1, for NaviCust
--- bugs only); "chip_icons", the chips' icons over its own navi (draw task 1); "opponent_chip_icons", its chip-icon
+-- bugs only); "mic", the rules listen for the side's microphone (not until they say so; an emotion of the order's may
+-- ask it: EXE5 DS's critical); "chip_icons", the chips' icons over its own navi (draw task 1); "opponent_chip_icons", its chip-icon
 -- table has the opponent's navi too (EXE5's SearchSoul's status reset, 0x08011C0C; a status reset takes it out
 -- again); "chip_window", its chip window (`sub_801DACC(0x40)` hides it, EXE4's 0x08015B9E(0x10)). And what every
 -- console shows alike (`sub_801DACC` hides a draw task, `sub_801DA48` shows it): "gauge", the custom gauge (draw
@@ -245,6 +246,7 @@ export type HudField =
     | "window_count"
     | "emotion_window_glitch"
     | "emotion_window_glitching"
+    | "mic"
     | "chip_icons"
     | "opponent_chip_icons"
     | "chip_window"
@@ -731,6 +733,7 @@ declare extern type Hud with
     window_count: boolean
     emotion_window_glitch: boolean
     emotion_window_glitching: boolean
+    mic: boolean
     chip_icons: boolean
     opponent_chip_icons: boolean
     chip_window: boolean

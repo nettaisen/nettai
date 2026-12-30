@@ -195,6 +195,7 @@ fn mood_colors(mood: &str) -> Option<(slint::Color, slint::Color)> {
         "angry" => (0xFF3A14, 0xFFFFFF),
         BEAST_OVER => (0xE0261C, 0xFFFFFF),
         "worried" => (0xA3B84A, 0x141A04),
+        "critical" => (0xF838B8, 0xFFFFFF),
         "evil" => (0xA865FF, 0xFFFFFF),
         "tired" => (0xB89A72, 0x1A1206),
         "worn_out" => (0xFF9A63, 0x240D02),
