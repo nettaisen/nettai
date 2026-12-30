@@ -104,3 +104,25 @@ fn windman_turns_his_wind_on_and_off() {
         assert_eq!(winds(&b), 0, "side {side}'s wind ends");
     }
 }
+
+/// His five shots hit wherever the navi stands; out of sight, he can't be hit, and his bombs find it.
+#[test]
+fn searchman_charges_shots_and_seek_bombs() {
+    for side in 0..2 {
+        let mut b = against("searchman", side, (1, 2), (5, 3));
+        let d = damage(&b, side, 5, 5);
+        assert_eq!(charged(&mut b, side, 0, 160), [d; 5], "side {side}'s shots");
+        let mut b = against("searchman", side, (2, 2), (5, 2));
+        let d = damage(&b, side, 40, 20);
+        let hit = charged(&mut b, side, 1, 260);
+        assert!(!hit.is_empty() && hit.iter().all(|&h| h == d), "side {side}'s bombs: {hit:?}");
+        let mut b = against("searchman", side, (2, 2), (5, 2));
+        charged(&mut b, side, 1, 60);
+        let before = hp(&b, side);
+        let mut held = [PlayerTick::default(); 2];
+        held[1 - side] = PlayerTick::buttons(Keys::B);
+        b.tick(&held, Default::default());
+        run(&mut b, 20);
+        assert_eq!(hp(&b, side), before, "side {side} hides from the buster");
+    }
+}
