@@ -329,7 +329,7 @@ impl Watching {
         view.set_marks(ModelRc::new(VecModel::from(marks)));
         view.set_rounds(self.viewer.rounds().len() as i32);
         view.set_total(clock(self.viewer.duration(), true).into());
-        let when = played(&view, self.viewer.info().when);
+        let when = played(&shell.i18n, self.viewer.info().when);
         view.set_when(format!("{} · {}", when.full, when.time).into());
         view.set_builds_open(self.sides.is_some());
         if self.builds {

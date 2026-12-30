@@ -353,9 +353,16 @@ pub struct Outcome {
 /// what happened in it (who won each round and the set), and whether it
 /// reproduced. Refused as [`ReplayPlayer::new`] refuses one.
 pub fn play_out(content: &Arc<Content>, replay: &Replay) -> Result<Outcome, Refused> {
+    play_out_with(content, replay, |_| {})
+}
+
+/// [`play_out`], with the battle shown to `seen` as it starts and after
+/// each tick: for what a list says of a replay besides who won.
+pub fn play_out_with(content: &Arc<Content>, replay: &Replay, mut seen: impl FnMut(&Battle)) -> Result<Outcome, Refused> {
     let mut d = ReplayPlayer::new(content, replay, Some(0))?;
     let mut b = d.start();
     let mut out = Outcome { ticks: 0, rounds: Vec::new(), result: None, end: d.end, diverged: None, stopped: None };
+    seen(&b);
     while let Some(step) = d.next(&b, PlayerTick::default()) {
         let ticked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| b.tick(&step.input, step.events)));
         out.ticks += 1;
@@ -364,6 +371,7 @@ pub fn play_out(content: &Arc<Content>, replay: &Replay) -> Result<Outcome, Refu
             out.stopped = Some(format!("engine stopped at {}: {why}", d.position()));
             break;
         }
+        seen(&b);
         if out.diverged.is_none() {
             let diffs = d.check(&b);
             if !diffs.is_empty() {

@@ -1,9 +1,9 @@
-//! Replays (docs/design/app-ui.md §6; docs/app.md §16): the selected game's replays, newest first, with the
-//! selected one beside them; the viewer; and the export.
+//! Replays (docs/design/app-ui.md §6; docs/app.md §16): the selected game's replays, newest first, a tile
+//! each ([`tiles`]), with what can be done with the selected one under them; the viewer; and the export.
 //!
 //! The list is read off the window's thread (`crate::replays`): the folder is listed again each time the screen
-//! shows, each replay of the game is played out there for its score, and the selected one's still is made
-//! there. A file that doesn't read, or a replay that isn't played here, is a row with its reason
+//! shows, each replay of the game is played out there for its score, and the tiles' stills and faces are
+//! made there. A file that doesn't read, or a replay that isn't played here, is a row with its reason
 //! ([`UserError`]'s sentence), never a failure of the list. No build's name is anywhere: a replay has none.
 //!
 //! The viewer is the library's `Viewer` ([`viewer::Watching`]): the shell makes it ready behind the two cards
@@ -32,6 +32,7 @@ mod export;
 mod indexing;
 mod queue;
 mod thumbnails;
+mod tiles;
 mod viewer;
 
 use nettai_ui::Control;
@@ -39,19 +40,18 @@ use crate::control::{ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play};
 use crate::errors::UserError;
 use crate::input::{Action, KeyPress};
+use crate::lang::I18n;
 use crate::nav::Key;
-use crate::replays::{Entry, Found, Library, Look, Stamp};
+use crate::replays::{Entry, Faces, Found, Library, Look, Seen, Stamp};
 use crate::screens::{Screen, ScreenId};
 use crate::shell::{Dialog, Shell, button};
 use crate::sound::Cue;
-use crate::stage::Surface;
 use export::Export;
 use queue::Queue;
+use tiles::Tiles;
 use nettai_battle::BattleResult;
 use nettai_frontend::player::time_of;
 use nettai_frontend::replay::{ENGINE, Info, MatchKind, Outcome};
-use nettai_render::Frame;
-use nettai_render::vfont::TextRenderer;
 use nettai_ui::{BattleKind, ButtonKind, DialogButton, ReplayRow, ReplaysView, VersusCard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -140,23 +140,28 @@ fn clock(time: Duration, padded: bool) -> String {
 }
 
 /// When a replay was played, in the player's own time: the day (`Oct 11`), the day with its year, the time of
-/// day (`21:42`), and the day as a file's name says it (`2026-10-11`).
+/// day (`21:42`), the day as a file's name says it (`2026-10-11`), and what the day's replays are headed with (the day, but
+/// for today and yesterday).
 struct Played {
     day: String,
     full: String,
     time: String,
     file: String,
+    heading: String,
 }
 
-fn played(view: &ReplaysView, when: u64) -> Played {
-    use chrono::{Datelike, Timelike};
+fn played(i18n: &I18n, when: u64) -> Played {
     let Some(at) = chrono::DateTime::from_timestamp(when as i64, 0).map(|t| t.with_timezone(&chrono::Local)) else {
-        return Played { day: String::new(), full: String::new(), time: String::new(), file: String::new() };
+        return Played { day: String::new(), full: String::new(), time: String::new(), file: String::new(), heading: String::new() };
     };
+    let date = at.date_naive();
+    let day = i18n.day(date);
+    let ago = chrono::Local::now().date_naive().signed_duration_since(date).num_days();
     Played {
-        day: view.invoke_day(at.month0() as i32, at.day() as i32).into(),
-        full: view.invoke_full_day(at.month0() as i32, at.day() as i32, at.year()).into(),
-        time: format!("{:02}:{:02}", at.hour(), at.minute()),
+        heading: if let 0 | 1 = ago { i18n.days_ago(ago as u32) } else { day.clone() },
+        day,
+        full: i18n.full_day(date),
+        time: at.format("%H:%M").to_string(),
         file: at.format("%Y-%m-%d").to_string(),
     }
 }
@@ -183,21 +188,14 @@ fn score(outcome: &Outcome, side: u8) -> (i32, i32, i32) {
     (tone, rounds(side), rounds(side ^ 1))
 }
 
+/// What the UI asks for a replay's pictures by.
+fn key_of(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
 /// A file's name, as a replay that says nothing else of itself is shown by.
 fn file_name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-/// The selected replay's still: the frame the thread made, shown in the screen's `Picture`.
-#[derive(Default)]
-struct Still {
-    surface: Surface,
-    /// The frame, and whose it is.
-    frame: Option<(PathBuf, Box<Frame>)>,
-    /// The sharp text's text over it.
-    text: Option<TextRenderer>,
-    /// The replay whose still was asked for last.
-    asked: Option<PathBuf>,
 }
 
 /// Where a replay of the selected game plays, by its content's series (docs/design/content-deployment.md §5,
@@ -264,7 +262,7 @@ pub struct Replays {
     arrived: bool,
     /// Why each file that isn't played isn't: found (and written to the log) once.
     reasons: HashMap<(PathBuf, Stamp), UserError>,
-    still: Still,
+    tiles: Rc<RefCell<Tiles>>,
     watching: Option<Watching>,
     /// What was on over the last replay's picture (the input display, the other console's picture): the next
     /// one watched has them too, while the app runs. Off at first.
@@ -488,7 +486,7 @@ impl Replays {
                     match self.library.played(entry) {
                         Some(Err(refused)) => UserError::of_refusal(&doing, refused),
                         // (One that plays another battle than it recorded was made by another build of this version.)
-                        Some(Ok(Outcome { diverged: Some(differs), .. })) => {
+                        Some(Ok(Seen { outcome: Outcome { diverged: Some(differs), .. }, .. })) => {
                             crate::errors::log(&doing, differs);
                             UserError::ReplayVersion
                         }
@@ -505,8 +503,9 @@ impl Replays {
     fn row(&mut self, shell: &Shell, game: &str, entry: &Entry, here: ContentSeries) -> ReplayRow {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        let when = played(&view, entry.when);
-        let mut row = ReplayRow { day: when.day.into(), time: when.time.into(), ..ReplayRow::default() };
+        let when = played(&shell.i18n, entry.when);
+        let file = key_of(&entry.path);
+        let mut row = ReplayRow { day: when.day.into(), time: when.time.into(), file: file.as_str().into(), ..ReplayRow::default() };
         if let Some(why) = self.reason(&shell.games, game, entry, here) {
             row.reason = why.line(&ui).into();
             return row;
@@ -514,10 +513,12 @@ impl Replays {
         let Ok(s) = &entry.read else { return row };
         row.opponent = name(&view, &s.info, s.info.side ^ 1).into();
         row.length = clock(time_of(s.ticks as u64), false).into();
-        if let Some(Ok(outcome)) = self.library.played(entry) {
-            let (tone, won, lost) = score(outcome, s.info.side);
+        if let Some(Ok(seen)) = self.library.played(entry) {
+            self.tiles.borrow_mut().played(&file, seen, s.info.side);
+            let (tone, won, lost) = score(&seen.outcome, s.info.side);
             row.tone = tone;
-            row.score = if tone == 0 { format!("{won}–{lost}").into() } else { view.invoke_score(tone, won, lost) };
+            row.rounds = format!("{won}–{lost}").into();
+            row.score = if tone == 0 { row.rounds.clone() } else { view.invoke_score(tone, won, lost) };
         }
         row
     }
@@ -544,6 +545,7 @@ impl Replays {
             view.set_kind(self.online_only as i32);
             view.set_count(of_game.len() as i32);
             let needle = self.search.trim().to_lowercase();
+            let mut headed: Option<String> = None;
             for i in of_game {
                 let entry = &entries[i];
                 let shown = match &entry.read {
@@ -556,7 +558,13 @@ impl Replays {
                 if let Some(on) = self.ready_for(&shell.games, game, ready, here, entry) {
                     self.library.play(entry, on.content(), on.content().hash().0);
                 }
-                rows.push(self.row(shell, game, entry, here));
+                let mut row = self.row(shell, game, entry, here);
+                let heading = played(&shell.i18n, entry.when).heading;
+                if headed.as_ref() != Some(&heading) {
+                    row.heading = heading.as_str().into();
+                    headed = Some(heading);
+                }
+                rows.push(row);
                 self.rows.push(i);
             }
         } else {
@@ -634,7 +642,7 @@ impl Replays {
         }
     }
 
-    /// The selected replay, beside the list; its still is asked for.
+    /// What is said of the selected replay, and whether it plays.
     fn show_selected(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
@@ -643,7 +651,7 @@ impl Replays {
             let missing = self.shown_path().filter(|_| self.queue_tab).map(|p| file_name(p));
             view.set_selected(missing.is_some());
             view.set_playable(false);
-            view.set_still(false);
+            view.set_file(Default::default());
             if let Some(file) = missing {
                 for set in [ReplaysView::set_right_name, ReplaysView::set_played, ReplaysView::set_result, ReplaysView::set_length] {
                     set(&view, Default::default());
@@ -661,8 +669,9 @@ impl Replays {
             self.ask_for_content(&shell.games, &game, here, &entry);
         }
         let on = self.ready_for(&shell.games, &game, &ready, here, &entry);
-        let when = played(&view, entry.when);
+        let when = played(&shell.i18n, entry.when);
         view.set_selected(true);
+        view.set_file(if reason.is_none() { key_of(&entry.path).into() } else { Default::default() });
         view.set_playable(reason.is_none() && entry.read.is_ok() && on.is_some());
         view.set_played(format!("{} · {}", when.full, when.time).into());
         view.set_reason(reason.as_ref().map(|r| r.line(&ui)).unwrap_or_default().into());
@@ -671,8 +680,8 @@ impl Replays {
             Ok(s) => {
                 if reason.is_none() {
                     length = clock(time_of(s.ticks as u64), false);
-                    if let Some(Ok(outcome)) = self.library.played(&entry) {
-                        let (how, won, lost) = score(outcome, s.info.side);
+                    if let Some(Ok(seen)) = self.library.played(&entry) {
+                        let (how, won, lost) = score(&seen.outcome, s.info.side);
                         tone = how;
                         result = view.invoke_result_of(how, won, lost).into();
                     }
@@ -687,22 +696,56 @@ impl Replays {
         view.set_result(result.into());
         view.set_result_tone(tone);
         view.set_length(length.into());
-        // Its still: the one made, or asked for now. Until its own is there the box is empty: the still of the
-        // replay selected before is another replay's picture, however short the wait.
-        let made = self.still.frame.as_ref().is_some_and(|(path, _)| *path == entry.path);
-        match (&entry.read, &on) {
-            (Ok(s), Some(on)) if reason.is_none() => {
-                if !made && self.still.asked.as_ref() != Some(&entry.path) {
-                    self.still.asked = Some(entry.path.clone());
-                    let enhancements = shell.settings.enhancements();
-                    let font = on.loaded.font_in(shell.i18n.code).filter(|_| enhancements.wants_font());
-                    let look = Look { graphics: on.graphics(shell.i18n.code), enhancements, font };
-                    self.library.still(&entry, s.info.side, on.content(), look);
+    }
+
+    /// The pictures the tiles in view asked for since the last frame, asked of the thread: a still once its replay was
+    /// played out (it asks again then).
+    fn ask_pictures(&mut self, shell: &Shell) {
+        let Some((game, ready)) = shell.ready() else { return };
+        let enhancements = shell.settings.enhancements();
+        let look = format!("{game} {} {enhancements:?}", shell.i18n.code);
+        let ui = shell.ui();
+        let view = ui.global::<ReplaysView>();
+        if self.tiles.borrow_mut().look(look, shell.redrawn_chips()) {
+            // (Whose faces they are, said again.)
+            for entry in &self.library.entries {
+                if let (Ok(s), Some(Ok(seen))) = (&entry.read, self.library.played(entry)) {
+                    self.tiles.borrow_mut().played(&key_of(&entry.path), seen, s.info.side);
                 }
-                view.set_still(made);
             }
-            _ => view.set_still(false),
+            self.pictures_changed(&view);
         }
+        view.set_still(self.tiles.borrow().has(&view.get_file()));
+        let (stills, faces) = self.tiles.borrow_mut().wanted();
+        if stills.is_empty() && faces.is_empty() {
+            return;
+        }
+        let here = ready.content().series();
+        let find = |entries: &[Entry], file: &str| entries.iter().find(|e| key_of(&e.path) == *file).cloned();
+        for file in stills {
+            let Some(entry) = find(&self.library.entries, &file) else { continue };
+            let (Ok(s), Some(Ok(seen))) = (&entry.read, self.library.played(&entry)) else { continue };
+            let moment = seen.moment;
+            let Some(on) = self.ready_for(&shell.games, &game, &ready, here, &entry) else { continue };
+            let font = on.loaded.font_in(shell.i18n.code).filter(|_| enhancements.wants_font());
+            let look = Look { graphics: on.graphics(shell.i18n.code), enhancements, font, language: shell.i18n.code };
+            self.library.still(&entry, s.info.side, moment, on.content(), look);
+            self.tiles.borrow_mut().asked(file);
+        }
+        let Some(kit) = crate::builds::kit_of(&game, &ready) else { return };
+        for (of, file) in faces {
+            let Some(entry) = find(&self.library.entries, &file) else { continue };
+            let Some(on) = self.ready_for(&shell.games, &game, &ready, here, &entry) else { continue };
+            let with = Faces { portraits: kit.pictures.portraits().clone(), graphics: std::sync::Arc::new(on.loaded.graphics.game_graphics()), content: on.content().clone() };
+            self.library.face(of.clone(), with);
+            self.tiles.borrow_mut().asked_face(of);
+        }
+    }
+
+    /// The tiles ask for their pictures again.
+    fn pictures_changed(&self, view: &ReplaysView) {
+        let turn = self.tiles.borrow_mut().next();
+        view.set_pictures(turn);
     }
 
     /// What the thread found since the last frame.
@@ -712,22 +755,18 @@ impl Replays {
             return;
         }
         let listing = shown && self.watching.is_none();
-        let (mut refill, mut played) = (false, Vec::new());
+        let (mut refill, mut pictures, mut played) = (false, false, Vec::new());
         for found in found {
             match found {
                 Found::Listed => refill = true,
                 Found::Played(path) => played.push(path),
-                Found::Still(path, frame) => {
-                    if self.still.asked.as_ref() == Some(&path) {
-                        self.still.asked = None;
-                    }
-                    if self.shown_path() == Some(&path) {
-                        self.still.frame = frame.map(|f| (path, f));
-                        self.still.surface.stale = true;
-                        if listing {
-                            shell.ui().global::<ReplaysView>().set_still(self.still.frame.is_some());
-                        }
-                    }
+                Found::Still(path, picture) => {
+                    self.tiles.borrow_mut().made(key_of(&path), picture);
+                    pictures = true;
+                }
+                Found::Face(of, picture) => {
+                    self.tiles.borrow_mut().made_face(of, picture);
+                    pictures = true;
                 }
             }
         }
@@ -745,6 +784,9 @@ impl Replays {
                 }
             }
         }
+        if pictures || !played.is_empty() {
+            self.pictures_changed(&shell.ui().global::<ReplaysView>());
+        }
     }
 
     /// The row of the replay at `path` again (it was played out), and the panel beside the list if it is the
@@ -754,7 +796,8 @@ impl Replays {
         let Some(at) = self.rows.iter().position(|&i| self.library.entries[i].path == *path) else { return };
         let entry = self.library.entries[self.rows[at]].clone();
         let here = ready.content().series();
-        let row = self.row(shell, &game, &entry, here);
+        let mut row = self.row(shell, &game, &entry, here);
+        row.heading = self.model.row_data(at).unwrap_or_default().heading;
         self.model.set_row_data(at, row);
         if !self.queue_tab && self.selected.as_deref() == Some(path) {
             self.show_selected(shell);
@@ -848,7 +891,6 @@ impl Replays {
         if !self.queue_tab {
             self.selected = Some(played);
         }
-        self.still.surface.refresh();
         self.fill(shell);
         if !self.queue_tab
             && let Some(at) = self.selected.as_ref().and_then(|path| self.rows.iter().position(|&i| self.library.entries[i].path == *path))
@@ -1092,6 +1134,22 @@ impl Replays {
         shell.pick_split(Control::WatchMore, sheet as i32, [&Key::new(watch, 0), &Key::new(arrow, 0)], words);
     }
 
+    /// What the ⋯ under the tiles has: what isn't beside it.
+    fn more_actions() -> Vec<Control> {
+        if SHOWS_FILES { vec![Control::ReplayExport, Control::Delete] } else { vec![Control::Delete] }
+    }
+
+    fn open_more_actions(&mut self, shell: &mut Shell) {
+        if self.queue_tab || self.selected.is_none() {
+            return shell.sound.play(Cue::Refused);
+        }
+        let ui = shell.ui();
+        let view = ui.global::<ReplaysView>();
+        let actions = Self::more_actions();
+        let words = actions.iter().map(|a| if *a == Control::Delete { view.get_delete() } else { view.get_replay_word() }.to_string()).collect();
+        shell.pick_menu(Control::More, 0, &Key::new(Control::More, 0), words, Some(actions.len() - 1));
+    }
+
     /// A choice of the menu, by its place in it (a name flies from the row it was opened on).
     fn menu_chosen(&mut self, shell: &mut Shell, choice: i32) {
         let from = match (self.queue_tab, self.selected.as_ref()) {
@@ -1221,7 +1279,7 @@ impl Replays {
         let Some(entry) = self.selected().cloned() else { return };
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        let when = played(&view, entry.when);
+        let when = played(&shell.i18n, entry.when);
         let who = match &entry.read {
             Ok(s) => view.invoke_versus(name(&view, &s.info, s.info.side).into(), name(&view, &s.info, s.info.side ^ 1).into()).to_string(),
             Err(_) => entry.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -1236,7 +1294,7 @@ impl Replays {
         });
     }
 
-    /// The actions of the panel beside the list, or of a phone's sheet: the replay's, or the queue entry's.
+    /// The actions under the tiles, or of a phone's sheet: the replay's, or the queue entry's.
     fn act(&mut self, shell: &mut Shell, what: Control) {
         match what {
             Control::WatchFrom => return self.watch_queue(shell, self.queue_chosen),
@@ -1276,6 +1334,7 @@ impl Replays {
             },
             Control::Delete => self.ask_delete(shell),
             Control::WatchMore => self.open_watch_menu(shell, self.sheet),
+            Control::More => self.open_more_actions(shell),
             _ => {}
         }
     }
@@ -1381,10 +1440,7 @@ impl Screen for Replays {
     }
 
     fn show(&mut self, shell: &mut Shell) {
-        // The game or the language may have changed under it: the stills are drawn anew.
-        self.still.frame = None;
-        self.still.asked = None;
-        self.still.text = shell.ready().and_then(|(_, ready)| ready.loaded.font_in(shell.i18n.code).filter(|_| shell.settings.enhancements().wants_font())).map(TextRenderer::new);
+        Tiles::connect(&self.tiles, &shell.ui().global::<ReplaysView>());
         if let Some(w) = &mut self.watching {
             // (The viewer's keys are its own, `claim`'s: it shows no cursor but over its export mode and what opens
             // over it.)
@@ -1604,6 +1660,11 @@ impl Screen for Replays {
                 let from = if index == 1 { (Control::SheetWatchMore, 0) } else { (Control::WatchMore, 0) };
                 self.enqueue(shell, choice == 1, from);
             }
+            (None, Control::More) => {
+                if let Some(action) = usize::try_from(choice).ok().and_then(|at| Self::more_actions().get(at).copied()) {
+                    self.act(shell, action);
+                }
+            }
             // The menu of the replay or the queue entry shown beside the list, by a right click on a row (the press
             // chose it first).
             (None, Control::ReplayMenu) => self.menu_chosen(shell, choice),
@@ -1652,20 +1713,6 @@ impl Screen for Replays {
             self.selected = Some(path);
             shell.ui().global::<ReplaysView>().set_chosen(index);
             self.show_selected(shell);
-        }
-    }
-
-    /// Right from the list goes to the chosen replay's pane, its first button that can be pressed (the pane's other
-    /// controls are far below the row, and the All/Online switch over the list nearer by place).
-    fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
-        let list = shell.nav.focused().map(|k| k.id);
-        if action != Action::Right || self.watching.is_some() || shell.scale.phone {
-            return false;
-        }
-        match list {
-            Some(Control::List) => shell.nav.focus_first(&shell.ui(), &[Control::Watch, Control::WatchMore, Control::Export, Control::File, Control::ReplayExport, Control::Delete]),
-            Some(Control::Queue) => shell.nav.focus_first(&shell.ui(), &[Control::WatchFrom, Control::MoveUp, Control::MoveDown, Control::Remove]),
-            _ => false,
         }
     }
 
@@ -1933,17 +1980,7 @@ impl Screen for Replays {
                 shell.fail(error);
             }
         }
-        // The selected replay's still, where its box is on screen.
-        let shown_path = self.shown_path().cloned();
-        let Still { surface, frame, text, .. } = &mut self.still;
-        if let Some((path, frame)) = frame
-            && shown_path.as_ref() == Some(&*path)
-            && (!shell.scale.phone || self.sheet)
-        {
-            shell.show_surface(surface, false, |_, buffer, width, height| {
-                nettai_render::present::present(frame, text.as_mut(), buffer, width, height);
-            });
-        }
+        self.ask_pictures(shell);
     }
 }
 

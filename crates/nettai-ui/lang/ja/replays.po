@@ -111,51 +111,6 @@ msgstr "1P"
 msgid "P2"
 msgstr "2P"
 
-# ---- Dates: a month's short name, a day of a month ({0} the month, {1} the day), and with its year ({2}) ----
-
-msgid "Jan"
-msgstr "1月"
-
-msgid "Feb"
-msgstr "2月"
-
-msgid "Mar"
-msgstr "3月"
-
-msgid "Apr"
-msgstr "4月"
-
-msgid "May"
-msgstr "5月"
-
-msgid "Jun"
-msgstr "6月"
-
-msgid "Jul"
-msgstr "7月"
-
-msgid "Aug"
-msgstr "8月"
-
-msgid "Sep"
-msgstr "9月"
-
-msgid "Oct"
-msgstr "10月"
-
-msgid "Nov"
-msgstr "11月"
-
-msgid "Dec"
-msgstr "12月"
-
-msgctxt "date"
-msgid "{0} {1}"
-msgstr "{0}{1}日"
-
-msgctxt "date"
-msgid "{0} {1}, {2}"
-msgstr "{2}年{0}{1}日"
 
 # ---- How a set went: a row's letter with the rounds won and lost, and the same in words ----
 

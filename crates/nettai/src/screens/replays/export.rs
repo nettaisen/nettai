@@ -336,7 +336,7 @@ impl Export {
         let view = ui.global::<ReplaysView>();
         let folder = shell.settings.remembered.get(FOLDER).map(PathBuf::from).unwrap_or_else(|| videos().join("nettai"));
         let info = &self.summary.info;
-        let mut stem = file_safe(&format!("{} {}", played(&view, info.when).file, name(&view, info, info.side ^ 1)));
+        let mut stem = file_safe(&format!("{} {}", played(&shell.i18n, info.when).file, name(&view, info, info.side ^ 1)));
         match self.part() {
             Some(0) => {}
             Some(round) => stem.push_str(&format!(" round {round}")),

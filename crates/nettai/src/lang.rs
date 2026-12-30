@@ -9,6 +9,12 @@
 
 pub use nettai_ui::LANGUAGES;
 
+use icu_calendar::{Date, Gregorian};
+use icu_datetime::FixedCalendarDateTimeFormatter;
+use icu_datetime::fieldsets::{MD, YMD};
+use icu_experimental::relativetime::options::Numeric;
+use icu_experimental::relativetime::{RelativeTimeFormatter, RelativeTimeFormatterOptions};
+
 /// The pseudo-locale's code.
 pub const PSEUDO: &str = "pseudo";
 
@@ -63,6 +69,9 @@ pub struct I18n {
     language: icu_locale_core::LanguageIdentifier,
     caps: icu_casemap::CaseMapperBorrowed<'static>,
     lists: icu_list::ListFormatter,
+    days: FixedCalendarDateTimeFormatter<Gregorian, MD>,
+    full_days: FixedCalendarDateTimeFormatter<Gregorian, YMD>,
+    ago: RelativeTimeFormatter,
 }
 
 impl I18n {
@@ -74,7 +83,13 @@ impl I18n {
         let narrow = ListFormatterOptions::default().with_length(ListLength::Narrow);
         // (The data built in has every language's lists, and the one every language shares under them.)
         let lists = icu_list::ListFormatter::try_new_and((&language).into(), narrow).expect("the lists' data is built in");
-        I18n { code, language, caps: icu_casemap::CaseMapper::new(), lists }
+        let days = FixedCalendarDateTimeFormatter::try_new((&language).into(), MD::medium()).expect("the days' data is built in");
+        let full_days = FixedCalendarDateTimeFormatter::try_new((&language).into(), YMD::medium()).expect("the days' data is built in");
+        // (With the language's own word where it has one: "yesterday", not "1 day ago".)
+        let mut words = RelativeTimeFormatterOptions::default();
+        words.numeric = Numeric::Auto;
+        let ago = RelativeTimeFormatter::try_new_long_day((&language).into(), words).expect("the days' words are built in");
+        I18n { code, language, caps: icu_casemap::CaseMapper::new(), lists, days, full_days, ago }
     }
 
     /// `text` in capitals by the language's rules (Unicode's: a Turkish or an Azeri i is İ, a Lithuanian i keeps its
@@ -89,6 +104,26 @@ impl I18n {
     pub fn list<S: AsRef<str>>(&self, items: &[S]) -> String {
         self.lists.format(items.iter().map(AsRef::as_ref)).to_string()
     }
+
+    /// The day of `date` ("Oct 11", "10/11").
+    pub fn day(&self, date: chrono::NaiveDate) -> String {
+        gregorian(date).map(|d| self.days.format(&d).to_string()).unwrap_or_default()
+    }
+
+    /// The day of `date` with its year ("Oct 11, 2026", "2026/10/11").
+    pub fn full_day(&self, date: chrono::NaiveDate) -> String {
+        gregorian(date).map(|d| self.full_days.format(&d).to_string()).unwrap_or_default()
+    }
+
+    /// The day `days` before today in words ("today", "yesterday").
+    pub fn days_ago(&self, days: u32) -> String {
+        self.ago.format((-i64::from(days)).into()).to_string()
+    }
+}
+
+fn gregorian(date: chrono::NaiveDate) -> Option<Date<Gregorian>> {
+    use chrono::Datelike;
+    Date::try_new_gregorian(date.year(), date.month() as u8, date.day() as u8).ok()
 }
 
 /// Show the app in the language `code`: its rules made (`I18n`) and given to the UI's `I18n`, then its
@@ -213,6 +248,21 @@ mod tests {
         assert_eq!(en.list(&["Cannon"]), "Cannon");
         assert_eq!(ja.list::<&str>(&[]), "");
         assert_eq!(en.upper(&en.list(&["Show", "file"])), "SHOW, FILE", "one language's rules, for both");
+    }
+
+    /// Days as the language writes them, and its words for today and yesterday.
+    #[test]
+    fn days_by_the_language() {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 10, 11).unwrap();
+        let said = |code| {
+            let i = I18n::new(code);
+            [i.day(date), i.full_day(date), i.days_ago(0), i.days_ago(1)]
+        };
+        assert_eq!(said("en"), ["Oct 11", "Oct 11, 2026", "today", "yesterday"]);
+        assert_eq!(said("ja"), ["10/11", "2026/10/11", "今日", "昨日"]);
+        assert_eq!(said("zh-Hans"), ["10月11日", "2026年10月11日", "今天", "昨天"]);
+        assert_eq!(said("zh-Hant"), ["10月11日", "2026年10月11日", "今天", "昨天"]);
+        said(PSEUDO);
     }
 
     /// The pseudo-locale is bundled, and no player meets it: the list leaves it out unless it is the one shown,

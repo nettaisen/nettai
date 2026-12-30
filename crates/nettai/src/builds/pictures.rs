@@ -245,6 +245,10 @@ impl Pictures {
         }
     }
 
+    pub fn portraits(&self) -> &Arc<Portraits> {
+        &self.portraits
+    }
+
     /// A chip's 16x16 icon.
     pub fn icon(&self, chip: ChipHandle) -> slint::Image {
         kept(&self.icons, Some(chip), || pictures::chip_icon(&self.graphics.view(), self.ready.content(), chip))

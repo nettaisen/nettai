@@ -277,8 +277,8 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| self::shot(add, lang, size, name, Pair::None, Also::Nothing);
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
     let focus = |id: Control, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
-    // (A choice of the replay's menu, by its place: 1 ADD TO QUEUE, 2 PLAY NEXT.)
-    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::More, 0, choice))) };
+    // (A choice of WATCH's arrow's menu, by its place: 0 ADD TO QUEUE, 1 PLAY NEXT.)
+    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::WatchMore, 0, choice))) };
     arrive(add);
     // The queue, empty from a pass before; and a copy of the newest replay, which sorts first.
     add(
@@ -307,16 +307,16 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         shot(add, "queue-replay-sheet");
         add(SETTLE, act(Action::Back));
     } else {
-        add(SETTLE, activate(Control::More, 0));
+        add(SETTLE, activate(Control::WatchMore, 0));
         shot(add, "queue-replay-menu");
         add(SETTLE, act(Action::Back));
     }
     for row in 0..4 {
         add(SETTLE, focus(Control::List, row));
-        add(SETTLE, menu(1));
+        add(SETTLE, menu(0));
     }
     add(SETTLE, focus(Control::List, 5));
-    add(SETTLE, menu(2));
+    add(SETTLE, menu(1));
     // (The copy goes: its entry is missing.)
     add(
         SETTLE,
@@ -792,7 +792,7 @@ fn delete(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::replays::{Found, Library};
+    use crate::replays::{Found, Library, Seen};
     use nettai_frontend::replay::{ReadError, Refused};
 
     /// Take what the library's thread finds until `enough` says so of all it found (a minute at the most).
@@ -862,9 +862,9 @@ mod tests {
         }
         wait(&mut library, |found| found.iter().filter(|f| matches!(f, Found::Played(_))).count() == 3);
         let played = |at: usize| library.played(&entries[at]).unwrap();
-        assert!(matches!(played(1), Ok(out) if out.ticks == 600 && out.diverged.is_none() && out.result.is_none()), "{:?}", played(1));
+        assert!(matches!(played(1), Ok(Seen { outcome: out, .. }) if out.ticks == 600 && out.diverged.is_none() && out.result.is_none()), "{:?}", played(1));
         assert!(matches!(played(2), Err(Refused::OtherVersion(_))), "{:?}", played(2));
-        assert!(matches!(played(3), Ok(out) if out.ticks == 900 && out.diverged.is_none()), "{:?}", played(3));
+        assert!(matches!(played(3), Ok(Seen { outcome: out, .. }) if out.ticks == 900 && out.diverged.is_none()), "{:?}", played(3));
         assert!(library.played(&entries[0]).is_none());
         // (The two played out are kept, the refused one isn't.)
         kept(&cache, &[&entries[1], &entries[3]]);
@@ -882,13 +882,71 @@ mod tests {
             again.play(entry, &content, hash);
         }
         wait(&mut again, |found| found.iter().filter(|f| matches!(f, Found::Played(_))).count() == 3);
-        assert!(matches!(again.played(&entries[1]), Some(Ok(out)) if out.ticks == 600));
+        assert!(matches!(again.played(&entries[1]), Some(Ok(seen)) if seen.outcome.ticks == 600));
         assert!(matches!(again.played(&entries[2]), Some(Err(Refused::OtherVersion(_)))));
-        assert!(matches!(again.played(&entries[3]), Some(Ok(out)) if out.ticks == 900));
+        assert!(matches!(again.played(&entries[3]), Some(Ok(seen)) if seen.outcome.ticks == 900));
         // (The changed file's new outcome in the old one's place.)
         kept(&cache, &[&entries[1], &entries[3]]);
         eprintln!("the second listing's three answered in {:.2?}", began.elapsed());
         let _ = nettai_files::remove_dir_all(&dir);
+    }
+
+    /// What a tile's pictures take, on a recorded set of a few minutes, and the pictures themselves in the folder
+    /// `NETTAI_TILES` names (`cargo test --release -p nettai --features tour --lib -- --ignored a_tiles_pictures
+    /// --nocapture`). Not run unless asked: it loads the game from its ROMs.
+    #[test]
+    #[ignore]
+    fn a_tiles_pictures() {
+        use crate::replays::{FaceOf, Faces, Look};
+        use nettai_frontend::game;
+        let out = std::path::PathBuf::from(std::env::var("NETTAI_TILES").expect("NETTAI_TILES: where the pictures go"));
+        nettai_files::create_dir_all(&out).unwrap();
+        let loaded = game::load("exe6", &game::Options::default()).unwrap();
+        let content = loaded.game.content.clone();
+        let mut library = Library::default();
+        for seed in [7, 8, 9] {
+            let replay = record(&content, "exe6", seed, 12_000).unwrap();
+            nettai_files::write(out.join(format!("{seed}.nettaireplay")), written(&replay, &Info { when: seed as u64, ..Info::of(MatchKind::Online, 0) }, None)).unwrap();
+        }
+        library.list(&out);
+        wait(&mut library, |found| found.iter().any(|f| matches!(f, Found::Listed)));
+        let portraits = std::sync::Arc::new(crate::builds::portraits::Portraits::new(&loaded.game));
+        let faces = Faces { portraits, graphics: std::sync::Arc::new(loaded.graphics.game_graphics()), content: content.clone() };
+        let picture = |library: &mut Library| loop {
+            let found = library.poll().into_iter().find_map(|f| match f {
+                Found::Still(_, i) | Found::Face(_, i) => Some(i),
+                _ => None,
+            });
+            if let Some(i) = found {
+                break i.expect("a picture");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        };
+        let save = |name: String, i: nettai_render::pictures::Image| {
+            let mut encoder = png::Encoder::new(std::fs::File::create(out.join(name)).unwrap(), i.width, i.height);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.write_header().unwrap().write_image_data(&i.rgba).unwrap();
+        };
+        for entry in library.entries.clone() {
+            let name = entry.path.file_stem().unwrap().to_string_lossy().into_owned();
+            let began = web_time::Instant::now();
+            library.play(&entry, &content, content.hash().0);
+            wait(&mut library, |found| found.iter().any(|f| matches!(f, Found::Played(_))));
+            let (played, began) = (began.elapsed(), web_time::Instant::now());
+            let seen = library.played(&entry).unwrap().as_ref().unwrap().clone();
+            let enhancements = crate::settings::Settings::default().enhancements();
+            let look = Look { graphics: loaded.graphics.clone(), enhancements, font: loaded.font_in("en"), language: "en" };
+            library.still(&entry, 0, seen.moment, &content, look);
+            let still = picture(&mut library);
+            eprintln!("{name}: {} ticks played out in {played:.2?}; its still, at {}, in {:.2?}; {:?} {:?}", seen.outcome.ticks, seen.moment, began.elapsed(), seen.navis, seen.forms);
+            save(format!("{name}.png"), still);
+            for (side, left) in [(0, true), (1, false)] {
+                for (kind, size) in [("art", Some((208, 116))), ("own", None)] {
+                    library.face(FaceOf { navi: seen.navis[side].clone(), form: seen.forms[side].clone(), size, left }, faces.clone());
+                    save(format!("{name}-{side}-{kind}.png"), picture(&mut library));
+                }
+            }
+        }
     }
 
     /// A file whose head reads names its game whatever is wrong after it, and is listed with that game's

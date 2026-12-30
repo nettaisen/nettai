@@ -2014,6 +2014,12 @@ Each is settled unless the user changes it.
     window/hp/etc should probably change to that navi immediately right? ... same with cross/beast out/soul unison
     maybe?", and "why does the chaos unison briefly flash to the regular unison?": the game's own look of it comes 20
     ticks after its form. With no chip left the next chip's button is gone ("just not be visible at all").
+117. **The replays are tiles** (2026-12-29; it replaces the list with a panel beside it). Of ten mockups the user said "build
+    J": a grid of stills with both players' faces, each day's first tile under the day's name ("i liked the grouping by
+    date"), and the actions on a line under it. The faces are the Cross, soul or beast each fought in, not the navi ("most
+    people will play megaman"). The still is of the replay's hardest hit. The numbers stand upright in their own column (a
+    slanted edge that moved them was "awful"). The day is today's or yesterday's word, else the date. The tabs show only
+    while the queue holds something; the queue's entries are tiles too, with no days.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2605,15 +2611,16 @@ DUPLICATE and DELETE.
   with the one it replaces. On a phone the partners have the page, and one tapped opens the navis and programs as a sheet.
 
 ### Replays
-- **The tabs:** REPLAYS and QUEUE (§2.91) over the list.
-- **The list:** All, Online (and Training only if training is ever recorded) and a search by opponent; rows of the
-  date, the opponent, the score, the length; beside it the selected replay with WATCH and its arrow (ADD TO QUEUE,
-  PLAY NEXT: §2.92), EXPORT VIDEO, SHOW FILE and, apart, DELETE; a right click on a row opens its menu
-  (WATCH, ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY, DELETE). IMPORT is at the search's right,
-  and EXPORT REPLAY at the panel's foot (docs/app.md §16, "Replays in and out"). No build names (§2.16). A click chooses a replay and doesn't start it (the user: "clicking on a replay
-  shouldn't automatically start it"); WATCH, Enter or the pad's A watches that one replay.
+- **The tabs:** REPLAYS and QUEUE (§2.91) over the tiles, while the queue holds something.
+- **The list** (§2.117): All, Online (and Training only if training is ever recorded), a search by opponent and IMPORT;
+  tiles of a still, the length, both faces, the opponent, the time and the rounds, under each day's name; under them, for
+  the selected replay, WATCH and its arrow (ADD TO QUEUE, PLAY NEXT: §2.92), EXPORT VIDEO, SHOW FILE and ⋯ (EXPORT REPLAY
+  and, apart, DELETE: docs/app.md §16, "Replays in and out"); a right click on a tile opens its menu (WATCH, ADD TO QUEUE,
+  PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY, DELETE). No build names (§2.16). A click chooses a replay and doesn't
+  start it (the user: "clicking on a replay shouldn't automatically start it"); WATCH, Enter or the pad's A watches that one
+  replay. On a phone a tap opens the replay's sheet, with its still and its actions.
 - **The queue:** the play queue, the selected game's, kept while the app runs and never saved (§2.91): WATCH (from
-  its start) and CLEAR over its entries, the list's rows (a missing one says so); beside them the entry chosen with
+  its start) and CLEAR over its entries, the list's rows (a missing one says so); under them, for the entry chosen,
   WATCH FROM HERE, MOVE UP, MOVE DOWN and, apart, REMOVE. It is what is still to watch: a replay leaves it once
   played to its end or skipped, and missing entries are passed by and leave (§2.92).
 - **The viewer:** the picture fills the window (§2.90), and over it, shown while wanted and fading after 2.5 seconds

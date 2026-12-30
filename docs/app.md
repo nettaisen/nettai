@@ -3786,10 +3786,14 @@ its own, started when it first asks something, and takes what the thread found a
   files, fifteen of EXE6's to play out: 77 minutes of sets) took 6 to 20 ms; with nothing kept, their outcomes
   took 29.6 seconds more, and with all of them kept, 28 to 35 ms in all (load average 217 to 243;
   `NETTAI_PLAY_STATS` says both).
-- *The still.* The selected replay's picture is a frame the thread draws a moment into its first fight, shown
-  through the screen's `Picture` as any picture is (§1): a whole multiple of the frame, the text at the
-  window's resolution. The box is empty until the selected replay's own still has come: a still is never shown
-  beside another replay than its own.
+- *The tiles' pictures* (`screens/replays/tiles.rs`). Playing a replay out also gives what its tile shows
+  (`replays::Seen`): each side's navi, the form it fought in the longest but the one it began in, and the tick of its
+  still, a little after the hardest hit. All of it is kept with the outcome. The UI asks for a tile's still and faces
+  as it draws them (`ReplaysView.picture`, `face`), so only those in view are made, the last asked for first and before
+  any playing out; each is an empty picture until it comes, and `ReplaysView.pictures` going up has them asked for again.
+  A still is the replay played to its tick and drawn at three times the original's size. It is kept between runs as a PNG
+  in `replay-stills` beside the outcomes' file (`replays::stills`), named by the file's and the content's hash and what it
+  was drawn with, and goes when its replay does. In memory the stills in view are kept and up to 40 more.
 
 **A replay made on other content** (another minor version of the game's than its
 own) plays on content of the version it was made on, found in the content store or downloaded while it is selected, and the
@@ -3797,16 +3801,18 @@ game loaded on it beside its own (§20). **A replay that can't be played is a ro
 doesn't read (`ReadError`), a replay whose head names another engine, one whose content the store hasn't and its
 game's index doesn't list ("The content this replay was made with isn't available, so it can't be played."), one
 the library refuses as it is played out (`Refused`) and
-one that plays another battle than it recorded each show their sentence in the row, in the error red, in
-place of the opponent, the score and the length (`UserError::of_replay_read`, `of_refusal`: §12), and beside
-the list with WATCH and EXPORT VIDEO unavailable; SHOW FILE, EXPORT REPLAY and DELETE stay. Each is written to the log once.
+one that plays another battle than it recorded each show their sentence in the tile, in the error red, in
+place of the still, the opponent, the rounds and the length (`UserError::of_replay_read`, `of_refusal`: §12), and
+have WATCH and EXPORT VIDEO unavailable; SHOW FILE, EXPORT REPLAY and DELETE stay. Each is written to the log once.
 A file that doesn't read is listed with the replays of the game its head names, where the head reads
 (`nettai_replay::Head::read`: a damaged file), and with every game's
 only where even that doesn't.
 
-**The list** is the selected game's replays, newest first: the date, the opponent (the other player's name;
-`P1` or `P2` where the replay has none), the score as the recorder's (`W 2–1`, `W 10–9` in a set first to ten,
-which the score's column holds; the rounds alone where the set wasn't finished) and the length, each in a column of its own width. The search is by opponent. The filter
+**The list** is the selected game's replays, newest first, a tile each (tayne's `GridView`; docs/design/app-ui.md
+§2.117), each day's first under the day's name: the still with the length and the two faces over it, the recorder's at the
+left; under it the opponent (the other player's name; `P1` or `P2` where the replay has none), the time and the rounds as
+the recorder's, in the result's color. The days are CLDR's, by ICU (`I18n::day`, `full_day`, `days_ago`): no catalog
+has a month or a date's pattern. The search is by opponent. The filter
 between All and Online is there only while the game has replays of both kinds. Enter on a row watches it (a click chooses it
 and no more: WATCH starts it), E (and EXPORT VIDEO, the pad's north button, a row's menu's) opens it in the viewer's
 export mode (below), Delete asks once (Cancel focused) and removes the file. On a phone a tap on a row opens the
@@ -3816,7 +3822,7 @@ VIDEO, SHOW FILE, DELETE). No build's name is anywhere: a replay has none. WATCH
 `sheet.watch-more`) opens the other ways to watch the replay, ADD TO QUEUE and PLAY NEXT, in a menu
 under the two from WATCH's left edge (`Shell::pick_split`: `pick_menu`'s list, as wide as the pair or its 200,
 whichever is more; on a phone the picker's sheet); its choice is heard as `watch-more`'s (index 1 from the sheet).
-The panel has no ⋯: what it would hold is on the panel already. A right click on a row (`row-menu`, whose press
+The buttons are on a line under the tiles, with a ⋯ of what isn't beside it (EXPORT REPLAY and, apart, DELETE). A right click on a row (`row-menu`, whose press
 focused it first; `Shell::pick_menu`, Play's builds' kind, heard as `replay-menu`) opens the replay's menu: WATCH,
 ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE (`MenuAction`); one that doesn't
 play has SHOW FILE, EXPORT REPLAY and DELETE alone.

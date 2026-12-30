@@ -3,8 +3,9 @@
 //!
 //! Nothing here runs on the frame path. A [`Library`] has a thread of its own, started when it is first asked
 //! something, which lists the folder (each file read and its head, info and length kept: [`Entry`]), plays a
-//! replay out for who won ([`Library::play`]: the library's `play_out`, with no picture or sound) and makes a
-//! still of one ([`Library::still`]). The screen asks, and takes what was found at its next frame
+//! replay out for what a tile says of it ([`Library::play`], [`Seen`]: with no picture or sound), and makes the
+//! tiles' pictures: a still of its moment ([`Library::still`], kept between runs: [`stills`]) and the faces of those
+//! who fought ([`Library::face`]). The screen asks, and takes what was found at its next frame
 //! ([`Library::poll`]). A file that doesn't read is listed with why ([`Entry::read`]), never a failure of the
 //! listing; a replay that isn't played here is told as its outcome ([`Played`]). What playing out gave is kept
 //! between runs ([`cache`]), so that a replay is played out once, not at every start.
@@ -13,15 +14,20 @@
 //! as the menu shows, then handed out one after another.
 
 pub mod cache;
+mod stills;
 
+use crate::builds::portraits::{Portraits, Whose};
 use cache::{Cache, Id};
-use nettai_battle::Content;
+use nettai_battle::{Battle, Content};
 use nettai_battle::battle::mode;
 use nettai_frontend::game::{Graphics, Enhancements};
 use nettai_frontend::replay::{Info, Outcome, ReadError, Refused, Replay};
+use nettai_content_api::{FormHandle, NaviHandle};
 use nettai_frontend::viewer::Viewer;
-use nettai_render::Frame;
-use nettai_render::vfont::VectorFont;
+use nettai_render::figures::{self, Shape};
+use nettai_render::graphics::GameGraphics;
+use nettai_render::pictures::Image;
+use nettai_render::vfont::{TextRenderer, VectorFont};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,8 +37,8 @@ use web_time::{Instant, SystemTime, UNIX_EPOCH};
 /// The replays the reel goes through: the latest few.
 const REEL: usize = 5;
 
-/// The ticks of fighting a still is taken after: a moment into the first fight, not its custom screen.
-const STILL_AFTER: u32 = 150;
+/// How long after the hardest hit a replay's still is of, in ticks: the hit is on the screen then.
+const AFTER_HIT: u32 = 6;
 
 /// The folder the replays are listed from: `crate::paths::replays`. (The screenshot pass has replays of its
 /// own, in its folder's `replays`: its pictures don't depend on what the player has recorded.)
@@ -102,8 +108,37 @@ impl Entry {
 
 type Key = (PathBuf, Stamp);
 
+/// What playing a replay out gave, for its tile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    pub outcome: Outcome,
+    /// Each side's navi, by its key in the content.
+    pub navis: [String; 2],
+    /// The form each side fought in the longest but the one it began in (a Cross, a soul, a beast); none: it took none.
+    pub forms: [Option<String>; 2],
+    /// The tick its still is of: a little after the hardest hit.
+    pub moment: u32,
+}
+
 /// What playing a replay out made: what happened in it, or why it isn't played here.
-pub type Played = Result<Outcome, Refused>;
+pub type Played = Result<Seen, Refused>;
+
+/// What a face is made with: the game's portraits and its own faces.
+#[derive(Clone)]
+pub struct Faces {
+    pub portraits: Arc<Portraits>,
+    pub graphics: Arc<GameGraphics>,
+    pub content: Arc<Content>,
+}
+
+/// A face on a tile: whose, how large in display pixels (none: the game's own is shown), and on which side of it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FaceOf {
+    pub navi: String,
+    pub form: Option<String>,
+    pub size: Option<(u32, u32)>,
+    pub left: bool,
+}
 
 /// What a still is drawn with: the game's graphics in the language shown, and the graphics enhancements the settings
 /// say.
@@ -112,19 +147,31 @@ pub struct Look {
     pub graphics: Graphics,
     pub enhancements: Enhancements,
     pub font: Option<Arc<VectorFont>>,
+    pub language: &'static str,
 }
 
 enum Job {
     List(PathBuf),
     Play(Key, Id, Arc<Content>),
-    Still(Key, u8, Arc<Content>, Box<Look>),
+    Still(Key, StillOf),
+    Face(FaceOf, Box<Faces>),
+}
+
+/// A still to make: of which file on which content, from which side's console, at which tick.
+struct StillOf {
+    id: Id,
+    side: u8,
+    moment: u32,
+    content: Arc<Content>,
+    look: Box<Look>,
 }
 
 enum Told {
     Listed(Vec<Entry>),
     /// What a replay's playing out gave, and whether it was kept from before.
     Played(Key, Played, bool),
-    Still(Key, Option<Box<Frame>>),
+    Still(Key, Option<Image>),
+    Face(FaceOf, Option<Image>),
 }
 
 /// What [`Library::poll`] says was found since the last.
@@ -134,7 +181,9 @@ pub enum Found {
     /// A replay was played out: [`Library::played`] has it.
     Played(PathBuf),
     /// A replay's still (none: it isn't played here).
-    Still(PathBuf, Option<Box<Frame>>),
+    Still(PathBuf, Option<Image>),
+    /// A face (none: there is none of it).
+    Face(FaceOf, Option<Image>),
 }
 
 /// The replays folder as last listed, and what was found of its replays.
@@ -191,10 +240,17 @@ impl Library {
         self.played.get(&(entry.path.clone(), entry.stamp))
     }
 
-    /// Make a still of `entry` from `side`'s console: [`Found::Still`] brings it. One asked for after it is
-    /// made first, and one asked for before it and not yet begun isn't made at all.
-    pub fn still(&mut self, entry: &Entry, side: u8, content: &Arc<Content>, look: Look) {
-        self.ask(Job::Still(entry.key(), side, content.clone(), Box::new(look)));
+    /// Make a still of `entry` from `side`'s console at its `moment`, or take the one kept: [`Found::Still`] brings it.
+    /// Those asked for last are made first.
+    pub fn still(&mut self, entry: &Entry, side: u8, moment: u32, content: &Arc<Content>, look: Look) {
+        let Some(file) = entry.digest else { return };
+        let id = Id { file, content: content.hash().0 };
+        self.ask(Job::Still(entry.key(), StillOf { id, side, moment, content: content.clone(), look: Box::new(look) }));
+    }
+
+    /// Make a face: [`Found::Face`] brings it.
+    pub fn face(&mut self, of: FaceOf, faces: Faces) {
+        self.ask(Job::Face(of, Box::new(faces)));
     }
 
     /// Take what the thread found since the last call.
@@ -223,32 +279,38 @@ impl Library {
                         }
                     }
                 }
-                Told::Still(key, frame) => found.push(Found::Still(key.0, frame)),
+                Told::Still(key, picture) => found.push(Found::Still(key.0, picture)),
+                Told::Face(of, picture) => found.push(Found::Face(of, picture)),
             }
         }
         found
     }
 }
 
-/// The thread: a listing first, then the still asked for last, then the replays to play out, oldest asked
+/// The thread: a listing first, then the faces, then the stills, the last asked for first, then the replays to play out, oldest asked
 /// first. What playing one out gave is kept in `cache_file`'s cache, and one kept is told at once; the cache is
 /// written whenever the thread has nothing to do.
 fn work(jobs: Receiver<Job>, tell: Sender<Told>, cache_file: Option<PathBuf>) {
     let stats = std::env::var_os("NETTAI_PLAY_STATS").is_some();
+    let stills = cache_file.as_deref().map(stills::Stills::beside);
     let mut cache = cache_file.map(Cache::load);
     let mut listing: Option<PathBuf> = None;
-    let mut still: Option<Job> = None;
+    let mut faces: VecDeque<(FaceOf, Box<Faces>)> = VecDeque::new();
+    let mut shots: Vec<(Key, StillOf)> = Vec::new();
     let mut plays: VecDeque<(Key, Id, Arc<Content>)> = VecDeque::new();
     // (What the last listing read: a file as it was then is not read again. None before the first: the cache
     // keeps all it holds until the folder is known.)
     let mut known: Option<HashMap<PathBuf, Entry>> = None;
     loop {
         // What was asked meanwhile; with nothing to do, wait for the next.
-        let idle = listing.is_none() && still.is_none() && plays.is_empty();
+        let idle = listing.is_none() && faces.is_empty() && shots.is_empty() && plays.is_empty();
         if idle {
             if let (Some(cache), Some(known)) = (&mut cache, &known) {
                 let listed: HashSet<u64> = known.values().filter_map(|e| e.digest).collect();
                 cache.save(|file| listed.contains(&file));
+                if let Some(stills) = &stills {
+                    stills.keep(|file| listed.contains(&file));
+                }
             }
         }
         let mut next = if idle { jobs.recv().ok() } else { jobs.try_recv().ok() };
@@ -266,7 +328,11 @@ fn work(jobs: Receiver<Job>, tell: Sender<Told>, cache_file: Option<PathBuf>) {
                     }
                     None => plays.push_back((key, id, content)),
                 },
-                job @ Job::Still(..) => still = Some(job),
+                Job::Still(key, of) => {
+                    shots.retain(|(asked, _)| *asked != key);
+                    shots.push((key, of));
+                }
+                Job::Face(of, with) => faces.push_back((of, with)),
             }
             next = jobs.try_recv().ok();
         }
@@ -280,13 +346,28 @@ fn work(jobs: Receiver<Job>, tell: Sender<Told>, cache_file: Option<PathBuf>) {
             }
             known = Some(entries.iter().map(|e| (e.path.clone(), e.clone())).collect());
             Told::Listed(entries)
-        } else if let Some(Job::Still(key, side, content, look)) = still.take() {
-            let frame = guarded(|| still_of(&key.0, side, &content, &look)).flatten();
-            Told::Still(key, frame.map(Box::new))
+        } else if let Some((of, with)) = faces.pop_front() {
+            let picture = guarded(|| face(&of, &with)).flatten();
+            Told::Face(of, picture)
+        } else if let Some((key, of)) = shots.pop() {
+            let name = stills::name(&of.id, of.side, of.moment, &of.look);
+            let kept = stills.as_ref().and_then(|s| s.read(&name));
+            let began = Instant::now();
+            let picture = kept.or_else(|| {
+                let made = guarded(|| still_of(&key.0, &of)).flatten();
+                if stats {
+                    eprintln!("replays stats: a still at tick {} made in {:.2?}", of.moment, began.elapsed());
+                }
+                if let (Some(stills), Some(picture)) = (&stills, &made) {
+                    stills.write(&of.id, &name, picture);
+                }
+                made
+            });
+            Told::Still(key, picture)
         } else if let Some((key, id, content)) = plays.pop_front() {
             let played = guarded(|| play(&key.0, &content)).unwrap_or_else(|| Err(Refused::BadMatch("playing it out stopped the engine".into())));
-            if let (Some(cache), Ok(outcome)) = (&mut cache, &played) {
-                cache.put(id, outcome.clone());
+            if let (Some(cache), Ok(seen)) = (&mut cache, &played) {
+                cache.put(id, seen.clone());
             }
             Told::Played(key, played, false)
         } else {
@@ -376,21 +457,101 @@ pub fn read(path: &Path) -> Result<Replay, ReadError> {
 
 fn play(path: &Path, content: &Arc<Content>) -> Played {
     let replay = read(path).map_err(|e| Refused::BadMatch(e.to_string()))?;
-    nettai_frontend::replay::play_out(content, &replay)
+    let mut watch = Watch::default();
+    let outcome = nettai_frontend::replay::play_out_with(content, &replay, |b| watch.tick(b))?;
+    let moment = watch.moment(outcome.ticks as u32);
+    let navis = watch.navi.map(|n| n.map(|n| content.defs.navi(n).key.to_string()).unwrap_or_default());
+    let forms = watch.longest().map(|f| f.map(|f| content.defs.form(f).key.to_string()));
+    Ok(Seen { outcome, navis, forms, moment })
 }
 
-/// A picture of the replay at `path` from `side`'s console: a moment into its first fight (or its last tick,
-/// if it has no such moment). None if it isn't played here.
-fn still_of(path: &Path, side: u8, content: &Arc<Content>, look: &Look) -> Option<Frame> {
+/// What is noted of a replay as it is played out: whose faces its tile has and which moment its still is of.
+#[derive(Default)]
+struct Watch {
+    /// The ticks played, the battle's start being none.
+    ticks: Option<u32>,
+    navi: [Option<NaviHandle>; 2],
+    began: [Option<FormHandle>; 2],
+    /// The other forms each side fought in, and for how many ticks.
+    wore: [Vec<(FormHandle, u32)>; 2],
+    hp: [Option<u16>; 2],
+    /// The hardest hit so far: what it took, and its tick.
+    hit: Option<(u16, u32)>,
+    fought: Option<u32>,
+}
+
+impl Watch {
+    fn tick(&mut self, b: &Battle) {
+        let tick = self.ticks.map_or(0, |t| t + 1);
+        self.ticks = Some(tick);
+        let fighting = b.round.mode == mode::FIGHTING;
+        if fighting {
+            self.fought.get_or_insert(tick);
+        }
+        for side in 0..2 {
+            let form = b.stats[side].form;
+            self.navi[side].get_or_insert(b.stats[side].navi);
+            let began = *self.began[side].get_or_insert(form);
+            if fighting && form != began {
+                match self.wore[side].iter_mut().find(|(f, _)| *f == form) {
+                    Some((_, ticks)) => *ticks += 1,
+                    None => self.wore[side].push((form, 1)),
+                }
+            }
+            // (Between rounds, and as a party's navi leaves the field, there is none to have lost any.)
+            let hp = b.player(side as u8).filter(|_| fighting).map(|r| b.objects.get(r).hp);
+            if let (Some(was), Some(now)) = (self.hp[side], hp)
+                && was.saturating_sub(now) > self.hit.map_or(0, |(most, _)| most)
+            {
+                self.hit = Some((was - now, tick));
+            }
+            self.hp[side] = hp;
+        }
+    }
+
+    fn longest(&self) -> [Option<FormHandle>; 2] {
+        [0, 1].map(|side: usize| self.wore[side].iter().max_by_key(|(_, ticks)| *ticks).map(|(form, _)| *form))
+    }
+
+    /// The tick a still of the replay is of: just after its hardest hit; with none, as its first fight begins.
+    fn moment(&self, ticks: u32) -> u32 {
+        self.hit.map(|(_, tick)| tick + AFTER_HIT).or(self.fought).unwrap_or(ticks).min(ticks)
+    }
+}
+
+/// A still, a frame three times the original's.
+fn still_of(path: &Path, of: &StillOf) -> Option<Image> {
     let replay = read(path).ok()?;
+    let look = &of.look;
     // (A still is a picture at rest: the background where the game puts it.)
     let renderer = look.graphics.renderer(Enhancements { motion: false, ..look.enhancements }, look.font.clone());
-    let mut viewer = Viewer::with(content, &replay, Some(side), renderer, None, None).ok()?;
-    let mut fought = 0;
-    while fought < STILL_AFTER && viewer.step_forward() {
-        fought += (viewer.battle().round.mode == mode::FIGHTING) as u32;
-    }
-    Some(viewer.frame())
+    let mut viewer = Viewer::with(&of.content, &replay, Some(of.side), renderer, None, None).ok()?;
+    while viewer.position() < of.moment && viewer.step_forward() {}
+    let frame = viewer.frame();
+    let (width, height) = (stills::SCALE * nettai_render::compose::WIDTH, stills::SCALE * nettai_render::compose::HEIGHT);
+    let mut buffer = vec![0; width * height];
+    nettai_render::present::present(&frame, look.font.clone().map(TextRenderer::new).as_mut(), &mut buffer, width, height);
+    let rgba = buffer.iter().flat_map(|px| [(px >> 16) as u8, (px >> 8) as u8, *px as u8, 0xFF]).collect();
+    Some(Image { width: width as u32, height: height as u32, rgba })
+}
+
+/// A face: the form's art, else the navi's, looking in from its side of the tile and slanted at its inner end; where the
+/// game's own are shown, or there is no art of either, the game's.
+fn face(of: &FaceOf, with: &Faces) -> Option<Image> {
+    let content = &with.content;
+    let art = of.size.and_then(|(width, height)| {
+        let shape = Shape { width, height, ..Shape::default() };
+        let local = nettai_content_api::keys::local;
+        let art = of.form.as_deref().and_then(|key| with.portraits.get(Whose::Face(local(key)), shape)).or_else(|| with.portraits.get(Whose::NaviFace(local(&of.navi)), shape))?;
+        // (The slant is cut at the left: the left one's as it is mirrored.)
+        let cut = figures::shaped(&figures::mirrored(&art), Shape { slant: height / 3, ..shape });
+        Some(if of.left { figures::mirrored(&cut) } else { cut })
+    });
+    art.or_else(|| {
+        let view = with.graphics.view();
+        let form = of.form.as_deref().map_or_else(|| nettai_match::Side::fresh_stats(content, content.navi_by_key(&of.navi)).starting_form, |key| content.form_by_key(key));
+        nettai_render::pictures::form_face(&view, content, form)
+    })
 }
 
 /// The main menu's reel's source: the player's latest replays of a game, one after another, around from the

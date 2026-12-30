@@ -9,6 +9,7 @@
 //! Only what played to an outcome is kept. A replay that isn't played here is told so before any of it is played
 //! (`nettai_frontend::replay::set_of`), which costs little to find again.
 
+use super::Seen;
 use nettai_battle::BattleResult;
 use nettai_frontend::replay::{ENGINE, End, Outcome};
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ use std::hash::Hasher;
 use std::path::PathBuf;
 
 /// The layout of the file this module writes: one written by another is made again.
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 
 /// What an outcome is kept by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,7 +40,7 @@ pub fn digest(bytes: &[u8]) -> u64 {
 /// The outcomes kept, as read from the file and added to since.
 pub struct Cache {
     path: PathBuf,
-    kept: HashMap<Id, Outcome>,
+    kept: HashMap<Id, Seen>,
     /// Something was added or dropped since the file was read or written.
     changed: bool,
 }
@@ -71,6 +72,14 @@ struct Row {
     diverged: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
+    /// Each side's navi, and the form it fought in (none: the one it began in), by their keys in the content.
+    navis: [String; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    form: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_form: Option<String>,
+    /// The tick its picture is of.
+    moment: u32,
 }
 
 fn result_of(code: u8) -> Option<BattleResult> {
@@ -82,7 +91,9 @@ fn result_of(code: u8) -> Option<BattleResult> {
 const ENDS: [(End, &str); 3] = [(End::Set, "set"), (End::Open, "open"), (End::Cut, "cut")];
 
 impl Row {
-    fn of(id: &Id, o: &Outcome) -> Row {
+    fn of(id: &Id, seen: &Seen) -> Row {
+        let o = &seen.outcome;
+        let [form, other_form] = seen.forms.clone();
         Row {
             file: format!("{:016x}", id.file),
             content: format!("{:016x}", id.content),
@@ -92,11 +103,15 @@ impl Row {
             end: ENDS.iter().find(|(e, _)| *e == o.end).map_or("open", |(_, name)| name).to_string(),
             diverged: o.diverged.clone(),
             stopped: o.stopped.clone(),
+            navis: seen.navis.clone(),
+            form,
+            other_form,
+            moment: seen.moment,
         }
     }
 
     /// The outcome it says, if all of it reads.
-    fn read(self) -> Option<(Id, Outcome)> {
+    fn read(self) -> Option<(Id, Seen)> {
         let hex = |s: &str| u64::from_str_radix(s, 16).ok();
         let id = Id { file: hex(&self.file)?, content: hex(&self.content)? };
         let rounds = self.rounds.iter().map(|&w| (w <= 2).then_some((w < 2).then_some(w))).collect::<Option<Vec<_>>>()?;
@@ -105,7 +120,8 @@ impl Row {
             None => None,
         };
         let end = ENDS.iter().find(|(_, name)| *name == self.end)?.0;
-        Some((id, Outcome { ticks: self.ticks, rounds, result, end, diverged: self.diverged, stopped: self.stopped }))
+        let outcome = Outcome { ticks: self.ticks, rounds, result, end, diverged: self.diverged, stopped: self.stopped };
+        Some((id, Seen { outcome, navis: self.navis, forms: [self.form, self.other_form], moment: self.moment }))
     }
 }
 
@@ -136,14 +152,14 @@ impl Cache {
     }
 
     /// What playing the replay `id` says out gave, if that is kept.
-    pub fn get(&self, id: &Id) -> Option<&Outcome> {
+    pub fn get(&self, id: &Id) -> Option<&Seen> {
         self.kept.get(id)
     }
 
     /// Keep what playing a replay out gave.
-    pub fn put(&mut self, id: Id, outcome: Outcome) {
-        if self.kept.get(&id) != Some(&outcome) {
-            self.kept.insert(id, outcome);
+    pub fn put(&mut self, id: Id, seen: Seen) {
+        if self.kept.get(&id) != Some(&seen) {
+            self.kept.insert(id, seen);
             self.changed = true;
         }
     }
@@ -177,8 +193,9 @@ impl Cache {
 mod tests {
     use super::*;
 
-    fn outcome(ticks: u64) -> Outcome {
-        Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) }
+    fn seen(ticks: u64) -> Seen {
+        let outcome = Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) };
+        Seen { outcome, navis: ["exe6/megaman".into(), "exe6/protoman".into()], forms: [None, Some("exe6/heat_cross".into())], moment: 40 }
     }
 
     /// What was kept reads back as it was, and only what the folder still lists is written; a file that isn't
@@ -191,12 +208,12 @@ mod tests {
         let (a, b, gone) = (Id { file: 1, content: 7 }, Id { file: 2, content: 7 }, Id { file: 3, content: 7 });
         let mut cache = Cache::load(path.clone());
         assert_eq!(cache.len(), 0);
-        cache.put(a, outcome(100));
-        cache.put(b, Outcome { result: None, end: End::Cut, rounds: Vec::new(), diverged: Some("tick 9".into()), stopped: None, ..outcome(5) });
-        cache.put(gone, outcome(1));
+        cache.put(a, seen(100));
+        cache.put(b, Seen { outcome: Outcome { result: None, end: End::Cut, rounds: Vec::new(), diverged: Some("tick 9".into()), stopped: None, ..seen(5).outcome }, ..seen(5) });
+        cache.put(gone, seen(1));
         cache.save(|file| file != 3);
         let back = Cache::load(path.clone());
-        assert_eq!((back.len(), back.get(&a), back.get(&b).map(|o| (o.end, o.diverged.as_deref()))), (2, Some(&outcome(100)), Some((End::Cut, Some("tick 9")))));
+        assert_eq!((back.len(), back.get(&a), back.get(&b).map(|s| (s.outcome.end, s.outcome.diverged.as_deref()))), (2, Some(&seen(100)), Some((End::Cut, Some("tick 9")))));
         assert!(back.get(&gone).is_none() && back.get(&Id { file: 1, content: 8 }).is_none());
         assert!(!nettai_files::exists(dir.join("replays-played.toml.part")));
 
@@ -210,7 +227,7 @@ mod tests {
         nettai_files::write(&path, "not a cache").unwrap();
         let mut again = Cache::load(path.clone());
         assert_eq!(again.len(), 0);
-        again.put(a, outcome(100));
+        again.put(a, seen(100));
         again.save(|_| true);
         assert_eq!(Cache::load(path).len(), 1);
         let _ = nettai_files::remove_dir_all(&dir);
