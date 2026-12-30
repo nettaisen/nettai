@@ -1302,8 +1302,12 @@ pub fn draw<'a>(
     if let Some(tabs) = state.party.as_ref().filter(|_| pieces.own && !over && !hidden && !hide_mugshot) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
-        party::draw(b, graphics, state, &shared.made, tabs, (shift, seat), &mut group);
-        list.insert_at(FRONT_LAYER, 0, group);
+        let items = party::draw(b, graphics, state, &shared.made, tabs, (shift, seat), text, &mut group);
+        let tag = (!items.is_empty()).then(|| text.tag());
+        list.insert_tagged(FRONT_LAYER, 0, group, tag);
+        for item in items {
+            text.push(Plane::Sprite(tag.unwrap_or_default()), item);
+        }
     }
     // The banner block's banner, where no telop lays on it. (The banner's
     // own game's HUD draws it, by its number there.) On a screen of both the
@@ -2124,7 +2128,7 @@ fn count_number(counts: &nettai_assets::letters::CountLetters, n: usize, palette
         _ => 0,
     };
     let glyphs = chars.chars().zip(&d.glyphs).map(|(c, &[gx, gy, gw, gh])| (c, [(gx as i32 + dx) as f32, gy as f32, gw as f32, gh as f32])).collect();
-    let fitted = crate::numbers::Fitted { glyphs, set: crate::numbers::DIGITS.into(), fill: d.fill.iter().map(|&c| color(c)).collect(), rim: d.rim.map(color), shadow: d.shadow.map(color), face: crate::numbers::Face::Digits, ids: Vec::new() };
+    let fitted = crate::numbers::Fitted { glyphs, set: crate::numbers::DIGITS.into(), fill: d.fill.iter().map(|&c| color(c)).collect(), rim: d.rim.map(color), shadow: d.shadow.map(color), face: crate::numbers::Face::Digits, ids: Vec::new(), across: 1.0 };
     Some(TextItem::fitted(fitted, Rect::new(x, y, 16, 16)))
 }
 

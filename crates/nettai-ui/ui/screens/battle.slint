@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, PartyMember, PartyHud } from "../shell.slint";
-import { LinkWarning, DeckView, DeckKind, SwitchPiece, SwitchesLeft, DeckPiece, MicSign, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
+import { LinkWarning, DeckView, DeckPiece, MicSign, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
 import { CrossKey } from "../cross.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
@@ -306,39 +306,6 @@ component Pips inherits Rectangle {
         border-width: i < root.made ? 1px : 0px;
         border-color: Theme.dim;
         background: i < root.made ? transparent : Theme.cursor;
-    }
-}
-
-// The party beside the battle where the deck isn't, on a desktop (a phone's is its pad's: `TouchPad`), and over a
-// replay's picture: the deck's own two switches, with the round's navi changes left under them. The member on the field
-// isn't in it: the battle's own picture shows it. Where it goes is its user's.
-export component PartyStrip inherits Rectangle {
-    in property <PartyHud> party;
-    width: 230px;
-    height: 45px;
-    // (Their size is `deck::Room`'s of the desktop's, and what a head's picture is made for: `party::HEAD`.)
-    for side in 2: SwitchPiece {
-        property <int> at: side == 0 ? root.party.left : root.party.right;
-        property <PartyMember> member: root.party.members[self.at];
-        x: side * 117px;
-        y: 0;
-        width: 113px;
-        height: 36px;
-        item: {
-            kind: DeckKind.switch,
-            picture: self.at < 0 ? @image-url("") : self.member.head.width > 0 ? self.member.head : self.member.face,
-            redrawn: self.at >= 0 && self.member.head.width > 0,
-            value: self.at < 0 ? 0 : self.member.hp,
-            most: self.at < 0 ? 0 : self.member.max-hp,
-            dim: self.at < 0,
-            key: side == 0 ? root.party.left-key : root.party.right-key,
-            pad: side == 0 ? root.party.left-pad : root.party.right-pad,
-        };
-    }
-    SwitchesLeft {
-        y: 39px;
-        height: 6px;
-        item: { kind: DeckKind.switches-left, picked: root.party.switches, uses: root.party.limit };
     }
 }
 
@@ -927,20 +894,6 @@ export component BattleScreen inherits Rectangle {
 
     // (Over the corner, its right edge on the corner's; on a phone, where the picture is short, as near the top
     // as it has to be.)
-    // (The player's party, in a party battle: on a phone its pad's. At the right (the user: "you should show the navi
-    // switcher on the right actually"), left of the connection's corner where that shows. Under the picture where the
-    // window leaves room, else over the frame's last 10 rows, the field's foot under the panels' lip (in a frame taller
-    // than 160 rows, the background under the field): nothing of the battle is there, at any size of window.)
-    property <length> picture-bottom: Shell.picture-y + Shell.picture-height;
-    property <length> foot: Shell.picture-height * 10 / Shell.picture-rows;
-    property <length> strip-right: min(root.width - 16px, Shell.picture-x + Shell.picture-width - 16px);
-    PartyStrip {
-        x: (corner.visible ? min(root.strip-right, corner.x - 12px) : root.strip-right) - self.width;
-        y: root.height - root.picture-bottom >= self.height + 16px || Shell.picture-height <= 0 ? root.height - self.height - 16px : min(root.height - self.height - 4px, root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2));
-        visible: Shell.party.shown && !Shell.party-in-picture && !Theme.phone && !root.overlay && !DeckView.shown;
-        party: Shell.party;
-    }
-
     if Shell.connection-shown && DeckView.shown && Shell.connection-warns && Shell.connection-down < 0: LinkWarning { }
 
     if Shell.connection-shown && DeckView.shown: TouchArea {

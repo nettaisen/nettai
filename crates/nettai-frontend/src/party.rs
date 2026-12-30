@@ -27,6 +27,7 @@
 
 use nettai_battle::Battle;
 use nettai_content_api::NaviHandle;
+use nettai_render::hud::PartyTabs;
 
 /// A member of a party, as the panel shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +154,43 @@ impl Panel {
     /// The member button `button` (0 the left, Y; 1 the right, X) names, if any.
     pub fn member(&self, button: usize) -> Option<u8> {
         self.buttons.get(button).copied().flatten()
+    }
+}
+
+/// What the rules of `b` say side `side`'s setup comes to.
+pub fn overview(b: &Battle, side: u8) -> Option<nettai_match::build::Overview> {
+    let block = b.setup.players[side as usize & 1].rules.clone()?;
+    let side = nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) };
+    nettai_match::build::Checked::of(&b.content, b.content.game(), &side).overview(&b.content, &side)
+}
+
+/// The switches side `side` of `b` may make in a round, as its rules say (none: without a limit).
+pub fn limit(b: &Battle, side: u8) -> Option<u32> {
+    overview(b, side)?.switches
+}
+
+/// A side's partners as the battle's own picture has them ([`PartyTabs`]), followed from tick to tick or frame to
+/// frame: the panel, but for a switch in the fight, which is made there when the emotion window's navi changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tabs {
+    panel: Panel,
+    coming: Option<u8>,
+}
+
+impl Tabs {
+    /// Follow side `side`'s party as `b` has it now.
+    pub fn follow(&mut self, b: &Battle, side: u8) {
+        let view = view(b, side);
+        self.coming = view.as_ref().and_then(|v| v.coming);
+        self.panel.follow(view.map(|v| PartyView { coming: None, ..v }).as_ref());
+    }
+
+    /// What the picture is to show, with the round's limit of switches as `limit` says it, asked only where there are
+    /// partners (none: there are none).
+    pub fn shown(&self, limit: impl FnOnce() -> Option<u32>) -> Option<PartyTabs> {
+        let members = [0, 1].map(|k| self.panel.member(k));
+        let limit = members.iter().any(Option::is_some).then(limit)?;
+        Some(PartyTabs { members, coming: self.coming, limit: limit.map(|l| l.min(u8::MAX as u32) as u8) })
     }
 }
 

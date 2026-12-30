@@ -183,7 +183,7 @@ console, Practice's thumbnails and a video keep the original's 240 by 160. The o
 the original's 240 by 160. A phone held sideways has the whole screen for its picture, the see-through pad over
 it; held upright, the picture's room is the 3:2 box at the top of the screen, over the pad (battle.slint's
 `picture-height`), so the frame grows only to what that box holds (a few rows where the screen's width isn't a
-whole multiple of 240). What the Slint lays by the picture's rows (the party strip over its last 10, the input
+whole multiple of 240). What the Slint lays by the picture's rows (the input
 display under its top 20) has them from `Shell.picture-rows`.
 
 A picture size set (Settings' Video) smaller than what fits is exactly that many times 240 by 160, in the box's
@@ -305,15 +305,9 @@ game's own plays on unheard under a remix, and a remix turned on is run to where
 
 **A party battle's party** (`battle/party.rs`, nettai-frontend's `party`; EXE5 DS's bottom screen, its party panel:
 docs/design/exe5ds-map.md §4.2). Where the player's side has partners, the window shows the party beside the battle, in
-the app's layer (in the battle's picture only as below, where all of it is the game's own): on a
-desktop a strip at the picture's bottom right (the user: "you should show the navi switcher on the right actually"),
-left of the connection's corner where that shows: under the picture where the window leaves room, else over the field's
-foot, the frame's last 10 rows under the panels' lip (in a frame taller than 160 rows, the background under the
-field), where nothing of the battle is drawn: the battle deck's own two switches (`SwitchPiece`, `SwitchesLeft`), 230 by 45,
-each a small plate with the member's head, its control as bound, its HP and a bar of it, and under them the round's navi
-changes left. (With the deck they are the deck's, under the player's plate.) The member on the field isn't in it, the battle's own
-picture shows it. A replay's viewer keeps the shown side's strip at the picture's bottom left, since the other side's
-inset and strip are at its right. On a phone, under MENU, the switches' two buttons of the pad (its bits 14 and 15), each with the member it
+the deck's two switches under the player's plate (`SwitchPiece`, `SwitchesLeft`), or without the deck in the battle's
+own picture (below). The member on the field isn't among them, the battle's own picture shows it. On a phone without the
+deck, under MENU, the switches' two buttons of the pad too (its bits 14 and 15), each with the member it
 names, its face, its HP and a bar of it, and the pips between them. All of it is read from the battle each frame through the frontend (`party::view`: the navi on
 the field's HP its object's, a benched member's its block's; on the custom screen, and after it until the turn's start fields it, the screen's choice: `party::Panel::active`), and the
 round's limit is the build's rules' (`Overview::switches`, asked once of the side's setup). **The navi changes** (the player's word, "Navi change left" and "right", and the overview's stat "Navi changes": the user's; the code's word is switch) are two
@@ -327,24 +321,23 @@ its own sound. The DS's touch on a button repeats while held; a phone's button h
 Practice's dummy on a second pad has no switches. **A navi with two charged moves** (EXE4's twelve others, which have
 no partners) switches between them with the same two controls, in the fight: either asks for the one that isn't on
 (`party::charged_move`, the same request). Its name is on the battle's picture under the HP box, to its own player
-alone; with the deck, on one plate in the two switches' place, and on a phone's pad on one button there. The microphone the DS hears is a button (below). A
-replay's viewer shows the parties too (`screens/replays/viewer.rs`, from the battle it shows; on a desktop): the console
-shown's side's on the field's foot at the picture's left, as a battle's, and the other side's over its picture in the
-corner while that is on; a replay's strips name no controls.
+alone; with the deck, on one plate in the two switches' place, and on a phone's pad on one button there. The microphone the DS hears is a button (below).
 
-**In the game's own picture** (Classic with Sharp HUD off, so with Original graphics; `nettai_render::hud::PartyTabs`,
-crates/nettai-render/src/hud/party.rs): the window has no strip; the partners are drawn in the 240 by 160 picture as the
-game would, the left switch's and then the right's, each a small emotion window under the navi's with its HP under it,
-and after them a column with a light for each switch the round allows (up to five), dark from the top as they are made. (The user: "could you mock
-up what a navi switcher would look like if it was really in the game?", and of the mockups C, then for the lights E3, upright (G1), a row of them being "so long"; the
-nearest thing in EXE5 is a Liberation Mission's Order Points gauge.) A partner on its way in blinks white, one at 0 HP is
-gray, and all are dark with no switch left. They trade places as the emotion window's navi changes, blink and all, so
-their panel doesn't take a switch as soon as it is asked, as the strip's does (`PartyState::tabs`). They go when the
-emotion window does. (They were beside it first, over the "????" of a trap set: the user, "maybe then the party picker
-should go below the emotion window so it doesn't cover up the ???"; and no taller than it must be, since a back row navi's chip
-icons are there.) A replay's
-viewer has them in both its pictures. The battle is drawn with them only where a host sets `HudState::party`: a frame
-comparison's never is.
+**In the game's own picture** (`nettai_render::hud::PartyTabs`, crates/nettai-render/src/hud/party.rs): in Classic (no
+battle deck), whatever the graphics (the user: "classic should always show it, not sharp hud"), the partners are drawn in
+the 240 by 160 picture as the game would, the left switch's and then the right's, each a small emotion window under the
+navi's with its HP under it, and after them a column with a light for each switch the round allows (up to five), dark
+from the top as they are made. With Sharp HUD the HP is in the numbers' font, as the HUD's other numbers are. (The user:
+"could you mock up what a navi switcher would look like if it was really in the game?", and of the mockups C, then for
+the lights E3, upright (G1), a row of them being "so long"; the nearest thing in EXE5 is a Liberation Mission's Order
+Points gauge.) A partner on its way in blinks white, one at 0 HP is gray, and all are dark with no switch left. They
+trade places as the emotion window's navi changes, blink and all, so their panel doesn't take a switch as soon as it is
+asked, as the deck's does (`party::Tabs`). They go when the emotion window does. (They were beside it first, over the
+"????" of a trap set: the user, "maybe then the party picker should go below the emotion window so it doesn't cover up
+the ???"; and no taller than it must be, since a back row navi's chip icons are there.) A replay's viewer has them in
+both its pictures and a video in every one of its own, whatever the graphics: the viewer follows both parties each tick
+and keeps them with the states it seeks from, so a part of a replay has them in their places (`Viewer::set_partners`).
+The battle is drawn with them only where a host asks: a frame comparison's never is.
 
 **The microphone** (EXE5 DS's shout: docs/design/exe5ds-map.md §4.2 and §11). The user: "i dn't want to actually manage
 the mic, just have a button to blow into the mic i guess". No microphone is listened to; a control of the app's own

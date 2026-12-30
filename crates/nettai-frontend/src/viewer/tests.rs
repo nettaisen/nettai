@@ -749,3 +749,61 @@ fn a_preloaded_viewer_is_the_viewer() {
     let five = nettai_match::testing::exe5_content();
     assert!(matches!(crate::replay::set_of(&five, &replay), Err(Refused::OtherGame { .. })));
 }
+
+/// A party's partners are in the pictures where the host asks, each side's in its own; and wherever a seek lands, they
+/// are where playing straight there has them, whatever switches were made on the way.
+#[test]
+fn a_seek_has_the_partners_in_their_places() {
+    use nettai_battle::battle::mode;
+    let content = nettai_match::testing::exe5_content();
+    let folder = "{ chip = \"cannon\", code = \"A\" },".repeat(4) + &"{ chip = \"air_shot\", code = \"*\" },".repeat(4) + &"{ chip = \"attack_10\", code = \"*\" },".repeat(22);
+    let side = |party: &str| format!("navi = \"megaman\"\nfolder = [{folder}]\n{party}\n");
+    let m = format!("game = \"exe5\"\nseed = 7\n[[round]]\n[left]\n{}[right]\n{}", side("party = [{ navi = \"protoman\" }, { navi = \"gyroman\" }]"), side(""));
+    let m = nettai_match::parse(&content, &m).unwrap();
+    // (To the left's partner, then to the right's: neither is where it started.)
+    let mut fought = 0;
+    let (replay, ticks, _) = crate::testing::recorded_match(&content, &m, 7, 900, |b, tick| {
+        fought += (b.round.mode == mode::FIGHTING) as u32;
+        let mut input = if b.round.mode == mode::FIGHTING { PlayerTick::default() } else { crate::driver::bot_tick(b, 0, tick) };
+        input.switch_to = match (b.party[0].switches, fought) {
+            (0, 60..) => Some(1),
+            (1, 300..) => Some(2),
+            _ => None,
+        };
+        input
+    });
+    let mut v = viewer(&content, &replay, 0);
+    v.frame();
+    assert_eq!(v.renderer().hud_state.party, None, "nobody asked");
+    v.set_partners(true);
+    let shown = |v: &mut Viewer| {
+        v.frame();
+        assert_eq!(v.renderer().other_hud.party, None, "the right has no partners");
+        v.renderer().hud_state.party.expect("the left has two")
+    };
+    let mut straight = vec![shown(&mut v)];
+    while v.step_forward() {
+        straight.push(shown(&mut v));
+    }
+    assert_eq!(straight.len() as u64, ticks + 1);
+    let members: Vec<_> = straight.iter().map(|t| t.members).fold(Vec::new(), |mut all, m| {
+        if all.last() != Some(&m) {
+            all.push(m);
+        }
+        all
+    });
+    assert_eq!(members, [[Some(1), Some(2)], [Some(0), Some(2)], [Some(0), Some(1)]]);
+    assert!(straight.iter().any(|t| t.coming == Some(1)) && straight.iter().all(|t| t.limit.is_some()));
+    let mut fresh = viewer(&content, &replay, 0);
+    fresh.set_partners(true);
+    for at in [ticks as u32, 0, 899, 500, 890, 300, 700, 241] {
+        for v in [&mut v, &mut fresh] {
+            v.seek(at);
+            assert_eq!(shown(v), straight[at as usize], "tick {at}");
+        }
+    }
+    // The other console's own picture has the other side's: none, and the left's again after.
+    v.set_view(1);
+    v.frame();
+    assert_eq!((v.renderer().hud_state.party, v.renderer().other_hud.party), (None, Some(straight[241])));
+}

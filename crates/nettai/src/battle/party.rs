@@ -14,16 +14,15 @@
 //! **What is shown** is read from the battle each frame through the frontend (`nettai_frontend::party::view`: the
 //! members, their HP, the member on the field, the switches made), with the panel's two buttons and the round's limit,
 //! which the build's rules say (`Overview::switches`, asked once of the side's setup as the battle first shows a
-//! party). Nothing of it is the simulation's. On the game's own screens with its own HUD (Classic, with Sharp HUD off:
-//! Original graphics) the partners are in the battle's picture, drawn as the game would ([`PartyState::tabs`]), and the
-//! window has no strip of them.
+//! party). Nothing of it is the simulation's. In Classic the partners are in the battle's picture, drawn as the game
+//! would ([`PartyState::tabs`]); with the deck they are the deck's, and on a phone's pad its buttons' too.
 
 use crate::input::Buttons;
 use nettai_frontend::party::{self, Panel};
 use nettai_ui::{PadInput, PartyHud, PartyMember};
 use slint::{ModelRc, VecModel};
 
-/// The size in units of a head on a plate of the strip's (`PartyStrip`), as the deck's plates have it.
+/// The size in units of a head on a plate, as the deck's plates have it.
 pub const HEAD: (f32, f32) = (33.0 * 96.0 / 51.0, 33.0);
 
 /// The pictures of a navi: its face, and its head on a plate (empty: it has none).
@@ -40,25 +39,13 @@ pub fn pictures_of(shell: &crate::shell::Shell, kit: Option<&crate::builds::Kit>
 pub struct PartyState {
     panel: Panel,
     /// The panel as the battle's picture has it: a switch there is made when the emotion window's navi changes.
-    picture: Panel,
+    picture: party::Tabs,
     /// The switches held last frame: a press is one held now and not then.
     held: Buttons,
     /// The round's limit of switches, once asked of the side's setup (none inside: its rules have none).
     limit: Option<Option<u32>>,
     /// What the window was told last.
     shown: Option<PartyHud>,
-}
-
-/// The switches' limit side `side` of `b` plays by, as its rules' overview says it of the side's setup.
-fn limit_of(b: &nettai_battle::Battle, game: &str, side: u8) -> Option<u32> {
-    overview(b, game, side)?.switches
-}
-
-/// What the rules of `b` say side `side`'s setup comes to.
-pub fn overview(b: &nettai_battle::Battle, game: &str, side: u8) -> Option<nettai_match::build::Overview> {
-    let block = b.setup.players[side as usize & 1].rules.clone()?;
-    let side = nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) };
-    nettai_match::build::Checked::of(&b.content, game, &side).overview(&b.content, &side)
 }
 
 impl PartyState {
@@ -87,22 +74,16 @@ impl PartyState {
     }
 
     /// Side `side`'s partners for the battle's own picture, this frame (none: it has none).
-    pub fn tabs(&mut self, b: &nettai_battle::Battle, game: &str, side: u8) -> Option<nettai_render::hud::PartyTabs> {
-        let view = party::view(b, side);
-        let coming = view.as_ref().and_then(|v| v.coming);
-        self.picture.follow(view.map(|v| party::PartyView { coming: None, ..v }).as_ref());
-        let members = [0, 1].map(|k| self.picture.member(k));
-        members.iter().any(Option::is_some).then(|| {
-            let limit = *self.limit.get_or_insert_with(|| limit_of(b, game, side));
-            nettai_render::hud::PartyTabs { members, coming, limit: limit.map(|l| l.min(u8::MAX as u32) as u8) }
-        })
+    pub fn tabs(&mut self, b: &nettai_battle::Battle, side: u8) -> Option<nettai_render::hud::PartyTabs> {
+        self.picture.follow(b, side);
+        self.picture.shown(|| *self.limit.get_or_insert_with(|| party::limit(b, side)))
     }
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
     /// changed. `charged_move` is the name of the one its navi has on, where it has two (`Names::charged_move`); `pictures`
     /// gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
-    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, game: &str, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
-        if let Some(hud) = self.hud(b, game, side, charged_move, pictures, keys) {
+    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
+        if let Some(hud) = self.hud(b, side, charged_move, pictures, keys) {
             shell.set_party(hud);
         }
     }
@@ -111,7 +92,7 @@ impl PartyState {
     /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).
     #[allow(clippy::too_many_arguments)]
-    pub fn hud(&mut self, b: &nettai_battle::Battle, game: &str, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
+    pub fn hud(&mut self, b: &nettai_battle::Battle, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
         let view = party::view(b, side);
         self.panel.follow(view.as_ref());
         let hud = match &view {
@@ -121,7 +102,7 @@ impl PartyState {
                 PartyHud { charged_move: charged_move.unwrap_or_default().into(), left_key, right_key, left_pad, right_pad, ..Default::default() }
             }
             Some(v) => {
-                let limit = *self.limit.get_or_insert_with(|| limit_of(b, game, side));
+                let limit = *self.limit.get_or_insert_with(|| party::limit(b, side));
                 let place = |m: Option<u8>| m.map_or(-1, |m| m as i32);
                 let members: Vec<PartyMember> = v.members.iter().map(|m| {
                     let [face, head] = pictures(m.navi);

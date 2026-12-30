@@ -1254,6 +1254,7 @@ impl Window {
                 shadow: look.shadow.map(color),
                 face,
                 ids: Vec::new(),
+                across: 1.0,
             };
             let item = TextItem::fitted(fitted, Rect::new(0, 0, 8 * block.w as i32, 8 * block.h as i32));
             self.labels.push((block.col, block.row, block.w, item));

@@ -611,9 +611,8 @@ impl Shell {
         let asked = b.stage.player.take_pause_requests()[b.viewer.min(1) as usize] && b.playing();
         std::mem::swap(samples, &mut b.stage.samples);
         b.stage.samples.clear();
-        // (A party's partners in the picture itself, where all of it is the game's own.)
-        let in_picture = room.is_none() && !b.stage.player.renderer().enhancements().hud;
-        let tabs = if in_picture { b.party.tabs(b.stage.player.battle(), &b.game, b.viewer) } else { None };
+        // (A party's partners are the deck's, or in the picture itself.)
+        let tabs = if self.settings.battle_deck { None } else { b.party.tabs(b.stage.player.battle(), b.viewer) };
         b.stage.player.renderer().hud_state.party = tabs;
         self.show(&mut b.stage);
         b.stage.report(now);
@@ -624,13 +623,12 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         shell.set_hears_mic(b.stage.player.hears_mic());
-        shell.set_party_in_picture(in_picture);
         shell.set_breath(b.stage.player.breath().shown() as i32);
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| (self.bindings.key_cap(act).into(), self.bindings.pad_drawn(act, &[])));
         let pictures = |n| party::pictures_of(self, kit.as_deref(), n);
         let charged = kit.as_ref().and_then(|kit| crate::games::Names::of(kit.content(), &kit.ready.graphics(self.i18n.code)).charged_move(b.stage.player.battle(), b.viewer));
-        b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, charged, pictures, keys);
+        b.party.show(&shell, b.stage.player.battle(), b.viewer, charged, pictures, keys);
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);

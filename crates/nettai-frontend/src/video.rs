@@ -368,6 +368,8 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
         viewer.set_view(view);
     }
     viewer.set_both(sides == Sides::Both);
+    // (A party's partners: a video has nothing beside its picture to show them.)
+    viewer.set_partners(true);
     let rounds = viewer.rounds().len() as u32;
     let mut at = Progress { written: 0, of: ticks.end - ticks.start, round: viewer.round_at(ticks.start), rounds };
     let mut tell = |at: Progress| if progress(at).is_break() { Err(Error::Canceled) } else { Ok(()) };

@@ -47,20 +47,31 @@ pub fn recorded(content: &Arc<Content>, game: &str, seed: u32) -> (Replay, u64) 
 /// shooter's buttons (a START in the fight, which shoots no less).
 pub fn recorded_with(content: &Arc<Content>, game: &str, seed: u32, mut also: impl FnMut(&nettai_battle::Battle, u32) -> nettai_battle::input::Keys) -> (Replay, u64) {
     let m = short_set::of(content, game, seed);
+    let (replay, ticks, result) = recorded_match(content, &m, seed, u32::MAX, |b, tick| {
+        let mut input = short_set::shooter(b, 0, tick);
+        input.held |= also(b, tick);
+        input
+    });
+    assert_eq!(result, Some(nettai_battle::BattleResult::Won), "{game}");
+    (replay, ticks)
+}
+
+/// The match `m` played live from `seed`, the left player as `plays(battle, tick)` says, for `most` ticks or to its end,
+/// and recorded: the replay as its file reads back, the ticks and the set's result.
+pub fn recorded_match(content: &Arc<Content>, m: &nettai_match::Match, seed: u32, most: u32, mut plays: impl FnMut(&nettai_battle::Battle, u32) -> nettai_battle::PlayerTick) -> (Replay, u64, Option<nettai_battle::BattleResult>) {
     let sink = Shared::default();
-    let mut s = Session::new(Box::new(LivePlayer::new(nettai_match::Set::of(content, &m, seed))));
+    let mut s = Session::new(Box::new(LivePlayer::new(nettai_match::Set::of(content, m, seed))));
     let info = Info { when: 1_790_000_000, names: ["Lan".into(), String::new()], ..Info::of(MatchKind::Offline, 0) };
-    s.record(Recorder::new(Box::new(sink.clone()), content, &m, &info).unwrap()).unwrap();
-    loop {
-        let tick = s.ticks as u32;
-        let mut input = short_set::shooter(&s.battle, 0, tick);
-        input.held |= also(&s.battle, tick);
+    s.record(Recorder::new(Box::new(sink.clone()), content, m, &info).unwrap()).unwrap();
+    while (s.ticks as u32) < most {
+        let input = plays(&s.battle, s.ticks as u32);
         if !s.step(input) {
             break;
         }
     }
-    assert_eq!(s.result, Some(nettai_battle::BattleResult::Won), "{game}");
-    (Replay::read(&sink.bytes()).unwrap(), s.ticks)
+    let (ticks, result) = (s.ticks, s.result);
+    drop(s);
+    (Replay::read(&sink.bytes()).unwrap(), ticks, result)
 }
 
 /// Graphics whose panels are one solid tile of `color` (the field's alone:

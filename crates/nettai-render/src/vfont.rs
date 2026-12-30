@@ -1460,7 +1460,7 @@ impl TextRenderer {
                 let h = (y1 - y0) * bh / tallest.max(1e-3);
                 (h, by + (bh - h) / 2.0)
             };
-            let (w, gx) = ((x1 - x0) * across, bx - m.inset.0 + x0 * across);
+            let (w, gx) = ((x1 - x0) * across * f.across, bx + (x0 * across - m.inset.0) * f.across);
             let out_left = place.x as f32 + (left + gx) * s;
             let (out_top, out_bottom) = (place.y as f32 + squash(top + gy) * s, place.y as f32 + squash(top + gy + h) * s);
             let sx = w * s / (x1 - x0).max(1e-3);

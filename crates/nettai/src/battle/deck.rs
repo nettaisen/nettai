@@ -948,7 +948,7 @@ impl DeckState {
         let defs = &b.content.defs;
         // (Asked with none on offer yet too: it takes a moment, which the first pick shouldn't.)
         let set = *self.soul_time[side as usize & 1].get_or_insert_with(|| {
-            let overview = super::party::overview(b, &defs.game, side)?;
+            let overview = nettai_frontend::party::overview(b, side)?;
             overview.stats.iter().find(|s| s.key == "soul_time").map(|s| s.stat.value)
         });
         let own = defs.extension(nettai_content_api::Registry::Form, &defs.form(form?).key, "soul").and_then(|soul| soul.field("turns").int());

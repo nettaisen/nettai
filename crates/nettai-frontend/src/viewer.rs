@@ -68,6 +68,7 @@
 
 use crate::driver::Place;
 use crate::game::{Graphics, Loaded};
+use crate::party::Tabs;
 use crate::player::{Clock, MOST_SAMPLES, tick_at, time_of};
 use crate::replay::{End, Info, Refused, Replay, ReplayPlayer};
 use crate::session::Session;
@@ -133,6 +134,8 @@ struct State {
     battle: Snapshot,
     /// By side.
     huds: [HudState; 2],
+    /// By side.
+    tabs: [Tabs; 2],
     /// By sound ([`SOUNDS`]); none: a silent viewer.
     audio: Option<[BattleAudio; SOUNDS]>,
     /// Each side's custom screen layer (the replay's driver's), by side.
@@ -321,6 +324,11 @@ pub struct Viewer {
     view: u8,
     /// Both consoles on one screen ([`Viewer::set_both`]).
     both: bool,
+    /// The sides' partners are in the pictures ([`Viewer::set_partners`]).
+    partners: bool,
+    /// Each side's, by side, followed every tick; and its limit of switches as last asked, with the round it is of.
+    tabs: [Tabs; 2],
+    limits: [Option<(u32, Option<u32>)>; 2],
     /// The replay's ticks, how its input ends, and what it says of
     /// itself.
     length: u32,
@@ -464,6 +472,9 @@ impl Viewer {
             levels: (1.0, 1.0),
             view,
             both: false,
+            partners: false,
+            tabs: Default::default(),
+            limits: [None; 2],
             length: replay.ticks.len() as u32,
             end: replay.end,
             info: replay.info.clone(),
@@ -482,6 +493,9 @@ impl Viewer {
             cues: Vec::new(),
             group: Default::default(),
         };
+        for (side, tabs) in (0..).zip(&mut viewer.tabs) {
+            tabs.follow(&viewer.session.battle, side);
+        }
         viewer.keyframes.push(viewer.state());
         Ok(viewer)
     }
@@ -740,6 +754,12 @@ impl Viewer {
         }
     }
 
+    /// Have a party battle's partners in the pictures from now on, each side's in its console's
+    /// ([`nettai_render::hud::PartyTabs`]), or (false, as a viewer opens) nothing there but the original's.
+    pub fn set_partners(&mut self, partners: bool) {
+        self.partners = partners;
+    }
+
     // ---- Indexing ahead ----------------------------------------------------
 
     /// The furthest tick reached so far, by playing, seeking or indexing: a
@@ -769,8 +789,8 @@ impl Viewer {
             ran += 1;
         }
         self.frontier = (!self.whole).then(|| self.state());
-        let Viewer { session, renderer, audio, view, rounds, .. } = self;
-        put(&here, session, renderer, audio, *view, rounds);
+        let Viewer { session, renderer, tabs, audio, view, rounds, .. } = self;
+        put(&here, session, renderer, tabs, audio, *view, rounds);
         self.level();
         self.whole
     }
@@ -873,6 +893,7 @@ impl Viewer {
 
     /// The battle's picture now, with nothing over it: the renderer's frame size (`Renderer::frame_size`).
     pub fn frame(&mut self) -> Frame {
+        self.put_partners();
         self.renderer.render(&self.session.battle, self.session.driver.layers())
     }
 
@@ -898,6 +919,7 @@ impl Viewer {
     /// viewer shows both on one ([`Viewer::frame`] for the side shown on its own, the other's as
     /// [`Viewer::present_view`] draws it).
     pub fn frame_view(&mut self, side: u8) -> Frame {
+        self.put_partners();
         let consoles = std::mem::replace(&mut self.renderer.consoles, Consoles::One);
         let frame = if side == self.view || side > 1 {
             self.renderer.render(&self.session.battle, self.session.driver.layers())
@@ -963,6 +985,20 @@ impl Viewer {
 
     // ---- Inside --------------------------------------------------------------
 
+    /// The partners as they stand for the renderer to draw, or none.
+    fn put_partners(&mut self) {
+        let round = self.round();
+        let Viewer { session, renderer, partners, tabs, limits, view, .. } = self;
+        let of = |side: u8| {
+            let (tabs, kept) = (&tabs[side as usize & 1], &mut limits[side as usize & 1]);
+            tabs.shown(|| match *kept {
+                Some((of, limit)) if of == round => limit,
+                _ => kept.insert((round, crate::party::limit(&session.battle, side))).1,
+            })
+        };
+        [renderer.hud_state.party, renderer.other_hud.party] = if *partners { [*view, *view ^ 1].map(of) } else { [None; 2] };
+    }
+
     /// Where tick `tick` is, for the driver.
     fn place(&self, tick: u32) -> Place {
         Place { tick, round: self.round_at(tick), viewer: self.view }
@@ -1011,9 +1047,13 @@ impl Viewer {
         let speed = self.speed;
         if self.session.new_round {
             self.renderer.reset();
+            self.tabs = Default::default();
         }
         // (Both consoles' HUDs: the renderer follows each.)
         self.renderer.observe(&self.session.battle);
+        for (side, tabs) in (0..).zip(&mut self.tabs) {
+            tabs.follow(&self.session.battle, side);
+        }
         if let Some(audio) = &mut self.audio {
             let ticked = ticked(&self.session);
             for (k, sound) in audio.iter_mut().enumerate() {
@@ -1051,6 +1091,7 @@ impl Viewer {
             tick: self.position(),
             battle: self.session.battle.save_state(),
             huds,
+            tabs: self.tabs,
             audio: self.audio.clone(),
             layers: self.session.driver.layers().map(|l| l.copied()),
             stopped: self.session.stopped.clone(),
@@ -1074,13 +1115,13 @@ impl Viewer {
 
     /// Be as a kept state was.
     fn restore(&mut self, kept: Kept) {
-        let Viewer { session, renderer, audio, view, rounds, keyframes, frontier, near, .. } = self;
+        let Viewer { session, renderer, tabs, audio, view, rounds, keyframes, frontier, near, .. } = self;
         let state = match kept {
             Kept::Keyframe(i) => &keyframes[i],
             Kept::Frontier => frontier.as_ref().expect("a frontier to go on from"),
             Kept::Near(i) => &near[i],
         };
-        put(state, session, renderer, audio, *view, rounds);
+        put(state, session, renderer, tabs, audio, *view, rounds);
         self.level();
     }
 
@@ -1131,6 +1172,7 @@ fn put(
     state: &State,
     session: &mut Session,
     renderer: &mut Renderer,
+    tabs: &mut [Tabs; 2],
     audio: &mut Option<[BattleAudio; SOUNDS]>,
     view: u8,
     rounds: &[u32],
@@ -1142,6 +1184,7 @@ fn put(
     session.driver.set_layers(state.layers);
     renderer.hud_state.clone_from(&state.huds[view as usize]);
     renderer.other_hud.clone_from(&state.huds[view as usize ^ 1]);
+    *tabs = state.tabs;
     if let (Some(audio), Some(kept)) = (audio, &state.audio) {
         audio.clone_from(kept);
     }

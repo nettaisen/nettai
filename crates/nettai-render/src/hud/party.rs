@@ -4,12 +4,16 @@
 //! emotion window: the "????" of a trap set and "COUNTER HIT!" are there. And no lower than it must be: a navi in the
 //! back row has its chips' icons there.)
 //!
+//! With the sharp HUD the HP is in the numbers' font, as every other number is.
+//!
 //! A host asks for it ([`HudState::party`]) with what the battle doesn't hold: which member each of its two switches
 //! names, and how many the rules allow. Without that nothing here is drawn, and the picture is the original's.
 
 use super::{EMOTION_WINDOW_Y, HudState, MadeTiles, block};
 use crate::compose::SpritePart;
+use crate::numbers::{DIGITS as DIGIT_SET, Face, Fitted};
 use crate::seat::Seat;
+use crate::textlayer::{Rect, TextItem, TextSink};
 use nettai_assets::{Palette, Tiles};
 use nettai_battle::Battle;
 use nettai_battle::content::Emotion;
@@ -153,6 +157,21 @@ fn number(hp: u16) -> (Canvas, usize) {
     (c, width)
 }
 
+/// [`number`] with the sharp HUD: the numbers' font's digits in the small ones' places and as wide, with their outline,
+/// their picture's top left at `x` and `y` (none: the text layer draws no numbers).
+fn sharp_number(hp: u16, ink: u16, (x, y): (i32, i32), text: &TextSink) -> Option<TextItem> {
+    if !text.draws_numbers() {
+        return None;
+    }
+    let digits = hp.to_string();
+    let rect = Rect::new(x, y, 6 * digits.len() as i32 + 1, 9);
+    let glyphs = digits.chars().enumerate().map(|(k, c)| (c, [(6 * k + 1) as f32, 1.0, 5.0, 7.0])).collect();
+    // (A digit's face is 6 of its cell's 8 pixels.)
+    let across = 5.0 / 6.0;
+    let set = DIGIT_SET.into();
+    Some(TextItem::fitted(Fitted { glyphs, set, fill: vec![ink], rim: Some(DARK), shadow: None, face: Face::Digits, ids: Vec::new(), across }, rect))
+}
+
 /// The column of `limit` lights, `left` of them on, from its foot up (none: the round allows no switch).
 fn lights(left: usize, limit: usize) -> Option<Canvas> {
     let (left, limit) = (left.min(MOST), limit.min(MOST));
@@ -181,8 +200,10 @@ fn lights(left: usize, limit: usize) -> Option<Canvas> {
     Some(c)
 }
 
-/// Queue what `tabs` says of the party of `seat`'s side: its windows from `x` on, the HUD's left edge.
-pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, state: &HudState, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), out: &mut Vec<SpritePart<'a>>) {
+/// Queue what `tabs` says of the party of `seat`'s side: its windows from `x` on, the HUD's left edge. What the text
+/// layer draws of it is given back.
+pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, state: &HudState, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), text: &TextSink, out: &mut Vec<SpritePart<'a>>) -> Vec<TextItem> {
+    let mut items = Vec::new();
     let side = seat.side as usize & 1;
     let party = &b.party[side];
     let left = tabs.limit.map(|l| l.saturating_sub(party.switches));
@@ -192,11 +213,17 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
         let Some((m, stats)) = member.and_then(|m| Some((m, party.member(m)?))) else { continue };
         let shown = blinks.filter(|(before, _)| *before == stats.navi).and_then(|(_, after)| party.member(party.member_of(after)?)).unwrap_or(stats);
         let at = x + FIRST + STEP * k as i32;
-        let (digits, width) = number(stats.hp);
+        let width = 6 * stats.hp.to_string().len() as i32 + 1;
+        let place = (seat.x(at + WIDTH as i32 + 1 - width, width), NUMBERS_Y);
         let ink = if stats.hp == 0 { DIM } else { WHITE };
-        let mut colors = [DARK; 16];
-        (colors[0], colors[1]) = (0, ink);
-        out.extend(digits.part(made, colors, seat.x(at + WIDTH as i32 + 1 - width as i32, width as i32), NUMBERS_Y));
+        match sharp_number(stats.hp, ink, place, text) {
+            Some(item) => items.push(item),
+            None => {
+                let mut colors = [DARK; 16];
+                (colors[0], colors[1]) = (0, ink);
+                out.extend(number(stats.hp).0.part(made, colors, place.0, place.1));
+            }
+        }
         let Some((face, palette, ground)) = face_of(b, graphics, shown) else { continue };
         let white = tabs.coming == Some(m) && b.round.frames & 4 == 0;
         let (window, blank) = window(face, ground, white);
@@ -215,6 +242,7 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
         let windows = tabs.members.iter().rposition(Option::is_some).map_or(0, |k| k as i32 + 1);
         out.extend(column.part(made, LIGHTS, seat.x(x + FIRST + STEP * windows + 1, LIGHTS_WIDTH as i32), WINDOWS_Y));
     }
+    items
 }
 
 /// A member's face, its palette, and the color of its window's ground, where its window has one apart from the face.

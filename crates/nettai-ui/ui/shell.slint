@@ -349,8 +349,6 @@ export global Shell {
     // The player's party beside the battle, in a party battle (`PartyHud`): read from the battle each frame. On a
     // phone the pad has the switches' two buttons (bits 14 and 15), each with the member it names.
     in property <PartyHud> party;
-    // The partners are in the battle's own picture (the game's HUD, with Sharp HUD off), so no strip of them is shown.
-    in property <bool> party-in-picture;
     // The battle's game hears a microphone, which a button stands in for (bit 13 of the pad's); and how loud a blow is
     // breathed in or blown now (0 none, 1 to 3).
     in property <bool> hears-mic;

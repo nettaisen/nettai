@@ -244,6 +244,8 @@ pub struct Fitted {
     /// Each glyph's glyph id, where its run was shaped (a tabular figure);
     /// none: its character's.
     pub ids: Vec<u16>,
+    /// How wide a glyph's pixel is drawn, frame pixels: 1, but where digits stand closer than a cell (a partner's HP).
+    pub across: f32,
 }
 
 /// How a set of the game's number glyphs looks ([`NumberSet::of`]).
@@ -278,7 +280,7 @@ impl NumberSet {
     pub fn fitted(&self, chars: &str) -> Fitted {
         let [x, y, w, h] = self.face.map(|v| v as f32);
         let glyphs = chars.chars().enumerate().filter(|(_, c)| *c != ' ').map(|(i, c)| (c, [(CELL * i as i32) as f32 + x, y, w, h])).collect();
-        Fitted { glyphs, set: self.set.clone(), fill: self.fill.clone(), rim: self.rim, shadow: self.shadow, face: self.font, ids: Vec::new() }
+        Fitted { glyphs, set: self.set.clone(), fill: self.fill.clone(), rim: self.rim, shadow: self.shadow, face: self.font, ids: Vec::new(), across: 1.0 }
     }
 }
 
@@ -406,7 +408,7 @@ pub fn laid(text: &TextSink, parts: &[(String, &NumberSet)], y: i32, anchor: Anc
         let right = glyphs.iter().map(|g| g.1[0] + g.1[2]).fold(left, f32::max);
         let glyphs = glyphs.into_iter().map(|(c, [x, top, w, h])| (c, [x - left, top, w, h])).collect();
         let rect = Rect::new(left as i32, y, (right - left).ceil() as i32 + 1, 16);
-        let f = Fitted { glyphs, set: set.set.clone(), fill: set.fill.clone(), rim: set.rim, shadow: set.shadow, face: set.font, ids };
+        let f = Fitted { glyphs, set: set.set.clone(), fill: set.fill.clone(), rim: set.rim, shadow: set.shadow, face: set.font, ids, across: 1.0 };
         out.push(TextItem::fitted(f, rect));
     }
     Some((out, (ink_start, ink_end)))

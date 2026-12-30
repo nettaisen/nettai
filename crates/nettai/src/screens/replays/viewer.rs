@@ -212,10 +212,6 @@ pub struct Watching {
     ended: Option<Instant>,
     /// The bar's previews, from the first hover over it.
     thumbs: Option<Thumbnails>,
-    /// A party battle's parties, by side, as the picture's strips show them (`crate::battle::party`), and the
-    /// sides the two strips showed last (the console shown's, the other's while its picture is on).
-    parties: [crate::battle::party::PartyState; 2],
-    party_sides: Option<(u8, bool)>,
     /// The game as the replay plays it, where it isn't the game's own: other content of it (the revision the
     /// replay was made on, `Games::other_ready`).
     ready: Option<std::rc::Rc<crate::games::Ready>>,
@@ -228,7 +224,7 @@ impl Watching {
         if let Some(speed) = std::env::var("NETTAI_REPLAY_SPEED").ok().and_then(|s| ["half", "1", "2", "4"].iter().position(|name| *name == s)) {
             viewer.set_speed(Speed::ALL[speed]);
         }
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, parties: Default::default(), party_sides: None, ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -777,14 +773,6 @@ impl Watching {
         self.viewer.take_samples(&mut self.queue);
         self.measure_sound(had);
         self.hand_sound(shell, elapsed, playing);
-        // (The parties in the pictures themselves, where all of them is the game's own.)
-        let in_picture = !self.viewer.renderer().enhancements().hud;
-        shell.ui().global::<nettai_ui::Shell>().set_party_in_picture(in_picture);
-        let side = self.viewer.view() as usize & 1;
-        let game = self.viewer.battle().content.game().to_string();
-        let tabs = [side, side ^ 1].map(|s| if in_picture { self.parties[s].tabs(self.viewer.battle(), &game, s as u8) } else { None });
-        let renderer = self.viewer.renderer();
-        [renderer.hud_state.party, renderer.other_hud.party] = tabs;
         let Watching { viewer, surface, inset, .. } = self;
         let (stale, began) = (surface.stale, Instant::now());
         // (The other console's picture is of the same tick: out of date when this one is.)
@@ -801,7 +789,6 @@ impl Watching {
         }
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        self.show_parties(shell, &view);
         self.show_held(&view);
         self.tell(&view);
         if let Some(image) = self.thumbs.as_mut().and_then(|t| t.frame(now)) {
@@ -836,33 +823,6 @@ impl Watching {
         view.set_inset_y(picture.get_picture_y() + picture.get_picture_height() - height - margin);
         view.set_inset_width(width);
         view.set_inset_height(height);
-    }
-
-    /// A party battle's parties over the picture, from the battle shown (as a battle shows its player's: the members,
-    /// who is on the field, the switches left; a replay's have no controls): the console shown's side's, and the other
-    /// side's while its picture is on in the corner. Told where they changed.
-    fn show_parties(&mut self, shell: &Shell, view: &ReplaysView) {
-        let shown = self.viewer.view();
-        let sides = (shown, self.overlays.inset);
-        // (Another side in a strip, or the other's put away: each is told again.)
-        if self.party_sides != Some(sides) {
-            self.party_sides = Some(sides);
-            self.parties = Default::default();
-            view.set_party(Default::default());
-            view.set_other_party(Default::default());
-        }
-        let kit = crate::builds::kit(shell);
-        let game = kit.as_ref().map_or_else(String::new, |k| k.game.clone());
-        let pictures = |n| crate::battle::party::pictures_of(shell, kit.as_deref(), n);
-        let battle = self.viewer.battle();
-        if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, None, pictures, Default::default()) {
-            view.set_party(hud);
-        }
-        if self.overlays.inset
-            && let Some(hud) = self.parties[(shown ^ 1) as usize & 1].hud(battle, &game, shown ^ 1, None, pictures, Default::default())
-        {
-            view.set_other_party(hud);
-        }
     }
 
     /// The input display's buttons: each side's as the tick shown holds them (the battle's own, as Practice's

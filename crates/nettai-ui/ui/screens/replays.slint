@@ -7,12 +7,11 @@
 
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable, Control } from "../nav.slint";
-import { Shell, Page, PadButton, Picture, PartyHud } from "../shell.slint";
+import { Shell, Page, PadButton, Picture } from "../shell.slint";
 import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowBack, RowTouch, PanelBack, TabBar, Fact, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
 import { BuildSheet, BuildOverview } from "../build.slint";
 import { InputDisplay } from "../inputs.slint";
-import { PartyStrip } from "battle.slint";
 
 // A replay's row in the list.
 export struct ReplayRow {
@@ -141,10 +140,6 @@ export global ReplaysView {
     in property <length> inset-y;
     in property <length> inset-width;
     in property <length> inset-height;
-    // A party battle's parties, as a battle shows its player's beside it (`PartyStrip`): the console shown's side's,
-    // and the other side's while its picture is on in the corner (each not shown where its side has no partners).
-    in property <PartyHud> party;
-    in property <PartyHud> other-party;
     // The viewer's controls are shown over the picture (docs/design/app-ui.md §2.90): the app says when (an input
     // lately, paused or at the end, a setting taken, the builds, the export, the ⋯ menu or the popup up next open;
     // always on a phone). The pointer resting on the transport holds them too.
@@ -1504,26 +1499,6 @@ component ViewerPage inherits Rectangle {
             source: ReplaysView.inset;
             image-rendering: pixelated;
         }
-    }
-
-    // (The parties: the console shown's side's on the field's foot at the picture's right, where nothing of the battle
-    // is drawn, as a battle's is (the user: "in replays the team switcher is on the left but in game the team switcher
-    // is on the right"), left of the other console's picture where that is on; the other side's over that picture.)
-    property <length> picture-right: Shell.picture-room-x + Shell.picture-x + Shell.picture-width;
-    property <length> picture-bottom: Shell.picture-room-y + Shell.picture-y + Shell.picture-height;
-    property <length> foot: Shell.picture-height * 10 / Shell.picture-rows;
-    PartyStrip {
-        x: (ReplaysView.inset-on ? min(root.picture-right - 16px, Shell.picture-room-x + ReplaysView.inset-x - 12px) : root.picture-right - 16px) - self.width;
-        y: root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2);
-        visible: ReplaysView.party.shown && !Shell.party-in-picture && Shell.picture-shown && !root.phone;
-        party: ReplaysView.party;
-    }
-
-    other-strip := PartyStrip {
-        x: Shell.picture-room-x + ReplaysView.inset-x + ReplaysView.inset-width - self.width;
-        y: Shell.picture-room-y + ReplaysView.inset-y - self.height - 4px;
-        visible: ReplaysView.other-party.shown && !Shell.party-in-picture && ReplaysView.inset-on && Shell.picture-shown && !root.phone;
-        party: ReplaysView.other-party;
     }
 
     InputDisplay {
