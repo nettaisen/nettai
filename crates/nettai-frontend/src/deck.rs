@@ -208,6 +208,11 @@ pub struct Item {
     /// It is in the column of buttons beside the cards (a chip there: a dark
     /// chip or the like, offered).
     pub beside: bool,
+    /// The fight's cards: which of the hand's picks it is, from 0. They lie
+    /// on a pile, each over the ones used after it.
+    pub queued: Option<u8>,
+    /// Another card lies over it, but for a strip at its left.
+    pub covered: bool,
     /// It can't be chosen now, or it isn't in the hand; the gauge's and
     /// the clock's: the player has chosen, and the battle waits.
     pub dim: bool,
@@ -275,6 +280,8 @@ impl Item {
             alternate: false,
             picked: 0,
             beside: false,
+            queued: None,
+            covered: false,
             dim: false,
             focus: false,
             on: false,
@@ -1120,7 +1127,9 @@ impl Deck {
     }
 
     /// The fight's items: the cards are the hand's queue now, the next chip
-    /// in OK's place and those after it lined up to it, and by touch the pad.
+    /// in OK's place and those after it on a pile that goes under it (by
+    /// touch, where the buster or a row is between them, a pile of its own),
+    /// and by touch the pad.
     fn fight(&self, b: &Battle, side: u8, fighting: bool, places: &Places, out: &mut Vec<Item>) {
         let hand = &b.hands[side as usize & 1];
         let left = self.hand(b, side);
@@ -1132,13 +1141,13 @@ impl Deck {
             Item { slot: Some(s as u8), code: code(s, k), mixed: mixed(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
-        // (More than have room at their width share it.)
-        let count = left.len().saturating_sub(1).max(1) as f32;
         let cell = self.room.places(self.ended).split(HAND + 2, places.rows).next().unwrap_or(places.cards);
-        let queued = cell.w.min((places.cards.w - places.gap * (count - 1.0)) / count);
+        // (What shows of a covered one: its icon, its code and its element.)
+        let strip = (cell.w * 0.4).max(24.0);
+        let nearest = if self.room.touch { places.cards.right() - cell.w } else { places.ok.x - strip };
         for (j, &(s, k)) in left.iter().skip(1).enumerate() {
-            let x = places.cards.right() - (queued + places.gap) * (j + 1) as f32 + places.gap;
-            out.push(card(s as usize, k, Place::new(x, places.cards.y, queued, cell.h)));
+            let at = Place::new(nearest - strip * j as f32, places.cards.y, cell.w, cell.h);
+            out.push(Item { queued: Some(k as u8), covered: j > 0 || !self.room.touch, ..card(s as usize, k, at) });
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
