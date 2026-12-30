@@ -262,7 +262,22 @@ fills its room, the field raised in it (`compose::Size::with_room`). It runs und
 In a window three buttons or more share the cards' height; on a phone each keeps a finger's 44 and the third goes up
 beside the field.
 
-## 5. Tests
+## 5. Replays and their videos
+
+A replay is shown as a battle is (`Viewer::set_deck`): the deck of the side watched is followed every tick, so a seek
+lands on the deck as it was played. It takes no presses, shows no keys, and has no pad.
+
+- **The other player's small picture** has its own deck, in a room of 1200 by 800 units made small.
+- **Both on one screen**: the plates, the gauge and the banners are shared, and each player's hand is under their own
+  side (`deck::Seat`: `Left` and `Right`), in two short rows; upright, one hand under the other.
+- **A video** has the same components, drawn off the screen (`battle/pictured.rs`): the thread that makes it has a Slint
+  platform of its own, on the replay's clock, and draws `DeckPicture` with Slint's software renderer on a clear ground.
+  `nettai_frontend::video` lays that over each frame (`Over`). Its pictures are 16:9: 720, 1080 or 1440 high; of two
+  side by side, 540, 720 or 1080. The other styles' videos are the game's frame, as they were.
+
+## 6. Tests
+
+- `a_videos_decks` (nettai's, run by name: it needs the ROMs) makes a video of each kind from a recorded set.
 
 - `crates/nettai-frontend/src/deck/tests.rs` plays all three games on every layout, by the keys alone and by the pointer
   alone: a whole turn, EXE6's Crosses, Beast Out and Dust chute, EXE4's and EXE5's souls with Shuffle, Arm Change, the

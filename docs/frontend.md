@@ -3134,6 +3134,9 @@ saying where; the match's checks then judge what it read, as for a match file.
 
 ### Video
 
+A host can draw over each picture, which is then of its shape (`video::Over`: the app's battle deck,
+docs/design/battle-deck.md §5).
+
 nettai-frontend's `video` writes a replay as an MP4, the same way on the
 desktop, in a browser and on a phone. It is a module over the viewer, built
 with the feature of its name (it was a crate, nettai-video, till 2026-12-22). The

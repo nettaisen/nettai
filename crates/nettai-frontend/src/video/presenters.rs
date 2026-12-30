@@ -18,7 +18,7 @@
 //!   but the frames (nettai-render's `a_renderer_draws_a_frame_the_same_whatever_it_drew_before`), so a frame's
 //!   picture is the same whichever thread presents it.
 
-use super::Error;
+use super::{Drawing, Error};
 use nettai_render::render::Frame;
 use nettai_render::vfont::TextRenderer;
 use std::collections::BTreeMap;
@@ -31,11 +31,41 @@ pub(crate) const MOST: usize = 4;
 /// How long the threads have to start, in seconds (a browser's load the page's module each).
 pub(crate) const STARTING: u64 = 20;
 
+/// A console's picture: how large its frame is drawn, and the part of that shown, its middle (all of it, without a host's
+/// drawing over it).
+#[derive(Clone, Copy)]
+pub(crate) struct Shape {
+    pub drawn: (usize, usize),
+    pub shown: (usize, usize),
+}
+
+impl Shape {
+    pub(crate) fn whole(width: usize, height: usize) -> Shape {
+        Shape { drawn: (width, height), shown: (width, height) }
+    }
+}
+
+/// The middle of `drawn`, as `shape` has it, with `over` (premultiplied) over it, into `picture`.
+fn lay_over(drawn: &[u32], over: &[[u8; 4]], shape: Shape, picture: &mut [u32]) {
+    let ((across, down), (width, height)) = (shape.drawn, shape.shown);
+    // (As the window places a picture larger than its room: half a pixel is to the left.)
+    let (left, top) = ((across - width).div_ceil(2), (down - height).div_ceil(2));
+    for (y, (out, over)) in picture.chunks_exact_mut(width).zip(over.chunks_exact(width)).enumerate() {
+        let from = &drawn[(top + y) * across + left..][..width];
+        for ((out, &under), &[r, g, b, a]) in out.iter_mut().zip(from).zip(over) {
+            let mix = |over: u8, shift: u32| over as u32 + ((under >> shift & 0xFF) * (255 - a as u32) + 127) / 255;
+            *out = mix(r, 16).min(255) << 16 | mix(g, 8).min(255) << 8 | mix(b, 0).min(255);
+        }
+    }
+}
+
 /// A frame to present: its place in the video, the frame of each console shown (from the left), the sound that
 /// goes with it (each track's), and the buffer its picture's NV12 goes in.
 struct Job {
     index: u64,
     frames: Vec<Frame>,
+    /// What the host has over each of them (none: nothing).
+    drawings: Vec<Drawing>,
     sound: Vec<Vec<[f32; 2]>>,
     nv12: Vec<u8>,
 }
@@ -54,22 +84,32 @@ enum Said {
     Stopped(String),
 }
 
-/// What presents frames, on a thread: a text renderer of its own, and each console's picture, `width` by `height`.
+/// What presents frames, on a thread: a text renderer of its own, each console's picture, and a frame drawn before a host's
+/// drawing goes over it.
 struct Presenter {
     text: Option<TextRenderer>,
     pictures: Vec<Vec<u32>>,
-    width: usize,
-    height: usize,
+    drawn: Vec<u32>,
+    shape: Shape,
 }
 
 impl Presenter {
     /// The job's frames presented, each console's picture at the video's size, and their NV12 side by side in the
     /// job's buffer.
     fn present(&mut self, job: Job) -> Presented {
-        let Job { index, frames, sound, mut nv12 } = job;
-        let (w, h) = (self.width, self.height);
-        for (frame, picture) in frames.iter().zip(&mut self.pictures) {
-            nettai_render::present::present(frame, self.text.as_mut(), picture, w, h);
+        let Job { index, frames, drawings, sound, mut nv12 } = job;
+        let ((across, down), (w, h)) = (self.shape.drawn, self.shape.shown);
+        for (n, (frame, picture)) in frames.iter().zip(&mut self.pictures).enumerate() {
+            match drawings.get(n) {
+                Some(over) => {
+                    self.drawn.resize(across * down, 0);
+                    nettai_render::present::present(frame, self.text.as_mut(), &mut self.drawn, across, down);
+                    lay_over(&self.drawn, over, self.shape, picture);
+                }
+                None => {
+                    nettai_render::present::present(frame, self.text.as_mut(), picture, w, h);
+                }
+            }
         }
         let pictures: Vec<&[u32]> = self.pictures[..frames.len()].iter().map(Vec::as_slice).collect();
         vidja::nv12(&pictures, w, h, &mut nv12);
@@ -119,16 +159,16 @@ pub(crate) struct Presenters {
 }
 
 impl Presenters {
-    /// The threads presenting frames `width` by `height` (each console's), `sides` consoles side by side, their text
+    /// The threads presenting frames of `shape` (each console's), `sides` consoles side by side, their text
     /// drawn by renderers like `text` (none: the frames carry their own), started: or why they weren't.
-    pub(crate) fn start(text: Option<TextRenderer>, width: usize, height: usize, sides: usize) -> Result<Presenters, Error> {
+    pub(crate) fn start(text: Option<TextRenderer>, shape: Shape, sides: usize) -> Result<Presenters, Error> {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1)).clamp(1, MOST);
         let (jobs, taken) = mpsc::channel::<Job>();
         let queue = Arc::new(Mutex::new(taken));
         let (tell, said) = mpsc::channel();
         for n in 0..threads {
             let (queue, tell) = (queue.clone(), tell.clone());
-            let presenter = Presenter { text: text.as_ref().map(TextRenderer::like), pictures: vec![vec![0u32; width * height]; sides], width, height };
+            let presenter = Presenter { text: text.as_ref().map(TextRenderer::like), pictures: vec![vec![0u32; shape.shown.0 * shape.shown.1]; sides], drawn: Vec::new(), shape };
             nettai_threads::spawn(&format!("video-frames-{n}"), move || presenter.work(queue, tell))
                 .map_err(|e| Error::Threads(format!("a thread didn't start: {e}")))?;
         }
@@ -160,9 +200,9 @@ impl Presenters {
         (self.sent - self.next) as usize
     }
 
-    /// A frame to present: the frame of each console shown (from the left), and the sound that goes with it.
-    pub(crate) fn send(&mut self, frames: Vec<Frame>, sound: Vec<Vec<[f32; 2]>>) {
-        let job = Job { index: self.sent, frames, sound, nv12: self.spare.pop().unwrap_or_default() };
+    /// A frame to present: the frame of each console shown (from the left), a host's drawing over each, if any, and the sound that goes with it.
+    pub(crate) fn send(&mut self, frames: Vec<Frame>, drawings: Vec<Drawing>, sound: Vec<Vec<[f32; 2]>>) {
+        let job = Job { index: self.sent, frames, drawings, sound, nv12: self.spare.pop().unwrap_or_default() };
         self.sent += 1;
         // (The threads gone, the frame is missed by `next`, which says why.)
         let _ = self.jobs.send(job);
@@ -192,5 +232,20 @@ impl Presenters {
         if nv12.capacity() > 0 && self.spare.len() < self.ahead() {
             self.spare.push(nv12);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A drawing goes over the middle of a frame larger than the picture: clear, it leaves the frame; opaque, it covers it.
+    #[test]
+    fn a_drawing_is_laid_over_the_frames_middle() {
+        let shape = Shape { drawn: (5, 3), shown: (2, 2) };
+        let drawn: Vec<u32> = (0..15).collect();
+        let mut picture = vec![0; 4];
+        lay_over(&drawn, &[[0; 4], [0; 4], [1, 2, 3, 255], [0, 0, 0, 128]], shape, &mut picture);
+        assert_eq!(picture, [7, 8, 0x010203, 6]);
     }
 }

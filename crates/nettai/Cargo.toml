@@ -42,6 +42,9 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "back
 # window's own: `WinitWindowAccessor`), on every system: what `slint::winit_030` re-exports, used directly, as that
 # module (Slint's `unstable-winit-030`) doesn't build for Android. The version slint is, exactly.
 i-slint-backend-winit = { version = "=1.19.1", default-features = false }
+# The battle deck over a video's pictures (`battle/pictured.rs`): used directly, as Slint's own feature for it would have
+# the window fall back on it too.
+i-slint-renderer-software = { version = "=1.19.1", default-features = false, features = ["std"] }
 # The UI layer shared with Tango: the focus, and the markup's controls (docs/app.md §2); the player's files (chosen,
 # saved, dropped) and the clipboard. (Its Kotlin goes into the APK: packaging/android/package.sh.)
 tayne = { git = "https://github.com/tangobattle/tayne", features = ["device", "files", "input"] }

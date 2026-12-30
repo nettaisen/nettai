@@ -55,7 +55,7 @@ impl Frames for Given {
 
 /// What the replay `viewer` plays gives the codecs, as `options` say.
 pub(crate) fn given(viewer: &mut Viewer, options: &Options, progress: OnProgress) -> Result<Given, Error> {
-    play(viewer, options, progress, |video, audio, info| Ok(Given { video, audio, info: info.clone(), frames: Vec::new() }))
+    play(viewer, options, None, progress, |video, audio, info| Ok(Given { video, audio, info: info.clone(), frames: Vec::new() }))
 }
 
 /// `part` of `replay` from `view`'s side, as the codecs are given it, the
@@ -363,7 +363,7 @@ fn what_cant_be_made_is_refused() {
     let mut v = viewer(&content, &replay, 0);
     let mut refused = |scale, part: Part| {
         let mut started = false;
-        let e = play(&mut v, &options(scale, Sides::One, &part), &mut go_on, |video, audio, info| {
+        let e = play(&mut v, &options(scale, Sides::One, &part), None, &mut go_on, |video, audio, info| {
             started = true;
             Ok(Given { video, audio, info: info.clone(), frames: Vec::new() })
         })
@@ -397,7 +397,7 @@ fn the_platforms_codecs_make_a_replays_mp4() {
     let second = replay.round_starts()[1];
     let titles = Titles { rounds: Vec::new(), sides: ["Lan".into(), "Chaud".into()] };
     let options = Options { titles, ..options(1, Sides::SideBySide, &Part::Ticks(second - 60..second + 60)) };
-    let made = write_mp4(&mut viewer(&content, &replay, 1), &options, Vec::new(), &mut go_on).unwrap();
+    let made = write_mp4(&mut viewer(&content, &replay, 1), &options, None, Vec::new(), &mut go_on).unwrap();
     let mut head = &made.head[..];
     Ftyp::decode(&mut head).unwrap();
     let moov = Moov::decode(&mut head).unwrap();

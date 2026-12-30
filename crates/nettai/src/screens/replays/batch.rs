@@ -4,7 +4,7 @@
 //!
 //! A replay whose video fails doesn't stop the others. The queue stays as it was: an export takes nothing out of it.
 
-use super::export::{self, FIRST_SIZE, Job, Running, SIZES};
+use super::export::{self, FIRST_SIZE, Job, Running};
 use crate::errors::UserError;
 use crate::games::Ready;
 use crate::replays::Summary;
@@ -40,12 +40,13 @@ impl Asking {
     }
 
     /// The sizes, as the view chosen has them.
-    pub fn sizes(&self) -> Vec<String> {
-        SIZES.iter().map(|&s| export::Export::size_label(s, VIEWS[self.view].1)).collect()
+    pub fn sizes(&self, shell: &Shell) -> Vec<String> {
+        let sides = VIEWS[self.view].1;
+        export::sizes(shell, sides).map(|s| s.label(sides)).into()
     }
 
     pub fn set_size(&mut self, at: i32) {
-        self.size = at.clamp(0, SIZES.len() as i32 - 1) as usize;
+        self.size = at.clamp(0, export::SIZES - 1) as usize;
     }
 
     pub fn set_view(&mut self, at: i32) {
@@ -162,7 +163,7 @@ impl Batch {
             ready: &ready,
             replay: &item.path,
             summary: &item.summary,
-            scale: SIZES[self.asked.size],
+            size: export::sizes(shell, sides)[self.asked.size],
             side: (item.summary.info.side ^ other as u8).min(1),
             sides,
             part: Part::Whole,

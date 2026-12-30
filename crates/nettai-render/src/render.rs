@@ -674,7 +674,11 @@ impl Renderer {
         let mut text = TextSink::new(e, self.font.as_deref()).measuring(self.measure.as_ref()).with_pixels(pixels).with_language(self.strings.as_deref());
         // (The consoles whose pieces the frame draws, each with its HUD's
         // state: the local one's, and on a screen of both the other's.)
-        let seats = Seat::of(self.consoles, b);
+        let mut seats = Seat::of(self.consoles, b);
+        if self.bare && both {
+            // (No custom screen of either is in the picture: each seat has what it has in the fight.)
+            seats.iter_mut().for_each(|seat| seat.shows = crate::seat::Shows::Own);
+        }
         // (Each one's emblem, for its custom screen: the navi the screen is
         // for, which a switch on it changes, `sub_802812C`.)
         let emblems: Vec<(nettai_assets::Tiles, nettai_assets::Palette)> = seats

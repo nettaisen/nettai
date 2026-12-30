@@ -1304,7 +1304,7 @@ impl Replays {
         let Some(asking) = &self.asking else { return };
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        view.set_batch_size(asking.sizes().swap_remove(asking.size).into());
+        view.set_batch_size(asking.sizes(shell).swap_remove(asking.size).into());
         view.set_batch_view(view.get_batch_views().row_data(asking.view).unwrap_or_default());
         view.set_batch_folder(export::shown(&asking.folder, false).into());
     }
@@ -1320,7 +1320,7 @@ impl Replays {
     fn asked(&mut self, shell: &mut Shell, what: Control) {
         let Some(asking) = &self.asking else { return };
         match what {
-            Control::BatchSize => shell.pick(what, 0, asking.sizes(), asking.size),
+            Control::BatchSize => shell.pick(what, 0, asking.sizes(shell), asking.size),
             Control::BatchView => {
                 let views = shell.ui().global::<ReplaysView>().get_batch_views();
                 shell.pick(what, 0, views.iter().map(|v| v.to_string()).collect(), asking.view);

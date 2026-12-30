@@ -26,13 +26,14 @@ use slint::{ModelRc, VecModel};
 /// The size in units of a head on a plate, as the deck's plates have it.
 pub const HEAD: (f32, f32) = (33.0 * 96.0 / 51.0, 33.0);
 
-/// The pictures of a navi: its face, and its head on a plate (empty: it has none).
-pub fn pictures_of(shell: &crate::shell::Shell, kit: Option<&crate::builds::Kit>, navi: nettai_content_api::NaviHandle) -> [slint::Image; 2] {
+/// The pictures of a navi: its face, and its head on a plate (empty: it has none); the collection's art at `redrawn` display
+/// pixels a unit, or (none) the game's faces.
+pub fn pictures_of(redrawn: Option<f32>, kit: Option<&crate::builds::Kit>, navi: nettai_content_api::NaviHandle) -> [slint::Image; 2] {
     let Some(kit) = kit else { return Default::default() };
     let size = |factor: f32| ((HEAD.0 * factor).round() as u32, (HEAD.1 * factor).round() as u32);
-    let head = shell.redrawn_chips().and_then(|factor| kit.pictures.member(navi, size(factor)));
+    let head = redrawn.and_then(|factor| kit.pictures.member(navi, size(factor)));
     // (As wide as the widest place of one: the phone's pad's.)
-    [kit.pictures.navi(navi, shell.face_width(48.0)), head.unwrap_or_default()]
+    [kit.pictures.navi(navi, redrawn.map(|factor| (48.0 * factor).round().max(2.0) as u32)), head.unwrap_or_default()]
 }
 
 /// What the window keeps of a battle's party.

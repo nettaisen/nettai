@@ -956,6 +956,46 @@ mod tests {
         let _ = nettai_files::remove_dir_all(&dir);
     }
 
+    /// A video of a recorded set in the Modern style, of each of the sides, in the folder `NETTAI_VIDEOS` names, and what each
+    /// took (`cargo test -p nettai --features tour --lib -- --ignored a_videos_decks --nocapture`). Not run unless asked: it
+    /// loads the game from its ROMs. `NETTAI_VIDEO_GAME`: the game, else EXE6; `NETTAI_VIDEO_TICKS`: how long, else 1200.
+    #[test]
+    #[ignore]
+    fn a_videos_decks() {
+        use crate::battle::pictured::{DeckPictures, Style};
+        use nettai_frontend::game;
+        use nettai_frontend::video::{Options, Over, Part, Sides, Titles, write_mp4};
+        use nettai_frontend::viewer::Viewer;
+        let out = std::path::PathBuf::from(std::env::var("NETTAI_VIDEOS").expect("NETTAI_VIDEOS: where the videos go"));
+        let id = std::env::var("NETTAI_VIDEO_GAME").unwrap_or("exe6".into());
+        let ticks = std::env::var("NETTAI_VIDEO_TICKS").map_or(1200, |t| t.parse().expect("a number of ticks"));
+        nettai_files::create_dir_all(&out).unwrap();
+        let enhancements = crate::settings::Settings::default().enhancements();
+        let mut loaded = game::load(&id, &game::Options::default()).unwrap();
+        loaded.enhancements = enhancements;
+        loaded.font = loaded.font_in("en");
+        let replay = record(&loaded.game.content, &id, 7, ticks).unwrap();
+        for (name, sides, size) in [("one", Sides::One, (1920, 1080)), ("both", Sides::Both, (1920, 1080)), ("beside", Sides::SideBySide, (1280, 720))] {
+            let game = || nettai_frontend::game::Loaded { game: loaded.game.clone(), graphics: loaded.graphics.clone(), enhancements, font: loaded.font.clone(), sound: None };
+            let (mine, decks_game, replay, id, to) = (game(), game(), &replay, id.clone(), out.join(format!("{name}.mp4")));
+            std::thread::scope(|scope| {
+                let style = std::thread::spawn(move || Style::plain(&id)).join().unwrap();
+                scope.spawn(move || {
+                    let mut viewer = Viewer::open(&mine, replay, Some(0)).unwrap();
+                    let began = std::time::Instant::now();
+                    let mut decks = DeckPictures::start(style, decks_game, &mut viewer, sides, size).unwrap();
+                    let started = began.elapsed();
+                    let options = Options { scale: 1, view: Some(0), sides, part: Part::Whole, titles: Titles::default() };
+                    let made = write_mp4(&mut viewer, &options, Some(&mut decks as &mut dyn Over), Vec::new(), &mut |_| std::ops::ControlFlow::Continue(())).unwrap();
+                    let mut file = made.head;
+                    file.extend(made.body);
+                    std::fs::write(to, file).unwrap();
+                    eprintln!("{name}: the decks ready in {started:.2?}, {} ticks in {:.2?}", viewer.position(), began.elapsed());
+                });
+            });
+        }
+    }
+
     /// What a tile's pictures take, on a recorded set of a few minutes, and the pictures themselves in the folder
     /// `NETTAI_TILES` names (`cargo test --release -p nettai --features tour --lib -- --ignored a_tiles_pictures
     /// --nocapture`). Not run unless asked: it loads the game from its ROMs.

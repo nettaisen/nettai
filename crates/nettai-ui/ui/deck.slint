@@ -3183,3 +3183,44 @@ export component DeckRoom inherits Rectangle {
         place();
     }
 }
+
+// The deck alone, on a clear ground: what a video of a replay has over each of its pictures. It is drawn off the screen,
+// by the thread that makes the video.
+export component DeckPicture inherits Window {
+    // Where the picture under it is, and how large its pixels are.
+    in property <length> frame-x;
+    in property <length> frame-y;
+    in property <length> unit;
+    // Both consoles are on the one screen: the right one's hand is `OtherDeck`'s.
+    in property <bool> beside;
+    background: transparent;
+    default-font-family: Theme.body;
+    default-font-size: 14px;
+    default-font-weight: 400;
+    DeckLayer {
+        width: root.width;
+        height: root.height;
+        picture-width: root.width;
+        picture-height: root.height;
+        frame-x: root.frame-x;
+        frame-y: root.frame-y;
+        unit: root.unit;
+    }
+
+    if root.beside: DeckLayer {
+        width: root.width;
+        height: root.height;
+        picture-width: root.width;
+        picture-height: root.height;
+        frame-x: root.frame-x;
+        frame-y: root.frame-y;
+        unit: root.unit;
+        items: OtherDeck.items;
+        paused: OtherDeck.paused;
+        stack: OtherDeck.stack;
+        bands: OtherDeck.bands;
+        dimming: OtherDeck.dimming;
+        acts: false;
+        darkens: false;
+    }
+}

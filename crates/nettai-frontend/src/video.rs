@@ -79,11 +79,12 @@ use crate::game::Loaded;
 use crate::player::TICK_SECONDS;
 use crate::replay::{Info as ReplayInfo, Refused, Replay};
 use crate::viewer::{Speed, Viewer};
-use nettai_render::compose::{HEIGHT, WIDTH};
-use presenters::{Presented, Presenters};
+use nettai_render::compose::{HEIGHT, Size, WIDTH};
+use presenters::{Presented, Presenters, Shape};
 use std::fmt;
 use std::io::{self, Write};
 use std::ops::{ControlFlow, Range};
+use std::sync::Arc;
 use vidja::{Encoder, Resampler, Settings};
 
 /// The largest multiple of the frame a video's picture is made at: 3840 by
@@ -162,6 +163,29 @@ impl Sides {
             Sides::SideBySide => 2,
         }
     }
+}
+
+/// A console's picture in a video that a host draws over ([`Over`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Picture {
+    /// Its size in the video, both even.
+    pub width: u32,
+    pub height: u32,
+    /// The frame drawn in it, `scale` pixels a frame pixel: at least as large, in its middle, what is past its edges cut.
+    pub frame: Size,
+    pub scale: u32,
+}
+
+/// A drawing over a console's picture: as many pixels as that has, premultiplied RGBA.
+pub type Drawing = Arc<Vec<[u8; 4]>>;
+
+/// What a host draws over a video's pictures (the app's battle deck).
+pub trait Over {
+    /// Each console's picture.
+    fn picture(&self) -> Picture;
+
+    /// What is over each picture shown, from the left, at the tick `viewer` has just played: asked once a tick, in order.
+    fn draw(&mut self, viewer: &mut Viewer) -> Vec<Drawing>;
 }
 
 /// What a video is made of ([`export`]).
@@ -298,6 +322,8 @@ pub enum Error {
     /// The threads the frames' pictures are made on didn't start, or one
     /// stopped: what was said.
     Threads(String),
+    /// What the host draws over the pictures can't be ([`Over`]): what was said.
+    Over(String),
     /// The caller canceled it. Nothing is left of the file.
     Canceled,
 }
@@ -315,6 +341,7 @@ impl fmt::Display for Error {
             Error::FfmpegFailed { code: Some(code), log } => write!(f, "ffmpeg failed (exit code {code}): {}", log.trim()),
             Error::FfmpegFailed { code: None, log } => write!(f, "ffmpeg was stopped: {}", log.trim()),
             Error::Encoder(said) => write!(f, "the encoder: {said}"),
+            Error::Over(said) => write!(f, "{said}"),
             Error::Threads(said) => write!(f, "the threads presenting the frames: {said}"),
             Error::Canceled => write!(f, "canceled"),
         }
@@ -358,9 +385,9 @@ pub(crate) trait Frames {
 /// [`write_mp4`]'s playing: the part played and each frame given to what `open` makes of the video's picture,
 /// sound and chapters, the sound made 48 kHz ([`Resampler`]: a track's carried on from frame to frame, and the last
 /// frame's with the rest of it).
-pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: OnProgress, open: impl FnOnce(Video, Option<Audio>, &Info) -> Result<F, Error>) -> Result<F, Error> {
+pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, mut over: Option<&mut dyn Over>, progress: OnProgress, open: impl FnOnce(Video, Option<Audio>, &Info) -> Result<F, Error>) -> Result<F, Error> {
     let Options { scale, view, sides, ref part, ref titles } = *options;
-    if !(1..=MOST_SCALE).contains(&scale) {
+    if over.is_none() && !(1..=MOST_SCALE).contains(&scale) {
         return Err(Error::Scale(scale));
     }
     let ticks = part.ticks(viewer.rounds(), viewer.length())?;
@@ -389,7 +416,15 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
     // (Each console's picture is presented at its own size; with both, the
     // rows of the two are put side by side. The sound is a track a console
     // shown, in the same order.)
-    let (width, height) = (WIDTH * scale as usize, HEIGHT * scale as usize);
+    let shape = match over.as_deref() {
+        Some(over) => {
+            let picture = over.picture();
+            viewer.renderer().size = picture.frame;
+            Shape { drawn: (picture.frame.width * picture.scale as usize, picture.frame.height * picture.scale as usize), shown: (picture.width as usize, picture.height as usize) }
+        }
+        None => Shape::whole(WIDTH * scale as usize, HEIGHT * scale as usize),
+    };
+    let (width, height) = shape.shown;
     let video = Video { width: (width * sides.count()) as u32, height: height as u32, frame_time: TICK_SECONDS };
     let shown = [viewer.view(), viewer.view() ^ 1];
     let shown = &shown[..sides.count()];
@@ -403,7 +438,7 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
     let mut stream = open(video, audio, &info)?;
     // (Each tick played and its frame drawn here, in order; the picture at the video's size made on the
     // presenters' threads, a few frames under way at once; written here in order: `presenters`.)
-    let mut presenters = Presenters::start(viewer.text_renderer(), width, height, sides.count())?;
+    let mut presenters = Presenters::start(viewer.text_renderer(), shape, sides.count())?;
     // (The round of each frame under way, for the progress told once it is written.)
     let mut rounds = std::collections::VecDeque::new();
     let mut write = |presenters: &mut Presenters, rounds: &mut std::collections::VecDeque<u32>, stream: &mut F, at: &mut Progress| -> Result<(), Error> {
@@ -419,6 +454,7 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
         if !viewer.step_forward() {
             return Err(stopped(viewer));
         }
+        let drawings = over.as_deref_mut().map(|over| over.draw(viewer)).unwrap_or_default();
         // (Each console's own picture and sound; both on one screen, the viewer's, shown so.)
         let (frames, sound) = match sides {
             Sides::Both => {
@@ -451,7 +487,7 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
                 made
             })
             .collect();
-        presenters.send(frames, sound);
+        presenters.send(frames, drawings, sound);
         if presenters.under_way() >= presenters.ahead() {
             write(&mut presenters, &mut rounds, &mut stream, &mut at)?;
         }
@@ -467,15 +503,16 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
 /// one that isn't its window's). The same on the desktop, in a browser and on a phone.
 pub fn export<W: Write>(game: &Loaded, replay: &Replay, options: &Options, to: W, progress: OnProgress) -> Result<Made<W>, Error> {
     let mut viewer = Viewer::open(game, replay, options.view).map_err(Error::Replay)?;
-    write_mp4(&mut viewer, options, to, progress)
+    write_mp4(&mut viewer, options, None, to, progress)
 }
 
 /// Write the replay `viewer` plays as an MP4 to `to`, as it is made: its frames and sound coded by the platform's
 /// codecs and written as they make it ([`Encoder`]), its sound tracks titled and its
 /// rounds chapters. `to` is given back with every sample in it, and the head the file starts with, which goes before
-/// them ([`Made`]); canceled or failed, what was written is the caller's to let go.
-pub fn write_mp4<W: Write>(viewer: &mut Viewer, options: &Options, to: W, progress: OnProgress) -> Result<Made<W>, Error> {
-    Ok(play(viewer, options, progress, |video, audio, info| start(video, audio, info, to))?.finish()?)
+/// them ([`Made`]); canceled or failed, what was written is the caller's to let go. `over`: what the host draws over each
+/// picture, which are then of its shape (none: the frame at the options' scale).
+pub fn write_mp4<W: Write>(viewer: &mut Viewer, options: &Options, over: Option<&mut dyn Over>, to: W, progress: OnProgress) -> Result<Made<W>, Error> {
+    Ok(play(viewer, options, over, progress, |video, audio, info| start(video, audio, info, to))?.finish()?)
 }
 
 /// The MP4's encoder. (On Linux the ffmpeg `$NETTAI_FFMPEG` names, if it does.)

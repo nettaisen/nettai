@@ -3962,6 +3962,7 @@ dependencies = [
  "exe6-compat",
  "futures-util",
  "i-slint-backend-winit",
+ "i-slint-renderer-software",
  "icu_calendar",
  "icu_casemap",
  "icu_datetime",

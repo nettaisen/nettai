@@ -126,11 +126,14 @@ fn gregorian(date: chrono::NaiveDate) -> Option<Date<Gregorian>> {
     Date::try_new_gregorian(date.year(), date.month() as u8, date.day() as u8).ok()
 }
 
-/// Show the app in the language `code`: its rules made (`I18n`) and given to the UI's `I18n`, then its
+/// Show `ui` (the app, or what it draws off the screen) in the language `code`: its rules made (`I18n`) and given to the UI's `I18n`, then its
 /// strings from its catalog (from the next frame: Slint says every `@tr` string again, and what they set in capitals
 /// or list with it, by the new rules). The app keeps what this returns; the words it sets itself it sets again.
-pub fn select(ui: &nettai_ui::AppWindow, code: &'static str) -> std::rc::Rc<I18n> {
-    use slint::ComponentHandle;
+pub fn select<'a, C: slint::ComponentHandle>(ui: &'a C, code: &'static str) -> std::rc::Rc<I18n>
+where
+    nettai_ui::I18n<'a>: slint::Global<'a, C>,
+    nettai_ui::Theme<'a>: slint::Global<'a, C>,
+{
     let i18n = std::rc::Rc::new(I18n::new(code));
     let rules = i18n.clone();
     let ui_i18n = ui.global::<nettai_ui::I18n>();

@@ -78,6 +78,11 @@ pub struct Ready {
 }
 
 impl Ready {
+    /// A game shared with a thread, as that has it.
+    pub fn on_thread(loaded: Loaded) -> Ready {
+        Ready { loaded, graphics: Default::default(), runtime: false.into() }
+    }
+
     pub fn content(&self) -> &Arc<Content> {
         &self.loaded.game.content
     }

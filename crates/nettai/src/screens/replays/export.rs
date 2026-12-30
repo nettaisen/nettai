@@ -16,13 +16,14 @@
 
 use nettai_ui::Control;
 use super::{clock, name, played};
+use crate::battle::pictured::{DeckPictures, Style};
 use crate::errors::UserError;
 use crate::replays::Summary;
 use crate::shell::Shell;
 use nettai_frontend::game::{Loaded, Sound};
 use nettai_frontend::player::time_of;
 use nettai_ui::{ExportState, ReplaysView};
-use nettai_frontend::video::{Options, Part, Progress, Sides, Titles};
+use nettai_frontend::video::{Options, Over, Part, Progress, Sides, Titles};
 use slint::ComponentHandle;
 use std::ops::{ControlFlow, Range};
 use std::path::{Path, PathBuf};
@@ -33,8 +34,51 @@ use std::sync::{Arc, Mutex};
 /// The sizes offered, in multiples of the frame's 240 by 160, and the one chosen at first. They are even: an
 /// MP4 keeps its color at half the resolution, and at an odd multiple every pixel's edge fringes
 /// (docs/frontend.md §8, "Video").
-pub const SIZES: [u32; 3] = [2, 4, 6];
+const SCALES: [u32; 3] = [2, 4, 6];
+/// Those of a picture with the battle deck round it, by its height, which are videos' usual ones: a console's, and each of
+/// two side by side's (no wider than codecs take).
+const HEIGHTS: [u32; 3] = [720, 1080, 1440];
+const HEIGHTS_BESIDE: [u32; 3] = [540, 720, 1080];
 pub const FIRST_SIZE: usize = 1;
+/// How many sizes are offered.
+pub const SIZES: i32 = SCALES.len() as i32;
+
+/// A video's size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    /// The game's frame so many times.
+    Frame(u32),
+    /// A picture so high and 16:9, the battle deck round it (the Modern style).
+    Deck(u32),
+}
+
+impl Size {
+    /// Each console's picture's.
+    fn picture(self) -> (u32, u32) {
+        match self {
+            Size::Frame(scale) => (240 * scale, 160 * scale),
+            Size::Deck(height) => (height * 16 / 9, height),
+        }
+    }
+
+    pub fn label(self, sides: Sides) -> String {
+        let (width, height) = self.picture();
+        let width = width * sides.count() as u32;
+        match self {
+            Size::Frame(scale) => format!("{width} × {height} ({scale}×)"),
+            Size::Deck(_) => format!("{width} × {height}"),
+        }
+    }
+}
+
+/// The sizes offered for a video of `sides`, as the battle's style has them.
+pub fn sizes(shell: &Shell, sides: Sides) -> [Size; 3] {
+    match (shell.settings.style().deck(), sides) {
+        (false, _) => SCALES.map(Size::Frame),
+        (true, Sides::SideBySide) => HEIGHTS_BESIDE.map(Size::Deck),
+        (true, _) => HEIGHTS.map(Size::Deck),
+    }
+}
 
 /// The export mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
 const SCOPE: crate::control::Part = crate::control::Part::Export;
@@ -90,7 +134,7 @@ pub struct Job<'a> {
     pub ready: &'a crate::games::Ready,
     pub replay: &'a Path,
     pub summary: &'a Summary,
-    pub scale: u32,
+    pub size: Size,
     pub side: u8,
     pub sides: Sides,
     pub part: Part,
@@ -111,7 +155,12 @@ pub fn launch(shell: &Shell, job: Job, to: Stream) -> Result<Running, UserError>
         let rounds = (1..=job.summary.rounds.len() as i32).map(|n| view.invoke_chapter(n).into()).collect();
         Titles { rounds, sides: [0, 1].map(|side| name(&view, &job.summary.info, side)) }
     };
-    let options = Options { scale: job.scale, view: Some(job.side), sides: job.sides, part: job.part, titles };
+    let scale = if let Size::Frame(scale) = job.size { scale } else { 1 };
+    let deck = matches!(job.size, Size::Deck(_)).then(|| {
+        let game = game_for_thread(shell, job.ready, false);
+        (Style::of(shell, &job.summary.head.game), game, job.size.picture())
+    });
+    let options = Options { scale, view: Some(job.side), sides: job.sides, part: job.part, titles };
     let (stop, shared) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Shared::default())));
     let (stopped, told) = (stop.clone(), shared.clone());
     let work = move || {
@@ -123,7 +172,13 @@ pub fn launch(shell: &Shell, job: Job, to: Stream) -> Result<Running, UserError>
         // (`nettai_frontend::video::export`, its viewer with the backgrounds' music.)
         let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music, remixes)
             .map_err(nettai_frontend::video::Error::Replay)
-            .and_then(|mut viewer| nettai_frontend::video::write_mp4(&mut viewer, &options, to, &mut progress))
+            .and_then(|mut viewer| {
+                viewer.set_view(options.view.unwrap_or(viewer.view()));
+                let decks = deck.map(|(style, game, size)| DeckPictures::start(style, game, &mut viewer, options.sides, size));
+                let mut decks = decks.transpose().map_err(nettai_frontend::video::Error::Over)?;
+                let over = decks.as_mut().map(|decks| decks as &mut dyn Over);
+                nettai_frontend::video::write_mp4(&mut viewer, &options, over, to, &mut progress)
+            })
             .and_then(|made| made.body.finish(made.head).map_err(nettai_frontend::video::Error::Disk));
         share(&told).done = Some(result);
     };
@@ -400,10 +455,6 @@ impl Export {
     }
 
     /// A size as the video's pixels and the multiple of the frame: with both side by side, twice as wide.
-    pub fn size_label(size: u32, sides: Sides) -> String {
-        format!("{} × {} ({size}×)", 240 * size * sides.count() as u32, 160 * size)
-    }
-
     /// Name the file, unless the player chose its place: the day it was played, the opponent and the part, in
     /// the folder last exported to (at first the system's videos folder's `nettai`), with a number after it
     /// where a file of that name is there.
@@ -427,7 +478,7 @@ impl Export {
     pub fn show(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        view.set_export_size(Export::size_label(SIZES[self.size], SIDES[self.sides]).into());
+        view.set_export_size(sizes(shell, SIDES[self.sides])[self.size].label(SIDES[self.sides]).into());
         view.set_export_view(self.side as i32);
         view.set_export_sides(self.sides as i32);
         view.set_export_part(self.label(&view, &self.range).into());
@@ -474,7 +525,7 @@ impl Export {
         match what {
             Control::ExportCancel => return self.back(shell),
             Control::ExportGo => self.start(shell),
-            Control::ExportSize if self.open_to_change() => shell.pick(Control::ExportSize, 0, SIZES.iter().map(|&s| Export::size_label(s, SIDES[self.sides])).collect(), self.size),
+            Control::ExportSize if self.open_to_change() => shell.pick(Control::ExportSize, 0, sizes(shell, SIDES[self.sides]).map(|s| s.label(SIDES[self.sides])).into(), self.size),
             Control::ExportPart if self.open_to_change() => {
                 let ui = shell.ui();
                 let view = ui.global::<ReplaysView>();
@@ -509,7 +560,7 @@ impl Export {
             return;
         }
         match what {
-            Control::ExportSize => self.size = (self.size as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize,
+            Control::ExportSize => self.size = (self.size as i32 + by).clamp(0, SCALES.len() as i32 - 1) as usize,
             Control::ExportSides => return self.set_sides(shell, (self.sides as i32 + by.signum()).clamp(0, SIDES.len() as i32 - 1) as usize),
             _ => {}
         }
@@ -522,7 +573,7 @@ impl Export {
             return;
         }
         match what {
-            Control::ExportSize => self.size = choice.clamp(0, SIZES.len() as i32 - 1) as usize,
+            Control::ExportSize => self.size = choice.clamp(0, SCALES.len() as i32 - 1) as usize,
             Control::ExportSides => return self.set_sides(shell, choice.max(0) as usize),
             Control::ExportPart => return self.set_choice(shell, choice.max(0) as usize),
             _ => {}
@@ -579,7 +630,7 @@ impl Export {
             Some(round) => Part::Round(round),
             None => Part::Ticks(self.range.clone()),
         };
-        let job = Job { ready: &ready, replay: &self.replay, summary: &self.summary, scale: SIZES[self.size], side: self.side, sides: SIDES[self.sides], part };
+        let job = Job { ready: &ready, replay: &self.replay, summary: &self.summary, size: sizes(shell, SIDES[self.sides])[self.size], side: self.side, sides: SIDES[self.sides], part };
         match launch(shell, job, to) {
             Ok(running) => {
                 self.running = Some(running);
@@ -723,11 +774,13 @@ mod tests {
     /// The sizes offered are even multiples of the frame, the first one four times.
     #[test]
     fn the_sizes_are_even() {
-        assert!(SIZES.iter().all(|s| s % 2 == 0));
-        assert_eq!(SIZES[FIRST_SIZE], 4);
-        assert_eq!(Export::size_label(4, Sides::One), "960 × 640 (4×)");
-        assert_eq!(Export::size_label(4, Sides::Both), "960 × 640 (4×)");
-        assert_eq!(Export::size_label(4, Sides::SideBySide), "1920 × 640 (4×)");
+        assert!(SCALES.iter().all(|s| s % 2 == 0));
+        assert_eq!(SCALES[FIRST_SIZE], 4);
+        assert_eq!(Size::Frame(4).label(Sides::One), "960 × 640 (4×)");
+        assert_eq!(Size::Frame(4).label(Sides::Both), "960 × 640 (4×)");
+        assert_eq!(Size::Frame(4).label(Sides::SideBySide), "1920 × 640 (4×)");
+        assert_eq!(Size::Deck(1080).label(Sides::Both), "1920 × 1080");
+        assert_eq!(Size::Deck(720).label(Sides::SideBySide), "2560 × 720");
         assert_eq!(SIDES, [Sides::One, Sides::Both, Sides::SideBySide], "the Sides switch's order");
     }
 }

@@ -46,6 +46,32 @@ pub(crate) mod halves;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
+pub(crate) mod pictured;
+
+/// How a deck of a battle watched is shown ([`show_watched_on`]).
+pub(crate) struct Watched<'a> {
+    kit: &'a crate::builds::Kit,
+    graphics: &'a nettai_frontend::game::Graphics,
+    lang: &'static str,
+    /// The chips' pictures are the redrawn ones, at this many display pixels a unit; none: the game's.
+    redrawn: Option<f32>,
+    /// Where the field starts, from the deck's top.
+    field: f32,
+    motion: bool,
+    now: Instant,
+}
+
+/// Tell `view` the deck in `room` of the battle side `side` of `of` watches; its party's as it is now, where that changed.
+/// `state` and `party`: what was kept of them. `corner`: the battle's own in the window.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_watched_on(view: &dyn deck::Shows, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, room: nettai_frontend::deck::Room, corner: (f32, f32), how: &Watched) -> Option<nettai_ui::PartyHud> {
+    let &Watched { kit, graphics, lang, redrawn, field, motion, now } = how;
+    let moves = crate::games::Names::of(kit.content(), graphics).moves(of.battle(), side);
+    let hud = party.hud(of.battle(), side, moves, |n| party::pictures_of(redrawn, Some(kit), n), Default::default());
+    let made = deck::Made { kit, graphics, lang, bindings: None, party: party.shown(), result_follows: false, held: Buttons::empty(), now, motion, field, redrawn };
+    state.show(view, of, room, &mut Default::default(), corner, made);
+    hud
+}
 
 /// How long the two cards show at the least. A match is ready in a few milliseconds once the game is loaded,
 /// and a screen shown for two frames is a flash; the bars say how far the loading is, not this.
@@ -685,7 +711,7 @@ impl Shell {
         shell.set_breath(b.stage.player.breath().shown() as i32);
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| (self.bindings.key_cap(act).into(), self.bindings.pad_drawn(act, &[])));
-        let pictures = |n| party::pictures_of(self, kit.as_deref(), n);
+        let pictures = |n| party::pictures_of(self.redrawn_chips(), kit.as_deref(), n);
         let moves = kit.as_ref().map(|kit| crate::games::Names::of(kit.content(), &kit.ready.graphics(self.i18n.code)).moves(b.stage.player.battle(), b.viewer)).unwrap_or_default();
         b.party.show(&shell, b.stage.player.battle(), b.viewer, moves, pictures, keys);
         match (room, &kit) {
@@ -824,28 +850,19 @@ impl Shell {
     #[allow(clippy::too_many_arguments)]
     pub fn show_watched_other(&self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, inset: Option<f32>, now: Instant) {
         let ui = self.ui();
-        let graphics = kit.ready.graphics(self.i18n.code);
-        let moves = crate::games::Names::of(kit.content(), &graphics).moves(of.battle(), side);
-        party.hud(of.battle(), side, moves, |n| party::pictures_of(self, Some(kit), n), Default::default());
         let small = inset.map_or(1.0, |width| width / room.width);
         let field = match inset {
             Some(width) => room.foot().1 - stage::FIELD_PANELS * self.inset_fit(room, width * ui.window().scale_factor()).scale as f32 / (ui.window().scale_factor() * small),
             None => self.field_top(room.width, room.height, room),
         };
-        let made = deck::Made {
-            kit,
-            graphics: &graphics,
-            lang: self.i18n.code,
-            bindings: None,
-            party: party.shown(),
-            result_follows: false,
-            held: Buttons::empty(),
-            now,
-            motion: ui.global::<nettai_ui::Theme>().get_motion(),
-            field,
-            redrawn: self.redrawn_chips().map(|factor| factor * small),
-        };
-        state.show(&ui.global::<nettai_ui::OtherDeck>(), of, room, &mut Default::default(), (0.0, 0.0), made);
+        let graphics = kit.ready.graphics(self.i18n.code);
+        let how = Watched { redrawn: self.redrawn_chips().map(|factor| factor * small), ..self.watched(kit, &graphics, field, now) };
+        show_watched_on(&ui.global::<nettai_ui::OtherDeck>(), state, party, of, side, room, (0.0, 0.0), &how);
+    }
+
+    /// How a deck of a battle watched is shown in the window at `now`, its field from `field` down.
+    fn watched<'a>(&self, kit: &'a crate::builds::Kit, graphics: &'a nettai_frontend::game::Graphics, field: f32, now: Instant) -> Watched<'a> {
+        Watched { kit, graphics, lang: self.i18n.code, redrawn: self.redrawn_chips(), field, motion: self.ui().global::<nettai_ui::Theme>().get_motion(), now }
     }
 
     /// How the small picture `width` display pixels wide fits with the deck in `room` round it.
@@ -860,22 +877,10 @@ impl Shell {
         let ui = self.ui();
         let (view, shell) = (ui.global::<nettai_ui::DeckView>(), ui.global::<nettai_ui::Shell>());
         let graphics = kit.ready.graphics(self.i18n.code);
-        let moves = crate::games::Names::of(kit.content(), &graphics).moves(of.battle(), side);
-        party.show(&shell, of.battle(), side, moves, |n| party::pictures_of(self, Some(kit), n), Default::default());
-        let made = deck::Made {
-            kit,
-            graphics: &graphics,
-            lang: self.i18n.code,
-            bindings: None,
-            party: shell.get_party(),
-            result_follows: false,
-            held: Buttons::empty(),
-            now,
-            motion: ui.global::<nettai_ui::Theme>().get_motion(),
-            field: self.field_top(room.width, room.height, room),
-            redrawn: self.redrawn_chips(),
-        };
-        state.show(&view, of, room, &mut Default::default(), (view.get_x(), view.get_y()), made);
+        let how = self.watched(kit, &graphics, self.field_top(room.width, room.height, room), now);
+        if let Some(hud) = show_watched_on(&view, state, party, of, side, room, (view.get_x(), view.get_y()), &how) {
+            shell.set_party(hud);
+        }
     }
 
     /// The deck of a battle watched is put away.
