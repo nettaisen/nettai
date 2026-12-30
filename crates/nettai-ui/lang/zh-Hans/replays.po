@@ -10,10 +10,6 @@ msgstr ""
 msgid "Search by opponent"
 msgstr "按对手搜索"
 
-# A row's opponent.
-msgid "vs {}"
-msgstr "vs {}"
-
 # The footer: how many replays the game has.
 msgid "{n} replay"
 msgid_plural "{n} replays"

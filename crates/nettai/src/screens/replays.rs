@@ -106,13 +106,14 @@ fn set_autoplay(shell: &mut Shell, on: bool) {
 }
 
 /// The viewer's popup of what is up next in the queue: its scope (`Nav::open`), its rows, its width on a desktop,
-/// the most rows it shows at once (more scroll), and the room over its rows (NEXT and Autoplay next, and the
-/// heading).
+/// the most entries it shows at once (more scroll), how far apart they are, and the room over and under them (the
+/// heading; NEXT and Autoplay next).
 const UP_NEXT: Part = Part::Upnext;
 const UP_NEXT_ROW: Control = Control::UpnextRow;
-const UP_NEXT_WIDTH: f32 = 360.0;
+const UP_NEXT_WIDTH: f32 = 312.0;
 const UP_NEXT_ROWS: usize = 5;
-const UP_NEXT_ROOM: f32 = 96.0;
+const UP_NEXT_PITCH: f32 = 62.0;
+const UP_NEXT_ROOM: f32 = 110.0;
 
 /// How large the buttons over a tile's picture are on a desktop (replays.slint's `TileButton`).
 const TILE_BUTTON: f32 = 36.0;
@@ -308,8 +309,9 @@ pub struct Replays {
     current: bool,
     /// The viewer's popup of what is up next is open.
     up_next: bool,
-    /// The speed the queue's next replay starts at: the last one's.
-    carry_speed: Option<i32>,
+    /// The speed the queue's next replay starts at, the last one's, and whether its controls are hidden, as the last
+    /// one's were.
+    carried: Option<(i32, bool)>,
     /// Whether the viewer's controls are shown, as the view was last told; and when a replay began, which shows
     /// them as an input does.
     hud: Option<bool>,
@@ -657,14 +659,19 @@ impl Replays {
             }
         }
         // (How long those of it that play are together.)
-        let ticks = paths.iter().filter_map(|path| self.library.entries.iter().find(|e| e.path == *path)?.read.as_ref().ok()).map(|s| s.ticks as u64).sum();
-        view.set_queue_total(clock(time_of(ticks), false).into());
+        view.set_queue_total(self.long(&paths).into());
         self.queue_rows = rows.clone();
         self.queue_model.set_vec(rows);
         view.set_queue(ModelRc::from(self.queue_model.clone()));
         self.queue_chosen = self.queue_chosen.min(paths.len().saturating_sub(1));
         view.set_queue_chosen(if paths.is_empty() { -1 } else { self.queue_chosen as i32 });
         self.show_batch(shell);
+    }
+
+    /// How long the replays at `paths` that play are together.
+    fn long(&self, paths: &[PathBuf]) -> String {
+        let ticks = paths.iter().filter_map(|path| self.library.entries.iter().find(|e| e.path == *path)?.read.as_ref().ok()).map(|s| s.ticks as u64).sum();
+        clock(time_of(ticks), false)
     }
 
     /// The focus on the replays' tiles, on the selected one.
@@ -904,7 +911,8 @@ impl Replays {
         let queued = self.queued;
         let Some(path) = self.queue_mut(shell).filter(|_| queued).and_then(|q| q.start(from, &plays)) else { return shell.sound.play(Cue::Refused) };
         self.close_up_next(shell);
-        self.carry_speed = self.watching.as_ref().map(Watching::speed);
+        let hidden = !shell.ui().global::<ReplaysView>().get_hud();
+        self.carried = self.watching.as_ref().map(|w| (w.speed(), hidden));
         if let Some(e) = self.export.take() {
             e.close(shell);
         }
@@ -942,6 +950,8 @@ impl Replays {
         view.set_queued(self.queued);
         view.set_has_next(self.queued && Queue::first_from(skip, &self.plays()).is_some());
         view.set_up_next(ModelRc::new(VecModel::from(rows)));
+        let total = self.queue(shell).map(|q| self.long(q.paths.get(skip..).unwrap_or_default()));
+        view.set_up_next_total(total.unwrap_or_default().into());
         view.set_autoplay(autoplay(shell));
         self.hud = None;
     }
@@ -963,9 +973,9 @@ impl Replays {
         let (by, window) = (shell.rect_of(&Key::new(Control::UpNext, 0)).within(&room), slint::LogicalSize::new(room.w, room.h));
         let width = if shell.scale.phone { window.width - 32.0 } else { UP_NEXT_WIDTH };
         // (A phone held sideways is short: as many rows as there is room for over the button.)
-        let most = if shell.scale.sideways { (((by.y - 14.0 - UP_NEXT_ROOM - 8.0) / 44.0).floor().max(1.0) as usize).min(UP_NEXT_ROWS) } else { UP_NEXT_ROWS };
+        let most = if shell.scale.sideways { (((by.y - 14.0 - UP_NEXT_ROOM) / UP_NEXT_PITCH).floor().max(1.0) as usize).min(UP_NEXT_ROWS) } else { UP_NEXT_ROWS };
         let rows = count.clamp(1, most);
-        let height = UP_NEXT_ROOM + rows as f32 * 44.0 + 8.0;
+        let height = UP_NEXT_ROOM + rows as f32 * UP_NEXT_PITCH;
         let y = if by.y - 6.0 - height >= 8.0 { by.y - 6.0 - height } else { by.bottom() + 6.0 };
         let x = if shell.scale.phone { 16.0 } else { (by.right() - width).clamp(8.0, (window.width - width - 8.0).max(8.0)) };
         view.set_up_next_x(x);
@@ -1377,7 +1387,8 @@ impl Replays {
     /// The controls show while the player has done anything in the last [`HUD_IDLE`] (or the replay has just
     /// begun), while the replay doesn't play (paused, at its end, held by a drag), while a setting is taken,
     /// while the builds, the export, the ⋯ menu or the popup of what is up next are open, and always on a phone; the pointer
-    /// resting on the transport holds them too (the UI's own). Hidden, the cursor goes with them.
+    /// resting on the transport holds them too (the UI's own). Hidden, the cursor goes with them. Hidden as a replay
+    /// ends that the queue's next follows by itself, they stay hidden, and into the next.
     ///
     /// A replay of the queue played to its end leaves the queue at once; with Autoplay next on, the next that plays
     /// starts [`NEXT_AFTER`] later.
@@ -1385,12 +1396,13 @@ impl Replays {
         let Some(w) = &self.watching else { return };
         let lately = [shell.last_input, self.woke].into_iter().flatten().any(|at| now.saturating_duration_since(at) < HUD_IDLE);
         let open = w.builds_shown() || self.export.is_some() || self.up_next || shell.picker_open();
-        let shown = shell.scale.phone || lately || !w.playing() || shell.nav.grabbed() || open;
+        let ended = w.ended_for(now);
+        let follows = self.queued && ended.is_some() && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
+        let shown = shell.scale.phone || lately || !(w.playing() || follows) || shell.nav.grabbed() || open;
         if self.hud != Some(shown) {
             self.hud = Some(shown);
             shell.ui().global::<ReplaysView>().set_hud(shown);
         }
-        let ended = w.ended_for(now);
         let held = open || shell.dialog.is_some();
         if !self.queued || ended.is_none() {
             return;
@@ -2111,11 +2123,12 @@ impl Screen for Replays {
         let BattleEvent::Watching(viewer) = event else { return };
         let Some(path) = self.opening.take() else { return };
         let mut watching = Watching::new(viewer, path, self.sides.take(), self.overlays, self.opening_ready.take());
-        if let Some(speed) = self.carry_speed.take() {
+        let (speed, hidden) = self.carried.take().unzip();
+        if let Some(speed) = speed {
             watching.set_speed(speed);
         }
         self.watching = Some(watching);
-        self.woke = Some(Instant::now());
+        self.woke = (hidden != Some(true)).then(Instant::now);
         // (`show` sets the viewer's view.)
         shell.refresh();
     }

@@ -2058,6 +2058,10 @@ Each is settled unless the user changes it.
     - A phone has no Queue tab: QUEUE and its count are by the search while something is queued, and open it as a sheet.
     - EXPORT ALL asks once for the size, the view and the folder, and makes one video of each replay while the player goes on;
       each entry says how its own is. One video of them all joined is left out.
+    Then, of it built: the queue beside the replays comes in from the window's side as the first replay is queued ("the queue
+    should probably animate in"); the viewer's popup up next has the queue's entries, heading and total, with NEXT and
+    Autoplay next under them ("the queue in the player should match the queue in the replays view more"); and controls that
+    are hidden as the queue's next starts by itself stay hidden.
 
 ## 3. Chosen where the user gave no answer
 

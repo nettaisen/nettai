@@ -360,8 +360,26 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     // buttons: they did nothing since.)
     add(SETTLE * 2, Box::new(|_, _, _| {}));
     shot(add, "viewer-queue");
-    add(SETTLE, Box::new(|_, _, _| {}));
+    add(SETTLE, activate(Control::UpNext, 0));
+    shot(add, "viewer-up-next");
+    add(SETTLE, activate(Control::UpnextClose, 0));
+    // Played to its end from just before it, its controls hidden by then: the next comes by itself, and has them hidden (a
+    // desktop's; `report.txt` has nothing of it: `queue-hidden.txt`).
+    add(SETTLE, Box::new(|_, app, _| {
+        app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
+            s.choose(shell, Control::Seek, 1, 9900);
+            s.activate(shell, Control::Play, 0);
+        })
+    }));
     add(SETTLE, until(|view| view.get_watching() && view.get_up_next().row_count() == 2));
+    // (The pass has each replay paused as it opens, which shows them: played, well before a replay's start would hide them.)
+    add(SETTLE, activate(Control::Play, 0));
+    add(SETTLE, Box::new(|ui, _, tour| {
+        let shown = ui.global::<ReplaysView>().get_hud();
+        let _ = nettai_files::write(tour.dir.join("queue-hidden.txt"), format!("the next replay's controls are shown: {shown}\n"));
+    }));
+    shot(add, "viewer-queue-followed");
+    add(SETTLE, activate(Control::Play, 0));
     add(SETTLE * 2, focus(Control::Seek, 0));
     shot(add, "viewer-queue-next");
     add(SETTLE, act(Action::Back));
@@ -398,6 +416,23 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     // What can be done with it: the cursor a tile along, its buttons over its picture; and its menu.
     add(SETTLE, act(if phone { Action::Down } else { Action::Right }));
     shot(add, "replays-tile", Pair::None, Also::Nothing);
+    if !phone {
+        // The pointer moved across the buttons of another tile: each picture has them, or `report.txt` says a pair differs.
+        let to = |x: f32| -> Step {
+            Box::new(move |ui, app, _| {
+                let tile = app.borrow().shell.rect_of(&Key::new(Control::List, 2));
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(tile.right() - x, tile.y + 26.0) });
+            })
+        };
+        add(SETTLE, to(150.0));
+        for x in [78.0, 74.0, 70.0] {
+            add(SETTLE, to(x));
+            shot(add, "replays-tile-pointer", Pair::First, Also::Nothing);
+            add(SETTLE, to(x - 2.0));
+            shot(add, "replays-tile-pointer-on", Pair::Second, Also::Nothing);
+        }
+        add(SETTLE, Box::new(|ui, _, _| ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited)));
+    }
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplayMenuOpen, 1, 0))));
     shot(add, "replays-menu", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));

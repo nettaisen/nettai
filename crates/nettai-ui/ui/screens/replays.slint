@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable, Control, Drag } from "../nav.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowBack, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
+import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
 import { DialogFrame } from "@tayne/dialogs.slint";
 import { Arrive } from "../motion.slint";
 import { BuildSheet, BuildOverview } from "../build.slint";
@@ -85,6 +85,7 @@ export global ReplaysView {
     // and whether one of them plays.
     in property <bool> queued;
     in property <[ReplayRow]> up-next;
+    in property <string> up-next-total;
     in property <bool> has-next;
     // The popup of the entries up next is open, by the queue's button: its place in the window, its width, and the
     // rows it has room for (more scroll).
@@ -276,81 +277,6 @@ export global ReplaysView {
 
 // ---- The list -------------------------------------------------------------------------------------------
 
-// A replay's row: the date, the opponent, the score and the length, each in a column of its own width.
-// `compact` (the viewer's popup up next): the day alone in a narrower column, as a phone's.
-component ReplayRowView inherits Rectangle {
-    in property <ReplayRow> replay;
-    in property <Control> nav;
-    in property <int> nav-index;
-    in property <bool> compact;
-    // (And as a phone's where the list itself is narrow, held sideways at a large UI scale.)
-    property <bool> narrow: Theme.phone || root.compact || (Theme.sideways && self.width < 340px);
-    property <length> date-width: root.narrow ? 76px : 124px;
-    property <length> score-width: Theme.handheld ? 56px : 76px;
-    property <length> length-width: 44px;
-    property <length> rest: self.width - 36px - root.date-width;
-    property <bool> plays: root.replay.reason == "";
-    RowBack {
-        hover: touch.has-hover;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
-    Text {
-        x: 12px;
-        width: root.date-width;
-        // (A missing queue entry has no day.)
-        text: root.narrow || root.replay.day == "" ? root.replay.day : root.replay.day + " · " + root.replay.time;
-        color: Theme.muted;
-        font-family: Theme.body;
-        font-size: 12px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    Value {
-        x: 24px + root.date-width;
-        width: root.rest - root.score-width - root.length-width - 24px;
-        text: root.plays ? @tr("vs {}", root.replay.opponent) : "";
-    }
-
-    Mono {
-        x: parent.width - 24px - root.length-width - root.score-width;
-        width: root.score-width;
-        text: root.plays ? root.replay.score : "";
-        color: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
-    }
-
-    Mono {
-        x: parent.width - 12px - root.length-width;
-        width: root.length-width;
-        text: root.plays ? root.replay.length : "";
-        color: Theme.muted;
-        font-size: 12px;
-        font-weight: 500;
-        horizontal-alignment: right;
-    }
-
-    Text {
-        x: 24px + root.date-width;
-        width: root.rest;
-        text: root.replay.reason;
-        color: Theme.bad;
-        font-family: Theme.body;
-        font-size: 12px;
-        vertical-alignment: center;
-        wrap: Theme.phone ? word-wrap : no-wrap;
-        overflow: elide;
-    }
-
-    // (A right click opens its menu, but the popup's.)
-    touch := RowTouch {
-        nav: root.nav;
-        nav-index: root.nav-index;
-        menu: root.compact ? Control.none : Control.row-menu;
-    }
-}
-
 // The signs of a tile's buttons: ADD TO QUEUE, the menu; and what a click on its picture does.
 global Signs {
     out property <string> plus: "M 7 2 L 9 2 L 9 7 L 14 7 L 14 9 L 9 9 L 9 14 L 7 14 L 7 9 L 2 9 L 2 7 L 7 7 Z";
@@ -365,7 +291,6 @@ component TileButton inherits Rectangle {
     in property <Control> does;
     in property <Control> nav;
     in property <int> nav-index;
-    out property <bool> has-hover: touch.has-hover;
     property <bool> lit: touch.pressed || (touch.has-hover && !Theme.handheld);
     width: Theme.handheld ? 44px : 36px;
     height: self.width;
@@ -422,10 +347,7 @@ component ReplayTile inherits Rectangle {
     property <length> high: root.height - root.foot;
     property <length> face-height: floor(min(58px, root.high * 0.34) / 1px) * 1px;
     property <color> tone: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
-    property <bool> on-add;
-    property <bool> on-more;
-    property <bool> over: touch.has-hover || root.on-add || root.on-more;
-    property <bool> shows: Theme.handheld || root.over || (Nav.shown && Nav.id == root.nav && Nav.index == root.nav-index);
+    property <bool> shows: Theme.handheld || touch.has-hover || (Nav.shown && Nav.id == root.nav && Nav.index == root.nav-index);
     property <length> more-x: root.width - 8px - (Theme.handheld ? 44px : 36px);
     background: root.chosen ? Theme.raised : Theme.panel;
 
@@ -526,53 +448,48 @@ component ReplayTile inherits Rectangle {
     Rectangle {
         border-width: 1px;
         border-color: root.chosen ? Theme.cursor : Theme.line;
-        background: root.over ? Theme.tint-hover : transparent;
+        background: touch.has-hover ? Theme.tint-hover : transparent;
     }
 
+    // (Its buttons are in it: the pointer on one is still on the tile, which has them only while it is.)
     touch := RowTouch {
         nav: root.nav;
         nav-index: root.nav-index;
         menu: Control.row-menu;
-    }
 
-    // (Over the picture while the pointer or the cursor is on the tile; on a phone always.)
-    if root.plays && root.over && !Theme.handheld: Rectangle {
-        x: (parent.width - self.width) / 2;
-        y: (root.high - self.height) / 2;
-        width: 48px;
-        height: 48px;
-        background: #0a0e09d8;
-        Path {
-            width: 20px;
-            height: 20px;
-            viewbox-width: 16;
-            viewbox-height: 16;
-            commands: Signs.play;
-            fill: Theme.text;
+        // (Over the picture while the pointer or the cursor is on the tile; on a phone always.)
+        if root.plays && touch.has-hover && !Theme.handheld: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (root.high - self.height) / 2;
+            width: 48px;
+            height: 48px;
+            background: #0a0e09d8;
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                commands: Signs.play;
+                fill: Theme.text;
+            }
         }
-    }
-    if root.plays && root.shows: TileButton {
-        x: root.more-x - 6px - self.width;
-        y: 8px;
-        icon: Signs.plus;
-        label: ReplaysView.add-word;
-        does: Control.add-queue;
-        nav: root.nav;
-        nav-index: root.nav-index;
-        changed has-hover => {
-            root.on-add = self.has-hover;
+        if root.plays && root.shows: TileButton {
+            x: root.more-x - 6px - self.width;
+            y: 8px;
+            icon: Signs.plus;
+            label: ReplaysView.add-word;
+            does: Control.add-queue;
+            nav: root.nav;
+            nav-index: root.nav-index;
         }
-    }
-    if root.shows: TileButton {
-        x: root.more-x;
-        y: 8px;
-        icon: Signs.dots;
-        label: ReplaysView.menu-word;
-        does: Control.replay-menu-open;
-        nav: root.nav;
-        nav-index: root.nav-index;
-        changed has-hover => {
-            root.on-more = self.has-hover;
+        if root.shows: TileButton {
+            x: root.more-x;
+            y: 8px;
+            icon: Signs.dots;
+            label: ReplaysView.menu-word;
+            does: Control.replay-menu-open;
+            nav: root.nav;
+            nav-index: root.nav-index;
         }
     }
 }
@@ -645,6 +562,8 @@ component ReplayGrid inherits Rectangle {
 component QueueEntry inherits Rectangle {
     in property <ReplayRow> replay;
     in property <int> place;
+    // It can't be moved or taken out here (the viewer's popup up next): no handle, and no room for ✕.
+    in property <bool> fixed;
     property <bool> plays: root.replay.reason == "";
     property <bool> making: root.replay.making != "";
     background: Theme.raised;
@@ -678,7 +597,7 @@ component QueueEntry inherits Rectangle {
     Text {
         x: 112px;
         y: root.plays ? 8px : 0px;
-        width: root.width - 112px - (root.making ? 12px + state.width + 8px : 64px);
+        width: root.width - 112px - (root.making ? 12px + state.width + 8px : root.fixed ? 12px : 64px);
         height: root.plays ? 20px : root.height;
         text: root.plays ? root.replay.opponent : root.replay.reason;
         color: root.plays ? Theme.text : Theme.bad;
@@ -716,7 +635,7 @@ component QueueEntry inherits Rectangle {
         }
     }
 
-    for dot in root.making ? 0 : 6: Rectangle {
+    for dot in root.making || root.fixed ? 0 : 6: Rectangle {
         x: root.width - 54px + mod(dot, 2) * 5px;
         y: 21px + floor(dot / 2) * 5px;
         width: 2px;
@@ -1162,9 +1081,11 @@ component ListPage inherits Page {
         }
     }
 
-    Arrive {
+    // (Made as the first replay is queued: it comes in from the window's side.)
+    if root.beside: Arrive {
         order: 1;
-        if root.beside: Rectangle {
+        from-x: 336px;
+        Rectangle {
             x: root.body-width - self.width;
             y: 0;
             width: 312px;
@@ -1791,11 +1712,11 @@ component ViewerBuilds inherits Rectangle {
     }
 }
 
-// The play queue's entries up next, over the viewer, by the queue's button (docs/design/app-ui.md §2.92, §2.94):
-// NEXT (the replay watched skipped, as N) and Autoplay next, its switch at the right with its words; then UP NEXT
-// and how many, then their rows (the day alone; a missing one says so), a few at once and the rest scrolled. Enter or
-// a click on a row watches it (the ones before it passed). A scope of its own (`upnext.`): Esc, B, a click outside
-// it or the button again close it.
+// The play queue's entries up next, over the viewer, by the queue's button (docs/design/app-ui.md §2.92, §2.123), as the
+// queue beside the replays is: UP NEXT with how many and how long, its entries (a missing one says so), a few at once
+// and the rest scrolled; under them NEXT (the replay watched skipped, as N) and Autoplay next, its switch at the right
+// with its words. Enter or a click on an entry watches it (the ones before it passed). A scope of its own (`upnext.`):
+// Esc, B, a click outside it or the button again close it.
 component UpNextPopup inherits Rectangle {
     TouchArea {
         clicked => {
@@ -1803,106 +1724,111 @@ component UpNextPopup inherits Rectangle {
         }
     }
 
-    Rectangle {
-        x: ReplaysView.up-next-x;
-        y: ReplaysView.up-next-y;
-        width: ReplaysView.up-next-width;
-        height: 96px + ReplaysView.up-next-rows * Theme.row + 8px;
-        background: Theme.panel;
-        border-width: 1px;
-        border-color: Theme.line;
-        drop-shadow-blur: 16px;
-        drop-shadow-color: #000000a0;
-        TouchArea { }
-
-        next := Button {
-            x: 16px;
-            y: 12px;
-            nav: Control.upnext-next;
-            compact: true;
-            text: I18n.upper(@tr("Next"));
-            enabled: ReplaysView.has-next;
-        }
-
-        Value {
-            x: next.x + next.width + 12px;
-            y: autoplay.y;
-            width: max(0px, autoplay.x - 12px - self.x);
-            height: autoplay.height;
-            text: @tr("Autoplay next");
-            horizontal-alignment: right;
-        }
-
-        // (A switch: its knob a triangle at the right while on, a square at the left while off.)
-        autoplay := IconButton {
-            x: parent.width - 16px - self.width;
-            y: Theme.handheld ? 10px : 8px;
-            nav: Control.upnext-autoplay;
-            icon: ReplaysView.autoplay ? "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 9 6.5 L 12.5 8 L 9 9.5 Z" : "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 3.5 6.5 h 3 v 3 h -3 Z";
-            lit: ReplaysView.autoplay;
-        }
-
+    Arrive {
         Rectangle {
-            x: 16px;
-            y: 63px;
-            width: parent.width - 32px;
-            height: 1px;
-            background: Theme.line;
-        }
+            x: ReplaysView.up-next-x;
+            y: ReplaysView.up-next-y;
+            width: ReplaysView.up-next-width;
+            height: 44px + ReplaysView.up-next-rows * 62px + 66px;
+            PanelBack { }
 
-        Label {
-            x: 16px;
-            y: 68px;
-            width: parent.width - 132px;
-            height: 24px;
-            text: I18n.upper(@tr("Up next"));
-            color: Theme.cursor;
-        }
+            TouchArea { }
 
-        Text {
-            x: parent.width - 116px;
-            y: 68px;
-            width: 100px;
-            height: 24px;
-            text: ReplaysView.replay-count(ReplaysView.up-next.length);
-            color: Theme.muted;
-            font-family: Theme.body;
-            font-size: 13px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        list := ListView {
-            x: 4px;
-            y: 96px;
-            width: parent.width - 8px;
-            height: ReplaysView.up-next-rows * Theme.row;
-            nav: Control.upnext-row;
-            count: ReplaysView.up-next.length;
-            gap: 0px;
-            for slot in list.shown: ReplayRowView {
-                property <int> at: list.first + slot;
-                x: 0;
-                y: self.at * list.pitch;
-                width: list.row-width;
-                height: list.row-height;
-                replay: ReplaysView.up-next[self.at];
-                nav: list.nav;
-                nav-index: self.at;
-                compact: true;
-
-                Rectangle { }  // (Copied in: docs/app.md §14.)
+            Label {
+                x: 16px;
+                y: 12px;
+                width: parent.width - 132px;
+                height: 24px;
+                text: I18n.upper(@tr("Up next"));
             }
-        }
 
-        Note {
-            x: 16px;
-            y: 96px;
-            width: parent.width - 32px;
-            height: Theme.row;
-            visible: ReplaysView.up-next.length == 0;
-            text: @tr("Nothing else is in the queue.");
+            Text {
+                x: parent.width - 116px;
+                y: 12px;
+                width: 100px;
+                height: 24px;
+                text: ReplaysView.up-next.length > 0 ? ReplaysView.up-next.length + " · " + ReplaysView.up-next-total : "";
+                color: Theme.muted;
+                font-family: Theme.latin;
+                font-size: 13px;
+                font-weight: 500;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+
+            list := ListView {
+                x: 16px;
+                y: 44px;
+                // (The scroll bar is in the margin.)
+                width: parent.width - 20px;
+                height: ReplaysView.up-next-rows * 62px - 6px;
+                nav: Control.upnext-row;
+                count: ReplaysView.up-next.length;
+                row-height: 56px;
+                gap: 6px;
+                for slot in list.shown: Rectangle {
+                    property <int> at: list.first + slot;
+                    x: 0;
+                    y: self.at * list.pitch;
+                    width: list.row-width;
+                    height: list.row-height;
+                    QueueEntry {
+                        replay: ReplaysView.up-next[parent.at];
+                        place: parent.at;
+                        fixed: true;
+
+                        Rectangle { }  // (Copied in: docs/app.md §14.)
+                    }
+
+                    touch := RowTouch {
+                        nav: Control.upnext-row;
+                        nav-index: parent.at;
+                    }
+
+                    Rectangle {
+                        background: touch.has-hover ? Theme.tint-hover : transparent;
+                    }
+                }
+            }
+
+            Note {
+                x: 16px;
+                y: 44px;
+                width: parent.width - 32px;
+                height: 56px;
+                visible: ReplaysView.up-next.length == 0;
+                text: @tr("Nothing else is in the queue.");
+                vertical-alignment: center;
+            }
+
+            next := Button {
+                x: 16px;
+                y: parent.height - 60px;
+                width: self.natural-width;
+                height: 44px;
+                nav: Control.upnext-next;
+                text: I18n.upper(@tr("Next"));
+                kind: ButtonKind.main;
+                enabled: ReplaysView.has-next;
+            }
+
+            Value {
+                x: next.x + next.width + 12px;
+                y: next.y;
+                width: max(0px, autoplay.x - 12px - self.x);
+                height: next.height;
+                text: @tr("Autoplay next");
+                horizontal-alignment: right;
+            }
+
+            // (A switch: its knob a triangle at the right while on, a square at the left while off.)
+            autoplay := IconButton {
+                x: parent.width - 16px - self.width;
+                y: next.y + (next.height - self.height) / 2;
+                nav: Control.upnext-autoplay;
+                icon: ReplaysView.autoplay ? "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 9 6.5 L 12.5 8 L 9 9.5 Z" : "M 1 4 h 14 v 8 h -14 Z M 2.5 5.5 v 5 h 11 v -5 Z M 3.5 6.5 h 3 v 3 h -3 Z";
+                lit: ReplaysView.autoplay;
+            }
         }
     }
 }

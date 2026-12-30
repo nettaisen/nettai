@@ -9,10 +9,6 @@ msgstr ""
 msgid "Search by opponent"
 msgstr "対戦相手で検索"
 
-# A row's opponent.
-msgid "vs {}"
-msgstr "vs {}"
-
 # The footer: how many replays the game has. (Both forms are given: the catalogs are merged under one header.)
 msgid "{n} replay"
 msgid_plural "{n} replays"

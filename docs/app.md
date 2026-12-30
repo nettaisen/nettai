@@ -3949,7 +3949,8 @@ screen runs the ticks due, presents the picture into the window's texture if one
   (`Shell::last_input`: a key or a pad's button pressed, the window's pointer events) or of the replay's start,
   or while the replay doesn't play (`Watching::playing`), a setting is taken, the builds, the export, the ⋯ menu
   or the popup up next are open, or on a phone. The UI adds the pointer resting on the transport (a `TouchArea` around it,
-  whose `has-hover` its children's hover keeps). The cursor isn't drawn while the page is hidden. A click on the
+  whose `has-hover` its children's hover keeps). At the end of a replay that the queue's next follows by itself, hidden
+  controls stay hidden, and the next starts with them hidden. The cursor isn't drawn while the page is hidden. A click on the
   picture is PLAY's.
 - *The queue* (`Queue`): WATCH watches one replay (`Replays::queued` false), and the viewer has nothing of a
   queue. Watched from the queue (`Replays::watch_queue`, `queued`, `current`), the transport has one more, the
@@ -3959,14 +3960,15 @@ screen runs the ticks due, presents the picture into the window's texture if one
   next: `has-next`) and Autoplay next (`upnext.autoplay`, a switch's sign lit while on, with its words). (Until
   §2.94 those two were the transport's, beside the queue's button.) The next skips the replay watched: it leaves the queue,
   the missing entries after it with it, and the first that plays is made ready behind the two cards as the first
-  was (`Replays::play_from`), its speed carried over (`carry_speed`; the overlays already were). There is no
+  was (`Replays::play_from`), its speed carried over, and its controls hidden if they were (`carried`; the overlays already were). There is no
   previous: a replay played leaves the queue, so nothing is before the one watched.
   The queue's button opens a popup of the entries up next (`UpNextPopup`, in `ReplaysOverlay`, over the page and
-  under the shell's dialogs): 360 wide (a phone's the window's less 32), its right edge at the button's, above it
-  where there is room, else under it (`Replays::toggle_up_next`, placed by the button's rectangle from the nav
-  registry: `Shell::rect_of`); NEXT and Autoplay next, then under a line UP NEXT and how many, then the rows
-  (`upnext.row`, the Queue tab's `ReplayRowView`, `compact`), five at once and the rest scrolled, or "Nothing else
-  is in the queue." (`UP_NEXT_ROOM`, 96, is what is over the rows.) It is a scope (`Nav::open("upnext.")`, the
+  under the shell's dialogs), as the queue beside the replays is: 312 wide (a phone's the window's less 32), its right
+  edge at the button's, above it where there is room, else under it (`Replays::toggle_up_next`, placed by the button's
+  rectangle from the nav registry: `Shell::rect_of`); UP NEXT with how many and how long, then the entries
+  (`upnext.row`, the queue's `QueueEntry`, `fixed`: not moved or taken out here), five at once and the rest scrolled, or
+  "Nothing else is in the queue."; under them NEXT and Autoplay next. (`UP_NEXT_ROOM`, 110, is what is over and under
+  the entries.) It is a scope (`Nav::open("upnext.")`, the
   focus on its first row; none: on NEXT, or where it is dim on Autoplay next): Esc and the pad's B close it (`Replays::back`), and so do a
   click outside it (a `TouchArea` over the window, `upnext.close`) and the button again (under that `TouchArea`, a
   click on it is a click outside). Enter or a click on a row watches it, the ones before it passed and out of the
