@@ -57,7 +57,8 @@ impl Point {
 }
 
 /// How large the perspective view is and where the middle of the board is
-/// down a frame of `size`: the board as wide as the frame, or as tall as
+/// down a frame of `size`: the board as wide as what of the frame is clear
+/// (`Size::clear`: all of it, for most), or as tall as
 /// there is room for between a navi of the back row (its head under the
 /// gauge) and what the frame has at its foot (the custom screen's slide, or a
 /// host's own, `Size::lift`).
@@ -72,7 +73,7 @@ fn framing(size: Size) -> (f32, f32) {
     // (The back row no lower than the flat view has it.)
     let highest = (size.header as f32 + 71.0).min(rows_above + 84.0);
     let lowest = if size.lift != 0 { rows_above + 150.0 } else { size.height as f32 - crate::custom::CAMERA_TRAVEL as f32 - 1.0 };
-    let scale = (near * (size.width as f32 - 2.0) / COLUMNS as f32).min((lowest - highest) / (over + under));
+    let scale = (near * (size.clear as f32 - 2.0) / COLUMNS as f32).min((lowest - highest) / (over + under));
     let first = highest + over * scale;
     let middle = (rows_above + 102.0).clamp(first, (lowest - under * scale).max(first));
     (scale, middle - rows_above)
@@ -548,13 +549,15 @@ mod tests {
     fn the_board_fits_the_frame() {
         let plain = [(240, 160), (256, 160), (284, 160), (320, 180), (382, 160), (240, 427)].map(|(w, h)| Size::new(w, h));
         let deck = [Size::new(320, 200).with_room(20, 38), Size::new(427, 240).with_room(18, 60)];
-        for size in plain.into_iter().chain(deck) {
+        let clear = Size::new(589, 267).with_room(0, 15).with_clear(252);
+        for size in plain.into_iter().chain(deck).chain([clear]) {
             let camera = Camera::of(&view(1.0, size));
             let (ox, oy) = (size.columns_left() as f32, size.rows_above() as f32);
             let (left, front, _) = camera.project(Point(-HALF_WIDTH, HALF_DEPTH, 0.0));
             let (right, foot, _) = camera.project(Point(HALF_WIDTH, HALF_DEPTH, -EDGE));
             let (_, back, _) = camera.project(Point(0.0, -HALF_DEPTH, 0.0));
-            assert!(left + ox >= 0.99 && right + ox <= size.width as f32, "{size:?}: {left} to {right}");
+            let edge = (size.width - size.clear) as f32 / 2.0;
+            assert!(left + ox >= edge + 0.99 && right + ox <= size.width as f32 - edge, "{size:?}: {left} to {right}");
             assert!(back < front && front < foot);
             let room = if size.lift != 0 { oy + 150.0 } else { size.height as f32 - crate::custom::CAMERA_TRAVEL as f32 };
             assert!(foot + oy <= room + 0.01, "{size:?}: its foot at {foot}");

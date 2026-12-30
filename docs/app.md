@@ -167,7 +167,8 @@ a picture drawn across them wouldn't show each of the game's pixels as one squar
 whatever the multiple, so nothing beside it moves. In a battle the box is the window. On the main menu the reel is
 scenery (`Shell::show_scene`, `stage::scene_fit`): the box is as wide again as the menu's panel past the window's right,
 so its middle is the middle of what the panel leaves, and the picture covers all of it at the largest multiple whose 240
-columns fit what the panel leaves, whatever the picture size and the window's filling are set to. It has no HUD and no
+columns fit what the panel leaves (and the perspective view's board is fitted to those columns, not to the whole frame:
+`Size::clear`), whatever the picture size and the window's filling are set to. It has no HUD and no
 custom screen (`Player::set_bare`), and the reel passes over the ticks of a custom screen. On a phone held upright the
 reel is in a 3:2 box, as the game shows it.
 

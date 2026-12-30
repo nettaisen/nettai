@@ -39,6 +39,10 @@ pub struct Size {
     /// The rows at the frame's top a host keeps for its own: what keeps to
     /// the top edge starts under them.
     pub header: i32,
+    /// The columns in the frame's middle the perspective view's board is
+    /// fitted to: all of them, but where a host shows only a part of the
+    /// frame clear (its menu over the rest).
+    pub clear: usize,
 }
 
 /// Where a piece keeps to across a frame wider than the original's.
@@ -123,17 +127,22 @@ impl Anchor {
 
 impl Size {
     /// The original's 240 by 160.
-    pub const ORIGINAL: Size = Size { width: WIDTH, height: HEIGHT, lift: 0, header: 0 };
+    pub const ORIGINAL: Size = Size { width: WIDTH, height: HEIGHT, lift: 0, header: 0, clear: WIDTH };
 
     /// A frame `width` by `height` (240 by 160 at least).
     pub fn new(width: usize, height: usize) -> Size {
-        Size { width: width.max(WIDTH), height: height.max(HEIGHT), lift: 0, header: 0 }
+        Size { width: width.max(WIDTH), height: height.max(HEIGHT), lift: 0, header: 0, clear: width.max(WIDTH) }
     }
 
     /// The same frame with room for a host's own at its top and its foot
     /// ([`Size::header`], [`Size::lift`]).
     pub fn with_room(self, header: i32, lift: i32) -> Size {
         Size { lift, header, ..self }
+    }
+
+    /// The same frame with `columns` of its middle clear ([`Size::clear`]).
+    pub fn with_clear(self, columns: usize) -> Size {
+        Size { clear: columns.clamp(WIDTH, self.width), ..self }
     }
 
     /// The columns left of the original's 240.
@@ -219,8 +228,9 @@ pub struct Layer {
     /// Its columns and rows: the frame's.
     pub width: usize,
     pub height: usize,
-    /// The room its frame keeps ([`Size::lift`], [`Size::header`]).
-    pub(crate) room: (i32, i32),
+    /// The room its frame keeps ([`Size::lift`], [`Size::header`]), and its
+    /// [`Size::clear`].
+    pub(crate) room: (i32, i32, usize),
     /// Where the piece drawn next keeps to, and the column and row the
     /// original's top left is drawn at for it.
     pub(crate) anchor: Anchor,
@@ -249,7 +259,7 @@ impl Layer {
             palettes: Palettes::Stage,
             width: WIDTH,
             height: HEIGHT,
-            room: (0, 0),
+            room: (0, 0, WIDTH),
             anchor: Anchor::CENTER,
             origin: (0, 0),
             pixels: vec![CLEAR; PIXELS],
@@ -261,14 +271,14 @@ impl Layer {
 
     /// Its columns and rows.
     pub fn size(&self) -> Size {
-        Size { width: self.width, height: self.height, lift: self.room.0, header: self.room.1 }
+        Size { width: self.width, height: self.height, lift: self.room.0, header: self.room.1, clear: self.room.2 }
     }
 
     /// Make it `size`, cleared if that is a change.
     pub fn set_size(&mut self, size: Size) {
         if size != self.size() {
             (self.width, self.height) = (size.width, size.height);
-            self.room = (size.lift, size.header);
+            self.room = (size.lift, size.header, size.clear);
             self.pixels = vec![CLEAR; size.pixels()];
             self.anchors = vec![Anchor::CENTER; size.pixels()];
             self.past_ranged = vec![false; size.pixels()];

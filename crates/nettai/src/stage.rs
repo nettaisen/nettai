@@ -33,13 +33,15 @@ pub struct Fit {
     /// (`nettai_render::compose::Size::with_room`); none without one.
     pub header: i32,
     pub lift: i32,
+    /// The columns in its middle the perspective view's board has (`nettai_render::compose::Size::clear`).
+    pub clear: u32,
 }
 
 impl Fit {
     /// The same fit of a frame of the original's 240 by 160 (a picture that
     /// stays the original's size: a replay's still, the viewer's inset).
     pub fn original(self) -> Fit {
-        Fit { columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0, ..self }
+        Fit { columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0, clear: WIDTH as u32, ..self }
     }
 
     /// The fit held to a picture size of `most` times the original's frame (0: the largest that fits). A size
@@ -54,7 +56,7 @@ impl Fit {
 
     /// The frame it is a picture of.
     pub fn size(self) -> Size {
-        Size::new(self.columns as usize, self.rows as usize).with_room(self.header, self.lift)
+        Size::new(self.columns as usize, self.rows as usize).with_room(self.header, self.lift).with_clear(self.clear as usize)
     }
 
     /// The picture presented, in its pixels: the frame `density` times.
@@ -108,7 +110,7 @@ pub fn rows(height: f32, scale: u32, fill: bool) -> u32 {
 pub fn fit(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
     let scale = ((width / WIDTH as f32).min(height / HEIGHT as f32).floor() as u32).max(1);
     let (columns, rows) = (columns(width, scale, enhancements.fill), rows(height, scale, enhancements.fill));
-    Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: 0, lift: 0 }
+    Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: 0, lift: 0, clear: columns }
 }
 
 /// The density a picture at `scale` is presented at ([`fit`]).
@@ -146,7 +148,7 @@ pub fn deck_fit(width: f32, height: f32, foot: f32, head: f32, most: u32, factor
     let (columns, rows) = (over(width, WIDTH), over(height, HEIGHT));
     let middle = (rows as i32 - HEIGHT as i32) / 2;
     let lift = middle - (foot / scale as f32 - FIELD_FOOT).floor() as i32;
-    Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: (head / scale as f32).ceil() as i32, lift }
+    Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: (head / scale as f32).ceil() as i32, lift, clear: columns }
 }
 
 /// How far the field is raised over a scene's middle, in rows ([`scene_fit`]): its panels are in the frame's lower half.
@@ -157,7 +159,7 @@ const SCENE_LIFT: i32 = 15;
 pub fn scene_fit(width: f32, height: f32, within: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
     let scale = ((within / WIDTH as f32).min(height / HEIGHT as f32).floor() as u32).max(1);
     let over = |space: f32, least: usize| ((space / scale as f32).ceil() as u32).max(least as u32);
-    Fit { scale, density: density(scale, factor, sharp, enhancements), columns: over(width, WIDTH), rows: over(height, HEIGHT), header: 0, lift: SCENE_LIFT }
+    Fit { scale, density: density(scale, factor, sharp, enhancements), columns: over(width, WIDTH), rows: over(height, HEIGHT), header: 0, lift: SCENE_LIFT, clear: WIDTH as u32 }
 }
 
 /// The densest a picture with something finer than its pixels is presented (but `sharp`): six
@@ -502,7 +504,7 @@ impl Stage {
         if now.duration_since(since) < Duration::from_secs(2) {
             return;
         }
-        let fit = self.surface.fit().unwrap_or(Fit { scale: 0, density: 0, columns: 0, rows: 0, header: 0, lift: 0 });
+        let fit = self.surface.fit().unwrap_or(Fit { scale: 0, density: 0, columns: 0, rows: 0, header: 0, lift: 0, clear: 0 });
         let seconds = now.duration_since(since).as_secs_f64();
         s.gaps.sort();
         let at = |q: f64| s.gaps.get(((s.gaps.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or_default();
@@ -554,6 +556,7 @@ mod tests {
         for (width, height, within, scale) in [(1766.0, 800.0, 794.0, 3), (3532.0, 1600.0, 1588.0, 6), (900.0, 390.0, 120.0, 1)] {
             let fit = scene_fit(width, height, within, 1.0, false, Enhancements::NONE);
             assert_eq!(fit.scale, scale);
+            assert!((fit.size().clear as u32 * scale) as f32 <= within || scale == 1);
             assert!((fit.columns * scale) as f32 >= width && (fit.rows * scale) as f32 >= height);
         }
     }
@@ -591,9 +594,9 @@ mod tests {
     #[test]
     fn the_picture_fits_by_whole_pixels() {
         let enhanced = |w, h, factor, sharp| fit(w, h, factor, sharp, Enhancements::ALL);
-        let at = |scale, density| Fit { scale, density, columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0 };
+        let at = |scale, density| Fit { scale, density, columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0, clear: WIDTH as u32 };
         assert_eq!(enhanced(1920.0, 1280.0, 2.0, false), at(8, 4));
-        assert_eq!(enhanced(2200.0, 1500.0, 2.0, false), Fit { columns: 244, rows: 166, ..at(9, 5) }, "an odd scale: half of it, rounded up");
+        assert_eq!(enhanced(2200.0, 1500.0, 2.0, false), Fit { columns: 244, rows: 166, clear: 244, ..at(9, 5) }, "an odd scale: half of it, rounded up");
         assert_eq!(enhanced(1920.0, 1280.0, 2.0, true), at(8, 8));
         assert_eq!(enhanced(960.0, 640.0, 1.0, false), at(4, 4));
         assert_eq!(enhanced(1440.0, 960.0, 1.5, false), at(6, 4));
@@ -602,16 +605,16 @@ mod tests {
         assert_eq!(enhanced(100.0, 100.0, 1.0, false), at(1, 1));
         // A 4K display, at 150% and at 100%: held to six times the frame (but sharp); the frame as large as the
         // display at 13 times, 295 columns of 166 rows.
-        assert_eq!(enhanced(3840.0, 2160.0, 1.5, false), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
-        assert_eq!(enhanced(3840.0, 2160.0, 1.0, false), Fit { columns: 295, rows: 166, ..at(13, MOST_DENSITY) });
-        assert_eq!(enhanced(3840.0, 2160.0, 1.0, true), Fit { columns: 295, rows: 166, ..at(13, 13) });
+        assert_eq!(enhanced(3840.0, 2160.0, 1.5, false), Fit { columns: 295, rows: 166, clear: 295, ..at(13, MOST_DENSITY) });
+        assert_eq!(enhanced(3840.0, 2160.0, 1.0, false), Fit { columns: 295, rows: 166, clear: 295, ..at(13, MOST_DENSITY) });
+        assert_eq!(enhanced(3840.0, 2160.0, 1.0, true), Fit { columns: 295, rows: 166, clear: 295, ..at(13, 13) });
         // The original's: the frame's own pixels, the window scaling them, its 240 by 160.
         assert_eq!(fit(3840.0, 2160.0, 1.5, false, Enhancements::NONE), at(13, 1));
         assert_eq!(fit(1920.0, 1280.0, 2.0, true, Enhancements::NONE), at(8, 1));
         // The window filled alone: as large as the space, but nothing finer than its pixels to draw.
-        assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { fill: true, ..Enhancements::NONE }), Fit { scale: 6, density: 1, columns: 320, rows: 180, header: 0, lift: 0 });
+        assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { fill: true, ..Enhancements::NONE }), Fit { scale: 6, density: 1, columns: 320, rows: 180, header: 0, lift: 0, clear: 320 });
         // Any of the others without it: the original's size, at the window's density.
-        assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { hud: true, ..Enhancements::NONE }), Fit { scale: 6, density: 6, columns: 240, rows: 160, header: 0, lift: 0 });
+        assert_eq!(fit(1920.0, 1080.0, 1.0, false, Enhancements { hud: true, ..Enhancements::NONE }), Fit { scale: 6, density: 6, columns: 240, rows: 160, header: 0, lift: 0, clear: 240 });
     }
 
     /// With the window filled, the frame is as wide and as tall as the space at the largest whole multiple that fits,
@@ -621,16 +624,16 @@ mod tests {
     #[test]
     fn the_filled_frame_is_as_large_as_the_space() {
         let enhanced = |w, h| fit(w, h, 1.0, true, Enhancements::ALL);
-        assert_eq!(enhanced(1920.0, 1080.0), Fit { scale: 6, density: 6, columns: 320, rows: 180, header: 0, lift: 0 });
-        assert_eq!(enhanced(2532.0, 1170.0), Fit { scale: 7, density: 7, columns: 361, rows: 167, header: 0, lift: 0 });
-        assert_eq!(enhanced(3440.0, 1440.0), Fit { scale: 9, density: 9, columns: 382, rows: 160, header: 0, lift: 0 });
-        assert_eq!(enhanced(1170.0, 2532.0), Fit { scale: 4, density: 4, columns: 292, rows: 633, header: 0, lift: 0 });
-        assert_eq!(enhanced(1170.0, 780.0), Fit { scale: 4, density: 4, columns: 292, rows: 195, header: 0, lift: 0 });
-        assert_eq!(enhanced(720.0, 480.0), Fit { scale: 3, density: 3, columns: 240, rows: 160, header: 0, lift: 0 });
+        assert_eq!(enhanced(1920.0, 1080.0), Fit { scale: 6, density: 6, columns: 320, rows: 180, header: 0, lift: 0, clear: 320 });
+        assert_eq!(enhanced(2532.0, 1170.0), Fit { scale: 7, density: 7, columns: 361, rows: 167, header: 0, lift: 0, clear: 361 });
+        assert_eq!(enhanced(3440.0, 1440.0), Fit { scale: 9, density: 9, columns: 382, rows: 160, header: 0, lift: 0, clear: 382 });
+        assert_eq!(enhanced(1170.0, 2532.0), Fit { scale: 4, density: 4, columns: 292, rows: 633, header: 0, lift: 0, clear: 292 });
+        assert_eq!(enhanced(1170.0, 780.0), Fit { scale: 4, density: 4, columns: 292, rows: 195, header: 0, lift: 0, clear: 292 });
+        assert_eq!(enhanced(720.0, 480.0), Fit { scale: 3, density: 3, columns: 240, rows: 160, header: 0, lift: 0, clear: 240 });
         assert_eq!(enhanced(1920.0, 1080.0).presented(), (1920, 1080));
         assert_eq!(enhanced(1920.0, 1080.0).original().presented(), (1440, 960));
         // The original's: its 240 by 160 whatever the space.
-        assert_eq!(fit(1920.0, 1080.0, 1.0, true, Enhancements::NONE), Fit { scale: 6, density: 1, columns: 240, rows: 160, header: 0, lift: 0 });
+        assert_eq!(fit(1920.0, 1080.0, 1.0, true, Enhancements::NONE), Fit { scale: 6, density: 1, columns: 240, rows: 160, header: 0, lift: 0, clear: 240 });
     }
 
     /// A picture size smaller than what fits is that many times 240 by 160, the window filled or not; one that
@@ -639,7 +642,7 @@ mod tests {
     fn a_smaller_picture_size_is_that_size() {
         let filled = fit(1920.0, 1080.0, 1.0, true, Enhancements::ALL);
         for most in 1..6 {
-            assert_eq!(filled.held(most), Fit { scale: most, density: most, columns: 240, rows: 160, header: 0, lift: 0 });
+            assert_eq!(filled.held(most), Fit { scale: most, density: most, columns: 240, rows: 160, header: 0, lift: 0, clear: 240 });
         }
         for most in [0, 6, 8] {
             assert_eq!(filled.held(most), filled);
@@ -652,7 +655,7 @@ mod tests {
     #[test]
     fn a_surfaces_pictures_are_written_into_two_buffers_in_turn() {
         let mut surface = Surface::new();
-        let fit = Fit { scale: 1, density: 1, columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0 };
+        let fit = Fit { scale: 1, density: 1, columns: WIDTH as u32, rows: HEIGHT as u32, header: 0, lift: 0, clear: WIDTH as u32 };
         let next = |surface: &mut Surface, n: u32| {
             surface.stale = true;
             surface.picture(fit, |_, buffer, _, _| buffer.fill(n)).expect("a stale picture is presented")
