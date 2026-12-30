@@ -6,10 +6,10 @@
 //!
 //! With the sharp HUD the HP is in the numbers' font and the windows' borders are shapes, as the rest of the HUD's.
 //!
-//! A host asks for it ([`HudState::party`]) with what the battle doesn't hold: which member each of its two switches
+//! A host asks for it ([`super::HudState::party`]) with what the battle doesn't hold: which member each of its two switches
 //! names, and how many the rules allow. Without that nothing here is drawn, and the picture is the original's.
 
-use super::{EMOTION_WINDOW_Y, HudState, MadeTiles, block};
+use super::{EMOTION_WINDOW_Y, MadeTiles, block};
 use crate::compose::SpritePart;
 use crate::numbers::{DIGITS as DIGIT_SET, Face, Fitted};
 use crate::seat::Seat;
