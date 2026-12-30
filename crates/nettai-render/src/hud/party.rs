@@ -217,7 +217,7 @@ fn flipped(p: SpritePart<'_>, width: usize, seat: Seat) -> SpritePart<'_> {
 
 /// Queue what `tabs` says of the party of `seat`'s side: its windows from `x` on, the HUD's left edge. What the text
 /// layer draws of it is given back.
-pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, state: &HudState, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), text: &TextSink, out: &mut Vec<SpritePart<'a>>) -> Vec<TextItem> {
+pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), text: &TextSink, out: &mut Vec<SpritePart<'a>>) -> Vec<TextItem> {
     // (The borders, then the numbers over them.)
     let (mut items, mut numbers) = (Vec::new(), Vec::new());
     let shapes = text.draws_shapes();
@@ -232,11 +232,8 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
     if let Some(lights) = lit {
         out.extend(lights.part(made, LIGHTS, seat.x(x + FIRST, width as i32), LIGHTS_Y).map(|p| flipped(p, width, seat)));
     }
-    // (While the emotion window blinks back to the navi before, the window that has that navi now has the one after.)
-    let blinks = state.navi_face.before.filter(|_| state.navi_face.flash).zip(state.navi_face.navi);
     for (k, member) in tabs.members.into_iter().enumerate() {
         let Some((m, stats)) = member.and_then(|m| Some((m, party.member(m)?))) else { continue };
-        let shown = blinks.filter(|(before, _)| *before == stats.navi).and_then(|(_, after)| party.member(party.member_of(after)?)).unwrap_or(stats);
         let at = x + FIRST + STEP * k as i32;
         let width = 6 * stats.hp.to_string().len() as i32 + 1;
         let place = (seat.x(at + WIDTH as i32 + 1 - width, width), NUMBERS_Y);
@@ -249,7 +246,7 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
                 out.extend(number(stats.hp).0.part(made, colors, place.0, place.1));
             }
         }
-        let Some((face, palette, ground)) = face_of(b, graphics, shown) else { continue };
+        let Some((face, palette, ground)) = face_of(b, graphics, stats) else { continue };
         let white = tabs.coming == Some(m) && b.round.frames & 4 == 0;
         let (window, blank, edge) = window(face, ground, white, shapes);
         let palette = if stats.hp == 0 {

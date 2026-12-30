@@ -330,7 +330,7 @@ navi's with its HP under it; their top border, over them all, is a light for eac
 five), dark from the end as they are made. With Sharp HUD the HP is in the numbers' font and the windows' borders are shapes, as the rest of the HUD's. (The user:
 "could you mock up what a navi switcher would look like if it was really in the game?", and of the mockups C. The lights were a framed column first: "the bar looks so out of place"; then of the ones
 without a frame K1, the border itself lit, "with maybe more of a border on the top and sides".) A partner on its way in blinks white, one at 0 HP is gray, and all are dark with no switch left. They
-trade places as the emotion window's navi changes, blink and all, so their panel doesn't take a switch as soon as it is
+trade places as the emotion window's navi first changes, a face and its HP at once and without its blink, so their panel doesn't take a switch as soon as it is
 asked, as the deck's does (`party::Tabs`). They go when the emotion window does. (They were beside it first, over the
 "????" of a trap set: the user, "maybe then the party picker should go below the emotion window so it doesn't cover up
 the ???"; and no taller than it must be, since a back row navi's chip icons are there.) A replay's viewer has them in

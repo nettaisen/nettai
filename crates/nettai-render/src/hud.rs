@@ -1302,7 +1302,7 @@ pub fn draw<'a>(
     if let Some(tabs) = state.party.as_ref().filter(|_| pieces.own && !over && !hidden && !hide_mugshot) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
-        let items = party::draw(b, graphics, state, &shared.made, tabs, (shift, seat), text, &mut group);
+        let items = party::draw(b, graphics, &shared.made, tabs, (shift, seat), text, &mut group);
         let tag = (!items.is_empty()).then(|| text.tag());
         list.insert_tagged(FRONT_LAYER, 0, group, tag);
         for item in items {
