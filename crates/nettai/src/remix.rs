@@ -43,19 +43,21 @@ pub fn remixes(shell: &Shell, ready: &Ready) -> Vec<BankRemixes> {
     if shell.settings.ds_music { shell.remixing.of(&shell.games, ready) } else { Vec::new() }
 }
 
-pub fn toggle(shell: &mut Shell) {
-    set(shell, !shell.settings.ds_music);
-}
-
 /// Turn the setting on or off.
 pub fn set(shell: &mut Shell, on: bool) {
     shell.settings.ds_music = on;
     shell.save_settings();
     show(shell);
-    // The menus' music changes at once.
+    // The menus' music changes at once, and a battle's.
     if let Some((_, ready)) = shell.ready() {
         let remixes = remixes(shell, &ready);
         shell.sound.set_remixes(remixes);
+    }
+    if let Some(ready) = shell.battle.as_ref().and_then(|b| shell.games.ready(&b.game)) {
+        let remixes = remixes(shell, &ready);
+        if let Some(b) = &mut shell.battle {
+            b.stage.player.set_remixes(remixes);
+        }
     }
 }
 

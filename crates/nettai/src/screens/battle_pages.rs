@@ -1,9 +1,10 @@
-//! The pages a battle's menu opens over itself (`ui/screens/battle-pages.slint`): the settings a player may want in
-//! a battle, and the controls. The match menu (`crate::screens::play`) and the practice menu
+//! The pages a battle's menu opens over itself (`ui/screens/battle-pages.slint`): the Settings screen's
+//! settings, and the controls. The match menu (`crate::screens::play`) and the practice menu
 //! (`crate::screens::practice`) each keep a [`Pages`], which hears their controls. The values and what changes them
 //! are the Settings screen's (`crate::screens::settings`).
 
 use crate::battle::Battle;
+use crate::control::ControlExt;
 use crate::input::KeyPress;
 use crate::screens::settings;
 use crate::shell::Shell;
@@ -79,16 +80,10 @@ impl Pages {
                 let to = if self.page == BattlePage::Controls { self.from } else { BattlePage::Menu };
                 self.open(shell, to);
             }
-            Control::MenuSetLanguage => settings::pick_language(shell, id),
-            Control::MenuSetPicture => settings::pick_picture_size(shell, id),
-            Control::MenuSetFullscreen => {
-                settings::set_full_screen(shell, !shell.settings.full_screen);
-                self.show(shell);
-            }
             Control::MenuKeysBinding => settings::pick_binding(shell, id, index),
             Control::MenuReset => self.binding.reset(shell),
-            _ if settings::is_enhancement(id) => {
-                settings::set_enhancement(shell, id, None);
+            _ if is_setting(id) => {
+                settings::activate(shell, id);
                 self.show(shell);
             }
             _ => return false,
@@ -98,35 +93,29 @@ impl Pages {
 
     /// A control stepped by `by`: whether it is one of these pages'.
     pub fn step(&mut self, shell: &mut Shell, id: Control, by: i32) -> bool {
-        let (music, effects) = (shell.settings.music as i32, shell.settings.effects as i32);
-        match id {
-            Control::MenuSetDelay => settings::set_input_delay(shell, shell.settings.input_delay as i32 + by),
-            Control::MenuSetMusic => settings::set_levels(shell, music + 5 * by, effects),
-            Control::MenuSetEffects => settings::set_levels(shell, music, effects + 5 * by),
-            Control::MenuSetLanguage => settings::set_language(shell, crate::lang::step(shell.i18n.code, by)),
-            Control::MenuSetPicture => settings::step_picture_size(shell, by),
-            Control::MenuSetFullscreen => settings::set_full_screen(shell, by > 0),
-            _ if settings::is_enhancement(id) => settings::set_enhancement(shell, id, Some(by > 0)),
-            _ => return false,
+        let ours = is_setting(id) && settings::step(shell, id, by);
+        if ours {
+            self.show(shell);
+        }
+        ours
+    }
+
+    /// A choice of a control's: whether it is one of these pages'.
+    pub fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) -> bool {
+        if id == Control::MenuKeysBinding {
+            self.binding.choose(shell, index, choice);
+        } else if !is_setting(id) || !settings::choose(shell, id, choice) {
+            return false;
         }
         self.show(shell);
         true
     }
 
-    /// A choice of a control's: whether it is one of these pages'.
-    pub fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) -> bool {
-        match id {
-            Control::MenuKeysBinding => self.binding.choose(shell, index, choice),
-            Control::MenuSetMusic => settings::set_levels(shell, choice, shell.settings.effects as i32),
-            Control::MenuSetEffects => settings::set_levels(shell, shell.settings.music as i32, choice),
-            Control::MenuSetLanguage => settings::choose_language(shell, choice),
-            Control::MenuSetPicture => settings::set_picture_size(shell, choice.max(0) as u32),
-            Control::MenuSetFullscreen => settings::set_full_screen(shell, choice == 1),
-            _ if settings::is_enhancement(id) => settings::set_enhancement(shell, id, Some(choice == 1)),
-            _ => return false,
+    /// A field of these pages' typed in, or done with.
+    pub fn edit(&self, shell: &mut Shell, id: Control, text: &str, done: bool) {
+        if is_setting(id) {
+            settings::edit(shell, id, text, done);
         }
-        self.show(shell);
-        true
     }
 
     /// The focus on a control: a binding asked for is asked no more once it moves.
@@ -143,4 +132,9 @@ impl Pages {
     pub fn bind(&mut self, shell: &mut Shell, meant: &[Input]) -> bool {
         self.binding.pad(shell, meant)
     }
+}
+
+/// Whether it is a setting of these pages': it stands for one of the Settings screen's.
+fn is_setting(id: Control) -> bool {
+    id.off_menu() != id
 }

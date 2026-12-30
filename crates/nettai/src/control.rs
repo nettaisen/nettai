@@ -44,6 +44,9 @@ pub trait ControlExt {
     /// The lobby's control one of the practice menu's stands for, while the other player is waited for; itself, if
     /// it stands for none.
     fn off_wait(self) -> Control;
+    /// The Settings screen's control one of a battle's menu's stands for (`ui/screens/settings.slint`'s `SettingsRows`);
+    /// itself, if it stands for none.
+    fn off_menu(self) -> Control;
     /// Whether it is the wait's own over its practice battle, on the banner or in the menu.
     fn of_wait(self) -> bool;
 }
@@ -60,7 +63,7 @@ impl ControlExt for Control {
             C::ExportCancel | C::ExportEndHere | C::ExportGo | C::ExportHandle | C::ExportHandleDone | C::ExportPart | C::ExportPath | C::ExportSides | C::ExportSize | C::ExportStartHere | C::ExportView => Part::Export,
             C::LibClose | C::LibDirection | C::LibDown | C::LibJump | C::LibNavis | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
             C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset => Part::Lobby,
-            C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuRedeal | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond | C::MenuSetPage | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSettings | C::MenuTab | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
+            C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuRedeal | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond | C::MenuSetPage | C::MenuSetName | C::MenuSetUpdates | C::MenuSetUiScale | C::MenuSetMotion | C::MenuSetDeck | C::MenuSetDsMusic | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSetPointer | C::MenuSettings | C::MenuTab | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
             C::NameCancel | C::NameConfirm | C::NameName | C::NameSave | C::NameVersion => Part::Name,
             C::PadMenu => Part::Pad,
             C::PickClose | C::PickGrid | C::PickGridCell | C::PickOption => Part::Pick,
@@ -82,9 +85,9 @@ impl ControlExt for Control {
         Some(match self {
             C::BuildsPage | C::BuildsSheet => C::BuildsPage,
             C::Form | C::FormsAll | C::FormsNone => C::Form,
-            C::MenuKeysPage | C::MenuKeysBinding => C::MenuKeysPage,
+            C::MenuKeysPage | C::MenuKeysBinding | C::MenuSetPointer => C::MenuKeysPage,
             C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond => C::MenuRows,
-            C::MenuSetPage | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText => C::MenuSetPage,
+            C::MenuSetPage | C::MenuSetName | C::MenuSetUpdates | C::MenuSetUiScale | C::MenuSetMotion | C::MenuSetDeck | C::MenuSetDsMusic | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText => C::MenuSetPage,
             C::Navi | C::NaviPick => C::Navi,
             C::PickGrid | C::PickGridCell => C::PickGrid,
             C::PlacesPage | C::PlacesPlace => C::PlacesPage,
@@ -130,6 +133,32 @@ impl ControlExt for Control {
             C::MenuWaitOpen => C::LobbyOpen,
             C::MenuWaitRules => C::LobbyRules,
             C::MenuWaitRuleset => C::LobbyRuleset,
+            other => other,
+        }
+    }
+
+    fn off_menu(self) -> Control {
+        use Control as C;
+        match self {
+            C::MenuSetChips => C::SetChips,
+            C::MenuSetDeck => C::SetDeck,
+            C::MenuSetDelay => C::SetDelay,
+            C::MenuSetDsMusic => C::SetDsMusic,
+            C::MenuSetEffects => C::SetEffects,
+            C::MenuSetFill => C::SetFill,
+            C::MenuSetFullscreen => C::SetFullscreen,
+            C::MenuSetHud => C::SetHud,
+            C::MenuSetLanguage => C::SetLanguage,
+            C::MenuSetMotion => C::SetMotion,
+            C::MenuSetMusic => C::SetMusic,
+            C::MenuSetName => C::SetName,
+            C::MenuSetPerspective => C::SetPerspective,
+            C::MenuSetPicture => C::SetPicture,
+            C::MenuSetPointer => C::SetPointer,
+            C::MenuSetSmooth => C::SetSmooth,
+            C::MenuSetText => C::SetText,
+            C::MenuSetUiScale => C::SetUiScale,
+            C::MenuSetUpdates => C::SetUpdates,
             other => other,
         }
     }

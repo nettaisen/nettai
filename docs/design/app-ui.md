@@ -2032,6 +2032,12 @@ Each is settled unless the user changes it.
       the halves and the result on the side's stripes (`figures::faces`), and on Play's overview and in the Navi tab's
       header (`Pictures::faces`).
     - Without the battle deck the switches are the deck's own two plates, still at the picture's bottom right.
+120. **A battle's menu has the Settings screen's settings** (2026-12-29). The user: "the practice mode settings menu is a
+    mess", "i feel like it should share the same options as the regular one".
+    - SETTINGS in the practice menu and the match menu was a list of its own that new settings weren't added to. It is the
+      Settings screen's own rows now (`SettingsRows`), in the same groups, General to Online, without their notes. The rest
+      has its page, CONTROLS, with Mouse and touch at its foot in the Classic layout; About is the Settings screen's alone.
+    - Each changes at once, 5DS-style music in the battle being played too. A name changed is the next match's.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2699,9 +2705,8 @@ DUPLICATE and DELETE.
   to the game").
 - **The match menu** (Start or Esc; the game's own pause never appears): BACK TO MATCH, CONTROLS, SETTINGS, LEAVE
   MATCH. "The match keeps running", and it does. Its footer is the match's own controls as the player's bindings
-  have them: Move, A, B, L and R, Show builds (Tab), Menu (Esc). SETTINGS has Language, Picture size, Full screen,
-  Sharp text, Sharp HUD, Smooth motion, Fill the window, Music, Sound effects and Input delay; CONTROLS changes the
-  bindings as Settings does (§2.83).
+  have them: Move, A, B, L and R, Show builds (Tab), Menu (Esc). SETTINGS has the Settings screen's groups but for
+  Controls and About (§2.120); CONTROLS changes the bindings as Settings does (§2.83).
 
 ### After a match
 

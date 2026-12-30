@@ -1626,6 +1626,10 @@ impl Screen for Practice {
         }
     }
 
+    fn edit(&mut self, shell: &mut Shell, id: Control, _index: i32, text: &str, done: bool) {
+        self.pages.edit(shell, id, text, done);
+    }
+
     fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
         self.pages.focused(shell, id, index);
     }

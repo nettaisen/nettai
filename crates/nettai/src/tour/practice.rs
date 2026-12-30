@@ -282,6 +282,21 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         add(SETTLE, focus(id, 0));
         add(SETTLE, act(Action::Confirm));
         shot(add, name, lang, size, Differs::Unheld, false);
+        if id == Control::MenuSettings {
+            add(SETTLE, focus(Control::MenuSetDelay, 0));
+            shot(add, "practice-menu-settings-end", lang, size, Differs::Unheld, false);
+            // (The classic layout, at once behind the menu; its Controls have the mouse's switch.)
+            add(SETTLE, focus(Control::MenuSetDeck, 0));
+            for action in [Action::Confirm, Action::Right, Action::Confirm] {
+                add(SETTLE, act(action));
+            }
+            shot(add, "practice-menu-settings-classic", lang, size, Differs::Unheld, false);
+        } else {
+            add(SETTLE, focus(Control::MenuSetPointer, 0));
+            shot(add, "practice-menu-controls-end", lang, size, Differs::Unheld, false);
+            add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.settings.battle_deck = true));
+            add(SETTLE, focus(Control::MenuBack, 0));
+        }
     }
     add(SETTLE, act(Action::Confirm));
     add(SETTLE, expect(|app, _| app.shell.nav.focused().is_some_and(|k| k.id == Control::MenuControls), "the settings, back from the controls"));

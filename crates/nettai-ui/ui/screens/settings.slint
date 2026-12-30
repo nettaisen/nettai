@@ -84,7 +84,7 @@ export global SettingsView {
 
 // A row's label and its note. The row's control is put beside it (at `SettingsScreen.control-x`, in a column
 // `control-width` wide), not inside it: a component with something inside it is copied into each user.
-component SettingLabel inherits Rectangle {
+export component SettingLabel inherits Rectangle {
     in property <string> label;
     in property <string> note;
     // The note is a path or a name the app gives, not a sentence: one line, cut where it ends.
@@ -132,6 +132,367 @@ component SettingLabel inherits Rectangle {
     changed over => {
         if over {
             Audit.clipped(root.label);
+        }
+    }
+}
+
+// The settings but for the controls: the Settings screen's page has them, and a battle's menu's (battle-pages.slint), so
+// the two have the same.
+export component SettingsRows inherits VerticalLayout {
+    // In a battle's menu: its rows are the menu's own controls (`ControlExt::off_menu`), and have no notes.
+    in property <bool> battle;
+    in property <length> control-x;
+    in property <length> control-width;
+    spacing: 4px;
+    alignment: start;
+    GroupTitle {
+        text: I18n.upper(@tr("General"));
+        first: true;
+    }
+
+    Rectangle {
+        height: row1.height;
+        row1 := SettingLabel {
+            label: @tr("Name");
+            note: root.battle ? "" : @tr("Shown to your opponent.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Field {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-name : Control.set-name;
+            text: SettingsView.name;
+        }
+    }
+
+    Rectangle {
+        height: row2.height;
+        row2 := SettingLabel {
+            label: @tr("Language");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Select {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-language : Control.set-language;
+            value: SettingsView.language;
+        }
+    }
+
+    Rectangle {
+        height: row16.height;
+        row16 := SettingLabel {
+            label: @tr("Check for updates");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-updates : Control.set-updates;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.check-updates ? 1 : 0;
+        }
+    }
+
+    GroupTitle {
+        text: I18n.upper(@tr("Video"));
+    }
+
+    Rectangle {
+        height: row3.height;
+        row3 := SettingLabel {
+            label: @tr("Picture size");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Select {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-picture : Control.set-picture;
+            value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
+        }
+    }
+
+    // (A phone's layout is fitted to its screen.)
+    if !Theme.phone-app: Rectangle {
+        height: row20.height;
+        row20 := SettingLabel {
+            label: @tr("UI scale");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Select {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-ui-scale : Control.set-ui-scale;
+            value: SettingsView.ui-scale;
+        }
+    }
+
+    Rectangle {
+        height: row4.height;
+        row4 := SettingLabel {
+            label: @tr("Full screen");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-fullscreen : Control.set-fullscreen;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.full-screen ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row12.height;
+        row12 := SettingLabel {
+            label: @tr("Reduce motion");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-motion : Control.set-motion;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.reduce-motion ? 1 : 0;
+        }
+    }
+
+    GroupTitle {
+        text: I18n.upper(@tr("Enhancements"));
+    }
+
+    Rectangle {
+        height: row22.height;
+        row22 := SettingLabel {
+            label: @tr("Battle layout");
+            note: root.battle ? "" : @tr("The new layout or the original one.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-deck : Control.set-deck;
+            first: I18n.upper(@tr("Modern"));
+            second: I18n.upper(@tr("Classic"));
+            chosen: SettingsView.battle-deck ? 0 : 1;
+        }
+    }
+
+    Rectangle {
+        height: row5.height;
+        row5 := SettingLabel {
+            label: @tr("Sharp text");
+            note: root.battle ? "" : @tr("High-resolution text.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-text : Control.set-text;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.sharp-text ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row17.height;
+        row17 := SettingLabel {
+            label: @tr("Sharp HUD");
+            note: root.battle ? "" : @tr("High-resolution HUD.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-hud : Control.set-hud;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.sharp-hud ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row18.height;
+        row18 := SettingLabel {
+            label: @tr("Smooth motion");
+            note: root.battle ? "" : @tr("Smoother scrolling and gauges.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-smooth : Control.set-smooth;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.smooth-motion ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row19.height;
+        row19 := SettingLabel {
+            label: @tr("Fill the window");
+            note: root.battle ? "" : @tr("No borders around the battle.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-fill : Control.set-fill;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.fill-window ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row-chips.height;
+        row-chips := SettingLabel {
+            label: @tr("HD chip art");
+            note: root.battle ? "" : @tr("Chip art from the Legacy Collection.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-chips : Control.set-chips;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.hd-chip-art ? 1 : 0;
+        }
+    }
+
+    // (Not measured on a phone or in a browser yet.)
+    if Theme.has-perspective: Rectangle {
+        height: row-perspective.height;
+        row-perspective := SettingLabel {
+            label: @tr("Perspective view");
+            note: root.battle ? "" : @tr("Shows the field at an angle.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-perspective : Control.set-perspective;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.perspective ? 1 : 0;
+        }
+    }
+
+    Rectangle {
+        height: row-ds-music.height;
+        row-ds-music := SettingLabel {
+            label: @tr("5DS-style music");
+            note: root.battle ? "" : @tr("Music in the style of Double Team DS.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Seg {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-ds-music : Control.set-ds-music;
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: SettingsView.ds-music ? 1 : 0;
+        }
+    }
+
+    GroupTitle {
+        text: I18n.upper(@tr("Audio"));
+    }
+
+    Rectangle {
+        height: row6.height;
+        row6 := SettingLabel {
+            label: @tr("Music");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Slider {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-music : Control.set-music;
+            value: SettingsView.music;
+        }
+    }
+
+    Rectangle {
+        height: row7.height;
+        row7 := SettingLabel {
+            label: @tr("Sound effects");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Slider {
+            x: root.control-x;
+            y: 4px;
+            width: root.control-width;
+            nav: root.battle ? Control.menu-set-effects : Control.set-effects;
+            value: SettingsView.effects;
+        }
+    }
+
+    GroupTitle {
+        text: I18n.upper(@tr("Online"));
+    }
+
+    Rectangle {
+        height: row8.height;
+        row8 := SettingLabel {
+            label: @tr("Input delay");
+            note: root.battle ? "" : @tr("In frames. Lower feels faster; higher rolls back less.");
+            control-x: root.control-x;
+            control-width: root.control-width;
+        }
+
+        Stepper {
+            x: root.control-x;
+            y: 6px;
+            nav: root.battle ? Control.menu-set-delay : Control.set-delay;
+            value: SettingsView.input-delay;
+            value-width: 48px;
+            numeric: true;
         }
     }
 }
@@ -197,355 +558,9 @@ component SettingsPage inherits Page {
                 width: page.view-width;
                 spacing: 4px;
                 alignment: start;
-                GroupTitle {
-                    text: I18n.upper(@tr("General"));
-                    first: true;
-                }
-
-                Rectangle {
-                    height: row1.height;
-                    row1 := SettingLabel {
-                        label: @tr("Name");
-                        note: @tr("Shown to your opponent.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Field {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-name;
-                        text: SettingsView.name;
-                    }
-                }
-
-                Rectangle {
-                    height: row2.height;
-                    row2 := SettingLabel {
-                        label: @tr("Language");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Select {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-language;
-                        value: SettingsView.language;
-                    }
-                }
-
-                Rectangle {
-                    height: row16.height;
-                    row16 := SettingLabel {
-                        label: @tr("Check for updates");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-updates;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.check-updates ? 1 : 0;
-                    }
-                }
-
-                GroupTitle {
-                    text: I18n.upper(@tr("Video"));
-                }
-
-                Rectangle {
-                    height: row3.height;
-                    row3 := SettingLabel {
-                        label: @tr("Picture size");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Select {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-picture;
-                        value: SettingsView.picture-size == "" ? SettingsView.largest : SettingsView.picture-size;
-                    }
-                }
-
-                // (A phone's layout is fitted to its screen.)
-                if !Theme.phone-app: Rectangle {
-                    height: row20.height;
-                    row20 := SettingLabel {
-                        label: @tr("UI scale");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Select {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-ui-scale;
-                        value: SettingsView.ui-scale;
-                    }
-                }
-
-                Rectangle {
-                    height: row4.height;
-                    row4 := SettingLabel {
-                        label: @tr("Full screen");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-fullscreen;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.full-screen ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row12.height;
-                    row12 := SettingLabel {
-                        label: @tr("Reduce motion");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-motion;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.reduce-motion ? 1 : 0;
-                    }
-                }
-
-                GroupTitle {
-                    text: I18n.upper(@tr("Enhancements"));
-                }
-
-                Rectangle {
-                    height: row22.height;
-                    row22 := SettingLabel {
-                        label: @tr("Battle layout");
-                        note: @tr("The new layout or the original one.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-deck;
-                        first: I18n.upper(@tr("Modern"));
-                        second: I18n.upper(@tr("Classic"));
-                        chosen: SettingsView.battle-deck ? 0 : 1;
-                    }
-                }
-
-                Rectangle {
-                    height: row5.height;
-                    row5 := SettingLabel {
-                        label: @tr("Sharp text");
-                        note: @tr("High-resolution text.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-text;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.sharp-text ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row17.height;
-                    row17 := SettingLabel {
-                        label: @tr("Sharp HUD");
-                        note: @tr("High-resolution HUD.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-hud;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.sharp-hud ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row18.height;
-                    row18 := SettingLabel {
-                        label: @tr("Smooth motion");
-                        note: @tr("Smoother scrolling and gauges.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-smooth;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.smooth-motion ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row19.height;
-                    row19 := SettingLabel {
-                        label: @tr("Fill the window");
-                        note: @tr("No borders around the battle.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-fill;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.fill-window ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row-chips.height;
-                    row-chips := SettingLabel {
-                        label: @tr("HD chip art");
-                        note: @tr("Chip art from the Legacy Collection.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-chips;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.hd-chip-art ? 1 : 0;
-                    }
-                }
-
-                // (Not measured on a phone or in a browser yet.)
-                if Theme.has-perspective: Rectangle {
-                    height: row-perspective.height;
-                    row-perspective := SettingLabel {
-                        label: @tr("Perspective view");
-                        note: @tr("Shows the field at an angle.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-perspective;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.perspective ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row-ds-music.height;
-                    row-ds-music := SettingLabel {
-                        label: @tr("5DS-style music");
-                        note: @tr("Music in the style of Double Team DS.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-ds-music;
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.ds-music ? 1 : 0;
-                    }
-                }
-
-                GroupTitle {
-                    text: I18n.upper(@tr("Audio"));
-                }
-
-                Rectangle {
-                    height: row6.height;
-                    row6 := SettingLabel {
-                        label: @tr("Music");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Slider {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-music;
-                        value: SettingsView.music;
-                    }
-                }
-
-                Rectangle {
-                    height: row7.height;
-                    row7 := SettingLabel {
-                        label: @tr("Sound effects");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Slider {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: Control.set-effects;
-                        value: SettingsView.effects;
-                    }
-                }
-
-                GroupTitle {
-                    text: I18n.upper(@tr("Online"));
-                }
-
-                Rectangle {
-                    height: row8.height;
-                    row8 := SettingLabel {
-                        label: @tr("Input delay");
-                        note: @tr("In frames. Lower feels faster; higher rolls back less.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Stepper {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: Control.set-delay;
-                        value: SettingsView.input-delay;
-                        value-width: 48px;
-                        numeric: true;
-                    }
+                SettingsRows {
+                    control-x: root.control-x;
+                    control-width: root.control-width;
                 }
 
                 GroupTitle {

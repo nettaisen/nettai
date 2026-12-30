@@ -841,6 +841,14 @@ impl Player {
         }
     }
 
+    /// Play the music as `remixes` has it, where it does
+    /// ([`BattleAudio::set_remixes`]).
+    pub fn set_remixes(&mut self, remixes: Vec<nettai_audio::BankRemixes>) {
+        if let Some(audio) = &mut self.audio {
+            audio.set_remixes(remixes);
+        }
+    }
+
     /// Play the battle's music by its round's background from now on
     /// (`music`: each background's music in place of the battle's own;
     /// docs/app.md §1, "The battle's music"): the round on now's at once, as

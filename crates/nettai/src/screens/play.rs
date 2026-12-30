@@ -1935,7 +1935,7 @@ impl Screen for Play {
                     }
                 }
             }
-            _ => {}
+            _ => self.pages.edit(shell, id, text, done),
         }
     }
 

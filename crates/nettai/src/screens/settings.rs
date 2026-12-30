@@ -3,12 +3,13 @@
 //! the page's place (`about`), and Back there comes back to the page.
 //!
 //! The Settings and Controls pages of a battle's menu (`crate::screens::battle_pages`) change some of the same: they
-//! show them by `SettingsView` too ([`show_values`]), change them by the same functions ([`set_language`] and the
-//! rest) and bind the controls by a [`Binding`] of their own.
+//! show them by `SettingsView` too ([`show_values`]), change them by the same functions ([`activate`], [`step`],
+//! [`choose`]) and bind the controls by a [`Binding`] of their own.
 
 mod about;
 
 use nettai_ui::Control;
+use crate::control::ControlExt;
 use crate::input::{Action, Acts, Bindings, KeyPress, Scroll, input_name, key_name, pad_input};
 use crate::nav::Key;
 use crate::screens::{Screen, ScreenId};
@@ -50,20 +51,20 @@ fn group_of(id: Control) -> Option<i32> {
 
 /// The graphics enhancement a switch is of: Settings' and the match menu's.
 fn enhancement(e: &mut Enhancements, id: Control) -> Option<&mut bool> {
-    Some(match id {
-        Control::SetText | Control::MenuSetText => &mut e.text,
-        Control::SetHud | Control::MenuSetHud => &mut e.hud,
-        Control::SetSmooth | Control::MenuSetSmooth => &mut e.motion,
-        Control::SetFill | Control::MenuSetFill => &mut e.fill,
-        Control::SetChips | Control::MenuSetChips => &mut e.chips,
-        Control::SetPerspective | Control::MenuSetPerspective => &mut e.perspective,
+    Some(match id.off_menu() {
+        Control::SetText => &mut e.text,
+        Control::SetHud => &mut e.hud,
+        Control::SetSmooth => &mut e.motion,
+        Control::SetFill => &mut e.fill,
+        Control::SetChips => &mut e.chips,
+        Control::SetPerspective => &mut e.perspective,
         _ => return None,
     })
 }
 
 /// Turn the graphics enhancement switch `id` is on or off (none: the other way, as Enter does), as the Settings
 /// screen and the match's menu do.
-pub fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
+fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
     let mut e = shell.settings.enhancements();
     if let Some(switch) = enhancement(&mut e, id) {
         *switch = on.unwrap_or(!*switch);
@@ -72,12 +73,12 @@ pub fn set_enhancement(shell: &mut Shell, id: Control, on: Option<bool>) {
 }
 
 /// Whether `id` is a graphics enhancement's switch.
-pub fn is_enhancement(id: Control) -> bool {
+fn is_enhancement(id: Control) -> bool {
     enhancement(&mut Enhancements::default(), id).is_some()
 }
 
 /// Set the sound's two levels, of 100.
-pub fn set_levels(shell: &mut Shell, music: i32, effects: i32) {
+fn set_levels(shell: &mut Shell, music: i32, effects: i32) {
     let [music, effects] = [music, effects].map(|level| level.clamp(0, 100) as u32);
     (shell.settings.music, shell.settings.effects) = (music, effects);
     shell.set_sound_levels(music, effects);
@@ -106,6 +107,105 @@ fn size_label(size: u32) -> String {
 /// A UI scale as the list of scales says it.
 fn scale_label(scale: u32) -> String {
     format!("{scale}%")
+}
+
+/// Turn a switch of the settings on or off (none: the other way, as Enter does): whether `id` is one.
+fn switch(shell: &mut Shell, id: Control, on: Option<bool>) -> bool {
+    if is_enhancement(id) {
+        set_enhancement(shell, id, on);
+        return true;
+    }
+    let s = &shell.settings;
+    let now = match id.off_menu() {
+        Control::SetFullscreen => s.full_screen,
+        Control::SetMotion => shell.reduces_motion(),
+        Control::SetUpdates => s.check_updates,
+        Control::SetDsMusic => s.ds_music,
+        Control::SetDeck => s.battle_deck,
+        Control::SetPointer => s.custom_pointer,
+        _ => return false,
+    };
+    let on = on.unwrap_or(!now);
+    match id.off_menu() {
+        Control::SetFullscreen => set_full_screen(shell, on),
+        Control::SetMotion => shell.set_reduce_motion(on),
+        // (Turned on, the games' content is checked now, and the app at its next start: its loading screen is where it
+        // updates (kickup).)
+        Control::SetUpdates => {
+            shell.settings.check_updates = on;
+            shell.save_settings();
+            if on {
+                shell.games.download(true);
+            }
+        }
+        Control::SetDsMusic => crate::remix::set(shell, on),
+        Control::SetDeck => {
+            shell.settings.battle_deck = on;
+            shell.save_settings();
+        }
+        _ => {
+            shell.settings.custom_pointer = on;
+            shell.save_settings();
+        }
+    }
+    true
+}
+
+/// A setting's control pressed, the Settings screen's or a battle's menu's: whether `id` is one.
+pub fn activate(shell: &mut Shell, id: Control) -> bool {
+    match id.off_menu() {
+        Control::SetLanguage => pick_language(shell, id),
+        Control::SetPicture => pick_picture_size(shell, id),
+        Control::SetUiScale => shell.pick(id, 0, UI_SCALES.into_iter().map(scale_label).collect(), shell.settings.ui_scale_at()),
+        _ => return switch(shell, id, None),
+    }
+    true
+}
+
+/// A setting's control stepped by `by`: whether `id` is one.
+pub fn step(shell: &mut Shell, id: Control, by: i32) -> bool {
+    let (music, effects) = (shell.settings.music as i32, shell.settings.effects as i32);
+    match id.off_menu() {
+        Control::SetLanguage => set_language(shell, crate::lang::step(shell.i18n.code, by)),
+        Control::SetPicture => step_picture_size(shell, by),
+        Control::SetUiScale => set_ui_scale(shell, shell.settings.ui_scale_at() as i32 + by),
+        Control::SetMusic => set_levels(shell, music + 5 * by, effects),
+        Control::SetEffects => {
+            set_levels(shell, music, effects + 5 * by);
+            shell.sound.play(Cue::Cursor);
+        }
+        Control::SetDelay => set_input_delay(shell, shell.settings.input_delay as i32 + by),
+        // (Modern is the first of its two.)
+        Control::SetDeck => return switch(shell, id, Some(by < 0)),
+        _ => return switch(shell, id, Some(by > 0)),
+    }
+    true
+}
+
+/// A choice of a setting's control: whether `id` is one.
+pub fn choose(shell: &mut Shell, id: Control, choice: i32) -> bool {
+    match id.off_menu() {
+        Control::SetLanguage => choose_language(shell, choice),
+        Control::SetPicture => set_picture_size(shell, choice.max(0) as u32),
+        Control::SetUiScale => set_ui_scale(shell, choice),
+        Control::SetMusic => set_levels(shell, choice, shell.settings.effects as i32),
+        Control::SetEffects => set_levels(shell, shell.settings.music as i32, choice),
+        Control::SetDeck => return switch(shell, id, Some(choice == 0)),
+        _ => return switch(shell, id, Some(choice == 1)),
+    }
+    true
+}
+
+/// The name's field typed in, or done with.
+pub fn edit(shell: &mut Shell, id: Control, text: &str, done: bool) {
+    if id.off_menu() != Control::SetName {
+        return;
+    }
+    let name = clean_name(text);
+    shell.ui().global::<SettingsView>().set_name(name.as_str().into());
+    if done {
+        shell.set_name(&name);
+    }
 }
 
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
@@ -137,7 +237,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
 }
 
 /// The language's choices for its select (control `id`), the one shown marked.
-pub fn pick_language(shell: &mut Shell, id: Control) {
+fn pick_language(shell: &mut Shell, id: Control) {
     let offered = crate::lang::offered(shell.i18n.code);
     let options: Vec<String> = offered.iter().map(|(_, name)| name.to_string()).collect();
     let chosen = offered.iter().position(|(code, _)| *code == shell.i18n.code).unwrap_or(0);
@@ -145,31 +245,31 @@ pub fn pick_language(shell: &mut Shell, id: Control) {
 }
 
 /// The language chosen from [`pick_language`]'s choices.
-pub fn choose_language(shell: &mut Shell, choice: i32) {
+fn choose_language(shell: &mut Shell, choice: i32) {
     if let Some((code, _)) = crate::lang::offered(shell.i18n.code).get(choice.max(0) as usize) {
         set_language(shell, code);
     }
 }
 
-pub fn set_language(shell: &mut Shell, code: &'static str) {
+fn set_language(shell: &mut Shell, code: &'static str) {
     shell.settings.language = Some(code.to_string());
     shell.save_settings();
     shell.set_language(code);
 }
 
 /// The picture sizes for their select (control `id`): the largest that fits, then 1 to [`SIZES`] times.
-pub fn pick_picture_size(shell: &mut Shell, id: Control) {
+fn pick_picture_size(shell: &mut Shell, id: Control) {
     let largest = shell.ui().global::<SettingsView>().get_largest().to_string();
     let options = std::iter::once(largest).chain((1..=SIZES).map(size_label)).collect();
     shell.pick(id, 0, options, shell.settings.picture_size as usize);
 }
 
 /// The picture size a step on from the one set, around from the largest to the last.
-pub fn step_picture_size(shell: &mut Shell, by: i32) {
+fn step_picture_size(shell: &mut Shell, by: i32) {
     set_picture_size(shell, (shell.settings.picture_size as i32 + by).rem_euclid(SIZES as i32 + 1) as u32);
 }
 
-pub fn set_picture_size(shell: &mut Shell, size: u32) {
+fn set_picture_size(shell: &mut Shell, size: u32) {
     shell.settings.picture_size = size.min(SIZES);
     shell.save_settings();
     // (The picture on screen is fitted again at the next frame.)
@@ -185,7 +285,7 @@ fn set_ui_scale(shell: &mut Shell, at: i32) {
     shell.save_settings();
 }
 
-pub fn set_full_screen(shell: &mut Shell, on: bool) {
+fn set_full_screen(shell: &mut Shell, on: bool) {
     shell.settings.full_screen = on;
     shell.save_settings();
     shell.ui().window().set_fullscreen(on);
@@ -383,47 +483,6 @@ pub struct Settings {
     about: about::About,
 }
 
-impl Settings {
-
-    fn set_reduce_motion(&mut self, shell: &mut Shell, reduce: bool) {
-        shell.set_reduce_motion(reduce);
-        self.show(shell);
-    }
-
-    /// The check for updates on or off: turned on, the games' content is checked now, and the app at its next start
-    /// (its loading screen is where it updates: kickup).
-    fn set_check_updates(&mut self, shell: &mut Shell, on: bool) {
-        shell.settings.check_updates = on;
-        shell.save_settings();
-        if on {
-            shell.games.download(true);
-        }
-        self.show(shell);
-    }
-
-    fn set_battle_deck(&mut self, shell: &mut Shell, on: bool) {
-        shell.settings.battle_deck = on;
-        shell.save_settings();
-        self.show(shell);
-    }
-
-    fn set_custom_pointer(&mut self, shell: &mut Shell, on: bool) {
-        shell.settings.custom_pointer = on;
-        shell.save_settings();
-        self.show(shell);
-    }
-
-    fn set_enhancement(&mut self, shell: &mut Shell, id: Control, on: Option<bool>) {
-        set_enhancement(shell, id, on);
-        self.show(shell);
-    }
-
-    fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
-        set_levels(shell, music as i32, effects as i32);
-        self.show(shell);
-    }
-}
-
 impl Screen for Settings {
     fn main(&self) -> Control {
         Control::SetName
@@ -450,99 +509,34 @@ impl Screen for Settings {
         }
         match id {
             Control::Group => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
-            Control::SetLanguage => pick_language(shell, id),
-            Control::SetPicture => pick_picture_size(shell, id),
-            Control::SetUiScale => shell.pick(id, 0, UI_SCALES.into_iter().map(scale_label).collect(), shell.settings.ui_scale_at()),
-            Control::SetFullscreen => {
-                set_full_screen(shell, !shell.settings.full_screen);
-                self.show(shell);
-            }
-            Control::SetMotion => self.set_reduce_motion(shell, !shell.reduces_motion()),
-            Control::SetUpdates => self.set_check_updates(shell, !shell.settings.check_updates),
-            Control::SetDsMusic => crate::remix::toggle(shell),
-            Control::SetDeck => self.set_battle_deck(shell, !shell.settings.battle_deck),
-            Control::SetPointer => self.set_custom_pointer(shell, !shell.settings.custom_pointer),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, None),
             Control::SetBinding => pick_binding(shell, id, index),
             Control::SetReset => self.binding.reset(shell),
             Control::SetFolder => show_folder(&crate::paths::data()),
             Control::SetAbout => self.about.open(shell),
-            _ => {}
+            _ => {
+                if activate(shell, id) {
+                    self.show(shell);
+                }
+            }
         }
     }
 
     fn step(&mut self, shell: &mut Shell, id: Control, _index: i32, by: i32) {
-        match id {
-            Control::SetLanguage => set_language(shell, crate::lang::step(shell.i18n.code, by)),
-            Control::SetPicture => {
-                step_picture_size(shell, by);
-                self.show(shell);
-            }
-            Control::SetUiScale => {
-                set_ui_scale(shell, shell.settings.ui_scale_at() as i32 + by);
-                self.show(shell);
-            }
-            Control::SetFullscreen => {
-                set_full_screen(shell, by > 0);
-                self.show(shell);
-            }
-            Control::SetMotion => self.set_reduce_motion(shell, by > 0),
-            Control::SetUpdates => self.set_check_updates(shell, by > 0),
-            Control::SetDsMusic => crate::remix::set(shell, by > 0),
-            Control::SetDeck => self.set_battle_deck(shell, by < 0),
-            Control::SetPointer => self.set_custom_pointer(shell, by > 0),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(by > 0)),
-            Control::SetMusic => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
-            Control::SetEffects => {
-                self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32);
-                shell.sound.play(Cue::Cursor);
-            }
-            Control::SetDelay => {
-                set_input_delay(shell, shell.settings.input_delay as i32 + by);
-                self.show(shell);
-            }
-            _ => {}
+        if step(shell, id, by) {
+            self.show(shell);
         }
     }
 
     fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
-        match id {
-            Control::SetLanguage => choose_language(shell, choice),
-            Control::SetBinding => self.binding.choose(shell, index, choice),
-            Control::SetPicture => {
-                set_picture_size(shell, choice.max(0) as u32);
-                self.show(shell);
-            }
-            Control::SetUiScale => {
-                set_ui_scale(shell, choice);
-                self.show(shell);
-            }
-            Control::SetFullscreen => {
-                set_full_screen(shell, choice == 1);
-                self.show(shell);
-            }
-            Control::SetMotion => self.set_reduce_motion(shell, choice == 1),
-            Control::SetUpdates => self.set_check_updates(shell, choice == 1),
-            Control::SetDsMusic => crate::remix::set(shell, choice == 1),
-            Control::SetDeck => self.set_battle_deck(shell, choice == 0),
-            Control::SetPointer => self.set_custom_pointer(shell, choice == 1),
-            Control::SetText | Control::SetHud | Control::SetSmooth | Control::SetFill | Control::SetChips | Control::SetPerspective => self.set_enhancement(shell, id, Some(choice == 1)),
-            Control::SetMusic => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
-            Control::SetEffects => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
-            _ => {}
+        if id == Control::SetBinding {
+            self.binding.choose(shell, index, choice);
+        } else if self::choose(shell, id, choice) {
+            self.show(shell);
         }
     }
 
     fn edit(&mut self, shell: &mut Shell, id: Control, _index: i32, text: &str, done: bool) {
-        if id != Control::SetName {
-            return;
-        }
-        let name = clean_name(text);
-        let ui = shell.ui();
-        ui.global::<SettingsView>().set_name(name.as_str().into());
-        if done {
-            shell.set_name(&name);
-        }
+        edit(shell, id, text, done);
     }
 
     fn focused(&mut self, shell: &mut Shell, id: Control, index: i32) {
