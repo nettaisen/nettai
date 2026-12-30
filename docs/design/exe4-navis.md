@@ -2,7 +2,8 @@
 
 Phase 1 of the user's request (2026-10-18: "direct control"): make EXE4's other navis playable in a netbattle the way
 EXE5's team navis and EXE6's link navis are. This document records what US Red Sun (B4WE, `exe4_rom_e.srl`) holds
-for them and proposes the controls. Nothing is ported yet. Addresses are B4WE's. "L" is a navi's level, NaviStats
+for them and proposes the controls. **What all twelve share is ported (§10): start there to port a navi's own moves.**
+Where an older section disagrees with §4.3, §9 or §10, those win. Addresses are B4WE's. "L" is a navi's level, NaviStats
 +0x25 (§3). **ROM** marks what the ROM states. **Invented** marks what the port would choose. **Guess** marks a reading
 not yet confirmed.
 
@@ -244,8 +245,9 @@ Damage words (0x080F24E0): balls 20·L | 20 << 16; lightning 20·L | 30 << 16.
 | 0x56 | Lightning | Animation 0xA, three strikes of thunman/thunder (attack 0x71, in content). |
 | 0x57 | Balls | Animation 7, eight of attack 0x70 (sprite 10-2E, missing). |
 
-**Hooks.** The init hook (0x0800DBAC) spawns actor 0x33 by his level and controller: his clouds, which spawn actor
-0x32 and attacks 0x6A and 0x6F. None of these is in the pack or content.
+**Hooks.** The init hook (0x0800DBAC) spawns actor 0x33 by his level and controller: his clouds, which are
+attacks 0x6A and their lightning 0x6F (actor 0x32 is his story enemy, not a cloud). Ported
+(navis/thunderman/clouds.luau).
 
 ### 2.7 ProtoMan (navi 7; decoder 0x080F2FAC)
 
@@ -360,7 +362,9 @@ Damage words (0x080F4400): junk 20·L | 30 << 16; press 30·L | 40 << 16.
   **Invented** in the sense that the ROM's story navis have the save's HP.
 - **Element.** The player code gives none. 0x0800C964 is by soul only. **Invented** if the port gives the navis their
   enemy records' elements: FireMan fire, ThunderMan elec, AquaMan aqua, WoodMan wood, the rest null.
-- **Move lag.** By +0x25 and the navi (0x0800C208's table 0x0800C240). Every entry is 4. **ROM.**
+- **Move lag.** 4 for every navi in the operated mode (event flag 0x1187, 0x0800C3ED), which the port takes. The story's
+  is by the level and the navi (0x0800C208's table 0x0800C240): at level 10, 10, 36, 30, 20, 20, 50, 10, 22, 54, 70, 40
+  and 20 for navis 1 to 12. **ROM**; which of the two is **ours**.
 - **The collision kind.** 0x0800C974 gives 3 for any navi but MegaMan, or with event flag 0x1187 set; MegaMan's is
   0. Its effect is to read.
 - **Sprite.** 0x0800B90A by navi: 0x08017F98's byte pairs, category 8, entries 1 to 12 = 08-01 to 08-0C. All twelve
@@ -484,7 +488,7 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 | Dark chips, dark soul | Offered by emotion 5 (0x0801DE90). The dark soul needs MegaMan's mood 0. | None for navis. Whether the ROM blocks a navi's dark chip (EXE5's 0x08010056) is to read. A light/dark-only chip (record +0x15) is to read by navi. |
 | Full Synchro | The aura (0x0800D98A, EXE5's code) by owner. | The aura's animation for a navi is to read. EXE5 uses the AI index. |
 | Banners | Win 0x08008534, deleted by navi. | The navi's own banners. |
-| Deletion | A navi other than MegaMan dies by 0x08010D4C (effect object 0x11, a 90-tick explosion). | **Open item 51 of exe4-map.md §18 becomes reachable**: port that deletion. |
+| Deletion | A navi other than MegaMan dies by 0x08010D4C (effect object 0x11, a 90-tick explosion). | Ported (rules/deletion.luau). |
 | Hit sound | 0x6D for +0x26 = 1, 0x6B otherwise (item 45). | Stays 0x6B under controller 0. |
 | Hooks | The init hooks (0x0800DB38 by navi). The flinch, paralysis and drag hooks (0x0800DC9C, 0x0800DD14, 0x0800DD82): the identities' `overlay_hooks`. | Per navi. |
 | Shadow | None for navi 10. | JunkMan has none. |
@@ -543,6 +547,7 @@ The mapping has no oracle. Its parts are checked as follows:
 - The chiplab trap (§6.1) and a sync probe, then the controller-0 recordings for the twelve.
 - The engine and content pieces every navi needs:
   - the NaviDef entries: sprite, banners, identity, chip icon place, shadow, element, `fresh`;
+  - (done, all of this list: §10)
   - the per-navi init hooks: WindMan's swirls, FireMan's overlay, NumberMan's face and AquaMan's spout are actor
     0x5C and the form overlay, already in content; ThunderMan's clouds are new, actors 0x33 and 0x32;
   - the deletion of another navi (0x08010D4C);
@@ -604,3 +609,85 @@ banner.
    them. No Double Soul, dark chips or dark soul.
 
 Open: whether to port the decoders as AI (§6.2).
+
+## 10. The foundation: what is ported, and how to go on
+
+### 10.1 What is there
+
+- **The navis:** `content/exe4/navis/<name>/init.luau`, all twelve, with what they share in `navis/other_navi.luau`. Each
+  has its sprite, element, banners, identity, shadow (JunkMan none), `fresh`, names in the four languages, init hook and
+  worn parts. MegaMan's buster is on B, MetalSoul's breaking one on MetalMan's.
+- **The passive hooks**, which the ROM runs under controller 0 too: ThunderMan's clouds, MetalMan's two gears on the
+  row between the sides, and JunkMan's junk, one every 30 ticks in a netbattle (120 in the operated mode). Their damage is
+  by the level: 80 and paralysis, 200, 200 at level 10. EXE4.5's normal mode is milder (clouds 0, no gears, junk 10).
+- **JunkMan's own tick** (0x0800DFCC) runs before the statuses and the action: the status rule `own_tick_before_status`.
+- **The deletion** of another navi (0x08010D4C). The banner is the navi's own; the ROM's netbattle shows MegaMan's
+  (0x080072C0).
+- **Rules:** the build check refuses a NaviCust and patch cards; the editor keeps them aside for MegaMan. No Double Soul, dark
+  chips, dark soul or anger. Mood, worried and Full Synchro work. The emotion window is hidden. Full Synchro's aura shows
+  for these navis (§9.5), where the ROM gives it to navi 0 alone (0x0800D98A).
+- **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`. The player's request
+  is the party's (`PlayerTick::switch_to`, 0 or 1), and `rules/charge_switch.luau` says what it does: in the fight, not
+  while paused or dimmed. A request on the fight's first tick is not taken.
+- **The assets** §7 lists, with 10-29 and 10-3C, which it missed: `compat/assets.toml`, by the object that loads each.
+
+### 10.2 To port a navi's moves
+
+1. Write the two weapons and their actions under `navis/<name>/`, and name them in his `weapons` in place of
+   `placeholder_charges.first` and `.second`. When no navi names it, delete `navis/placeholder_charges.luau`.
+2. Name both by weapon key in `[weapons]` of the four `locales/*.toml`. The content check asks for the English ones. Keep a
+   name to about 12 letters: it stands under the HP box.
+3. Take the placeholders' names out of `[weapons]` with the last use.
+4. Damage and charge times are §4.2's and §4.3's, not the story's by level. A weapon's action gets its damage from the
+   attack block, so the ROM's action routine ports unchanged.
+5. Free an object's collision record (`c:free()`) before the object where the ROM does: ThunderMan's bolt and JunkMan's
+   junk leaked theirs at first.
+
+Unported parts of the init and tick hooks belong with the moves that use them:
+
+| Navi | What waits |
+|---|---|
+| ProtoMan | the guard's tick (0x0800E02A: +0x64 → 0x080C5FFC); the init's tier and damage word (+0x64, AIData +0x78) |
+| WindMan | the slot of his wind's object (+0x60) |
+| MetalMan | the slots of his gears (+0x60; an empty one ends the gear, 0x080DBE88), for action 0x69 |
+
+### 10.3 To record one
+
+In the chip lab a side takes `navi = n` (1 to 12), `controller = 0` or `1`, and `hp = 1000`. The trap
+(`lab::exe4_navi_traps`, nettai-verify) writes the block at the init exchange on both consoles.
+
+- **Controller 0** (the pad): 84 scenarios, `library-exe4/navis`, written by `gen_exe4.py`'s `navi_scenarios`. They patch
+  the move lag's branch (`rom_patch = [[0x0800C216, "0CE0"]]`).
+- **Controller 1** (the story's decoder): both consoles stay in step for all twelve. These are the recordings to check
+  actions with, frame by frame. In 600 ticks against an idle MegaMan the navis used the actions below. Other seeds and
+  longer waits may bring the rest (not tried).
+
+| Navi | Actions seen | Navi | Actions seen |
+|---|---|---|---|
+| Roll | 0x2D–0x30 | ProtoMan | 0x5B–0x5D |
+| GutsMan | 0x43, 0x44 | NumberMan | 0x48, 0x4E, 0x4F |
+| WindMan | 0x3F–0x41 | MetalMan | 0x65–0x69 |
+| SearchMan | 0x3A–0x3C | JunkMan | 0x6D, 0x6E |
+| FireMan | 0x48–0x4A | AquaMan | 0x51–0x54 |
+| ThunderMan | 0x55, 0x57 | WoodMan | 0x6A, 0x6B |
+
+Not seen yet, and wanted by §4.3: GutsMan's punch 0x45, WindMan's tornados 0x42,
+FireMan's flamethrower 0x4B and tower 0x4C, ThunderMan's lightning 0x56, NumberMan's dice 0x50, JunkMan's press 0x6F and
+WoodMan's leaves 0x6C.
+
+The engine has no decoder, so a controller-1 recording can't be replayed whole yet (§6.2 gives the two ways).
+
+### 10.4 How it was checked
+
+- The 84 controller-0 recordings: 81 match in full. The other 3 are the engine's side symmetry (a junk, gear or bolt exactly on
+  a column's line, on side 0), listed in `side_fair_deviations.rs`. Sound calls are the same in all 84.
+- Frames of 24 of them are the original's but for the emotion window's place, the deletion banner's words and the
+  intro's fade.
+- The charge switch has no original: it is tested by rollback, digest and random play (nettai-match `games.rs`).
+
+### 10.5 Still open or unread
+
+- What the operated mode scales its commands' damage by (§1.3).
+- The collision kind 3 (0x0800C974), and a light- or dark-only chip on a navi (record +0x15).
+- The run message's portrait.
+- The passive hooks' strength, the move lag of 4 and WindMan's endless wind: to settle by play.
