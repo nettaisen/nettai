@@ -3,6 +3,7 @@
 //! icon, a form's face (a Cross's, a soul's), a navi's, and the face a round starts a navi with. Each is made
 //! the first time it is asked for, and kept.
 
+use super::cast::{Artist, Cast, Place};
 use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::Battle;
@@ -19,7 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// How many of the telops' pictures are kept: a battle's last few.
 const DIMMING_KEPT: usize = 16;
@@ -40,7 +41,7 @@ pub const THEIRS: u32 = 0x4A93FF;
 const RESULT_FOOT: f32 = 0.45;
 
 /// The emotion a dark MegaMan starts with, and whose art is his, where the game has it.
-const DARK: &str = "evil";
+pub(super) const DARK: &str = "evil";
 pub const DARK_MEGAMAN: Whose = Whose::Navi("dark_megaman");
 
 /// Chips' redrawn pictures at one size, being made on threads of their own. One asked for before it is made is made then,
@@ -141,7 +142,9 @@ fn redrawn_at(chips: &ChipPictures, key: &str, width: u32) -> Option<Image> {
 /// A game's pictures, made as they are asked for.
 pub struct Pictures {
     ready: Rc<Ready>,
-    graphics: GameGraphics,
+    graphics: Arc<GameGraphics>,
+    /// What a player's large pictures are drawn with.
+    artist: Artist,
     /// (None: a hidden chip's.)
     icons: RefCell<HashMap<Option<ChipHandle>, slint::Image>>,
     art: RefCell<HashMap<ChipHandle, slint::Image>>,
@@ -174,45 +177,21 @@ pub fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-/// A navi's art and its partners' for its player's half of the window, drawn wherever it is asked to be.
+/// A player's cast for their half of the window, drawn wherever it is asked to be.
 #[derive(Clone)]
 pub struct Half {
-    portraits: Arc<Portraits>,
-    keys: Vec<String>,
-    faces: Faces,
+    artist: Artist,
+    cast: Cast,
     /// It is the collection's art; else the game's faces.
     redrawn: bool,
     mine: bool,
 }
 
-/// The game's own faces of a navi (none: it has none) and of those behind it.
-#[derive(Clone)]
-struct Faces {
-    front: Option<Image>,
-    behind: Vec<Image>,
-}
-
-impl Faces {
-    fn drawn(&self, spot: figures::Spot, tint: u32, width: u32, height: u32) -> Option<Image> {
-        Some(figures::faces(self.front.as_ref()?, spot, &self.behind.iter().collect::<Vec<_>>(), tint, width, height))
-    }
-}
-
 impl Half {
-    /// Its head at `spot`; none: the navi has no art.
-    pub fn drawn(&self, width: u32, height: u32, by: u32, leans: Leans, spot: ([f32; 2], f32)) -> Option<Image> {
-        let (key, portraits) = (self.keys[0].as_str(), &self.portraits);
+    /// The navi's head at `spot`; none: it has no art.
+    pub fn drawn(&self, width: u32, height: u32, by: u32, leans: Leans, spot: figures::Spot) -> Option<Image> {
         let tint = if self.mine { MINE } else { THEIRS };
-        let behind: Vec<Whose> = self.keys[1..].iter().map(|key| Whose::Navi(key)).collect();
-        let whole = || portraits.half(Whose::Navi(key), &behind, spot, tint, width, height);
-        // (A picture with a ground of its own is kept clear of the names over the half's outer side.)
-        let clear = if width > height { 0.6 } else { 0.8 };
-        let scene = || {
-            let shape = Shape { width: (width as f32 * clear) as u32, height, ..Default::default() };
-            Some(figures::beside(&portraits.large(Whose::Navi(key), shape)?, tint, width))
-        };
-        let redrawn = if self.redrawn { whole().or_else(scene) } else { None };
-        let art = redrawn.or_else(|| self.faces.drawn(spot, tint, width, height))?;
+        let art = self.artist.draw(&self.cast, self.redrawn, Place::Half(spot, tint), width, height)?;
         let art = if self.mine { art } else { figures::mirrored(&art) };
         Some(figures::poster(&art, leans, by, (tint, RESULT_FOOT)))
     }
@@ -222,6 +201,82 @@ impl Half {
         let tint = if mine { MINE } else { THEIRS };
         figures::poster(&figures::stripes(tint, width, height), leans, by, (tint, RESULT_FOOT))
     }
+}
+
+fn standing(artist: &Artist, cast: &Cast, [width, height, by]: [u32; 3], tint: u32) -> Option<Image> {
+    let art = artist.draw(cast, true, Place::Overview, width, height)?;
+    Some(figures::poster(&art, Leans::Right, by, (tint, 0.85)))
+}
+
+/// An art and the size it is of.
+type OfSize<T> = Option<([u32; 3], T)>;
+
+/// A build's cast ([`Pictures::standing_later`]): asked for at a size, it is what was last made (clear at first) until that
+/// is made, which `arrived` then says: it is to be asked for again.
+pub struct Later {
+    artist: Artist,
+    cast: Cast,
+    tint: u32,
+    arrived: Arc<AtomicBool>,
+    /// One is being made. (One at a time, whatever sizes are asked for meanwhile.)
+    busy: Cell<bool>,
+    got: Arc<Mutex<OfSize<Option<Image>>>>,
+    made: RefCell<OfSize<slint::Image>>,
+}
+
+impl Later {
+    pub fn at(&self, at: [u32; 3]) -> slint::Image {
+        if let Some((of, art)) = self.got.lock().unwrap().take() {
+            self.busy.set(false);
+            *self.made.borrow_mut() = Some((of, art.map(|art| image(Some(art))).unwrap_or_default()));
+        }
+        let made = self.made.borrow().clone();
+        if made.as_ref().is_none_or(|(of, _)| *of != at) && !self.busy.replace(true) {
+            let (artist, cast, tint, got, arrived) = (self.artist.clone(), self.cast.clone(), self.tint, self.got.clone(), self.arrived.clone());
+            let work = move || {
+                *got.lock().unwrap() = Some((at, standing(&artist, &cast, at, tint)));
+                arrived.store(true, Ordering::Release);
+            };
+            if let Err(why) = nettai_threads::spawn("a build's art", work) {
+                crate::errors::log("drawing a build's art", &why);
+            }
+        }
+        // (Clear while the first is made, not empty: empty says there is no art, and a face shows in its place.)
+        made.map(|(_, art)| art).unwrap_or_else(|| image(Some(Image { width: 1, height: 1, rgba: vec![0; 4] })))
+    }
+}
+
+/// The game's own face of a navi: its own, else of the form it starts in; none: it has none.
+pub fn game_face(graphics: &nettai_render::graphics::Graphics, content: &nettai_battle::Content, navi: NaviHandle) -> Option<Image> {
+    let own = nettai_render::lookups::navi_face(graphics, content, navi, Default::default(), &mut Default::default());
+    own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
+        let form = nettai_match::Side::fresh_stats(content, navi).starting_form;
+        pictures::form_face(graphics, content, form)
+    })
+}
+
+/// The game's face `front`, twice as large, and those of its partners, `behind`, one over the other beside it, in one
+/// picture; none: it has no partners.
+pub fn gathered(front: &Image, behind: &[Image]) -> Option<Image> {
+    /// (Each pixel is this large: the picture is shown at any size.)
+    const PIXEL: u32 = 8;
+    let over = behind.len().min(2) as u32;
+    if over == 0 {
+        return None;
+    }
+    let (width, height) = (100 * PIXEL, 34 * PIXEL);
+    let mut rgba = vec![0; (4 * width * height) as usize];
+    let places = behind.iter().take(2).enumerate().map(|(n, i)| (i, 68, if over == 1 { 9 } else { 18 * n as u32 }, 1));
+    for (i, left, top, scale) in places.chain([(front, 0, 1, 2)]) {
+        for y in 0..i.height * scale * PIXEL {
+            for x in 0..i.width * scale * PIXEL {
+                let from = 4 * (y / (scale * PIXEL) * i.width + x / (scale * PIXEL)) as usize;
+                let to = 4 * ((top * PIXEL + y) * width + left * PIXEL + x) as usize;
+                rgba[to..to + 4].copy_from_slice(&i.rgba[from..from + 4]);
+            }
+        }
+    }
+    Some(Image { width, height, rgba })
 }
 
 /// What `make` makes of `key`, made once.
@@ -238,10 +293,11 @@ fn kept<K: std::hash::Hash + Eq>(map: &RefCell<HashMap<K, slint::Image>>, key: K
 #[allow(dead_code)]
 impl Pictures {
     pub fn new(ready: Rc<Ready>) -> Pictures {
-        let graphics = ready.loaded.graphics.game_graphics();
+        let graphics = Arc::new(ready.loaded.graphics.game_graphics());
         let game = &ready.loaded.game;
         let portraits = Arc::new(Portraits::new(game));
         Pictures {
+            artist: Artist { portraits: portraits.clone(), graphics: graphics.clone(), content: ready.content().clone() },
             portraits,
             dimming: Default::default(),
             wanted: Default::default(),
@@ -263,8 +319,9 @@ impl Pictures {
         }
     }
 
-    pub fn portraits(&self) -> &Arc<Portraits> {
-        &self.portraits
+    /// What a cast is drawn with (for one drawn on a thread of its own).
+    pub fn artist(&self) -> &Artist {
+        &self.artist
     }
 
     /// A chip's 16x16 icon.
@@ -394,15 +451,6 @@ impl Pictures {
         })
     }
 
-    /// Whose art is shown of side `side`'s navi as it fights now: its form's, where that has some; a dark MegaMan's;
-    /// else the navi's.
-    fn fights_as<'a>(&self, b: &'a Battle, side: usize) -> Whose<'a> {
-        let local = nettai_content_api::keys::local;
-        let stats = &b.stats[side];
-        let of = Whose::Navi(local(&b.content.defs.navi(stats.navi).key));
-        self.wears(of, Whose::Form(local(&b.content.defs.form(stats.form).key)), emotion_name(b, side as u8) == DARK)
-    }
-
     /// The head of side `side`'s navi for its HP plate, `width` by `height` pixels: `navi` in `form`, or as that one's
     /// `alternate` (EXE5's Chaos Unison); `mine`, at the left and looking right, a dark MegaMan shown as one, else mirrored;
     /// in the colors of the emotion `mood`. None: the collection has none that can be.
@@ -438,7 +486,7 @@ impl Pictures {
     /// That art on the judge's or a result's band, `width` by `height` pixels, gone into the band's ground at its inner end; `mine`: at
     /// the left, else mirrored, as the other side's navi is on the field. None: it has none.
     pub fn on_band(&self, b: &Battle, side: usize, width: u32, height: u32, mine: bool) -> Option<slint::Image> {
-        let whose = self.fights_as(b, side);
+        let whose = Cast::of_battle(b, side).worn_by(&self.artist);
         let shape = Shape { width, height, ..Default::default() };
         let key = (format!("{whose:?} on a band, {mine}"), shape);
         if let Some(kept) = self.placed.borrow().get(&key) {
@@ -458,88 +506,37 @@ impl Pictures {
         made
     }
 
-    /// That art as a match's result has it (`figures::poster`), a party's navis together, at whatever size it is asked for; `mine` as
-    /// [`Pictures::winner`]'s; `redrawn`: the collection's, else the game's faces.
+    /// Side `side`'s cast as a match's result has it (`figures::poster`), at whatever size it is asked for; `mine` as
+    /// [`Pictures::on_band`]'s; `redrawn`: the collection's art, else the game's faces.
     pub fn poster(&self, b: &Battle, side: usize, mine: bool, redrawn: bool, tint: u32) -> impl Fn(u32, u32, u32, Leans) -> Option<slint::Image> + use<> + 'static {
-        let content = b.content.clone();
-        let (portraits, stats) = (self.portraits.clone(), &b.stats[side]);
-        let (navi, form) = (stats.navi, stats.form);
-        let whose = self.fights_as(b, side);
-        let (formed, dark) = (matches!(whose, Whose::Form(_)), whose == DARK_MEGAMAN);
-        // (Its party's others, in order.)
-        let party = &b.party[side];
-        let others: Vec<_> = party.members().iter().enumerate().filter(|&(m, _)| m != party.active as usize).map(|(_, s)| s.navi).collect();
-        let worn = pictures::form_face(&self.graphics.view(), &content, form).filter(|_| content.navi(navi).changes_form());
-        let faces = Faces { front: worn.or_else(|| self.navi_pixels(navi)), behind: others.iter().filter_map(|&n| self.navi_pixels(n)).collect() };
+        let (artist, cast) = (self.artist.clone(), Cast::of_battle(b, side));
         move |width, height, by, leans| {
-            let local = nettai_content_api::keys::local;
-            let whose = match formed {
-                true => Whose::Form(local(&content.defs.form(form).key)),
-                false if dark => DARK_MEGAMAN,
-                false => Whose::Navi(local(&content.defs.navi(navi).key)),
-            };
-            let front = match whose {
-                Whose::Form(key) => Whose::MemberForm(key),
-                other => other,
-            };
-            let behind: Vec<Whose> = others.iter().map(|&n| Whose::Navi(local(&content.defs.navi(n).key))).collect();
-            // (A form alone is on its own color, as on the banners.)
-            let together = (redrawn && (!formed || !behind.is_empty())).then(|| portraits.party(front, &behind, leans != Leans::Foot, Some(tint), width, height)).flatten();
-            let large = || redrawn.then(|| portraits.large(whose, Shape { width, height, ..Default::default() })).flatten();
-            let art = together.or_else(large).or_else(|| faces.drawn(figures::HALF, tint, width, height))?;
+            let art = artist.draw(&cast, redrawn, Place::Result { beside: leans != Leans::Foot, tint }, width, height)?;
             let art = if mine { art } else { figures::mirrored(&art) };
             Some(image(Some(figures::poster(&art, leans, by, (tint, RESULT_FOOT)))))
         }
     }
 
-    /// The art of a navi and its partners (`navis`, the navi first) as their player's half of the window has it before a
-    /// match (`battle::halves`); `mine` as [`Pictures::winner`]'s, `redrawn` as [`Pictures::poster`]'s.
-    pub fn half(&self, navis: &[NaviHandle], mine: bool, redrawn: bool) -> Half {
-        let keys = navis.iter().map(|&n| nettai_content_api::keys::local(&self.ready.content().defs.navi(n).key).to_string()).collect();
-        let faces = Faces { front: self.navi_pixels(navis[0]), behind: navis[1..].iter().filter_map(|&n| self.navi_pixels(n)).collect() };
-        Half { portraits: self.portraits.clone(), keys, faces, redrawn, mine }
+    /// A cast as its player's half of the window has it before a match (`battle::halves`); `mine` and `redrawn` as
+    /// [`Pictures::poster`]'s.
+    pub fn half(&self, cast: Cast, mine: bool, redrawn: bool) -> Half {
+        Half { artist: self.artist.clone(), cast, redrawn, mine }
     }
 
-    /// The game's faces of a build's navi that starts its round with `face`, twice as large, and of its `partners`, one
-    /// over the other beside it, in one picture; none: it has no partners.
-    pub fn faces(&self, navi: NaviHandle, face: Option<&Face>, partners: &[NaviHandle]) -> Option<slint::Image> {
-        /// (Each pixel is this large: the picture is shown at any size.)
-        const PIXEL: u32 = 8;
-        let front = match face {
-            Some(Face::Form(form, emotion, variant)) => pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant),
-            Some(Face::Navi(n)) => self.navi_pixels(*n),
-            None => self.navi_pixels(navi),
-        }?;
-        let behind: Vec<Image> = partners.iter().filter_map(|&n| self.navi_pixels(n)).collect();
-        let over = behind.len().min(2) as u32;
-        if over == 0 {
-            return None;
-        }
-        let (width, height) = (100 * PIXEL, 34 * PIXEL);
-        let mut rgba = vec![0; (4 * width * height) as usize];
-        let places = behind.iter().take(2).enumerate().map(|(n, i)| (i, 68, if over == 1 { 9 } else { 18 * n as u32 }, 1));
-        for (i, left, top, scale) in places.chain([(&front, 0, 1, 2)]) {
-            for y in 0..i.height * scale * PIXEL {
-                for x in 0..i.width * scale * PIXEL {
-                    let from = 4 * (y / (scale * PIXEL) * i.width + x / (scale * PIXEL)) as usize;
-                    let to = 4 * ((top * PIXEL + y) * width + left * PIXEL + x) as usize;
-                    rgba[to..to + 4].copy_from_slice(&i.rgba[from..from + 4]);
-                }
-            }
-        }
-        Some(image(Some(Image { width, height, rgba })))
+    /// The game's faces of a cast in one picture; none: it has no partners.
+    pub fn faces(&self, cast: &Cast) -> Option<slint::Image> {
+        self.artist.own_together(cast).map(|i| image(Some(i)))
     }
 
-    /// The art of a build's navi that starts its round with `face` as the build's overview has it, before its
-    /// `partners`, `width` by `height`
-    /// pixels, its right edge in by `by` at the foot and its foot gone toward `tint`; none: it has none.
-    pub fn standing(&self, navi: NaviHandle, face: Option<&Face>, partners: &[NaviHandle], [width, height, by]: [u32; 3], tint: u32) -> Option<slint::Image> {
-        let whose = self.starts_as(navi, face);
-        let whole = if let Whose::Form(key) = whose { Whose::MemberForm(key) } else { whose };
-        let content = self.ready.content();
-        let behind: Vec<Whose> = partners.iter().map(|&n| Whose::Navi(nettai_content_api::keys::local(&content.defs.navi(n).key))).collect();
-        let art = self.portraits.sheet(whole, &behind, width, height).or_else(|| self.portraits.large(whose, Shape { width, height, ..Default::default() }))?;
-        Some(image(Some(figures::poster(&art, Leans::Right, by, (tint, 0.85)))))
+    /// A build's cast as its overview has it, `width` by `height` pixels, its right edge in by `by` at the foot and its
+    /// foot gone toward `tint`; none: it has no art.
+    pub fn standing(&self, cast: &Cast, at: [u32; 3], tint: u32) -> Option<slint::Image> {
+        Some(image(Some(standing(&self.artist, cast, at, tint)?)))
+    }
+
+    /// The same drawn on a thread of its own, for a match, which can't wait for it.
+    pub fn standing_later(&self, cast: Cast, tint: u32, arrived: Arc<AtomicBool>) -> Later {
+        Later { artist: self.artist.clone(), cast, tint, arrived, busy: false.into(), got: Default::default(), made: Default::default() }
     }
 
     /// Patch card `number` as it was printed, `width` display pixels wide (the picture's own width at most); none: the
@@ -723,32 +720,12 @@ impl Pictures {
     }
 
     fn navi_pixels(&self, navi: NaviHandle) -> Option<Image> {
-        let (content, graphics) = (self.ready.content(), self.graphics.view());
-        let own = nettai_render::lookups::navi_face(&graphics, content, navi, Default::default(), &mut Default::default());
-        own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
-            let form = nettai_match::Side::fresh_stats(content, navi).starting_form;
-            pictures::form_face(&graphics, content, form)
-        })
+        game_face(&self.graphics.view(), self.ready.content(), navi)
     }
 
-    /// Whose art is shown of a build's navi that starts its round with `face`: its form's, where it starts in one that
-    /// has some; a dark MegaMan's; else the navi's.
+    /// Whose art is shown of a build's navi that starts its round with `face` ([`Artist::worn`]).
     pub fn starts_as(&self, navi: NaviHandle, face: Option<&Face>) -> Whose<'_> {
-        let content = self.ready.content();
-        let local = nettai_content_api::keys::local;
-        let of = Whose::Navi(local(&content.defs.navi(navi).key));
-        let Some(Face::Form(form, emotion, _)) = face else { return of };
-        let form = Whose::Form(local(&content.defs.form(*form).key));
-        self.wears(of, form, emotion == DARK)
-    }
-
-    /// Of a navi's art and its form's, the one shown.
-    fn wears<'a>(&self, navi: Whose<'a>, form: Whose<'a>, dark: bool) -> Whose<'a> {
-        match dark {
-            _ if self.has_portrait(form) => form,
-            true if self.has_portrait(DARK_MEGAMAN) => DARK_MEGAMAN,
-            _ => navi,
-        }
+        self.artist.worn(navi, face)
     }
 
     /// The face of a build's navi that starts its round with `face` (`nettai_match::build::Checked::face`; none: the

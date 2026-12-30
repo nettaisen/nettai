@@ -18,7 +18,7 @@ use std::hash::Hasher;
 use std::path::PathBuf;
 
 /// The layout of the file this module writes: one written by another is made again.
-const LAYOUT: u32 = 2;
+const LAYOUT: u32 = 3;
 
 /// What an outcome is kept by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -74,6 +74,8 @@ struct Row {
     stopped: Option<String>,
     /// Each side's navi, and the form it fought in (none: the one it began in), by their keys in the content.
     navis: [String; 2],
+    /// Each side's party's others.
+    partners: [Vec<String>; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     form: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -104,6 +106,7 @@ impl Row {
             diverged: o.diverged.clone(),
             stopped: o.stopped.clone(),
             navis: seen.navis.clone(),
+            partners: seen.partners.clone(),
             form,
             other_form,
             moment: seen.moment,
@@ -121,7 +124,7 @@ impl Row {
         };
         let end = ENDS.iter().find(|(_, name)| *name == self.end)?.0;
         let outcome = Outcome { ticks: self.ticks, rounds, result, end, diverged: self.diverged, stopped: self.stopped };
-        Some((id, Seen { outcome, navis: self.navis, forms: [self.form, self.other_form], moment: self.moment }))
+        Some((id, Seen { outcome, navis: self.navis, partners: self.partners, forms: [self.form, self.other_form], moment: self.moment }))
     }
 }
 
@@ -195,7 +198,7 @@ mod tests {
 
     fn seen(ticks: u64) -> Seen {
         let outcome = Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) };
-        Seen { outcome, navis: ["exe6/megaman".into(), "exe6/protoman".into()], forms: [None, Some("exe6/heat_cross".into())], moment: 40 }
+        Seen { outcome, navis: ["exe6/megaman".into(), "exe6/protoman".into()], partners: [vec!["exe6/roll".into()], Vec::new()], forms: [None, Some("exe6/heat_cross".into())], moment: 40 }
     }
 
     /// What was kept reads back as it was, and only what the folder still lists is written; a file that isn't

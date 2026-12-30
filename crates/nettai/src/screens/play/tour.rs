@@ -791,6 +791,13 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     add(SETTLE, act(Action::Right));
     shot(add, "play-lobby-delay-5", Pair::Second);
     add(SETTLE, act(Action::Left));
+    // Under open setups, both builds.
+    reach(add, |_, ui| ui.global::<PlayView>().get_their_known());
+    add(SETTLE, press(Control::LobbyView));
+    reach(add, |_, ui| ui.global::<PlayView>().get_viewing());
+    shot(add, "play-lobby-builds", Pair::None);
+    add(SETTLE, act(Action::Back));
+    reach(add, |_, ui| !ui.global::<PlayView>().get_viewing());
     // Another build.
     add(SETTLE, press(Control::LobbyChange));
     shot(add, "play-lobby-change", Pair::None);

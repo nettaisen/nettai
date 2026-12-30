@@ -16,6 +16,7 @@
 //! ([`Shell::play_samples`]).
 
 use nettai_ui::Control;
+use crate::builds::cast::Cast;
 use crate::control;
 use crate::errors::UserError;
 use crate::input::{Acts, Buttons};
@@ -24,7 +25,6 @@ use crate::screens::ScreenId;
 use crate::shell::Shell;
 use crate::stage::{self, Stage, Surface};
 use nettai_battle::BattleResult;
-use nettai_content_api::NaviHandle;
 use nettai_frontend::driver::{Driver, StopReason};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::preload::{Part, Preload};
@@ -221,8 +221,8 @@ fn pointer_event(kind: i32, button: i32) -> (PointerKind, PointerButton) {
     (kind, button)
 }
 
-/// What a player brings: the game's builds, and the navi with its partners after it.
-type Brought = (Rc<crate::builds::Kit>, Vec<NaviHandle>);
+/// What a player brings: the game's builds, and who fights for them.
+type Brought = (Rc<crate::builds::Kit>, Cast);
 
 /// A half's place in display pixels, `factor` to a unit.
 fn half_place(factor: f32, upright: bool, width: f32, height: f32, by: f32) -> halves::Place {
@@ -239,15 +239,19 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<nettai_ui::Shell>();
         if let Some([left, right]) = &start.cards {
-            // (What an opponent online brings isn't shown before the battle does.)
-            let hidden = start.kind == BattleKind::Online;
+            // (What an opponent online brings isn't shown before the battle does, unless the setups are open: their
+            // card names it.)
+            let hidden = start.kind == BattleKind::Online && right.navi.is_empty();
             let ready = start.ready.clone().or_else(|| self.games.ready(&start.game));
             let kit = ready.and_then(|ready| crate::builds::kit_of(&start.game, &ready));
             let navi = |side: u8| {
                 let (kit, first, side) = (kit.clone()?, start.set.first(), side as usize & 1);
                 let rules = first.players[side].rules.clone().map(|block| nettai_match::Side { facts: nettai_match::facts::Facts::of_block(block) });
-                let partners = rules.map(|rules| crate::builds::party::navis(kit.content(), &rules)).unwrap_or_default();
-                Some((kit, std::iter::once(first.navi_stats[side].navi).chain(partners).collect()))
+                let cast = match rules {
+                    Some(side) => Cast::of_side(kit.content(), &side, None),
+                    None => Cast::alone(first.navi_stats[side].navi),
+                };
+                Some((kit, cast))
             };
             self.show_halves(navi(start.viewer), navi(start.viewer ^ 1).filter(|_| !hidden), hidden);
             shell.set_versus_left(left.clone());
@@ -421,11 +425,11 @@ impl Shell {
         let shell = ui.global::<nettai_ui::Shell>();
         let (factor, redrawn) = (self.pixels(), self.redrawn_chips().is_some());
         let key = |half: &Option<Brought>| match half {
-            Some((kit, navis)) => slint::format!("{:p} {navis:?} {factor} {redrawn}", Rc::as_ptr(kit)),
+            Some((kit, cast)) => slint::format!("{:p} {cast:?} {factor} {redrawn}", Rc::as_ptr(kit)),
             _ => Default::default(),
         };
         let [left_key, right_key] = [key(&left), key(&right)];
-        let half = |of: Option<Brought>, mine| of.map(|(kit, navis)| kit.pictures.half(&navis, mine, redrawn));
+        let half = |of: Option<Brought>, mine| of.map(|(kit, cast)| kit.pictures.half(cast, mine, redrawn));
         self.halves.set(true, left_key.clone(), half(left, true));
         self.halves.set(false, right_key.clone(), half(right, false));
         let (halves, theme) = (self.halves.clone(), ui.as_weak());

@@ -33,6 +33,8 @@ use std::sync::Arc;
 pub mod auto;
 #[allow(dead_code)]
 pub mod cards;
+/// A player as every large picture of them has them.
+pub mod cast;
 #[allow(dead_code)]
 pub mod edit;
 #[allow(dead_code)]

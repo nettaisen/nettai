@@ -307,7 +307,7 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         shot(add, "queue-replay-sheet");
         add(SETTLE, act(Action::Back));
     } else {
-        add(SETTLE, activate(Control::WatchMore, 0));
+        add(SETTLE, activate(Control::More, 0));
         shot(add, "queue-replay-menu");
         add(SETTLE, act(Action::Back));
     }
@@ -897,7 +897,8 @@ mod tests {
     #[test]
     #[ignore]
     fn a_tiles_pictures() {
-        use crate::replays::{FaceOf, Faces, Look};
+        use crate::builds::cast::Artist;
+        use crate::replays::{FaceOf, Look};
         use nettai_frontend::game;
         let out = std::path::PathBuf::from(std::env::var("NETTAI_TILES").expect("NETTAI_TILES: where the pictures go"));
         nettai_files::create_dir_all(&out).unwrap();
@@ -911,7 +912,7 @@ mod tests {
         library.list(&out);
         wait(&mut library, |found| found.iter().any(|f| matches!(f, Found::Listed)));
         let portraits = std::sync::Arc::new(crate::builds::portraits::Portraits::new(&loaded.game));
-        let faces = Faces { portraits, graphics: std::sync::Arc::new(loaded.graphics.game_graphics()), content: content.clone() };
+        let faces = Artist { portraits, graphics: std::sync::Arc::new(loaded.graphics.game_graphics()), content: content.clone() };
         let picture = |library: &mut Library| loop {
             let found = library.poll().into_iter().find_map(|f| match f {
                 Found::Still(_, i) | Found::Face(_, i) => Some(i),
@@ -942,7 +943,7 @@ mod tests {
             save(format!("{name}.png"), still);
             for (side, left) in [(0, true), (1, false)] {
                 for (kind, size) in [("art", Some((208, 116))), ("own", None)] {
-                    library.face(FaceOf { navi: seen.navis[side].clone(), form: seen.forms[side].clone(), size, left }, faces.clone());
+                    library.face(FaceOf { navi: seen.navis[side].clone(), form: seen.forms[side].clone(), partners: seen.partners[side].clone(), size, left }, faces.clone());
                     save(format!("{name}-{side}-{kind}.png"), picture(&mut library));
                 }
             }

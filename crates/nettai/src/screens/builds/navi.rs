@@ -50,6 +50,7 @@ use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::pictures::DARK_MEGAMAN;
+use crate::builds::cast::Cast;
 use crate::builds::party;
 use crate::builds::portraits::Whose;
 use nettai_render::figures::Shape;
@@ -286,7 +287,7 @@ impl Tab for Navi {
         let dark = kit.pictures.starts_as(chosen, starts.as_ref()) == DARK_MEGAMAN;
         let portrait = if dark { art(DARK_MEGAMAN) } else { card_art(draft, current) };
         // (Without any, the game's faces: its partners' too.)
-        let own = || kit.pictures.faces(chosen, starts.as_ref(), &party::navis(&content, draft.side())).unwrap_or_else(|| kit.pictures.shown(chosen, starts.as_ref(), None));
+        let own = || kit.pictures.faces(&Cast::of_side(&content, draft.side(), starts.clone())).unwrap_or_else(|| kit.pictures.shown(chosen, starts.as_ref(), None));
         let face = small(&portrait).unwrap_or_else(own);
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();

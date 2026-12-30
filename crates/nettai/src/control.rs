@@ -27,6 +27,7 @@ pub enum Part {
     Sheet,
     Source,
     Upnext,
+    View,
     Wait,
 }
 
@@ -62,7 +63,7 @@ impl ControlExt for Control {
             C::DirectAddress | C::DirectCancel | C::DirectConnect | C::DirectCopy | C::DirectHost => Part::Direct,
             C::ExportCancel | C::ExportEndHere | C::ExportGo | C::ExportHandle | C::ExportHandleDone | C::ExportPart | C::ExportPath | C::ExportSides | C::ExportSize | C::ExportStartHere | C::ExportView => Part::Export,
             C::LibClose | C::LibDirection | C::LibDown | C::LibJump | C::LibNavis | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
-            C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset => Part::Lobby,
+            C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset | C::LobbyView => Part::Lobby,
             C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuRedeal | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond | C::MenuSetPage | C::MenuSetName | C::MenuSetUpdates | C::MenuSetUiScale | C::MenuSetMotion | C::MenuSetDeck | C::MenuSetDsMusic | C::MenuSetChips | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFill | C::MenuSetFullscreen | C::MenuSetHud | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPerspective | C::MenuSetPicture | C::MenuSetSmooth | C::MenuSetText | C::MenuSetPointer | C::MenuSettings | C::MenuTab | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
             C::NameCancel | C::NameConfirm | C::NameName | C::NameSave | C::NameVersion => Part::Name,
             C::PadMenu => Part::Pad,
@@ -75,6 +76,7 @@ impl ControlExt for Control {
             C::SheetClose | C::SheetDelete | C::SheetExport | C::SheetFile | C::SheetMoveDown | C::SheetMoveUp | C::SheetNavi | C::SheetRemove | C::SheetText | C::SheetWatch | C::SheetWatchFrom | C::SheetWatchMore => Part::Sheet,
             C::SourceChoose => Part::Source,
             C::UpnextAutoplay | C::UpnextClose | C::UpnextNext | C::UpnextRow => Part::Upnext,
+            C::ViewClose => Part::View,
             C::WaitCancel | C::WaitCopy | C::WaitTrain => Part::Wait,
             _ => return None,
         })

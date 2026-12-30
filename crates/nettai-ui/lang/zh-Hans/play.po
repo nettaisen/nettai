@@ -201,6 +201,13 @@ msgstr "离开"
 msgid "Build hidden until the match"
 msgstr "对战开始前不公开构筑"
 
+# The button on the other player's place, under open setups, and the one that puts the builds away.
+msgid "View build"
+msgstr "查看构筑"
+
+msgid "Close"
+msgstr "关闭"
+
 msgid "Waiting for you to ready up."
 msgstr "等待你准备。"
 

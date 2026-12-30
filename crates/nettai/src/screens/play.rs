@@ -62,6 +62,7 @@ use nettai_ui::Control;
 use crate::control::{CODE_BOXES, ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play as Played};
 use crate::input::{Acts, Buttons};
+use crate::builds::cast::Cast;
 use crate::builds::{self, overview, shelf, words};
 use crate::rulesets::page::{self as rules_page, Outcome, Page as RulesPage};
 use crate::rulesets::{self, Pickable};
@@ -96,6 +97,7 @@ use tayne::input::Input;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -278,6 +280,25 @@ pub(crate) fn tell_result(shell: &mut Shell, result: BattleResult) -> bool {
     true
 }
 
+/// A build as `BuildPoster` has it: its overview (`overview::sheet`), the game's faces of its navi and partners, and what
+/// makes its navi's art at a size (the last one made is kept: it is asked for again at the same size).
+fn poster(shell: &Shell, kit: &Rc<builds::Kit>, label: &str, name: &str, side: &Side) -> (BuildSheet, slint::Image, impl Fn(f32, f32, f32) -> slint::Image + 'static) {
+    let (sheet, face) = overview::sheet_and_face(shell, kit, label, name, side);
+    let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
+    let faces = kit.pictures.faces(&cast).unwrap_or_default();
+    let (kit, made) = (kit.clone(), RefCell::new(None));
+    let art = move |width: f32, height: f32, by: f32| {
+        let Some(factor) = factor else { return Default::default() };
+        let at = [width, height, by].map(|units| (units * factor).round().max(1.0) as u32);
+        let mut made = made.borrow_mut();
+        match &*made {
+            Some((of, art)) if *of == at => slint::Image::clone(art),
+            _ => made.insert((at, kit.pictures.standing(&cast, at, POSTER_FOOT).unwrap_or_default())).1.clone(),
+        }
+    };
+    (sheet, faces, art)
+}
+
 /// What a build's poster goes toward at its foot, under its HP: the panels' color.
 const POSTER_FOOT: u32 = 0x0C1836;
 
@@ -306,6 +327,8 @@ struct Live {
     their_name: String,
     ready: bool,
     their_ready: bool,
+    /// Which of the other player's builds is known (open setups), by their count.
+    their_build: Option<u32>,
     first_to: i32,
     /// The match's ruleset, and whether this player is the host, who chooses it.
     ruleset: Option<nettai_match::ruleset::Ruleset>,
@@ -365,6 +388,10 @@ pub struct Play {
     /// The match menu's Settings and Controls.
     pages: Pages,
     peek: bool,
+    /// Both builds show over the lobby (VIEW BUILD).
+    viewing: bool,
+    /// Art of theirs was made, on its thread (`pictures::Later`).
+    peek_arrived: Arc<AtomicBool>,
     /// Counted for the UI: each player's turns to ready, the copies.
     ready_seq: i32,
     their_ready_seq: i32,
@@ -405,6 +432,8 @@ impl Default for Play {
             live: Live::default(),
             pages: Pages::default(),
             peek: false,
+            viewing: false,
+            peek_arrived: Default::default(),
             ready_seq: 0,
             their_ready_seq: 0,
             copied_seq: 0,
@@ -527,20 +556,9 @@ impl Play {
         self.sheet_of = key;
         let sheet = match (kit, self.build().and_then(|b| Some((b.name(), b.side()?)))) {
             (Some(kit), Some((name, side))) => {
-                let (sheet, face) = overview::sheet_and_face(shell, &kit, "", name, side);
-                let (navi, partners, factor) = (side.navi(kit.content()), builds::party::navis(kit.content(), side), shell.redrawn_chips());
-                view.set_sheet_faces(kit.pictures.faces(navi, face.as_ref(), &partners).unwrap_or_default());
-                // (The last one made is kept: it is asked for again at the same size.)
-                let made = RefCell::new(None);
-                view.on_sheet_art(move |_, width, height, by| {
-                    let Some(factor) = factor else { return Default::default() };
-                    let at = [width, height, by].map(|units| (units * factor).round().max(1.0) as u32);
-                    let mut made = made.borrow_mut();
-                    match &*made {
-                        Some((of, art)) if *of == at => slint::Image::clone(art),
-                        _ => made.insert((at, kit.pictures.standing(navi, face.as_ref(), &partners, at, POSTER_FOOT).unwrap_or_default())).1.clone(),
-                    }
-                });
+                let (sheet, faces, art) = poster(shell, &kit, "", name, side);
+                view.set_sheet_faces(faces);
+                view.on_sheet_art(move |_, width, height, by| art(width, height, by));
                 view.set_sheet_seq(view.get_sheet_seq().wrapping_add(1));
                 sheet
             }
@@ -560,8 +578,76 @@ impl Play {
         let names = Names::of(ready.content(), &graphics);
         let card = PlayBuild { name: build.name().into(), navi: names.navi(side.navi(ready.content())).into() };
         shell.ui().global::<PlayView>().set_card(card);
-        let navis = std::iter::once(side.navi(ready.content())).chain(builds::party::navis(ready.content(), &side)).collect();
-        shell.show_halves(builds::kit(shell).map(|kit| (kit, navis)), None, true);
+        let mine = Cast::of_side(ready.content(), &side, None);
+        let theirs = self.their_side();
+        let their_cast = theirs.as_ref().map(|side| Cast::of_side(ready.content(), side, None));
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        view.set_their_known(theirs.is_some());
+        view.set_their_navi(theirs.map(|side| names.navi(side.navi(ready.content()))).unwrap_or_default().into());
+        let kit = builds::kit(shell);
+        let right = kit.clone().zip(their_cast);
+        let hidden = right.is_none();
+        shell.show_halves(kit.map(|kit| (kit, mine)), right, hidden);
+    }
+
+    /// The other player's build in the lobby, where the setups are open and it has come.
+    fn their_side(&mut self) -> Option<Side> {
+        self.session.as_mut().and_then(Session::lobby).and_then(|lobby| lobby.their_side().map(|(_, side)| side.clone()))
+    }
+
+    /// Both builds, made for `MatchPeek`: this player's, and the other's by their name where it may be shown.
+    fn show_setups(&self, shell: &Shell, mine: &Side, theirs: Option<(&str, &Side)>) {
+        let Some(kit) = builds::kit(shell) else { return };
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        let poster = |label: &str, name: &str, side: &Side| {
+            let (sheet, face) = overview::sheet_and_face(shell, &kit, label, name, side);
+            let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
+            let faces = kit.pictures.faces(&cast).unwrap_or_default();
+            let later = factor.map(|factor| (factor, kit.pictures.standing_later(cast, POSTER_FOOT, self.peek_arrived.clone())));
+            let art = move |width: f32, height: f32, by: f32| later.as_ref().map(|(factor, later)| later.at([width, height, by].map(|units| (units * factor).round().max(1.0) as u32))).unwrap_or_default();
+            (sheet, faces, art)
+        };
+        let (sheet, faces, mine_art) = poster(&view.get_you(), &shell.settings.name, mine);
+        view.set_mine(sheet);
+        view.set_mine_faces(faces);
+        let their_art = theirs.map(|(name, side)| {
+            let (sheet, faces, art) = poster(&view.get_opponent(), name, side);
+            view.set_theirs(sheet);
+            view.set_theirs_faces(faces);
+            art
+        });
+        if their_art.is_none() {
+            view.set_theirs(BuildSheet::default());
+            view.set_theirs_faces(Default::default());
+        }
+        view.set_open_match(their_art.is_some());
+        view.on_peek_art(move |_, mine, width, height, by| match (mine, &their_art) {
+            (true, _) => mine_art(width, height, by),
+            (false, Some(art)) => art(width, height, by),
+            (false, None) => Default::default(),
+        });
+        view.set_peek_seq(view.get_peek_seq().wrapping_add(1));
+    }
+
+    /// Both builds over the lobby, as they are now; put away where the other's may be shown no more.
+    fn show_viewed(&mut self, shell: &mut Shell) {
+        if !self.viewing {
+            return;
+        }
+        let mine = self.session.as_mut().and_then(Session::lobby).map(|lobby| lobby.side().clone());
+        match (mine, self.their_side()) {
+            (Some(mine), Some(theirs)) => self.show_setups(shell, &mine, Some((&self.live.their_name, &theirs))),
+            _ => self.close_view(shell),
+        }
+    }
+
+    fn close_view(&mut self, shell: &mut Shell) {
+        if std::mem::take(&mut self.viewing) {
+            shell.nav.close(Part::View);
+            shell.ui().global::<PlayView>().set_viewing(false);
+        }
     }
 
     /// Choose a build: the one a link brings, and the one the overview shows and its buttons act on.
@@ -668,6 +754,7 @@ impl Play {
         shell.nav.close(Part::Change);
         self.close_rules(shell);
         shell.stay_awake = false;
+        self.close_view(shell);
         self.set_peek(shell, false);
     }
 
@@ -864,8 +951,8 @@ impl Play {
         let mine = view.get_card();
         let cards = [
             VersusCard { role: view.get_you(), name: shell.settings.name.as_str().into(), build: mine.name.clone(), navi: mine.navi.clone(), progress: 0.0 },
-            // (The other player's card carries their name alone.)
-            VersusCard { role: view.get_opponent(), name: agreed.names[other].as_str().into(), ..VersusCard::default() },
+            // (The other player's card carries their name alone, and their navi where the setups are open.)
+            VersusCard { role: view.get_opponent(), name: agreed.names[other].as_str().into(), navi: if agreed.open_setups() { view.get_their_navi() } else { Default::default() }, ..VersusCard::default() },
         ];
         let gate = Rc::new(Gate::default());
         let (said, made) = (gate.clone(), gate.clone());
@@ -890,6 +977,7 @@ impl Play {
             })),
         });
         self.stage = Stage::Loading { seed: agreed.seed, gate };
+        self.close_view(shell);
         self.changing = false;
         shell.nav.close(Part::Change);
         self.close_rules(shell);
@@ -1143,6 +1231,7 @@ impl Play {
         let ping = session.ping();
         // (The screenshot pass shows one round trip: what two players of one process measure moves about.)
         let steady = tour::steady_ping(shell.still).filter(|_| ping.is_some());
+        let their_build = session.lobby().and_then(|lobby| lobby.their_side().map(|(build, _)| build));
         let (settings, rulesets, problems, host, (ready, their_ready), their) = match (session.lobby(), waited) {
             (Some(lobby), _) => (
                 lobby.settings().clone(),
@@ -1160,6 +1249,7 @@ impl Play {
             their_name: their.unwrap_or_default(),
             ready,
             their_ready,
+            their_build,
             first_to: settings.first_to() as i32,
             ruleset: Some(settings.ruleset.clone()),
             host,
@@ -1229,24 +1319,25 @@ impl Play {
         view.set_ping(live.ping);
         view.set_note(live.note.unwrap_or(LobbyNote::None));
         view.set_note_seconds(live.seconds);
+        let theirs_changed = live.their_build != self.live.their_build;
         self.live = live;
+        if theirs_changed {
+            self.show_card(shell);
+            self.show_viewed(shell);
+        }
     }
 
     /// What the match's menu and panels show: both builds (the other player's has no name here: none was
     /// ever sent), whether the setups are open, the controls (and the footer's of them), the levels.
     fn show_match(&self, shell: &Shell) {
-        let (Some(agreed), Some(kit)) = (&self.agreed, builds::kit(shell)) else { return };
+        // (Back in the lobby what shows is the lobby's.)
+        let Some(agreed) = self.agreed.as_ref().filter(|_| matches!(self.stage, Stage::Loading { .. } | Stage::Match { .. })) else { return };
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         // (The agreement's sides are as the match plays them: without their patch cards where those are off.
         // Where the setups aren't open the other player's isn't shown, and isn't made.)
         let (me, other) = (agreed.side, 1 - agreed.side);
-        view.set_mine(overview::sheet(shell, &kit, &view.get_you(), &shell.settings.name, &agreed.sides[me]));
-        view.set_theirs(match agreed.open_setups() {
-            true => overview::sheet(shell, &kit, &view.get_opponent(), &agreed.names[other], &agreed.sides[other]),
-            false => BuildSheet::default(),
-        });
-        view.set_open_match(agreed.open_setups());
+        self.show_setups(shell, &agreed.sides[me], agreed.open_setups().then(|| (agreed.names[other].as_str(), &agreed.sides[other])));
         view.set_match_keys(ModelRc::new(VecModel::from(match_keys(shell, &view))));
         view.set_input_delay(shell.settings.input_delay as i32);
         self.pages.show(shell);
@@ -1254,7 +1345,7 @@ impl Play {
 
     /// The builds show over the match (Tab or Select held), to be scrolled.
     fn peeking(&self) -> bool {
-        self.peek && matches!(self.stage, Stage::Match { .. })
+        self.viewing || (self.peek && matches!(self.stage, Stage::Match { .. }))
     }
 
     /// The builds shown over the match scrolled by `by`, both by the same: whether they moved.
@@ -1668,6 +1759,7 @@ impl Screen for Play {
         view.set_note_error(self.ended.as_ref().map(|e| e.line(&ui)).unwrap_or_default().into());
         view.set_changing(self.changing);
         self.show_live(shell);
+        self.show_viewed(shell);
         self.show_match(shell);
     }
 
@@ -1709,7 +1801,7 @@ impl Screen for Play {
             _ if id.part() == Some(Part::Name) => self.naming.is_some(),
             _ if id.part() == Some(Part::Direct) => self.direct.is_some(),
             _ if id.part() == Some(Part::Boxes) => self.boxes.is_some(),
-            _ if id.part() == Some(Part::Lobby) || id.part() == Some(Part::Change) => matches!(self.stage, Stage::Lobby),
+            _ if id.part() == Some(Part::Lobby) || id.part() == Some(Part::Change) || id.part() == Some(Part::View) => matches!(self.stage, Stage::Lobby),
             _ => true,
         };
         if !of_its_part {
@@ -1823,6 +1915,18 @@ impl Screen for Play {
                 }
             }
             Control::LobbyRules => self.open_rules(shell),
+            Control::LobbyView => {
+                self.viewing = true;
+                self.show_viewed(shell);
+                if self.viewing {
+                    let ui = shell.ui();
+                    let view = ui.global::<PlayView>();
+                    view.set_peek_y(0.0);
+                    view.set_viewing(true);
+                    shell.nav.open(Part::View, Key::new(Control::ViewClose, 0));
+                }
+            }
+            Control::ViewClose => self.close_view(shell),
             Control::LobbyChange => {
                 self.changing = true;
                 shell.nav.open(Part::Change, Key::new(Control::ChangeBuilds, self.chosen as i32));
@@ -2057,6 +2161,8 @@ impl Screen for Play {
             self.close_boxes(shell);
         } else if self.direct.is_some() {
             self.close_direct(shell);
+        } else if self.viewing {
+            self.close_view(shell);
         } else if self.changing {
             self.close_change(shell);
         } else if matches!(self.stage, Stage::Lobby) {
@@ -2202,6 +2308,11 @@ impl Screen for Play {
     /// The loop's first half: what the link brought, to the lobby.
     fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
         tour::frame(shell, now);
+        if self.peek_arrived.swap(false, Ordering::Acquire) {
+            let ui = shell.ui();
+            let view = ui.global::<PlayView>();
+            view.set_peek_seq(view.get_peek_seq().wrapping_add(1));
+        }
         let fed = match &mut self.session {
             Some(session) => session.feed(now).map(|heard| (heard, session.reconnecting().is_some())),
             None => return,

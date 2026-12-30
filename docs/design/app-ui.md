@@ -2038,6 +2038,18 @@ Each is settled unless the user changes it.
       Settings screen's own rows now (`SettingsRows`), in the same groups, General to Online, without their notes. The rest
       has its page, CONTROLS, with Mouse and touch at its foot in the Classic layout; About is the Settings screen's alone.
     - Each changes at once, 5DS-style music in the battle being played too, from the same place in the song. A name changed is the next match's.
+121. **An opponent's build in the lobby** (2026-12-30). The user: "the lobby is never able to show the opponent's build even with
+    open setups on, it should probably be also able to show the build?", and "the tab view in battle looks old fashioned".
+    - Under open setups each side's build is sent as it changes (`lobby.rs`, `Kind::Build`); with them closed nothing of a
+      build is sent. The opponent's half has their navi and VIEW BUILD, which shows both builds over the lobby.
+    - Both builds, there and while Tab is held in a match, are Play's own poster, in half the window each.
+122. **The queue beside the replays** (2026-12-30; on a desktop it replaces §2.91's tab). Of three mockups the user said "i liked
+    the docked replay queue", then "don't show the queue if the queue is empty": without one the replays have the whole width.
+    - An entry is dragged to another place, or moved by Shift and the arrows; its ✕ or Del takes it out. Q or ADD TO QUEUE
+      adds the replay chosen; PLAY NEXT is in ⋯, with SHOW FILE. A phone keeps the tab.
+    - A tile has the replay's length in place of the time of day, and a party behind its navi, arranged and colored as in the
+      lobby's halves ("why is the party rendered differently in the replays view?").
+    - Everywhere a player's navi is drawn large is one path (`builds::cast`): a `Cast` holds the party, so no place can leave it out.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2357,8 +2369,8 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
     direct host's address too), COPY CODE, a line, a slow pulse with "Waiting for opponent", and "The lobby opens
     when they join." (hosting directly: YOUR ADDRESS, this machine's address and port, COPY ADDRESS, "Send this
     address to your opponent."). With the opponent, the players' cards: yours shows your build; theirs, sliding
-    in where the invite was, shows their name and whether they are ready, nothing else (nothing of a build
-    crosses before the match: their build can't be shown here, open setups or not).
+    in where the invite was, shows their name and whether they are ready, and under open setups their navi and
+    VIEW BUILD (§2.121); with the setups closed nothing else (nothing of a build crosses before the match).
   - 24 under them, *the match's settings* and, 24 to their right, *your connection*, each a panel of its own
     with its name over it (MATCH SETTINGS, YOUR CONNECTION), the two centered together. The match's: First to (a
     stepper of the round wins that take the set, 1 to 10, 2 at first: §2.34), Ruleset (§2.59: the host's a select

@@ -566,6 +566,8 @@ component PartWords inherits Text {
 // element, its code, and how many of it there are.
 component ChipLine inherits Rectangle {
     in property <SheetChip> chip;
+    // (In a row this narrow the name has the icon's room.)
+    property <bool> narrow: root.width < 220px;
     in property <length> art-width: 56px;
     property <length> slant: self.height * 0.4;
     property <color> ground: root.chip.kind == ChipKind.standard ? Theme.inset.with-alpha(1) : Theme.inset.with-alpha(1).mix(ChipTone.of(root.chip.kind, Theme.text), 0.78);
@@ -625,10 +627,11 @@ component ChipLine inherits Rectangle {
         height: 16px;
         source: root.chip.icon;
         image-rendering: pixelated;
+        visible: !root.narrow;
     }
 
     Text {
-        x: root.art-width + 25px;
+        x: root.art-width + (root.narrow ? 5px : 25px);
         width: max(0px, root.element-x - 3px - self.x);
         text: root.chip.name;
         color: ChipTone.of(root.chip.kind, Theme.text);
@@ -709,6 +712,9 @@ export component BuildPoster inherits Rectangle {
     in property <image> art;
     // The game's faces of the navi and its partners in one picture; empty: it has none.
     in property <image> faces;
+    // Whose it is, where it is a player's beside the other's: 1 or 2, their color (0: none), and `build.label` over the name.
+    in property <int> side;
+    property <length> name-top: root.build.label == "" ? 14px : 32px;
     out property <length> poster-width: round(root.width * 0.315 / 1px) * 1px;
     out property <length> lean: 44px;
     property <length> pad: 16px;
@@ -763,7 +769,9 @@ export component BuildPoster inherits Rectangle {
     changed build => {
         root.scroll = 0;
     }
-    PanelBack { }
+    PanelBack {
+        side: root.side;
+    }
 
     Image {
         x: 1px;
@@ -786,8 +794,18 @@ export component BuildPoster inherits Rectangle {
         x: 1px;
         y: 1px;
         width: root.poster-width;
-        height: name.height + 72px;
+        height: root.name-top + name.height + 58px;
         background: @linear-gradient(180deg, Theme.panel.with-alpha(0.9) 0%, Theme.panel.with-alpha(0.65) 55%, Theme.panel.with-alpha(0) 100%);
+    }
+
+    Label {
+        x: root.pad;
+        y: 14px;
+        width: root.poster-width - 2 * root.pad;
+        height: 14px;
+        visible: self.text != "";
+        text: root.build.label;
+        color: root.side == 2 ? Theme.p2 : Theme.p1;
     }
 
     // (A name too long for its line is on two, smaller.)
@@ -803,7 +821,7 @@ export component BuildPoster inherits Rectangle {
     name := Text {
         property <bool> long: whole.preferred-width > self.width;
         x: root.pad;
-        y: 14px;
+        y: root.name-top;
         width: root.poster-width - 2 * root.pad;
         height: self.long ? 50px : 30px;
         text: root.build.name;

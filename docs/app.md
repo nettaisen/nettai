@@ -882,13 +882,14 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
     meanwhile, or the wait given up, ends the session too.
   The Ruleset's EDIT stops the session while its page is open and starts it again as the page closes, its menu open.
 - **The lobby**, for as long as the two players stay together: the two cards (this player's says their build;
-  the other's, sliding into the place the invite had, says their name and whether they are ready, and nothing
-  else: the lobby's protocol carries nothing of a build), a row of the match's settings, MATCH SETTINGS
+  the other's, sliding into the place the invite had, says their name and whether they are ready, and under open
+  setups their navi, with its art in their half and VIEW BUILD: both builds over the lobby, `MatchPeek` with
+  CLOSE, `Play::show_viewed`; with the setups closed the lobby's protocol carries nothing of a build), a row of the match's settings, MATCH SETTINGS
   (`MatchFacts`: First to, Ruleset, Open setups and Custom timer are the match's:
   both see them, and a change clears both ready marks; the host alone changes them, the joiner's controls
   unavailable (the user: "only the host should be able to change rules"); Open setups, off in a new lobby (the
   user: "closed setups should be open setups instead and it should be off by default"), lets each player see
-  the other's build in the match; Custom timer, after Open setups, is the custom screen's time limit, a
+  the other's build in the lobby and the match; Custom timer, after Open setups, is the custom screen's time limit, a
   stepper of 30, 45, 60, 90 and 120 seconds and ∞ (none), 60 in a new lobby: nettai's own, not the original's,
   the screen closing as if OK were pressed when the time is up, with the seconds left shown under the opponent's
   name, at its inset, while it counts, docs/engine/custom-screen.md §6.1; a lobby made from a match file starts on the file's,
@@ -960,7 +961,8 @@ Where a build is shown whole, it is the build overview (`BuildOverview`, filled 
 `builds::overview::sheet`, §8): beside the list, the wide sheet of the build as it is (made again only when
 the build chosen or the language changes; its left column scrolls inside the frame by the wheel and a drag where it
 runs past it, docs/design/app-ui.md §2.99; the arrows pass it by, and the right stick and Shift's scrolls scroll it,
-§2.101: `PlayView.sheet-y`, with `sheet-span` and `sheet-view` from the UI, `Play::scroll_view`); a player's panel in a match, while Tab is held, the narrow sheet of
+§2.101: `PlayView.sheet-y`, with `sheet-span` and `sheet-view` from the UI, `Play::scroll_view`); a player's panel in a match, while Tab is held, the same poster as Play's
+(`BuildPoster`, in half the window; on a phone the narrow sheet, `BuildOverview`) of
 the agreement's side, which is the build as the match plays it (without its patch cards where those were off),
 under the player's name. Each is in a box as tall as it, or as the window less its margins (and, over the menu,
 its footer) where it is taller; on a phone each is half the window. Where one is taller than its box the two
@@ -3825,20 +3827,20 @@ A file that doesn't read is listed with the replays of the game its head names, 
 only where even that doesn't.
 
 **The list** is the selected game's replays, newest first, a tile each (tayne's `GridView`; docs/design/app-ui.md
-§2.117), each day's first under the day's name: the still with the length and the two faces over it, the recorder's at the
-left; under it the opponent (the other player's name; `P1` or `P2` where the replay has none), the time and the rounds as
+§2.117), each day's first under the day's name: the still with the two who fought over it, their parties behind them (`Artist::draw`, `Place::Tile`), the recorder's at the
+left; under it the opponent (the other player's name; `P1` or `P2` where the replay has none), the length and the rounds as
 the recorder's, in the result's color. The days are CLDR's, by ICU (`I18n::day`, `full_day`, `days_ago`): no catalog
 has a month or a date's pattern. The search is by opponent. The filter
 between All and Online is there only while the game has replays of both kinds. Enter on a row watches it (a click chooses it
 and no more: WATCH starts it), E (and EXPORT VIDEO, the pad's north button, a row's menu's) opens it in the viewer's
 export mode (below), Delete asks once (Cancel focused) and removes the file. On a phone a tap on a row opens the
 selected replay as a sheet from the bottom, with its actions one under the other (WATCH and its arrow, EXPORT
-VIDEO, SHOW FILE, DELETE). No build's name is anywhere: a replay has none. WATCH is a split button
-(docs/design/app-ui.md §2.92): its arrow (`watch-more`, an amber `IconButton` 2 from it; the sheet's
-`sheet.watch-more`) opens the other ways to watch the replay, ADD TO QUEUE and PLAY NEXT, in a menu
+VIDEO, SHOW FILE, DELETE). No build's name is anywhere: a replay has none. The sheet's WATCH is a split button
+(docs/design/app-ui.md §2.92): its arrow (`sheet.watch-more`, an amber `IconButton` 2 from it) opens the other ways to watch the replay, ADD TO QUEUE and PLAY NEXT, in a menu
 under the two from WATCH's left edge (`Shell::pick_split`: `pick_menu`'s list, as wide as the pair or its 200,
-whichever is more; on a phone the picker's sheet); its choice is heard as `watch-more`'s (index 1 from the sheet).
-The buttons are on a line under the tiles, with a ⋯ of what isn't beside it (EXPORT REPLAY and, apart, DELETE). A right click on a row (`row-menu`, whose press
+whichever is more; on a phone the picker's sheet); its choice is heard as `watch-more`'s.
+The buttons are on a line under the tiles, WATCH, ADD TO QUEUE (`add-queue`, Q) and EXPORT VIDEO, with a ⋯ of what isn't
+beside it (PLAY NEXT, SHOW FILE, EXPORT REPLAY and, apart, DELETE). A right click on a row (`row-menu`, whose press
 focused it first; `Shell::pick_menu`, Play's builds' kind, heard as `replay-menu`) opens the replay's menu: WATCH,
 ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE (`MenuAction`); one that doesn't
 play has SHOW FILE, EXPORT REPLAY and DELETE alone.
@@ -3852,8 +3854,9 @@ the folder has already, by its bytes' digest, isn't copied again. The last is se
 the search and the filter cleared for it, and its game selected where it is another's. A file that doesn't read as a
 replay isn't kept, and is said once the others are in. Files dropped together are heard together (`App::dropped`).
 
-**The play queue** (`screens/replays/queue.rs`, `Queue`; docs/design/app-ui.md §2.91) is the second tab
-(`ReplaysView.tab`, the editor's `TabBar`, nav `tab`). Each game has one (`Replays::queues`, by the game's id), held
+**The play queue** (`screens/replays/queue.rs`, `Queue`; docs/design/app-ui.md §2.91, §2.122) is beside the
+replays on a desktop while it holds something (`QueuePanel`; `docked`, `Replays::in_queue` while the focus is in it),
+and on a phone the second tab (`ReplaysView.tab`, the editor's `TabBar`, nav `tab`; `Replays::queue_tab`). Each game has one (`Replays::queues`, by the game's id), held
 in the screen's state while the app runs and never written anywhere: no file, no settings entry. An entry is a
 replay's path in the replays folder. ADD TO QUEUE puts a replay at the end (`Queue::add`), PLAY NEXT at
 the start (`Queue::add_first`), what plays next; a replay may be there twice. The queue is consumed (§2.92): it is

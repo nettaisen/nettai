@@ -36,13 +36,15 @@ mod tiles;
 mod viewer;
 
 use nettai_ui::Control;
+use super::builds::editor;
 use crate::control::{ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play};
 use crate::errors::UserError;
 use crate::input::{Action, KeyPress};
 use crate::lang::I18n;
 use crate::nav::Key;
-use crate::replays::{Entry, Faces, Found, Library, Look, Seen, Stamp};
+use crate::builds::cast::Artist;
+use crate::replays::{Entry, Found, Library, Look, Seen, Stamp};
 use crate::screens::{Screen, ScreenId};
 use crate::shell::{Dialog, Shell, button};
 use crate::sound::Cue;
@@ -282,8 +284,10 @@ pub struct Replays {
     env_game_asked: bool,
     /// The app is kept awake for this screen (`Shell::stay_awake`): a replay plays, or a video is being made.
     awake: bool,
-    /// The Queue tab is shown in place of the replays.
+    /// The Queue tab is shown in place of the replays (a phone's; on a desktop the queue is beside them, and the
+    /// focus is in it or not: `in_queue`).
     queue_tab: bool,
+    in_queue: bool,
     /// Each game's play queue, while the app runs; the selected game's rows (each entry's: a missing one's says
     /// so), and the entry chosen in the Queue tab (and its path: the replay shown beside the queue).
     queues: HashMap<String, Queue>,
@@ -305,6 +309,11 @@ pub struct Replays {
     woke: Option<Instant>,
 }
 
+/// The queue is beside the replays (a phone has it in a tab).
+fn docked(shell: &Shell) -> bool {
+    !shell.scale.phone && !shell.scale.sideways
+}
+
 impl Replays {
     /// The replay shown beside the list: the one chosen, or in the Queue tab the entry chosen.
     fn shown_path(&self) -> Option<&PathBuf> {
@@ -315,6 +324,16 @@ impl Replays {
     fn selected(&self) -> Option<&Entry> {
         let path = self.shown_path()?;
         self.library.entries.iter().find(|e| e.path == *path)
+    }
+
+    /// The queue is what the keys are for: its tab is shown, or the focus is in it beside the replays.
+    fn on_queue(&self) -> bool {
+        self.queue_tab || self.in_queue
+    }
+
+    fn set_in_queue(&mut self, shell: &Shell, on: bool) {
+        self.in_queue = on;
+        shell.ui().global::<ReplaysView>().set_in_queue(on);
     }
 
     /// Whether each entry of the queue plays (its row says no reason it doesn't).
@@ -617,6 +636,9 @@ impl Replays {
                 }
             }
         }
+        // (How long those of it that play are together.)
+        let ticks = paths.iter().filter_map(|path| self.library.entries.iter().find(|e| e.path == *path)?.read.as_ref().ok()).map(|s| s.ticks as u64).sum();
+        view.set_queue_total(clock(time_of(ticks), false).into());
         self.queue_rows = rows.clone();
         self.queue_model.set_vec(rows);
         view.set_queue(ModelRc::from(self.queue_model.clone()));
@@ -627,9 +649,10 @@ impl Replays {
 
     /// The Replays tab (`queue` false) or the Queue tab, the focus on its list.
     fn set_tab(&mut self, shell: &mut Shell, queue: bool) {
-        if self.queue_tab == queue {
+        if self.queue_tab == queue && !self.in_queue {
             return;
         }
+        self.set_in_queue(shell, false);
         self.close_sheet(shell);
         self.queue_tab = queue;
         shell.ui().global::<ReplaysView>().set_tab(queue as i32);
@@ -736,7 +759,7 @@ impl Replays {
         for (of, file) in faces {
             let Some(entry) = find(&self.library.entries, &file) else { continue };
             let Some(on) = self.ready_for(&shell.games, &game, &ready, here, &entry) else { continue };
-            let with = Faces { portraits: kit.pictures.portraits().clone(), graphics: std::sync::Arc::new(on.loaded.graphics.game_graphics()), content: on.content().clone() };
+            let with = Artist { portraits: kit.pictures.artist().portraits.clone(), graphics: std::sync::Arc::new(on.loaded.graphics.game_graphics()), content: on.content().clone() };
             self.library.face(of.clone(), with);
             self.tiles.borrow_mut().asked_face(of);
         }
@@ -1009,7 +1032,7 @@ impl Replays {
     }
 
     /// The selected replay added to the queue: at its end, or (`first`) at its start, what plays next. Its
-    /// opponent's name flies from `from` (its row, or the button pressed) to the Queue tab.
+    /// opponent's name flies from `from` (its row, or the button pressed) to its place in the queue, or the Queue tab.
     fn enqueue(&mut self, shell: &mut Shell, first: bool, from: (Control, i32)) {
         let Some(path) = self.selected.clone().filter(|_| !self.queue_tab && self.playable(shell)) else { return shell.sound.play(Cue::Refused) };
         let Some(queue) = self.queue_mut(shell) else { return };
@@ -1022,7 +1045,12 @@ impl Replays {
         let row = self.rows.iter().position(|&i| self.library.entries[i].path == path).and_then(|at| self.model.row_data(at));
         let text = row.map(|r| r.opponent.to_string()).filter(|o| !o.is_empty()).unwrap_or_else(|| file_name(&path));
         shell.sound.play(Cue::Pick);
-        shell.fly(from, (Control::Tab, 1), slint::Image::default(), &text);
+        let to = match docked(shell) {
+            // (One past those in view: to the last of them.)
+            true => (Control::Queue, if first { 0 } else { self.queue_rows.len().clamp(1, 8) as i32 - 1 }),
+            false => (Control::Tab, 1),
+        };
+        shell.fly(from, to, slint::Image::default(), &text);
     }
 
     /// The Queue tab's chosen entry moved up (`by` -1) or down (refused at an end); the cursor goes with it where it
@@ -1040,6 +1068,25 @@ impl Replays {
             }
             None => shell.sound.play(Cue::Refused),
         }
+    }
+
+    /// Entry `from` of the queue let go at `at` (as `Drag` says it): moved to the place under it.
+    fn drop_entry(&mut self, shell: &mut Shell, from: usize, at: i32) {
+        let to = self.landing(shell, at).filter(|&to| to != from);
+        if let Some(to) = to
+            && self.queue_mut(shell).is_some_and(|q| q.shift_to(from, to))
+        {
+            self.queue_chosen = to;
+            self.fill_queue(shell);
+            shell.sound.play(Cue::Pick);
+            shell.nav.focus(Control::Queue, to as i32);
+        }
+    }
+
+    /// The queue's place under a dragged entry; past the last, the last.
+    fn landing(&self, shell: &Shell, at: i32) -> Option<usize> {
+        let last = self.queue_rows.len().checked_sub(1)?;
+        shell.nav.registry().borrow().row_under(Control::Queue, editor::pointer_at(at)).map(|row| row.min(last))
     }
 
     /// The Queue tab's chosen entry taken out: the one after it takes its place.
@@ -1081,8 +1128,8 @@ impl Replays {
     /// FROM HERE where it plays; MOVE UP, MOVE DOWN, REMOVE).
     fn menu_actions(&self, shell: &Shell) -> Vec<MenuAction> {
         use MenuAction::*;
-        let plays = shell.ui().global::<ReplaysView>().get_playable();
-        let mut actions = match (self.queue_tab, plays) {
+        let plays = if self.on_queue() { self.plays().get(self.queue_chosen) == Some(&true) } else { shell.ui().global::<ReplaysView>().get_playable() };
+        let mut actions = match (self.on_queue(), plays) {
             (false, true) => vec![Watch, AddToQueue, AddToStart, Export, ShowFile, ExportReplay, Delete],
             (false, false) => vec![ShowFile, ExportReplay, Delete],
             (true, true) => vec![WatchFromHere, MoveUp, MoveDown, Remove],
@@ -1095,13 +1142,19 @@ impl Replays {
     /// The menu of the replay shown beside the list, by the row a right click was on (`at`): its choice is heard as
     /// `replay-menu`'s.
     fn open_menu(&mut self, shell: &mut Shell, at: &Key) {
-        if self.shown_path().is_none() {
+        if if self.on_queue() { self.queue_path.is_none() } else { self.selected.is_none() } {
             return shell.sound.play(Cue::Refused);
         }
         let actions = self.menu_actions(shell);
+        let words = Replays::words(shell, &actions);
+        let apart = actions.iter().position(|a| matches!(a, MenuAction::Delete | MenuAction::Remove));
+        shell.pick_menu(Control::ReplayMenu, 0, at, words, apart);
+    }
+
+    fn words(shell: &Shell, actions: &[MenuAction]) -> Vec<String> {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        let words = actions
+        actions
             .iter()
             .map(|a| match a {
                 MenuAction::Watch => view.get_watch_word(),
@@ -1117,58 +1170,60 @@ impl Replays {
                 MenuAction::Remove => view.get_remove_word(),
             })
             .map(|w| w.to_string())
-            .collect();
-        let apart = actions.iter().position(|a| matches!(a, MenuAction::Delete | MenuAction::Remove));
-        shell.pick_menu(Control::ReplayMenu, 0, at, words, apart);
+            .collect()
     }
 
-    /// WATCH's arrow (a phone's sheet's, `sheet`): the other ways to watch the selected replay, under the two.
-    fn open_watch_menu(&mut self, shell: &mut Shell, sheet: bool) {
+    /// The arrow by a phone's sheet's WATCH: the other ways to watch the selected replay, under the two.
+    fn open_watch_menu(&mut self, shell: &mut Shell) {
         if !self.playable(shell) || self.queue_tab {
             return shell.sound.play(Cue::Refused);
         }
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         let words = vec![view.get_add_word().to_string(), view.get_start_word().to_string()];
-        let (watch, arrow) = if sheet { (Control::SheetWatch, Control::SheetWatchMore) } else { (Control::Watch, Control::WatchMore) };
-        shell.pick_split(Control::WatchMore, sheet as i32, [&Key::new(watch, 0), &Key::new(arrow, 0)], words);
+        shell.pick_split(Control::WatchMore, 0, [&Key::new(Control::SheetWatch, 0), &Key::new(Control::SheetWatchMore, 0)], words);
     }
 
     /// What the ⋯ under the tiles has: what isn't beside it.
-    fn more_actions() -> Vec<Control> {
-        if SHOWS_FILES { vec![Control::ReplayExport, Control::Delete] } else { vec![Control::Delete] }
+    fn more_actions(&self, shell: &Shell) -> Vec<MenuAction> {
+        let mut actions = self.menu_actions(shell);
+        actions.retain(|a| !matches!(a, MenuAction::Watch | MenuAction::AddToQueue | MenuAction::Export));
+        actions
     }
 
     fn open_more_actions(&mut self, shell: &mut Shell) {
         if self.queue_tab || self.selected.is_none() {
             return shell.sound.play(Cue::Refused);
         }
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        let actions = Self::more_actions();
-        let words = actions.iter().map(|a| if *a == Control::Delete { view.get_delete() } else { view.get_replay_word() }.to_string()).collect();
+        let actions = self.more_actions(shell);
+        let words = Replays::words(shell, &actions);
         shell.pick_menu(Control::More, 0, &Key::new(Control::More, 0), words, Some(actions.len() - 1));
     }
 
     /// A choice of the menu, by its place in it (a name flies from the row it was opened on).
     fn menu_chosen(&mut self, shell: &mut Shell, choice: i32) {
-        let from = match (self.queue_tab, self.selected.as_ref()) {
+        let from = match (self.on_queue(), self.selected.as_ref()) {
             (false, Some(path)) => self.rows.iter().position(|&i| self.library.entries[i].path == *path).map_or((Control::Watch, 0), |at| (Control::List, at as i32)),
             _ => (Control::Watch, 0),
         };
-        match usize::try_from(choice).ok().and_then(|at| self.menu_actions(shell).get(at).copied()) {
-            Some(MenuAction::Watch) => self.act(shell, Control::Watch),
-            Some(MenuAction::AddToQueue) => self.enqueue(shell, false, from),
-            Some(MenuAction::AddToStart) => self.enqueue(shell, true, from),
-            Some(MenuAction::Export) => self.act(shell, Control::Export),
-            Some(MenuAction::ShowFile) => self.act(shell, Control::File),
-            Some(MenuAction::ExportReplay) => self.act(shell, Control::ReplayExport),
-            Some(MenuAction::Delete) => self.act(shell, Control::Delete),
-            Some(MenuAction::WatchFromHere) => self.watch_queue(shell, self.queue_chosen),
-            Some(MenuAction::MoveUp) => self.move_entry(shell, -1),
-            Some(MenuAction::MoveDown) => self.move_entry(shell, 1),
-            Some(MenuAction::Remove) => self.remove_entry(shell),
-            None => {}
+        if let Some(action) = usize::try_from(choice).ok().and_then(|at| self.menu_actions(shell).get(at).copied()) {
+            self.take(shell, action, from);
+        }
+    }
+
+    fn take(&mut self, shell: &mut Shell, action: MenuAction, from: (Control, i32)) {
+        match action {
+            MenuAction::Watch => self.act(shell, Control::Watch),
+            MenuAction::AddToQueue => self.enqueue(shell, false, from),
+            MenuAction::AddToStart => self.enqueue(shell, true, from),
+            MenuAction::Export => self.act(shell, Control::Export),
+            MenuAction::ShowFile => self.act(shell, Control::File),
+            MenuAction::ExportReplay => self.act(shell, Control::ReplayExport),
+            MenuAction::Delete => self.act(shell, Control::Delete),
+            MenuAction::WatchFromHere => self.watch_queue(shell, self.queue_chosen),
+            MenuAction::MoveUp => self.move_entry(shell, -1),
+            MenuAction::MoveDown => self.move_entry(shell, 1),
+            MenuAction::Remove => self.remove_entry(shell),
         }
     }
 
@@ -1333,7 +1388,8 @@ impl Replays {
                 }
             },
             Control::Delete => self.ask_delete(shell),
-            Control::WatchMore => self.open_watch_menu(shell, self.sheet),
+            Control::AddQueue => self.enqueue(shell, false, (Control::AddQueue, 0)),
+            Control::WatchMore => self.open_watch_menu(shell),
             Control::More => self.open_more_actions(shell),
             _ => {}
         }
@@ -1462,6 +1518,7 @@ impl Screen for Replays {
             return;
         }
         shell.ui().global::<ReplaysView>().set_watching(false);
+        self.queue_tab &= !docked(shell);
         shell.ui().global::<ReplaysView>().set_tab(self.queue_tab as i32);
         if !shell.scale.phone {
             self.close_sheet(shell);
@@ -1547,7 +1604,7 @@ impl Screen for Replays {
                     shell.sound.play(Cue::Refused);
                 }
             }
-            Control::Tab => self.set_tab(shell, index == 1),
+            Control::Tab => self.set_tab(shell, index == 1 && !docked(shell)),
             Control::ReplayImport => {
                 let kind = shell.ui().global::<ReplaysView>().get_replay_files().to_string();
                 shell.choose_files(&kind, &[nettai_frontend::replay::EXTENSION], REPLAY_FILES);
@@ -1654,16 +1711,25 @@ impl Screen for Replays {
                 self.online_only = choice == 1;
                 self.fill(shell);
             }
-            // WATCH's arrow's menu (`index` 1: a phone's sheet's): ADD TO QUEUE, PLAY NEXT. (A name flies
-            // from the arrow.)
-            (None, Control::WatchMore) => {
-                let from = if index == 1 { (Control::SheetWatchMore, 0) } else { (Control::WatchMore, 0) };
-                self.enqueue(shell, choice == 1, from);
-            }
+            // The menu of the arrow by a phone's sheet's WATCH: ADD TO QUEUE, PLAY NEXT. (A name flies from the
+            // arrow.)
+            (None, Control::WatchMore) => self.enqueue(shell, choice == 1, (Control::SheetWatchMore, 0)),
             (None, Control::More) => {
-                if let Some(action) = usize::try_from(choice).ok().and_then(|at| Self::more_actions().get(at).copied()) {
-                    self.act(shell, action);
+                if let Some(action) = usize::try_from(choice).ok().and_then(|at| self.more_actions(shell).get(at).copied()) {
+                    self.take(shell, action, (Control::More, 0));
                 }
+            }
+            // An entry of the queue beside the replays: dragged to another place, or its ✕.
+            (None, Control::DragOver) => editor::show_drop(shell, self.landing(shell, choice), false),
+            (None, Control::DragDrop) => {
+                editor::show_drop(shell, None, false);
+                if let Ok(from) = usize::try_from(index) {
+                    self.drop_entry(shell, from, choice);
+                }
+            }
+            (None, Control::Remove) => {
+                self.queue_chosen = index.max(0) as usize;
+                self.remove_entry(shell);
             }
             // The menu of the replay or the queue entry shown beside the list, by a right click on a row (the press
             // chose it first).
@@ -1695,6 +1761,10 @@ impl Screen for Replays {
         if self.watching.is_some() {
             return;
         }
+        // (A menu open over either is of the one it was opened in.)
+        if docked(shell) && id.part().is_none() {
+            self.set_in_queue(shell, matches!(id, Control::Queue | Control::WatchQueue | Control::Clear));
+        }
         if id == Control::Queue {
             let at = index.max(0) as usize;
             if at != self.queue_chosen && at < self.queue_rows.len() {
@@ -1724,7 +1794,17 @@ impl Screen for Replays {
         }
         if self.watching.is_none() {
             // E exports the selected replay (but in the search, where it is a letter).
-            if key.code == KeyCode::KeyE && !self.queue_tab && !shell.nav.on_field() && !key.repeat {
+            // Q adds it to the queue; Shift and an arrow move an entry of the queue.
+            if key.code == KeyCode::KeyQ && !self.on_queue() && !shell.nav.on_field() && !key.repeat {
+                let at = shell.nav.focused().filter(|k| k.id == Control::List).map_or((Control::AddQueue, 0), |k| (k.id, k.index));
+                self.enqueue(shell, false, at);
+                return true;
+            }
+            if key.shift && matches!(key.code, KeyCode::ArrowUp | KeyCode::ArrowDown) && shell.nav.focused().is_some_and(|k| k.id == Control::Queue) {
+                self.move_entry(shell, if key.code == KeyCode::ArrowUp { -1 } else { 1 });
+                return true;
+            }
+            if key.code == KeyCode::KeyE && !self.on_queue() && !shell.nav.on_field() && !key.repeat {
                 if self.playable(shell) {
                     self.act(shell, Control::Export);
                 } else {
@@ -1791,9 +1871,14 @@ impl Screen for Replays {
         }
         match action {
             // (In the Queue tab Delete takes the entry out of the queue: its file stays.)
-            Action::Delete if self.queue_tab => self.remove_entry(shell),
+            Action::Delete if self.on_queue() => self.remove_entry(shell),
             Action::Delete if !shell.nav.on_field() && self.selected.is_some() => self.ask_delete(shell),
-            Action::Alternate if !self.queue_tab && self.playable(shell) => self.act(shell, Control::Export),
+            // (A pad moves an entry by its menu.)
+            Action::Alternate if self.in_queue && !self.queue_rows.is_empty() => {
+                let at = Key::new(Control::Queue, self.queue_chosen as i32);
+                self.open_menu(shell, &at);
+            }
+            Action::Alternate if !self.on_queue() && self.playable(shell) => self.act(shell, Control::Export),
             _ => return false,
         }
         true

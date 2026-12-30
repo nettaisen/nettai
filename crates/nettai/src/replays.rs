@@ -16,7 +16,8 @@
 pub mod cache;
 mod stills;
 
-use crate::builds::portraits::{Portraits, Whose};
+use crate::builds::cast::{Artist, Cast, Place};
+use crate::builds::pictures::{MINE, THEIRS};
 use cache::{Cache, Id};
 use nettai_battle::{Battle, Content};
 use nettai_battle::battle::mode;
@@ -25,7 +26,6 @@ use nettai_frontend::replay::{Info, Outcome, ReadError, Refused, Replay};
 use nettai_content_api::{FormHandle, NaviHandle};
 use nettai_frontend::viewer::Viewer;
 use nettai_render::figures::{self, Shape};
-use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::Image;
 use nettai_render::vfont::{TextRenderer, VectorFont};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -114,6 +114,8 @@ pub struct Seen {
     pub outcome: Outcome,
     /// Each side's navi, by its key in the content.
     pub navis: [String; 2],
+    /// The others of each side's party, in order, by their keys; none: it brought no party.
+    pub partners: [Vec<String>; 2],
     /// The form each side fought in the longest but the one it began in (a Cross, a soul, a beast); none: it took none.
     pub forms: [Option<String>; 2],
     /// The tick its still is of: a little after the hardest hit.
@@ -123,19 +125,13 @@ pub struct Seen {
 /// What playing a replay out made: what happened in it, or why it isn't played here.
 pub type Played = Result<Seen, Refused>;
 
-/// What a face is made with: the game's portraits and its own faces.
-#[derive(Clone)]
-pub struct Faces {
-    pub portraits: Arc<Portraits>,
-    pub graphics: Arc<GameGraphics>,
-    pub content: Arc<Content>,
-}
-
 /// A face on a tile: whose, how large in display pixels (none: the game's own is shown), and on which side of it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FaceOf {
     pub navi: String,
     pub form: Option<String>,
+    /// Its party's others, behind it.
+    pub partners: Vec<String>,
     pub size: Option<(u32, u32)>,
     pub left: bool,
 }
@@ -154,7 +150,7 @@ enum Job {
     List(PathBuf),
     Play(Key, Id, Arc<Content>),
     Still(Key, StillOf),
-    Face(FaceOf, Box<Faces>),
+    Face(FaceOf, Box<Artist>),
 }
 
 /// A still to make: of which file on which content, from which side's console, at which tick.
@@ -249,8 +245,8 @@ impl Library {
     }
 
     /// Make a face: [`Found::Face`] brings it.
-    pub fn face(&mut self, of: FaceOf, faces: Faces) {
-        self.ask(Job::Face(of, Box::new(faces)));
+    pub fn face(&mut self, of: FaceOf, with: Artist) {
+        self.ask(Job::Face(of, Box::new(with)));
     }
 
     /// Take what the thread found since the last call.
@@ -295,7 +291,7 @@ fn work(jobs: Receiver<Job>, tell: Sender<Told>, cache_file: Option<PathBuf>) {
     let stills = cache_file.as_deref().map(stills::Stills::beside);
     let mut cache = cache_file.map(Cache::load);
     let mut listing: Option<PathBuf> = None;
-    let mut faces: VecDeque<(FaceOf, Box<Faces>)> = VecDeque::new();
+    let mut faces: VecDeque<(FaceOf, Box<Artist>)> = VecDeque::new();
     let mut shots: Vec<(Key, StillOf)> = Vec::new();
     let mut plays: VecDeque<(Key, Id, Arc<Content>)> = VecDeque::new();
     // (What the last listing read: a file as it was then is not read again. None before the first: the cache
@@ -462,7 +458,8 @@ fn play(path: &Path, content: &Arc<Content>) -> Played {
     let moment = watch.moment(outcome.ticks as u32);
     let navis = watch.navi.map(|n| n.map(|n| content.defs.navi(n).key.to_string()).unwrap_or_default());
     let forms = watch.longest().map(|f| f.map(|f| content.defs.form(f).key.to_string()));
-    Ok(Seen { outcome, navis, forms, moment })
+    let partners = watch.partners.map(|side| side.unwrap_or_default().into_iter().map(|n| content.defs.navi(n).key.to_string()).collect());
+    Ok(Seen { outcome, navis, partners, forms, moment })
 }
 
 /// What is noted of a replay as it is played out: whose faces its tile has and which moment its still is of.
@@ -471,6 +468,7 @@ struct Watch {
     /// The ticks played, the battle's start being none.
     ticks: Option<u32>,
     navi: [Option<NaviHandle>; 2],
+    partners: [Option<Vec<NaviHandle>>; 2],
     began: [Option<FormHandle>; 2],
     /// The other forms each side fought in, and for how many ticks.
     wore: [Vec<(FormHandle, u32)>; 2],
@@ -491,6 +489,7 @@ impl Watch {
         for side in 0..2 {
             let form = b.stats[side].form;
             self.navi[side].get_or_insert(b.stats[side].navi);
+            self.partners[side].get_or_insert_with(|| Cast::others(b, side));
             let began = *self.began[side].get_or_insert(form);
             if fighting && form != began {
                 match self.wore[side].iter_mut().find(|(f, _)| *f == form) {
@@ -535,23 +534,19 @@ fn still_of(path: &Path, of: &StillOf) -> Option<Image> {
     Some(Image { width: width as u32, height: height as u32, rgba })
 }
 
-/// A face: the form's art, else the navi's, looking in from its side of the tile and slanted at its inner end; where the
-/// game's own are shown, or there is no art of either, the game's.
-fn face(of: &FaceOf, with: &Faces) -> Option<Image> {
-    let content = &with.content;
-    let art = of.size.and_then(|(width, height)| {
-        let shape = Shape { width, height, ..Shape::default() };
-        let local = nettai_content_api::keys::local;
-        let art = of.form.as_deref().and_then(|key| with.portraits.get(Whose::Face(local(key)), shape)).or_else(|| with.portraits.get(Whose::NaviFace(local(&of.navi)), shape))?;
-        // (The slant is cut at the left: the left one's as it is mirrored.)
-        let cut = figures::shaped(&figures::mirrored(&art), Shape { slant: height / 3, ..shape });
-        Some(if of.left { figures::mirrored(&cut) } else { cut })
-    });
-    art.or_else(|| {
-        let view = with.graphics.view();
-        let form = of.form.as_deref().map_or_else(|| nettai_match::Side::fresh_stats(content, content.navi_by_key(&of.navi)).starting_form, |key| content.form_by_key(key));
-        nettai_render::pictures::form_face(&view, content, form)
-    })
+/// A player at a tile's foot (`Artist::draw`), looking in from its side of the tile and slanted at its inner end; where the
+/// game's own faces are shown, those.
+fn face(of: &FaceOf, with: &Artist) -> Option<Image> {
+    let cast = Cast::of_keys(&with.content, &of.navi, of.form.as_deref(), &of.partners);
+    let (width, height) = of.size.unwrap_or_default();
+    let art = with.draw(&cast, of.size.is_some(), Place::Tile(if of.left { MINE } else { THEIRS }), width, height)?;
+    // (The game's own are as they are.)
+    if (art.width, art.height) != (width, height) {
+        return Some(art);
+    }
+    // (The slant is cut at the left: the left one's as it is mirrored.)
+    let cut = figures::shaped(&figures::mirrored(&art), Shape { width, height, slant: height / 3, ..Shape::default() });
+    Some(if of.left { figures::mirrored(&cut) } else { cut })
 }
 
 /// The main menu's reel's source: the player's latest replays of a game, one after another, around from the

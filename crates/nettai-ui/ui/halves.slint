@@ -202,6 +202,8 @@ export component HalfCard inherits Rectangle {
     in property <bool> ready;
     in property <int> ready-seq;
     in property <bool> marked;
+    // What a phone's name leaves at its right, for a control there.
+    in property <length> aside;
     property <bool> right: root.side == 2 && !Theme.phone;
     property <TextHorizontalAlignment> align: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
     property <length> pad: Theme.handheld ? 16px : 0px;
@@ -222,7 +224,7 @@ export component HalfCard inherits Rectangle {
     Value {
         x: root.pad;
         y: Theme.phone ? 34px : Theme.sideways ? 22px : 28px;
-        width: root.room;
+        width: root.room - (Theme.phone ? root.aside : 0px);
         height: Theme.handheld ? 28px : 62px;
         text: root.name;
         font-size: Theme.handheld ? 22px : 48px;

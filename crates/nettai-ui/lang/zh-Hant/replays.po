@@ -96,9 +96,15 @@ msgstr "要清空播放佇列嗎？"
 msgid "Missing: {}"
 msgstr "找不到：{}"
 
-# Watch: WATCH's own word (播放); the arrow beside it opens Add to queue and Play next.
-msgid "The queue is empty. Add replays to it with the arrow beside Watch."
-msgstr "播放佇列是空的。可用「播放」旁的箭頭加入重播。"
+msgid "The queue is empty."
+msgstr "播放佇列是空的。"
+
+# The queue beside the replays: its button, from its first entry on; and the footer's hint, an entry moved.
+msgid "Watch all"
+msgstr "全部播放"
+
+msgid "Reorder"
+msgstr "調整順序"
 
 # The players of a replay, the one whose console is shown first.
 msgid "{} vs {}"

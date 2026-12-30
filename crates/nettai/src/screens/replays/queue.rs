@@ -43,6 +43,16 @@ impl Queue {
         Some(to)
     }
 
+    /// Entry `from` moved to place `to`, those between giving way: whether both are in the queue.
+    pub fn shift_to(&mut self, from: usize, to: usize) -> bool {
+        let there = from < self.paths.len() && to < self.paths.len();
+        if there {
+            let path = self.paths.remove(from);
+            self.paths.insert(to, path);
+        }
+        there
+    }
+
     pub fn clear(&mut self) {
         *self = Queue::default();
     }
@@ -99,6 +109,13 @@ mod tests {
         assert_eq!(q.shift(0, -1), None);
         assert_eq!(q.shift(4, 1), None);
         assert_eq!(q.shift(0, 1), Some(1));
+        assert_eq!(names(&q), ["b", "x", "a", "c", "a"]);
+
+        // (Dragged: past several at once.)
+        assert!(q.shift_to(0, 3));
+        assert_eq!(names(&q), ["x", "a", "c", "b", "a"]);
+        assert!(q.shift_to(3, 0));
+        assert!(!q.shift_to(0, 5));
         assert_eq!(names(&q), ["b", "x", "a", "c", "a"]);
 
         q.remove(3);

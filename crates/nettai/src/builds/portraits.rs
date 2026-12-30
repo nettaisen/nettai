@@ -177,20 +177,20 @@ impl Portraits {
 
     /// `front` whole before its partners, `behind`, in its player's half of the window (`figures::half`), its head at
     /// `spot`; none: it has no whole picture.
-    pub fn half(&self, front: Whose, behind: &[Whose], spot: figures::Spot, tint: u32, width: u32, height: u32) -> Option<Image> {
+    pub(super) fn half(&self, front: Whose, behind: &[Whose], spot: figures::Spot, tint: u32, width: u32, height: u32) -> Option<Image> {
         self.before(front, behind, |headed, behind, _| figures::half(headed, spot, behind, tint, width.max(1), height.max(1)))
     }
 
     /// `front` whole on its own color, before its build's partners, `behind`, as the build's overview has it
     /// (`figures::sheet`); none: it has no whole picture.
-    pub fn sheet(&self, front: Whose, behind: &[Whose], width: u32, height: u32) -> Option<Image> {
+    pub(super) fn sheet(&self, front: Whose, behind: &[Whose], width: u32, height: u32) -> Option<Image> {
         self.before(front, behind, |headed, behind, ground| figures::sheet(headed, behind, ground, width.max(1), height.max(1)))
     }
 
     /// `front` whole, before its party's others, `behind` (`figures::party`), in shades of `tint` on a dark one
     /// (none: of its own color, on that);
     /// none: it has no whole picture.
-    pub fn party(&self, front: Whose, behind: &[Whose], beside: bool, tint: Option<u32>, width: u32, height: u32) -> Option<Image> {
+    pub(super) fn party(&self, front: Whose, behind: &[Whose], beside: bool, tint: Option<u32>, width: u32, height: u32) -> Option<Image> {
         self.before(front, behind, |headed, behind, ground| {
             let colors = tint.map_or((ground, ground), |tint| (tint, figures::shade(tint)));
             figures::party(headed, behind, beside, colors, width.max(1), height.max(1))

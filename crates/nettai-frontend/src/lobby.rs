@@ -11,10 +11,12 @@
 //! datagram may be lost, reordered or come twice, and each side says its
 //! part again every [`RESEND`] until the other has answered.
 //!
-//! **Nothing of a player's build crosses before the Reveal**: not its navi,
-//! not its version, not a label of any kind; and a build's name never
-//! crosses at all (a side is its facts, nothing more). What a peer says of
-//! its player before the Reveal is their name and whether they are ready.
+//! **Nothing of a player's build crosses before the Reveal, but where the
+//! setups are open**: not its navi, not its version, not a label of any
+//! kind; and a build's name never crosses at all (a side is its facts,
+//! nothing more). What a peer says of its player before the Reveal is their
+//! name and whether they are ready, and under open setups their build
+//! ([`Kind::Build`], below).
 //!
 //! Every datagram starts with a byte that says what it is ([`Kind`]): a
 //! frame of a match's protocol (once it has started; item 5), or one of:
@@ -41,6 +43,13 @@
 //!    says of them is only whether it holds the host's yet. The settings
 //!    are agreed when both players are ready on the same, of the same
 //!    stamp.
+//!
+//!    **Under open setups each peer says its player's build too**
+//!    ([`Kind::Build`]), beside its lobby, once both hold the same settings
+//!    and they have the setups open: which of its player's builds it is, by
+//!    a count, and the side. It is what a host shows in the lobby
+//!    ([`Lobby::their_side`]) and nothing else: the match is made of the
+//!    Reveal's. Once the setups aren't open any more it isn't shown.
 //!
 //!    **A build is checked under the settings' ruleset.** A build that
 //!    holds what the ruleset doesn't allow (a chip, a navi, a patch card, a
@@ -164,11 +173,15 @@ pub enum Kind {
     Refuse = 4,
     /// How far a peer is with loading the agreed match.
     Loading = 5,
+    /// A peer's build, in a lobby whose setups are open: which of its
+    /// builds, by a count, and its side. (A peer that doesn't know it
+    /// leaves it.)
+    Build = 6,
 }
 
 impl Kind {
     pub fn of(byte: u8) -> Option<Kind> {
-        [Kind::Frame, Kind::Lobby, Kind::Hello, Kind::Reveal, Kind::Refuse, Kind::Loading].into_iter().find(|k| *k as u8 == byte)
+        [Kind::Frame, Kind::Lobby, Kind::Hello, Kind::Reveal, Kind::Refuse, Kind::Loading, Kind::Build].into_iter().find(|k| *k as u8 == byte)
     }
 }
 
@@ -870,6 +883,10 @@ pub struct Lobby {
     revision: u32,
     theirs: Option<Theirs>,
     side: Side,
+    /// Which of this player's builds `side` is: each one brought is one more.
+    build: u32,
+    /// The other's build as it says it under open setups, by its own count.
+    their_build: Option<(u32, Side)>,
     /// What is wrong with this player's build as the settings would play
     /// it, typed: checked again whenever the side or the settings change.
     problems: Vec<Problem>,
@@ -952,6 +969,8 @@ impl Lobby {
             revision: 0,
             theirs: None,
             side,
+            build: 0,
+            their_build: None,
             problems,
             nonces,
             nonce,
@@ -1042,6 +1061,9 @@ impl Lobby {
         self.compat = Compat::new(content, self.compat.role);
         self.rulesets = rulesets;
         self.side = side;
+        self.build += 1;
+        // (Theirs was read by the content before: it comes again.)
+        self.their_build = None;
         (self.their_content, self.their_backgrounds) = (None, None);
         self.check();
         self.change(false);
@@ -1083,14 +1105,22 @@ impl Lobby {
         self.ping
     }
 
-    /// The side this player brings, from now (another build). Nothing of it
-    /// is said to the other peer; a ready player is no longer ready (their
+    /// The other player's build, where the setups are open and it has come:
+    /// which of theirs it is, by their count, and its side.
+    pub fn their_side(&self) -> Option<(u32, &Side)> {
+        self.their_build.as_ref().filter(|_| self.mine.open_setups).map(|(build, side)| (*build, side))
+    }
+
+    /// The side this player brings, from now (another build). It is said to
+    /// the other peer only where the setups are open; a ready player is no longer ready (their
     /// ready mark was for the side they had), which takes back an agreement
     /// not yet revealed. It is checked under the settings' ruleset
     /// ([`Lobby::problems`]).
     pub fn set_side(&mut self, side: Side) {
         if side != self.side && !self.settled() {
             self.side = side;
+            self.build += 1;
+            self.changed = true;
             self.check();
             if self.ready {
                 self.change(false);
@@ -1407,6 +1437,7 @@ impl Lobby {
             Some(Kind::Hello) => self.heard_hello(body),
             Some(Kind::Reveal) => self.heard_reveal(body),
             Some(Kind::Loading) => self.heard_loading(body),
+            Some(Kind::Build) => self.heard_build(body),
             Some(Kind::Frame) => self.heard_frame(datagram),
             None => {}
         }
@@ -1560,6 +1591,24 @@ impl Lobby {
         }
     }
 
+    /// The other's build, under open setups (one that comes late, of setups
+    /// no longer open, is left; so is one before their lobby was heard, whose
+    /// content may be another's: it comes again).
+    fn heard_build(&mut self, body: &[u8]) {
+        if self.settled() || self.theirs.is_none() || !self.mine.open_setups {
+            return;
+        }
+        let mut r = Reader::new(body);
+        let (Ok(build), Ok(side)) = (r.get::<u32>(), r.bytes()) else { return };
+        if self.their_build.as_ref().is_some_and(|(held, _)| build <= *held) {
+            return;
+        }
+        match nettai_match::binary::read_side(&self.content, side) {
+            Ok(side) => self.their_build = Some((build, side)),
+            Err(why) => self.fail(Failure { reason: Reason::Protocol, detail: format!("can't play: the other player's build doesn't decode ({why})") }, true),
+        }
+    }
+
     fn heard_hello(&mut self, body: &[u8]) {
         let mut r = Reader::new(body);
         let Ok(compat) = self.compat.read(&mut r) else { return };
@@ -1670,6 +1719,10 @@ impl Lobby {
         // its player's last frame, until the other is heard in its lobby.
         if self.changed || self.sent.is_none_or(|t| now.duration_since(t) >= RESEND) {
             self.outgoing.push(self.lobby_datagram(now));
+            // (Open setups, on both sides: the other has the settings that say so.)
+            if self.mine.open_setups && self.theirs.as_ref().is_some_and(|t| t.stamp == self.stamp && t.settings == self.mine) {
+                self.outgoing.push(self.build_datagram());
+            }
             if let Some(tail) = &self.tail {
                 self.outgoing.push(tail.clone());
             }
@@ -1718,6 +1771,14 @@ impl Lobby {
         if self.loading.1 && self.their_loaded() {
             self.started = true;
         }
+    }
+
+    fn build_datagram(&self) -> Vec<u8> {
+        let mut out = vec![Kind::Build as u8];
+        let mut w = Writer(&mut out);
+        w.put(&self.build);
+        w.bytes(&nettai_match::binary::side_bytes(&self.content, &self.side));
+        out
     }
 
     fn lobby_datagram(&self, now: Instant) -> Vec<u8> {
@@ -2123,10 +2184,10 @@ mod tests {
         let s = settings(TRIPLE_BATTLE);
         // The host's datagrams by kind, with one build and with another (a
         // different navi, a different folder), everything else the same.
-        let said = |host: Side| -> [Vec<Vec<u8>>; 6] {
+        let said = |host: Side| -> [Vec<Vec<u8>>; 7] {
             let mut lobbies = pair(&content, [s.clone(), s.clone()], [host, side(&content, 4)]);
             lobbies[0].set_name("Lan");
-            let mut out: [Vec<Vec<u8>>; 6] = Default::default();
+            let mut out: [Vec<Vec<u8>>; 7] = Default::default();
             run(&mut lobbies, now, 20, &mut |from, d| {
                 if from == 0 {
                     out[d[0] as usize].push(d.clone());
@@ -2139,6 +2200,7 @@ mod tests {
         let (a, b) = (said(megaman.clone()), said(elecman(&content)));
         assert!(!a[Kind::Lobby as usize].is_empty() && !a[Kind::Hello as usize].is_empty() && !a[Kind::Reveal as usize].is_empty());
         assert_eq!(a[Kind::Lobby as usize], b[Kind::Lobby as usize], "the lobby's messages say nothing of the build");
+        assert!(a[Kind::Build as usize].is_empty() && b[Kind::Build as usize].is_empty(), "the setups aren't open");
         // (A Hello ends with its commitment, 32 bytes, which is of the
         // Reveal: of the nonce and the side.)
         let open = |hellos: &[Vec<u8>]| -> Vec<Vec<u8>> { hellos.iter().map(|h| h[..h.len() - 32].to_vec()).collect() };
@@ -2173,6 +2235,51 @@ mod tests {
             let a = started(l, now);
             assert_eq!(nettai_match::ids::local(&content.defs.navi(a.m.sides[0].navi(&content)).key), "elecman");
         }
+    }
+
+    /// Under open setups each peer holds the other's build in the lobby, and
+    /// the next one they bring, a ready mark or none; with the setups closed
+    /// again it is told no more and nothing more is said. A build that comes
+    /// late, of an earlier count, takes nothing back.
+    #[test]
+    fn open_setups_show_each_build_in_the_lobby() {
+        let content = nettai_match::testing::exe6_content();
+        let mut now = Instant::now();
+        // (Each asks again what it hasn't heard only as time passes.)
+        let mut go = |lobbies: &mut [Lobby; 2], tamper: &mut dyn FnMut(usize, &mut Vec<u8>)| {
+            for _ in 0..4 {
+                now += RESEND;
+                run(lobbies, now, 1, tamper);
+            }
+            now
+        };
+        let s = open(settings(TRIPLE_BATTLE));
+        let sides = [side(&content, 3), side(&content, 4)];
+        let mut lobbies = pair(&content, [s.clone(), settings(TRIPLE_BATTLE)], sides.clone());
+        lobbies[0].set_ready(false);
+        lobbies[1].set_ready(false);
+        go(&mut lobbies, &mut |_, _| {});
+        assert_eq!(lobbies[0].their_side().unwrap().1, &sides[1]);
+        assert_eq!(lobbies[1].their_side().unwrap().1, &sides[0]);
+        // Another build is said at once, with no mark to clear.
+        let (first, early) = (lobbies[1].their_side().unwrap().0, lobbies[0].build_datagram());
+        lobbies[0].set_side(elecman(&content));
+        let at = go(&mut lobbies, &mut |_, _| {});
+        let (second, theirs) = lobbies[1].their_side().unwrap();
+        assert!(second > first);
+        assert_eq!(theirs, &elecman(&content));
+        lobbies[1].receive(at, &early);
+        assert_eq!(lobbies[1].their_side().unwrap().1, &elecman(&content), "an earlier build came late");
+        // Closed: neither tells it, and a build brought then stays its player's.
+        assert!(lobbies[0].set_open_setups(false));
+        go(&mut lobbies, &mut |_, _| {});
+        assert!(lobbies.iter().all(|l| l.their_side().is_none()));
+        lobbies[0].set_side(side(&content, 9));
+        go(&mut lobbies, &mut |_, d| assert_ne!(d.first(), Some(&(Kind::Build as u8)), "closed setups say no build"));
+        // Open again: the build as it is now, not the one held.
+        assert!(lobbies[0].set_open_setups(true));
+        go(&mut lobbies, &mut |_, _| {});
+        assert_eq!(lobbies[1].their_side().unwrap().1, &side(&content, 9));
     }
 
     /// Settings go by name and read back, open setups and the ruleset with
