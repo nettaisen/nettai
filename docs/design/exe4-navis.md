@@ -480,7 +480,7 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   part).
 - **How ProtoMan's to WoodMan's moves differ from the story's:** the navis blink on the spot where the story's go to
   another panel. WoodMan raises one set of towers and recovers in 11 ticks, as EXE4.5's (the story's: up to three
-  sets). ProtoMan's guard has no cooldown (the ROM's has none), and his story slashes' parry (0x080C5FFC) is left out,
+  sets). ProtoMan's guard waits 113 ticks between uses (below; the ROM's doesn't), and his story slashes' parry (0x080C5FFC) is left out,
   since no button starts them.
 - **What the ROM's code gives them:** while a water gun stands, a charged one is only the gesture. Poltrgst does
   nothing with no obstacle on the field, and JunkMan's own junk is none.
@@ -491,6 +491,10 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   the wind off.) It stays so for the round, and his
   player is shown which is on under his charged move. It ends after 300 ticks and with him, which is ours: the original's
   charged moves start it, wait on it, and it blows until his next. His recordings are of a ROM patched not to.
+- **B+Left's wait** (the user, 2026-12-29) is 113 ticks from a use: EXE4.5's winds and guard cost 0xB00 of the side's
+  gauge (0x0802428A), which holds 0x4000 and fills by 25 a tick under 0x1500 and by 12 over it (0x08025260), so 113
+  ticks from empty. A wind that starts is a use, and so is turning one that blows around; to turn it off isn't, and to
+  choose which way with none on isn't. Y waits too.
 - **FireMan's flames** run EXE4's five panels (EXE4.5's three).
 - **SearchMan** isn't acting while he hides, as in the story: acting, the ROM would leave him open to hits.
 

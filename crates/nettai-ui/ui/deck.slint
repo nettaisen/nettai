@@ -2334,6 +2334,7 @@ export component SwitchPiece inherits Rectangle {
 // key.
 component ChargedMovePiece inherits Rectangle {
     in property <DeckItem> item;
+    opacity: root.item.dim ? 0.45 : 1;
     Plate {
         cut: 7px;
         line: root.item.over || root.item.held ? Theme.cursor : Theme.p1;

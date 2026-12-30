@@ -805,9 +805,12 @@ impl Deck {
             let mut place = Place::new(first.x, first.y, second.right() - first.x, first.h);
             // (Its left end the special's, whose names are short.)
             if let Some(on) = crate::party::back_special(b, side) {
+                // (Not while the special waits: `back_special_cooldown`.)
+                let actor = b.player(side).and_then(|r| b.objects.get(r).actor);
+                let dim = actor.is_some_and(|a| b.actors.get(a).back_special_cooldown != 0);
                 let gap = second.x - first.right();
                 let w = ((place.w - gap) * 0.37).round();
-                out.push(Item { value: on as i32, ..Item::new(Kind::BackSpecial, Place { w, ..place }) });
+                out.push(Item { value: on as i32, dim, ..Item::new(Kind::BackSpecial, Place { w, ..place }) });
                 (place.x, place.w) = (place.x + w + gap, place.w - w - gap);
             }
             out.push(Item { value: on as i32, ..Item::new(Kind::ChargedMove, place) });

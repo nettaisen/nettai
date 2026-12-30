@@ -101,7 +101,7 @@ fn windman_turns_his_wind_on_and_off() {
         run(&mut b, 120);
         assert_ne!(panel(&b), if side == 0 { 6 } else { 1 }, "side {side}'s wind pulls");
         turn(&mut b, side);
-        assert_eq!(winds(&b), 0, "side {side}'s wind is off");
+        assert_eq!(winds(&b), 0, "side {side}'s wind is off, which has him wait for nothing");
         turn(&mut b, side);
         assert_eq!(winds(&b), 1);
         run(&mut b, 300);
@@ -148,6 +148,25 @@ fn windman_turns_his_wind_around() {
         turn_on(&mut b);
         run(&mut b, 200);
         assert_eq!(from_edge(&b), 1, "side {side}'s next wind pushes");
+        // A wind on, neither B+Left nor the switch does anything for 113 ticks; turned around, the same again.
+        let mut b = against("windman", side, (1, 2), (6, 2));
+        let wait = |b: &Battle| b.actors.get(b.objects.get(b.player(side as u8).unwrap()).actor.unwrap()).back_special_cooldown;
+        turn_on(&mut b);
+        run(&mut b, 5);
+        assert!((100..=113).contains(&wait(&b)), "{}", wait(&b));
+        ask(&mut b);
+        assert_eq!(special(&b), fan, "side {side}'s switch waits");
+        run(&mut b, 113);
+        assert_eq!(wait(&b), 0);
+        ask(&mut b);
+        assert_eq!(special(&b), wind);
+        assert!(wait(&b) > 100, "to turn the wind around is a use");
+        // With none on, he may go on choosing.
+        let mut b = against("windman", side, (1, 2), (6, 2));
+        for on in [wind, fan, wind] {
+            ask(&mut b);
+            assert_eq!((special(&b), wait(&b)), (on, 0));
+        }
     }
 }
 
@@ -208,5 +227,27 @@ fn thunderman_charges_lightning_and_a_bolt() {
         let d = damage(&b, side, 20, 10);
         plain_field(&mut b);
         assert_eq!(charged(&mut b, side, 1, 80), [d], "side {side}'s bolt");
+    }
+}
+
+/// ProtoMan guards again no sooner than 113 ticks after.
+#[test]
+fn protomans_guard_waits() {
+    for side in 0..2 {
+        let mut b = against("protoman", side, (2, 2), (5, 2));
+        let guards = |b: &mut Battle| {
+            let mut held = [PlayerTick::default(); 2];
+            held[side] = PlayerTick::buttons(Keys::LEFT | Keys::B);
+            let wait = |b: &Battle| b.actors.get(b.objects.get(b.player(side as u8).unwrap()).actor.unwrap()).back_special_cooldown;
+            let before = wait(b);
+            b.tick(&held, Default::default());
+            run(b, 5);
+            wait(b) > before
+        };
+        assert!(guards(&mut b), "side {side}");
+        run(&mut b, 80);
+        assert!(!guards(&mut b), "side {side}'s guard is over, and he waits");
+        run(&mut b, 40);
+        assert!(guards(&mut b), "side {side}");
     }
 }
