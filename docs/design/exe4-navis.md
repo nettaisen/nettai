@@ -650,6 +650,7 @@ Open: whether to port the decoders as AI (§6.2).
 - **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`. The player's request
   is the party's (`PlayerTick::switch_to`, 0 or 1), and `rules/charge_switch.luau` says what it does: in the fight, not
   while paused or dimmed. A request on the fight's first tick is not taken.
+- **The charge's glow** stands where the table at 0x080E2274 puts it, by navi (`charge_glow`).
 - **The assets** §7 lists, with 10-29 and 10-3C, which it missed: `compat/assets.toml`, by the object that loads each.
 
 ### 10.2 To port a navi's moves
@@ -711,7 +712,7 @@ The engine has no decoder, so a controller-1 recording can't be replayed whole y
   the original's but for the same two things and the shadow of SearchMan's bomb, which passes under the hole he leaves
   and not over it. Their tests are nettai-match's `exe4_navis/first.rs`.
 - Not recorded: WindMan's B+Left and the end of his wind (nettai's own), SearchMan found while he hides, his bomb on a
-  hole, and SearchMan's, ThunderMan's and GutsMan's moves confused or blind.
+  hole, and ThunderMan's moves and GutsMan's quake confused or blind.
 - The charge switch has no original: it is tested by rollback, digest and random play (nettai-match `games.rs`).
 
 ### 10.5 Still open or unread
