@@ -563,7 +563,7 @@ component Card inherits Rectangle {
     }
 
     Image {
-        x: root.narrow ? 4px : root.item.code == "" ? 5px : code.x + code.width + 2px;
+        x: root.narrow ? 4px : code.x + code.width + 2px;
         y: parent.height - root.foot - 2px + (root.foot - self.height) / 2;
         width: root.narrow ? 11px : min(14px, root.width / 5);
         height: self.width;
@@ -1161,7 +1161,8 @@ component Main inherits Rectangle {
     if ((root.custom && root.lit) || root.cuts) && !root.item.held: Breath { }
 
     // (The chip to use: its art, up to the line round it at both sides, under its icon and
-    // its name as on a card, over its element and its damage.)
+    // its name as on a card, over its code, its element and its
+    // damage.)
     Image {
         x: 1px;
         y: 27px;
@@ -1210,8 +1211,20 @@ component Main inherits Rectangle {
             size: 13px;
         }
 
-        Image {
+        letter := Text {
             x: 2px;
+            y: parent.height - 18px + Theme.code-drop(root.item.code) * self.font-size;
+            height: 20px;
+            text: root.item.code;
+            color: root.cuts ? root.ink : Theme.code;
+            font-family: Theme.latin;
+            font-size: 13px * Theme.code-size(root.item.code);
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        Image {
+            x: letter.x + letter.width + (root.item.code != "" ? 2px : 0px);
             y: parent.height - 15px;
             width: 14px;
             height: 14px;

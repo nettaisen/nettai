@@ -1016,7 +1016,7 @@ fn a_hand_is_kept_where_none_is_picked() {
     for game in ["exe4", "exe5", "exe6"] {
         let mut p = player(game, &PLAIN, "", SIDEWAYS);
         let ok = |p: &Player| item(p, |i| i.kind == Kind::Ok).unwrap();
-        let hand = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Next)).map(|i| (i.kind, i.chip, i.damage, i.code)).collect::<Vec<_>>();
+        let hand = |p: &Player| p.deck_items().iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Next)).map(|i| (i.kind, i.chip, i.code, i.damage)).collect::<Vec<_>>();
         until(&mut p, "the custom screen", chooses);
         assert_eq!((ok(&p).value, ok(&p).most), (0, 0), "{game}: there is no hand yet");
         click(&mut p, Target::Slot(0));
@@ -1025,7 +1025,7 @@ fn a_hand_is_kept_where_none_is_picked() {
         click(&mut p, Target::Slot(OK_SLOT));
         until(&mut p, "the fight", fights);
         let was = hand(&p);
-        assert!(was.len() == 2 && was.iter().all(|c| c.1.is_some() && c.3.is_none()), "{game}: {was:?}");
+        assert!(was.len() == 2 && was.iter().all(|c| c.1.is_some() && (c.0 == Kind::Next || c.2 == Some('*'))), "{game}: {was:?}");
         until(&mut p, "the full gauge", |p| item(p, |i| i.kind == Kind::Custom && !i.dim).is_some());
         press(&mut p, Keys::L);
         until(&mut p, "the second custom screen", chooses);

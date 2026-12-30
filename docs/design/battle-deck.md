@@ -90,7 +90,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
   key.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (in the fight no code, on the next chip's button neither: it is only for picking; the damage white: the chip to use and the telops have it in the original's colors, it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
+  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (the damage white: the chip to use and the telops have it in the original's colors, it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
   and one the pointer or the keys are on a little; the keys under them stay.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
@@ -125,7 +125,7 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
   stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
   pick. They are drawn by the window, for the player alone.
-- **A hand kept** (OK with no chip picked) is in the queue again as it was (`Deck::hand_of`).
+- **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
 - **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's head, HP and HP bar, with the round's switches left, which
   the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
