@@ -19,7 +19,8 @@ use std::collections::BTreeSet;
 pub const LETTERING: &str = "lettering";
 
 /// The game's text table of its charged moves' names, by weapon: a navi
-/// with two shows which one is on (`second_charge_shot`).
+/// with two shows which one is on (`second_charge_shot`), and likewise his
+/// B+Back specials' (`second_back_special`).
 pub const WEAPONS: &str = "weapons";
 
 /// A string, and whether it is a translation (another language's than the
@@ -149,10 +150,27 @@ impl<'a> DisplayText<'a> {
     {
         let side = side as usize & 1;
         b.navi(side).weapons.second_charge_shot?;
-        let key = b.content.defs.weapon(b.stats[side].weapons.charge_shot?).key.as_str();
+        Some(self.weapon(b, b.stats[side].weapons.charge_shot?))
+    }
+
+    /// The name of his B+Back special that is on, likewise.
+    pub fn back_special<'b>(&self, b: &'b nettai_battle::Battle, side: u8) -> Option<&'b str>
+    where
+        'a: 'b,
+    {
+        let side = side as usize & 1;
+        b.navi(side).weapons.second_back_special?;
+        Some(self.weapon(b, b.stats[side].weapons.back_special?))
+    }
+
+    fn weapon<'b>(&self, b: &'b nettai_battle::Battle, weapon: nettai_content_api::WeaponHandle) -> &'b str
+    where
+        'a: 'b,
+    {
+        let key = b.content.defs.weapon(weapon).key.as_str();
         let given = self.language.and_then(|s| s.text(WEAPONS, key));
         let own = b.content.strings.text(WEAPONS, key);
-        Some(self.pick(given, own, || format!("{WEAPONS}.{key}")).map_or(key, |s| s.text))
+        self.pick(given, own, || format!("{WEAPONS}.{key}")).map_or(key, |s| s.text)
     }
 
     /// What the frames showed that the language's table lacks, since the

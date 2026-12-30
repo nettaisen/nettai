@@ -397,10 +397,11 @@ component TouchPad inherits Rectangle {
         visible: Shell.party.shown || Shell.party.charged-move != "";
         SwitchKey {
             x: 0;
-            visible: Shell.party.shown;
+            visible: Shell.party.shown || Shell.party.back-special != "";
             width: (parent.width - 16px) / 3;
             button: 14;
-            at: Shell.party.left;
+            at: Shell.party.shown ? Shell.party.left : -1;
+            text: Shell.party.back-special;
         }
 
         // (The round's navi changes between the switches, as the desktop's strip has them.)

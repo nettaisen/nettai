@@ -189,7 +189,7 @@ fn the_keys_reach_everything() {
 
 /// The items are in the room, and none that takes a press is over another.
 fn apart(items: &[Item], room: Room) {
-    let presses = |i: &Item| i.target.is_some() || !i.keys.is_empty() || matches!(i.kind, Kind::Switch(_) | Kind::Menu | Kind::Mic);
+    let presses = |i: &Item| i.target.is_some() || !i.keys.is_empty() || matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove | Kind::BackSpecial | Kind::Menu | Kind::Mic);
     for (n, a) in items.iter().enumerate() {
         assert!(a.at.x >= 0.0 && a.at.y >= 0.0 && a.at.right() <= room.width + 0.1 && a.at.bottom() <= room.height + 0.1, "{a:?} is in {room:?}");
         for b in items[n + 1..].iter().filter(|b| presses(a) && presses(b)) {
@@ -1536,7 +1536,13 @@ fn a_navis_charged_move() {
         };
         let on = |p: &Player| p.deck_items().iter().find(|i| i.kind == Kind::ChargedMove).map(|i| i.value);
         assert_eq!(on(&navi("megaman")), None, "{room:?}");
+        // (WindMan's wind's switch beside it.)
+        let special = |p: &Player| p.deck_items().iter().any(|i| i.kind == Kind::BackSpecial);
+        let windman = navi("windman");
+        assert!(special(&windman) && on(&windman) == Some(0), "{room:?}");
+        apart(&windman.deck_items(), room);
         let mut p = navi("roll");
+        assert!(!special(&p), "{room:?}");
         assert_eq!(on(&p), Some(0), "{room:?}");
         apart(&p.deck_items(), room);
         click(&mut p, Target::Slot(OK_SLOT));

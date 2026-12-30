@@ -497,7 +497,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Foe => Some(1),
             Kind::Switch(k) => Some(2 + k as usize),
             // (In the switches' place: no battle has both.)
-            Kind::ChargedMove => Some(2),
+            Kind::BackSpecial => Some(2),
+            Kind::ChargedMove => Some(3),
             // (The turn over the gauge.)
             Kind::Gauge => Some(4),
             Kind::Clock => Some(5),
@@ -566,6 +567,8 @@ fn press_of(item: &Item) -> Option<Press> {
         Kind::Switch(k) => Some(Press::Key(14 + k)),
         // (Either switches it.)
         Kind::ChargedMove => Some(Press::Key(15)),
+        // (The rules': `Player::ask_switch`'s 2.)
+        Kind::BackSpecial => Some(Press::Key(14)),
         _ if !item.keys.is_empty() => Some(Press::Key(item.keys.bits().trailing_zeros() as u8)),
         _ => None,
     }
@@ -1244,6 +1247,13 @@ impl DeckState {
                 }
                 DeckKind::ChargedMove
             }
+            Kind::BackSpecial => {
+                out.text = made.party.back_special.clone();
+                if !made.party.left_key.is_empty() || made.party.left_pad != Default::default() {
+                    hint(&mut out, Acts::SWITCH_LEFT);
+                }
+                DeckKind::ChargedMove
+            }
             Kind::Menu => DeckKind::Menu,
             Kind::Mic => {
                 hint(&mut out, Acts::MIC);
@@ -1384,6 +1394,7 @@ mod tests {
         assert_eq!(press_of(&item(Kind::Buster, Keys::B)), Some(Press::Key(1)));
         assert_eq!(press_of(&item(Kind::Custom, Keys::L)), Some(Press::Key(9)));
         assert_eq!(press_of(&item(Kind::Switch(1), Keys::empty())), Some(Press::Key(15)));
+        assert_eq!([Kind::BackSpecial, Kind::ChargedMove].map(|k| press_of(&item(k, Keys::empty()))), [Some(Press::Key(14)), Some(Press::Key(15))]);
         assert_eq!(press_of(&item(Kind::Mic, Keys::empty())), Some(Press::Key(13)));
         assert_eq!(press_of(&item(Kind::Menu, Keys::empty())), Some(Press::Menu));
         assert_eq!(press_of(&item(Kind::Ok, Keys::empty())), None);
@@ -1503,7 +1514,7 @@ mod tests {
         more.insert(4, Item::of(Kind::Custom));
         let of = |items: &[Item]| items.iter().map(|i| i.kind).zip(rows(items)).filter(|(k, _)| !matches!(k, Kind::Telop(_) | Kind::Custom)).collect::<Vec<_>>();
         assert_eq!(of(&fight), of(&more));
-        let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::Switch(0)), Item::of(Kind::Switch(1)), Item::of(Kind::SwitchesLeft), Item::of(Kind::Menu), Item::of(Kind::Mic), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
+        let mut all: Vec<Item> = vec![Item::of(Kind::Ok), Item::of(Kind::FormTab), Item::of(Kind::BackSpecial), Item::of(Kind::ChargedMove), Item::of(Kind::SwitchesLeft), Item::of(Kind::Menu), Item::of(Kind::Mic), Item::of(Kind::Buster), Item::of(Kind::Telop(0))];
         all.extend(more);
         all.extend([Item::of(Kind::Direction); 4]);
         all.extend([Item::of(Kind::Form); 5]);

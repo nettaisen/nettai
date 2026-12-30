@@ -1047,11 +1047,14 @@ impl<'a> Names<'a> {
         Names::line(&out)
     }
 
-    /// The name of the charged move side `side`'s navi has on, where it has two ([`nettai_frontend::party::charged_move`]).
-    pub fn charged_move(&self, b: &nettai_battle::Battle, side: u8) -> Option<String> {
-        nettai_frontend::party::charged_move(b, side)?;
-        let weapon = b.stats[side as usize & 1].weapons.charge_shot?;
-        Some(self.pick(&b.content.defs.weapon(weapon).key, |s, k| s.text(nettai_render::strings::WEAPONS, k).map(str::to_string)))
+    /// The names of the charged move and the B+Back special side `side`'s navi has on, each where it has two
+    /// ([`nettai_frontend::party::charged_move`]).
+    pub fn moves(&self, b: &nettai_battle::Battle, side: u8) -> [Option<String>; 2] {
+        let of = side as usize & 1;
+        let (has, on) = (&b.navi(of).weapons, &b.stats[of].weapons);
+        let charged = nettai_frontend::party::charged_move(b, side).and(on.charge_shot);
+        let special = has.second_back_special.filter(|_| charged.is_some()).and(on.back_special);
+        [charged, special].map(|w| Some(self.pick(&b.content.defs.weapon(w?).key, |s, k| s.text(nettai_render::strings::WEAPONS, k).map(str::to_string))))
     }
 
     fn told(&self, key: &str, get: impl Fn(&Strings, &str) -> Option<String>) -> Option<String> {

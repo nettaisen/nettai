@@ -347,9 +347,10 @@ pub fn check(s: &Strings, defs: &Defs, text_tables: &[String], own: bool) -> Vec
         }
         for d in defs.navis.iter().filter(|d| d.record.weapons.second_charge_shot.is_some()) {
             let w = &d.record.weapons;
-            for key in [w.charge_shot, w.second_charge_shot].into_iter().flatten().map(|w| &defs.weapon(w).key) {
+            let specials = w.second_back_special.map(|second| [w.back_special, Some(second)]).unwrap_or_default();
+            for key in [w.charge_shot, w.second_charge_shot].into_iter().chain(specials).flatten().map(|w| &defs.weapon(w).key) {
                 if s.text(WEAPONS, key).is_none() {
-                    unknown.push(format!("{WEAPONS}.{key}: the content's own language names both charged moves of a navi with two"));
+                    unknown.push(format!("{WEAPONS}.{key}: the content's own language names both charged moves of a navi with two, and both B+Back specials"));
                 }
             }
         }

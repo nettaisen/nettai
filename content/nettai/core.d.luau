@@ -3492,6 +3492,8 @@ export type FormWeapons = {
     -- The charged shot a player may put in that one's place in battle (a navi's; the rules' `charge_switch`).
     second_charge_shot: Weapon?,
     back_special: Weapon?,
+    -- The special a player may put in that one's place, likewise.
+    second_back_special: Weapon?,
     a_charge: Weapon?,
     alt_a_charge: Weapon?,
     mode9_a: Weapon?,

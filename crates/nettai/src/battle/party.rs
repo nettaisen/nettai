@@ -80,10 +80,11 @@ impl PartyState {
     }
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
-    /// changed. `charged_move` is the name of the one its navi has on, where it has two (`Names::charged_move`); `pictures`
+    /// changed. `moves` are the names of the charged move and the B+Back special its navi has on, where it has two of them
+    /// (`Names::moves`); `pictures`
     /// gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
-    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
-        if let Some(hud) = self.hud(b, side, charged_move, pictures, keys) {
+    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
+        if let Some(hud) = self.hud(b, side, moves, pictures, keys) {
             shell.set_party(hud);
         }
     }
@@ -92,14 +93,15 @@ impl PartyState {
     /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).
     #[allow(clippy::too_many_arguments)]
-    pub fn hud(&mut self, b: &nettai_battle::Battle, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
+    pub fn hud(&mut self, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
         let view = party::view(b, side);
         self.panel.follow(view.as_ref());
         let hud = match &view {
-            None if charged_move.is_none() => PartyHud::default(),
+            None if moves[0].is_none() => PartyHud::default(),
             None => {
                 let [(left_key, left_pad), (right_key, right_pad)] = keys;
-                PartyHud { charged_move: charged_move.unwrap_or_default().into(), left_key, right_key, left_pad, right_pad, ..Default::default() }
+                let [charged_move, back_special] = moves.map(|m| m.unwrap_or_default().into());
+                PartyHud { charged_move, back_special, left_key, right_key, left_pad, right_pad, ..Default::default() }
             }
             Some(v) => {
                 let limit = *self.limit.get_or_insert_with(|| party::limit(b, side));
@@ -137,7 +139,7 @@ impl PartyState {
 fn same(a: &PartyHud, b: &PartyHud) -> bool {
     use slint::Model;
     let members = |h: &PartyHud| h.members.iter().map(|m| (m.hp, m.max_hp)).collect::<Vec<_>>();
-    a.charged_move == b.charged_move && (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key, &a.left_pad, &a.right_pad) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key, &b.left_pad, &b.right_pad) && members(a) == members(b)
+    a.charged_move == b.charged_move && a.back_special == b.back_special && (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key, &a.left_pad, &a.right_pad) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key, &b.left_pad, &b.right_pad) && members(a) == members(b)
 }
 
 #[cfg(test)]

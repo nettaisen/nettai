@@ -165,6 +165,8 @@ pub enum Kind {
     /// The switch of a navi with two charged moves, in the party's two
     /// switches' place: its `value` the one that is on, by its place.
     ChargedMove,
+    /// The switch of a navi with two B+Back specials, left of that one.
+    BackSpecial,
     Menu,
     /// Blows into the player's microphone, where the game hears one
     /// (`crate::breath`): its `value` the level so far, `on` as it blows.
@@ -799,7 +801,14 @@ impl Deck {
         }
         if let Some(on) = crate::party::charged_move(b, side).filter(|_| !covered && !bare) {
             let [first, second] = places.switches;
-            let place = Place::new(first.x, first.y, second.right() - first.x, first.h);
+            let mut place = Place::new(first.x, first.y, second.right() - first.x, first.h);
+            // (Its left end the special's, whose names are short.)
+            if b.navi(side as usize & 1).weapons.second_back_special.is_some() {
+                let gap = second.x - first.right();
+                let w = ((place.w - gap) * 0.37).round();
+                out.push(Item::new(Kind::BackSpecial, Place { w, ..place }));
+                (place.x, place.w) = (place.x + w + gap, place.w - w - gap);
+            }
             out.push(Item { value: on as i32, ..Item::new(Kind::ChargedMove, place) });
         }
         let gauge = b.gauge_for(side) as i32;

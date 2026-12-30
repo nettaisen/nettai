@@ -963,14 +963,16 @@ pub fn draw<'a>(
 
     // The charged move that is on, to the player of a navi with two
     // (nettai's own: `second_charge_shot`): in the 8x16 font, in the HP
-    // box's plain colors, under the emotion window, and gone with it.
-    let charged_move = text.strings.charged_move(b, local).filter(|_| pieces.own && !state.was_over && !hide_mugshot && !result_started(b));
-    if let Some(words) = charged_move {
+    // box's plain colors, under the emotion window, and gone with it; and
+    // under it his B+Back special that is on, where he has two.
+    let shows = pieces.own && !state.was_over && !hide_mugshot && !result_started(b);
+    let moves = [text.strings.charged_move(b, local), text.strings.back_special(b, local)];
+    for (words, row) in moves.into_iter().flatten().zip(1..).filter(|_| shows) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let glyphs = fonts::cell_glyphs(hud, words).0;
         let cells = if text.takes(words, Role::FittedCell) { fonts::box_cells(text, words, glyphs.len(), Role::FittedCell) } else { glyphs.len() };
         let x = seat.x(shift + CHARGED_MOVE_X, 8 * cells as i32);
-        fonts::layer_text(text, Plane::Hud, layer, hud, words, &glyphs, cells, &hud.hp_palettes[0], (x, EMOTION_WINDOW_Y + 16), (Role::FittedCell, Align::Left));
+        fonts::layer_text(text, Plane::Hud, layer, hud, words, &glyphs, cells, &hud.hp_palettes[0], (x, EMOTION_WINDOW_Y + 16 * row), (Role::FittedCell, Align::Left));
     }
 
     // "????" beside the mugshot while the local side has a defensive chip

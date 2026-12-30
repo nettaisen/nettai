@@ -131,13 +131,16 @@ fn windman_turns_his_wind_around() {
         // Pulled off the edge, then pushed back to it.
         let mut b = against("windman", side, (1, 2), (6, 2));
         let on = b.stats[side].weapons.charge_shot;
+        let special = |b: &Battle| b.stats[side].weapons.back_special;
+        let (fan, wind) = (b.navi(side).weapons.back_special, b.navi(side).weapons.second_back_special);
+        assert!(special(&b) == fan && fan != wind);
         turn_on(&mut b);
         run(&mut b, 120);
         assert!(from_edge(&b) > 1, "side {side}'s wind pulls");
         ask(&mut b);
         run(&mut b, 150);
         assert_eq!(from_edge(&b), 1, "side {side}'s wind pushes");
-        assert_eq!(b.stats[side].weapons.charge_shot, on);
+        assert_eq!((b.stats[side].weapons.charge_shot, special(&b)), (on, wind));
         // Turned around with none on, the next pushes.
         let mut b = against("windman", side, (1, 2), (4, 2));
         assert_eq!(from_edge(&b), 3);
