@@ -905,7 +905,7 @@ pub fn navi_stats(content: &Content, compat: &Compat, s: &NaviStats) -> Result<E
     let navi_key = compat.navi_key(s.navi).ok_or_else(|| format!("navi {:#04x} has no key", s.navi))?;
     let navi = content.defs.navi_by_key(navi_key).ok_or_else(|| format!("the content has no {navi_key}"))?;
     let mut stats = EngineNaviStats::fresh(navi, content).ok_or_else(|| format!("{navi_key} has no fresh stats"))?;
-    let weapon = |n: u8| weapon(content, compat, n);
+    let weapon = |n: u8| weapon(content, compat, s.navi, n);
     let form = compat.form(s.soul).ok_or_else(|| format!("soul {}", s.soul))?;
     let form = content.defs.form_by_key(form).ok_or_else(|| format!("the content has no form {form}"))?;
     let first_barrier = match compat.barrier(s.aura)? {
@@ -1042,9 +1042,32 @@ fn compiled_bytes(v: [u8; 21], max_hp: u16) -> String {
     out.join(", ")
 }
 
-/// The content's weapon of an EXE4 weapon routine's number.
-fn weapon(content: &Content, compat: &Compat, n: u8) -> Result<WeaponHandle, String> {
-    let k = compat.weapon(n)?;
+/// Weapon routines the original leaves empty (0x0800CC2C), under which a
+/// recording has another navi than MegaMan charge a move of the navi's own
+/// (nettai-verify's gen_exe4.py patches a routine that starts it into the
+/// ROM): the content's first and second, and B+Left's.
+const OWN_CHARGES: [u8; 2] = [0x0D, 0x0F];
+const OWN_BACK_SPECIAL: u8 = 0x12;
+
+/// The key of the weapon EXE4 numbers `n`, as navi `navi` (+0x23) has it.
+fn weapon_key(content: &Content, compat: &Compat, navi: u8, n: u8) -> Result<String, String> {
+    let own = || {
+        let key = compat.navi_key(navi).filter(|_| navi != 0)?;
+        let w = &content.navi(content.defs.navi_by_key(key)?).weapons;
+        let w = match n {
+            OWN_BACK_SPECIAL => w.back_special,
+            _ if n == OWN_CHARGES[0] => w.charge_shot,
+            _ if n == OWN_CHARGES[1] => w.second_charge_shot,
+            _ => None,
+        };
+        w.map(|w| nettai_match::ids::local(&content.defs.weapon(w).key).to_string())
+    };
+    own().map_or_else(|| compat.weapon(n), Ok)
+}
+
+/// The content's weapon of an EXE4 weapon routine's number, for navi `navi`.
+fn weapon(content: &Content, compat: &Compat, navi: u8, n: u8) -> Result<WeaponHandle, String> {
+    let k = weapon_key(content, compat, navi, n)?;
     content.defs.weapon_by_key(&k).ok_or_else(|| format!("the content has no weapon {k}"))
 }
 
@@ -1065,9 +1088,9 @@ pub fn reset(content: &Content, compat: &Compat, s: &NaviStats) -> Result<Engine
     stats.max_hp = s.max_base_hp;
     // Another navi than MegaMan: the weapons the original gave him, MegaMan's, where the content's are his own.
     if !content.navi(navi).changes_form() {
-        stats.weapons.buster = Some(weapon(content, compat, s.buster_weapon)?);
-        stats.weapons.charge_shot = Some(weapon(content, compat, s.charged_weapon)?);
-        stats.weapons.back_special = s.back_special.map(|n| weapon(content, compat, n)).transpose()?;
+        stats.weapons.buster = Some(weapon(content, compat, s.navi, s.buster_weapon)?);
+        stats.weapons.charge_shot = Some(weapon(content, compat, s.navi, s.charged_weapon)?);
+        stats.weapons.back_special = s.back_special.map(|n| weapon(content, compat, s.navi, n)).transpose()?;
     }
     Ok(stats)
 }
@@ -1350,7 +1373,7 @@ fn compare_with(b: &Battle, f: &Frame, banner: &Frame, screen: &Frame, compat: &
         let w = &b.stats[side].weapons;
         let ours = [w.buster, w.charge_shot, w.back_special]
             .map(|h| h.map(|h| nettai_match::ids::local(&b.content.defs.weapon(h).key).to_string()));
-        let theirs = [Some(raw[0x09]), Some(raw[0x0A]), (raw[0x0C] != 0xFF).then_some(raw[0x0C])].map(|n| n.map(|n| compat.weapon(n).unwrap_or_else(|e| e)));
+        let theirs = [Some(raw[0x09]), Some(raw[0x0A]), (raw[0x0C] != 0xFF).then_some(raw[0x0C])].map(|n| n.map(|n| weapon_key(&b.content, compat, raw[0x23], n).unwrap_or_else(|e| e)));
         check(&format!("side {side}'s weapons"), format!("{ours:?}"), format!("{theirs:?}"));
     }
     // (A panel type is the game's number of it.)

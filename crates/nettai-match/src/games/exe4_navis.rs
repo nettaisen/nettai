@@ -1,11 +1,14 @@
-//! EXE4's other navis' charged moves (docs/design/exe4-navis.md §4.3), ProtoMan to WoodMan: each move by its buttons,
-//! on either side of the field, against a MegaMan who stands where it reaches him or doesn't.
+//! EXE4's other navis' charged moves (docs/design/exe4-navis.md §4.3), ProtoMan to WoodMan
+//! (`first`: Roll to ThunderMan): each move by its buttons, on either side of the field, against a MegaMan who stands
+//! where it reaches him or doesn't.
 
 use nettai_battle::Battle;
 use nettai_battle::input::{Keys, PlayerTick};
 
 use super::fight;
 use crate::testing::exe4_content;
+
+mod first;
 
 /// A fight of `navi`, side `side`, against MegaMan, both walked to where they stand, as the navi's side sees it (its
 /// own columns 1 to 3).
