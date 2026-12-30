@@ -2,7 +2,7 @@
 //! tile's as it draws it ([`Tiles::connect`]), so only what is in view is made; one that isn't there yet is an empty
 //! picture until the library's thread has made it, and `ReplaysView.pictures` goes up then.
 
-use crate::replays::{FaceOf, Seen};
+use crate::replays::{FaceOf, Seen, Starts};
 use nettai_render::pictures::Image;
 use nettai_ui::ReplaysView;
 use std::cell::RefCell;
@@ -12,8 +12,8 @@ use std::rc::Rc;
 /// The most stills kept in memory but those in view (1.4 MB each): the others are read again as they are scrolled to.
 const KEPT: usize = 40;
 
-/// A side of a tile: its navi, the form it fought in, and its party's others.
-type Who = (String, Option<String>, Vec<String>);
+/// A side of a tile: its navi, what its build starts it as, and its party's others.
+type Who = (String, Option<Starts>, Vec<String>);
 
 #[derive(Default)]
 pub struct Tiles {
@@ -62,9 +62,9 @@ impl Tiles {
     }
 
     fn face(&mut self, file: &str, left: bool, width: f32, height: f32) -> slint::Image {
-        let Some((navi, form, partners)) = self.who.get(file).map(|who| who[!left as usize].clone()) else { return slint::Image::default() };
+        let Some((navi, starts, partners)) = self.who.get(file).map(|who| who[!left as usize].clone()) else { return slint::Image::default() };
         let size = self.pixels.map(|p| [width, height].map(|units| (units * p).round().max(1.0) as u32).into());
-        let of = FaceOf { navi, form, partners, size, left };
+        let of = FaceOf { navi, starts, partners, size, left };
         match self.faces.get(&of) {
             Some(face) => face.clone().unwrap_or_default(),
             None => {
@@ -78,7 +78,7 @@ impl Tiles {
     pub fn played(&mut self, file: &str, seen: &Seen, side: u8) {
         let who = |side: u8| {
             let side = side as usize & 1;
-            (seen.navis[side].clone(), seen.forms[side].clone(), seen.partners[side].clone())
+            (seen.navis[side].clone(), seen.starts[side].clone(), seen.partners[side].clone())
         };
         self.who.insert(file.to_string(), [who(side), who(side ^ 1)]);
     }
@@ -171,11 +171,12 @@ mod tests {
     #[test]
     fn the_recorder_is_at_the_left() {
         let outcome = nettai_frontend::replay::Outcome { ticks: 0, rounds: Vec::new(), result: None, end: nettai_frontend::replay::End::Cut, diverged: None, stopped: None };
-        let seen = Seen { outcome, navis: ["one".into(), "two".into()], partners: [Vec::new(), vec!["three".into()]], forms: [None, Some("heat".into())], moment: 0 };
+        let heat = Starts { form: "heat".into(), emotion: String::new(), variant: false };
+        let seen = Seen { outcome, navis: ["one".into(), "two".into()], partners: [Vec::new(), vec!["three".into()]], starts: [None, Some(heat.clone())], moment: 0 };
         let mut tiles = Tiles::default();
         tiles.played("a", &seen, 1);
         tiles.face("a", true, 10.0, 5.0);
         let wanted = tiles.wanted().1;
-        assert_eq!(wanted, [(FaceOf { navi: "two".into(), form: Some("heat".into()), partners: vec!["three".into()], size: None, left: true }, "a".to_string())]);
+        assert_eq!(wanted, [(FaceOf { navi: "two".into(), starts: Some(heat), partners: vec!["three".into()], size: None, left: true }, "a".to_string())]);
     }
 }

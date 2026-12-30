@@ -9,7 +9,7 @@
 //! Only what played to an outcome is kept. A replay that isn't played here is told so before any of it is played
 //! (`nettai_frontend::replay::set_of`), which costs little to find again.
 
-use super::Seen;
+use super::{Seen, Starts};
 use nettai_battle::BattleResult;
 use nettai_frontend::replay::{ENGINE, End, Outcome};
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::hash::Hasher;
 use std::path::PathBuf;
 
 /// The layout of the file this module writes: one written by another is made again.
-const LAYOUT: u32 = 3;
+const LAYOUT: u32 = 4;
 
 /// What an outcome is kept by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,16 +72,17 @@ struct Row {
     diverged: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
-    /// Each side's navi, and the form it fought in (none: the one it began in), by their keys in the content.
+    /// Each side's navi, by its key in the content.
     navis: [String; 2],
     /// Each side's party's others.
     partners: [Vec<String>; 2],
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    form: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    other_form: Option<String>,
     /// The tick its picture is of.
     moment: u32,
+    /// What each side's navi starts as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    starts: Option<Starts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    other_starts: Option<Starts>,
 }
 
 fn result_of(code: u8) -> Option<BattleResult> {
@@ -95,7 +96,7 @@ const ENDS: [(End, &str); 3] = [(End::Set, "set"), (End::Open, "open"), (End::Cu
 impl Row {
     fn of(id: &Id, seen: &Seen) -> Row {
         let o = &seen.outcome;
-        let [form, other_form] = seen.forms.clone();
+        let [starts, other_starts] = seen.starts.clone();
         Row {
             file: format!("{:016x}", id.file),
             content: format!("{:016x}", id.content),
@@ -107,9 +108,9 @@ impl Row {
             stopped: o.stopped.clone(),
             navis: seen.navis.clone(),
             partners: seen.partners.clone(),
-            form,
-            other_form,
             moment: seen.moment,
+            starts,
+            other_starts,
         }
     }
 
@@ -124,7 +125,7 @@ impl Row {
         };
         let end = ENDS.iter().find(|(_, name)| *name == self.end)?.0;
         let outcome = Outcome { ticks: self.ticks, rounds, result, end, diverged: self.diverged, stopped: self.stopped };
-        Some((id, Seen { outcome, navis: self.navis, partners: self.partners, forms: [self.form, self.other_form], moment: self.moment }))
+        Some((id, Seen { outcome, navis: self.navis, partners: self.partners, starts: [self.starts, self.other_starts], moment: self.moment }))
     }
 }
 
@@ -198,7 +199,7 @@ mod tests {
 
     fn seen(ticks: u64) -> Seen {
         let outcome = Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) };
-        Seen { outcome, navis: ["exe6/megaman".into(), "exe6/protoman".into()], partners: [vec!["exe6/roll".into()], Vec::new()], forms: [None, Some("exe6/heat_cross".into())], moment: 40 }
+        Seen { outcome, navis: ["exe6/megaman".into(), "exe6/protoman".into()], partners: [vec!["exe6/roll".into()], Vec::new()], starts: [None, Some(Starts { form: "exe6/base".into(), emotion: "dark".into(), variant: false })], moment: 40 }
     }
 
     /// What was kept reads back as it was, and only what the folder still lists is written; a file that isn't

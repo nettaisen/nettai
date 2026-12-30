@@ -23,7 +23,8 @@ use nettai_battle::{Battle, Content};
 use nettai_battle::battle::mode;
 use nettai_frontend::game::{Graphics, Enhancements};
 use nettai_frontend::replay::{Info, Outcome, ReadError, Refused, Replay};
-use nettai_content_api::{FormHandle, NaviHandle};
+use nettai_content_api::NaviHandle;
+use nettai_match::build::{Checked, Face};
 use nettai_frontend::viewer::Viewer;
 use nettai_render::figures::{self, Shape};
 use nettai_render::pictures::Image;
@@ -116,10 +117,18 @@ pub struct Seen {
     pub navis: [String; 2],
     /// The others of each side's party, in order, by their keys; none: it brought no party.
     pub partners: [Vec<String>; 2],
-    /// The form each side fought in the longest but the one it began in (a Cross, a soul, a beast); none: it took none.
-    pub forms: [Option<String>; 2],
+    /// What each side's navi starts as, as its build shows it.
+    pub starts: [Option<Starts>; 2],
     /// The tick its still is of: a little after the hardest hit.
     pub moment: u32,
+}
+
+/// The face a build shows its navi with (`Checked::face`), by the form's key; none for a navi without forms: its own.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Starts {
+    pub form: String,
+    pub emotion: String,
+    pub variant: bool,
 }
 
 /// What playing a replay out made: what happened in it, or why it isn't played here.
@@ -129,7 +138,7 @@ pub type Played = Result<Seen, Refused>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FaceOf {
     pub navi: String,
-    pub form: Option<String>,
+    pub starts: Option<Starts>,
     /// Its party's others, behind it.
     pub partners: Vec<String>,
     pub size: Option<(u32, u32)>,
@@ -457,9 +466,13 @@ fn play(path: &Path, content: &Arc<Content>) -> Played {
     let outcome = nettai_frontend::replay::play_out_with(content, &replay, |b| watch.tick(b))?;
     let moment = watch.moment(outcome.ticks as u32);
     let navis = watch.navi.map(|n| n.map(|n| content.defs.navi(n).key.to_string()).unwrap_or_default());
-    let forms = watch.longest().map(|f| f.map(|f| content.defs.form(f).key.to_string()));
+    let sides = nettai_match::binary::read_match(content, &replay.match_bytes).map_err(|e| Refused::BadMatch(e.to_string()))?.sides;
+    let starts = sides.each_ref().map(|side| match Checked::of(content, &replay.head.game, side).face() {
+        Some(Face::Form(form, emotion, variant)) => Some(Starts { form: content.defs.form(form).key.to_string(), emotion, variant }),
+        _ => None,
+    });
     let partners = watch.partners.map(|side| side.unwrap_or_default().into_iter().map(|n| content.defs.navi(n).key.to_string()).collect());
-    Ok(Seen { outcome, navis, partners, forms, moment })
+    Ok(Seen { outcome, navis, partners, starts, moment })
 }
 
 /// What is noted of a replay as it is played out: whose faces its tile has and which moment its still is of.
@@ -469,9 +482,6 @@ struct Watch {
     ticks: Option<u32>,
     navi: [Option<NaviHandle>; 2],
     partners: [Option<Vec<NaviHandle>>; 2],
-    began: [Option<FormHandle>; 2],
-    /// The other forms each side fought in, and for how many ticks.
-    wore: [Vec<(FormHandle, u32)>; 2],
     hp: [Option<u16>; 2],
     /// The hardest hit so far: what it took, and its tick.
     hit: Option<(u16, u32)>,
@@ -487,16 +497,8 @@ impl Watch {
             self.fought.get_or_insert(tick);
         }
         for side in 0..2 {
-            let form = b.stats[side].form;
             self.navi[side].get_or_insert(b.stats[side].navi);
             self.partners[side].get_or_insert_with(|| Cast::others(b, side));
-            let began = *self.began[side].get_or_insert(form);
-            if fighting && form != began {
-                match self.wore[side].iter_mut().find(|(f, _)| *f == form) {
-                    Some((_, ticks)) => *ticks += 1,
-                    None => self.wore[side].push((form, 1)),
-                }
-            }
             // (Between rounds, and as a party's navi leaves the field, there is none to have lost any.)
             let hp = b.player(side as u8).filter(|_| fighting).map(|r| b.objects.get(r).hp);
             if let (Some(was), Some(now)) = (self.hp[side], hp)
@@ -506,10 +508,6 @@ impl Watch {
             }
             self.hp[side] = hp;
         }
-    }
-
-    fn longest(&self) -> [Option<FormHandle>; 2] {
-        [0, 1].map(|side: usize| self.wore[side].iter().max_by_key(|(_, ticks)| *ticks).map(|(form, _)| *form))
     }
 
     /// The tick a still of the replay is of: just after its hardest hit; with none, as its first fight begins.
@@ -537,7 +535,7 @@ fn still_of(path: &Path, of: &StillOf) -> Option<Image> {
 /// A player at a tile's foot (`Artist::draw`), looking in from its side of the tile and slanted at its inner end; where the
 /// game's own faces are shown, those.
 fn face(of: &FaceOf, with: &Artist) -> Option<Image> {
-    let cast = Cast::of_keys(&with.content, &of.navi, of.form.as_deref(), &of.partners);
+    let cast = Cast::of_keys(&with.content, &of.navi, of.starts.as_ref(), &of.partners);
     let (width, height) = of.size.unwrap_or_default();
     let art = with.draw(&cast, of.size.is_some(), Place::Tile(if of.left { MINE } else { THEIRS }), width, height)?;
     // (The game's own are as they are.)

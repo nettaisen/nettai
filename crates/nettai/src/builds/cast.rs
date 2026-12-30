@@ -6,6 +6,7 @@
 use super::party;
 use super::pictures::{DARK, DARK_MEGAMAN, game_face, gathered};
 use super::portraits::{Portraits, Whose};
+use crate::replays::Starts;
 use nettai_battle::kinds::player::emotion_name;
 use nettai_battle::{Battle, Content};
 use nettai_content_api::keys::local;
@@ -53,9 +54,9 @@ impl Cast {
         party.members().iter().enumerate().filter(|&(m, _)| m != party.active as usize).map(|(_, s)| s.navi).collect()
     }
 
-    /// One known by its keys in `content`: the navi, the form it is shown in, and its partners.
-    pub fn of_keys(content: &Content, navi: &str, form: Option<&str>, partners: &[String]) -> Cast {
-        let face = form.map(|key| Face::Form(content.form_by_key(key), String::new(), false));
+    /// One known by its keys in `content`: the navi, what it starts as, and its partners.
+    pub fn of_keys(content: &Content, navi: &str, starts: Option<&Starts>, partners: &[String]) -> Cast {
+        let face = starts.map(|s| Face::Form(content.form_by_key(&s.form), s.emotion.clone(), s.variant));
         Cast { navi: content.navi_by_key(navi), face, partners: partners.iter().map(|key| content.navi_by_key(key)).collect() }
     }
 }

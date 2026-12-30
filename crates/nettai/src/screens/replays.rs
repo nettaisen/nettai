@@ -1191,6 +1191,7 @@ impl Replays {
             by = Rect { x: by.right() - TILE_BUTTON - 8.0, y: by.y + 8.0, w: TILE_BUTTON, h: TILE_BUTTON };
         }
         shell.pick_menu_at(Control::ReplayMenu, 0, by, words, apart);
+        shell.sound.play(Cue::Pick);
         if shell.scale.handheld() {
             let when = path.and_then(|path| self.library.entries.iter().find(|e| e.path == path)).map(|e| played(&shell.i18n, e.when));
             let when = when.map(|w| format!("{}, {}", w.day, w.time)).unwrap_or_default();
@@ -1507,6 +1508,8 @@ impl Replays {
         let Some(w) = &self.watching else { return };
         let rows = w.menu(&shell.ui().global::<ReplaysView>(), self.export.is_some());
         shell.pick_marked(Control::More, 0, &Key::new(Control::More, 0), rows);
+        // (Its key sounds as its button does.)
+        shell.sound.play(Cue::Pick);
     }
 
     /// The export's range's start (or its `end`) set where the viewer is: SET START HERE, SET END HERE, the brackets

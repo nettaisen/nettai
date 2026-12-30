@@ -2016,8 +2016,8 @@ Each is settled unless the user changes it.
     ticks after its form. With no chip left the next chip's button is gone ("just not be visible at all").
 117. **The replays are tiles** (2026-12-29; it replaces the list with a panel beside it). Of ten mockups the user said "build
     J": a grid of stills with both players' faces, each day's first tile under the day's name ("i liked the grouping by
-    date"), and the actions on a line under it. The faces are the Cross, soul or beast each fought in, not the navi ("most
-    people will play megaman"). The still is of the replay's hardest hit. The numbers stand upright in their own column (a
+    date"), and the actions on a line under it. The faces are those of the builds (2026-12-30; until then the Cross, soul or
+    beast each fought in the longest: "you shouldn't show the cross or soul on the replay"). The still is of the replay's hardest hit. The numbers stand upright in their own column (a
     slanted edge that moved them was "awful"). The day is today's or yesterday's word, else the date. The tabs show only
     while the queue holds something; the queue's entries are tiles too, with no days.
 118. **The main menu is over the demo battle** (2026-12-29; it replaces the words beside a boxed reel). Mockup B of the title

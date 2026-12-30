@@ -3804,7 +3804,7 @@ its own, started when it first asks something, and takes what the thread found a
   took 29.6 seconds more, and with all of them kept, 28 to 35 ms in all (load average 217 to 243;
   `NETTAI_PLAY_STATS` says both).
 - *The tiles' pictures* (`screens/replays/tiles.rs`). Playing a replay out also gives what its tile shows
-  (`replays::Seen`): each side's navi, the form it fought in the longest but the one it began in, and the tick of its
+  (`replays::Seen`): each side's navi, what its build starts it as (as the build's own face), and the tick of its
   still, a little after the hardest hit. All of it is kept with the outcome. The UI asks for a tile's still and faces
   as it draws them (`ReplaysView.picture`, `face`), so only those in view are made, the last asked for first and before
   any playing out; each is an empty picture until it comes, and `ReplaysView.pictures` going up has them asked for again.

@@ -994,11 +994,11 @@ mod tests {
             let look = Look { graphics: loaded.graphics.clone(), enhancements, font: loaded.font_in("en"), language: "en" };
             library.still(&entry, 0, seen.moment, &content, look);
             let still = picture(&mut library);
-            eprintln!("{name}: {} ticks played out in {played:.2?}; its still, at {}, in {:.2?}; {:?} {:?}", seen.outcome.ticks, seen.moment, began.elapsed(), seen.navis, seen.forms);
+            eprintln!("{name}: {} ticks played out in {played:.2?}; its still, at {}, in {:.2?}; {:?} {:?}", seen.outcome.ticks, seen.moment, began.elapsed(), seen.navis, seen.starts);
             save(format!("{name}.png"), still);
             for (side, left) in [(0, true), (1, false)] {
                 for (kind, size) in [("art", Some((208, 116))), ("own", None)] {
-                    library.face(FaceOf { navi: seen.navis[side].clone(), form: seen.forms[side].clone(), partners: seen.partners[side].clone(), size, left }, faces.clone());
+                    library.face(FaceOf { navi: seen.navis[side].clone(), starts: seen.starts[side].clone(), partners: seen.partners[side].clone(), size, left }, faces.clone());
                     save(format!("{name}-{side}-{kind}.png"), picture(&mut library));
                 }
             }
