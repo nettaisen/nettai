@@ -194,6 +194,7 @@ pub struct Item {
     /// The key of the number row that presses it (`Player::press_key`), on
     /// the custom screen.
     pub key: Option<u8>,
+    /// The custom screen's alone: a chip sent is used whatever its code.
     pub code: Option<char>,
     pub damage: ShownDamage,
     /// What the navi adds to the next chip's damage, and whether it doubles
@@ -1126,10 +1127,9 @@ impl Deck {
         let left = self.hand(b, side);
         // Pick `k` of the hand, dealt in slot `s`, as the card at `at`.
         let own = |s: usize, k: usize| self.hand_of.0[s].chip.filter(|c| Some(c.id) == hand.ids[k]);
-        let code = |s: usize, k: usize| own(s, k).and_then(|c| code_letter(c.code.0));
         let mixed = |s: usize, k: usize| own(s, k).and(self.hand_of.0[s].mixed);
         let card = |s: usize, k: usize, at: Place| {
-            Item { slot: Some(s as u8), code: code(s, k), mixed: mixed(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
+            Item { slot: Some(s as u8), mixed: mixed(s, k), ..held(b, side, k, Item::new(Kind::Chip, at)) }
         };
         // (Nothing where there is no chip left.)
         // (More than have room at their width share it.)
@@ -1142,7 +1142,7 @@ impl Deck {
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
+            next = Item { slot: Some(s), mixed: mixed(s as usize, k), dim: !fighting, ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
