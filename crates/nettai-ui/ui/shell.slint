@@ -113,6 +113,9 @@ export struct PartyHud {
     right: int,
     switches: int,
     limit: int,
+    // The charged move that is on, by name, where the navi has two to switch between and no partners (`shown` is off;
+    // empty: it has one): either control switches it.
+    charged-move: string,
     left-key: string,
     right-key: string,
     left-pad: PadInput,

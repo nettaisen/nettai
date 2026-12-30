@@ -546,6 +546,12 @@ pub enum RulesHook {
     /// its limit, a member at 0 HP, its refusal's sound). None answering:
     /// it stands.
     SwitchRequested,
+    /// `charge_switch(side, place)`: the player of a side without partners,
+    /// whose navi has two charged shots, asks this tick
+    /// (`PlayerTick::switch_to`) for the one at `place`: 0 its weapons'
+    /// `charge_shot`, 1 their `second_charge_shot`. What comes of it is the
+    /// rules'.
+    ChargeSwitch,
     /// `switch_asked(side, navi, member)`: the navi's input sees its switch
     /// request (the DS's input handler's end, 0x0203C5F6, on a tick that
     /// asks no chip): false takes it no further (the DS's battle mode 6,
@@ -812,6 +818,7 @@ impl RulesHook {
             RulesHook::HpEmptied => "hp_emptied",
             RulesHook::NaviFalling => "navi_falling",
             RulesHook::SwitchRequested => "switch_requested",
+            RulesHook::ChargeSwitch => "charge_switch",
             RulesHook::SwitchAsked => "switch_asked",
             RulesHook::MemberBusy => "member_busy",
             RulesHook::NaviSwitched => "navi_switched",
@@ -850,7 +857,7 @@ impl RulesHook {
         }
     }
 
-    pub const ALL: [RulesHook; 73] = [
+    pub const ALL: [RulesHook; 74] = [
         RulesHook::RoundSetup,
         RulesHook::RoundStart,
         RulesHook::TurnOpened,
@@ -886,6 +893,7 @@ impl RulesHook {
         RulesHook::HpEmptied,
         RulesHook::NaviFalling,
         RulesHook::SwitchRequested,
+        RulesHook::ChargeSwitch,
         RulesHook::SwitchAsked,
         RulesHook::MemberBusy,
         RulesHook::NaviSwitched,

@@ -1047,6 +1047,13 @@ impl<'a> Names<'a> {
         Names::line(&out)
     }
 
+    /// The name of the charged move side `side`'s navi has on, where it has two ([`nettai_frontend::party::charged_move`]).
+    pub fn charged_move(&self, b: &nettai_battle::Battle, side: u8) -> Option<String> {
+        nettai_frontend::party::charged_move(b, side)?;
+        let weapon = b.stats[side as usize & 1].weapons.charge_shot?;
+        Some(self.pick(&b.content.defs.weapon(weapon).key, |s, k| s.text(nettai_render::strings::WEAPONS, k).map(str::to_string)))
+    }
+
     fn told(&self, key: &str, get: impl Fn(&Strings, &str) -> Option<String>) -> Option<String> {
         self.strings.and_then(|s| get(s, key)).or_else(|| get(&self.content.strings, key)).map(|s| Names::passage(&s))
     }

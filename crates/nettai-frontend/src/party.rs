@@ -80,6 +80,15 @@ pub fn view(b: &Battle, side: u8) -> Option<PartyView> {
     Some(PartyView { members, active: party.active, coming, screen, switches: party.switches })
 }
 
+/// The charged move side `side`'s navi has on, by its place (0 its first, 1 its second), where it has two to switch
+/// between (`NaviDef::weapons`' `second_charge_shot`): a navi without partners, whose player's switch asks for the other
+/// (`Player::ask_switch`). None: it has one, or partners.
+pub fn charged_move(b: &Battle, side: u8) -> Option<u8> {
+    let of = side as usize & 1;
+    let second = b.navi(of).weapons.second_charge_shot.filter(|_| !b.party[of].has_partners())?;
+    Some((b.stats[of].weapons.charge_shot == Some(second)) as u8)
+}
+
 /// The party panel's two buttons, left and right, as they follow a side's party.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Panel {

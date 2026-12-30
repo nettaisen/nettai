@@ -847,11 +847,11 @@ impl Watching {
         let game = kit.as_ref().map_or_else(String::new, |k| k.game.clone());
         let pictures = |n| crate::battle::party::pictures_of(shell, kit.as_deref(), n);
         let battle = self.viewer.battle();
-        if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, pictures, Default::default()) {
+        if let Some(hud) = self.parties[shown as usize & 1].hud(battle, &game, shown, None, pictures, Default::default()) {
             view.set_party(hud);
         }
         if self.overlays.inset
-            && let Some(hud) = self.parties[(shown ^ 1) as usize & 1].hud(battle, &game, shown ^ 1, pictures, Default::default())
+            && let Some(hud) = self.parties[(shown ^ 1) as usize & 1].hud(battle, &game, shown ^ 1, None, pictures, Default::default())
         {
             view.set_other_party(hud);
         }

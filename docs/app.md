@@ -324,7 +324,10 @@ word), the left the DS's Y and the right its X. The panel follows the DS's (`par
 2 on the right as a round starts, a switch putting the member that leaves on the button that named the one that came.
 A button with no member does nothing; what the battle refuses (the round's limit, a member at 0 HP) it refuses with
 its own sound. The DS's touch on a button repeats while held; a phone's button here asks once a press, as a key does.
-Practice's dummy on a second pad has no switches. The microphone the DS hears is a button (below). A
+Practice's dummy on a second pad has no switches. **A navi with two charged moves** (EXE4's twelve others, which have
+no partners) switches between them with the same two controls, in the fight: either asks for the one that isn't on
+(`party::charged_move`, the same request). Its name is on the battle's picture under the HP box, to its own player
+alone; with the deck, on one plate in the two switches' place, and on a phone's pad on one button there. The microphone the DS hears is a button (below). A
 replay's viewer shows the parties too (`screens/replays/viewer.rs`, from the battle it shows; on a desktop): the console
 shown's side's on the field's foot at the picture's left, as a battle's, and the other side's over its picture in the
 corner while that is on; a replay's strips name no controls.

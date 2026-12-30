@@ -624,7 +624,8 @@ impl Shell {
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| (self.bindings.key_cap(act).into(), self.bindings.pad_drawn(act, &[])));
         let pictures = |n| party::pictures_of(self, kit.as_deref(), n);
-        b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, pictures, keys);
+        let charged = kit.as_ref().and_then(|kit| crate::games::Names::of(kit.content(), &kit.ready.graphics(self.i18n.code)).charged_move(b.stage.player.battle(), b.viewer));
+        b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, charged, pictures, keys);
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);

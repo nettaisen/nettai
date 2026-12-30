@@ -33,6 +33,7 @@ export enum DeckKind {
     direction,
     switch,
     switches-left,
+    charged-move,
     menu,
     mic,
     description,
@@ -2329,6 +2330,45 @@ export component SwitchPiece inherits Rectangle {
     }
 }
 
+// The switch of a navi with two charged moves, where a party's two are: the one that is on, and its key.
+component ChargedMovePiece inherits Rectangle {
+    in property <DeckItem> item;
+    Plate {
+        cut: 7px;
+        line: root.item.over || root.item.held ? Theme.cursor : Theme.p1;
+        Line {
+            x: 12px;
+            y: 0;
+            width: (hint.visible ? hint.x : parent.width) - self.x - 8px;
+            height: parent.height;
+            text: root.item.text;
+            size: root.height > 32px ? 16px : 14px;
+        }
+
+        hint := KeyHint {
+            x: parent.width - self.width - 12px;
+            y: (parent.height - self.height) / 2;
+            visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
+            size: Nav.pad ? 18px : 16px;
+            key: root.item.key;
+            pad: root.item.pad;
+        }
+    }
+
+    // (Lit as it switches.)
+    pulse := Pulse {
+        seq: root.item.picked;
+        duration: Theme.settle;
+    }
+
+    SideCut {
+        cut: 7px;
+        visible: pulse.v > 0;
+        background: Theme.p1.with-alpha(0.6);
+        opacity: pulse.v;
+    }
+}
+
 // What a chip or a form does, or the navi's word on running, over the field's foot: all of it at once.
 component Description inherits Rectangle {
     in property <DeckItem> item;
@@ -2933,7 +2973,7 @@ export component DeckPiece inherits Rectangle {
     // cards rise more, and a picked one stands up out of the hand.)
     property <bool> card: root.kind == DeckKind.chip && !root.beside;
     property <length> stands: root.card && root.item.picked > 0 ? 8px : 0px;
-    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.switch);
+    property <bool> rises: root.item.focus || (root.item.over && !root.tab && root.kind != DeckKind.next && root.kind != DeckKind.buster && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.switch && root.kind != DeckKind.charged-move);
     // (A card pressed doesn't go down: it is on its way up, picked.)
     property <length> lift: root.item.down && !root.card && root.kind != DeckKind.menu && root.kind != DeckKind.mic && root.kind != DeckKind.direction && root.kind != DeckKind.buster ? 2px : (root.rises ? (root.card ? -6px : -4px) : 0px) - root.stands;
     animate lift {
@@ -2988,6 +3028,9 @@ export component DeckPiece inherits Rectangle {
         item: root.item;
     }
     if root.kind == DeckKind.switch: SwitchPiece {
+        item: root.item;
+    }
+    if root.kind == DeckKind.charged-move: ChargedMovePiece {
         item: root.item;
     }
     if root.kind == DeckKind.custom && root.tab: CustomTab {

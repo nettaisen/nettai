@@ -843,6 +843,11 @@ impl Battle {
         self.call_party(side, RulesHook::SwitchRequested, None, member, None) != Some(Value::Bool(false))
     }
 
+    /// The rules' `charge_switch(side, place)`.
+    pub(crate) fn rules_charge_switch(&mut self, side: u8, place: u8) {
+        self.call_party(side, RulesHook::ChargeSwitch, None, place, None);
+    }
+
     /// The rules' `switch_asked(side, navi, member)`: whether the navi's
     /// switch request goes on (it does when they don't answer).
     pub(crate) fn rules_switch_asked(&mut self, side: u8, navi: ObjectRef, member: u8) -> bool {

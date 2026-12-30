@@ -714,6 +714,7 @@ impl ContentHost for LuauContent {
                             | nettai_content_api::RulesHook::CustomChipTakenBack
                             | nettai_content_api::RulesHook::ButtonTakenBack
                             | nettai_content_api::RulesHook::SwitchRequested
+                            | nettai_content_api::RulesHook::ChargeSwitch
                             | nettai_content_api::RulesHook::MemberBusy
                             | nettai_content_api::RulesHook::SwitchAsked
                             | nettai_content_api::RulesHook::NaviSwitched

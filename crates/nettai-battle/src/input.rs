@@ -235,8 +235,9 @@ pub struct PlayerTick {
     /// `Battle::party`). A request is input, as the buttons are: the DS's
     /// battle packet carries it beside the keys (its +7, the member + 1,
     /// 0x020370C8), and the side's input record keeps it (+8). A side
-    /// without partners has nothing to switch to, and a request of it does
-    /// nothing.
+    /// without partners asks for one of its navi's charged shots, where he
+    /// has two (0 his first, 1 his second: the rules' `charge_switch`), and
+    /// else its request does nothing.
     pub switch_to: Option<u8>,
     /// How loud the player's microphone heard them on this tick: 0 not at
     /// all, 1 to 3 louder and louder ([`PlayerTick::LOUDEST`]). The DS's

@@ -63,7 +63,7 @@
 //! every name one), a navi's variant name's (`variant_long_name`: "Bass
 //! Cross MegaMan"), and a text table's line's (`{ text = "Ⓑ+←CurS",
 //! long_text = "Ⓑ+←: Cursed Shield" }`). Nothing shows another form's
-//! name or a weapon's, so a table has none.
+//! name, so a table has none.
 //!
 //! A game's text tables, key to text that no definition owns, are its
 //! top-level tables that are no collection of its root ([`text_tables`]),
@@ -292,6 +292,11 @@ pub fn check(s: &Strings, defs: &Defs, text_tables: &[String], own: bool) -> Vec
         text(format!("forms.{key}.long_name"), &f.long_name);
         text(format!("forms.{key}.description"), &f.description);
     }
+    if let Some(Table::Text(names)) = s.tables.get(WEAPONS) {
+        for key in names.keys().filter(|k| defs.weapon_by_key(k).is_none()) {
+            unknown.push(format!("{WEAPONS}.{key}: no weapon has this key"));
+        }
+    }
     // (The game's own tables: each a collection of its root, else a text
     // table.)
     let collections = defs.collections();
@@ -338,6 +343,14 @@ pub fn check(s: &Strings, defs: &Defs, text_tables: &[String], own: bool) -> Vec
         for e in &defs.entries {
             if !named(s.entry(&e.collection, e.id()).map(|c| &c.name)) {
                 unknown.push(format!("{}.{}: the content's own language names every entry of the game's collections", e.collection, e.id()));
+            }
+        }
+        for d in defs.navis.iter().filter(|d| d.record.weapons.second_charge_shot.is_some()) {
+            let w = &d.record.weapons;
+            for key in [w.charge_shot, w.second_charge_shot].into_iter().flatten().map(|w| &defs.weapon(w).key) {
+                if s.text(WEAPONS, key).is_none() {
+                    unknown.push(format!("{WEAPONS}.{key}: the content's own language names both charged moves of a navi with two"));
+                }
             }
         }
         for t in text_tables {
@@ -404,6 +417,11 @@ pub fn check_battle_themes(s: &Strings, themes: &[&str], own: bool) -> Vec<Strin
     }
     out
 }
+
+/// The text table that names a game's charged moves, by weapon: those of a
+/// navi with two, whose player sees which one is on
+/// (`nettai_render::strings::WEAPONS`).
+pub const WEAPONS: &str = "weapons";
 
 /// The text table that names a game's emotions a navi can be held in (its
 /// rules' `EmotionRules::holdable`), by name: the app's practice menu

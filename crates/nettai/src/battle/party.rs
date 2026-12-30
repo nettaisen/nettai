@@ -8,6 +8,9 @@
 //! Panel`). A button that names no member does nothing; what the battle refuses (the round's limit, a member at 0 HP)
 //! is its own, with its sound.
 //!
+//! **A navi with two charged moves** and no partners (EXE4's twelve) switches between them with the same two controls:
+//! either asks for the one that isn't on, in the fight, and one button names the one that is.
+//!
 //! **What is shown** is read from the battle each frame through the frontend (`nettai_frontend::party::view`: the
 //! members, their HP, the member on the field, the switches made), with the panel's two buttons and the round's limit,
 //! which the build's rules say (`Overview::switches`, asked once of the side's setup as the battle first shows a
@@ -69,16 +72,21 @@ impl PartyState {
         } else {
             None
         };
-        if let Some(member) = button.and_then(|b| self.panel.member(b)) {
-            player.ask_switch(member);
+        let b = player.battle();
+        // (Its other charged move, only in the fight: on the custom screen the controls may be the hand's.)
+        let fighting = b.round.mode == nettai_battle::battle::mode::FIGHTING;
+        let other = party::charged_move(b, side).filter(|_| fighting).map(|on| on ^ 1);
+        if let Some(place) = button.and_then(|b| self.panel.member(b).or(other)) {
+            player.ask_switch(place);
         }
         held - Buttons::SWITCHES
     }
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
-    /// changed. `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
-    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, game: &str, side: u8, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
-        if let Some(hud) = self.hud(b, game, side, pictures, keys) {
+    /// changed. `charged_move` is the name of the one its navi has on, where it has two (`Names::charged_move`); `pictures`
+    /// gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
+    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, game: &str, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
+        if let Some(hud) = self.hud(b, game, side, charged_move, pictures, keys) {
             shell.set_party(hud);
         }
     }
@@ -86,11 +94,16 @@ impl PartyState {
     /// What is shown of side `side`'s party in `b` this frame (a default, not shown: it has no partners), where it
     /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).
-    pub fn hud(&mut self, b: &nettai_battle::Battle, game: &str, side: u8, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn hud(&mut self, b: &nettai_battle::Battle, game: &str, side: u8, charged_move: Option<String>, pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
         let view = party::view(b, side);
         self.panel.follow(view.as_ref());
         let hud = match &view {
-            None => PartyHud::default(),
+            None if charged_move.is_none() => PartyHud::default(),
+            None => {
+                let [(left_key, left_pad), (right_key, right_pad)] = keys;
+                PartyHud { charged_move: charged_move.unwrap_or_default().into(), left_key, right_key, left_pad, right_pad, ..Default::default() }
+            }
             Some(v) => {
                 let limit = *self.limit.get_or_insert_with(|| limit_of(b, game, side));
                 let place = |m: Option<u8>| m.map_or(-1, |m| m as i32);
@@ -111,6 +124,7 @@ impl PartyState {
                     right_key,
                     left_pad,
                     right_pad,
+                    ..Default::default()
                 }
             }
         };
@@ -126,5 +140,41 @@ impl PartyState {
 fn same(a: &PartyHud, b: &PartyHud) -> bool {
     use slint::Model;
     let members = |h: &PartyHud| h.members.iter().map(|m| (m.hp, m.max_hp)).collect::<Vec<_>>();
-    (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key, &a.left_pad, &a.right_pad) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key, &b.left_pad, &b.right_pad) && members(a) == members(b)
+    a.charged_move == b.charged_move && (a.shown, a.active, a.left, a.right, a.switches, a.limit, &a.left_key, &a.right_key, &a.left_pad, &a.right_pad) == (b.shown, b.active, b.left, b.right, b.switches, b.limit, &b.left_key, &b.right_key, &b.left_pad, &b.right_pad) && members(a) == members(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nettai_battle::input::Keys;
+    use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent, bot_tick};
+
+    /// Either control puts the other of a navi's two charged moves on, a press at a time.
+    #[test]
+    fn either_control_switches_the_charged_move() {
+        let content = nettai_match::testing::exe4_content();
+        let side = format!("navi = \"roll\"\nfolder = [{}]\n", "{ chip = \"cannon\", code = \"A\" },".repeat(30));
+        let m = nettai_match::parse(&content, &format!("game = \"exe4\"\nseed = 7\n[[round]]\n[left]\n{side}[right]\n{side}")).unwrap();
+        let live = LivePlayer::against(nettai_match::Set::of(&content, &m, 7), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+        let mut p = nettai_frontend::Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+        while p.battle().round.mode != nettai_battle::battle::mode::FIGHTING {
+            let input = bot_tick(p.battle(), 0, p.ticks() as u32);
+            if let Some(choice) = input.choice {
+                p.choose(choice);
+            }
+            assert!(p.tick(input.held) && p.ticks() < 3000);
+        }
+        for _ in 0..120 {
+            assert!(p.tick(Keys::empty()));
+        }
+        let mut state = PartyState::default();
+        assert_eq!(party::charged_move(p.battle(), 0), Some(0));
+        for (button, on) in [(Buttons::SWITCH_RIGHT, 1), (Buttons::SWITCH_RIGHT, 0), (Buttons::SWITCH_LEFT, 1), (Buttons::SWITCH_LEFT, 0)] {
+            for held in [button, button, button, Buttons::empty(), Buttons::empty()] {
+                assert_eq!(state.take_switches(&mut p, 0, held), Buttons::empty());
+                assert!(p.tick(Keys::empty()));
+            }
+            assert_eq!(party::charged_move(p.battle(), 0), Some(on), "{button:?}");
+        }
+    }
 }

@@ -1121,6 +1121,116 @@ fn a_switch_request_without_partners_is_nothing() {
     assert_eq!(a.digest(), b.digest());
 }
 
+/// EXE4's other navis have two charged moves, which their player's switch
+/// request picks between in battle (content/exe4/rules/charge_switch): the
+/// charge starts over, a round starts on the first, a rollback plays it the
+/// same, and MegaMan, who has one, has nothing to ask for.
+#[test]
+fn an_exe4_navis_switch_request_puts_his_other_charged_move_on() {
+    use nettai_battle::battle::fight::FIGHTING;
+    use nettai_battle::input::{Keys, PlayerTick};
+    let content = exe4_content();
+    let m = {
+        let mut m = crate::pick::live(&content, "exe4", 3, None).unwrap();
+        m.sides[0].set_navi(&content, crate::ids::navi(&content, "exe4", "roll").unwrap()).unwrap();
+        m
+    };
+    let new = |round: u32| {
+        let mut setup = m.round(&content, round);
+        setup.custom_screen_limit = Some(1);
+        nettai_battle::Battle::new(setup, content.clone())
+    };
+    let mut b = new(7);
+    let weapons = b.navi(0).weapons;
+    let (first, second) = (weapons.charge_shot, weapons.second_charge_shot);
+    assert!(first.is_some() && second.is_some() && first != second);
+    let on = |b: &nettai_battle::Battle| b.stats[0].weapons.charge_shot;
+    let charge = |b: &nettai_battle::Battle| {
+        let a = b.objects.get(b.player(0).unwrap()).actor.unwrap();
+        (b.actors.get(a).charge_shot, b.actors.get(a).charge_counter)
+    };
+    // Before the fight there is nothing to switch.
+    ask_switch(&mut b, 1);
+    assert_eq!(on(&b), first);
+    fight(&mut b);
+    let hold = [PlayerTick::buttons(Keys::B), PlayerTick::default()];
+    for _ in 0..30 {
+        b.tick(&hold, Default::default());
+    }
+    assert!(charge(&b).1 > 1, "it charges");
+    let saved = b.clone();
+    // His second, its charge starting over; asked for again, nothing.
+    let mut asked = hold;
+    asked[0].switch_to = Some(1);
+    b.tick(&asked, Default::default());
+    assert_eq!((on(&b), charge(&b).0), (second, second));
+    assert!(charge(&b).1 <= 1, "the charge starts over");
+    for _ in 0..20 {
+        b.tick(&hold, Default::default());
+    }
+    let going = charge(&b).1;
+    b.tick(&asked, Default::default());
+    assert!(charge(&b).1 > going, "the one that is on goes on charging");
+    assert_eq!(b.switch_inputs, [None; 2], "no party's request");
+    // A rollback to before it, the same ticks again.
+    let mut again = saved;
+    again.tick(&asked, Default::default());
+    for _ in 0..20 {
+        again.tick(&hold, Default::default());
+    }
+    again.tick(&asked, Default::default());
+    assert_eq!(again.digest(), b.digest());
+    // And back to the first.
+    ask_switch(&mut b, 0);
+    assert_eq!((on(&b), charge(&b).0), (first, first));
+    // The next round starts on the first.
+    ask_switch(&mut b, 1);
+    assert_eq!(on(&b), second);
+    assert_eq!(on(&new(8)), first);
+    // MegaMan, side 1's, has one: his requests change nothing.
+    assert_eq!(b.fight.state, FIGHTING);
+    let mut asks = b.clone();
+    asks.tick(&[PlayerTick::default(), PlayerTick { switch_to: Some(1), ..Default::default() }], Default::default());
+    b.tick(&Default::default(), Default::default());
+    assert_eq!(asks.digest(), b.digest());
+}
+
+/// Each of EXE4's other navis fights a battle through, on either side, with
+/// buttons and switches at random (what his content gets wrong panics).
+#[test]
+fn exe4s_other_navis_fight() {
+    use nettai_battle::input::{Keys, PlayerTick};
+    let content = exe4_content();
+    let mut rng = 0x5EEDu32;
+    let mut random = |n: u32| {
+        rng = rng.wrapping_mul(0x41C6_4E6D).wrapping_add(0x3039);
+        (rng >> 16) % n
+    };
+    let navis: Vec<_> = (0..content.defs.navis.len() as u16).map(nettai_content_api::NaviHandle).filter(|&n| !content.navi(n).changes_form()).collect();
+    for (i, &navi) in navis.iter().enumerate() {
+        let mut m = crate::pick::live(&content, "exe4", 3 + i as u32, None).unwrap();
+        m.sides[0].set_navi(&content, navi).unwrap();
+        m.sides[1].set_navi(&content, navis[(i + 1) % navis.len()]).unwrap();
+        let mut setup = m.round(&content, i as u32);
+        setup.custom_screen_limit = Some(1);
+        let mut b = nettai_battle::Battle::new(setup, content.clone());
+        let mut held = [PlayerTick::default(); 2];
+        let mut hurt = false;
+        for t in 0..4000 {
+            for p in &mut held {
+                if t % 8 == 0 {
+                    p.held = Keys::from_bits_truncate(random(1 << 10) as u16) & Keys::BUTTONS;
+                    p.held.set(Keys::B, random(3) != 0);
+                }
+                p.switch_to = (random(90) == 0).then(|| random(2) as u8);
+            }
+            b.tick(&held, Default::default());
+            hurt |= (0..2).any(|s| b.player(s).is_some_and(|r| b.objects.get(r).max_hp == 1000 && b.objects.get(r).hp < 1000));
+        }
+        assert!(hurt, "{i}: nobody was hit");
+    }
+}
+
 /// A switched-in team navi at 0 HP falls back (EXE5's action 0x4C): its
 /// block keeps HP 0, MegaMan comes back with his, and the battle goes on.
 #[test]

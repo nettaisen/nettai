@@ -812,6 +812,9 @@ pub struct FormWeapons {
     pub buster: Option<WeaponHandle>,
     /// The charged shot.
     pub charge_shot: Option<WeaponHandle>,
+    /// The charged shot a player may put in that one's place in battle (a
+    /// navi's: the rules' `charge_switch`).
+    pub second_charge_shot: Option<WeaponHandle>,
     /// The B+Back special.
     pub back_special: Option<WeaponHandle>,
     /// The A-button charge for Null-family chips in Beast forms.
@@ -820,7 +823,7 @@ pub struct FormWeapons {
 
 impl FormWeapons {
     /// The slots' names in a definition's `weapons`.
-    pub const SLOTS: [&'static str; 6] = ["mode9_a", "a_charge", "buster", "charge_shot", "back_special", "alt_a_charge"];
+    pub const SLOTS: [&'static str; 7] = ["mode9_a", "a_charge", "buster", "charge_shot", "second_charge_shot", "back_special", "alt_a_charge"];
 
     /// The slot named `slot`.
     pub fn slot_mut(&mut self, slot: &str) -> Option<&mut Option<WeaponHandle>> {
@@ -829,6 +832,7 @@ impl FormWeapons {
             "a_charge" => &mut self.a_charge,
             "buster" => &mut self.buster,
             "charge_shot" => &mut self.charge_shot,
+            "second_charge_shot" => &mut self.second_charge_shot,
             "back_special" => &mut self.back_special,
             "alt_a_charge" => &mut self.alt_a_charge,
             _ => return None,

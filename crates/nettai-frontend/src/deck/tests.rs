@@ -1518,3 +1518,35 @@ fn a_change_shows_once() {
 fn navi_of(p: &Player) -> nettai_content_api::NaviHandle {
     p.battle().stats[0].navi
 }
+
+/// A navi with two charged moves has their switch on the deck, over nothing
+/// else of it, with the one that is on; a navi with one has none.
+#[test]
+fn a_navis_charged_move() {
+    for room in ROOMS {
+        let content = content_of("exe4");
+        let navi = |navi: &str| {
+            let side = format!("navi = \"{navi}\"\nfolder = [{}]\n", "{ chip = \"cannon\", code = \"A\" },".repeat(30));
+            let m = nettai_match::parse(&content, &format!("game = \"exe4\"\nseed = 7\n[[round]]\n[left]\n{side}[right]\n{side}")).unwrap();
+            let live = LivePlayer::against(nettai_match::Set::of(&content, &m, 7), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9);
+            let mut p = Player::with(nettai_render::Renderer::new(Default::default()), None, None, Box::new(live));
+            p.set_deck(Some(room));
+            until(&mut p, "the custom screen", chooses);
+            p
+        };
+        let on = |p: &Player| p.deck_items().iter().find(|i| i.kind == Kind::ChargedMove).map(|i| i.value);
+        assert_eq!(on(&navi("megaman")), None, "{room:?}");
+        let mut p = navi("roll");
+        assert_eq!(on(&p), Some(0), "{room:?}");
+        apart(&p.deck_items(), room);
+        click(&mut p, Target::Slot(OK_SLOT));
+        until(&mut p, "the fight", fights);
+        apart(&p.deck_items(), room);
+        // (The fight's first tick takes none.)
+        (0..8).for_each(|_| assert!(p.tick(Keys::empty())));
+        for place in [1, 0] {
+            p.ask_switch(place);
+            until(&mut p, "the switch", |p| on(p) == Some(place as i32));
+        }
+    }
+}

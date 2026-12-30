@@ -2610,5 +2610,40 @@ mod tests {
         let got: Vec<(&Wrong, Option<&str>)> = checked.problems.iter().map(|p| (&p.what, p.field.as_deref())).collect();
         assert_eq!(got, [(&Wrong::NotTaken, Some("navicust_programs"))]);
     }
-}
 
+    /// EXE4's twelve other navis: a build of each is ready, neither light
+    /// nor dark, at 1000 HP, and takes neither a NaviCust nor a patch card
+    /// (docs/design/exe4-navis.md §9).
+    #[test]
+    fn exe4s_other_navis_take_no_navicust_and_no_patch_cards() {
+        let content = exe4_content();
+        let builds = Builds::of(&content, "exe4").unwrap();
+        let megaman = crate::first_navi(&content, "exe4").unwrap();
+        let others: Vec<_> = (0..content.defs.navis.len() as u16).map(NaviHandle).filter(|&n| n != megaman).collect();
+        assert!(!others.is_empty());
+        let entry = |field: &str, name: &str| ids::entry(&content, "exe4", field, name).unwrap();
+        let (program, card) = (entry("navicust_programs", "undershirt"), entry(facts::PATCH_CARDS, "017_custom2"));
+        for navi in others {
+            let mut side = builds.new_build(&content, "redsun").unwrap();
+            builds.set_navi(&content, &mut side, navi).unwrap();
+            assert!(builds.choices_of(&content, &side).is_empty());
+            let mut checked = Checked::of(&content, "exe4", &side);
+            assert_eq!(checked.problems, Vec::new());
+            assert_eq!(checked.overview(&content, &side).unwrap().hp, Stat { base: 1000, value: 1000 });
+            let number = |n: i64| Fact::Value(Value::Int(n));
+            let placed = Fact::Record(vec![
+                ("program", Fact::Value(Value::Def(Registry::Entry, program.0))),
+                ("color", Fact::Name(program_colors(&content, program)[0])),
+                ("x", number(2)),
+                ("y", number(2)),
+                ("rotation", number(0)),
+                ("compressed", Fact::Value(Value::Bool(false))),
+            ]);
+            side.set_fact(&content, "navicust_programs", &[placed]).unwrap();
+            let card = Fact::Record(vec![("card", Fact::Value(Value::Def(Registry::Entry, card.0))), ("slot", Fact::Value(Value::Int(0)))]);
+            side.set_fact(&content, facts::PATCH_CARDS, &[card]).unwrap();
+            let got: Vec<_> = Checked::of(&content, "exe4", &side).problems.into_iter().map(|p| (p.what, p.field.unwrap())).collect();
+            assert_eq!(got, [(Wrong::NotTaken, "navicust_programs".to_string()), (Wrong::NotTaken, facts::PATCH_CARDS.to_string())]);
+        }
+    }
+}

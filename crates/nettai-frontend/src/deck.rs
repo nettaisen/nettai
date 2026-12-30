@@ -162,6 +162,9 @@ pub enum Kind {
     Switch(u8),
     /// The round's switches left, the two's together, under them.
     SwitchesLeft,
+    /// The switch of a navi with two charged moves, in the party's two
+    /// switches' place: its `value` the one that is on, by its place.
+    ChargedMove,
     Menu,
     /// Blows into the player's microphone, where the game hears one
     /// (`crate::breath`): its `value` the level so far, `on` as it blows.
@@ -793,6 +796,11 @@ impl Deck {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
             }
             out.push(Item::new(Kind::SwitchesLeft, places.switches_left));
+        }
+        if let Some(on) = crate::party::charged_move(b, side).filter(|_| !covered && !bare) {
+            let [first, second] = places.switches;
+            let place = Place::new(first.x, first.y, second.right() - first.x, first.h);
+            out.push(Item { value: on as i32, ..Item::new(Kind::ChargedMove, place) });
         }
         let gauge = b.gauge_for(side) as i32;
         // (Once the round is decided it stays as it is.)

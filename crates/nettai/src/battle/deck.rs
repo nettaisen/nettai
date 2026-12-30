@@ -496,6 +496,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Me => Some(0),
             Kind::Foe => Some(1),
             Kind::Switch(k) => Some(2 + k as usize),
+            // (In the switches' place: no battle has both.)
+            Kind::ChargedMove => Some(2),
             // (The turn over the gauge.)
             Kind::Gauge => Some(4),
             Kind::Clock => Some(5),
@@ -562,6 +564,8 @@ fn press_of(item: &Item) -> Option<Press> {
         Kind::Mic => Some(Press::Key(13)),
         // (The switches' bits: `Buttons::SWITCHES`.)
         Kind::Switch(k) => Some(Press::Key(14 + k)),
+        // (Either switches it.)
+        Kind::ChargedMove => Some(Press::Key(15)),
         _ if !item.keys.is_empty() => Some(Press::Key(item.keys.bits().trailing_zeros() as u8)),
         _ => None,
     }
@@ -637,7 +641,7 @@ impl DeckState {
         }
         // (Upright a description has the notice's place.)
         let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
-        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_))));
+        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove)));
         view.set_notice_x(notice.x);
         view.set_notice_y(notice.y);
         view.set_notice_width(notice.w);
@@ -1231,6 +1235,14 @@ impl DeckState {
             Kind::SwitchesLeft => {
                 (out.picked, out.uses) = (made.party.switches, made.party.limit);
                 DeckKind::SwitchesLeft
+            }
+            Kind::ChargedMove => {
+                (out.text, out.picked) = (made.party.charged_move.clone(), i.value);
+                // (A replay's is nobody's.)
+                if !made.party.right_key.is_empty() || made.party.right_pad != Default::default() {
+                    hint(&mut out, Acts::SWITCH_RIGHT);
+                }
+                DeckKind::ChargedMove
             }
             Kind::Menu => DeckKind::Menu,
             Kind::Mic => {

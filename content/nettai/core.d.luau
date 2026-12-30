@@ -3020,6 +3020,9 @@ export type RulesSpec = {
         -- A side's party (`battle.party`): its player asks this tick to switch to `member`, before the request goes
         -- into the side's input record: false refuses it (the rules play the refusal's sound). None: it stands.
         switch_requested: ((side: number, member: number) -> boolean?)?,
+        -- The player of a side without partners, whose navi has two charged shots, asks this tick for the one at
+        -- `place`: 0 its weapons' `charge_shot`, 1 their `second_charge_shot`.
+        charge_switch: ((side: number, place: number) -> ())?,
         -- The navi's input sees its switch request (on a tick that asks no chip): false takes it no further. None:
         -- the framework's in-battle switch request follows.
         switch_asked: ((side: number, navi: Object, member: number) -> boolean?)?,
@@ -3485,6 +3488,8 @@ export type RunMessage = {
 export type FormWeapons = {
     buster: Weapon?,
     charge_shot: Weapon?,
+    -- The charged shot a player may put in that one's place in battle (a navi's; the rules' `charge_switch`).
+    second_charge_shot: Weapon?,
     back_special: Weapon?,
     a_charge: Weapon?,
     alt_a_charge: Weapon?,
@@ -4445,6 +4450,7 @@ declare extern type RulesListening with
     hp_emptied: boolean
     navi_falling: boolean
     switch_requested: boolean
+    charge_switch: boolean
     switch_asked: boolean
     member_busy: boolean
     navi_switched: boolean

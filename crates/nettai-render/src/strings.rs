@@ -18,6 +18,10 @@ use std::collections::BTreeSet;
 /// in the lettering font (docs/design/text-rendering.md §12).
 pub const LETTERING: &str = "lettering";
 
+/// The game's text table of its charged moves' names, by weapon: a navi
+/// with two shows which one is on (`second_charge_shot`).
+pub const WEAPONS: &str = "weapons";
+
 /// A string, and whether it is a translation (another language's than the
 /// content's own, whose shape the battle doesn't count).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +138,21 @@ impl<'a> DisplayText<'a> {
         let given = self.language.and_then(|s| s.text(LETTERING, key));
         let own = content.strings.text(LETTERING, key);
         self.pick(given, own, || format!("{LETTERING}.{key}")).map(|s| s.text)
+    }
+
+    /// The name of side `side`'s navi's charged move that is on, where he
+    /// has two to switch between (none: he has one; its key when no table
+    /// names it).
+    pub fn charged_move<'b>(&self, b: &'b nettai_battle::Battle, side: u8) -> Option<&'b str>
+    where
+        'a: 'b,
+    {
+        let side = side as usize & 1;
+        b.navi(side).weapons.second_charge_shot?;
+        let key = b.content.defs.weapon(b.stats[side].weapons.charge_shot?).key.as_str();
+        let given = self.language.and_then(|s| s.text(WEAPONS, key));
+        let own = b.content.strings.text(WEAPONS, key);
+        Some(self.pick(given, own, || format!("{WEAPONS}.{key}")).map_or(key, |s| s.text))
     }
 
     /// What the frames showed that the language's table lacks, since the

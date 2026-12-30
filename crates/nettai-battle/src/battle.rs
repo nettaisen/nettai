@@ -2100,11 +2100,21 @@ impl Battle {
     /// a member of the side's party other than none, which the side's
     /// rules may refuse (`switch_requested`: the panel's limit and a member
     /// at 0 HP). Once the battle is over the record keeps what it had.
+    ///
+    /// The request of a side without partners is for one of its navi's
+    /// charged shots, where he has two: the rules' (`charge_switch`), and
+    /// never in the record.
     fn read_switch_requests(&mut self, input: &[PlayerTick; 2]) {
         if self.is_battle_over() {
             return;
         }
         for side in 0..2u8 {
+            if let (Some(place @ 0..2), false) = (input[side as usize].switch_to, self.party[side as usize].has_partners())
+                && self.navi(side as usize).weapons.second_charge_shot.is_some()
+            {
+                self.rules_charge_switch(side, place);
+                continue;
+            }
             let party = &self.party[side as usize];
             let asked = input[side as usize].switch_to.filter(|&m| party.has_partners() && party.member(m).is_some());
             self.switch_inputs[side as usize] = match asked {

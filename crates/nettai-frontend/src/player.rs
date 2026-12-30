@@ -319,6 +319,8 @@ impl Player {
     /// is made is the battle's (its rules refuse one past the round's limit,
     /// or to a member at 0 HP). A host maps its own controls to a member
     /// (EXE5 DS's X and Y, its panel's two buttons: [`crate::party::Panel`]).
+    /// A navi without partners but with two charged moves switches them so:
+    /// 0 is its first, 1 its second ([`crate::party::charged_move`]).
     pub fn ask_switch(&mut self, member: u8) {
         self.switch = Some(member);
     }

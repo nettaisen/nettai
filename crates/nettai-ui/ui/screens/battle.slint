@@ -343,9 +343,11 @@ export component PartyStrip inherits Rectangle {
 }
 
 // One of a phone's two switch buttons: a button of the pad (its bit, 14 the left, 15 the right) with the member it
-// names; held, drawn so.
+// names; held, drawn so. The right one alone, wider, is the switch of a navi with two charged moves, with the one that
+// is on (`text`).
 component SwitchKey inherits Rectangle {
     in property <int> button;
+    in property <string> text;
     in property <int> at;
     PadKey {
         button: root.button;
@@ -358,6 +360,19 @@ component SwitchKey inherits Rectangle {
         height: parent.height - 12px;
         there: root.at >= 0;
         member: Shell.party.members[root.at];
+    }
+
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.text;
+        color: Theme.text;
+        font-family: Theme.body;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
     }
 }
 
@@ -412,9 +427,10 @@ component TouchPad inherits Rectangle {
     Rectangle {
         y: menu.height + 12px;
         height: 64px;
-        visible: Shell.party.shown;
+        visible: Shell.party.shown || Shell.party.charged-move != "";
         SwitchKey {
             x: 0;
+            visible: Shell.party.shown;
             width: (parent.width - 16px) / 3;
             button: 14;
             at: Shell.party.left;
@@ -424,15 +440,17 @@ component TouchPad inherits Rectangle {
         Pips {
             x: (parent.width - self.width) / 2;
             y: (64px - self.height) / 2;
+            visible: Shell.party.shown;
             made: Shell.party.switches;
             limit: Shell.party.limit;
         }
 
         SwitchKey {
             x: parent.width - self.width;
-            width: (parent.width - 16px) / 3;
+            width: (parent.width - 16px) * (Shell.party.shown ? 1 : 2) / 3;
             button: 15;
-            at: Shell.party.right;
+            at: Shell.party.shown ? Shell.party.right : -1;
+            text: Shell.party.charged-move;
         }
     }
 
@@ -441,7 +459,7 @@ component TouchPad inherits Rectangle {
     // 12 over them the directions' square at the left and A and B at the right; 12 over those L and R. A phone too
     // short for them at that size has them smaller, all but SELECT and START, in proportion (`scale`), so none is
     // over another; what the room has to spare is between them and MENU.
-    property <length> top: menu.height + 12px + (Shell.party.shown ? 64px + 12px : 0px);
+    property <length> top: menu.height + 12px + (Shell.party.shown || Shell.party.charged-move != "" ? 64px + 12px : 0px);
     property <length> foot: 44px;
     property <float> scale: clamp((root.height - root.top - root.foot - 24px) / 266px, 0.5, 1);
     property <length> key: 70px * root.scale;

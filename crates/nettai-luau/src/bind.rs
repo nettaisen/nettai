@@ -5082,11 +5082,11 @@ pub fn hook_args(lua: &Lua, call: HookCall, bound: &Bound) -> mlua::Result<mlua:
             LuaValue::Integer(mlua::Integer::from(side)),
             place.map_or(LuaValue::Nil, |k| LuaValue::Integer(mlua::Integer::from(k))),
         ],
-        // A party's hooks: the side, the navi where they have one, then the
-        // member and the mood.
+        // A party's hooks and the charged shot's switch: the side, the navi
+        // where they have one, then the member (the shot's place) and the mood.
         HookCall::Rules {
             side,
-            hook: RulesHook::SwitchRequested | RulesHook::MemberBusy | RulesHook::SwitchAsked | RulesHook::NaviSwitched,
+            hook: RulesHook::SwitchRequested | RulesHook::ChargeSwitch | RulesHook::MemberBusy | RulesHook::SwitchAsked | RulesHook::NaviSwitched,
             navi,
             member,
             mood,
