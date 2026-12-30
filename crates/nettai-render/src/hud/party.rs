@@ -1,10 +1,10 @@
 //! A party battle's partners in the original's own picture (nettai's: the GBA has no party battle, and the DS shows its
 //! party on its other screen): under the emotion window a smaller one for each partner, its HP under it as the HP under
-//! an object is, and after the last a column with a light for each switch the round allows, dark once it is made. (Not beside the
-//! emotion window: the "????" of a trap set and "COUNTER HIT!" are there. And no lower than it must be: a navi in the
-//! back row has its chips' icons there.)
+//! an object is, and their top border, over them all, in as many lights as the round allows switches, each dark once
+//! one is made. (Not beside the emotion window: the "????" of a trap set and "COUNTER HIT!" are there. And no lower than
+//! it must be: a navi in the back row has its chips' icons there.)
 //!
-//! With the sharp HUD the HP is in the numbers' font, as every other number is.
+//! With the sharp HUD the HP is in the numbers' font and the windows' borders are shapes, as the rest of the HUD's.
 //!
 //! A host asks for it ([`HudState::party`]) with what the battle doesn't hold: which member each of its two switches
 //! names, and how many the rules allow. Without that nothing here is drawn, and the picture is the original's.
@@ -39,8 +39,10 @@ const STEP: i32 = 25;
 /// The windows' row, a row under the emotion window; their numbers', over their last two.
 const WINDOWS_Y: i32 = EMOTION_WINDOW_Y + 17;
 const NUMBERS_Y: i32 = WINDOWS_Y + 14;
-/// The lights' column, and the most of them: the DS's panel has five.
-const LIGHTS_WIDTH: usize = 9;
+/// The lights' rows, from the one over the windows' first: their outline's, two of light, their outline's; and the most
+/// lights: the DS's panel has five.
+const LIGHTS_HEIGHT: usize = 4;
+const LIGHTS_Y: i32 = WINDOWS_Y - 1;
 const MOST: usize = 5;
 /// The window: its columns, and the row from which its right end slants, as the emotion window's does.
 const WIDTH: usize = 24;
@@ -71,10 +73,8 @@ const fn rgb(r: u16, g: u16, b: u16) -> u16 {
     r >> 3 | g >> 3 << 5 | b >> 3 << 10
 }
 
-/// The lights' colors: the box's edge and inside (the HP box's), a light's top, middle and foot, and a dark one.
-const LIGHTS: Palette = [
-    0, WHITE, rgb(57, 82, 107), rgb(255, 247, 165), rgb(255, 206, 49), rgb(222, 140, 16), rgb(41, 66, 82), 0, 0, 0, 0, 0, 0, 0, 0, 0,
-];
+/// The lights' colors: their outline (the digits'), a light's two rows, and a dark one.
+const LIGHTS: Palette = [0, DARK, rgb(255, 247, 165), rgb(255, 206, 49), rgb(74, 82, 99), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// A picture of whole tiles, a palette index a pixel.
 struct Canvas {
@@ -115,9 +115,23 @@ fn recolor(p: Palette, f: impl Fn([u32; 3]) -> [u32; 3]) -> Palette {
     })
 }
 
-/// A partner's window: its face as far as it fits (`white`: white all over), in a border of the face's own; and the
-/// color of its palette that is the white.
-fn window(face: &Tiles, ground: Option<u8>, white: bool) -> (Canvas, usize) {
+/// The border of a partner's window as shapes, with the sharp HUD: a line a pixel wide all round, the corner cut at 45
+/// degrees, its inner edge there through the corners of the face's steps, as the emotion window's frame is drawn.
+static BORDER: std::sync::LazyLock<nettai_assets::shapes::Drawing> = std::sync::LazyLock::new(|| {
+    border("M0 0 H24 V8.5 L16.5 16 H0 Z M1 1 V15 H16 L23 8 V1 Z")
+});
+
+/// The same under the lights, which are its top.
+static BORDER_LIT: std::sync::LazyLock<nettai_assets::shapes::Drawing> = std::sync::LazyLock::new(|| border("M0 3 H1 V15 H16 L23 8 V3 H24 V8.5 L16.5 16 H0 Z"));
+
+fn border(path: &str) -> nettai_assets::shapes::Drawing {
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 16\"><path d=\"{path}\" fill-rule=\"evenodd\" fill=\"#000000\" data-color=\"1\"/></svg>");
+    nettai_assets::shapes::from_svg(&svg).expect("the border's drawing reads")
+}
+
+/// A partner's window: its face as far as it fits (`white`: white all over), in a border of the face's own (`bare`:
+/// none, for [`BORDER`] to go over); and the colors of its palette that are the white and the border.
+fn window(face: &Tiles, ground: Option<u8>, white: bool, bare: bool) -> (Canvas, usize, usize) {
     let pixel = |x: usize, y: usize| face.pixels.get(Canvas::at(32, x, y)).copied().unwrap_or(0);
     let edge = pixel(20, 0);
     // (As far left as the face reaches: a link navi's may leave its window's ground at its right.)
@@ -129,10 +143,10 @@ fn window(face: &Tiles, ground: Option<u8>, white: bool) -> (Canvas, usize) {
         let right = WIDTH - 1 - y.saturating_sub(SLANT);
         for x in 0..=right {
             let border = x == 0 || x == right || y == 0 || y == 15;
-            c.put(x, y, if border { edge } else if white { blank } else { pixel(crop + x, y) });
+            c.put(x, y, if border { if bare { 0 } else { edge } } else if white { blank } else { pixel(crop + x, y) });
         }
     }
-    (c, blank as usize)
+    (c, blank as usize, edge as usize)
 }
 
 /// `hp` in the small digits with their outline, and its width.
@@ -172,41 +186,52 @@ fn sharp_number(hp: u16, ink: u16, (x, y): (i32, i32), text: &TextSink) -> Optio
     Some(TextItem::fitted(Fitted { glyphs, set, fill: vec![ink], rim: Some(DARK), shadow: None, face: Face::Digits, ids: Vec::new(), across }, rect))
 }
 
-/// The column of `limit` lights, `left` of them on, from its foot up (none: the round allows no switch).
-fn lights(left: usize, limit: usize) -> Option<Canvas> {
-    let (left, limit) = (left.min(MOST), limit.min(MOST));
-    // (As tall as the windows; five are too many for that, two rows each and one between.)
-    let (height, light) = match limit {
-        0 => return None,
-        1..=3 => (16, 3),
-        4 => (16, 2),
-        _ => (18, 2),
-    };
-    let mut c = Canvas::new(LIGHTS_WIDTH, height);
-    for y in 0..height {
-        for x in 0..LIGHTS_WIDTH {
-            c.put(x, y, if x == 0 || x == LIGHTS_WIDTH - 1 || y == 0 || y == height - 1 { 1 } else { 2 });
-        }
+/// The `limit` lights, `left` of them on, side by side in their outline over windows `width` across (none: the round
+/// allows no switch).
+fn lights(left: usize, limit: usize, width: usize) -> Option<Canvas> {
+    let limit = limit.min(MOST);
+    if limit == 0 {
+        return None;
     }
-    let top = (height - (limit * (light + 1) - 1)) / 2;
+    let mut c = Canvas::new(width, LIGHTS_HEIGHT);
+    (0..LIGHTS_HEIGHT).for_each(|y| (0..width).for_each(|x| c.put(x, y, 1)));
+    // (The columns inside the outline, and one more for the gap after the last.)
+    let at = |k: usize| 1 + k * (width - 1) / limit;
     for k in 0..limit {
-        for y in 0..light {
-            for x in 0..LIGHTS_WIDTH - 4 {
-                let lit = if y == light - 1 { 5 } else if y == 0 || x == 0 { 3 } else { 4 };
-                c.put(2 + x, top + k * (light + 1) + y, if k >= limit - left { lit } else { 6 });
+        for x in at(k)..at(k + 1) - 1 {
+            for y in [1, 2] {
+                c.put(x, y, if k < left { 1 + y as u8 } else { 4 });
             }
         }
     }
     Some(c)
 }
 
+/// A picture `width` across, facing as `seat` does (its tiles, the blank ones past its width too, flip whole).
+fn flipped(p: SpritePart<'_>, width: usize, seat: Seat) -> SpritePart<'_> {
+    if !seat.mirrored() {
+        return p;
+    }
+    SpritePart { hflip: true, x: p.x - (width.next_multiple_of(8) - width) as i32, ..p }
+}
+
 /// Queue what `tabs` says of the party of `seat`'s side: its windows from `x` on, the HUD's left edge. What the text
 /// layer draws of it is given back.
 pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, state: &HudState, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), text: &TextSink, out: &mut Vec<SpritePart<'a>>) -> Vec<TextItem> {
-    let mut items = Vec::new();
+    // (The borders, then the numbers over them.)
+    let (mut items, mut numbers) = (Vec::new(), Vec::new());
+    let shapes = text.draws_shapes();
     let side = seat.side as usize & 1;
     let party = &b.party[side];
     let left = tabs.limit.map(|l| l.saturating_sub(party.switches));
+    // (Over the windows, so before them.)
+    let windows = tabs.members.iter().rposition(Option::is_some).map_or(0, |k| k + 1);
+    let width = (STEP as usize * windows).saturating_sub(1);
+    let lit = tabs.limit.zip(left).filter(|_| windows > 0).and_then(|(limit, left)| lights(left as usize, limit as usize, width));
+    let frame = if lit.is_some() { &*BORDER_LIT } else { &*BORDER };
+    if let Some(lights) = lit {
+        out.extend(lights.part(made, LIGHTS, seat.x(x + FIRST, width as i32), LIGHTS_Y).map(|p| flipped(p, width, seat)));
+    }
     // (While the emotion window blinks back to the navi before, the window that has that navi now has the one after.)
     let blinks = state.navi_face.before.filter(|_| state.navi_face.flash).zip(state.navi_face.navi);
     for (k, member) in tabs.members.into_iter().enumerate() {
@@ -217,7 +242,7 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
         let place = (seat.x(at + WIDTH as i32 + 1 - width, width), NUMBERS_Y);
         let ink = if stats.hp == 0 { DIM } else { WHITE };
         match sharp_number(stats.hp, ink, place, text) {
-            Some(item) => items.push(item),
+            Some(item) => numbers.push(item),
             None => {
                 let mut colors = [DARK; 16];
                 (colors[0], colors[1]) = (0, ink);
@@ -226,7 +251,7 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
         }
         let Some((face, palette, ground)) = face_of(b, graphics, shown) else { continue };
         let white = tabs.coming == Some(m) && b.round.frames & 4 == 0;
-        let (window, blank) = window(face, ground, white);
+        let (window, blank, edge) = window(face, ground, white, shapes);
         let palette = if stats.hp == 0 {
             recolor(palette, |[r, g, b]| [(3 * r + 6 * g + b) * 6 / 100; 3])
         } else if white {
@@ -236,12 +261,13 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, sta
         } else {
             palette
         };
+        if shapes {
+            let border = crate::shapes::drawn(frame, |_, _| palette[edge & 15], (seat.mirrored(), false), None);
+            items.push(crate::shapes::item(border, (seat.x(at, WIDTH as i32), WINDOWS_Y), (WIDTH as i32, 16)));
+        }
         out.extend(window.part(made, palette, seat.x(at, WIDTH as i32), WINDOWS_Y).map(|p| SpritePart { hflip: seat.mirrored(), ..p }));
     }
-    if let Some(column) = tabs.limit.zip(left).and_then(|(limit, left)| lights(left as usize, limit as usize)) {
-        let windows = tabs.members.iter().rposition(Option::is_some).map_or(0, |k| k as i32 + 1);
-        out.extend(column.part(made, LIGHTS, seat.x(x + FIRST + STEP * windows + 1, LIGHTS_WIDTH as i32), WINDOWS_Y));
-    }
+    items.append(&mut numbers);
     items
 }
 
@@ -266,22 +292,37 @@ mod tests {
         (0..height).map(|y| (0..width).map(|x| c.pixels[Canvas::at(c.width, x, y)]).collect()).collect()
     }
 
-    /// The lights that are on are the switches left, the column's lowest, up to the five a round can allow; none
-    /// allowed, no column.
+    /// The lights that are on are the switches left, the first ones, up to the five a round can allow, each apart from
+    /// the next and all in their outline, over one window or two; none allowed, no lights.
     #[test]
     fn a_light_a_switch_left() {
-        for limit in 1..=MOST {
+        for (width, limit) in [WIDTH, 2 * WIDTH + 1].into_iter().flat_map(|w| (1..=MOST).map(move |l| (w, l))) {
             for left in 0..=limit {
-                let c = lights(left, limit).unwrap();
-                let height = if limit == MOST { 18 } else { 16 };
-                let column: Vec<u8> = rows((c, LIGHTS_WIDTH), height).iter().map(|row| row[4]).collect();
-                // (A light's foot, or a dark one's; each apart from the next and from the frame.)
-                let lit: Vec<bool> = (1..height).filter(|&y| column[y] == 2 && column[y - 1] > 2).map(|y| column[y - 1] == 5).collect();
-                assert_eq!(lit, (0..limit).map(|k| k >= limit - left).collect::<Vec<_>>(), "{left} of {limit}");
-                assert_eq!((column[1], column[height - 2]), (2, 2));
+                let rows = rows((lights(left, limit, width).unwrap(), width), LIGHTS_HEIGHT);
+                assert!(rows[0].iter().chain(&rows[3]).all(|&c| c == 1) && rows.iter().all(|r| r[0] == 1 && r[width - 1] == 1));
+                for (y, on) in [(1, 2), (2, 3)] {
+                    let runs: Vec<&[u8]> = rows[y].split(|&c| c == 1).filter(|r| !r.is_empty()).collect();
+                    assert_eq!(runs.iter().map(|r| r[0] == on).collect::<Vec<_>>(), (0..limit).map(|k| k < left).collect::<Vec<_>>(), "{left} of {limit}");
+                    let long = |f: fn(usize, usize) -> usize| runs.iter().map(|r| r.len()).reduce(f).unwrap();
+                    assert!(long(usize::max) - long(usize::min) <= 1);
+                }
             }
         }
-        assert!(lights(0, 0).is_none());
+        assert!(lights(0, 0, WIDTH).is_none());
+    }
+
+    /// The border drawn as shapes covers the pixels the window leaves to it, wholly but along the slant, which crosses its own.
+    #[test]
+    fn the_border_is_where_the_windows_was() {
+        let covered = crate::shapes::coverage(&BORDER);
+        let face = Tiles { pixels: vec![3; 8 * Tiles::TILE] };
+        let bare = rows((window(&face, None, false, true).0, WIDTH), 16);
+        let whole = rows((window(&face, None, false, false).0, WIDTH), 16);
+        // (The slant's pixels, and those inside it that its inner edge touches.)
+        let slanted = |x: usize, y: usize| y >= SLANT && x + y >= 30;
+        for (y, x) in (0..16).flat_map(|y| (0..WIDTH).map(move |x| (y, x))).filter(|&(y, x)| !slanted(x, y)) {
+            assert_eq!(covered[y * WIDTH + x], whole[y][x] != 0 && bare[y][x] == 0, "{x}, {y}");
+        }
     }
 
     /// Every digit has its outline all round, within its number's width.

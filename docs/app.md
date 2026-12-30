@@ -326,11 +326,10 @@ alone; with the deck, on one plate in the two switches' place, and on a phone's 
 **In the game's own picture** (`nettai_render::hud::PartyTabs`, crates/nettai-render/src/hud/party.rs): in Classic (no
 battle deck), whatever the graphics (the user: "classic should always show it, not sharp hud"), the partners are drawn in
 the 240 by 160 picture as the game would, the left switch's and then the right's, each a small emotion window under the
-navi's with its HP under it, and after them a column with a light for each switch the round allows (up to five), dark
-from the top as they are made. With Sharp HUD the HP is in the numbers' font, as the HUD's other numbers are. (The user:
-"could you mock up what a navi switcher would look like if it was really in the game?", and of the mockups C, then for
-the lights E3, upright (G1), a row of them being "so long"; the nearest thing in EXE5 is a Liberation Mission's Order
-Points gauge.) A partner on its way in blinks white, one at 0 HP is gray, and all are dark with no switch left. They
+navi's with its HP under it; their top border, over them all, is a light for each switch the round allows (up to
+five), dark from the end as they are made. With Sharp HUD the HP is in the numbers' font and the windows' borders are shapes, as the rest of the HUD's. (The user:
+"could you mock up what a navi switcher would look like if it was really in the game?", and of the mockups C. The lights were a framed column first: "the bar looks so out of place"; then of the ones
+without a frame K1, the border itself lit, "with maybe more of a border on the top and sides".) A partner on its way in blinks white, one at 0 HP is gray, and all are dark with no switch left. They
 trade places as the emotion window's navi changes, blink and all, so their panel doesn't take a switch as soon as it is
 asked, as the deck's does (`party::Tabs`). They go when the emotion window does. (They were beside it first, over the
 "????" of a trap set: the user, "maybe then the party picker should go below the emotion window so it doesn't cover up
