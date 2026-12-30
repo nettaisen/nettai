@@ -1051,9 +1051,9 @@ impl<'a> Names<'a> {
     /// ([`nettai_frontend::party::charged_move`]).
     pub fn moves(&self, b: &nettai_battle::Battle, side: u8) -> [Option<String>; 2] {
         let of = side as usize & 1;
-        let (has, on) = (&b.navi(of).weapons, &b.stats[of].weapons);
+        let on = &b.stats[of].weapons;
         let charged = nettai_frontend::party::charged_move(b, side).and(on.charge_shot);
-        let special = has.second_back_special.filter(|_| charged.is_some()).and(on.back_special);
+        let special = nettai_frontend::party::back_special(b, side).and(on.back_special);
         [charged, special].map(|w| Some(self.pick(&b.content.defs.weapon(w?).key, |s, k| s.text(nettai_render::strings::WEAPONS, k).map(str::to_string))))
     }
 

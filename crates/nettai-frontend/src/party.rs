@@ -90,6 +90,14 @@ pub fn charged_move(b: &Battle, side: u8) -> Option<u8> {
     Some((b.stats[of].weapons.charge_shot == Some(second)) as u8)
 }
 
+/// The B+Back special he has on, likewise, where he has two of them besides (`second_back_special`).
+pub fn back_special(b: &Battle, side: u8) -> Option<u8> {
+    charged_move(b, side)?;
+    let of = side as usize & 1;
+    let second = b.navi(of).weapons.second_back_special?;
+    Some((b.stats[of].weapons.back_special == Some(second)) as u8)
+}
+
 /// The party panel's two buttons, left and right, as they follow a side's party.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Panel {

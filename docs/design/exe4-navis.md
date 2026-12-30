@@ -486,7 +486,9 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
   nothing with no obstacle on the field, and JunkMan's own junk is none.
 - **To settle by play:** ProtoMan's WideSwrd, NumberMan's balls and AquaMan's water guns, and every other number marked ours.
 - **WindMan's wind** is B+Left's alone, on and off, and Y turns it around: it pulls (EXE4.5's スイコミ) until he does,
-  then pushes (its トップウ). It stays so for the round, and his
+  then pushes (its トップウ). (EXE4.5's two commands, 0x08023AE6 and 0x08023B36: each ends the other's wind and
+  starts its own at once, does nothing while its own blows, and takes 0xB00 of a gauge of the side's; neither turns
+  the wind off.) It stays so for the round, and his
   player is shown which is on under his charged move. It ends after 300 ticks and with him, which is ours: the original's
   charged moves start it, wait on it, and it blows until his next. His recordings are of a ROM patched not to.
 - **FireMan's flames** run EXE4's five panels (EXE4.5's three).

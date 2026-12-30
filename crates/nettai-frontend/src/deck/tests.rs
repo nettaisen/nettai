@@ -1537,12 +1537,17 @@ fn a_navis_charged_move() {
         let on = |p: &Player| p.deck_items().iter().find(|i| i.kind == Kind::ChargedMove).map(|i| i.value);
         assert_eq!(on(&navi("megaman")), None, "{room:?}");
         // (WindMan's wind's switch beside it.)
-        let special = |p: &Player| p.deck_items().iter().any(|i| i.kind == Kind::BackSpecial);
-        let windman = navi("windman");
-        assert!(special(&windman) && on(&windman) == Some(0), "{room:?}");
+        let special = |p: &Player| p.deck_items().iter().find(|i| i.kind == Kind::BackSpecial).map(|i| i.value);
+        let mut windman = navi("windman");
+        assert_eq!((special(&windman), on(&windman)), (Some(0), Some(0)), "{room:?}");
         apart(&windman.deck_items(), room);
+        // (The app draws the deck again where an item changed.)
+        for place in [1, 0] {
+            windman.ask_switch(2);
+            until(&mut windman, "the wind's switch", |p| special(p) == Some(place));
+        }
         let mut p = navi("roll");
-        assert!(!special(&p), "{room:?}");
+        assert_eq!(special(&p), None, "{room:?}");
         assert_eq!(on(&p), Some(0), "{room:?}");
         apart(&p.deck_items(), room);
         click(&mut p, Target::Slot(OK_SLOT));

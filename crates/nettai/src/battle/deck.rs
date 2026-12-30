@@ -1248,7 +1248,7 @@ impl DeckState {
                 DeckKind::ChargedMove
             }
             Kind::BackSpecial => {
-                out.text = made.party.back_special.clone();
+                (out.text, out.picked) = (made.party.back_special.clone(), i.value);
                 if !made.party.left_key.is_empty() || made.party.left_pad != Default::default() {
                     hint(&mut out, Acts::SWITCH_LEFT);
                 }
