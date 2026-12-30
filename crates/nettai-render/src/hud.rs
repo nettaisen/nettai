@@ -963,15 +963,14 @@ pub fn draw<'a>(
 
     // The charged move that is on, to the player of a navi with two
     // (nettai's own: `second_charge_shot`): in the 8x16 font, in the HP
-    // box's plain colors, under the box where the emotion window is (no
-    // such navi has a face), and gone with it.
+    // box's plain colors, under the emotion window, and gone with it.
     let charged_move = text.strings.charged_move(b, local).filter(|_| pieces.own && !state.was_over && !hide_mugshot && !result_started(b));
     if let Some(words) = charged_move {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let glyphs = fonts::cell_glyphs(hud, words).0;
         let cells = if text.takes(words, Role::FittedCell) { fonts::box_cells(text, words, glyphs.len(), Role::FittedCell) } else { glyphs.len() };
         let x = seat.x(shift + CHARGED_MOVE_X, 8 * cells as i32);
-        fonts::layer_text(text, Plane::Hud, layer, hud, words, &glyphs, cells, &hud.hp_palettes[0], (x, EMOTION_WINDOW_Y), (Role::FittedCell, Align::Left));
+        fonts::layer_text(text, Plane::Hud, layer, hud, words, &glyphs, cells, &hud.hp_palettes[0], (x, EMOTION_WINDOW_Y + 16), (Role::FittedCell, Align::Left));
     }
 
     // "????" beside the mugshot while the local side has a defensive chip
@@ -997,19 +996,17 @@ pub fn draw<'a>(
             }
             keep_to(seat, anchor, (&mut *layer, &mut *scratch), list, text);
             let x = seat.x(8 * column, 32);
-            // (Under the charged move's name, whose row it is.)
-            let row = if side == local && charged_move.is_some() { 4 } else { 2 };
             // With the sharp text the marks as a telop draws a hidden chip's
             // name: the text layer's cell role in the palette's face and
             // shadow (the user: "the ???? trap font should use the telop
             // font").
             if text.takes("????", Role::Cell) {
-                text.push(Plane::Hud, TextItem::new("????", Role::Cell, Rect::new(x, 8 * row, 32, 16), pal[1], Some(pal[2])));
+                text.push(Plane::Hud, TextItem::new("????", Role::Cell, Rect::new(x, 16, 32, 16), pal[1], Some(pal[2])));
                 continue;
             }
             for i in 0..8i32 {
                 let e = MapEntry { tile: hud.first_tile + 2 * HIDDEN_GLYPH as u16 + (i / 4) as u16, hflip: false, vflip: false, palette: 13 };
-                put_px(layer, hud, pal, e, x + 8 * (i % 4), 8 * (row + i / 4));
+                put_px(layer, hud, pal, e, x + 8 * (i % 4), 16 + 8 * (i / 4));
             }
         }
     }
@@ -1870,9 +1867,10 @@ fn mugshot_parts<'a>(
     // (The face's place and the box's.)
     let at = (seat.x(x, 32), seat.x(x + 32, 16));
     // A link navi's own face, its definition's (MegaMan's, the navi that
-    // changes form, is his form's): in its second palette in Full Synchro.
+    // changes form, is his form's, and so is that of one its game drew none
+    // of, EXE4's others: MegaMan's): in its second palette in Full Synchro.
     let navi = b.content.navi(stats.navi);
-    if !navi.changes_form() {
+    if !navi.changes_form() && navi.mugshot.is_some() {
         let Some((tiles, palettes, number)) = crate::lookups::navi_face(graphics, &b.content, stats.navi, problems) else { return (items, None) };
         let full_synchro = live && emotion_role(b, side as u8) == Some(EmotionRole::FullSynchro);
         let pal = window_faded(b, screen_layer, side as u8, palettes.get(full_synchro as usize).or(palettes.first()).copied().unwrap_or_default());

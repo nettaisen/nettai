@@ -286,7 +286,7 @@ pub fn mugshot<'a>(graphics: &Graphics<'a>, c: &Content, id: MugshotId, problems
 }
 
 /// A link navi's own face (its definition's mugshot; none for a navi its
-/// game drew none of, EXE4's others than MegaMan): the picture and its
+/// game drew none of, EXE4's others than MegaMan, whose window shows his): the picture and its
 /// palettes (the second Full Synchro's).
 pub fn navi_face<'a>(graphics: &Graphics<'a>, c: &Content, navi: NaviHandle, problems: &mut Problems) -> Option<(&'a Tiles, &'a [Palette], u8)> {
     let picture = graphics.mugshot(c.navi(navi).mugshot?);
