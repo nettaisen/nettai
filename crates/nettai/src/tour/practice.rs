@@ -288,7 +288,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
             shot(add, "practice-menu-settings-end", lang, size, Differs::Unheld, false);
             // (Enhanced, the game's own layout, at once behind the menu; its Controls have the mouse's switch.)
             add(SETTLE, focus(Control::MenuSetStyle, 0));
-            for action in [Action::Confirm, Action::Up, Action::Confirm] {
+            for action in [Action::Confirm, Action::Down, Action::Confirm] {
                 add(SETTLE, act(action));
             }
             shot(add, "practice-menu-settings-enhanced", lang, size, Differs::Unheld, false);

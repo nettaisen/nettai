@@ -1,4 +1,4 @@
-// The battle styles' cards (docs/design/app-ui.md §6): Original, Enhanced and Modern, each with the game's own custom
+// The battle styles' cards (docs/design/app-ui.md §6): Modern, Enhanced and Original, each with the game's own custom
 // screen as that style draws it. The first start has them (style.slint), and Settings (settings.slint).
 
 import { Theme, I18n } from "../theme.slint";
@@ -16,7 +16,7 @@ export struct StylePicture {
 
 // What the cards show: src/screens/style.rs's `Cards` sets these.
 export global StyleView {
-    // Original, Enhanced, Modern.
+    // Modern, Enhanced, Original.
     in property <[StylePicture]> pictures;
     // The window a card is a small view of.
     out property <length> view-width: Theme.phone ? 390px : Theme.sideways ? 844px : 1280px;
@@ -79,15 +79,18 @@ export component StyleCard inherits Rectangle {
     in property <Control> nav: Control.style-card;
     // The style chosen, whose card is marked; none (the first start's): the card under the cursor is.
     in property <int> chosen: -1;
+    // Small, in a row of settings: the view over the name alone.
+    in property <bool> small;
+    property <bool> beside: Theme.phone && !root.small;
     property <bool> lit: root.chosen < 0 ? hit.focused : root.chosen == root.index;
     in property <int> index;
     in property <string> name;
     in property <string> says;
     // Upright the view is at the left, as tall as the card; else over the words, as wide.
-    out property <length> view-width: Theme.phone ? (root.height - 2px) * (StyleView.view-width / StyleView.view-height) : root.width - 2px;
-    property <length> view-height: Theme.phone ? root.height - 2px : root.view-width * (StyleView.view-height / StyleView.view-width);
-    property <length> pad: Theme.handheld ? 14px : 20px;
-    property <length> text-x: Theme.phone ? root.view-width + 1px + root.pad : root.pad;
+    out property <length> view-width: root.beside ? (root.height - 2px) * (StyleView.view-width / StyleView.view-height) : root.width - 2px;
+    property <length> view-height: root.beside ? root.height - 2px : root.view-width * (StyleView.view-height / StyleView.view-width);
+    property <length> pad: root.small ? (Theme.phone ? 4px : 10px) : Theme.handheld ? 14px : 20px;
+    property <length> text-x: root.beside ? root.view-width + 1px + root.pad : root.pad;
     background: hit.has-hover || hit.focused ? Theme.raised : Theme.panel;
     border-width: 1px;
     border-color: root.lit ? Theme.cursor : Theme.line;
@@ -97,21 +100,22 @@ export component StyleCard inherits Rectangle {
         width: root.view-width;
         height: root.view-height;
         picture: StyleView.pictures[root.index];
-        deck: root.index == 2;
+        deck: root.index == 0;
     }
 
     title := Text {
         x: root.text-x;
-        y: Theme.phone ? (root.height - self.height - 6px - words.height) / 2 : root.view-height + root.pad * 0.8;
+        y: root.small ? root.view-height + (root.height - root.view-height - self.height) / 2 : root.beside ? (root.height - self.height - 6px - words.height) / 2 : root.view-height + root.pad * 0.8;
         text: I18n.upper(root.name);
         color: root.chosen == root.index ? Theme.cursor : Theme.text;
         font-family: Theme.display;
-        font-size: Theme.handheld ? 18px : 22px;
+        font-size: root.small ? (Theme.phone ? 11px : 14px) : Theme.handheld ? 18px : 22px;
         font-weight: Theme.display-bold;
-        letter-spacing: 0.8px;
+        letter-spacing: root.small && Theme.phone ? 0px : 0.8px;
     }
 
     words := Text {
+        visible: !root.small;
         x: root.text-x;
         y: title.y + title.height + 6px;
         width: root.width - self.x - root.pad;

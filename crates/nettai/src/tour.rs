@@ -420,6 +420,8 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
         // (`style`: what the first start asks alone.)
         Ok("style") => {
             add(SETTLE * 3, Box::new(|_, app, _| app.borrow_mut().go_now(ScreenId::Style)));
+            // (Its pictures drawn, whatever else the computer does.)
+            add(SETTLE, Box::new(|_, _, tour| tour.wait_until(|app| slint::Model::row_count(&app.shell.ui().global::<nettai_ui::StyleView>().get_pictures()) == 3)));
             return shot(&mut add, "style", Pair::First);
         }
         Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, handheld(size)),

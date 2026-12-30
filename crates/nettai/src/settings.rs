@@ -64,17 +64,17 @@ const PERSPECTIVE: bool = !cfg!(target_family = "wasm");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Style {
-    /// The game's own screens, as it draws them.
-    Original,
-    /// The game's own screens, drawn sharp, in the frame they have.
-    Enhanced,
     /// The battle deck, with every enhancement and the 5DS-style music.
     Modern,
+    /// The game's own screens, drawn sharp, in the frame they have.
+    Enhanced,
+    /// The game's own screens, as it draws them.
+    Original,
 }
 
 impl Style {
     /// As they are offered.
-    pub const ALL: [Style; 3] = [Style::Original, Style::Enhanced, Style::Modern];
+    pub const ALL: [Style; 3] = [Style::Modern, Style::Enhanced, Style::Original];
 
     /// Battles are played on the battle deck (docs/design/battle-deck.md): the cards and the buttons round the picture,
     /// always there. Else on the game's own screens, over the picture.

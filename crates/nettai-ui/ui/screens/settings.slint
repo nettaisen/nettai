@@ -30,11 +30,11 @@ export global SettingsView {
     in property <bool> reduce-motion;
     in property <bool> check-updates;
     // The battle style chosen, and what each is called and is, in their order (settings.rs's `Style::ALL`).
-    in property <int> style: 2;
+    in property <int> style: 0;
     out property <[BattleStyle]> styles: [
-        { name: @tr("Original"), says: @tr("Original layout and graphics.") },
-        { name: @tr("Enhanced"), says: @tr("Original layout, sharp graphics.") },
         { name: @tr("Modern"), says: Theme.has-perspective ? @tr("New layout, sharp graphics and perspective view.") : @tr("New layout, sharp graphics.") },
+        { name: @tr("Enhanced"), says: @tr("Original layout, sharp graphics.") },
+        { name: @tr("Original"), says: @tr("Original layout and graphics.") },
     ];
     in property <int> music;
     in property <int> effects;
@@ -141,37 +141,48 @@ export component SettingLabel inherits Rectangle {
     }
 }
 
-// The battle style: the first start's cards, the chosen one marked; side by side, and on a phone one under the other.
+// The battle style: the first start's cards, small, side by side where the rows' controls are, the chosen one marked and
+// what it is under them.
 component StyleCards inherits Rectangle {
-    property <length> gap: Theme.handheld ? 10px : 16px;
-    property <length> card-width: Theme.phone ? root.width : (root.width - 2 * root.gap) / 3;
-    property <length> card-height: Theme.phone ? 132px : root.card-width * (StyleView.view-height / StyleView.view-width) + (Theme.sideways ? 116px : 108px);
-    property <length> shown: Theme.phone ? (root.card-height - 2px) * (StyleView.view-width / StyleView.view-height) : root.card-width - 2px;
-    height: label.height + (Theme.phone ? 3 * root.card-height + 2 * root.gap : root.card-height) + 8px;
+    in property <length> control-x;
+    property <length> gap: Theme.phone ? 8px : 12px;
+    property <length> card-width: min(168px, (root.width - root.control-x - 2 * root.gap) / 3);
+    property <length> card-height: root.card-width * (StyleView.view-height / StyleView.view-width) + (Theme.phone ? 28px : 34px);
+    property <length> shown: root.card-width - 2px;
+    height: 4px + root.card-height + 6px + says.height + 8px;
     init => {
         StyleView.shown-width = root.shown;
     }
     changed shown => {
         StyleView.shown-width = root.shown;
     }
-    label := SettingLabel {
+    SettingLabel {
+        y: 0;
         width: root.width;
         label: @tr("Battle style");
-        row-height: 40px;
-        control-x: root.width;
+        control-x: root.control-x;
         control-width: 0px;
     }
 
     for card[i] in SettingsView.styles: StyleCard {
-        x: Theme.phone ? 0px : i * (root.card-width + root.gap);
-        y: label.height + (Theme.phone ? i * (root.card-height + root.gap) : 0px);
+        x: root.control-x + i * (root.card-width + root.gap);
+        y: 4px;
         width: root.card-width;
         height: root.card-height;
         nav: Control.set-style;
         chosen: SettingsView.style;
+        small: true;
         index: i;
         name: card.name;
-        says: card.says;
+    }
+
+    says := Note {
+        x: root.control-x;
+        y: 4px + root.card-height + 6px;
+        width: root.width - root.control-x;
+        height: self.preferred-height;
+        text: SettingsView.styles[SettingsView.style].says;
+        wrap: word-wrap;
     }
 }
 
@@ -260,7 +271,9 @@ export component SettingsRows inherits VerticalLayout {
         }
     }
 
-    if !root.battle: StyleCards { }
+    if !root.battle: StyleCards {
+        control-x: root.control-x;
+    }
 
     GroupTitle {
         text: I18n.upper(@tr("Video"));

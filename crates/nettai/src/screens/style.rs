@@ -51,7 +51,7 @@ impl Screen for Style {
     fn show(&mut self, shell: &mut Shell) {
         shell.lock_game(true);
         self.cards.forget();
-        // (Modern, the last of them.)
+        // (Modern, the first of them.)
         shell.nav.focus(Control::StyleCard, BattleStyle::Modern as i32);
     }
 

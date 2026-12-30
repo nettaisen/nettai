@@ -2292,15 +2292,15 @@ Each is in the mockups under the same name.
 
 ### Battle style
 Asked once, when the first game has loaded and before the menu, until the settings have one: CHOOSE YOUR BATTLE STYLE over
-three cards, each the button itself (the user: "original, enhanced, modern"), in the order Settings lists them:
+three cards, each the button itself (the user: "you should reverse it so modern is first"), in the order Settings lists them:
 
-| | Original | Enhanced | Modern |
+| | Modern | Enhanced | Original |
 |---|---|---|---|
-| Battle layout | the game's own | the game's own | the battle deck |
-| Sharp text, sharp HUD, smooth motion, HD chip art | – | on | on |
-| Fills the window | – | – | on |
-| Perspective view (not in the browser, nor upright) | – | – | on |
-| 5DS-style music | – | – | on |
+| Battle layout | the battle deck | the game's own | the game's own |
+| Sharp text, sharp HUD, smooth motion, HD chip art | on | on | – |
+| Fills the window | on | – | – |
+| Perspective view (not in the browser, nor upright) | on | – | – |
+| 5DS-style music | on | – | – |
 
 None of these is a setting of its own any more. The words under a card are short and plain. Its picture is the window in
 small, at the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
@@ -2760,7 +2760,7 @@ The mockups show no screen for this; it is decided here.
 
 ### Settings
 One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language;
-Check for updates; Battle style, the first start's three cards, the chosen one marked, one under the other on a phone; a battle's
+Check for updates; Battle style, the first start's three cards, small and by name alone, the chosen one marked and what it is under them; a battle's
 menu has a list of the three instead), Video (Picture size, UI scale, Full screen, Reduce
 motion), Audio (Music, Sound
 effects), Online (Input delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with all that presses
