@@ -448,19 +448,27 @@ Every normal command is the buster; MetalMan's has the parameter 0x10 (a breakin
 | AquaMan | buster | shot 0x52 | — | EXE4.5, operated mode |
 | WoodMan | buster | wood tower | — | EXE4.5, operated mode, his chip |
 
-- **The charge is a choice where a navi has two** (the user, 2026-12-29: "there should be an option to switch the charge
-  shot right?"). EXE4.5 has it: a menu screen (0x0803C390) cycles the navi's command among the three and saves it
-  (NaviStats +0x38; a second pick at +0x39), and the battle takes the move and its charge time from it. Here it is part
-  of the build, set before the battle, the table's charge first:
+- **Every navi has two charged moves, and X or Y switches between them in battle** (the user, 2026-12-29: "can't you use
+  x and y to change the move like 5ds party battle?"). Holding B charges the one that is on. A switch starts the charge
+  over; it is input, as the party's switch request is. A round starts on the first. The move's name shows to its own
+  player alone. (EXE4.5's own way: a menu puts one of the navi's three commands on L (NaviStats +0x39) and one on R
+  (+0x38), and in battle L or R orders it.)
 
-  | Navi | Charge | Or |
-  |---|---|---|
-  | Roll | arrow | Barrier (10 HP), charge 180 |
-  | MetalMan | blade, charge 60 | fist, charge 120 |
-  | JunkMan | press | Poltrgst, both charge 90 |
-  | WoodMan | wood tower, charge 70 | leaves, charge 80 |
+  | Navi | First | Second | The second's numbers |
+  |---|---|---|---|
+  | Roll | arrow 0x2D | Barrier (10 HP) | EXE4.5: charge 180 |
+  | GutsMan | quake 0x44 | punch 0x45 | ours |
+  | WindMan | tornados 0x42 | prop bombs 0x41 | ours (the first's too) |
+  | SearchMan | shots 0x3C | seek bombs 0x3B | ours |
+  | FireMan | flamethrower 0x4B | fire tower 0x4C | ours |
+  | ThunderMan | lightning 0x56 | balls 0x57 | ours |
+  | ProtoMan | LongSwrd | WideSwrd | ours |
+  | NumberMan | dice 0x50 | number balls 0x4E | ours |
+  | MetalMan | blade 0x66 | fist 0x68 | EXE4.5: charge 120, 90–210 |
+  | JunkMan | press 0x6F | Poltrgst | EXE4.5: charge 90, 60–140 |
+  | AquaMan | shot 0x52 | water gun 0x54 | ours |
+  | WoodMan | wood tower 0x6B | leaves 0x6C | EXE4.5: charge 80, 10–50 |
 
-  The other navis' second commands take no charge (the shields, the guard, the machine gun, the wind): no choice.
 - **Damage** is EXE4.5's by the Attack level, **charge times** EXE4.5's against MegaMan's 60, scaled to EXE4's.
 - **The machine gun on six presses** is GutsSoul's input (0x0800BE50); EXE4.5 gives him it as a command.
 - **Left out:** EXE4.5's shield for five navis (a filler for navis without a second move: in EXE4 it is a NaviCust
@@ -584,13 +592,15 @@ Both are incomplete in the ROM.
 Porting either would mean building a player navi from a story enemy's AI, with invented hooks and no deleted
 banner.
 
-## 9. Open questions for the user
+## 9. Decided (the user, 2026-12-29)
 
-1. **The button table (§4.3).** Each row's B, charged and B+Left.
-2. **The emotion window for a navi.** The ROM has no face. Options: hide the window for navis, or draw MegaMan's (what
-   the ROM would do, to confirm by recording).
-3. **Elements.** Give FireMan, ThunderMan, AquaMan and WoodMan their enemy records' elements, or keep the player
-   path's null?
-4. **NaviCust and patch cards for navis.** Allow them, as the ROM's block allows, or not?
-5. **Port the decoders as AI** (§6.2)? It gives frame-exact verification and an AI opponent per navi, at the cost of
-   twelve small state machines.
+1. **The buttons:** §4.3, with X and Y.
+2. **NaviCust and patch cards:** none for these navis.
+3. **Elements:** FireMan fire, ThunderMan elec, AquaMan aqua, WoodMan wood (their enemy records').
+4. **Stats:** EXE4's own; EXE4.5's only where EXE4 has none (the moves' damage and charge times).
+5. **Emotions:** the rules hold for them, as in EXE4.5, whose emotion routine (0x0800FCD8) and mood setters are EXE4's
+   code: worried, normal and Full Synchro, but no anger (0x0800D0FC and EXE4's 0x0800C560: MegaMan alone). EXE4.5's
+   emotion window (0x08015640) is EXE4's too, with MegaMan's and the souls' faces alone, so the window is hidden for
+   them. No Double Soul, dark chips or dark soul.
+
+Open: whether to port the decoders as AI (§6.2).
