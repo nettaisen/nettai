@@ -33,9 +33,8 @@ pub struct PartyTabs {
 /// The tiles a side's party makes in a frame: two windows, their HP, the lights.
 pub(super) const TILES: usize = 5;
 
-/// Where the first window is, from the HUD's left edge, and from one to the next.
+/// Where the first window is, from the HUD's left edge; the next is right beside it.
 const FIRST: i32 = 2;
-const STEP: i32 = 25;
 /// The windows' row, a row under the emotion window; their numbers', over their last two.
 const WINDOWS_Y: i32 = EMOTION_WINDOW_Y + 17;
 const NUMBERS_Y: i32 = WINDOWS_Y + 14;
@@ -207,14 +206,6 @@ fn lights(left: usize, limit: usize, width: usize) -> Option<Canvas> {
     Some(c)
 }
 
-/// A picture `width` across, facing as `seat` does (its tiles, the blank ones past its width too, flip whole).
-fn flipped(p: SpritePart<'_>, width: usize, seat: Seat) -> SpritePart<'_> {
-    if !seat.mirrored() {
-        return p;
-    }
-    SpritePart { hflip: true, x: p.x - (width.next_multiple_of(8) - width) as i32, ..p }
-}
-
 /// Queue what `tabs` says of the party of `seat`'s side: its windows from `x` on, the HUD's left edge. What the text
 /// layer draws of it is given back.
 pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, made: &'a MadeTiles, tabs: &PartyTabs, (x, seat): (i32, Seat), text: &TextSink, out: &mut Vec<SpritePart<'a>>) -> Vec<TextItem> {
@@ -226,15 +217,15 @@ pub(super) fn draw<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, mad
     let left = tabs.limit.map(|l| l.saturating_sub(party.switches));
     // (Over the windows, so before them.)
     let windows = tabs.members.iter().rposition(Option::is_some).map_or(0, |k| k + 1);
-    let width = (STEP as usize * windows).saturating_sub(1);
+    let width = WIDTH * windows;
     let lit = tabs.limit.zip(left).filter(|_| windows > 0).and_then(|(limit, left)| lights(left as usize, limit as usize, width));
     let frame = if lit.is_some() { &*BORDER_LIT } else { &*BORDER };
     if let Some(lights) = lit {
-        out.extend(lights.part(made, LIGHTS, seat.x(x + FIRST, width as i32), LIGHTS_Y).map(|p| flipped(p, width, seat)));
+        out.extend(lights.part(made, LIGHTS, seat.x(x + FIRST, width as i32), LIGHTS_Y).map(|p| SpritePart { hflip: seat.mirrored(), ..p }));
     }
     for (k, member) in tabs.members.into_iter().enumerate() {
         let Some((m, stats)) = member.and_then(|m| Some((m, party.member(m)?))) else { continue };
-        let at = x + FIRST + STEP * k as i32;
+        let at = x + FIRST + (WIDTH * k) as i32;
         let width = 6 * stats.hp.to_string().len() as i32 + 1;
         let place = (seat.x(at + WIDTH as i32 + 1 - width, width), NUMBERS_Y);
         let ink = if stats.hp == 0 { DIM } else { WHITE };
@@ -293,7 +284,7 @@ mod tests {
     /// the next and all in their outline, over one window or two; none allowed, no lights.
     #[test]
     fn a_light_a_switch_left() {
-        for (width, limit) in [WIDTH, 2 * WIDTH + 1].into_iter().flat_map(|w| (1..=MOST).map(move |l| (w, l))) {
+        for (width, limit) in [WIDTH, 2 * WIDTH].into_iter().flat_map(|w| (1..=MOST).map(move |l| (w, l))) {
             for left in 0..=limit {
                 let rows = rows((lights(left, limit, width).unwrap(), width), LIGHTS_HEIGHT);
                 assert!(rows[0].iter().chain(&rows[3]).all(|&c| c == 1) && rows.iter().all(|r| r[0] == 1 && r[width - 1] == 1));
