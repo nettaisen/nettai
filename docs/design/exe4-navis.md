@@ -657,7 +657,7 @@ Open: whether to port the decoders as AI (§6.2).
 - **The charge switch:** a navi's `weapons` name `charge_shot` (the first) and `second_charge_shot`,
   and WindMan's `back_special` (the fan) and `second_back_special` (the wind). The player's request
   is the party's (`PlayerTick::switch_to`: 0 or 1 a move, X's; 2 what the navi's Y does, the other move but for
-  WindMan, whose special it switches; its player hears a beep), and `rules/charge_switch.luau` says what it does: in the fight and
+  WindMan, whose special it switches; its player hears EXE4's soul change), and `rules/charge_switch.luau` says what it does: in the fight and
   on the custom screens, not while a chip dims the battle. A request on the fight's first tick is not taken.
 - **The charge's glow** stands where the table at 0x080E2274 puts it, by navi (`charge_glow`).
 - **The assets** §7 lists, with 10-29 and 10-3C, which it missed: `compat/assets.toml`, by the object that loads each.

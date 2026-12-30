@@ -1219,6 +1219,8 @@ impl DeckState {
             }
             Kind::Switch(k) => {
                 let at = if k == 0 { made.party.left } else { made.party.right };
+                // (Lit as it names another.)
+                out.picked = at;
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
                     Some(m) => {
                         let navi = nettai_frontend::party::view(b, side).and_then(|v| Some(v.members.get(usize::try_from(at).ok()?)?.navi));
