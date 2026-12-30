@@ -126,3 +126,18 @@ fn searchman_charges_shots_and_seek_bombs() {
         assert_eq!(hp(&b, side), before, "side {side} hides from the buster");
     }
 }
+
+/// His flames reach along the row and go out as he is hit; his tower goes around the panel two ahead of him.
+#[test]
+fn fireman_charges_his_flamethrower_and_a_tower() {
+    for side in 0..2 {
+        let mut b = against("fireman", side, (2, 2), (5, 2));
+        let d = damage(&b, side, 30, 30);
+        assert_eq!(charged(&mut b, side, 0, 160), [d], "side {side}'s flamethrower");
+        let mut b = against("fireman", side, (3, 2), (5, 1));
+        let d = damage(&b, side, 40, 20);
+        assert_eq!(charged(&mut b, side, 1, 160).first(), Some(&d), "side {side}'s tower");
+        let mut b = against("fireman", side, (3, 2), (5, 2));
+        assert!(charged(&mut b, side, 1, 60).is_empty(), "side {side}'s tower leaves its middle");
+    }
+}
