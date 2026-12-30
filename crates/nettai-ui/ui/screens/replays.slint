@@ -11,7 +11,7 @@ import { Shell, Page, PadButton, Picture } from "../shell.slint";
 import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
 import { DialogFrame } from "@tayne/dialogs.slint";
 import { Arrive } from "../motion.slint";
-import { BuildSheet, BuildOverview } from "../build.slint";
+import { BuildPair } from "../build.slint";
 import { InputDisplay } from "../inputs.slint";
 import { DeckView, DeckLayer, DeckRoom, OtherDeck } from "../deck.slint";
 
@@ -133,8 +133,6 @@ export global ReplaysView {
     // left, the other's at the right.
     in property <bool> builds-open;
     in property <bool> builds-shown;
-    in property <BuildSheet> left-build;
-    in property <BuildSheet> right-build;
     // The input display is on (both players' buttons over the picture: the console shown's player's over the
     // other's), and the buttons each holds (the GBA's bits).
     in property <bool> inputs;
@@ -1732,79 +1730,38 @@ export component ReplaysScreen inherits Rectangle {
     }
 }
 
-// Both builds over the viewer, while BUILDS is on: the console shown's player's over the picture's left side, the
-// other's over its right, as a match shows them, each the narrow sheet a player's panel in a match is, in the
-// color of its side of the picture (the shown console's is red, at the left). On a phone they are one under the
-// other in a page that scrolls. They end 12 over the transport, which stays uncovered (docs/design/app-ui.md
-// §2.95: its ⋯ is how BUILDS is unchecked), as do the header (Back) and the footer: on a desktop 12 under the
-// header to 12 over the transport (the page's body ends 24 over the footer, the transport 108 tall at its foot; in
-// the export mode, 12 over its options, 108 tall and 12 over the transport); on
-// a phone over the picture, from the header to 12 over the transport (under the picture: the body's 16, the
-// picture's 28 over it and 12 under it). They are a scope of their own (`builds.`): each sheet is a control, and a
-// press or a click on them or between them puts them away (as do the ⋯ menu's BUILDS, B, Select and Esc).
+// Both builds over the viewer, while BUILDS is on, as a match shows them (`BuildPair`): the console shown's player's over
+// the picture's left side, the other's over its right. They end 12 over the transport, which stays uncovered (docs/design/
+// app-ui.md §2.95: its ⋯ is how BUILDS is unchecked), as do the header (Back) and the footer: 12 under the header to 12
+// over the transport (the page's body ends 24 over the footer, the transport 108 tall at its foot; in the export mode, 12
+// over its options, 108 tall and 12 over the transport). On a phone they have the page under the header. A press on them
+// or between them puts them away (as do the ⋯ menu's BUILDS, B, Select and Esc); the keys and the pad scroll them
+// (`Replays::claim`).
 component ViewerBuilds inherits Rectangle {
     property <length> top: Theme.header + (Theme.phone ? 0px : 12px);
-    property <length> foot: Theme.phone ? Theme.header + 44px + self.width * 2 / 3 : self.height - Theme.footer - (Theme.sideways ? 12px : 24px) - 108px - 12px - (ReplaysView.exporting ? 12px + (Theme.sideways ? ExportRow.options : 108px) : 0px);
-    // (Sideways each half the page, less the gap between them: the narrow sheet, one column of stats and chips.)
-    property <length> sheet-width: Theme.phone ? page.view-width : Theme.sideways ? (page.view-width - 12px) / 2 : 430px;
+    property <length> foot: Theme.handheld ? self.height - Theme.margin : self.height - Theme.footer - 24px - 108px - 12px - (ReplaysView.exporting ? 120px : 0px);
     Rectangle {
         y: root.top;
-        height: root.foot - root.top;
-        visible: Theme.phone;
+        height: root.height - root.top;
+        visible: Theme.handheld;
         background: Theme.shade;
     }
 
-    page := ScrollPage {
+    TouchArea {
+        y: root.top;
+        height: (Theme.handheld ? root.height : root.foot) - root.top;
+        clicked => {
+            Nav.activate(Control.builds-sheet, 0);
+        }
+    }
+
+    BuildPair {
         x: Theme.margin;
         y: root.top + (Theme.phone ? 16px : 0px);
-        width: parent.width - 2 * Theme.margin + (Theme.phone ? 0px : 12px);
+        width: root.width - 2 * Theme.margin;
         height: max(0px, root.foot - self.y);
-        nav: Control.builds-page;
-        // (Each as tall as the parts of its build make it: the page the taller.)
-        content-height: Theme.phone ? left.sheet-height + 16px + right.sheet-height : max(left.sheet-height, right.sheet-height);
-        // (A click between them puts them away too.)
-        TouchArea {
-            width: page.view-width;
-            height: page.content-height;
-            clicked => {
-                Nav.activate(Control.builds-sheet, 0);
-            }
-        }
-
-        left := BuildOverview {
-            x: 0;
-            y: 0;
-            width: root.sheet-width;
-            height: self.sheet-height;
-            build: ReplaysView.left-build;
-            side: 1;
-        }
-
-        right := BuildOverview {
-            x: Theme.phone ? 0px : page.view-width - self.width;
-            y: Theme.phone ? left.sheet-height + 16px : 0px;
-            width: root.sheet-width;
-            height: self.sheet-height;
-            build: ReplaysView.right-build;
-            side: 2;
-        }
-
-        Focusable {
-            x: left.x;
-            y: left.y;
-            width: left.width;
-            height: left.height;
-            nav: Control.builds-sheet;
-            nav-index: 0;
-        }
-
-        Focusable {
-            x: right.x;
-            y: right.y;
-            width: right.width;
-            height: right.height;
-            nav: Control.builds-sheet;
-            nav-index: 1;
+        tapped => {
+            Nav.activate(Control.builds-sheet, 0);
         }
     }
 }

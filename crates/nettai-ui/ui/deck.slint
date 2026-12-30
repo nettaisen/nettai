@@ -255,6 +255,12 @@ export global DeckView {
     in property <bool> paused;
     // What goes on by itself does: the light over what waits, the stripes, the arrows.
     in property <bool> motion;
+    // A battle watched has a clock of its own (`clocked`), which stands still while it is paused.
+    in property <bool> clocked;
+    in property <duration> clock;
+    pure public function ticks() -> duration {
+        return self.clocked ? self.clock : animation-tick();
+    }
     in property <BandsShown> bands;
     in property <DimmingShown> dimming;
     // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
@@ -390,7 +396,7 @@ component Breath inherits Rectangle {
         cut: root.cut;
         background: white;
         line: transparent;
-        opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(animation-tick(), 1.1s) / 1.1s * 360deg) : 0;
+        opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.ticks(), 1.1s) / 1.1s * 360deg) : 0;
     }
 }
 
@@ -1187,7 +1193,7 @@ component CustomTab inherits Rectangle {
         if !root.item.held: HangTab {
             lean: 12px;
             background: white;
-            opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(animation-tick(), 1.1s) / 1.1s * 360deg) : 0;
+            opacity: DeckView.motion ? 0.17 + 0.17 * sin(mod(DeckView.ticks(), 1.1s) / 1.1s * 360deg) : 0;
         }
 
         HorizontalLayout {
@@ -2101,7 +2107,7 @@ component Gauge inherits Rectangle {
                 background: #0f8f46;
                 Path {
                     property <length> stripe: parent.height * 1.5;
-                    x: DeckView.motion ? -self.stripe + mod(animation-tick(), 0.6s) / 0.6s * self.stripe : -self.stripe;
+                    x: DeckView.motion ? -self.stripe + mod(DeckView.ticks(), 0.6s) / 0.6s * self.stripe : -self.stripe;
                     y: 0;
                     width: self.stripe * 60;
                     height: parent.height;
@@ -2136,7 +2142,7 @@ component Gauge inherits Rectangle {
             property <int> each: max(0, floor((self.room - 7px) / 14px) + 1);
             property <length> step: self.each > 1 ? (self.room - 7px) / (self.each - 1) : 14px;
             // (The arrow lit, from the outer one in, and a rest after the inner one.)
-            property <float> at: DeckView.motion ? mod(animation-tick(), 1.4s) / 1.4s * (self.each + 3) - 1 : 0;
+            property <float> at: DeckView.motion ? mod(DeckView.ticks(), 1.4s) / 1.4s * (self.each + 3) - 1 : 0;
             opacity: root.points;
             for i in self.each * 2: Path {
                 property <int> out: floor(i / 2);

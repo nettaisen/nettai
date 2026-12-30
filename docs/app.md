@@ -809,7 +809,7 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
   a build and the ways to play it). + NEW BUILD over the player's builds of the selected game as a list
   (`play::shelved`: `builds::shelf::load`, its `BuildRow`s, each read from its file and checked by the game's
   rules; one that can't be played says how many problems it has, in the error red); the chosen one's overview
-  beside it (the wide sheet, §8) with EDIT and ⋯ in its header (`BuildOverview.tools`, the room it
+  beside it (the wide sheet, §8) with EDIT and ⋯ in its header (`BuildPoster.tools`, the room it
   leaves them); and under the overview, one row of the app's controls (40 tall): at its left edge HOST
   (`invite`, the main action's look while there is a build: an invite, as CREATE INVITE was), then the code's
   field (`code`, 208 wide, "Invite code"; Enter in it joins, as JOIN does, and Enter in the direct connection's
@@ -956,19 +956,19 @@ Play is the netplay UI (docs/design/app-ui.md §6: "Play", "In an online match",
   SELECT, the player's build on their side and the other player's on theirs; with the setups not open the
   player's own alone. Over the match the match takes its keys meanwhile.
 
-Where a build is shown whole, it is the build overview (`BuildOverview`, filled by
-`builds::overview::sheet`, §8): beside the list, the wide sheet of the build as it is (made again only when
-the build chosen or the language changes; its left column scrolls inside the frame by the wheel and a drag where it
+Where a build is shown whole, it is the build overview (`BuildPoster`, filled by
+`builds::overview::sheet`, §8): beside the list, that of the build as it is (made again only when
+the build chosen or the language changes; it scrolls inside the frame by the wheel and a drag where it
 runs past it, docs/design/app-ui.md §2.99; the arrows pass it by, and the right stick and Shift's scrolls scroll it,
-§2.101: `PlayView.sheet-y`, with `sheet-span` and `sheet-view` from the UI, `Play::scroll_view`); a player's panel in a match, while Tab is held, the same poster as Play's
-(`BuildPoster`, in half the window; on a phone the narrow sheet, `BuildOverview`) of
+§2.101: `PlayView.sheet-y`, with `sheet-span` and `sheet-view` from the UI, `Play::scroll_view`); a player's panel in a match, while Tab is held, the same as Play's
+(two of them, `BuildPair`, by its global `PairView`, which `builds::posters::Posters` fills; the replay viewer's is the same) of
 the agreement's side, which is the build as the match plays it (without its patch cards where those were off),
 under the player's name. Each is in a box as tall as it, or as the window less its margins (and, over the menu,
 its footer) where it is taller; on a phone each is half the window. Where one is taller than its box the two
-scroll together, by one offset (`PlayView.peek-y`, each no further than its own end): by the wheel and a drag
-over them (`Scrub`), and by Up and Down (a step of two chips' rows; over the match the keys bound to Up and Down
+scroll together, by one offset (`PairView.y`, each no further than its own end): by the wheel and a drag
+over them, and by Up and Down (a step of two chips' rows; over the match the keys bound to Up and Down
 too), Page Up and Down, Home and End, the pad's too, which the screen takes before the menu's focus would move
-(`Play::scroll`, with `peek-span` and `peek-view` from the UI), and by the right stick and Shift's scrolls
+(`Play::scroll`, with `PairView.span` and `view` from the UI), and by the right stick and Shift's scrolls
 (`Play::scroll_view`). Over the match, while they show, the shell keeps
 the keys from the battle (`Shell::keep_keys`): no button reaches it, and the moves are the builds' (the user:
 "holding tab should allow you to scroll the build instead of passing input to the game"). A thumb along each one's right
@@ -1942,7 +1942,7 @@ line needs the content to name each navi's.
 |---|---|---|
 | A game's kit: its builds data, its pictures, its library's order, made once | | `builds::kit(shell)` (`Kit`) |
 | A version's tag, in the version's own color (a new build's starting group's; a build has none) | `VersionTag`, drawn by a `Pill` | `Kit::version_tags` |
-| The build overview | `BuildOverview { build: <BuildSheet>; }` | `builds::overview::sheet(shell, kit, label, name, side)` |
+| The build overview | `BuildPoster { build: <BuildSheet>; }`; two players', `BuildPair` | `builds::overview::sheet(shell, kit, label, name, side)`; two players', `builds::posters::Posters::show` |
 | A game's builds for a list | `BuildRow { build: <BuildEntry>; nav: "builds"; nav-index: at; }` under a `ListView` of 52-tall rows (the row holds its own touch) | `builds::shelf::load(shell, kit)` (`Shelved`: the file, the build, whether it is ready, its row) |
 | What is wrong with a build, in the player's words | the catalog's `BuildWords` | `builds::words::Words::problem(&Problem)`: the kind's sentence with its numbers and names, about the part of the build its fact is (`words::wrong(.., &Wrong)` for a kind alone: the general sentence). `words::summary(shell, kit, problems)` words a build's problems as one line, the first and " · +n more" (`Words::summary`, design §2.66), for `UserError::BuildUnusable`; `words::problems(shell, game, ready, &[Problem])` the same for the lobby's line. `builds::words::Words` (`problem`, `summary`, `refusal`, `status`) where many are worded at once |
 
@@ -1968,32 +1968,24 @@ No form chosen.").
 component, and its module fills the model from a side:
 
     // ui/screens/play.slint
-    import { BuildSheet, BuildOverview } from "../build.slint";
+    import { BuildSheet, BuildPoster } from "../build.slint";
     export global PlayView { in property <BuildSheet> build; }
-    BuildOverview { x: 424px; width: 792px; height: self.sheet-height; build: PlayView.build; }
+    BuildPoster { x: 424px; width: 792px; height: 564px; build: PlayView.build; }
 
     // src/screens/play.rs
     let Some(kit) = crate::builds::kit(shell) else { return };
     view.set_build(crate::builds::overview::sheet(shell, &kit, "", &build.name, &build.side));
 
-The component is framed and takes the size it is given. At 620 wide or more it is the wide sheet, 540 tall: the
+The component is framed and takes the size it is given, scrolling in it; a phone's (`narrow`) has the poster as a band
+along its top and all of it scrolls (docs/design/app-ui.md §6). It has the
 face the round starts with, the name over the navi; Stats, each with what the NaviCust and
 the patch cards added beside it in cyan, signed; after the eight, any stat the game's rules give besides
 (`Overview::stats`, from the rules' `overview`'s `stats`: each by its name in the game's `stats` strings, its value
 and what the build added; the row's `StatLine.label`), EXE5's Soul time for a navi with souls, the turns a Soul
 Unison lasts as the battle gives them ("Soul time 6 +3": SoulT+1 and MagicMan's card); Abilities, each by what
 gives it; Bugs, each by its full name and its level or amount, purple;
-and the folder's 30 chips in two columns of 26-tall rows. Narrower, it is the narrow sheet, 650 tall, which a
-player's panel in a match is (430 wide: `label` is YOU or OPPONENT, `name` the player's, `side` 1 or 2 for the
-player's color along its top): the stats in two columns, the abilities and the bugs each all of them, wrapped to as
-many lines as they take (design §2.83: they were a line each, cut), the folder in two.
-Narrower than 400, a phone's, it is one column throughout, 1158 tall, for a page that scrolls: two columns
-leave a chip's name 39 wide there. A stat after the eight is a row of its own: on the wide sheet under Regular
-memory, the lines under it one fewer (eight where nine were: `overview::LINES`); on the narrow sheet under the two
-columns at the left (a second one beside it), the sheet 22 taller (672); on a phone's the ninth row (1180).
-`sheet-height` is the height of the one it is at its width; which it is depends on the width alone, never on the
-build, and its height on the width, the stats after the eight, and on the narrow sheets how many lines the
-abilities and the bugs wrap to (650 where each is one). Every number is the compiled one
+and the folder's 30 chips in two columns. In a match `label` is YOU or OPPONENT, `name` the player's, and `side` 1 or 2 for
+the player's color along its top. Every number is the compiled one
 (`Checked::overview`).
 
 **The editor's tabs** (`screens/builds/editor.rs`). The editor is a frame: the header's name, a field (`name`,
@@ -4055,19 +4047,16 @@ screen runs the ticks due, presents the picture into the window's texture if one
   on from the tick it was at, its stretches as loud as without the hiding. The app is kept awake
   (`Shell::stay_awake`) while a replay plays in a window that is drawn, and while a video is being made.
 - *The builds.* Where the match's setups were open, BUILDS (the ⋯ menu, checked while they are shown; B, or
-  Select on a pad) shows both over the picture's sides, as a match shows them: each the narrow sheet of
-  `BuildOverview` (§8), the console shown's player's at the left in red, the other's at the right in blue (the
+  Select on a pad) shows both over the picture's sides, as a match shows them
+  (`BuildPair`, §8), the console shown's player's at the left in red, the other's at the right in blue (the
   colors of their sides of the picture), YOU over the name of the side that recorded it and OPPONENT over the
-  other's, each name the player's (a replay holds no build's). They are a scope of their own: each sheet is a
-  control, and a press or a click on them or between them (`builds.sheet`), BUILDS, B, Select or Esc puts them
-  away; the replay goes on under them, and its keys still work. They never cover the transport, the header or the
-  footer (docs/design/app-ui.md §2.95; until then their page reached the footer, over the transport, whose clicks
-  went to it, so the menu that unchecks BUILDS couldn't be opened): on a desktop they end 12 over the transport
-  (`ViewerBuilds::foot`: the page's body ends 24 over the footer, the transport 108 tall at its foot; in the export
-  mode 12 over its options, 120 higher), on a phone
-  they are over the picture alone, down to 12 over the transport. They are under the popup up next in
-  `ReplaysOverlay`, so that it opens over them. On a phone they are one under the other in a page that scrolls (each sheet is
-  then one column, 1158 tall). The sides of a match whose setups weren't open aren't kept at all
+  other's, each name the player's (a replay holds no build's). While they show, Up and Down, the pages, Home and End
+  scroll them, both together (`Replays::claim`); a press on them or between them, BUILDS, B, Select or Esc puts them
+  away. The replay goes on under them, and its other keys still work. On a desktop they cover neither the transport, the
+  header nor the footer (docs/design/app-ui.md §2.95): they end 12 over the transport (`ViewerBuilds::foot`: the page's
+  body ends 24 over the footer, the transport 108 tall at its foot; in the export mode 12 over its options, 120 higher).
+  On a phone they have the page under the header, upright one over the other. They are under the popup up next in
+  `ReplaysOverlay`, so that it opens over them. The sides of a match whose setups weren't open aren't kept at all
   (`Info::open_setups`): its BUILDS is dim in the ⋯ menu, and it and B are refused.
 - *What else may be over the picture* (the user: "add support for input view and picture in picture in replay
   viewer"), each off at first, toggled by its row of the ⋯ menu after BUILDS (checked while it is on) or a key, and

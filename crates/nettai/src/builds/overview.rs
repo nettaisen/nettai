@@ -1,4 +1,4 @@
-//! The build overview's model (docs/design/app-ui.md §6; the UI's `BuildOverview`, build.slint): what a build
+//! The build overview's model (docs/design/app-ui.md §6; the UI's `BuildPoster`, build.slint): what a build
 //! comes to, as a round starts it, and the whole of what it holds. Every number is the compiled one
 //! (`nettai_match::build::Checked::overview`: the stats as the NaviCust and the patch cards leave them, with what they
 //! added; after the eight, those the game's rules give, by their names in the game's strings), the abilities and the
@@ -9,7 +9,7 @@
 //! partycust specifics, etc.").
 //!
 //! Any screen shows a build with it: [`sheet`] makes the model of a side, and the screen sets it as the
-//! `build` of a `BuildOverview` (docs/app.md §8).
+//! `build` of a `BuildPoster` (docs/app.md §8).
 
 use crate::builds::auto::{self, AutoBattle, Entry, Holds};
 use crate::builds::words::{Words, kind};

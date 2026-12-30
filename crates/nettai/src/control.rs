@@ -57,7 +57,7 @@ impl ControlExt for Control {
         Some(match self {
             C::BatchCancel | C::BatchFolder | C::BatchGo | C::BatchSize | C::BatchView => Part::Batch,
             C::Boxes0 | C::Boxes1 | C::Boxes2 | C::Boxes3 | C::Boxes4 | C::Boxes5 | C::BoxesCancel | C::BoxesJoin => Part::Boxes,
-            C::BuildsPage | C::BuildsSheet => Part::Builds,
+            C::BuildsSheet => Part::Builds,
             C::ChangeBuilds | C::ChangeCancel => Part::Change,
             C::DialogButton => Part::Dialog,
             C::DirectAddress | C::DirectCancel | C::DirectConnect | C::DirectCopy | C::DirectHost => Part::Direct,
@@ -86,7 +86,6 @@ impl ControlExt for Control {
     fn page(self) -> Option<Control> {
         use Control as C;
         Some(match self {
-            C::BuildsPage | C::BuildsSheet => C::BuildsPage,
             C::Form | C::FormsAll | C::FormsNone => C::Form,
             C::MenuKeysPage | C::MenuKeysBinding | C::MenuSetPointer => C::MenuKeysPage,
             C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond => C::MenuRows,

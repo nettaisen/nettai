@@ -2091,6 +2091,15 @@ impl Screen for Replays {
         }
         let exporting = self.export.is_some();
         let Some(w) = &mut self.watching else { return false };
+        // (The builds shown are what Up, Down and the pages scroll.)
+        if let Some(by) = crate::input::scroll_of(action)
+            && let Some(moved) = w.scroll_builds(shell, by)
+        {
+            if moved {
+                shell.sound.play(Cue::Cursor);
+            }
+            return true;
+        }
         match action {
             Action::Back => return false,
             Action::Left => w.skip(-SKIP),
@@ -2114,6 +2123,10 @@ impl Screen for Replays {
             _ => {}
         }
         true
+    }
+
+    fn scroll_view(&mut self, shell: &mut Shell, by: crate::input::Scroll) -> Option<bool> {
+        self.watching.as_ref()?.scroll_builds(shell, by)
     }
 
     fn back(&mut self, shell: &mut Shell) -> bool {

@@ -272,7 +272,8 @@ beside the field.
 ## 5. Replays and their videos
 
 A replay is shown as a battle is (`Viewer::set_deck`): the deck of the side watched is followed every tick, so a seek
-lands on the deck as it was played. It takes no presses, shows no keys, and has no pad.
+lands on the deck as it was played. It takes no presses, shows no keys, and has no pad. What moves in it goes by a clock
+of the replay's (`Watching::clock`): it stands still while the replay is paused, and goes at its speed.
 
 - **The other player's small picture** has its own deck, in a room of 1200 by 800 units made small.
 - **Both on one screen**: the plates, the gauge and the banners are shared, and each player's hand is under their own

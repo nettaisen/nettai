@@ -483,70 +483,6 @@ export component BuildRow inherits Rectangle {
     }
 }
 
-// One of the overview's numbers: its label, its value, and what was added in cyan.
-component StatRow inherits Rectangle {
-    in property <string> label;
-    in property <StatLine> stat;
-    // How wide its label is, its value after it.
-    in property <length> label-width;
-    property <bool> over: Theme.audit && name.preferred-width > name.width + 0.5px;
-    height: 16px;
-    name := Text {
-        x: 0;
-        width: root.label-width;
-        text: root.label;
-        color: Theme.muted;
-        font-family: Theme.display;
-        font-size: 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    value := Text {
-        x: root.label-width + 4px;
-        width: self.preferred-width;
-        text: root.stat.value;
-        color: Theme.text;
-        font-family: Theme.latin;
-        font-size: 13px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    Text {
-        x: value.x + value.width + 8px;
-        width: 40px;
-        text: root.stat.added;
-        color: Theme.cursor;
-        font-family: Theme.latin;
-        font-size: 11px;
-        font-weight: 500;
-        vertical-alignment: center;
-    }
-
-    changed over => {
-        if over {
-            Audit.clipped(root.label);
-        }
-    }
-}
-
-// A part's name under the overview's stats: on the narrow sheet in the stats' label column, at its words' left (as a
-// stat's label); on the wide sheet a title over them (as a Label).
-component PartLabel inherits Text {
-    in property <bool> narrow;
-    in property <string> label;
-    height: root.narrow ? 16px : 14px;
-    text: root.narrow ? root.label : I18n.upper(root.label);
-    color: Theme.muted;
-    font-family: Theme.display;
-    font-size: root.narrow ? 13px : 11px;
-    font-weight: root.narrow ? 400 : Theme.display-semibold;
-    letter-spacing: root.narrow ? 0px : Theme.label-tracking;
-    vertical-alignment: center;
-    overflow: elide;
-}
-
 // A part's words under the overview's stats: every item whole, wrapped (as tall as they wrap to); "None" where it has
 // none.
 component PartWords inherits Text {
@@ -700,197 +636,19 @@ component PartLines inherits VerticalLayout {
     }
 }
 
-// The chosen build on Play (docs/design/app-ui.md §6, "The build overview"): its navi as a poster at the left, the
-// build's name over it and its HP at its foot; at the right its forms beside the buttons the screen puts there
-// (`tools`), its other stats in a line of boxes, and under them its folder, its partners, and its NaviCust, abilities, bugs,
-// patch cards and auto battle data, which scroll together where they are taller than the frame leaves them.
-export component BuildPoster inherits Rectangle {
-    in property <BuildSheet> build;
-    in property <length> tools;
-    // The navi's art, as large as `poster-width` by the sheet's height, its right edge in by `lean` at the foot; empty: it
-    // has none (its face is shown in its place).
-    in property <image> art;
-    // The game's faces of the navi and its partners in one picture; empty: it has none.
-    in property <image> faces;
-    // Whose it is, where it is a player's beside the other's: 1 or 2, their color (0: none), and `build.label` over the name.
-    in property <int> side;
-    property <length> name-top: root.build.label == "" ? 14px : 32px;
-    out property <length> poster-width: round(root.width * 0.315 / 1px) * 1px;
-    out property <length> lean: 44px;
-    property <length> pad: 16px;
-    property <length> left: root.poster-width + 12px;
-    property <length> room: root.width - root.left - root.pad;
-    // The forms: as large as one line has room for, else two lines of small ones.
-    property <length> forms-room: root.room - root.tools - 12px;
-    property <int> forms-count: root.build.forms.length;
-    property <length> form-width: root.forms-count * 58px - 6px <= root.forms-room ? 52px : 32px;
-    property <int> form-fit: max(1, floor((root.forms-room + 6px) / (root.form-width + 6px)));
-    // The stats past HP: one line of boxes, or two where they would be too narrow.
-    property <int> stats-count: max(1, root.build.stats.length - 1);
-    property <int> stat-fit: root.room / root.stats-count >= 70px ? root.stats-count : ceil(root.stats-count / 2);
-    property <length> stat-width: root.room / root.stat-fit;
-    property <length> body-top: 76px + ceil(root.stats-count / root.stat-fit) * 46px + 8px;
-    // ---- What scrolls, `body` tall: `scroll` is how far (0 or less), a new build at its top.
-    out property <length> view: root.height - root.body-top - 8px;
-    out property <length> span: max(0px, root.body - root.view);
-    in-out property <length> scroll;
-    property <length> held-at;
-    property <int> rows: ceil(root.build.chips.length / 2);
-    // (As tall as leaves room for what is under them. Where nothing would, that scrolls: a few are as tall as they go, and
-    // more as they all fit, or as low as they read.)
-    property <length> fitting: (root.view - root.under) / max(1, root.rows);
-    property <length> row-pitch: root.fitting >= 27px ? min(33px, root.fitting) : root.rows <= 7 ? 33px : clamp((root.view - 24px) / root.rows, 27px, 33px);
-    property <length> chip-width: (root.room - 14px) / 2;
-    property <length> party-top: 22px + root.rows * root.row-pitch + 9px;
-    property <length> party-height: root.build.party.length == 0 ? 0px : partners.preferred-height + 34px;
-    property <length> parts-top: root.party-top + root.party-height;
-    // (With nothing on the board it isn't there: "None" says so.)
-    property <bool> has-board: root.build.navicust && root.build.programs.length > 0;
-    // The parts, two wide columns: the NaviCust and the abilities, then the bugs and the patch cards, each in the first
-    // place free where one before it isn't there.
-    property <length> half: (root.room - 8px - 20px) / 2;
-    property <length> second: root.half + 20px;
-    property <bool> has-bugs: root.build.bugs.length > 0;
-    property <length> navicust-height: !root.build.navicust ? 0px : !root.has-board ? 19px : max(122px, programs.preferred-height);
-    property <length> first-height: max(root.navicust-height, abilities.preferred-height, !root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px);
-    property <length> next-y: root.first-height + 24px + 16px;
-    property <bool> has-next: root.build.patch-cards || (root.build.navicust && root.has-bugs);
-    property <length> abilities-x: root.build.navicust ? root.second : 0px;
-    property <length> bugs-x: root.build.navicust ? 0px : root.second;
-    property <length> bugs-y: root.build.navicust ? root.next-y : 0px;
-    property <length> cards-x: root.build.navicust && root.has-bugs ? root.second : 0px;
-    property <length> parts-height: root.first-height + (!root.has-next ? 0px : 40px + max(root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px, root.build.patch-cards ? cards.preferred-height : 0px));
-    property <length> auto-top: root.parts-top + 24px + root.parts-height + 14px;
-    property <length> auto-height: root.build.auto-battle.length == 0 ? -6px : 22px + lists.preferred-height + 8px;
-    // What there is but the rows, and with them.
-    property <length> under: 31px + root.party-height + 38px + root.parts-height + root.auto-height;
-    property <length> body: root.under + root.rows * root.row-pitch;
-    property <[string]> stat-labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular")];
-    changed build => {
-        root.scroll = 0;
-    }
-    PanelBack {
-        side: root.side;
-    }
-
-    Image {
-        x: 1px;
-        y: 1px;
-        width: root.poster-width;
-        height: root.height - 2px;
-        source: root.art;
-    }
-
-    // (The game's own face, where the navi has no art or the game's faces are shown.)
-    Face {
-        x: (root.poster-width - self.width) / 2;
-        y: root.height * 0.36;
-        width: root.faces.width > 0 ? min(200px, root.poster-width - 32px) : 128px;
-        height: root.faces.width > 0 ? self.width * 0.34 : 64px;
-        source: root.art.width > 0 ? @image-url("") : root.faces.width > 0 ? root.faces : root.build.face;
-    }
-
-    Rectangle {
-        x: 1px;
-        y: 1px;
-        width: root.poster-width;
-        height: root.name-top + name.height + 58px;
-        background: @linear-gradient(180deg, Theme.panel.with-alpha(0.9) 0%, Theme.panel.with-alpha(0.65) 55%, Theme.panel.with-alpha(0) 100%);
-    }
-
-    Label {
-        x: root.pad;
-        y: 14px;
-        width: root.poster-width - 2 * root.pad;
-        height: 14px;
-        visible: self.text != "";
-        text: root.build.label;
-        color: root.side == 2 ? Theme.p2 : Theme.p1;
-    }
-
-    // (A name too long for its line is on two, smaller.)
-    whole := Text {
-        visible: false;
-        width: self.preferred-width;
-        text: root.build.name;
-        font-family: Theme.display;
-        font-size: 24px;
-        font-weight: Theme.display-bold;
-    }
-
-    name := Text {
-        property <bool> long: whole.preferred-width > self.width;
-        x: root.pad;
-        y: root.name-top;
-        width: root.poster-width - 2 * root.pad;
-        height: self.long ? 50px : 30px;
-        text: root.build.name;
-        color: Theme.text;
-        font-family: Theme.display;
-        font-size: self.long ? 16px : 24px;
-        font-weight: Theme.display-bold;
-        vertical-alignment: center;
-        wrap: self.long ? word-wrap : no-wrap;
-        overflow: elide;
-    }
-
-    Text {
-        x: root.pad;
-        y: name.y + name.height;
-        width: root.poster-width - 2 * root.pad;
-        height: 18px;
-        text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
-        color: Theme.text.with-alpha(0.9);
-        font-family: Theme.display;
-        font-size: 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    hp := Text {
-        x: root.pad;
-        y: root.height - 62px;
-        width: self.preferred-width;
-        height: 46px;
-        text: root.build.stats.length == 0 ? "" : root.build.stats[0].value;
-        color: Theme.text;
-        font-family: Theme.latin;
-        font-size: 40px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    Text {
-        x: hp.x + hp.width + 6px;
-        y: root.height - 34px;
-        width: self.preferred-width;
-        height: 14px;
-        text: root.stat-labels[0];
-        color: Theme.text.with-alpha(0.9);
-        font-family: Theme.display;
-        font-size: 13px;
-        font-weight: Theme.display-bold;
-        vertical-alignment: center;
-    }
-
-    Text {
-        x: hp.x + hp.width + 6px;
-        y: root.height - 52px;
-        width: self.preferred-width;
-        height: 14px;
-        text: root.build.stats.length == 0 ? "" : root.build.stats[0].added;
-        color: Theme.cursor;
-        font-family: Theme.latin;
-        font-size: 13px;
-        font-weight: 700;
-        vertical-alignment: center;
-    }
-
-    for form[i] in root.build.forms: Rectangle {
-        x: root.left + mod(i, root.form-fit) * (root.form-width + 6px);
-        y: (root.forms-count <= root.form-fit ? 28px : 20px) + floor(i / root.form-fit) * 24px;
-        width: root.form-width;
-        height: root.form-width / 2 + 4px;
+// A build's forms: as large as one line has room for, else two lines of small ones (`small`: small ones, as many lines as
+// they take), each with its version's mark under it.
+component FormFaces inherits Rectangle {
+    in property <[SheetForm]> forms;
+    in property <bool> small;
+    property <length> face: !root.small && root.forms.length * 58px - 6px <= root.width ? 52px : 32px;
+    property <int> fit: max(1, floor((root.width + 6px) / (root.face + 6px)));
+    height: ceil(root.forms.length / root.fit) * 24px;
+    for form[i] in root.forms: Rectangle {
+        x: mod(i, root.fit) * (root.face + 6px);
+        y: (root.small || root.forms.length > root.fit ? 0px : 8px) + floor(i / root.fit) * 24px;
+        width: root.face;
+        height: root.face / 2 + 4px;
         Face {
             x: 0;
             y: 0;
@@ -906,21 +664,32 @@ export component BuildPoster inherits Rectangle {
             background: form.version.tone;
         }
     }
+}
 
-    for stat[i] in root.build.stats: Rectangle {
-        property <int> at: i - 1;
-        x: root.left + mod(max(0, self.at), root.stat-fit) * root.stat-width;
-        y: 76px + floor(max(0, self.at) / root.stat-fit) * 46px;
-        width: root.stat-width - 4px;
+// A build's stats from the `first` on, in a line of boxes, or more where they would be too narrow.
+component StatBoxes inherits Rectangle {
+    in property <[StatLine]> stats;
+    in property <int> first;
+    in property <bool> narrow;
+    property <int> count: max(1, root.stats.length - root.first);
+    property <int> fit: root.narrow ? 4 : root.width / root.count >= 70px ? root.count : ceil(root.count / 2);
+    property <length> pitch: root.width / root.fit;
+    property <[string]> labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular")];
+    height: ceil(root.count / root.fit) * 46px;
+    for stat[i] in root.stats: Rectangle {
+        property <int> at: max(0, i - root.first);
+        x: mod(self.at, root.fit) * root.pitch;
+        y: floor(self.at / root.fit) * 46px;
+        width: root.pitch - 4px;
         height: 42px;
-        visible: i > 0;
+        visible: i >= root.first;
         background: Theme.inset;
         Text {
             x: 6px;
             y: 4px;
             width: parent.width - 8px;
             height: 13px;
-            text: stat.label != "" ? stat.label : root.stat-labels[i];
+            text: stat.label != "" ? stat.label : root.labels[i];
             color: Theme.muted;
             font-family: Theme.display;
             font-size: 11px;
@@ -954,6 +723,479 @@ export component BuildPoster inherits Rectangle {
             vertical-alignment: center;
         }
     }
+}
+
+// What a build's overview has under its stats: its folder, its partners, and its NaviCust, abilities, bugs, patch cards and
+// auto battle data, as tall as they take. `view`: how much of it is seen at once. `single`: it is too narrow for
+// two columns, and is one.
+component SheetRest inherits Rectangle {
+    in property <BuildSheet> build;
+    in property <length> view;
+    in property <bool> single;
+    property <int> rows: root.single ? root.build.chips.length : ceil(root.build.chips.length / 2);
+    // (As tall as leaves room for what is under them. Where nothing would, that scrolls: a few are as tall as they go, and
+    // more as they all fit, or as low as they read.)
+    property <length> fitting: (root.view - root.under) / max(1, root.rows);
+    property <length> row-pitch: root.single || root.fitting >= 33px ? 33px : root.fitting >= 27px ? root.fitting : root.rows <= 7 ? 33px : clamp((root.view - 24px) / root.rows, 27px, 33px);
+    property <length> chip-width: root.single ? root.width : (root.width - 14px) / 2;
+    property <length> party-top: 22px + root.rows * root.row-pitch + 9px;
+    property <length> party-height: root.build.party.length == 0 ? 0px : partners.preferred-height + 34px;
+    property <length> parts-top: root.party-top + root.party-height;
+    // (With nothing on the board it isn't there: "None" says so.)
+    property <bool> has-board: root.build.navicust && root.build.programs.length > 0;
+    // The parts, two wide columns: the NaviCust and the abilities, then the bugs and the patch cards, each in the first
+    // place free where one before it isn't there. In one column, or where that leaves the programs' names no
+    // room, they are one under another.
+    property <bool> stacked: root.single || root.width < 440px;
+    property <length> half: root.stacked ? root.width : (root.width - 8px - 20px) / 2;
+    property <length> second: root.half + 20px;
+    property <bool> has-bugs: root.build.bugs.length > 0;
+    property <length> navicust-height: !root.build.navicust ? 0px : !root.has-board ? 19px : max(122px, programs.preferred-height);
+    property <length> first-height: max(root.navicust-height, abilities.preferred-height, !root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px);
+    property <length> next-y: root.first-height + 24px + 16px;
+    property <bool> has-next: root.build.patch-cards || (root.build.navicust && root.has-bugs);
+    property <length> abilities-x: root.build.navicust && !root.stacked ? root.second : 0px;
+    property <length> abilities-y: root.build.navicust && root.stacked ? root.navicust-height + 40px : 0px;
+    property <length> bugs-x: root.build.navicust || root.stacked ? 0px : root.second;
+    property <length> bugs-y: root.stacked ? root.abilities-y + abilities.preferred-height + 40px : root.build.navicust ? root.next-y : 0px;
+    property <length> cards-x: root.build.navicust && root.has-bugs && !root.stacked ? root.second : 0px;
+    property <length> cards-y: !root.stacked ? root.next-y : root.has-bugs ? root.bugs-y + bugs.preferred-height + 40px : root.bugs-y;
+    property <length> wide-height: root.first-height + (!root.has-next ? 0px : 40px + max(root.build.navicust && root.has-bugs ? bugs.preferred-height : 0px, root.build.patch-cards ? cards.preferred-height : 0px));
+    property <length> parts-height: !root.stacked ? root.wide-height : root.build.patch-cards ? root.cards-y + cards.preferred-height : root.cards-y - 40px;
+    property <length> auto-top: root.parts-top + 24px + root.parts-height + 14px;
+    property <length> auto-height: root.build.auto-battle.length == 0 ? -6px : 22px + lists.preferred-height + 8px;
+    // What there is but the rows, and with them.
+    property <length> under: 31px + root.party-height + 38px + root.parts-height + root.auto-height;
+    height: root.under + root.rows * root.row-pitch;
+    Label {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 14px;
+        text: @tr("FOLDER · {n} CHIP" | "FOLDER · {n} CHIPS" % root.build.count);
+    }
+
+    for chip[i] in root.build.chips: ChipLine {
+        x: floor(i / max(1, root.rows)) * (root.chip-width + 6px);
+        y: 22px + mod(i, max(1, root.rows)) * root.row-pitch;
+        width: root.chip-width;
+        height: root.row-pitch - 3px;
+        // (Narrow, its name has more of the row than its art.)
+        art-width: root.chip-width < 200px ? 36px : 56px;
+        chip: chip;
+    }
+
+    Label {
+        x: 0;
+        y: root.party-top;
+        width: root.width;
+        height: 14px;
+        visible: root.build.party.length > 0;
+        text: I18n.upper(@tr("Party"));
+    }
+
+    partners := VerticalLayout {
+        x: 0;
+        y: root.party-top + 22px;
+        width: root.width - 8px;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 4px;
+        for partner in root.build.party: Rectangle {
+            height: max(30px, partner-programs.preferred-height);
+            Face {
+                x: 0;
+                y: 0;
+                width: 52px;
+                height: 26px;
+                source: partner.face;
+            }
+
+            Rectangle {
+                x: 0;
+                y: 28px;
+                width: 52px;
+                height: 2px;
+                visible: partner.version.text != "";
+                background: partner.version.tone;
+            }
+
+            Text {
+                x: 60px;
+                y: 0;
+                width: 110px;
+                height: 28px;
+                text: partner.name;
+                color: Theme.text;
+                font-family: Theme.display;
+                font-size: 13px;
+                font-weight: Theme.display-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            partner-programs := Text {
+                x: 178px;
+                y: 0;
+                width: max(0px, parent.width - self.x);
+                height: max(28px, self.preferred-height);
+                text: I18n.join(partner.programs);
+                color: Theme.muted;
+                font-family: Theme.display;
+                font-size: 13px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    Label {
+        x: 0;
+        y: root.parts-top;
+        width: 200px;
+        height: 14px;
+        visible: root.build.navicust;
+        text: I18n.upper(@tr("NaviCust"));
+    }
+
+    Board {
+        x: 6px;
+        y: root.parts-top + 29px;
+        visible: root.has-board;
+        cells: root.build.board.cells;
+        columns: max(1, root.build.board.columns);
+        command: root.build.board.command;
+        ring: true;
+        board-x: root.build.board.x;
+        board-y: root.build.board.y;
+        board-columns: root.build.board.own-columns;
+        board-rows: root.build.board.own-rows;
+        gap: 2px;
+        cell: floor((108px + self.gap) / self.columns / 1px) * 1px - self.gap;
+        arm: 6px;
+        still: true;
+    }
+
+    programs := VerticalLayout {
+        x: root.has-board ? 136px : 0px;
+        y: root.parts-top + 24px;
+        width: root.half - self.x;
+        height: self.preferred-height;
+        visible: root.build.navicust;
+        alignment: start;
+        if root.build.programs.length == 0: Text {
+            text: @tr("None");
+            color: Theme.dim;
+            font-family: Theme.display;
+            font-size: 13px;
+            font-weight: Theme.display-semibold;
+        }
+        for program in root.build.programs: Rectangle {
+            height: 19px;
+            Rectangle {
+                x: 0;
+                y: 5px;
+                width: 9px;
+                height: 9px;
+                background: program.tone;
+            }
+
+            Text {
+                x: 14px;
+                width: parent.width - 14px;
+                text: program.copies > 1 ? @tr("{} ×{}", program.name, program.copies) : program.name;
+                color: Theme.text;
+                font-family: Theme.display;
+                font-size: 13px;
+                font-weight: Theme.display-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    Label {
+        x: root.abilities-x;
+        y: root.parts-top + root.abilities-y;
+        width: root.half;
+        height: 14px;
+        text: I18n.upper(@tr("Abilities"));
+    }
+
+    abilities := PartLines {
+        x: root.abilities-x;
+        y: root.parts-top + root.abilities-y + 24px;
+        width: root.half;
+        height: self.preferred-height;
+        items: root.build.abilities;
+    }
+
+    Label {
+        x: root.bugs-x;
+        y: root.parts-top + root.bugs-y;
+        width: root.half;
+        height: 14px;
+        visible: root.has-bugs;
+        text: I18n.upper(@tr("Bugs"));
+    }
+
+    bugs := PartLines {
+        x: root.bugs-x;
+        y: root.parts-top + root.bugs-y + 24px;
+        width: root.half;
+        height: self.preferred-height;
+        visible: root.has-bugs;
+        items: root.build.bugs;
+        tone: Theme.bug;
+    }
+
+    Label {
+        x: root.cards-x;
+        y: root.parts-top + root.cards-y;
+        width: root.half;
+        height: 14px;
+        visible: root.build.patch-cards;
+        text: I18n.upper(@tr("Patch cards"));
+    }
+
+    cards := PartLines {
+        x: root.cards-x;
+        y: root.parts-top + root.cards-y + 24px;
+        width: root.half;
+        height: self.preferred-height;
+        visible: root.build.patch-cards;
+        items: root.build.cards;
+    }
+
+    Label {
+        x: 0;
+        y: root.auto-top;
+        width: root.width;
+        height: 14px;
+        visible: root.build.auto-battle.length > 0;
+        text: I18n.upper(@tr("Auto battle"));
+    }
+
+    lists := VerticalLayout {
+        x: 0;
+        y: root.auto-top + 22px;
+        width: root.width - 8px;
+        height: self.preferred-height;
+        alignment: start;
+        for list in root.build.auto-battle: Rectangle {
+            height: max(list-name.preferred-height, list-chips.height) + 3px;
+            list-name := Text {
+                x: 0;
+                y: 0;
+                width: 112px;
+                height: self.preferred-height;
+                text: list.name;
+                color: Theme.muted;
+                font-family: Theme.display;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            list-chips := PartWords {
+                x: 120px;
+                y: 0;
+                width: parent.width - self.x;
+                items: list.chips;
+            }
+        }
+    }
+}
+
+// A build, wherever one is shown whole (docs/design/app-ui.md §6, "The build overview"): on Play the chosen one, and a
+// player's in a match, its lobby and the replay viewer (`BuildPair`). Its navi is a poster at the left, the build's name over it
+// and its HP at its foot; at the right its forms beside the buttons the screen puts there (`tools`), its other stats in a
+// line of boxes, and under them the rest (`SheetRest`), which scrolls where it is taller than the frame leaves it. `narrow`
+// (a phone): the poster is a band along the top, the rest under it, and all of it scrolls.
+export component BuildPoster inherits Rectangle {
+    in property <BuildSheet> build;
+    in property <bool> narrow: Theme.handheld;
+    // Narrow, the screen names the build and its navi itself: there is no poster.
+    in property <bool> bare;
+    in property <length> tools;
+    // The navi's art, `poster-width` by `poster-height`, its right edge in by `lean` at the foot; empty: it has none (its
+    // face is shown in its place).
+    in property <image> art;
+    // The game's faces of the navi and its partners in one picture; empty: it has none.
+    in property <image> faces;
+    // Whose it is, where it is a player's beside the other's: 1 or 2, their color (0: none), and `build.label` over the name.
+    in property <int> side;
+    // It was pressed, and not to scroll it.
+    callback tapped;
+    property <length> name-top: root.build.label == "" ? 14px : 32px;
+    property <length> band: root.bare ? 0px : 132px;
+    out property <length> poster-width: root.narrow ? 136px : round(root.width * 0.315 / 1px) * 1px;
+    out property <length> poster-height: root.narrow ? 132px : root.height - 2px;
+    out property <length> lean: root.narrow ? 24px : 44px;
+    property <length> pad: 16px;
+    // The build's words: over the poster, or narrow beside it.
+    property <length> words-x: root.narrow ? root.poster-width + 8px : root.pad;
+    property <length> words-width: root.narrow ? root.width - root.words-x - root.pad : root.poster-width - 2 * root.pad;
+    property <length> left: root.narrow ? root.pad : root.poster-width + 12px;
+    property <length> room: root.width - root.left - root.pad;
+    // ---- What scrolls, `body` tall: `scroll` is how far (0 or less), a new build at its top.
+    property <length> body-top: root.narrow ? 1px : 76px + stats.height + 8px;
+    property <length> body;
+    out property <length> view: root.narrow ? root.height - 2px : root.height - root.body-top - 8px;
+    out property <length> span: max(0px, root.body - root.view);
+    in-out property <length> scroll;
+    property <length> at: max(root.scroll, -root.span);
+    property <length> held-at;
+    changed build => {
+        root.scroll = 0;
+    }
+    PanelBack {
+        side: root.side;
+    }
+
+    // The poster, and what is by it: narrow, they scroll with the rest.
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: root.width - 2px;
+        height: root.height - 2px;
+        clip: root.narrow;
+        if !(root.narrow && root.bare): Rectangle {
+            x: -1px;
+            y: (root.narrow ? root.at : 0px) - 1px;
+            width: root.width;
+            height: root.narrow ? root.band + 1px : root.height;
+            Image {
+                x: 1px;
+                y: 1px;
+                width: root.poster-width;
+                height: root.poster-height;
+                source: root.art;
+            }
+
+            // (The game's own face, where the navi has no art or the game's faces are shown.)
+            Face {
+                x: (root.poster-width - self.width) / 2;
+                y: root.narrow ? 34px : root.height * 0.36;
+                width: root.faces.width > 0 ? min(200px, root.poster-width - (root.narrow ? 12px : 32px)) : root.narrow ? 112px : 128px;
+                height: root.faces.width > 0 ? self.width * 0.34 : self.width / 2;
+                source: root.art.width > 0 ? @image-url("") : root.faces.width > 0 ? root.faces : root.build.face;
+            }
+
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: root.poster-width;
+                height: root.name-top + name.height + 58px;
+                visible: !root.narrow;
+                background: @linear-gradient(180deg, Theme.panel.with-alpha(0.9) 0%, Theme.panel.with-alpha(0.65) 55%, Theme.panel.with-alpha(0) 100%);
+            }
+
+            Label {
+                x: root.words-x;
+                y: 14px;
+                width: root.words-width;
+                height: 14px;
+                visible: self.text != "";
+                text: root.build.label;
+                color: root.side == 2 ? Theme.p2 : Theme.p1;
+            }
+
+            // (A name too long for its line is on two, smaller.)
+            whole := Text {
+                visible: false;
+                width: self.preferred-width;
+                text: root.build.name;
+                font-family: Theme.display;
+                font-size: 24px;
+                font-weight: Theme.display-bold;
+            }
+
+            name := Text {
+                property <bool> long: whole.preferred-width > self.width;
+                x: root.words-x;
+                y: root.name-top;
+                width: root.words-width;
+                height: self.long ? 50px : 30px;
+                text: root.build.name;
+                color: Theme.text;
+                font-family: Theme.display;
+                font-size: self.long ? 16px : 24px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+                wrap: self.long ? word-wrap : no-wrap;
+                overflow: elide;
+            }
+
+            Text {
+                x: root.words-x;
+                y: name.y + name.height;
+                width: root.words-width;
+                height: 18px;
+                text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
+                color: Theme.text.with-alpha(0.9);
+                font-family: Theme.display;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            hp := Text {
+                x: root.words-x;
+                y: root.narrow ? 82px : root.height - 62px;
+                width: self.preferred-width;
+                height: 46px;
+                text: root.build.stats.length == 0 ? "" : root.build.stats[0].value;
+                color: Theme.text;
+                font-family: Theme.latin;
+                font-size: 40px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: hp.x + hp.width + 6px;
+                y: root.narrow ? 110px : root.height - 34px;
+                width: self.preferred-width;
+                height: 14px;
+                text: @tr("HP");
+                color: Theme.text.with-alpha(0.9);
+                font-family: Theme.display;
+                font-size: 13px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: hp.x + hp.width + 6px;
+                y: root.narrow ? 92px : root.height - 52px;
+                width: self.preferred-width;
+                height: 14px;
+                text: root.build.stats.length == 0 ? "" : root.build.stats[0].added;
+                color: Theme.cursor;
+                font-family: Theme.latin;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+
+        forms := FormFaces {
+            x: root.left - 1px;
+            y: (root.narrow ? root.at + root.band + 12px : 20px) - 1px;
+            width: root.narrow ? root.room : root.room - root.tools - 12px;
+            forms: root.build.forms;
+            small: root.narrow;
+        }
+
+        stats := StatBoxes {
+            x: root.left - 1px;
+            y: (root.narrow ? forms.y + forms.height + (root.build.forms.length == 0 ? 0px : 8px) : 75px);
+            width: root.room;
+            stats: root.build.stats;
+            first: root.narrow && root.bare ? 0 : 1;
+            narrow: root.narrow;
+        }
+    }
 
     Rectangle {
         x: root.left;
@@ -961,266 +1203,43 @@ export component BuildPoster inherits Rectangle {
         width: root.room;
         height: root.view;
         clip: true;
-        Rectangle {
+        rest := SheetRest {
+            property <length> top: root.narrow ? root.band + 12px + forms.height + (root.build.forms.length == 0 ? 0px : 8px) + stats.height + 10px : 0px;
+            property <length> tall: self.top + self.height + (root.narrow ? 8px : 0px);
             x: 0;
-            y: max(root.scroll, -root.span);
+            y: root.at + self.top;
             width: root.room;
-            height: root.body;
-            Label {
-                x: 0;
-                y: 0;
-                width: root.room;
-                height: 14px;
-                text: @tr("FOLDER · {n} CHIP" | "FOLDER · {n} CHIPS" % root.build.count);
+            build: root.build;
+            view: root.view;
+            single: root.narrow && root.room < 400px;
+            init => {
+                root.body = self.tall;
             }
-
-            for chip[i] in root.build.chips: ChipLine {
-                x: floor(i / max(1, root.rows)) * (root.chip-width + 6px);
-                y: 22px + mod(i, max(1, root.rows)) * root.row-pitch;
-                width: root.chip-width;
-                height: root.row-pitch - 3px;
-                chip: chip;
-            }
-
-            Label {
-                x: 0;
-                y: root.party-top;
-                width: root.room;
-                height: 14px;
-                visible: root.build.party.length > 0;
-                text: I18n.upper(@tr("Party"));
-            }
-
-            partners := VerticalLayout {
-                x: 0;
-                y: root.party-top + 22px;
-                width: root.room - 8px;
-                height: self.preferred-height;
-                alignment: start;
-                spacing: 4px;
-                for partner in root.build.party: Rectangle {
-                    height: max(30px, partner-programs.preferred-height);
-                    Face {
-                        x: 0;
-                        y: 0;
-                        width: 52px;
-                        height: 26px;
-                        source: partner.face;
-                    }
-
-                    Rectangle {
-                        x: 0;
-                        y: 28px;
-                        width: 52px;
-                        height: 2px;
-                        visible: partner.version.text != "";
-                        background: partner.version.tone;
-                    }
-
-                    Text {
-                        x: 60px;
-                        y: 0;
-                        width: 110px;
-                        height: 28px;
-                        text: partner.name;
-                        color: Theme.text;
-                        font-family: Theme.display;
-                        font-size: 13px;
-                        font-weight: Theme.display-semibold;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-
-                    partner-programs := Text {
-                        x: 178px;
-                        y: 0;
-                        width: max(0px, parent.width - self.x);
-                        height: max(28px, self.preferred-height);
-                        text: I18n.join(partner.programs);
-                        color: Theme.muted;
-                        font-family: Theme.display;
-                        font-size: 13px;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
-            Label {
-                x: 0;
-                y: root.parts-top;
-                width: 200px;
-                height: 14px;
-                visible: root.build.navicust;
-                text: I18n.upper(@tr("NaviCust"));
-            }
-
-            Board {
-                x: 6px;
-                y: root.parts-top + 29px;
-                visible: root.has-board;
-                cells: root.build.board.cells;
-                columns: max(1, root.build.board.columns);
-                command: root.build.board.command;
-                ring: true;
-                board-x: root.build.board.x;
-                board-y: root.build.board.y;
-                board-columns: root.build.board.own-columns;
-                board-rows: root.build.board.own-rows;
-                gap: 2px;
-                cell: floor((108px + self.gap) / self.columns / 1px) * 1px - self.gap;
-                arm: 6px;
-                still: true;
-            }
-
-            programs := VerticalLayout {
-                x: root.has-board ? 136px : 0px;
-                y: root.parts-top + 24px;
-                width: root.half - self.x;
-                height: self.preferred-height;
-                visible: root.build.navicust;
-                alignment: start;
-                if root.build.programs.length == 0: Text {
-                    text: @tr("None");
-                    color: Theme.dim;
-                    font-family: Theme.display;
-                    font-size: 13px;
-                    font-weight: Theme.display-semibold;
-                }
-                for program in root.build.programs: Rectangle {
-                    height: 19px;
-                    Rectangle {
-                        x: 0;
-                        y: 5px;
-                        width: 9px;
-                        height: 9px;
-                        background: program.tone;
-                    }
-
-                    Text {
-                        x: 14px;
-                        width: parent.width - 14px;
-                        text: program.copies > 1 ? @tr("{} ×{}", program.name, program.copies) : program.name;
-                        color: Theme.text;
-                        font-family: Theme.display;
-                        font-size: 13px;
-                        font-weight: Theme.display-semibold;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-            }
-
-            Label {
-                x: root.abilities-x;
-                y: root.parts-top;
-                width: root.half;
-                height: 14px;
-                text: I18n.upper(@tr("Abilities"));
-            }
-
-            abilities := PartLines {
-                x: root.abilities-x;
-                y: root.parts-top + 24px;
-                width: root.half;
-                height: self.preferred-height;
-                items: root.build.abilities;
-            }
-
-            Label {
-                x: root.bugs-x;
-                y: root.parts-top + root.bugs-y;
-                width: root.half;
-                height: 14px;
-                visible: root.has-bugs;
-                text: I18n.upper(@tr("Bugs"));
-            }
-
-            bugs := PartLines {
-                x: root.bugs-x;
-                y: root.parts-top + root.bugs-y + 24px;
-                width: root.half;
-                height: self.preferred-height;
-                visible: root.has-bugs;
-                items: root.build.bugs;
-                tone: Theme.bug;
-            }
-
-            Label {
-                x: root.cards-x;
-                y: root.parts-top + root.next-y;
-                width: root.half;
-                height: 14px;
-                visible: root.build.patch-cards;
-                text: I18n.upper(@tr("Patch cards"));
-            }
-
-            cards := PartLines {
-                x: root.cards-x;
-                y: root.parts-top + root.next-y + 24px;
-                width: root.half;
-                height: self.preferred-height;
-                visible: root.build.patch-cards;
-                items: root.build.cards;
-            }
-
-            Label {
-                x: 0;
-                y: root.auto-top;
-                width: root.room;
-                height: 14px;
-                visible: root.build.auto-battle.length > 0;
-                text: I18n.upper(@tr("Auto battle"));
-            }
-
-            lists := VerticalLayout {
-                x: 0;
-                y: root.auto-top + 22px;
-                width: root.room - 8px;
-                height: self.preferred-height;
-                alignment: start;
-                for list in root.build.auto-battle: Rectangle {
-                    height: max(list-name.preferred-height, list-chips.height) + 3px;
-                    list-name := Text {
-                        x: 0;
-                        y: 0;
-                        width: 112px;
-                        height: self.preferred-height;
-                        text: list.name;
-                        color: Theme.muted;
-                        font-family: Theme.display;
-                        font-size: 13px;
-                        wrap: word-wrap;
-                    }
-
-                    list-chips := PartWords {
-                        x: 120px;
-                        y: 0;
-                        width: parent.width - self.x;
-                        items: list.chips;
-                    }
-                }
+            changed tall => {
+                root.body = self.tall;
             }
         }
     }
 
     TouchArea {
-        x: root.left;
-        y: root.body-top;
-        width: root.room;
-        height: root.view;
-        enabled: root.span > 0;
+        width: root.width - 20px;
+        x: 0;
         scroll-event(e) => {
-            root.scroll = clamp(max(root.scroll, -root.span) + e.delta-y, -root.span, 0px);
+            root.scroll = clamp(root.at + e.delta-y, -root.span, 0px);
             return accept;
         }
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
-                root.held-at = max(root.scroll, -root.span);
+                root.held-at = root.at;
             }
         }
         moved => {
             root.scroll = clamp(root.held-at + self.mouse-y - self.pressed-y, -root.span, 0px);
+        }
+        clicked => {
+            if abs(self.mouse-y - self.pressed-y) < 8px {
+                root.tapped();
+            }
         }
     }
 
@@ -1231,351 +1250,78 @@ export component BuildPoster inherits Rectangle {
         visible: root.span > 0;
         view: root.view;
         content: root.body;
-        scroll: -max(root.scroll, -root.span);
+        scroll: -root.at;
         scroll-to(y) => {
             root.scroll = clamp(-y, -root.span, 0px);
         }
     }
 }
 
-// The whole of a build in one column (docs/design/app-ui.md §6, "The build overview"), a player's panel in a match and
-// the replay viewer's (430 wide): as tall as it takes (`sheet-height`), its screen scrolling it. The header has the navi at
-// its right; then the forms six to a row, the partners, the stats in two columns of four (the rules' own two to a row under
-// them), each part a line, its name in the stats' label column and its words beside it, wrapped, and the folder's chips
-// (`ChipLine`) in two columns. Narrower than 400, a phone's, the folder is one column and the forms as many
-// to a row as the width takes. `side` gives it a player's color along its top (1 or 2).
-export component BuildOverview inherits Rectangle {
-    in property <BuildSheet> build;
-    in property <int> side;
-    // (A phone's sheet is too narrow for two columns of chips with their names whole, or of stats with their
-    // labels whole.)
-    out property <bool> single: self.width < 400px;
-    property <length> pad: 16px;
-    property <length> inner: self.width - 2 * root.pad;
-    // ---- The column of everything but the folder, under the header. What is in it is placed from its top.
-    // `bare`: under a header of its screen's own, which names it and its navi (a phone's Play).
-    in property <bool> bare;
-    property <length> column-top: root.pad + (root.bare ? 0px : 56px);
-    property <length> column-width: root.inner;
-    // The forms' row: faces at their size (32 by 16), 6 apart, the version's mark 2 under each; six to a row,
-    // a phone's as many as fit; rows 22 apart, and 4 after the last.
-    property <int> form-fit: root.single ? max(1, floor((root.inner + 6px) / 38px)) : 6;
-    property <int> form-rows: ceil(root.build.forms.length / root.form-fit);
-    property <length> forms-rows-height: root.form-rows == 0 ? 0px : root.form-rows * 22px + 4px;
-    // The partners under the forms, and 4 after the last: then the forms and they take the room the forms took alone.
-    property <length> forms-height: root.forms-rows-height + (root.build.party.length == 0 ? 0px : party.height + 4px);
-    // The stats: two columns of four, the game's rules' own two to a row under them.
-    property <int> more-stats: max(0, root.build.stats.length - 8);
-    property <int> stat-rows: 4 + ceil(root.more-stats / 2);
-    property <length> stats-top: root.forms-height;
-    // The parts under the stats, each its name and its words, as tall as they wrap to: the name
-    // at the words' left and 6 under them.
-    property <length> words-x: 112px;
-    property <length> abilities-top: root.stats-top + root.stat-rows * 22px;
-    property <length> bugs-top: root.abilities-top + root.part-height(abilities.height);
-    property <length> navicust-top: root.bugs-top + root.part-height(bugs.height);
-    property <length> cards-top: root.navicust-top + (root.build.navicust ? root.part-height(root.build.programs.length == 0 ? 16px : programs.height) : 0px);
-    property <length> auto-top: root.cards-top + (root.build.patch-cards ? root.part-height(cards.height) : 0px);
-    // (The auto battle data: its name, a line of its own, then its lists, a line each, and 4 more under the last.)
-    property <length> auto-height: root.build.auto-battle.length == 0 ? 0px : 23px + lists.height;
-    out property <length> column-height: root.auto-top + root.auto-height;
-    // ---- The folder under it: two columns, a phone's one.
-    property <int> column: root.single ? root.build.chips.length : ceil(root.build.chips.length / 2);
-    property <length> chips-y: root.column-top + root.column-height + 12px;
-    property <length> chip-width: root.single ? root.inner : (root.inner - 6px) / 2;
-    property <length> chip-pitch: 30px;
-    out property <length> sheet-height: root.chips-y + root.column * root.chip-pitch - 3px + root.pad;
-    property <[string]> stat-labels: [@tr("HP"), @tr("Attack"), @tr("Rapid"), @tr("Charge"), @tr("Custom"), @tr("Mega chips"), @tr("Giga chips"), @tr("Regular")];
-    // How tall a part is whose words are `words` tall.
-    pure function part-height(words: length) -> length {
-        return words + 6px;
+// Two players' builds side by side (`BuildPair`): in a match and its lobby (`builds::posters`), and in the replay viewer.
+export global PairView {
+    // The left one's and the right one's (`both`: the other's may be shown), their faces, and their navis' art as
+    // `BuildPoster.art` has it; `seq`: other builds' is others, and one that has come since.
+    in property <BuildSheet> left;
+    in property <BuildSheet> right;
+    in property <bool> both;
+    in property <image> left-faces;
+    in property <image> right-faces;
+    in property <int> seq;
+    pure callback art(/* seq */ int, /* left */ bool, /* width */ length, /* height */ length, /* by */ length) -> image;
+    // How far they are scrolled (0 or less: both by the same, each no further than its own end), how far they can be (the
+    // longer's), and how much of one is seen (the shorter's): the keys and the pad scroll them from the app.
+    in-out property <length> y;
+    in-out property <length> span;
+    in-out property <length> view;
+}
+
+// The two of them in the room given: side by side, on an upright phone one over the other.
+export component BuildPair inherits Rectangle {
+    callback tapped;
+    property <length> gap: Theme.phone ? Theme.margin : Theme.handheld ? 12px : 16px;
+    property <length> sheet-width: Theme.phone ? min(430px, self.width) : min(720px, (self.width - root.gap) / 2);
+    property <length> tall: Theme.phone ? (self.height - root.gap) / 2 : Theme.sideways ? self.height : min(self.height, 760px);
+    property <length> top: Theme.handheld ? 0px : (self.height - root.tall) / 2;
+    property <length> span: max(left.span, PairView.both ? right.span : 0px);
+    property <length> view: PairView.both ? min(left.view, right.view) : left.view;
+    init => {
+        PairView.span = self.span;
+        PairView.view = self.view;
     }
-    PanelBack {
-        visible: !root.bare;
-        side: root.side;
+    changed span => {
+        PairView.span = self.span;
     }
-
-    // The name, and the navi at its right.
-    Label {
-        x: root.pad;
-        y: root.pad;
-        width: root.inner;
-        height: 14px;
-        visible: !root.bare;
-        text: root.build.label;
+    changed view => {
+        PairView.view = self.view;
     }
-
-    name := Text {
-        x: root.pad;
-        y: root.pad + (root.build.label == "" ? 8px : 16px);
-        width: root.inner - navi.width - 12px;
-        height: 26px;
-        visible: !root.bare;
-        text: root.build.name;
-        color: Theme.text;
-        font-family: Theme.display;
-        font-size: 20px;
-        font-weight: Theme.display-bold;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    navi := Text {
-        x: root.width - root.pad - self.width;
-        y: root.pad + 11px;
-        width: min(self.preferred-width, 180px);
-        height: 22px;
-        visible: !root.bare;
-        text: root.build.presets == "" ? root.build.navi : @tr("{} · {}", root.build.navi, root.build.presets);
-        color: Theme.muted;
-        font-family: Theme.display;
-        font-size: 13px;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    // The column.
-    Rectangle {
-        x: root.pad;
-        y: root.column-top;
-        width: root.column-width;
-        height: root.column-height;
-        // The forms: their faces, each with its version's mark under it.
-        for form[i] in root.build.forms: Rectangle {
-            x: mod(i, root.form-fit) * 38px;
-            y: floor(i / root.form-fit) * 22px;
-            width: 32px;
-            height: 20px;
-            Face {
-                x: 0;
-                y: 0;
-                width: 32px;
-                height: 16px;
-                source: form.face;
-            }
-
-            Rectangle {
-                y: 18px;
-                height: 2px;
-                visible: form.version.text != "";
-                background: form.version.tone;
-            }
-        }
-
-        // The partners: each its face (its version's mark under it, as a form's) and name, and under them its
-        // PartyCust programs, muted, as many lines as they wrap to.
-        party := VerticalLayout {
-            x: 0;
-            y: root.forms-rows-height;
-            width: root.column-width;
-            height: self.preferred-height;
-            alignment: start;
-            for partner in root.build.party: Rectangle {
-                height: 22px + (partner.programs.length == 0 ? 0px : max(18px, partner-programs.preferred-height));
-                Face {
-                    x: 0;
-                    y: 0;
-                    width: 32px;
-                    height: 16px;
-                    source: partner.face;
-                }
-
-                Rectangle {
-                    x: 0;
-                    y: 18px;
-                    width: 32px;
-                    height: 2px;
-                    visible: partner.version.text != "";
-                    background: partner.version.tone;
-                }
-
-                Text {
-                    x: 38px;
-                    y: 0;
-                    width: max(0px, parent.width - 38px);
-                    height: 20px;
-                    text: partner.name;
-                    color: Theme.text;
-                    font-family: Theme.display;
-                    font-size: 13px;
-                    font-weight: Theme.display-semibold;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-
-                partner-programs := Text {
-                    x: 38px;
-                    y: 20px;
-                    width: max(0px, parent.width - 38px);
-                    height: max(18px, self.preferred-height);
-                    text: I18n.join(partner.programs);
-                    color: Theme.muted;
-                    font-family: Theme.display;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        // The stats: two columns of four. Any after the eight follow, two to a row under the columns.
-        for stat[i] in root.build.stats: StatRow {
-            x: (i < 8 ? floor(i / 4) : mod(i - 8, 2)) * (root.inner / 2);
-            y: root.stats-top + (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) * 22px;
-            width: root.inner / 2 - 8px;
-            label-width: root.single ? 80px : 108px;
-            label: stat.label != "" ? stat.label : root.stat-labels[i];
-            stat: stat;
-        }
-
-        // The parts: each its name and its words.
-        PartLabel {
-            x: 0;
-            y: root.abilities-top;
-            width: 108px;
-            narrow: true;
-            label: @tr("Abilities");
-        }
-
-        abilities := PartWords {
-            x: root.words-x;
-            y: root.abilities-top;
-            width: root.column-width - root.words-x;
-            items: root.build.abilities;
-        }
-
-        PartLabel {
-            x: 0;
-            y: root.bugs-top;
-            width: 108px;
-            narrow: true;
-            label: @tr("Bugs");
-        }
-
-        bugs := PartWords {
-            x: root.words-x;
-            y: root.bugs-top;
-            width: root.column-width - root.words-x;
-            items: root.build.bugs;
-            tone: Theme.bug;
-        }
-
-        // (The NaviCust's programs as they fit along the line, each whole.)
-        PartLabel {
-            x: 0;
-            y: root.navicust-top;
-            width: 108px;
-            visible: root.build.navicust;
-            narrow: true;
-            label: @tr("NaviCust");
-        }
-
-        PartWords {
-            x: root.words-x;
-            y: root.navicust-top;
-            width: root.column-width - root.words-x;
-            visible: root.build.navicust && root.build.programs.length == 0;
-            items: [];
-        }
-
-        programs := FlexboxLayout {
-            x: root.words-x;
-            y: root.navicust-top;
-            width: root.column-width - root.words-x;
-            height: self.preferred-height;
-            visible: root.build.navicust;
-            spacing-horizontal: 11px;
-            spacing-vertical: 0px;
-            for program in root.build.programs: Rectangle {
-                width: program-name.width + 13px;
-                height: 19px;
-                Rectangle {
-                    x: 0;
-                    y: 5px;
-                    width: 9px;
-                    height: 9px;
-                    background: program.tone;
-                }
-
-                program-name := Text {
-                    x: 13px;
-                    y: 0;
-                    width: self.preferred-width;
-                    height: 19px;
-                    text: program.copies > 1 ? @tr("{} ×{}", program.name, program.copies) : program.name;
-                    color: Theme.text;
-                    font-family: Theme.display;
-                    font-size: 13px;
-                    font-weight: Theme.display-semibold;
-                    vertical-alignment: center;
-                }
-            }
-        }
-
-        PartLabel {
-            x: 0;
-            y: root.cards-top;
-            width: 108px;
-            visible: root.build.patch-cards;
-            narrow: true;
-            label: @tr("Patch cards");
-        }
-
-        cards := PartWords {
-            x: root.words-x;
-            y: root.cards-top;
-            width: root.column-width - root.words-x;
-            visible: root.build.patch-cards;
-            items: root.build.cards;
-        }
-
-        // (The auto battle data's lists, each its name in the game's words and its chips, a line each.)
-        PartLabel {
-            x: 0;
-            y: root.auto-top;
-            width: 108px;
-            visible: root.build.auto-battle.length > 0;
-            narrow: true;
-            label: @tr("Auto battle");
-        }
-
-        lists := VerticalLayout {
-            x: 0;
-            y: root.auto-top + (19px);
-            width: root.column-width;
-            height: self.preferred-height;
-            alignment: start;
-            for list in root.build.auto-battle: Rectangle {
-                height: max(16px, list-name.preferred-height, list-chips.height) + 2px;
-                list-name := Text {
-                    x: 12px;
-                    y: 0;
-                    width: 96px;
-                    height: self.preferred-height;
-                    text: list.name;
-                    color: Theme.muted;
-                    font-family: Theme.display;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                }
-
-                list-chips := PartWords {
-                    x: 112px;
-                    y: 0;
-                    width: parent.width - self.x;
-                    items: list.chips;
-                }
-            }
+    left := BuildPoster {
+        x: 0;
+        y: root.top;
+        width: root.sheet-width;
+        height: root.tall;
+        build: PairView.left;
+        faces: PairView.left-faces;
+        art: PairView.art(PairView.seq, true, self.poster-width, self.poster-height, self.lean);
+        side: 1;
+        scroll <=> PairView.y;
+        tapped => {
+            root.tapped();
         }
     }
 
-    for chip[i] in root.build.chips: ChipLine {
-        x: root.pad + floor(i / max(1, root.column)) * (root.chip-width + 6px);
-        y: root.chips-y + mod(i, max(1, root.column)) * root.chip-pitch;
-        width: root.chip-width;
-        height: root.chip-pitch - 3px;
-        art-width: root.single ? 56px : 28px;
-        chip: chip;
+    right := BuildPoster {
+        x: Theme.phone ? 0px : root.width - self.width;
+        y: Theme.phone ? root.tall + root.gap : root.top;
+        width: root.sheet-width;
+        height: root.tall;
+        visible: PairView.both;
+        build: PairView.right;
+        faces: PairView.right-faces;
+        art: PairView.art(PairView.seq, false, self.poster-width, self.poster-height, self.lean);
+        side: 2;
+        scroll <=> PairView.y;
+        tapped => {
+            root.tapped();
+        }
     }
 }

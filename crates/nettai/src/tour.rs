@@ -424,7 +424,10 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
             add(SETTLE, Box::new(|_, _, tour| tour.wait_until(|app| slint::Model::row_count(&app.shell.ui().global::<nettai_ui::StyleView>().get_pictures()) == 3)));
             return shot(&mut add, "style", Pair::First);
         }
-        Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, handheld(size)),
+        Ok("play") => {
+            add(SETTLE * 30, Box::new(|_, _, _| {}));
+            return crate::screens::play::tour::steps(&mut add, &shot, handheld(size));
+        }
         // (`folder`: the build editor's Folder tab.)
         Ok("folder") => {
             add(SETTLE * 30, Box::new(|_, _, _| {}));

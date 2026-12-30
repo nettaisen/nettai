@@ -889,6 +889,7 @@ impl Shell {
         let view = ui.global::<nettai_ui::DeckView>();
         if view.get_shown() {
             state.hide(&view, &mut Default::default());
+            view.set_clocked(false);
             ui.global::<nettai_ui::Shell>().set_party(Default::default());
         }
     }

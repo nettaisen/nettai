@@ -240,8 +240,9 @@ fn crowd(app: &mut App) {
     }
     let ui = shell.ui();
     let view = ui.global::<PlayView>();
-    view.set_mine(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side));
-    view.set_theirs(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side));
+    let pair = ui.global::<nettai_ui::PairView>();
+    pair.set_left(crate::builds::overview::sheet(shell, &kit, &view.get_you(), BUILDS[0], &side));
+    pair.set_right(crate::builds::overview::sheet(shell, &kit, &view.get_opponent(), PEER, &side));
 }
 
 /// The connection's figures as the pass shows them in the lobby: what two players of one process measure
@@ -867,7 +868,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     // Tab over the menu shows the builds over it, and they scroll by the keys and the pad: Down and Page Down,
     // then to their end and back.
     fn peek_y(ui: &AppWindow) -> f32 {
-        ui.global::<PlayView>().get_peek_y()
+        ui.global::<nettai_ui::PairView>().get_y()
     }
     add(SETTLE, step(|app| app.shell.keys.held.insert(Acts::BUILDS)));
     reach(add, |_, ui| ui.global::<PlayView>().get_peek());
@@ -877,7 +878,7 @@ pub fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, S
     reach(add, |_, ui| peek_y(ui) < -0.5);
     shot(add, "play-match-menu-builds-scrolled", Pair::None);
     add(SETTLE, act(Action::End));
-    reach(add, |_, ui| (peek_y(ui) + ui.global::<PlayView>().get_peek_span()).abs() < 0.5);
+    reach(add, |_, ui| (peek_y(ui) + ui.global::<nettai_ui::PairView>().get_span()).abs() < 0.5);
     shot(add, "play-match-menu-builds-end", Pair::None);
     add(SETTLE, act(Action::Home));
     reach(add, |_, ui| peek_y(ui) == 0.0);

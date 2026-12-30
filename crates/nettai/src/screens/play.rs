@@ -63,6 +63,7 @@ use crate::control::{CODE_BOXES, ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play as Played};
 use crate::input::{Acts, Buttons};
 use crate::builds::cast::Cast;
+use crate::builds::posters::{self, Posters};
 use crate::builds::{self, overview, shelf, words};
 use crate::rulesets::page::{self as rules_page, Outcome, Page as RulesPage};
 use crate::rulesets::{self, Pickable};
@@ -97,7 +98,6 @@ use tayne::input::Input;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -293,14 +293,11 @@ fn poster(shell: &Shell, kit: &Rc<builds::Kit>, label: &str, name: &str, side: &
         let mut made = made.borrow_mut();
         match &*made {
             Some((of, art)) if *of == at => slint::Image::clone(art),
-            _ => made.insert((at, kit.pictures.standing(&cast, at, POSTER_FOOT).unwrap_or_default())).1.clone(),
+            _ => made.insert((at, kit.pictures.standing(&cast, at, posters::FOOT).unwrap_or_default())).1.clone(),
         }
     };
     (sheet, faces, art)
 }
-
-/// What a build's poster goes toward at its foot, under its HP: the panels' color.
-const POSTER_FOOT: u32 = 0x0C1836;
 
 /// A match's set is over: since when, and whether nettai's result is over the picture (`MatchResult`).
 #[derive(Clone, Copy)]
@@ -391,7 +388,7 @@ pub struct Play {
     /// Both builds show over the lobby (VIEW BUILD).
     viewing: bool,
     /// Art of theirs was made, on its thread (`pictures::Later`).
-    peek_arrived: Arc<AtomicBool>,
+    posters: Posters,
     /// Counted for the UI: each player's turns to ready, the copies.
     ready_seq: i32,
     their_ready_seq: i32,
@@ -433,7 +430,7 @@ impl Default for Play {
             pages: Pages::default(),
             peek: false,
             viewing: false,
-            peek_arrived: Default::default(),
+            posters: Posters::default(),
             ready_seq: 0,
             their_ready_seq: 0,
             copied_seq: 0,
@@ -601,34 +598,8 @@ impl Play {
         let Some(kit) = builds::kit(shell) else { return };
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
-        let poster = |label: &str, name: &str, side: &Side| {
-            let (sheet, face) = overview::sheet_and_face(shell, &kit, label, name, side);
-            let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
-            let faces = kit.pictures.faces(&cast).unwrap_or_default();
-            let later = factor.map(|factor| (factor, kit.pictures.standing_later(cast, POSTER_FOOT, self.peek_arrived.clone())));
-            let art = move |width: f32, height: f32, by: f32| later.as_ref().map(|(factor, later)| later.at([width, height, by].map(|units| (units * factor).round().max(1.0) as u32))).unwrap_or_default();
-            (sheet, faces, art)
-        };
-        let (sheet, faces, mine_art) = poster(&view.get_you(), &shell.settings.name, mine);
-        view.set_mine(sheet);
-        view.set_mine_faces(faces);
-        let their_art = theirs.map(|(name, side)| {
-            let (sheet, faces, art) = poster(&view.get_opponent(), name, side);
-            view.set_theirs(sheet);
-            view.set_theirs_faces(faces);
-            art
-        });
-        if their_art.is_none() {
-            view.set_theirs(BuildSheet::default());
-            view.set_theirs_faces(Default::default());
-        }
-        view.set_open_match(their_art.is_some());
-        view.on_peek_art(move |_, mine, width, height, by| match (mine, &their_art) {
-            (true, _) => mine_art(width, height, by),
-            (false, Some(art)) => art(width, height, by),
-            (false, None) => Default::default(),
-        });
-        view.set_peek_seq(view.get_peek_seq().wrapping_add(1));
+        let (you, opponent) = (view.get_you(), view.get_opponent());
+        self.posters.show(shell, &kit, (&you, &shell.settings.name, mine), theirs.map(|(name, side)| (opponent.as_str(), name, side)));
     }
 
     /// Both builds over the lobby, as they are now; put away where the other's may be shown no more.
@@ -1348,19 +1319,6 @@ impl Play {
         self.viewing || (self.peek && matches!(self.stage, Stage::Match { .. }))
     }
 
-    /// The builds shown over the match scrolled by `by`, both by the same: whether they moved.
-    fn scroll_peek(shell: &Shell, by: Scroll) -> bool {
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
-        let at = (-view.get_peek_y()).min(view.get_peek_span());
-        let to = by.to(at, view.get_peek_span(), view.get_peek_view());
-        if (to - at).abs() < 0.01 {
-            return false;
-        }
-        view.set_peek_y(-to);
-        true
-    }
-
     /// Show the builds or put them away; they show scrolled as they were last in the match. While they show over the match, the match's keys
     /// are theirs to scroll with, and none reaches the battle (the user: "holding tab should allow you to scroll
     /// the build instead of passing input to the game").
@@ -1921,7 +1879,7 @@ impl Screen for Play {
                 if self.viewing {
                     let ui = shell.ui();
                     let view = ui.global::<PlayView>();
-                    view.set_peek_y(0.0);
+                    Posters::to_top(shell);
                     view.set_viewing(true);
                     shell.nav.open(Part::View, Key::new(Control::ViewClose, 0));
                 }
@@ -2251,7 +2209,7 @@ impl Screen for Play {
     /// shell keeps its keys: [`Play::set_peek`]).
     fn scroll(&mut self, shell: &mut Shell, action: Action) -> bool {
         let Some(by) = scroll_of(action).filter(|_| self.peeking()) else { return false };
-        if Self::scroll_peek(shell, by) {
+        if Posters::scroll(shell, by) {
             shell.sound.play(Cue::Cursor);
         }
         true
@@ -2262,7 +2220,7 @@ impl Screen for Play {
     /// scrolls with the focus).
     fn scroll_view(&mut self, shell: &mut Shell, by: Scroll) -> Option<bool> {
         if self.peeking() {
-            return Some(Self::scroll_peek(shell, by));
+            return Some(Posters::scroll(shell, by));
         }
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
@@ -2287,7 +2245,7 @@ impl Screen for Play {
             (BattleEvent::Started, Stage::Loading { .. }) => {
                 self.stage = Stage::Match { result: None };
                 // (Its builds show from their tops the first time.)
-                shell.ui().global::<PlayView>().set_peek_y(0.0);
+                Posters::to_top(shell);
                 // (Not in the screenshot pass, which keeps nothing, unless it is told where the replays go.)
                 if (!shell.still || std::env::var_os("NETTAI_REPLAYS").is_some())
                     && let (Some(agreed), Some((game, ready)), Some(b)) = (&self.agreed, shell.ready(), shell.battle.as_mut())
@@ -2308,11 +2266,7 @@ impl Screen for Play {
     /// The loop's first half: what the link brought, to the lobby.
     fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
         tour::frame(shell, now);
-        if self.peek_arrived.swap(false, Ordering::Acquire) {
-            let ui = shell.ui();
-            let view = ui.global::<PlayView>();
-            view.set_peek_seq(view.get_peek_seq().wrapping_add(1));
-        }
+        self.posters.follow(shell);
         let fed = match &mut self.session {
             Some(session) => session.feed(now).map(|heard| (heard, session.reconnecting().is_some())),
             None => return,

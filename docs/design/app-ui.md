@@ -2503,12 +2503,13 @@ DUPLICATE and DELETE.
     the programs' names; "None" alone with nothing on it) beside the abilities, then the bugs (none: not there) beside the
     patch cards; then the auto battle data's lists. From the folder on it scrolls where it doesn't fit; the rows are lower first (33 down to
     27) if that makes it.
-  - *Over a match and in the replay viewer, one column* (`BuildOverview`): the name with the navi at its right, the forms,
-    the partners, all the stats in two columns, each part a line beside its name (the NaviCust's programs once for each of
-    their colors, "×3" after one with copies; "None" for an empty one), and the folder in two columns, a phone's one.
-  - *A phone's Play* has the same column without its name (the screen's own box over it says it), scrolling in a frame of its
-    own: upright between EDIT and HOST, the ways to play at the screen's foot; sideways under the build's header, HOST, the
-    code and JOIN one row under it.
+  - *Over a match, its lobby and the replay viewer* the same, one for each player side by side (`BuildPair`), in the color of
+    their side. Where one is under 440 wide past its poster, the NaviCust and what follows it are one under another.
+  - *On a phone* the poster is a band along the top, the navi at its left and its name and HP beside it, and everything
+    scrolls: the forms, the stats four to a line, and the rest in one column where it is under 400 wide. Play's leaves out
+    the band (the screen's own box over it says it): upright between EDIT and HOST, the ways to play at the screen's foot;
+    sideways under the build's header, HOST, the code and JOIN one row under it. Two players' are one over the other
+    upright, side by side sideways.
   - *Type:* Chakra Petch, but for the build's status, a sentence (§2.109, §2.111).
   A part the build doesn't have isn't there (EXE6 has no auto battle data; a navi that isn't the game's own has no NaviCust,
   patch cards or auto battle data).

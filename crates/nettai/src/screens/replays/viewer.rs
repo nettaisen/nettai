@@ -36,6 +36,7 @@ use super::export::game_for_thread;
 use super::indexing::{Indexing, Taken};
 use super::thumbnails::{Bucket, Thumbnails};
 use super::{clock, name, played};
+use crate::builds::posters::Posters;
 use crate::battle::deck::DeckState;
 use crate::battle::party::PartyState;
 use crate::nav::Key;
@@ -226,6 +227,10 @@ pub struct Watching {
     other_deck: DeckState,
     other_party: PartyState,
     kit: Option<std::rc::Rc<crate::builds::Kit>>,
+    /// The decks' time, from when it opened: it goes on as the replay plays, at its speed, and not while it is paused.
+    opened: Instant,
+    clock: Duration,
+    posters: Posters,
     /// The game as the replay plays it, where it isn't the game's own: other content of it (the revision the
     /// replay was made on, `Games::other_ready`).
     ready: Option<std::rc::Rc<crate::games::Ready>>,
@@ -240,7 +245,7 @@ impl Watching {
         }
         // (A party's partners are in the game's own picture; with the deck, they are the deck's.)
         viewer.set_partners(true);
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, opened: Instant::now(), clock: Duration::ZERO, posters: Posters::default(), ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -440,9 +445,25 @@ impl Watching {
         self.kit.clone()
     }
 
+    /// The decks' time goes on by a frame `elapsed` after the last, where the replay plays.
+    fn run_clock(&mut self, elapsed: Duration, playing: bool) {
+        if playing {
+            self.clock += elapsed.mul_f64(self.viewer.speed().factor());
+        }
+    }
+
+    fn deck_now(&self) -> Instant {
+        self.opened + self.clock
+    }
+
     /// The deck as the tick shown has it, round the picture; or put away.
-    fn show_deck(&mut self, shell: &mut Shell, now: Instant) {
+    fn show_deck(&mut self, shell: &mut Shell) {
         let Some(room) = self.viewer.deck_room() else { return self.hide_deck(shell) };
+        let now = self.deck_now();
+        let ui = shell.ui();
+        let deck = ui.global::<nettai_ui::DeckView>();
+        deck.set_clock(self.clock.as_millis() as i64);
+        deck.set_clocked(true);
         let Some(kit) = self.kit(shell) else { return };
         let side = self.viewer.view();
         shell.show_watched(&mut self.deck, &mut self.party, &mut *self.viewer, side, &kit, room, now);
@@ -501,6 +522,7 @@ impl Watching {
         }
         if by > 0 {
             self.viewer.step_forward();
+            self.clock += time_of(1);
             self.surface.stale = true;
         } else {
             self.viewer.step_back();
@@ -674,6 +696,7 @@ impl Watching {
         self.builds = !self.builds;
         if self.builds {
             self.show_builds(shell);
+            Posters::to_top(shell);
             shell.nav.open(BUILDS, Key::new(Control::BuildsSheet, 0));
         } else {
             shell.nav.close(BUILDS);
@@ -693,18 +716,24 @@ impl Watching {
 
     /// Both builds' sheets, in the language shown: the console shown's player's at the left. Over each name,
     /// YOU for the side that recorded it, else OPPONENT; the name is the player's (a replay has no build's).
-    fn show_builds(&self, shell: &Shell) {
-        let (Some(sides), Some(kit)) = (&self.sides, crate::builds::kit(shell)) else { return };
+    fn show_builds(&mut self, shell: &Shell) {
+        let kit = self.kit(shell);
+        let (Some(sides), Some(kit)) = (&self.sides, kit) else { return };
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         let info = self.viewer.info();
         let left = self.viewer.view();
-        let sheet = |of: u8| {
+        let player = |of: u8| {
             let label = if of == info.side { view.get_you() } else { view.get_opponent() };
-            crate::builds::overview::sheet(shell, &kit, &label, &name(&view, info, of), &sides[of as usize])
+            (label, name(&view, info, of), &sides[of as usize])
         };
-        view.set_left_build(sheet(left));
-        view.set_right_build(sheet(left ^ 1));
+        let (mine, theirs) = (player(left), player(left ^ 1));
+        self.posters.show(shell, &kit, (&mine.0, &mine.1, mine.2), Some((&theirs.0, &theirs.1, theirs.2)));
+    }
+
+    /// The builds shown scrolled by `by`: whether they moved; none, they aren't shown.
+    pub fn scroll_builds(&self, shell: &Shell, by: crate::input::Scroll) -> Option<bool> {
+        self.builds.then(|| Posters::scroll(shell, by))
     }
 
     /// The bar held at `part` of 10,000 of the replay, or (`done`) let go there.
@@ -823,12 +852,14 @@ impl Watching {
         let elapsed = if elapsed >= STILL_AFTER { Duration::ZERO } else { elapsed };
         self.last = Some(now);
         self.probe(shell, now);
+        self.posters.follow(shell);
         if !self.whole {
             self.index(shell);
         }
         let playing = self.playing();
         let began = Instant::now();
         let ran = if playing { self.viewer.advance(elapsed) } else { 0 };
+        self.run_clock(elapsed, playing);
         self.ended = match (self.viewer.at_end(), self.ended) {
             (false, _) => None,
             (true, Some(at)) => Some(at),
@@ -864,7 +895,7 @@ impl Watching {
         ui.global::<ReplaysView>().set_inset_on(self.overlays.inset && !beside);
         ui.global::<ReplaysView>().set_beside(beside);
         if self.overlays.inset && !beside {
-            self.show_inset(shell, now);
+            self.show_inset(shell);
         } else if !beside {
             self.hide_other_deck(shell);
         }
@@ -874,7 +905,7 @@ impl Watching {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         if shell.drawing {
-            self.show_deck(shell, now);
+            self.show_deck(shell);
         }
         self.show_held(&view);
         self.tell(&view);
@@ -887,7 +918,8 @@ impl Watching {
 
     /// The other console's picture, small in the shown one's bottom right corner: a whole multiple of the frame
     /// about a third of its width, a few of the game's pixels in from its corner, on the display's pixels.
-    fn show_inset(&mut self, shell: &mut Shell, now: Instant) {
+    fn show_inset(&mut self, shell: &mut Shell) {
+        let now = self.deck_now();
         let Some(fit) = self.surface.fit() else { return };
         let multiple = ((fit.scale as f32 / INSET_PART).round() as u32).max(1);
         let other = self.viewer.view() ^ 1;
@@ -1092,6 +1124,30 @@ mod tests {
         w.go_to(length);
         assert!(w.viewer.at_end());
         assert_eq!(w.shown(), length);
+    }
+
+    /// The deck's time is the replay's: it goes on as it plays, at its speed, stands still while it is paused, and a frame
+    /// on is a tick of it.
+    #[test]
+    fn the_deck_stands_still_while_it_is_paused() {
+        let content = nettai_match::testing::exe6_content();
+        let (replay, _) = recorded(&content, "exe6", 7);
+        let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
+        let mut w = Watching::new(Box::new(Viewer::with(&content, &replay, None, renderer, None, None).unwrap()), PathBuf::new(), None, Overlays::default(), None);
+        let frame = Duration::from_millis(16);
+        let on = |w: &mut Watching| {
+            let was = w.deck_now();
+            w.run_clock(frame, w.playing());
+            w.deck_now() - was
+        };
+        assert_eq!(on(&mut w), frame);
+        w.set_speed(3);
+        assert_eq!(on(&mut w), 4 * frame);
+        w.viewer.set_paused(true);
+        assert_eq!(on(&mut w), Duration::ZERO);
+        let was = w.deck_now();
+        w.step(1);
+        assert_eq!(w.deck_now() - was, time_of(1));
     }
 
     /// The index comes from its thread: each frame takes in the parts made since, the edge going on with them and

@@ -23,7 +23,7 @@ import { DeckView } from "../deck.slint";
 import { Cut } from "@tayne/shapes.slint";
 import { Shade } from "@tayne/dialogs.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
-import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, BuildPoster, RulesetNote } from "../build.slint";
+import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildPoster, BuildPair, RulesetNote } from "../build.slint";
 import { Arrive, Count, Flash, Tween } from "../motion.slint";
 import { HalfCard, HalfLine } from "../halves.slint";
 
@@ -175,28 +175,10 @@ export global PlayView {
     // ---- In a match --------------------------------------------------------------------------------------
     // The builds are shown (Tab, or Select on a pad, is held).
     in property <bool> peek;
-    // How far the builds shown are scrolled (0 or less: both by the same, each no further than its own end), how far
-    // they can be (the longer's), and how tall the shorter's box is: the keys and the pad scroll them from the app
-    // while the menu is open (`Play::scroll`), the wheel, their scrollbars and a drag over them here. Kept while they are
-    // away, for the whole match.
-    in-out property <length> peek-y;
-    in-out property <length> peek-span;
-    in-out property <length> peek-view;
     // The match's own controls as this player's bindings have them, for the match menu's footer: moving (the four
     // directions' keys), A, B, L and R (one hint where the pad's are the shoulders), showing the builds (Tab, the
     // pad's button bound to SELECT) and the menu (Esc, and the key and the pad's button bound to START).
     in property <[Hint]> match-keys;
-    // The match's setups are open: the other player's build may be shown.
-    in property <bool> open-match;
-    // The two builds as the match plays them, each a player's panel.
-    in property <BuildSheet> mine;
-    in property <BuildSheet> theirs;
-    // Each one's faces and its navi's art, as `sheet-faces` and `sheet-art` are the chosen build's; `peek-seq`: other
-    // builds' are others.
-    in property <image> mine-faces;
-    in property <image> theirs-faces;
-    in property <int> peek-seq;
-    pure callback peek-art(/* seq */ int, /* mine */ bool, /* width */ length, /* height */ length, /* by */ length) -> image;
 
     // ---- After a match -----------------------------------------------------------------------------------
     // The set is over: how it went for this player, over the picture until they go on (`MatchResult`). Its
@@ -317,23 +299,6 @@ component BuildBox inherits Rectangle {
         nav: root.nav;
         kind: NavKind.button;
         enabled: root.enabled;
-    }
-}
-
-// The wheel and a drag over a phone's overview on Play: both scroll it, by `PlayView.sheet-y`.
-component SheetScrub inherits TouchArea {
-    property <length> held-at;
-    scroll-event(e) => {
-        PlayView.sheet-y = clamp(max(PlayView.sheet-y, -PlayView.sheet-span) + e.delta-y, -PlayView.sheet-span, 0px);
-        return accept;
-    }
-    pointer-event(e) => {
-        if e.kind == PointerEventKind.down {
-            self.held-at = max(PlayView.sheet-y, -PlayView.sheet-span);
-        }
-    }
-    moved => {
-        PlayView.sheet-y = clamp(self.held-at + self.mouse-y - self.pressed-y, -PlayView.sheet-span, 0px);
     }
 }
 
@@ -984,14 +949,16 @@ export component PlayScreen inherits Page {
                 visible: !Theme.handheld && !root.none && !root.usable;
             }
 
-            if !Theme.handheld: BuildPoster {
-                x: root.side-x;
-                y: 0;
-                width: root.side-width;
-                height: root.sheet-height;
+            // (A phone's is under what names the build there.)
+            BuildPoster {
+                x: Theme.phone ? 0px : root.side-x;
+                y: Theme.handheld ? root.phone-top : 0px;
+                width: Theme.phone ? root.body-width : root.side-width;
+                height: Theme.handheld ? max(0px, root.phone-view) : root.sheet-height;
                 visible: root.usable && PlayView.sheet.name != "";
                 build: PlayView.sheet;
-                art: PlayView.sheet-art(PlayView.sheet-seq, self.poster-width, self.height - 2px, self.lean);
+                bare: true;
+                art: PlayView.sheet-art(PlayView.sheet-seq, self.poster-width, self.poster-height, self.lean);
                 faces: PlayView.sheet-faces;
                 tools: edit.width + 8px + root.more-width;
                 scroll <=> PlayView.sheet-y;
@@ -1004,56 +971,6 @@ export component PlayScreen inherits Page {
                 }
                 changed view => {
                     PlayView.sheet-view = self.view;
-                }
-            }
-
-            // (A phone's: the one column, scrolling in its own frame.)
-            if Theme.handheld: Rectangle {
-                property <length> span: max(0px, phone-sheet.sheet-height - self.height);
-                property <int> seq: PlayView.sheet-seq;
-                x: Theme.phone ? 0px : root.side-x;
-                y: root.phone-top;
-                width: Theme.phone ? root.body-width : root.side-width;
-                height: max(0px, root.phone-view);
-                visible: root.usable && PlayView.sheet.name != "";
-                clip: true;
-                init => {
-                    PlayView.sheet-span = self.span;
-                    PlayView.sheet-view = self.height;
-                }
-                changed span => {
-                    PlayView.sheet-span = self.span;
-                }
-                changed height => {
-                    PlayView.sheet-view = self.height;
-                }
-                changed seq => {
-                    PlayView.sheet-y = 0;
-                }
-                PanelBack { }
-
-                phone-sheet := BuildOverview {
-                    x: 0;
-                    y: max(PlayView.sheet-y, -parent.span);
-                    width: parent.width;
-                    height: self.sheet-height;
-                    bare: true;
-                    build: PlayView.sheet;
-                }
-
-                SheetScrub { }
-
-                Scrollbar {
-                    x: parent.width - self.width;
-                    y: 0;
-                    height: parent.height;
-                    visible: parent.span > 0;
-                    view: parent.height;
-                    content: phone-sheet.sheet-height;
-                    scroll: -phone-sheet.y;
-                    scroll-to(y) => {
-                        PlayView.sheet-y = clamp(-y, -parent.span, 0px);
-                    }
                 }
             }
 
@@ -1708,137 +1625,19 @@ export component MatchMenu inherits MenuOverlay {
     }
 }
 
-// The wheel and a drag over one of the builds over the match (`MatchPeek`): both scroll, by `PlayView.peek-y`.
-component Scrub inherits TouchArea {
-    property <length> held-at;
-    scroll-event(e) => {
-        PlayView.peek-y = clamp(max(PlayView.peek-y, -PlayView.peek-span) + e.delta-y, -PlayView.peek-span, 0px);
-        return accept;
-    }
-    pointer-event(e) => {
-        if e.kind == PointerEventKind.down {
-            self.held-at = max(PlayView.peek-y, -PlayView.peek-span);
-        }
-    }
-    moved => {
-        PlayView.peek-y = clamp(self.held-at + self.mouse-y - self.pressed-y, -PlayView.peek-span, 0px);
-    }
-}
-
-// One of the two builds shown side by side: on a desktop Play's own overview (`BuildPoster`), as tall as its room; on a
-// phone the narrow sheet, which scrolls whole. Both scroll together, by `PlayView.peek-y`.
-component PeekBuild inherits Rectangle {
-    in property <BuildSheet> build;
-    in property <image> faces;
-    in property <int> side;
-    out property <length> span: Theme.handheld ? max(0px, sheet-height - root.height) : poster-span;
-    out property <length> view: Theme.handheld ? root.height : poster-view;
-    property <length> sheet-height;
-    property <length> poster-span;
-    property <length> poster-view;
-    clip: true;
-    if !Theme.handheld: poster := BuildPoster {
-        property <length> over: self.span;
-        property <length> seen: self.view;
-        build: root.build;
-        side: root.side;
-        faces: root.faces;
-        art: PlayView.peek-art(PlayView.peek-seq, root.side == 1, self.poster-width, self.height - 2px, self.lean);
-        scroll <=> PlayView.peek-y;
-        init => {
-            root.poster-span = self.span;
-            root.poster-view = self.view;
-        }
-        changed over => {
-            root.poster-span = self.over;
-        }
-        changed seen => {
-            root.poster-view = self.seen;
-        }
-    }
-
-    if Theme.handheld: sheet := BuildOverview {
-        property <length> tall: self.sheet-height;
-        x: 0;
-        y: max(PlayView.peek-y, min(0px, root.height - self.sheet-height));
-        width: root.width;
-        height: self.sheet-height;
-        build: root.build;
-        side: root.side;
-        init => {
-            root.sheet-height = self.sheet-height;
-        }
-        changed tall => {
-            root.sheet-height = self.tall;
-        }
-    }
-
-    // (Clear of the poster's own scrollbar.)
-    Scrub {
-        x: 0;
-        width: root.width - 20px;
-    }
-
-    if Theme.handheld: Scrollbar {
-        x: root.width - self.width;
-        height: root.height;
-        view: root.height;
-        content: root.sheet-height;
-        scroll: min(-PlayView.peek-y, root.span);
-        scroll-to(y) => {
-            PlayView.peek-y = clamp(-y, -root.span, 0px);
-        }
-    }
-}
-
-// Both builds, over the match while Tab (Select on a pad) is held, and so over the match menu, and over the lobby by VIEW
-// BUILD: the player's on their side, the other player's on theirs; where the setups aren't open, the player's own
-// alone. Where one is taller than its box (on a phone half the window) they scroll together, by the wheel, their
-// scrollbars and a drag over them, and by the keys and the pad (`Play::scroll`). It takes no keys: the match goes on
-// under it.
+// Both builds (`BuildPair`), over the match while Tab (Select on a pad) is held, and so over the match menu, and over the
+// lobby by VIEW BUILD: the player's on their side, the other player's on theirs; where the setups aren't open, the player's
+// own alone. They scroll together, by the wheel, their scrollbars and a drag over them, and by the keys and the pad
+// (`Play::scroll`). It takes no keys: the match goes on under it.
 export component MatchPeek inherits Rectangle {
     in property <bool> shown: PlayView.peek;
     // What is kept clear under them. (Over the menu they leave its footer in view.)
     in property <length> foot: Shell.battle-menu ? Theme.footer : 0px;
-    // (Sideways each half the window, less the gap between them.)
-    property <length> gap: Theme.handheld ? 12px : 16px;
-    property <length> sheet-width: Theme.phone ? min(430px, self.width - 2 * Theme.margin) : min(720px, (self.width - 2 * Theme.margin - root.gap) / 2);
-    property <length> room: self.height - 2 * Theme.margin - root.foot;
-    property <length> tall: Theme.phone ? (root.room - Theme.margin) / 2 : Theme.sideways ? root.room : min(root.room, 760px);
-    property <length> top: Theme.margin + (Theme.handheld ? 0px : (root.room - root.tall) / 2);
-    if root.shown: Rectangle {
-        property <length> span: max(mine.span, PlayView.open-match ? theirs.span : 0px);
-        property <length> view: PlayView.open-match ? min(mine.view, theirs.view) : mine.view;
-        init => {
-            PlayView.peek-span = self.span;
-            PlayView.peek-view = self.view;
-        }
-        changed span => {
-            PlayView.peek-span = self.span;
-        }
-        changed view => {
-            PlayView.peek-view = self.view;
-        }
-        mine := PeekBuild {
-            x: Theme.margin;
-            y: root.top;
-            width: root.sheet-width;
-            height: root.tall;
-            build: PlayView.mine;
-            faces: PlayView.mine-faces;
-            side: 1;
-        }
-
-        theirs := PeekBuild {
-            x: Theme.phone ? Theme.margin : root.width - Theme.margin - root.sheet-width;
-            y: Theme.phone ? root.top + root.tall + Theme.margin : root.top;
-            width: root.sheet-width;
-            height: root.tall;
-            visible: PlayView.open-match;
-            build: PlayView.theirs;
-            faces: PlayView.theirs-faces;
-            side: 2;
-        }
+    if root.shown: BuildPair {
+        x: Theme.margin;
+        y: Theme.margin;
+        width: root.width - 2 * Theme.margin;
+        height: root.height - 2 * Theme.margin - root.foot;
     }
 }
 
