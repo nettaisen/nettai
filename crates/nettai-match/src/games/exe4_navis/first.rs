@@ -109,9 +109,12 @@ fn windman_turns_his_wind_on_and_off() {
     }
 }
 
-/// His other switch turns the wind that blows around, and those he turns on after; the attack that is on stays.
+/// His other switch chooses which wind B+Left starts, whenever, and leaves the one that blows: B+Left then starts the
+/// other in its place, a new one, no sooner than 113 ticks after the last. The attack that is on stays.
 #[test]
-fn windman_turns_his_wind_around() {
+fn windman_chooses_his_wind() {
+    let content = exe4_content();
+    let kind = content.defs.kind_by_key("wind").unwrap();
     for side in 0..2 {
         let ask = |b: &mut Battle| {
             let mut asked = [PlayerTick::default(); 2];
@@ -122,51 +125,45 @@ fn windman_turns_his_wind_around() {
             let mut held = [PlayerTick::default(); 2];
             held[side] = PlayerTick::buttons(Keys::LEFT | Keys::B);
             b.tick(&held, Default::default());
+            run(b, 5);
         };
         // (How far the other navi stands from his far edge, 1 the edge.)
         let from_edge = |b: &Battle| {
             let x = b.objects.get(b.player(1 - side as u8).unwrap()).panel.x;
             if side == 0 { 7 - x } else { x }
         };
-        // Pulled off the edge, then pushed back to it.
+        let special = |b: &Battle| b.stats[side].weapons.back_special;
+        let wait = |b: &Battle| b.actors.get(b.objects.get(b.player(side as u8).unwrap()).actor.unwrap()).back_special_cooldown;
+        let winds = |b: &Battle| b.objects.in_order().filter(|&r| b.objects.get(r).kind == kind).count();
         let mut b = against("windman", side, (1, 2), (6, 2));
         let on = b.stats[side].weapons.charge_shot;
-        let special = |b: &Battle| b.stats[side].weapons.back_special;
         let (fan, wind) = (b.navi(side).weapons.back_special, b.navi(side).weapons.second_back_special);
         assert!(special(&b) == fan && fan != wind);
         turn_on(&mut b);
-        run(&mut b, 120);
-        assert!(from_edge(&b) > 1, "side {side}'s wind pulls");
+        assert!((100..=113).contains(&wait(&b)), "{}", wait(&b));
+        // Chosen while he waits, the other doesn't blow yet, nor for B+Left.
         ask(&mut b);
-        run(&mut b, 150);
-        assert_eq!(from_edge(&b), 1, "side {side}'s wind pushes");
         assert_eq!((b.stats[side].weapons.charge_shot, special(&b)), (on, wind));
-        // Turned around with none on, the next pushes.
+        turn_on(&mut b);
+        run(&mut b, 110);
+        assert_eq!((from_edge(&b) > 1, wait(&b), winds(&b)), (true, 0, 1), "side {side}'s fan still pulls");
+        // It does now, in the fan's place, for 300 ticks of its own.
+        turn_on(&mut b);
+        assert!(wait(&b) > 100, "a new wind is a use");
+        assert_eq!(winds(&b), 1);
+        run(&mut b, 200);
+        assert_eq!((from_edge(&b), winds(&b)), (1, 1), "side {side}'s wind pushes");
+        // The same again ends it, which is none.
+        turn_on(&mut b);
+        assert_eq!((winds(&b), wait(&b)), (0, 0), "side {side}'s wind is off");
+        // Chosen with none on, the first pushes.
         let mut b = against("windman", side, (1, 2), (4, 2));
         assert_eq!(from_edge(&b), 3);
         ask(&mut b);
+        assert_eq!(wait(&b), 0);
         turn_on(&mut b);
         run(&mut b, 200);
-        assert_eq!(from_edge(&b), 1, "side {side}'s next wind pushes");
-        // A wind on, neither B+Left nor the switch does anything for 113 ticks; turned around, the same again.
-        let mut b = against("windman", side, (1, 2), (6, 2));
-        let wait = |b: &Battle| b.actors.get(b.objects.get(b.player(side as u8).unwrap()).actor.unwrap()).back_special_cooldown;
-        turn_on(&mut b);
-        run(&mut b, 5);
-        assert!((100..=113).contains(&wait(&b)), "{}", wait(&b));
-        ask(&mut b);
-        assert_eq!(special(&b), fan, "side {side}'s switch waits");
-        run(&mut b, 113);
-        assert_eq!(wait(&b), 0);
-        ask(&mut b);
-        assert_eq!(special(&b), wind);
-        assert!(wait(&b) > 100, "to turn the wind around is a use");
-        // With none on, he may go on choosing.
-        let mut b = against("windman", side, (1, 2), (6, 2));
-        for on in [wind, fan, wind] {
-            ask(&mut b);
-            assert_eq!((special(&b), wait(&b)), (on, 0));
-        }
+        assert_eq!(from_edge(&b), 1, "side {side}'s first wind pushes");
     }
 }
 
