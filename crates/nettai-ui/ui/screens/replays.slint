@@ -1,14 +1,15 @@
-// Replays (docs/design/app-ui.md §6): the selected game's replays, newest first, a tile each, with what can be done with
-// the selected one under them; the viewer, the picture filling the window with its controls over it (and the popup of the play queue's
-// entries up next), the bar's preview under the pointer, and its export mode (the range's handles on the bar, its
-// buttons in the transport, the export's options over it). On a phone the list is the page, the selected replay opens
-// as a sheet from the bottom, and the viewer's controls are stacked under the picture. Its Rust half is
+// Replays (docs/design/app-ui.md §6, §2.123): the selected game's replays, newest first, a tile each, with what can be
+// done with one over its picture, and the play queue beside them (on a phone behind a button); the viewer, the picture
+// filling the window with its controls over it (and the popup of the play queue's entries up next), the bar's preview
+// under the pointer, and its export mode (the range's handles on the bar, its buttons in the transport, the export's
+// options over it). On a phone the viewer's controls are stacked under the picture. Its Rust half is
 // src/screens/replays.rs.
 
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable, Control, Drag } from "../nav.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowBack, RowTouch, PanelBack, DropGap, Lifted, TabBar, Fact, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
+import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowBack, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
+import { DialogFrame } from "@tayne/dialogs.slint";
 import { Arrive } from "../motion.slint";
 import { BuildSheet, BuildOverview } from "../build.slint";
 import { InputDisplay } from "../inputs.slint";
@@ -32,6 +33,11 @@ export struct ReplayRow {
     heading: string,
     // The rounds won and lost alone.
     rounds: string,
+    // An entry of the queue being exported (docs/design/app-ui.md §2.123): how its video is, in words, how much of it is
+    // made (0 to 1), and whether it was made (1) or failed (2). Empty: it isn't.
+    making: string,
+    made: float,
+    outcome: int,
 }
 
 // Where an export is.
@@ -56,16 +62,25 @@ export global ReplaysView {
     in property <bool> kinds;
     in property <int> kind;
     in property <string> search;
-    // The tab shown: 0 the replays, 1 the play queue (docs/design/app-ui.md §2.91).
-    in property <int> tab;
 
-    // ---- The play queue: the Queue tab's list, and the viewer's while it plays ----
-    // Its entries as the list's rows (a missing one's `reason` says so), and the one chosen in the Queue tab.
+    // ---- The play queue: beside the replays or in a phone's sheet, and the viewer's while it plays ----
+    // Its entries as the list's rows (a missing one's `reason` says so), and the one chosen.
     in property <[ReplayRow]> queue;
     in property <int> queue-chosen: -1;
-    // How long it is in all; and, where it is beside the replays (a desktop), whether the focus is in it.
+    // How long it is in all; whether the focus is in it; and, on a phone, whether its sheet is open.
     in property <string> queue-total;
     in property <bool> in-queue;
+    in property <bool> queue-open;
+    // Its videos are being made; the line over its buttons that says so, or how they came out, and whether that is bad.
+    in property <bool> batch-running;
+    in property <string> batch-note;
+    in property <bool> batch-bad;
+    // EXPORT ALL's dialog: it is open, for how many replays, and what it is set to.
+    in property <bool> batch-open;
+    in property <int> batch-count;
+    in property <string> batch-size;
+    in property <string> batch-view;
+    in property <string> batch-folder;
     // The viewer plays the queue: its entries up next (after the replay watched, while that is still its head),
     // and whether one of them plays.
     in property <bool> queued;
@@ -86,22 +101,10 @@ export global ReplaysView {
     pure callback face(string, bool, length, length, int) -> image;
     in property <int> pictures;
 
-    // ---- The selected replay (in the Queue tab, the entry chosen) ----
-    in property <bool> selected;
-    // It plays here (else `reason` says why not).
-    in property <bool> playable;
-    in property <string> left-name;
-    in property <string> right-name;
-    in property <string> played;
-    in property <string> result;
-    in property <int> result-tone;
-    in property <string> length;
-    in property <string> reason;
+    // ---- The selected replay ----
     // Its file, and whether its still is made.
     in property <string> file;
     in property <bool> still;
-    // A phone: the selected replay's sheet is open.
-    in property <bool> detail;
 
     // ---- The viewer ----
     in property <bool> watching;
@@ -182,7 +185,8 @@ export global ReplaysView {
     out property <string> cancel: I18n.upper(@tr("Cancel"));
     // What the system's save dialog calls the file.
     out property <string> video-kind: @tr("MP4 video");
-    // The menu of a replay (a right click on its row; WATCH's arrow has the second and third), and of a queue entry.
+    // The menu of a replay (its ⋯, or a right click on it), and of a queue entry.
+    out property <string> menu-word: I18n.upper(@tr("Menu"));
     out property <string> watch-word: I18n.upper(@tr("Watch"));
     out property <string> add-word: I18n.upper(@tr("Add to queue"));
     out property <string> start-word: I18n.upper(@tr("Play next"));
@@ -209,6 +213,18 @@ export global ReplaysView {
     out property <string> side-word: I18n.upper(@tr("Player"));
     pure public function replay-count(n: int) -> string {
         return @tr("{n} replay" | "{n} replays" % n);
+    }
+    // How the queue's videos are: EXPORT ALL's dialog's views, an entry's video, and the line over the buttons.
+    out property <[string]> batch-views: [@tr("Your side"), @tr("Opponent's side"), @tr("Both on one screen"), @tr("Side by side")];
+    out property <string> waiting-word: @tr("Waiting");
+    out property <string> saved-word: @tr("Saved");
+    out property <string> failed-word: @tr("Failed");
+    out property <string> canceled-word: @tr("Export canceled.");
+    pure public function batch-place(at: int, of: int) -> string {
+        return @tr("Exporting {} of {}", at, of);
+    }
+    pure public function batch-saved(n: int) -> string {
+        return @tr("{n} video saved" | "{n} videos saved" % n);
     }
     // A queue entry whose file is gone.
     pure public function missing(file: string) -> string {
@@ -335,86 +351,45 @@ component ReplayRowView inherits Rectangle {
     }
 }
 
-// What is said of the selected replay under its still: who played, when, how it went, how long it was; or why
-// it can't be played. (`stacked`: beside the still, each fact's word over its value; `names-x`, `names-y`: where who
-// played is said, over the still where the facts have too little room beside it.)
-component Facts inherits Rectangle {
-    in property <bool> stacked;
-    in property <length> names-x;
-    in property <length> names-y;
-    property <length> pitch: root.stacked ? 34px : 28px;
-    property <length> first: !root.stacked ? 36px : root.names-y < 0px ? 0px : 28px;
-    HorizontalLayout {
-        x: root.names-x;
-        y: root.names-y;
-        width: root.width - root.names-x;
-        height: 24px;
-        spacing: 6px;
-        alignment: start;
-        Value {
-            text: ReplaysView.left-name;
-            font-size: 16px;
-            font-weight: 700;
-        }
-
-        Value {
-            text: ReplaysView.right-name == "" ? "" : @tr("vs");
-            color: Theme.muted;
-            font-size: 12px;
-            font-weight: 400;
-        }
-
-        Value {
-            text: ReplaysView.right-name;
-            font-size: 16px;
-            font-weight: 700;
-        }
-    }
-
-    Fact {
-        x: 0;
-        y: root.first;
-        width: root.width;
-        label: @tr("Played");
-        value: ReplaysView.played;
-        stacked: root.stacked;
-    }
-
-    Fact {
-        x: 0;
-        y: root.first + root.pitch;
-        width: root.width;
-        label: @tr("Result");
-        value: ReplaysView.result;
-        tone: ReplaysView.result-tone == 1 ? Theme.good : ReplaysView.result-tone == 2 ? Theme.bad : Theme.text;
-        stacked: root.stacked;
-    }
-
-    Fact {
-        x: 0;
-        y: root.first + 2 * root.pitch;
-        width: root.width;
-        label: @tr("Length");
-        value: ReplaysView.length;
-        stacked: root.stacked;
-    }
-
-    Note {
-        x: 0;
-        // (Under when it was played.)
-        y: root.stacked ? root.first + root.pitch : 64px;
-        width: root.width;
-        height: root.stacked ? root.height - self.y : 48px;
-        text: ReplaysView.reason;
-        color: Theme.bad;
-        vertical-alignment: top;
-    }
+// The signs of a tile's buttons: ADD TO QUEUE, the menu; and what a click on its picture does.
+global Signs {
+    out property <string> plus: "M 7 2 L 9 2 L 9 7 L 14 7 L 14 9 L 9 9 L 9 14 L 7 14 L 7 9 L 2 9 L 2 7 L 7 7 Z";
+    out property <string> dots: "M 2 7 L 4 7 L 4 9 L 2 9 Z M 7 7 L 9 7 L 9 9 L 7 9 Z M 12 7 L 14 7 L 14 9 L 12 9 Z";
+    out property <string> play: "M 4 2 L 14 8 L 4 14 Z";
 }
 
-// WATCH's arrow: a triangle pointing down, at the menu it opens.
-global Signs {
-    out property <string> arrow: "M 3.5 6 L 12.5 6 L 8 11 Z";
-    out property <string> dots: "M 2 7 L 4 7 L 4 9 L 2 9 Z M 7 7 L 9 7 L 9 9 L 7 9 Z M 12 7 L 14 7 L 14 9 L 12 9 Z";
+// A button over a tile's picture. (No control of the focus's: the keys have Q and M.)
+component TileButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <Control> does;
+    in property <Control> nav;
+    in property <int> nav-index;
+    out property <bool> has-hover: touch.has-hover;
+    property <bool> lit: touch.pressed || (touch.has-hover && !Theme.handheld);
+    width: Theme.handheld ? 44px : 36px;
+    height: self.width;
+    background: root.lit ? Theme.cursor : #0a0e09d8;
+    border-width: 1px;
+    border-color: root.lit ? Theme.cursor : Theme.line;
+    accessible-role: button;
+    accessible-label: root.label;
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.icon;
+        fill: root.lit ? Theme.inset : Theme.text;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            Nav.point(root.nav, root.nav-index);
+            Nav.choose(root.does, root.nav-index, 0);
+        }
+    }
 }
 
 // Who fought, at a tile's foot corner: the art of the Cross, soul or navi, or the game's own small face of it.
@@ -447,6 +422,11 @@ component ReplayTile inherits Rectangle {
     property <length> high: root.height - root.foot;
     property <length> face-height: floor(min(58px, root.high * 0.34) / 1px) * 1px;
     property <color> tone: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
+    property <bool> on-add;
+    property <bool> on-more;
+    property <bool> over: touch.has-hover || root.on-add || root.on-more;
+    property <bool> shows: Theme.handheld || root.over || (Nav.shown && Nav.id == root.nav && Nav.index == root.nav-index);
+    property <length> more-x: root.width - 8px - (Theme.handheld ? 44px : 36px);
     background: root.chosen ? Theme.raised : Theme.panel;
 
     Rectangle {
@@ -546,7 +526,7 @@ component ReplayTile inherits Rectangle {
     Rectangle {
         border-width: 1px;
         border-color: root.chosen ? Theme.cursor : Theme.line;
-        background: touch.has-hover ? Theme.tint-hover : transparent;
+        background: root.over ? Theme.tint-hover : transparent;
     }
 
     touch := RowTouch {
@@ -554,9 +534,50 @@ component ReplayTile inherits Rectangle {
         nav-index: root.nav-index;
         menu: Control.row-menu;
     }
+
+    // (Over the picture while the pointer or the cursor is on the tile; on a phone always.)
+    if root.plays && root.over && !Theme.handheld: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (root.high - self.height) / 2;
+        width: 48px;
+        height: 48px;
+        background: #0a0e09d8;
+        Path {
+            width: 20px;
+            height: 20px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: Signs.play;
+            fill: Theme.text;
+        }
+    }
+    if root.plays && root.shows: TileButton {
+        x: root.more-x - 6px - self.width;
+        y: 8px;
+        icon: Signs.plus;
+        label: ReplaysView.add-word;
+        does: Control.add-queue;
+        nav: root.nav;
+        nav-index: root.nav-index;
+        changed has-hover => {
+            root.on-add = self.has-hover;
+        }
+    }
+    if root.shows: TileButton {
+        x: root.more-x;
+        y: 8px;
+        icon: Signs.dots;
+        label: ReplaysView.menu-word;
+        does: Control.replay-menu-open;
+        nav: root.nav;
+        nav-index: root.nav-index;
+        changed has-hover => {
+            root.on-more = self.has-hover;
+        }
+    }
 }
 
-// The replays, or the queue's entries, as tiles: as many across as there is room for, each day's heading in the gap over
+// The replays as tiles: as many across as there is room for, each day's heading in the gap over
 // the first of it.
 component ReplayGrid inherits Rectangle {
     in property <Control> nav;
@@ -619,14 +640,16 @@ component ReplayGrid inherits Rectangle {
     }
 }
 
-// An entry of the queue beside the replays: its place, its still, who it was against, its length and rounds, and ✕.
+// An entry of the queue: its place, its still, who it was against, its length and rounds, a handle to drag it by, and ✕
+// (the handle's and ✕'s touches are the list's). Being exported, how its video is, in place of the last four.
 component QueueEntry inherits Rectangle {
     in property <ReplayRow> replay;
     in property <int> place;
     property <bool> plays: root.replay.reason == "";
+    property <bool> making: root.replay.making != "";
     background: Theme.raised;
     border-width: 1px;
-    border-color: Theme.line;
+    border-color: root.making && root.replay.outcome == 0 && root.replay.made > 0 ? Theme.cursor : Theme.line;
     Text {
         x: 0;
         width: 30px;
@@ -655,7 +678,7 @@ component QueueEntry inherits Rectangle {
     Text {
         x: 112px;
         y: root.plays ? 8px : 0px;
-        width: root.width - 112px - 36px;
+        width: root.width - 112px - (root.making ? 12px + state.width + 8px : 64px);
         height: root.plays ? 20px : root.height;
         text: root.plays ? root.replay.opponent : root.replay.reason;
         color: root.plays ? Theme.text : Theme.bad;
@@ -667,10 +690,45 @@ component QueueEntry inherits Rectangle {
         overflow: elide;
     }
 
+    state := Text {
+        x: root.width - 12px - self.width;
+        y: 8px;
+        width: self.preferred-width;
+        height: 20px;
+        text: root.replay.making;
+        color: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.muted;
+        font-family: Theme.body;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 112px;
+        y: 36px;
+        width: root.width - 112px - 12px;
+        height: 4px;
+        visible: root.making;
+        background: Theme.inset;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.replay.made, 0, 1);
+            background: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.cursor;
+        }
+    }
+
+    for dot in root.making ? 0 : 6: Rectangle {
+        x: root.width - 54px + mod(dot, 2) * 5px;
+        y: 21px + floor(dot / 2) * 5px;
+        width: 2px;
+        height: 2px;
+        background: Theme.muted;
+    }
+
     length := Text {
         x: 112px;
         y: 29px;
         height: 18px;
+        visible: !root.making;
         text: root.plays ? root.replay.length : "";
         color: Theme.muted;
         font-family: Theme.latin;
@@ -683,6 +741,7 @@ component QueueEntry inherits Rectangle {
         x: length.x + length.width + 10px;
         y: 29px;
         height: 18px;
+        visible: !root.making;
         text: root.plays ? root.replay.rounds : "";
         color: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
         font-family: Theme.latin;
@@ -692,10 +751,15 @@ component QueueEntry inherits Rectangle {
     }
 }
 
-// The queue, beside the replays on a desktop while it holds something (docs/design/app-ui.md §2.122): its entries in order, dragged to another
-// place in it, with how many and how long over them, and WATCH ALL and CLEAR under them.
-component QueuePanel inherits Rectangle {
-    PanelBack { }
+// The queue (docs/design/app-ui.md §2.122, §2.123): its entries in order, dragged to another place in it (a finger by the
+// handle, for it to scroll them elsewhere), with how many and how long over them, and WATCH ALL, EXPORT ALL and CLEAR
+// under them; while its videos are made, how far they are and STOP in their place.
+component QueueBody inherits Rectangle {
+    property <bool> busy: ReplaysView.batch-running;
+    property <length> note-room: ReplaysView.batch-note == "" ? 0px : ReplaysView.batch-bad ? 44px : 28px;
+    // What is under the entries, and all that is over and under them.
+    property <length> foot: root.note-room + (root.busy ? 72px : 124px);
+    out property <length> around: 44px + root.foot;
 
     Label {
         x: 16px;
@@ -726,7 +790,7 @@ component QueuePanel inherits Rectangle {
         y: 44px;
         // (The scroll bar is in the margin.)
         width: parent.width - 20px;
-        height: parent.height - 44px - 72px;
+        height: parent.height - 44px - root.foot;
         nav: Control.queue;
         count: ReplaysView.queue.length;
         row-height: 56px;
@@ -757,17 +821,28 @@ component QueuePanel inherits Rectangle {
             row := RowTouch {
                 nav: Control.queue;
                 nav-index: parent.at;
+                drag: Theme.handheld ? Control.none : Control.queue;
+                menu: Control.row-menu;
+            }
+
+            handle := RowTouch {
+                x: parent.width - 72px;
+                width: 36px;
+                nav: Control.queue;
+                nav-index: parent.at;
                 drag: Control.queue;
                 menu: Control.row-menu;
             }
 
             Rectangle {
-                background: row.has-hover || cross.has-hover ? Theme.tint-hover : transparent;
+                background: row.has-hover || handle.has-hover || cross.has-hover ? Theme.tint-hover : transparent;
             }
 
             cross := TouchArea {
                 x: parent.width - 36px;
                 width: 36px;
+                visible: !root.busy;
+                enabled: !root.busy;
                 mouse-cursor: pointer;
                 clicked => {
                     Nav.choose(Control.remove, parent.at, 0);
@@ -785,15 +860,40 @@ component QueuePanel inherits Rectangle {
         }
     }
 
+    Note {
+        x: 16px;
+        y: parent.height - root.foot + 4px;
+        width: parent.width - 32px;
+        height: max(24px, root.note-room);
+        visible: ReplaysView.batch-note != "";
+        text: ReplaysView.batch-note;
+        color: ReplaysView.batch-bad ? Theme.bad : root.busy ? Theme.text : ReplaysView.batch-note == ReplaysView.canceled-word ? Theme.muted : Theme.good;
+        wrap: word-wrap;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    Button {
+        x: 16px;
+        y: parent.height - 112px;
+        width: parent.width - 32px;
+        height: 44px;
+        visible: !root.busy;
+        nav: Control.watch-queue;
+        text: I18n.upper(@tr("Watch all"));
+        kind: ButtonKind.main;
+        enabled: !root.busy && ReplaysView.queue.length > 0;
+    }
+
     Button {
         x: 16px;
         y: parent.height - 60px;
         width: parent.width - 40px - clear.width;
         height: 44px;
-        nav: Control.watch-queue;
-        text: I18n.upper(@tr("Watch all"));
-        kind: ButtonKind.main;
-        enabled: ReplaysView.queue.length > 0;
+        visible: !root.busy;
+        nav: Control.queue-export;
+        text: I18n.upper(@tr("verb" => "Export all"));
+        enabled: !root.busy && ReplaysView.queue.length > 0;
     }
 
     clear := Button {
@@ -801,10 +901,22 @@ component QueuePanel inherits Rectangle {
         y: parent.height - 60px;
         width: self.natural-width;
         height: 44px;
-        nav: Control.clear;
+        visible: !root.busy;
+        nav: Control.queue-clear;
         text: I18n.upper(@tr("Clear"));
         kind: ButtonKind.ghost;
-        enabled: ReplaysView.queue.length > 0;
+        enabled: !root.busy && ReplaysView.queue.length > 0;
+    }
+
+    Button {
+        x: 16px;
+        y: parent.height - 60px;
+        width: parent.width - 32px;
+        height: 44px;
+        visible: root.busy;
+        nav: Control.queue-stop;
+        text: I18n.upper(@tr("Stop"));
+        enabled: root.busy;
     }
 
     if list.dragging: Lifted {
@@ -819,286 +931,175 @@ component QueuePanel inherits Rectangle {
     }
 }
 
-// What can be done with the replay chosen, on a line under the tiles (a phone's are in its sheet): WATCH, ADD TO QUEUE,
-// EXPORT VIDEO and ⋯, the rest. In the Queue tab (a phone held sideways), the entry's.
-component Actions inherits Rectangle {
-    property <bool> queue: ReplaysView.tab == 1;
-    height: 44px;
-    watch := Button {
-        x: 0;
-        width: max(self.natural-width, min(330px, root.width - 2px - add.width - export.width - more.width - 28px));
-        height: 44px;
-        visible: !root.queue;
-        nav: Control.watch;
-        text: I18n.upper(@tr("Watch"));
-        kind: ButtonKind.main;
-        enabled: !root.queue && ReplaysView.playable;
-    }
-
-    add := Button {
-        x: watch.x + watch.width + 12px;
-        width: self.natural-width;
-        height: 44px;
-        visible: !root.queue;
-        nav: Control.add-queue;
-        text: ReplaysView.add-word;
-        enabled: !root.queue && ReplaysView.playable;
-    }
-
-    export := Button {
-        x: add.x + add.width + 8px;
-        width: self.natural-width;
-        height: 44px;
-        visible: !root.queue;
-        nav: Control.export;
-        text: I18n.upper(@tr("verb" => "Export video"));
-        enabled: !root.queue && ReplaysView.playable;
-    }
-
-    more := IconButton {
-        x: export.x + export.width + 8px;
-        width: 44px;
-        height: 44px;
-        visible: !root.queue;
-        nav: Control.more;
-        icon: Signs.dots;
-        enabled: !root.queue && ReplaysView.selected;
-    }
-
-    from := Button {
-        x: 0;
-        width: max(self.natural-width, min(330px, root.width / 3));
-        height: 44px;
-        visible: root.queue;
-        nav: Control.watch-from;
-        text: I18n.upper(@tr("Watch from here"));
-        kind: ButtonKind.main;
-        enabled: root.queue && ReplaysView.playable;
-    }
-
-    up := Button {
-        x: from.x + from.width + 12px;
-        width: self.natural-width;
-        height: 44px;
-        visible: root.queue;
-        nav: Control.move-up;
-        text: I18n.upper(@tr("Move up"));
-        enabled: root.queue && ReplaysView.queue-chosen > 0;
-    }
-
-    down := Button {
-        x: up.x + up.width + 8px;
-        width: self.natural-width;
-        height: 44px;
-        visible: root.queue;
-        nav: Control.move-down;
-        text: I18n.upper(@tr("Move down"));
-        enabled: root.queue && ReplaysView.queue-chosen >= 0 && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
-    }
-
-    Button {
-        x: down.x + down.width + 8px;
-        width: self.natural-width;
-        height: 44px;
-        visible: root.queue;
-        nav: Control.remove;
-        text: I18n.upper(@tr("Remove"));
-        kind: ButtonKind.ghost;
-        enabled: root.queue && ReplaysView.selected;
-    }
-}
-
-// The same on a phone: a sheet from the bottom, opened by a tap on a row. Its controls' names begin `sheet.`.
-component DetailSheet inherits Sheet {
-    close: Control.sheet-close;
-    tall: root.still-height + 344px;
-    property <bool> queue: ReplaysView.tab == 1;
-    property <length> inner: self.width - 32px;
-    property <length> still-height: self.inner * 2 / 3;
+// Where the video is saved: Enter asks for another place in the system's dialog.
+component PathBox inherits Rectangle {
+    in property <Control> nav;
+    in property <string> value;
+    in property <bool> enabled: true;
+    height: 40px;
     Rectangle {
-        x: 16px;
-        y: 16px;
-        width: root.inner;
-        height: root.still-height;
         background: Theme.inset;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: ReplaysView.file != "" ? ReplaysView.picture(ReplaysView.file, ReplaysView.pictures) : @image-url("");
-        }
+        border-width: 1px;
+        border-color: hit.has-hover && root.enabled ? Theme.muted : Theme.line;
     }
 
-    Facts {
-        x: 16px;
-        y: root.still-height + 28px;
-        width: root.inner;
-        height: 112px;
+    Value {
+        x: 12px;
+        width: parent.width - 48px;
+        text: root.value;
+        color: root.enabled ? Theme.text : Theme.dim;
+        font-weight: 400;
     }
 
-    // (A replay's actions, or in the Queue tab the entry's: the other's are hidden and passed by. WATCH has its
-    // arrow at its right, as beside the list.)
-    Button {
-        x: 16px;
-        y: root.still-height + 148px;
-        width: root.inner - 42px;
-        visible: !root.queue;
-        nav: Control.sheet-watch;
-        text: I18n.upper(@tr("Watch"));
-        kind: ButtonKind.main;
-        square: true;
-        enabled: !root.queue && ReplaysView.playable;
+    Text {
+        x: parent.width - 32px;
+        width: 20px;
+        text: "…";
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
-    IconButton {
-        x: 16px + root.inner - self.width;
-        y: root.still-height + 148px;
-        visible: !root.queue;
-        nav: Control.sheet-watch-more;
-        icon: Signs.arrow;
-        kind: ButtonKind.main;
-        enabled: !root.queue && ReplaysView.playable;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 196px;
-        width: root.inner;
-        visible: !root.queue;
-        nav: Control.sheet-export;
-        text: I18n.upper(@tr("verb" => "Export video"));
-        enabled: !root.queue && ReplaysView.playable;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 244px;
-        width: root.inner;
-        visible: !root.queue;
-        nav: Control.sheet-file;
-        text: ReplaysView.file-word;
-        enabled: !root.queue;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 292px;
-        width: root.inner;
-        visible: !root.queue;
-        nav: Control.sheet-delete;
-        text: I18n.upper(@tr("Delete"));
-        kind: ButtonKind.ghost;
-        danger: true;
-        enabled: !root.queue;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 148px;
-        width: root.inner;
-        visible: root.queue;
-        nav: Control.sheet-watch-from;
-        text: I18n.upper(@tr("Watch from here"));
-        kind: ButtonKind.main;
-        enabled: root.queue && ReplaysView.playable;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 196px;
-        width: root.inner;
-        visible: root.queue;
-        nav: Control.sheet-move-up;
-        text: I18n.upper(@tr("Move up"));
-        enabled: root.queue && ReplaysView.queue-chosen > 0;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 244px;
-        width: root.inner;
-        visible: root.queue;
-        nav: Control.sheet-move-down;
-        text: I18n.upper(@tr("Move down"));
-        enabled: root.queue && ReplaysView.queue-chosen < ReplaysView.queue.length - 1;
-    }
-
-    Button {
-        x: 16px;
-        y: root.still-height + 292px;
-        width: root.inner;
-        visible: root.queue;
-        nav: Control.sheet-remove;
-        text: I18n.upper(@tr("Remove"));
-        kind: ButtonKind.ghost;
-        enabled: root.queue;
+    hit := Focusable {
+        nav: root.nav;
+        enabled: root.enabled;
     }
 }
 
-// The list's page: the search and the filter over the replays' tiles, and under them what can be done with the one
-// chosen, with the queue beside them. On a phone, while the queue holds something, the tabs, Replays and Queue, over it all
-// (docs/design/app-ui.md §2.91, §2.117, §2.122), the Queue tab with WATCH (from its start) and CLEAR in the search's place.
-// The other tab's parts are hidden and passed by.
+// The same on a phone: a sheet from the bottom, as tall as its entries ask for.
+component QueueSheet inherits Sheet {
+    close: Control.queue-close;
+    tall: min(root.height - 24px, body.around + max(1, ReplaysView.queue.length) * 62px);
+    body := QueueBody {
+        width: root.width;
+        height: root.tall;
+    }
+}
+
+// What EXPORT ALL asks, once for all of them: the size, whose view, and the folder (a desktop's: a browser and a phone
+// hand each video over).
+component BatchDialog inherits DialogFrame {
+    property <bool> places: !Theme.web && !Theme.phone-app;
+    property <length> label: Theme.phone ? 72px : 120px;
+    property <length> buttons: root.places ? 160px : 112px;
+    title: I18n.upper(@tr("verb" => "Export {n} replay" | "Export {n} replays" % ReplaysView.batch-count));
+    panel-width: 520px;
+    content-height: root.buttons + 44px;
+    Value {
+        x: 0;
+        y: 0;
+        width: root.label;
+        height: 40px;
+        text: @tr("Size");
+    }
+
+    Select {
+        x: root.label + 12px;
+        y: 0;
+        width: root.inner-width - self.x;
+        nav: Control.batch-size;
+        value: ReplaysView.batch-size;
+    }
+
+    Value {
+        x: 0;
+        y: 48px;
+        width: root.label;
+        height: 40px;
+        text: @tr("View");
+    }
+
+    Select {
+        x: root.label + 12px;
+        y: 48px;
+        width: root.inner-width - self.x;
+        nav: Control.batch-view;
+        value: ReplaysView.batch-view;
+    }
+
+    Value {
+        x: 0;
+        y: 96px;
+        width: root.label;
+        height: 40px;
+        visible: root.places;
+        text: @tr("Folder");
+    }
+
+    PathBox {
+        x: root.label + 12px;
+        y: 96px;
+        width: root.inner-width - self.x;
+        visible: root.places;
+        nav: Control.batch-folder;
+        value: ReplaysView.batch-folder;
+        enabled: root.places;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
+    cancel := Button {
+        x: 0;
+        y: root.buttons;
+        width: self.natural-width;
+        height: 44px;
+        nav: Control.batch-cancel;
+        text: ReplaysView.cancel;
+        kind: ButtonKind.ghost;
+    }
+
+    Button {
+        x: cancel.width + 12px;
+        y: root.buttons;
+        width: root.inner-width - self.x;
+        height: 44px;
+        nav: Control.batch-go;
+        text: I18n.upper(@tr("verb" => "Export"));
+        kind: ButtonKind.main;
+    }
+}
+
+// The list's page: the search and the filter over the replays' tiles, with the queue beside them while it holds
+// something (docs/design/app-ui.md §2.117, §2.122). On a phone a button by the search opens it, there as long (§2.123).
 component ListPage inherits Page {
-    property <bool> queue: ReplaysView.tab == 1;
     property <bool> docked: !Theme.handheld;
-    property <bool> tabbed: !root.docked && ReplaysView.queue.length > 0;
-    // (How wide the replays are, less the queue beside them, which is there while it holds something.)
-    property <bool> beside: root.docked && ReplaysView.queue.length > 0;
+    property <bool> queued: ReplaysView.queue.length > 0;
+    // (How wide the replays are, less the queue beside them.)
+    property <bool> beside: root.docked && root.queued;
     property <length> main-width: root.body-width - (root.beside ? 336px : 0px);
-    // (On a phone held sideways, docs/design/app-ui.md §2.103: the tabs in the header's row after the title.)
-    property <length> top: root.tabbed && !Theme.sideways ? 52px : 0px;
     // (The filter at the search's right; on a phone under it.)
     property <length> filter-room: ReplaysView.kinds && !Theme.phone ? kind.width + 8px : 0px;
-    // (IMPORT, at the search's row's right end.)
-    property <length> import-room: import.width + 8px;
-    property <length> list-top: root.top + (ReplaysView.kinds && Theme.phone && !root.queue ? 88px : 44px);
-    property <length> list-height: root.body-height - root.list-top - (Theme.phone ? 0px : 56px);
+    // (IMPORT, at the search's row's right end, and the queue's button before it.)
+    property <length> import-room: import.width + 8px + (!root.docked && root.queued ? open.width + 8px : 0px);
+    property <length> list-top: ReplaysView.kinds && Theme.phone ? 88px : 44px;
     // (The scroll bar is in the margin.)
     property <length> list-width: self.main-width + (Theme.sideways ? 0px : 12px);
     title: I18n.upper(@tr("Replays"));
     back: I18n.upper(@tr("Menu"));
-    status: !ReplaysView.listed ? "" : root.queue ? ReplaysView.replay-count(ReplaysView.queue.length) : ReplaysView.replay-count(ReplaysView.count);
+    status: !ReplaysView.listed ? "" : ReplaysView.replay-count(ReplaysView.count);
     hints: root.docked && ReplaysView.in-queue ? [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch from here") },
-        { key: "Shift ↑↓", pad: PadButton.north, text: @tr("Reorder") },
+        { key: "Shift ↑↓", text: @tr("Reorder") },
+        { key: "M", pad: PadButton.north, text: @tr("Menu") },
         { key: "Del", pad: Shell.pad-delete, text: @tr("Remove") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-    ] : !root.queue ? [
+    ] : [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch") },
         { key: "Q", text: @tr("Add to queue") },
-        { key: "E", pad: PadButton.north, text: @tr("Export") },
-        { key: "Del", pad: Shell.pad-delete, text: @tr("Delete") },
-        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-        { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Change game") },
-    ] : [
-        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
-        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch from here") },
-        { key: "Del", pad: Shell.pad-delete, text: @tr("Remove") },
+        { key: "M", pad: PadButton.north, text: @tr("Menu") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Change game") },
     ];
     Arrive {
         order: 0;
-        TabBar {
-            x: Theme.phone ? -8px : Theme.sideways ? root.header-room-x : 0px;
-            y: Theme.sideways ? root.header-top + (Theme.header - self.height) / 2 : 0px;
-            width: Theme.sideways ? root.header-room-width : root.body-width + (Theme.phone ? 16px : 0px);
-            visible: root.tabbed;
-            headed: Theme.sideways;
-            nav: Control.tab;
-            // (The Queue tab only while the queue holds something.)
-            tabs: ReplaysView.queue.length > 0 ? [{ text: I18n.upper(@tr("Replays")), enabled: true, flagged: false }, { text: I18n.upper(@tr("Queue")), enabled: true, flagged: false }] : [{ text: I18n.upper(@tr("Replays")), enabled: false, flagged: false }];
-            chosen: ReplaysView.tab;
-        }
-
         search := Field {
             x: 0;
-            y: root.top;
+            y: 0;
             width: root.main-width - root.filter-room - root.import-room;
-            visible: !root.queue;
-            enabled: !root.queue;
             nav: Control.search;
             text: ReplaysView.search;
             placeholder: @tr("Search by opponent");
@@ -1107,9 +1108,9 @@ component ListPage inherits Page {
         // (Hidden, not under an `if`: a small part, docs/app.md §14.)
         kind := Seg {
             x: Theme.phone ? 0px : root.main-width - root.import-room - self.width;
-            y: root.top + (Theme.phone ? 50px : 2px);
-            visible: ReplaysView.kinds && !root.queue;
-            enabled: ReplaysView.kinds && !root.queue;
+            y: Theme.phone ? 50px : 2px;
+            visible: ReplaysView.kinds;
+            enabled: ReplaysView.kinds;
             nav: Control.kind;
             first: I18n.upper(@tr("All"));
             second: I18n.upper(@tr("Online"));
@@ -1119,69 +1120,36 @@ component ListPage inherits Page {
         // A replay's file read in, kept with the player's own.
         import := Button {
             x: root.main-width - self.width;
-            y: root.top;
+            y: 0;
             width: self.natural-width;
             height: search.height;
-            visible: !root.queue;
-            enabled: !root.queue;
             nav: Control.replay-import;
+            least: Theme.phone ? 80px : 120px;
+            pad: Theme.phone ? 12px : 16px;
             text: I18n.upper(@tr("verb" => "Import"));
         }
 
-        // The Queue tab's: WATCH, from the first entry that plays; and CLEAR, which asks. (Not made where the queue is
-        // beside the replays: its controls are these.)
-        if !root.docked: HorizontalLayout {
-            x: 0;
-            y: root.top;
-            width: root.body-width;
-            height: 40px;
-            spacing: 12px;
-            alignment: start;
-            visible: root.queue;
-            Button {
-                nav: Control.watch-queue;
-                text: I18n.upper(@tr("Watch"));
-                kind: ButtonKind.main;
-                enabled: root.queue && ReplaysView.queue.length > 0;
-            }
-
-            Button {
-                nav: Control.clear;
-                text: I18n.upper(@tr("Clear"));
-                kind: ButtonKind.ghost;
-                danger: true;
-                enabled: root.queue && ReplaysView.queue.length > 0;
-            }
-        }
-
-        if !root.docked: ReplayGrid {
-            x: 0;
-            y: root.list-top;
-            width: root.list-width;
-            height: root.list-height;
-            visible: root.queue;
-            nav: Control.queue;
-            rows: root.queue ? ReplaysView.queue : [];
-            chosen: ReplaysView.queue-chosen;
-        }
-
-        Note {
-            x: 0;
-            y: root.list-top + 24px;
-            width: root.main-width;
-            height: 44px;
-            visible: root.queue;
-            text: !ReplaysView.listed || ReplaysView.queue.length > 0 ? "" : @tr("The queue is empty.");
+        // A phone's queue, opened.
+        open := Button {
+            x: root.main-width - import.width - 8px - self.width;
+            y: 0;
+            width: self.natural-width;
+            height: search.height;
+            visible: !root.docked && root.queued;
+            enabled: !root.docked && root.queued;
+            nav: Control.queue-open;
+            least: Theme.phone ? 80px : 120px;
+            pad: Theme.phone ? 12px : 16px;
+            text: I18n.upper(@tr("Queue")) + " " + ReplaysView.queue.length;
         }
 
         ReplayGrid {
             x: 0;
             y: root.list-top;
             width: root.list-width;
-            height: root.list-height;
-            visible: !root.queue;
+            height: root.body-height - root.list-top;
             nav: Control.list;
-            rows: root.queue ? [] : ReplaysView.rows;
+            rows: ReplaysView.rows;
             chosen: ReplaysView.chosen;
         }
 
@@ -1190,27 +1158,22 @@ component ListPage inherits Page {
             y: root.list-top + 24px;
             width: root.main-width;
             height: 44px;
-            visible: !root.queue;
             text: !ReplaysView.listed || ReplaysView.rows.length > 0 ? "" : (ReplaysView.count == 0 ? @tr("No replays yet. Every online match is recorded.") : @tr("No replays found."));
         }
     }
 
     Arrive {
         order: 1;
-        if root.beside: QueuePanel {
+        if root.beside: Rectangle {
             x: root.body-width - self.width;
             y: 0;
             width: 312px;
             height: root.body-height;
+            PanelBack { }
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        if !Theme.phone: Actions {
-            x: 0;
-            y: root.body-height - 44px;
-            width: root.main-width;
-
-            Rectangle { }  // (Copied in: docs/app.md §14.)
+            QueueBody {
+                Rectangle { }  // (Copied in: docs/app.md §14.)
+            }
         }
     }
 }
@@ -1483,43 +1446,6 @@ component Transport inherits Rectangle {
         text: I18n.upper(@tr("verb" => "Export"));
         kind: ButtonKind.main;
         enabled: root.can-change;
-    }
-}
-
-// Where the video is saved: Enter asks for another place in the system's dialog.
-component PathBox inherits Rectangle {
-    in property <Control> nav;
-    in property <string> value;
-    in property <bool> enabled: true;
-    height: 40px;
-    Rectangle {
-        background: Theme.inset;
-        border-width: 1px;
-        border-color: hit.has-hover && root.enabled ? Theme.muted : Theme.line;
-    }
-
-    Value {
-        x: 12px;
-        width: parent.width - 48px;
-        text: root.value;
-        color: root.enabled ? Theme.text : Theme.dim;
-        font-weight: 400;
-    }
-
-    Text {
-        x: parent.width - 32px;
-        width: 20px;
-        text: "…";
-        color: Theme.muted;
-        font-family: Theme.body;
-        font-size: 14px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    hit := Focusable {
-        nav: root.nav;
-        enabled: root.enabled;
     }
 }
 
@@ -1981,8 +1907,8 @@ component UpNextPopup inherits Rectangle {
     }
 }
 
-// What opens over Replays: both builds over the viewer and the popup up next, and a phone's sheet of the selected
-// replay. (The export is the viewer's own mode since docs/design/app-ui.md §2.96, not a dialog.) It covers the whole
+// What opens over Replays: both builds over the viewer and the popup up next, a phone's sheet of the queue, and EXPORT
+// ALL's dialog. (One replay's export is the viewer's own mode since docs/design/app-ui.md §2.96.) It covers the whole
 // window, over the screen and under the shell's own dialogs and its menus; empty, it takes no clicks.
 export component ReplaysOverlay inherits Rectangle {
     if ReplaysView.watching && ReplaysView.builds-shown: ViewerBuilds {
@@ -1991,7 +1917,10 @@ export component ReplaysOverlay inherits Rectangle {
     if ReplaysView.watching && ReplaysView.up-next-open: UpNextPopup {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
-    if Theme.phone && ReplaysView.detail && !ReplaysView.watching: DetailSheet {
+    if ReplaysView.queue-open && !ReplaysView.watching: QueueSheet {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if ReplaysView.batch-open && !ReplaysView.watching: BatchDialog {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }

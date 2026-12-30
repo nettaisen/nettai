@@ -301,6 +301,9 @@ export global Shell {
     in property <int> picker-apart: -1;
     // Each row's marks, where the menu has them (none: no row is marked).
     in property <[PickMark]> picker-marks;
+    // What a menu is of, over its rows, and more of that at its right (a phone's sheet; empty: nothing).
+    in property <string> picker-title;
+    in property <string> picker-note;
     in property <int> picker-rows;
     // A grid of pictures (Practice's Arena and Background): each choice its picture over its name, `picker-columns`
     // to a row, each `picker-cell` wide and its picture seven fifteenths of that tall (the battle's field's band,
@@ -1447,7 +1450,8 @@ export component PickerLayer inherits Rectangle {
     property <length> gap: Theme.handheld ? 6px : 8px;
     property <length> cell-height: Shell.picker-cell * 7 / 15 + 34px;
     property <length> pitch: root.cell-height + root.gap;
-    property <length> list-height: Shell.picker-grid ? Shell.picker-rows * root.pitch - root.gap + 2 * self.pad : Shell.picker-rows * Theme.row + 2 * self.pad;
+    property <length> head: Theme.handheld && Shell.picker-title != "" ? 40px : 0px;
+    property <length> list-height: root.head + (Shell.picker-grid ? Shell.picker-rows * root.pitch - root.gap + 2 * self.pad : Shell.picker-rows * Theme.row + 2 * self.pad);
     box := Popup {
         close: Control.pick-close;
         rises: Theme.handheld;
@@ -1455,11 +1459,41 @@ export component PickerLayer inherits Rectangle {
         at-y: Shell.picker-y;
         box-width: Theme.phone ? root.width : Shell.picker-width;
         box-height: root.list-height;
+        menu-title := Text {
+            x: 16px;
+            y: 8px;
+            width: min(self.preferred-width, Shell.picker-note == "" ? box.box-width - 32px : box.box-width / 2 - 24px);
+            height: 36px;
+            visible: root.head > 0px;
+            text: Shell.picker-title;
+            color: Theme.text;
+            font-family: Theme.display;
+            font-size: 18px;
+            font-weight: Theme.display-bold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: menu-title.x + menu-title.width + 12px;
+            y: 8px;
+            width: box.box-width - self.x - 16px;
+            height: 36px;
+            visible: root.head > 0px;
+            text: Shell.picker-note;
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
         list := ListView {
             x: root.pad;
-            y: root.pad;
+            y: root.pad + root.head;
             width: box.box-width - 2 * root.pad;
-            height: box.box-height - 2 * root.pad;
+            height: box.box-height - 2 * root.pad - root.head;
             visible: !Shell.picker-grid;
             nav: Control.pick-option;
             // (None while it is a grid: the cells are the choices.)

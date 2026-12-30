@@ -25,9 +25,6 @@ msgstr "录像"
 msgid "Demo"
 msgstr "演示"
 
-msgid "vs"
-msgstr "vs"
-
 # ---- The header and the key hints ----
 
 msgid "Menu"

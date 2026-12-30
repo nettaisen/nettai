@@ -25,9 +25,6 @@ msgstr "リプレイ"
 msgid "Demo"
 msgstr "デモ"
 
-msgid "vs"
-msgstr "vs"
-
 # ---- The header and the key hints ----
 
 msgid "Menu"

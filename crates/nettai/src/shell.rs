@@ -98,9 +98,8 @@ const GRID_CELL_KEY: Control = Control::PickGridCell;
 /// some) are set apart in the error color, or a grid of the choices' pictures.
 enum Look {
     Select,
-    /// A menu of actions, `width` wide: by its control's right edge, or (`under`) under its control (a pair of them:
-    /// a split button's) from the first's left edge, as wide as they are where that is more.
-    Menu { apart: Option<usize>, under: bool, width: f32 },
+    /// A menu of actions, `width` wide, by its control's right edge.
+    Menu { apart: Option<usize>, width: f32 },
     Grid(ModelRc<slint::Image>),
 }
 
@@ -819,7 +818,20 @@ impl Shell {
     /// error color (DELETE). No row is marked; the cursor starts on the first.
     pub fn pick_menu(&mut self, id: Control, index: i32, at: &Key, options: Vec<String>, apart: Option<usize>) {
         let by = self.rect_of(at);
-        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart, under: false, width: MENU_WIDTH }, -1);
+        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart, width: MENU_WIDTH }, -1);
+    }
+
+    /// As [`Shell::pick_menu`], by a place in the window: a button that isn't a control of the focus's.
+    pub fn pick_menu_at(&mut self, id: Control, index: i32, by: Rect, options: Vec<String>, apart: Option<usize>) {
+        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart, width: MENU_WIDTH }, -1);
+    }
+
+    /// Over the rows of the menu just opened, on a phone's sheet: what it is of, and more of that at its right.
+    pub fn head_menu(&self, title: &str, note: &str) {
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        shell.set_picker_title(title.into());
+        shell.set_picker_note(note.into());
     }
 
     /// Open a menu whose rows have marks (the replay viewer's ⋯: `nettai_ui::PickMark`), by the control `at` with its
@@ -829,7 +841,7 @@ impl Shell {
     pub fn pick_marked(&mut self, id: Control, index: i32, at: &Key, rows: Vec<(String, nettai_ui::PickMark)>) {
         let by = self.rect_of(at);
         let (options, marks): (Vec<String>, Vec<nettai_ui::PickMark>) = rows.into_iter().unzip();
-        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart: None, under: false, width: MARKED_WIDTH }, -1);
+        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart: None, width: MARKED_WIDTH }, -1);
         if let Some(picking) = &mut self.picking {
             picking.dim = marks.iter().map(|m| m.dim).collect();
         }
@@ -839,15 +851,6 @@ impl Shell {
     /// A list of choices is open over the screen.
     pub fn picker_open(&self) -> bool {
         self.picking.is_some()
-    }
-
-    /// Open a split button's menu (Replays' WATCH and its arrow, `at`): as [`Shell::pick_menu`], under the two
-    /// from the first's left edge, as wide as both or [`MENU_WIDTH`], whichever is more.
-    pub fn pick_split(&mut self, id: Control, index: i32, at: [&Key; 2], options: Vec<String>) {
-        let (first, second) = (self.rect_of(at[0]), self.rect_of(at[1]));
-        let right = first.right().max(second.right());
-        let by = Rect { x: first.x, y: first.y.min(second.y), w: right - first.x, h: first.h.max(second.h) };
-        self.open_picker(Key::new(id, index), by, options, Look::Menu { apart: None, under: true, width: MENU_WIDTH }, -1);
     }
 
     /// Where a control is in the window, as it was last laid out (nowhere: the window's corner).
@@ -912,7 +915,6 @@ impl Shell {
         let (width, x) = match &look {
             _ if sheet => (sheet_width, (window.width - sheet_width) / 2.0),
             Look::Select => (by.w, by.x),
-            Look::Menu { under: true, width, .. } => (width.max(by.w), by.x),
             Look::Menu { width, .. } => (*width, by.right() - width),
             Look::Grid(_) => (grid.map_or(0.0, |g| g.width()), by.x),
         };
@@ -932,6 +934,8 @@ impl Shell {
             _ => -1,
         });
         shell.set_picker_marks(ModelRc::default());
+        shell.set_picker_title(Default::default());
+        shell.set_picker_note(Default::default());
         shell.set_picker_chosen(chosen);
         // (Inside the room, a list wider than what it opens from.)
         shell.set_picker_x(x.min(window.width - width - 8.0).max(0.0));
@@ -991,6 +995,16 @@ impl Shell {
         let name = to.file_name().unwrap_or_default().to_string_lossy();
         let chosen = tayne::files::choose_save(Filter { kind, extensions }, &name, to.parent());
         when(chosen, move |app, path| {
+            if let Some(path) = path {
+                app.chosen(purpose, &[path]);
+            }
+        });
+    }
+
+    /// Ask the player for a folder, starting from `from`: the screen shown hears it with `purpose`.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub fn choose_folder(&self, from: &std::path::Path, purpose: &'static str) {
+        when(tayne::files::choose_folder(Some(from)), move |app, path| {
             if let Some(path) = path {
                 app.chosen(purpose, &[path]);
             }
@@ -1357,8 +1371,7 @@ impl App {
         self.settle();
     }
 
-    /// Call the screen shown (the screenshot pass sets a screen up through its own module).
-    #[cfg_attr(not(feature = "tour"), allow(dead_code))]
+    /// Call screen `id`, shown or not (the videos made behind another; the screenshot pass sets a screen up so).
     pub fn with_screen(&mut self, id: ScreenId, f: impl FnOnce(&mut dyn Screen, &mut Shell)) {
         self.call(id, f);
         self.settle();

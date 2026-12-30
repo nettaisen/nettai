@@ -2050,6 +2050,14 @@ Each is settled unless the user changes it.
     - A tile has the replay's length in place of the time of day, and a party behind its navi, arranged and colored as in the
       lobby's halves ("why is the party rendered differently in the replays view?").
     - Everywhere a player's navi is drawn large is one path (`builds::cast`): a `Cast` holds the party, so no place can leave it out.
+123. **A replay's controls over its picture, and the queue exported** (2026-12-30). The user: "having buttons at the bottom
+    make no sense", "maybe the queue should support exporting multiple replays at the same time?" Of the mockups they chose D,
+    the controls on the tile; a slim bar for the queue was turned down ("the sidebar was fine").
+    - No buttons under the tiles, which take the room. A click watches; + adds to the queue; ⋯ has the rest, as a right click
+      does. The two show under the pointer or the cursor, and always on a phone, where the sheet of one replay is gone.
+    - A phone has no Queue tab: QUEUE and its count are by the search while something is queued, and open it as a sheet.
+    - EXPORT ALL asks once for the size, the view and the folder, and makes one video of each replay while the player goes on;
+      each entry says how its own is. One video of them all joined is left out.
 
 ## 3. Chosen where the user gave no answer
 

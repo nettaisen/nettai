@@ -28,22 +28,8 @@ msgstr "リプレイが見つかりません。"
 msgid "Watch"
 msgstr "再生"
 
-msgid "Export"
-msgstr "書き出し"
-
 msgid "Delete"
 msgstr "削除"
-
-# ---- The selected replay ----
-
-msgid "Played"
-msgstr "対戦日時"
-
-msgid "Result"
-msgstr "結果"
-
-msgid "Length"
-msgstr "長さ"
 
 msgctxt "verb"
 msgid "Export video"
@@ -96,9 +82,6 @@ msgstr "再生キューをクリアしますか?"
 msgid "Missing: {}"
 msgstr "見つかりません: {}"
 
-msgid "The queue is empty."
-msgstr "再生キューは空です。"
-
 # The queue beside the replays: its button, from its first entry on; and the footer's hint, an entry moved.
 msgid "Watch all"
 msgstr "すべて再生"
@@ -116,7 +99,6 @@ msgstr "1P"
 
 msgid "P2"
 msgstr "2P"
-
 
 # ---- How a set went: a row's letter with the rounds won and lost, and the same in words ----
 
@@ -273,3 +255,46 @@ msgstr "MP4 動画"
 msgid "Builds"
 msgstr "構築"
 
+# ---- The queue exported: its button and STOP, its dialog, how each video is, and how they are in all ----
+
+msgctxt "verb"
+msgid "Export all"
+msgstr "すべて書き出す"
+
+msgid "Stop"
+msgstr "停止"
+
+msgctxt "verb"
+msgid "Export {n} replay"
+msgid_plural "Export {n} replays"
+msgstr[0] "リプレイ {n} 件を書き出す"
+msgstr[1] "リプレイ {n} 件を書き出す"
+
+msgid "View"
+msgstr "表示"
+
+msgid "Your side"
+msgstr "あなた側"
+
+msgid "Opponent's side"
+msgstr "対戦相手側"
+
+msgid "Both on one screen"
+msgstr "1画面に両方"
+
+msgid "Side by side"
+msgstr "横並び"
+
+msgid "Saved"
+msgstr "保存済み"
+
+msgid "Failed"
+msgstr "失敗"
+
+msgid "Exporting {} of {}"
+msgstr "書き出し中 {}/{}"
+
+msgid "{n} video saved"
+msgid_plural "{n} videos saved"
+msgstr[0] "動画を {n} 本保存しました"
+msgstr[1] "動画を {n} 本保存しました"

@@ -7,6 +7,7 @@ use nettai_ui::Control;
 /// and the parts of a screen its module asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
+    Batch,
     Boxes,
     Builds,
     Change,
@@ -21,6 +22,7 @@ pub enum Part {
     Pick,
     Places,
     Programs,
+    Queue,
     Result,
     Rules,
     Set,
@@ -39,9 +41,6 @@ pub trait ControlExt {
     fn page(self) -> Option<Control>;
     /// Which of the code's boxes it is.
     fn code_box(self) -> Option<usize>;
-    /// The control of the list's row a phone's sheet stands for (`SheetWatch`: `Watch`); itself, if it is no
-    /// sheet's.
-    fn off_sheet(self) -> Control;
     /// The lobby's control one of the practice menu's stands for, while the other player is waited for; itself, if
     /// it stands for none.
     fn off_wait(self) -> Control;
@@ -56,6 +55,7 @@ impl ControlExt for Control {
     fn part(self) -> Option<Part> {
         use Control as C;
         Some(match self {
+            C::BatchCancel | C::BatchFolder | C::BatchGo | C::BatchSize | C::BatchView => Part::Batch,
             C::Boxes0 | C::Boxes1 | C::Boxes2 | C::Boxes3 | C::Boxes4 | C::Boxes5 | C::BoxesCancel | C::BoxesJoin => Part::Boxes,
             C::BuildsPage | C::BuildsSheet => Part::Builds,
             C::ChangeBuilds | C::ChangeCancel => Part::Change,
@@ -70,10 +70,11 @@ impl ControlExt for Control {
             C::PickClose | C::PickGrid | C::PickGridCell | C::PickOption => Part::Pick,
             C::PlacesPage | C::PlacesPlace => Part::Places,
             C::Programs | C::ProgramsClose | C::ProgramsDirection | C::ProgramsSearch | C::ProgramsSort => Part::Programs,
+            C::Queue | C::QueueClear | C::QueueClose | C::QueueExport | C::QueueStop | C::WatchQueue => Part::Queue,
             C::ResultGo => Part::Result,
             C::RulesAll | C::RulesCategories | C::RulesCategory | C::RulesDelete | C::RulesDuplicate | C::RulesExport | C::RulesImport | C::RulesItems | C::RulesItemsAll | C::RulesItemsNone | C::RulesLimits | C::RulesLimitsKind | C::RulesLimitsNumber | C::RulesLimitsReset | C::RulesName | C::RulesNone | C::RulesPair | C::RulesPairKeys | C::RulesPairPrograms | C::RulesSearch | C::RulesSet | C::RulesTab | C::RulesVersions => Part::Rules,
             C::SetPage | C::SetAbout | C::SetBinding | C::SetChips | C::SetDeck | C::SetDelay | C::SetDsMusic | C::SetEffects | C::SetFill | C::SetFolder | C::SetFullscreen | C::SetHud | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPerspective | C::SetPicture | C::SetPointer | C::SetReset | C::SetSmooth | C::SetText | C::SetUiScale | C::SetUpdates => Part::Set,
-            C::SheetClose | C::SheetDelete | C::SheetExport | C::SheetFile | C::SheetMoveDown | C::SheetMoveUp | C::SheetNavi | C::SheetRemove | C::SheetText | C::SheetWatch | C::SheetWatchFrom | C::SheetWatchMore => Part::Sheet,
+            C::SheetClose | C::SheetNavi | C::SheetText => Part::Sheet,
             C::SourceChoose => Part::Source,
             C::UpnextAutoplay | C::UpnextClose | C::UpnextNext | C::UpnextRow => Part::Upnext,
             C::ViewClose => Part::View,
@@ -105,24 +106,6 @@ impl ControlExt for Control {
 
     fn code_box(self) -> Option<usize> {
         CODE_BOXES.iter().position(|c| *c == self)
-    }
-
-    fn off_sheet(self) -> Control {
-        use Control as C;
-        match self {
-            C::SheetDelete => C::Delete,
-            C::SheetExport => C::Export,
-            C::SheetFile => C::File,
-            C::SheetMoveDown => C::MoveDown,
-            C::SheetMoveUp => C::MoveUp,
-            C::SheetNavi => C::Navi,
-            C::SheetRemove => C::Remove,
-            C::SheetText => C::Text,
-            C::SheetWatch => C::Watch,
-            C::SheetWatchFrom => C::WatchFrom,
-            C::SheetWatchMore => C::WatchMore,
-            other => other,
-        }
     }
 
     fn off_wait(self) -> Control {

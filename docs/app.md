@@ -3833,19 +3833,17 @@ the recorder's, in the result's color. The days are CLDR's, by ICU (`I18n::day`,
 has a month or a date's pattern. The search is by opponent. The filter
 between All and Online is there only while the game has replays of both kinds. Enter on a row watches it (a click chooses it
 and no more: WATCH starts it), E (and EXPORT VIDEO, the pad's north button, a row's menu's) opens it in the viewer's
-export mode (below), Delete asks once (Cancel focused) and removes the file. On a phone a tap on a row opens the
-selected replay as a sheet from the bottom, with its actions one under the other (WATCH and its arrow, EXPORT
-VIDEO, SHOW FILE, DELETE). No build's name is anywhere: a replay has none. The sheet's WATCH is a split button
-(docs/design/app-ui.md §2.92): its arrow (`sheet.watch-more`, an amber `IconButton` 2 from it) opens the other ways to watch the replay, ADD TO QUEUE and PLAY NEXT, in a menu
-under the two from WATCH's left edge (`Shell::pick_split`: `pick_menu`'s list, as wide as the pair or its 200,
-whichever is more; on a phone the picker's sheet); its choice is heard as `watch-more`'s.
-The buttons are on a line under the tiles, WATCH, ADD TO QUEUE (`add-queue`, Q) and EXPORT VIDEO, with a ⋯ of what isn't
-beside it (PLAY NEXT, SHOW FILE, EXPORT REPLAY and, apart, DELETE). A right click on a row (`row-menu`, whose press
-focused it first; `Shell::pick_menu`, Play's builds' kind, heard as `replay-menu`) opens the replay's menu: WATCH,
-ADD TO QUEUE, PLAY NEXT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE (`MenuAction`); one that doesn't
-play has SHOW FILE, EXPORT REPLAY and DELETE alone.
+export mode (below), Delete asks once (Cancel focused) and removes the file. No build's name is anywhere: a replay has none.
 
-**Replays in and out.** EXPORT REPLAY (`replay-export`, at the panel's foot, and in the row's menu) saves a copy of the
+What can be done with a replay is over its picture (docs/design/app-ui.md §2.123), with no buttons under the tiles. A
+click or a tap on the tile, Enter and the pad's A watch it (`Replays::watch_selected`). The + (`add-queue`, Q) adds it to
+the queue, and the ⋯ (`replay-menu-open`, M, the pad's north, a right click) opens its menu (`Replays::open_menu`,
+heard as `replay-menu`): WATCH, PLAY NEXT, ADD TO QUEUE, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE
+(`MenuAction`); one that doesn't play has the last three alone. The two buttons (`TileButton`) show while the pointer or
+the cursor is on the tile, and always on a phone, whose menu is a sheet headed with who it was against, when, how long and
+how it went (`Shell::head_menu`). They are no controls of the focus's.
+
+**Replays in and out.** EXPORT REPLAY (in its menu) saves a copy of the
 replay's file where the player says. It is the desktop's: on a phone and in a browser SHOW FILE's button is EXPORT
 REPLAY, and hands the file over (`given::show`). IMPORT (`replay-import`, at the search's row's right end) reads
 `.nettaireplay` files chosen in the system's dialog, one or more, as do those dropped on the window (`Replays::import`):
@@ -3855,8 +3853,9 @@ the search and the filter cleared for it, and its game selected where it is anot
 replay isn't kept, and is said once the others are in. Files dropped together are heard together (`App::dropped`).
 
 **The play queue** (`screens/replays/queue.rs`, `Queue`; docs/design/app-ui.md §2.91, §2.122) is beside the
-replays on a desktop while it holds something (`QueuePanel`; `docked`, `Replays::in_queue` while the focus is in it),
-and on a phone the second tab (`ReplaysView.tab`, the editor's `TabBar`, nav `tab`; `Replays::queue_tab`). Each game has one (`Replays::queues`, by the game's id), held
+replays on a desktop while it holds something, and on a phone in a sheet (`QueueSheet`, `Replays::open_sheet`) that a
+button by the search opens, there as long (`queue-open`, with the count). Both hold the same `QueueBody`;
+`Replays::in_queue` says the focus is in it. Each game has one (`Replays::queues`, by the game's id), held
 in the screen's state while the app runs and never written anywhere: no file, no settings entry. An entry is a
 replay's path in the replays folder. ADD TO QUEUE puts a replay at the end (`Queue::add`), PLAY NEXT at
 the start (`Queue::add_first`), what plays next; a replay may be there twice. The queue is consumed (§2.92): it is
@@ -3867,13 +3866,22 @@ played out for its score), from the library's entries as last listed: an entry w
 row saying `Missing: <file>` (`ReplaysView.missing`), and one that no longer plays says why, as the list does. Both
 stay until watching comes to them; whether each plays is its row's (`Replays::plays`: no reason), and watching
 passes those that don't by and takes them out, as it does a replay played past (`Queue::first_from`,
-`Queue::start`). The tab: WATCH (`watch-queue`, from the first entry that
-plays) and CLEAR (`clear`, asking once, Cancel focused) over the entries (`queue`; a click chooses one, Enter
-watches the queue from it, Delete removes it); beside them the panel of the list shows the entry chosen
-(`Replays::shown_path`: its still and facts, or its file's name and that it is missing) with WATCH FROM HERE
-(`watch-from`), MOVE UP and MOVE DOWN (`move-up`, `move-down`, `IconButton`s) and, apart, REMOVE (`remove`); a
-right click on an entry opens its menu with the same. On a phone a tap on an entry opens the sheet with those four.
-ADD TO QUEUE and PLAY NEXT fly the replay's opponent's name to the QUEUE tab (`Shell::fly`).
+`Queue::start`). Over its entries are how many they are and how long; under them WATCH ALL (`watch-queue`, from the first
+that plays), EXPORT ALL (`queue-export`) and CLEAR (`queue-clear`, asking once, Cancel focused). A click on an entry
+(`queue`) chooses it, Enter watches the queue from it, Delete or its ✕ removes it, Shift+Up and Down or a drag moves it, and
+its menu (M, a right click, a tap on a phone) has WATCH FROM HERE, MOVE UP, MOVE DOWN and, apart, REMOVE. A finger drags
+an entry by its handle alone, for the rest to scroll. ADD TO QUEUE and PLAY NEXT fly the replay's opponent's name to the
+queue, or its button (`Shell::fly`).
+
+**The queue exported** (`screens/replays/batch.rs`, `Batch`; docs/design/app-ui.md §2.123). EXPORT ALL's dialog
+(`Asking`, `BatchDialog`) asks once for the size, the view (your side, the opponent's, both on one screen, side by side)
+and, on a desktop, the folder. Then each replay of the queue that plays is made a video of its own, whole, one after
+another, by what makes a single export (`export::launch`), named as one is (`export::file_in`). It goes on whatever
+screen is shown, and the display is kept on. A replay made on other content waits for that to be ready
+(`Replays::batch_content`). Each entry says how its video is (Waiting, a percentage, Saved, Failed) and a line under them
+which it is on, with STOP (`queue-stop`): the one being made is let go, and those saved stay. One that fails doesn't stop
+the rest; the line says why the first did. While it goes, entries can be added and moved but not taken out or watched
+from; afterwards the queue is as it was, and what came of it is said until the queue next changes.
 
 **A set of any length.** A replay keeps the match it was played from, and with it the round wins its set was first
 to (the match in nettai-match's binary: a byte, then every round's place: docs/frontend.md §8); its rounds are as

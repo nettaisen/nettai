@@ -28,22 +28,8 @@ msgstr "未找到录像。"
 msgid "Watch"
 msgstr "播放"
 
-msgid "Export"
-msgstr "导出"
-
 msgid "Delete"
 msgstr "删除"
-
-# ---- The selected replay ----
-
-msgid "Played"
-msgstr "对战时间"
-
-msgid "Result"
-msgstr "结果"
-
-msgid "Length"
-msgstr "时长"
 
 msgctxt "verb"
 msgid "Export video"
@@ -96,9 +82,6 @@ msgstr "清空播放队列？"
 msgid "Missing: {}"
 msgstr "找不到：{}"
 
-msgid "The queue is empty."
-msgstr "播放队列为空。"
-
 # The queue beside the replays: its button, from its first entry on; and the footer's hint, an entry moved.
 msgid "Watch all"
 msgstr "全部播放"
@@ -116,7 +99,6 @@ msgstr "P1"
 
 msgid "P2"
 msgstr "P2"
-
 
 # ---- How a set went: a row's letter with the rounds won and lost, and the same in words ----
 
@@ -272,3 +254,44 @@ msgstr "MP4 视频"
 msgid "Builds"
 msgstr "构筑"
 
+# ---- The queue exported: its button and STOP, its dialog, how each video is, and how they are in all ----
+
+msgctxt "verb"
+msgid "Export all"
+msgstr "全部导出"
+
+msgid "Stop"
+msgstr "停止"
+
+msgctxt "verb"
+msgid "Export {n} replay"
+msgid_plural "Export {n} replays"
+msgstr[0] "导出 {n} 段录像"
+
+msgid "View"
+msgstr "视角"
+
+msgid "Your side"
+msgstr "你的视角"
+
+msgid "Opponent's side"
+msgstr "对手的视角"
+
+msgid "Both on one screen"
+msgstr "双方同屏"
+
+msgid "Side by side"
+msgstr "并排"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Exporting {} of {}"
+msgstr "正在导出 {}/{}"
+
+msgid "{n} video saved"
+msgid_plural "{n} videos saved"
+msgstr[0] "已保存 {n} 个视频"

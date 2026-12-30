@@ -3,7 +3,7 @@
 //! mode from the list (idle, its start set a second on, under way, failed), the two cards, the viewer (a speed's
 //! badge and a second of playback apart, each a pair), the other console, the input display with the other console's picture in
 //! the corner, the ⋯ menu, the playback speed's menu and its badge, the export mode from the viewer (one side, both
-//! sides), a replay that fails as it is watched, and on a phone the selected replay's sheet.
+//! sides), a replay that fails as it is watched, and a replay's menu.
 //!
 //! The pass has replays of its own, made here the first time through (`crate::replays::folder` is the pass's
 //! folder while it runs): three sets of the selected game played by themselves and recorded, written again
@@ -19,7 +19,6 @@
 
 use nettai_ui::Control;
 use super::{SETTLE, Step, Tour, compare, write};
-use crate::input::Buttons;
 use crate::errors::UserError;
 use crate::input::{Action, KeyPress};
 use crate::nav::{Key, Rect};
@@ -268,17 +267,18 @@ fn arrive(add: &mut dyn FnMut(u64, Step)) {
 /// A replay of the queue whose file goes, in the pass's folder while the queue's steps run.
 const QUEUED: &str = "replays/queued.nettaireplay";
 
-/// The play queue's steps (docs/design/app-ui.md §2.91; `NETTAI_TOUR_ONLY=queue` takes them alone): a replay's menu
-/// (on a phone its sheet, with ADD TO QUEUE), five replays added (one PLAY NEXT, one whose file then goes), the
-/// Queue tab with an entry chosen and with the missing one chosen, on a phone an entry's sheet, CLEAR's question,
-/// and the viewer playing the queue, then its next (the missing entry passed by).
+/// The play queue's steps (docs/design/app-ui.md §2.91, §2.123; `NETTAI_TOUR_ONLY=queue` takes them alone): a replay's
+/// menu, five replays added (one PLAY NEXT, one whose file then goes), the queue (a phone's button, then its sheet) with
+/// an entry chosen and with the missing one chosen, an entry's menu, CLEAR's question, EXPORT ALL's dialog, its videos
+/// being made and stopped, and the viewer playing the queue, then its next (the missing entry passed by).
 pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'static str) {
     let phone = size == "phone";
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| self::shot(add, lang, size, name, Pair::None, Also::Nothing);
     let act = |action: Action| -> Step { Box::new(move |_, app, _| app.borrow_mut().act(action)) };
     let focus = |id: Control, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().shell.nav.focus(id, index)) };
-    // (A choice of WATCH's arrow's menu, by its place: 0 ADD TO QUEUE, 1 PLAY NEXT.)
-    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::WatchMore, 0, choice))) };
+    // (A choice of a replay's menu, by its place: 1 PLAY NEXT, 2 ADD TO QUEUE.)
+    let menu = |choice: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplayMenu, 0, choice))) };
+    let open = |id: Control, index: i32| -> Step { Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, id, index, 0))) };
     arrive(add);
     // The queue, empty from a pass before; and a copy of the newest replay, which sorts first.
     add(
@@ -289,10 +289,7 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
                 eprintln!("tour: the replay to queue couldn't be made: {why}");
             }
             let mut app = app.borrow_mut();
-            app.with_screen(ScreenId::Replays, |s, shell| {
-                s.activate(shell, Control::Tab, 0);
-                s.answered(shell, "clear", 1);
-            });
+            app.with_screen(ScreenId::Replays, |s, shell| s.answered(shell, "clear", 1));
             app.go_now(ScreenId::Menu);
             app.go_now(ScreenId::Replays);
             app.shell.nav.show_cursor(true, false);
@@ -301,19 +298,12 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     add(SETTLE, until(|view| view.get_listed() && view.get_count() == 19));
     add(SETTLE, focus(Control::List, 0));
     add(SETTLE, until(|view| view.get_still()));
-    if phone {
-        add(SETTLE, activate(Control::List, 0));
-        add(SETTLE, until(|view| view.get_still()));
-        shot(add, "queue-replay-sheet");
-        add(SETTLE, act(Action::Back));
-    } else {
-        add(SETTLE, activate(Control::More, 0));
-        shot(add, "queue-replay-menu");
-        add(SETTLE, act(Action::Back));
-    }
+    add(SETTLE, open(Control::ReplayMenuOpen, 0));
+    shot(add, "queue-replay-menu");
+    add(SETTLE, act(Action::Back));
     for row in 0..4 {
         add(SETTLE, focus(Control::List, row));
-        add(SETTLE, menu(0));
+        add(SETTLE, menu(2));
     }
     add(SETTLE, focus(Control::List, 5));
     add(SETTLE, menu(1));
@@ -329,21 +319,40 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         }),
     );
     add(SETTLE, until(|view| view.get_listed() && view.get_count() == 18));
-    add(SETTLE, activate(Control::Tab, 1));
+    if phone {
+        shot(add, "queue-button");
+    }
+    add(SETTLE, activate(Control::QueueOpen, 0));
     add(SETTLE, focus(Control::Queue, 2));
     add(SETTLE, until(|view| view.get_still() && view.get_queue().iter().all(|row| !row.score.is_empty() || !row.reason.is_empty())));
     shot(add, "queue");
     add(SETTLE, focus(Control::Queue, 1));
     shot(add, "queue-missing");
-    if phone {
-        add(SETTLE, activate(Control::Queue, 2));
-        add(SETTLE, until(|view| view.get_still()));
-        shot(add, "queue-sheet");
-        add(SETTLE, act(Action::Back));
-    }
-    add(SETTLE, activate(Control::Clear, 0));
+    add(SETTLE, open(Control::RowMenu, 1));
+    shot(add, "queue-entry-menu");
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, activate(Control::QueueClear, 0));
     shot(add, "queue-clear");
     add(SETTLE, act(Action::Back));
+    // Its videos, for real, into the pass's folder: the first under way, then stopped.
+    add(SETTLE, Box::new(|_, app, tour| drop(app.borrow_mut().shell.settings.remembered.insert("replays.export-folder".into(), tour.dir.join("videos").display().to_string()))));
+    add(SETTLE, activate(Control::QueueExport, 0));
+    shot(add, "queue-export");
+    add(SETTLE, activate(Control::BatchGo, 0));
+    add(SETTLE, until(|view| view.get_queue().iter().any(|row| row.made > 0.05)));
+    shot(add, "queue-exporting");
+    add(SETTLE, activate(Control::QueueStop, 0));
+    shot(add, "queue-export-stopped");
+    // (`NETTAI_TOUR_EXPORT`: all of them, at the smallest size, to the end.)
+    if std::env::var_os("NETTAI_TOUR_EXPORT").is_some() && !phone {
+        add(SETTLE, activate(Control::QueueExport, 0));
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::BatchSize, 0, 0))));
+        add(SETTLE, activate(Control::BatchGo, 0));
+        for _ in 0..10 {
+            add(SETTLE, until(|view| !view.get_batch_running()));
+        }
+        shot(add, "queue-exported");
+    }
     // The viewer playing the queue from its start, then its next (past the missing entry).
     add(SETTLE, activate(Control::WatchQueue, 0));
     add(SETTLE, until(|view| view.get_watching()));
@@ -362,10 +371,7 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
         SETTLE,
         Box::new(|_, app, _| {
             let mut app = app.borrow_mut();
-            app.with_screen(ScreenId::Replays, |s, shell| {
-                s.answered(shell, "clear", 1);
-                s.activate(shell, Control::Tab, 0);
-            });
+            app.with_screen(ScreenId::Replays, |s, shell| s.answered(shell, "clear", 1));
             app.go_now(ScreenId::Menu);
         }),
     );
@@ -389,21 +395,12 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
 
     arrive(add);
     shot(add, "replays", Pair::None, Also::Nothing);
-    if phone {
-        // A phone: the selected replay's sheet.
-        add(SETTLE, activate(Control::List, 0));
-        add(SETTLE, until(|view| view.get_still()));
-        shot(add, "replays-sheet", Pair::First, Also::Nothing);
-        add(SETTLE, act(Action::Down));
-        shot(add, "replays-sheet-focus", Pair::Second, Also::Nothing);
-        add(SETTLE, act(Action::Back));
-    } else {
-        // What can be done with it: the focus a step along.
-        add(SETTLE, focus(Control::Watch, 0));
-        shot(add, "replays-actions", Pair::First, Also::Nothing);
-        add(SETTLE, act(Action::Right));
-        shot(add, "replays-actions-focus", Pair::Second, Also::Nothing);
-    }
+    // What can be done with it: the cursor a tile along, its buttons over its picture; and its menu.
+    add(SETTLE, act(if phone { Action::Down } else { Action::Right }));
+    shot(add, "replays-tile", Pair::None, Also::Nothing);
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplayMenuOpen, 1, 0))));
+    shot(add, "replays-menu", Pair::None, Also::Nothing);
+    add(SETTLE, act(Action::Back));
     // A search; a file that doesn't read; the delete question.
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, Control::Search, 0, "moo", true))));
     add(SETTLE, focus(Control::Search, 0));
@@ -506,7 +503,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
             let mut app = app.borrow_mut();
             app.shell.hold_cards = true;
             app.shell.nav.focus(Control::List, 0);
-            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { Control::SheetWatch } else { Control::Watch }, 0));
+            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, Control::List, 0));
         }),
     );
     shot(add, "replays-cards", Pair::None, Also::Nothing);
@@ -563,12 +560,12 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     // The viewer of a match whose setups weren't open: BUILDS unavailable.
     add(SETTLE, focus(Control::List, 3));
     add(SETTLE, until(|view| view.get_still()));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if shell.scale.phone { Control::SheetWatch } else { Control::Watch }, 0))));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.activate(shell, Control::List, 3))));
     add(SETTLE, until(|view| view.get_watching()));
     add(SETTLE * 2, focus(Control::Seek, 0));
     shot(add, "viewer-setups-hidden", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
-    watch_failed(add, until, phone);
+    watch_failed(add, until);
     shot(add, "replays-watch-failed", Pair::None, Also::Nothing);
     add(
         SETTLE,
@@ -590,7 +587,7 @@ const CHANGED: &str = "replays/changed.nettaireplay";
 /// as the screen arrives from the menu, whose reel the window's picture was last. The error is over the list,
 /// the replay's box empty: nothing of the reel, nor of another replay's still. (The copy is removed after the
 /// shot.)
-fn watch_failed(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> bool) -> Step, phone: bool) {
+fn watch_failed(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> bool) -> Step) {
     add(
         SETTLE,
         Box::new(|_, app, tour| {
@@ -618,7 +615,7 @@ fn watch_failed(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) 
             }
             let mut app = app.borrow_mut();
             app.go_now(ScreenId::Replays);
-            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, if phone { Control::SheetWatch } else { Control::Watch }, 0));
+            app.with_screen(ScreenId::Replays, |s, shell| s.activate(shell, Control::List, 0));
         }),
     );
 }

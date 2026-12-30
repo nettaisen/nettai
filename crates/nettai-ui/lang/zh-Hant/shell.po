@@ -25,9 +25,6 @@ msgstr "重播"
 msgid "Demo"
 msgstr "示範"
 
-msgid "vs"
-msgstr "vs"
-
 # ---- The header and the key hints ----
 
 msgid "Menu"

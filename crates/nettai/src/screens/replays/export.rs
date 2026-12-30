@@ -33,8 +33,8 @@ use std::sync::{Arc, Mutex};
 /// The sizes offered, in multiples of the frame's 240 by 160, and the one chosen at first. They are even: an
 /// MP4 keeps its color at half the resolution, and at an odd multiple every pixel's edge fringes
 /// (docs/frontend.md §8, "Video").
-const SIZES: [u32; 3] = [2, 4, 6];
-const FIRST_SIZE: usize = 1;
+pub const SIZES: [u32; 3] = [2, 4, 6];
+pub const FIRST_SIZE: usize = 1;
 
 /// The export mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
 const SCOPE: crate::control::Part = crate::control::Part::Export;
@@ -43,7 +43,7 @@ const SCOPE: crate::control::Part = crate::control::Part::Export;
 const SIDES: [Sides; 3] = [Sides::One, Sides::Both, Sides::SideBySide];
 
 /// Where the folder last exported to is remembered (the settings' `remembered`).
-const FOLDER: &str = "replays.export-folder";
+pub const FOLDER: &str = "replays.export-folder";
 
 /// The most of a path the options show (its middle is left out past it).
 const PATH_SHOWN: usize = 42;
@@ -67,7 +67,7 @@ struct Shared {
 }
 
 /// An export under way. Dropped, it is stopped: the thread is told, and ends at its next frame, its file let go.
-struct Running {
+pub struct Running {
     stop: Arc<AtomicBool>,
     shared: Arc<Mutex<Shared>>,
 }
@@ -75,6 +75,85 @@ struct Running {
 /// What the export's thread and the export mode share, taken as the page's main thread may take a lock.
 fn share(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     nettai_threads::lock(shared).unwrap_or_else(|e| e.into_inner())
+}
+
+impl Running {
+    /// How far it is, if that changed since it was last asked, and how it ended, once it has.
+    pub fn poll(&self) -> (Option<Progress>, Option<Result<(), nettai_frontend::video::Error>>) {
+        let mut shared = share(&self.shared);
+        (shared.progress.take(), shared.done.take())
+    }
+}
+
+/// What is exported: a replay as `ready` plays it, from `side`'s console.
+pub struct Job<'a> {
+    pub ready: &'a crate::games::Ready,
+    pub replay: &'a Path,
+    pub summary: &'a Summary,
+    pub scale: u32,
+    pub side: u8,
+    pub sides: Sides,
+    pub part: Part,
+}
+
+/// Export `job` on a thread of its own, written to `to` as it is made.
+pub fn launch(shell: &Shell, job: Job, to: Stream) -> Result<Running, UserError> {
+    let doing = format!("exporting {}", job.replay.display());
+    let replay = crate::replays::read(job.replay).map_err(|why| UserError::of_replay_read(&doing, &why))?;
+    // What the thread plays from: the game as the window shows it, shared.
+    let game = game_for_thread(shell, job.ready, true);
+    let music = crate::music::round_music(&shell.games, job.ready, &crate::music::Music::Background);
+    let remixes = crate::remix::remixes(shell, job.ready);
+    // The chapters ("Round 1"...) and the sound's tracks (each side's player) in the words the window shows.
+    let titles = {
+        let ui = shell.ui();
+        let view = ui.global::<ReplaysView>();
+        let rounds = (1..=job.summary.rounds.len() as i32).map(|n| view.invoke_chapter(n).into()).collect();
+        Titles { rounds, sides: [0, 1].map(|side| name(&view, &job.summary.info, side)) }
+    };
+    let options = Options { scale: job.scale, view: Some(job.side), sides: job.sides, part: job.part, titles };
+    let (stop, shared) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Shared::default())));
+    let (stopped, told) = (stop.clone(), shared.clone());
+    let work = move || {
+        let mut progress = |progress| {
+            share(&told).progress = Some(progress);
+            if stopped.load(Ordering::Relaxed) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        };
+        // (Whole: the file kept, its head first. Canceled or failed: let go, nothing of it left.)
+        // (`nettai_frontend::video::export`, its viewer with the backgrounds' music.)
+        let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music, remixes)
+            .map_err(nettai_frontend::video::Error::Replay)
+            .and_then(|mut viewer| nettai_frontend::video::write_mp4(&mut viewer, &options, to, &mut progress))
+            .and_then(|made| made.body.finish(made.head).map_err(nettai_frontend::video::Error::Disk));
+        share(&told).done = Some(result);
+    };
+    match nettai_threads::spawn("export", work) {
+        Ok(()) => Ok(Running { stop, shared }),
+        Err(why) => {
+            crate::errors::log(&doing, &why);
+            Err(UserError::ExportFailed)
+        }
+    }
+}
+
+/// The folder videos go to: the one last exported to, at first the system's videos folder's `nettai`.
+pub fn folder(shell: &Shell) -> PathBuf {
+    shell.settings.remembered.get(FOLDER).map(PathBuf::from).unwrap_or_else(|| videos().join("nettai"))
+}
+
+/// A video's file in `folder`: the day the replay was played, the opponent, `part` of it where it isn't the whole
+/// match, and the sides, with a number after it where a file of that name is there.
+pub fn file_in(shell: &Shell, folder: &Path, summary: &Summary, part: &str, sides: Sides) -> PathBuf {
+    let ui = shell.ui();
+    let info = &summary.info;
+    let mut stem = file_safe(&format!("{} {}", played(&shell.i18n, info.when).file, name(&ui.global::<ReplaysView>(), info, info.side ^ 1)));
+    stem.push_str(part);
+    stem.push_str(match sides {
+        Sides::One => "",
+        Sides::Both => " both",
+        Sides::SideBySide => " side by side",
+    });
+    (1..).map(|n| folder.join(if n == 1 { format!("{stem}.mp4") } else { format!("{stem} ({n}).mp4") })).find(|p| !nettai_files::exists(p)).expect("some number is free")
 }
 
 impl Drop for Running {
@@ -160,7 +239,7 @@ fn file_safe(text: &str) -> String {
 
 /// A path as the options show it: from the player's home where it is in it, its middle left out where it is
 /// long; on a phone, whose box is short, the file's name alone.
-fn shown(path: &Path, phone: bool) -> String {
+pub fn shown(path: &Path, phone: bool) -> String {
     if phone {
         return path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     }
@@ -321,7 +400,7 @@ impl Export {
     }
 
     /// A size as the video's pixels and the multiple of the frame: with both side by side, twice as wide.
-    fn size_label(size: u32, sides: Sides) -> String {
+    pub fn size_label(size: u32, sides: Sides) -> String {
         format!("{} × {} ({size}×)", 240 * size * sides.count() as u32, 160 * size)
     }
 
@@ -332,26 +411,16 @@ impl Export {
         if self.placed {
             return;
         }
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        let folder = shell.settings.remembered.get(FOLDER).map(PathBuf::from).unwrap_or_else(|| videos().join("nettai"));
-        let info = &self.summary.info;
-        let mut stem = file_safe(&format!("{} {}", played(&shell.i18n, info.when).file, name(&view, info, info.side ^ 1)));
-        match self.part() {
-            Some(0) => {}
-            Some(round) => stem.push_str(&format!(" round {round}")),
+        let part = match self.part() {
+            Some(0) => String::new(),
+            Some(round) => format!(" round {round}"),
             None => {
                 // (The range's start and end, as the bar's clock says them, with dots: a colon is no file's.)
                 let at = |tick: u32| clock(time_of(tick as u64), true).replace(':', ".");
-                stem.push_str(&format!(" part {}–{}", at(self.range.start), at(self.range.end)));
+                format!(" part {}–{}", at(self.range.start), at(self.range.end))
             }
-        }
-        match SIDES[self.sides] {
-            Sides::One => {}
-            Sides::Both => stem.push_str(" both"),
-            Sides::SideBySide => stem.push_str(" side by side"),
-        }
-        self.to = (1..).map(|n| folder.join(if n == 1 { format!("{stem}.mp4") } else { format!("{stem} ({n}).mp4") })).find(|p| !nettai_files::exists(p)).expect("some number is free");
+        };
+        self.to = file_in(shell, &folder(shell), &self.summary, &part, SIDES[self.sides]);
     }
 
     /// Set the view from the export mode's state.
@@ -505,47 +574,15 @@ impl Export {
     /// The export started, written to `to` as it is made.
     fn begin(&mut self, shell: &mut Shell, to: Stream) {
         let Some(ready) = self.ready.clone().or_else(|| shell.ready().map(|(_, ready)| ready)) else { return };
-        let doing = format!("exporting {}", self.replay.display());
-        let replay = match crate::replays::read(&self.replay) {
-            Ok(replay) => replay,
-            Err(why) => return self.fail(shell, UserError::of_replay_read(&doing, &why)),
-        };
-        // What the thread plays from: the game as the window shows it, shared.
-        let game = game_for_thread(shell, &ready, true);
-        let music = crate::music::round_music(&shell.games, &ready, &crate::music::Music::Background);
-        let remixes = crate::remix::remixes(shell, &ready);
-        let sides = SIDES[self.sides];
-        // The chapters ("Round 1"...) and the sound's tracks (each side's player) in the words the window shows.
-        let titles = {
-            let ui = shell.ui();
-            let view = ui.global::<ReplaysView>();
-            let rounds = (1..=self.summary.rounds.len() as i32).map(|n| view.invoke_chapter(n).into()).collect();
-            Titles { rounds, sides: [0, 1].map(|side| name(&view, &self.summary.info, side)) }
-        };
         let part = match self.part() {
             Some(0) => Part::Whole,
             Some(round) => Part::Round(round),
             None => Part::Ticks(self.range.clone()),
         };
-        let options = Options { scale: SIZES[self.size], view: Some(self.side), sides, part, titles };
-        let (stop, shared) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Shared::default())));
-        let (stopped, told) = (stop.clone(), shared.clone());
-        let work = move || {
-            let mut progress = |progress| {
-                share(&told).progress = Some(progress);
-                if stopped.load(Ordering::Relaxed) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
-            };
-            // (Whole: the file kept, its head first. Canceled or failed: let go, nothing of it left.)
-            // (`nettai_frontend::video::export`, its viewer with the backgrounds' music.)
-            let result = nettai_frontend::viewer::Viewer::open_with(&game, &replay, options.view, music, remixes)
-                .map_err(nettai_frontend::video::Error::Replay)
-                .and_then(|mut viewer| nettai_frontend::video::write_mp4(&mut viewer, &options, to, &mut progress))
-                .and_then(|made| made.body.finish(made.head).map_err(nettai_frontend::video::Error::Disk));
-            share(&told).done = Some(result);
-        };
-        match nettai_threads::spawn("export", work) {
-            Ok(()) => {
-                self.running = Some(Running { stop, shared });
+        let job = Job { ready: &ready, replay: &self.replay, summary: &self.summary, scale: SIZES[self.size], side: self.side, sides: SIDES[self.sides], part };
+        match launch(shell, job, to) {
+            Ok(running) => {
+                self.running = Some(running);
                 self.state = ExportState::Running;
                 let ui = shell.ui();
                 let view = ui.global::<ReplaysView>();
@@ -555,10 +592,7 @@ impl Export {
                 self.show(shell);
                 shell.nav.focus(Control::ExportCancel, 0);
             }
-            Err(why) => {
-                crate::errors::log(&doing, &why);
-                self.fail(shell, UserError::ExportFailed);
-            }
+            Err(error) => self.fail(shell, error),
         }
     }
 
@@ -572,10 +606,7 @@ impl Export {
     /// A frame: how far the export is, and how it ended once it has.
     pub fn frame(&mut self, shell: &mut Shell) {
         let Some(running) = &self.running else { return };
-        let (progress, done) = {
-            let mut shared = share(&running.shared);
-            (shared.progress.take(), shared.done.take())
-        };
+        let (progress, done) = running.poll();
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         if let Some(p) = progress {
