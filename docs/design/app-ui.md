@@ -2759,8 +2759,9 @@ The mockups show no screen for this; it is decided here.
   takes its place at once (§2.123).
 
 ### Settings
-One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language),
-Video (Battle style: Original, Enhanced or Modern, with what it is under its name; Picture size, UI scale, Full screen, Reduce
+One scrolling page, a list at the left jumping to a group: General (Name, "Shown to your opponent."; Language;
+Check for updates; Battle style, the first start's three cards, the chosen one marked, one under the other on a phone; a battle's
+menu has a list of the three instead), Video (Picture size, UI scale, Full screen, Reduce
 motion), Audio (Music, Sound
 effects), Online (Input delay, "In frames. Lower feels faster; higher rolls back less."), Controls (every action with all that presses
 it, keys and a pad's inputs, to add to and take from as in Tango), About (Version; Your files, SHOW FOLDER; Made with, SHOW LICENSES, which opens About).

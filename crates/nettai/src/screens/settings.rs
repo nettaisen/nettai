@@ -12,6 +12,7 @@ use nettai_ui::Control;
 use crate::control::ControlExt;
 use crate::input::{Action, Acts, Bindings, KeyPress, Scroll, input_name, key_name, pad_input};
 use crate::nav::Key;
+use crate::screens::style::Cards;
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{MAX_INPUT_DELAY, Style, UI_SCALES, clean_name};
 use crate::shell::Shell;
@@ -22,6 +23,7 @@ use tayne::controls::{self, Answer, Asking, Shown, Whole};
 use tayne::input::Input;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use web_time::Instant;
 
 /// Where a font's or a package's row is in About's list (the screenshot pass reads Slint's license).
 #[cfg(any(test, feature = "tour"))]
@@ -29,7 +31,7 @@ pub(crate) use about::place_of;
 
 /// Each group's first control, and the room over it for what the group has above it (its title; in
 /// About the version's row): where the list at the left jumps to.
-const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetStyle, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 76.0), (Control::SetFolder, 92.0)];
+const GROUPS: [(Control, f32); 6] = [(Control::SetName, 40.0), (Control::SetPicture, 40.0), (Control::SetMusic, 40.0), (Control::SetDelay, 40.0), (Control::SetBinding, 76.0), (Control::SetFolder, 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -37,8 +39,8 @@ const SIZES: u32 = 8;
 /// The group a control of the page is in.
 fn group_of(id: Control) -> Option<i32> {
     Some(match id {
-        Control::SetName | Control::SetLanguage | Control::SetUpdates => 0,
-        Control::SetStyle | Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion => 1,
+        Control::SetName | Control::SetLanguage | Control::SetUpdates | Control::SetStyle => 0,
+        Control::SetPicture | Control::SetUiScale | Control::SetFullscreen | Control::SetMotion => 1,
         Control::SetMusic | Control::SetEffects => 2,
         Control::SetDelay => 3,
         Control::SetPointer | Control::SetBinding | Control::SetReset => 4,
@@ -446,6 +448,8 @@ pub struct Settings {
     binding: Binding,
     /// About, shown in the page's place while it is open.
     about: about::About,
+    /// The battle styles' cards.
+    cards: Cards,
 }
 
 impl Screen for Settings {
@@ -457,6 +461,15 @@ impl Screen for Settings {
         show_values(shell, &self.binding);
         if self.about.is_open() {
             self.about.show(shell);
+        }
+    }
+
+    fn frame(&mut self, shell: &mut Shell, _now: Instant, shown: bool) {
+        if shell.battle.is_some() || shell.loading_battle() {
+            // (The battle deck, of which Modern's is made, is the battle's.)
+            self.cards.give_up(shell);
+        } else if shown && !self.about.is_open() {
+            self.cards.frame(shell);
         }
     }
 
@@ -476,6 +489,11 @@ impl Screen for Settings {
             Control::Group => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
             Control::SetBinding => pick_binding(shell, id, index),
             Control::SetReset => self.binding.reset(shell),
+            // (Each style is a card of its own here.)
+            Control::SetStyle => {
+                set_style(shell, index);
+                self.show(shell);
+            }
             Control::SetFolder => show_folder(&crate::paths::data()),
             Control::SetAbout => self.about.open(shell),
             _ => {

@@ -9,6 +9,7 @@ import { Binding, BindingGroup, Bindings } from "@tayne/bindings.slint";
 import { Shell, Page, PadButton } from "../shell.slint";
 import { Label, Note, Mono, Button, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
+import { StyleCard, StyleView } from "style-cards.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
 
 // A battle style: its name, and what it is in a few words.
@@ -140,6 +141,40 @@ export component SettingLabel inherits Rectangle {
     }
 }
 
+// The battle style: the first start's cards, the chosen one marked; side by side, and on a phone one under the other.
+component StyleCards inherits Rectangle {
+    property <length> gap: Theme.handheld ? 10px : 16px;
+    property <length> card-width: Theme.phone ? root.width : (root.width - 2 * root.gap) / 3;
+    property <length> card-height: Theme.phone ? 132px : root.card-width * (StyleView.view-height / StyleView.view-width) + (Theme.sideways ? 116px : 108px);
+    property <length> shown: Theme.phone ? (root.card-height - 2px) * (StyleView.view-width / StyleView.view-height) : root.card-width - 2px;
+    height: label.height + (Theme.phone ? 3 * root.card-height + 2 * root.gap : root.card-height) + 8px;
+    init => {
+        StyleView.shown-width = root.shown;
+    }
+    changed shown => {
+        StyleView.shown-width = root.shown;
+    }
+    label := SettingLabel {
+        width: root.width;
+        label: @tr("Battle style");
+        row-height: 40px;
+        control-x: root.width;
+        control-width: 0px;
+    }
+
+    for card[i] in SettingsView.styles: StyleCard {
+        x: Theme.phone ? 0px : i * (root.card-width + root.gap);
+        y: label.height + (Theme.phone ? i * (root.card-height + root.gap) : 0px);
+        width: root.card-width;
+        height: root.card-height;
+        nav: Control.set-style;
+        chosen: SettingsView.style;
+        index: i;
+        name: card.name;
+        says: card.says;
+    }
+}
+
 // The settings but for the controls: the Settings screen's page has them, and a battle's menu's (battle-pages.slint), so
 // the two have the same.
 export component SettingsRows inherits VerticalLayout {
@@ -207,15 +242,11 @@ export component SettingsRows inherits VerticalLayout {
         }
     }
 
-    GroupTitle {
-        text: I18n.upper(@tr("Video"));
-    }
-
-    Rectangle {
+    // (The Settings screen has the styles' cards: a menu over a battle has no room for them.)
+    if root.battle: Rectangle {
         height: row-style.height;
         row-style := SettingLabel {
             label: @tr("Battle style");
-            note: root.battle ? "" : SettingsView.styles[SettingsView.style].says;
             control-x: root.control-x;
             control-width: root.control-width;
         }
@@ -224,9 +255,15 @@ export component SettingsRows inherits VerticalLayout {
             x: root.control-x;
             y: 4px;
             width: root.control-width;
-            nav: root.battle ? Control.menu-set-style : Control.set-style;
+            nav: Control.menu-set-style;
             value: SettingsView.styles[SettingsView.style].name;
         }
+    }
+
+    if !root.battle: StyleCards { }
+
+    GroupTitle {
+        text: I18n.upper(@tr("Video"));
     }
 
     Rectangle {

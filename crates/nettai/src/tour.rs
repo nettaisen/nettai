@@ -587,6 +587,8 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
         SETTLE,
         Box::new(|_, app, _| (0..6).for_each(|_| app.borrow_mut().act(Action::Left))),
     );
+    add(SETTLE, focus(Control::SetStyle, 1));
+    shot(&mut add, "settings-style", Pair::None);
     add(SETTLE, focus(Control::SetPicture, 0));
     shot(&mut add, "settings-size", Pair::First);
     add(SETTLE, act(Action::Right));

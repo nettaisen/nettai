@@ -31,10 +31,16 @@ const DENSE: f32 = 4.0;
 /// What the pictures were drawn for: the game, the language, the view's size and how wide it is shown.
 type DrawnFor = (String, &'static str, [u32; 3]);
 
+/// The three styles' cards' pictures (`StyleView`), on the screen that shows them: the first start's, or Settings.
 #[derive(Default)]
-pub struct Style {
+pub struct Cards {
     drawn: Option<DrawnFor>,
     deck: DeckState,
+}
+
+#[derive(Default)]
+pub struct Style {
+    cards: Cards,
 }
 
 impl Screen for Style {
@@ -44,13 +50,13 @@ impl Screen for Style {
 
     fn show(&mut self, shell: &mut Shell) {
         shell.lock_game(true);
-        self.drawn = None;
+        self.cards.forget();
         // (Modern, the last of them.)
         shell.nav.focus(Control::StyleCard, BattleStyle::Modern as i32);
     }
 
     fn hide(&mut self, shell: &mut Shell) {
-        self.deck.hide(&shell.ui().global::<DeckView>(), &mut TouchPad::default());
+        self.cards.hide(shell);
     }
 
     fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
@@ -63,7 +69,33 @@ impl Screen for Style {
     }
 
     fn frame(&mut self, shell: &mut Shell, _now: Instant, shown: bool) {
-        if !shown || shell.battle.is_some() || shell.loading_battle() {
+        if shown {
+            self.cards.frame(shell);
+        }
+    }
+}
+
+impl Cards {
+    /// They are drawn anew at the next frame.
+    pub fn forget(&mut self) {
+        self.drawn = None;
+    }
+
+    /// The screen that shows them goes.
+    pub fn hide(&mut self, shell: &Shell) {
+        self.deck.hide(&shell.ui().global::<DeckView>(), &mut TouchPad::default());
+    }
+
+    /// A battle has the deck: they are put away, if they were drawn, and drawn anew after it.
+    pub fn give_up(&mut self, shell: &Shell) {
+        if self.drawn.take().is_some() {
+            self.hide(shell);
+        }
+    }
+
+    /// A frame of the screen that shows them: drawn where the game, the language or their size is another.
+    pub fn frame(&mut self, shell: &Shell) {
+        if shell.battle.is_some() || shell.loading_battle() {
             return;
         }
         let Some((game, _)) = shell.ready() else { return };
@@ -80,9 +112,7 @@ impl Screen for Style {
             self.drawn = Some(of);
         }
     }
-}
 
-impl Style {
     /// Draw the three pictures, and tell the window the deck Modern's has round it.
     fn draw(&mut self, shell: &Shell, (game, lang, [width, height, shown]): &DrawnFor) {
         let Some((_, ready)) = shell.ready() else { return };

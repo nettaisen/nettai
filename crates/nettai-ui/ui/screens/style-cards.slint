@@ -1,0 +1,129 @@
+// The battle styles' cards (docs/design/app-ui.md §6): Original, Enhanced and Modern, each with the game's own custom
+// screen as that style draws it. The first start has them (style.slint), and Settings (settings.slint).
+
+import { Theme, I18n } from "../theme.slint";
+import { Focusable, Control } from "../nav.slint";
+import { DeckView, DeckPiece } from "../deck.slint";
+
+// A style's picture: where it is in the view, in the view's units.
+export struct StylePicture {
+    image: image,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+// What the cards show: src/screens/style.rs's `Cards` sets these.
+export global StyleView {
+    // Original, Enhanced, Modern.
+    in property <[StylePicture]> pictures;
+    // The window a card is a small view of.
+    out property <length> view-width: Theme.phone ? 390px : Theme.sideways ? 844px : 1280px;
+    out property <length> view-height: Theme.phone ? 844px : Theme.sideways ? 390px : 800px;
+    // How wide the view is on a card.
+    in-out property <length> shown-width;
+}
+
+// A key of the phone's pad, as a mark.
+component PadMark inherits Rectangle {
+    background: Theme.raised;
+}
+
+// The view: the window with a battle in it, made as small as the card has it.
+component View inherits Rectangle {
+    in property <StylePicture> picture;
+    in property <bool> deck;
+    clip: true;
+    background: Theme.inset;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: StyleView.view-width;
+        height: StyleView.view-height;
+        transform-origin: { x: 0px, y: 0px };
+        transform-scale: root.width / StyleView.view-width;
+        Image {
+            x: root.picture.x;
+            y: root.picture.y;
+            width: root.picture.width;
+            height: root.picture.height;
+            source: root.picture.image;
+        }
+
+        // (As the battle's screen has it: dark while the custom screen is open.)
+        if root.deck: Rectangle {
+            x: root.picture.x;
+            y: root.picture.y;
+            width: root.picture.width;
+            height: root.picture.height;
+            background: Theme.inset;
+            opacity: DeckView.paused ? 0.5 : 0;
+        }
+        if root.deck: Rectangle {
+            for item in DeckView.items: DeckPiece {
+                item: item;
+            }
+        }
+        if !root.deck && Theme.phone: Rectangle {
+            PadMark { x: 86px; y: 520px; width: 70px; height: 210px; }
+            PadMark { x: 16px; y: 590px; width: 210px; height: 70px; }
+            PadMark { x: 279px; y: 530px; width: 95px; height: 95px; border-radius: 47.5px; }
+            PadMark { x: 240px; y: 640px; width: 95px; height: 95px; border-radius: 47.5px; }
+        }
+    }
+}
+
+// A style's card, the button itself: the first start's, and Settings'.
+export component StyleCard inherits Rectangle {
+    in property <Control> nav: Control.style-card;
+    // The style chosen, whose card is marked; none (the first start's): the card under the cursor is.
+    in property <int> chosen: -1;
+    property <bool> lit: root.chosen < 0 ? hit.focused : root.chosen == root.index;
+    in property <int> index;
+    in property <string> name;
+    in property <string> says;
+    // Upright the view is at the left, as tall as the card; else over the words, as wide.
+    out property <length> view-width: Theme.phone ? (root.height - 2px) * (StyleView.view-width / StyleView.view-height) : root.width - 2px;
+    property <length> view-height: Theme.phone ? root.height - 2px : root.view-width * (StyleView.view-height / StyleView.view-width);
+    property <length> pad: Theme.handheld ? 14px : 20px;
+    property <length> text-x: Theme.phone ? root.view-width + 1px + root.pad : root.pad;
+    background: hit.has-hover || hit.focused ? Theme.raised : Theme.panel;
+    border-width: 1px;
+    border-color: root.lit ? Theme.cursor : Theme.line;
+    View {
+        x: 1px;
+        y: 1px;
+        width: root.view-width;
+        height: root.view-height;
+        picture: StyleView.pictures[root.index];
+        deck: root.index == 2;
+    }
+
+    title := Text {
+        x: root.text-x;
+        y: Theme.phone ? (root.height - self.height - 6px - words.height) / 2 : root.view-height + root.pad * 0.8;
+        text: I18n.upper(root.name);
+        color: root.chosen == root.index ? Theme.cursor : Theme.text;
+        font-family: Theme.display;
+        font-size: Theme.handheld ? 18px : 22px;
+        font-weight: Theme.display-bold;
+        letter-spacing: 0.8px;
+    }
+
+    words := Text {
+        x: root.text-x;
+        y: title.y + title.height + 6px;
+        width: root.width - self.x - root.pad;
+        text: root.says;
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: Theme.handheld ? 13px : 14px;
+        wrap: word-wrap;
+    }
+
+    hit := Focusable {
+        nav: root.nav;
+        nav-index: root.index;
+    }
+}
