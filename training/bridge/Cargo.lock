@@ -635,7 +635,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-content"
-version = "0.36.0"
+version = "0.37.0"
 dependencies = [
  "flate2",
  "hound",
@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "nettai-training"
-version = "0.36.1"
+version = "0.37.0"
 dependencies = [
  "nettai-ai",
  "nettai-battle",
