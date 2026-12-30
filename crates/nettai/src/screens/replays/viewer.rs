@@ -777,6 +777,14 @@ impl Watching {
         self.viewer.take_samples(&mut self.queue);
         self.measure_sound(had);
         self.hand_sound(shell, elapsed, playing);
+        // (The parties in the pictures themselves, where all of them is the game's own.)
+        let in_picture = !self.viewer.renderer().enhancements().hud;
+        shell.ui().global::<nettai_ui::Shell>().set_party_in_picture(in_picture);
+        let side = self.viewer.view() as usize & 1;
+        let game = self.viewer.battle().content.game().to_string();
+        let tabs = [side, side ^ 1].map(|s| if in_picture { self.parties[s].tabs(self.viewer.battle(), &game, s as u8) } else { None });
+        let renderer = self.viewer.renderer();
+        [renderer.hud_state.party, renderer.other_hud.party] = tabs;
         let Watching { viewer, surface, inset, .. } = self;
         let (stale, began) = (surface.stale, Instant::now());
         // (The other console's picture is of the same tick: out of date when this one is.)

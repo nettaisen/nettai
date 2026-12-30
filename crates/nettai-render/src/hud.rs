@@ -27,6 +27,9 @@ use nettai_battle::hud::{Banner, HpNumber};
 use nettai_battle::object::ObjectRef;
 use nettai_battle::perspective::{ShownTelop, TelopName};
 
+mod party;
+pub use party::PartyTabs;
+
 /// The player navi's action while it stands waiting for input.
 const FULL: u16 = nettai_battle::hud::CustomGauge::FULL;
 
@@ -60,6 +63,9 @@ pub struct HudState {
     /// What last loaded the sprite tiles and the palette the banners share
     /// with the telops (`TelopTiles`: EXE4's).
     shared: SharedLoads,
+    /// The side's partners shown under the emotion window, where the host asks for them in the picture (none: the
+    /// original's picture). The host's to set, each frame it draws.
+    pub party: Option<PartyTabs>,
 }
 
 /// What loaded a part of the sprite tiles or the palette the banners
@@ -182,8 +188,8 @@ pub struct MadeTiles {
 
 impl Default for MadeTiles {
     fn default() -> MadeTiles {
-        // (A frame makes one at most: the right seat's count box.)
-        MadeTiles { slots: (0..2).map(|_| std::cell::OnceCell::new()).collect(), used: std::cell::Cell::new(0) }
+        // (A frame makes one at most of its own, the right seat's count box, and a party's.)
+        MadeTiles { slots: (0..1 + party::TILES).map(|_| std::cell::OnceCell::new()).collect(), used: std::cell::Cell::new(0) }
     }
 }
 
@@ -1291,6 +1297,13 @@ pub fn draw<'a>(
                 text.push(Plane::Sprite(tag), item);
             }
         }
+    }
+    // The partners under it, gone with it.
+    if let Some(tabs) = state.party.as_ref().filter(|_| pieces.own && !over && !hidden && !hide_mugshot) {
+        keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
+        let mut group = Vec::new();
+        party::draw(b, graphics, state, &shared.made, tabs, (shift, seat), &mut group);
+        list.insert_at(FRONT_LAYER, 0, group);
     }
     // The banner block's banner, where no telop lays on it. (The banner's
     // own game's HUD draws it, by its number there.) On a screen of both the

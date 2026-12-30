@@ -305,7 +305,7 @@ game's own plays on unheard under a remix, and a remix turned on is run to where
 
 **A party battle's party** (`battle/party.rs`, nettai-frontend's `party`; EXE5 DS's bottom screen, its party panel:
 docs/design/exe5ds-map.md §4.2). Where the player's side has partners, the window shows the party beside the battle, in
-the app's layer and never in the battle's picture (which shows only what the original's top screen draws): on a
+the app's layer (in the battle's picture only as below, where all of it is the game's own): on a
 desktop a strip at the picture's bottom right (the user: "you should show the navi switcher on the right actually"),
 left of the connection's corner where that shows: under the picture where the window leaves room, else over the field's
 foot, the frame's last 10 rows under the panels' lip (in a frame taller than 160 rows, the background under the
@@ -331,6 +331,20 @@ alone; with the deck, on one plate in the two switches' place, and on a phone's 
 replay's viewer shows the parties too (`screens/replays/viewer.rs`, from the battle it shows; on a desktop): the console
 shown's side's on the field's foot at the picture's left, as a battle's, and the other side's over its picture in the
 corner while that is on; a replay's strips name no controls.
+
+**In the game's own picture** (Classic with Sharp HUD off, so with Original graphics; `nettai_render::hud::PartyTabs`,
+crates/nettai-render/src/hud/party.rs): the window has no strip; the partners are drawn in the 240 by 160 picture as the
+game would, the left switch's and then the right's, each a small emotion window under the navi's with its HP under it,
+and after them a column with a light for each switch the round allows (up to five), dark from the top as they are made. (The user: "could you mock
+up what a navi switcher would look like if it was really in the game?", and of the mockups C, then for the lights E3, upright (G1), a row of them being "so long"; the
+nearest thing in EXE5 is a Liberation Mission's Order Points gauge.) A partner on its way in blinks white, one at 0 HP is
+gray, and all are dark with no switch left. They trade places as the emotion window's navi changes, blink and all, so
+their panel doesn't take a switch as soon as it is asked, as the strip's does (`PartyState::tabs`). They go when the
+emotion window does. (They were beside it first, over the "????" of a trap set: the user, "maybe then the party picker
+should go below the emotion window so it doesn't cover up the ???"; and no taller than it must be, since a back row navi's chip
+icons are there.) A replay's
+viewer has them in both its pictures. The battle is drawn with them only where a host sets `HudState::party`: a frame
+comparison's never is.
 
 **The microphone** (EXE5 DS's shout: docs/design/exe5ds-map.md §4.2 and §11). The user: "i dn't want to actually manage
 the mic, just have a button to blow into the mic i guess". No microphone is listened to; a control of the app's own

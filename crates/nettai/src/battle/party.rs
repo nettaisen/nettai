@@ -14,7 +14,9 @@
 //! **What is shown** is read from the battle each frame through the frontend (`nettai_frontend::party::view`: the
 //! members, their HP, the member on the field, the switches made), with the panel's two buttons and the round's limit,
 //! which the build's rules say (`Overview::switches`, asked once of the side's setup as the battle first shows a
-//! party). Nothing of it is the simulation's: the battle's picture shows only what the original's top screen draws.
+//! party). Nothing of it is the simulation's. On the game's own screens with its own HUD (Classic, with Sharp HUD off:
+//! Original graphics) the partners are in the battle's picture, drawn as the game would ([`PartyState::tabs`]), and the
+//! window has no strip of them.
 
 use crate::input::Buttons;
 use nettai_frontend::party::{self, Panel};
@@ -37,6 +39,8 @@ pub fn pictures_of(shell: &crate::shell::Shell, kit: Option<&crate::builds::Kit>
 #[derive(Default)]
 pub struct PartyState {
     panel: Panel,
+    /// The panel as the battle's picture has it: a switch there is made when the emotion window's navi changes.
+    picture: Panel,
     /// The switches held last frame: a press is one held now and not then.
     held: Buttons,
     /// The round's limit of switches, once asked of the side's setup (none inside: its rules have none).
@@ -80,6 +84,18 @@ impl PartyState {
             player.ask_switch(place);
         }
         held - Buttons::SWITCHES
+    }
+
+    /// Side `side`'s partners for the battle's own picture, this frame (none: it has none).
+    pub fn tabs(&mut self, b: &nettai_battle::Battle, game: &str, side: u8) -> Option<nettai_render::hud::PartyTabs> {
+        let view = party::view(b, side);
+        let coming = view.as_ref().and_then(|v| v.coming);
+        self.picture.follow(view.map(|v| party::PartyView { coming: None, ..v }).as_ref());
+        let members = [0, 1].map(|k| self.picture.member(k));
+        members.iter().any(Option::is_some).then(|| {
+            let limit = *self.limit.get_or_insert_with(|| limit_of(b, game, side));
+            nettai_render::hud::PartyTabs { members, coming, limit: limit.map(|l| l.min(u8::MAX as u32) as u8) }
+        })
     }
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
