@@ -724,7 +724,7 @@ impl Pictures {
 
     fn navi_pixels(&self, navi: NaviHandle) -> Option<Image> {
         let (content, graphics) = (self.ready.content(), self.graphics.view());
-        let own = nettai_render::lookups::navi_face(&graphics, content, navi, &mut Default::default());
+        let own = nettai_render::lookups::navi_face(&graphics, content, navi, Default::default(), &mut Default::default());
         own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
             let form = nettai_match::Side::fresh_stats(content, navi).starting_form;
             pictures::form_face(&graphics, content, form)

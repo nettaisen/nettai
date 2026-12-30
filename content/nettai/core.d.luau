@@ -3349,8 +3349,9 @@ export type NaviDef = {
     move_lag: { number },
     banners: { win: Banner, lose: Banner },
     -- A link navi's face in the emotion window (shown in its second palette
-    -- in Full Synchro); MegaMan's face is his form's.
-    mugshot: Mugshot?,
+    -- in Full Synchro), or its faces by its emotion; MegaMan's face is his
+    -- form's.
+    mugshot: (Mugshot | MugshotFaces)?,
     -- The version of its game a link navi belongs to (EXE6's "gregar" or
     -- "falzar"), by the name the game's pack keeps a version's pictures
     -- under; none: every version's.

@@ -391,7 +391,9 @@ impl Preload {
         let p = &mut self.renderer.problems;
         let (hud, a) = (&view.bundle().hud, &view.bundle().custom);
         if !c.navi(navi).changes_form() {
-            lookups::navi_face(&view, c, navi, p);
+            for e in 0..c.rules().emotion.names.len() {
+                lookups::navi_face(&view, c, navi, Emotion(e as u8), p);
+            }
         }
         if lookups::custom_graphics(a, p) {
             lookups::emblem(a, c, navi, p);

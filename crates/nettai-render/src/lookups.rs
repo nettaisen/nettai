@@ -285,13 +285,13 @@ pub fn mugshot<'a>(graphics: &Graphics<'a>, c: &Content, id: MugshotId, problems
     face
 }
 
-/// A link navi's own face (its definition's mugshot; none for a navi its
+/// A link navi's own face for an emotion (its definition's mugshot; none for a navi its
 /// game drew none of, EXE4's others than MegaMan, whose window shows his): the picture and its
 /// palettes (the second Full Synchro's).
-pub fn navi_face<'a>(graphics: &Graphics<'a>, c: &Content, navi: NaviHandle, problems: &mut Problems) -> Option<(&'a Tiles, &'a [Palette], u8)> {
-    let picture = graphics.mugshot(c.navi(navi).mugshot?);
+pub fn navi_face<'a>(graphics: &Graphics<'a>, c: &Content, navi: NaviHandle, emotion: nettai_battle::content::Emotion, problems: &mut Problems) -> Option<(&'a Tiles, &'a [Palette], u8)> {
+    let picture = graphics.mugshot(c.navi(navi).mugshot.as_ref()?.shown(&c.rules().emotion, emotion, false));
     let face = picture.and_then(|n| graphics.bundle().hud.mugshot(n).map(|(t, p)| (t, p, n)));
-    if problems.lookup(Lookup::NaviFace(navi)) && face.is_none() {
+    if problems.lookup(Lookup::NaviFace(navi, emotion)) && face.is_none() {
         problems.note(format!("navi {:?} has no mugshot in the game's graphics", c.defs.navi(navi).key));
     }
     face

@@ -1245,8 +1245,11 @@ EXE5 content on its hooks below) and the supports (step 10).
    0x0206FBBC a team navi's own critical one, while the shout would help (0x022262FC: its gate, 0x02226278's, for the
    navi shown). The DS's emotion stays worried (0x02007E1C has no sixth). It is an emotion in nettai's EXE5 (its order's
    facts `low_hp` and `mic`), so that practice holds it and the button follows it; what asks for worried asks for either
-   (rules/emotion/worried). MegaMan's picture is in the recipe (extract/critical.luau, from the user's); the team navis'
-   aren't, and they show their normal faces; Hub Style shows MegaMan's.
+   (rules/emotion/worried). The pictures are in the recipe (extract/critical.luau, by the user's
+   leave: no other DS art is): MegaMan's, and the team navis' from the cartridge's file 837 (loaded to 0x021BF75C: the
+   twelve normal faces, the GBA's own, 0x180 bytes each, face then box; the critical ones from 0x021C095C, whose boxes
+   are each their own; the normal palettes, two each; the critical from 0x021C1E5C, one each). Hub Style shows
+   MegaMan's.
 7. **The DS words** (the three NaviCust programs, PartyCust's names and descriptions, HPRecov) and the three programs'
    parts are generated from the DS ROMs by the verification workspace's gen_content (gen_ds.py): data and text only.
    HPRecov is chip 0x187, the GBA's placeholder record with the DS's name, which the rescue's telop names.

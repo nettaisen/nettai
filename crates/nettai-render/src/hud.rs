@@ -20,7 +20,7 @@ use nettai_battle::actor::ActorStatus;
 use nettai_battle::transform::{SequencerState, TransformPhase};
 use nettai_battle::battle::{fight, mode, top};
 use nettai_battle::content::{BannerId, ChipFlags, ChipIcons};
-use nettai_battle::kinds::player::{Emotion, EmotionRole, emotion, emotion_role};
+use nettai_battle::kinds::player::{Emotion, EmotionRole, emotion};
 use nettai_content_api::{FormHandle, NaviHandle};
 use nettai_content_api::ChipHandle;
 use nettai_battle::hud::{Banner, HpNumber};
@@ -1873,12 +1873,17 @@ fn mugshot_parts<'a>(
     // of, EXE4's others: MegaMan's): in its second palette in Full Synchro.
     let navi = b.content.navi(stats.navi);
     if !navi.changes_form() && navi.mugshot.is_some() {
-        let Some((tiles, palettes, number)) = crate::lookups::navi_face(graphics, &b.content, stats.navi, problems) else { return (items, None) };
-        let full_synchro = live && emotion_role(b, side as u8) == Some(EmotionRole::FullSynchro);
+        let emotion = if live { emotion(b, side as u8) } else { Emotion::default() };
+        let Some((tiles, palettes, number)) = crate::lookups::navi_face(graphics, &b.content, stats.navi, emotion, problems) else { return (items, None) };
+        let full_synchro = b.game_rules().emotion.role(emotion) == Some(EmotionRole::FullSynchro);
         let pal = window_faded(b, screen_layer, side as u8, palettes.get(full_synchro as usize).or(palettes.first()).copied().unwrap_or_default());
         let tiles = face_with_ring(hud, number, tiles, &pal, (at.0, flip), text, &mut items);
         out.push(SpritePart { hflip: flip, ..block(tiles, 32, 16, pal, at.0, EMOTION_WINDOW_Y) });
-        out.push(box_part(hud.shapes.navi_box.as_ref(), &hud.navi_box, &pal, (at.1, flip), text, &mut items));
+        // (The box the face brings, EXE5 DS's critical one's; else the link navis'.)
+        out.push(match hud.mugshot_box(number) {
+            Some(own) => own_box_part(hud, number, own, &pal, (at.1, flip), text, &mut items),
+            None => box_part(hud.shapes.navi_box.as_ref(), &hud.navi_box, &pal, (at.1, flip), text, &mut items),
+        });
         note_true_face(b, graphics, side, navi.version.as_deref(), seat.x(x, 48), problems);
         return (items, None);
     }
@@ -2104,6 +2109,14 @@ fn box_with_ring<'a>(face_hud: &'a Hud, number: u8, tiles: &'a Tiles, pal: &Pale
         }
         _ => tiles,
     }
+}
+
+/// Box `number` of `hud`'s, a face's own, beside the face as [`box_part`]:
+/// its own drawing where it has one, else its frame's ([`box_with_ring`]).
+fn own_box_part<'a>(hud: &'a Hud, number: u8, tiles: &'a Tiles, pal: &Palette, at: (i32, bool), text: &TextSink, items: &mut Vec<TextItem>) -> SpritePart<'a> {
+    let drawing = hud.shapes.mugshot_boxes.get(number as usize).and_then(Option::as_ref);
+    let tiles = if drawing.is_some() { tiles } else { box_with_ring(hud, number, tiles, pal, at, text, items) };
+    box_part(drawing, tiles, pal, at, text, items)
 }
 
 /// The emotion window's count `n` in the numbers' font, if the text layer

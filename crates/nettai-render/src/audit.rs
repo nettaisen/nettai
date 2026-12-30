@@ -60,8 +60,9 @@ pub enum Lookup {
     ChipDescription(ChipHandle),
     /// A mugshot, in its game's HUD.
     Mugshot(MugshotId),
-    /// A link navi's own face in the emotion window.
-    NaviFace(NaviHandle),
+    /// A link navi's own face in the emotion window for an emotion of its
+    /// game's.
+    NaviFace(NaviHandle, nettai_battle::content::Emotion),
     /// A form's face for an emotion of its game's, of its second set or
     /// not.
     FormFace(FormHandle, nettai_battle::content::Emotion, bool),
@@ -129,7 +130,7 @@ impl Lookup {
             Lookup::ChipWindow(h) => format!("chip {} window", chip(h)),
             Lookup::ChipDescription(h) => format!("chip {} description", chip(h)),
             Lookup::Mugshot(id) => format!("mugshot {}", asset(AssetKind::Mugshot, id.0)),
-            Lookup::NaviFace(h) => format!("navi {} face", navi(h)),
+            Lookup::NaviFace(h, e) => format!("navi {} face {}", navi(h), c.rules().emotion.name(e)),
             Lookup::FormFace(h, e, variant) => {
                 format!("form {} face {}{}", form(h), c.rules().emotion.name(e), if variant { " (second set)" } else { "" })
             }

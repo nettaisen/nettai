@@ -176,7 +176,9 @@ fn check(c: &Content, graphics: &Graphics, text: &DisplayText, lettered: bool, b
         let navi = NaviHandle(i as u16);
         let data = c.navi(navi);
         if !data.changes_form() {
-            lookups::navi_face(graphics, c, navi, p);
+            for e in 0..c.rules().emotion.names.len() {
+                lookups::navi_face(graphics, c, navi, nettai_battle::content::Emotion(e as u8), p);
+            }
         }
         lookups::emblem(a, c, navi, p);
         if lettered {

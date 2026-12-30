@@ -266,7 +266,7 @@ fn face_of<'a>(b: &Battle, graphics: &crate::graphics::Graphics<'a>, stats: &Nav
         let (tiles, palettes) = crate::lookups::form_face(graphics, &b.content, stats.form, Emotion::default(), false, &mut problems).1?;
         return Some((tiles, *palettes.first()?, None));
     }
-    let (tiles, palettes, _) = crate::lookups::navi_face(graphics, &b.content, stats.navi, &mut problems)?;
+    let (tiles, palettes, _) = crate::lookups::navi_face(graphics, &b.content, stats.navi, Emotion::default(), &mut problems)?;
     // (The box beside a link navi's face is of its ground alone.)
     let ground = graphics.bundle().hud.navi_box.pixels.get(Canvas::at(16, 2, 8)).copied();
     Some((tiles, *palettes.first()?, ground))

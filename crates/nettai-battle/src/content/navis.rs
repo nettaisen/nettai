@@ -26,10 +26,11 @@ pub struct NaviData {
     pub lose_banner: BannerId,
     /// A link navi's face in the emotion window (`sub_801CC34`: a picture
     /// of the link navis' own table, which the window shows in its second
-    /// palette in Full Synchro), the mugshot's number; none for MegaMan,
-    /// whose face is his form's. Presentation only.
-    #[serde(default)]
-    pub mugshot: Option<super::MugshotId>,
+    /// palette in Full Synchro), or its faces by its emotion (EXE5 DS's
+    /// critical ones); none for MegaMan, whose face is his form's.
+    /// Presentation only.
+    #[serde(default, deserialize_with = "faces")]
+    pub mugshot: Option<Faces>,
     /// The version of its game a link navi belongs to (EXE6's Gregar's or
     /// Falzar's link navis), by the name its game's graphics keep a version's
     /// pictures under; none: every version's. Presentation only (a console
@@ -525,23 +526,25 @@ impl Faces {
     }
 }
 
-/// Every form's faces fit its game's emotions (the rules' `emotion`): each
+/// Every navi's and form's faces fit its game's emotions (the rules' `emotion`): each
 /// set's names are the game's emotions', and an emotion without a face
 /// of its own has one to show.
 pub(crate) fn check_faces(content: &super::Content) -> Result<(), nettai_content_api::ContentError> {
     let Some(rules) = &content.rules else { return Ok(()) };
-    for d in &content.defs.forms {
-        let Some(faces) = &d.record.mugshot else { continue };
+    let navis = content.defs.navis.iter().map(|d| ("navi", &d.key, &d.record.mugshot));
+    let forms = content.defs.forms.iter().map(|d| ("form", &d.key, &d.record.mugshot));
+    for (kind, key, faces) in navis.chain(forms) {
+        let Some(faces) = faces else { continue };
         for (set, at) in [(Some(&faces.own), "mugshot"), (faces.variant.as_ref(), "mugshot.variant")] {
             if let Some(Err(m)) = set.map(|s| s.check(&rules.emotion)) {
-                return Err(nettai_content_api::ContentError::new(format!("form {}: {at}: {m}", d.key)));
+                return Err(nettai_content_api::ContentError::new(format!("{kind} {key}: {at}: {m}")));
             }
         }
     }
     Ok(())
 }
 
-/// A form definition's `mugshot`: one face, or faces by emotion name (and
+/// A navi's or form's definition's `mugshot`: one face, or faces by emotion name (and
 /// a second set, `variant`).
 fn faces<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Faces>, D::Error> {
     use serde::de::Error;
