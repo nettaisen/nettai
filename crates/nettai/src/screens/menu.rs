@@ -1,4 +1,4 @@
-//! The main menu (docs/design/app-ui.md §6): PLAY, REPLAYS, SETTINGS, EXIT, and the demo reel.
+//! The main menu (docs/design/app-ui.md §6): PLAY, REPLAYS, SETTINGS, EXIT, and the demo reel, which fills the window behind them.
 //!
 //! The reel is a battle of the selected game playing itself: the player's latest replays of the game, one after
 //! another (`crate::replays::Reel`: found and read on a thread as the menu shows; one that doesn't play here
@@ -11,6 +11,7 @@ use crate::games::Ready;
 use crate::screens::{Screen, ScreenId};
 use crate::shell::Shell;
 use crate::stage::Stage;
+use nettai_battle::battle::mode;
 use nettai_frontend::driver::{Driver, InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_frontend::player::Player;
 use nettai_frontend::replay::ReplayPlayer;
@@ -23,6 +24,9 @@ use web_time::Instant;
 /// The tick the screenshot pass holds the reel at: in the first turn's fight.
 const STILL_AT: u32 = 700;
 
+/// The most ticks of a custom screen passed over in one frame.
+const SKIP_A_FRAME: u32 = 600;
+
 /// What the reel shows.
 struct Reel {
     stage: Stage,
@@ -31,6 +35,18 @@ struct Reel {
     ticks: u32,
     /// Its left side is pressed by the reel (a set made for it); a replay's sides are its recording's.
     pressed: bool,
+}
+
+impl Reel {
+    /// A tick of its battle, its left side pressed where the reel presses it. False: the battle is over.
+    fn tick(&mut self) -> bool {
+        let input = if self.pressed { demo_input(self.stage.player.battle(), self.ticks) } else { Default::default() };
+        if let Some(choice) = input.choice {
+            self.stage.player.choose(choice);
+        }
+        self.ticks += 1;
+        self.stage.player.tick(input.held)
+    }
 }
 
 #[derive(Default)]
@@ -122,18 +138,18 @@ impl Screen for Menu {
         if shell.still {
             // The screenshot pass: the reel played to one tick and held there, so two shots of the menu differ
             // only where the menu does.
-            while reel.ticks < STILL_AT && {
-                let input = demo_input(reel.stage.player.battle(), reel.ticks);
-                if let Some(choice) = input.choice {
-                    reel.stage.player.choose(choice);
-                }
-                reel.stage.player.tick(input.held)
-            } {
-                reel.ticks += 1;
-            }
+            while reel.ticks < STILL_AT && reel.tick() {}
             reel.stage.surface.stale |= reel.ticks <= STILL_AT;
             reel.ticks = STILL_AT + 1;
         } else {
+            // (Behind the menu the custom screen isn't drawn: the battle goes on to the fight.)
+            if shell.ui().global::<MenuView>().get_within() > 0.0 {
+                let mut skipped = 0;
+                while skipped < SKIP_A_FRAME && reel.stage.player.battle().round.mode == mode::CUSTOM && reel.tick() {
+                    skipped += 1;
+                }
+                reel.stage.surface.stale |= skipped > 0;
+            }
             let input = if reel.pressed { demo_input(reel.stage.player.battle(), reel.ticks) } else { Default::default() };
             if let Some(choice) = input.choice {
                 reel.stage.player.choose(choice);
@@ -143,7 +159,14 @@ impl Screen for Menu {
         reel.stage.samples.clear();
         // (START in a reel's fight opens nothing.)
         reel.stage.player.take_pause_requests();
-        shell.show(&mut reel.stage);
+        // (Behind the menu; on a phone held upright in a box of its own, as the game shows it.)
+        let within = shell.ui().global::<MenuView>().get_within();
+        reel.stage.player.set_bare(within > 0.0);
+        if within > 0.0 {
+            shell.show_scene(&mut reel.stage, within);
+        } else {
+            shell.show(&mut reel.stage);
+        }
         // (`NETTAI_PLAY_STATS`: the menu's frames a second, with everything on it moving.)
         reel.stage.report(now);
     }
@@ -214,7 +237,6 @@ pub fn clock_seed() -> u32 {
 /// What the reel does for its left side: the custom screen as the library's own opponent chooses on it; in the
 /// fight, the buster, a chip now and then, a step up or down (through every row in turn).
 fn demo_input(b: &nettai_battle::Battle, tick: u32) -> nettai_battle::PlayerTick {
-    use nettai_battle::battle::mode;
     if b.round.mode == mode::CUSTOM {
         return nettai_frontend::driver::bot_tick(b, 0, tick);
     }

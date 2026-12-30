@@ -1,13 +1,12 @@
-// The main menu (docs/design/app-ui.md §6): PLAY, REPLAYS, SETTINGS and EXIT (not in a phone's app, which the system
-// closes), each the word alone and large, as a fighting game's title screen has them; beside them the demo reel, a battle of the selected game playing itself
-// in a box that keeps its size. On a phone the reel is above the items; held sideways the words are at the left at
-// the phone's size and the reel at the right as large as the body's height takes.
+// The main menu (docs/design/app-ui.md §6, §2.118): PLAY, REPLAYS, SETTINGS and EXIT (not in a phone's app, which the
+// system closes), each the word alone and large on a panel with a slanted edge, over the demo reel: a battle of the
+// selected game playing itself, which fills the window, its field in what the panel leaves. On a phone held upright the
+// reel is in a box over the words.
 
 import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { MenuItem } from "../widgets.slint";
 import { Arrive, Tween } from "../motion.slint";
-import { Control } from "../nav.slint";
+import { Nav, Focusable, Control } from "../nav.slint";
 
 // What the main menu shows: src/screens/menu.rs sets these.
 export global MenuView {
@@ -15,101 +14,198 @@ export global MenuView {
     in property <bool> playing;
     // It counts the reel's battles: each fades in.
     in property <int> reel-seq;
+    // How wide the field's place is, in the middle of the picture; none (0): the picture is in a box of its own.
+    out property <length> within;
+    public function place(within: length) {
+        self.within = within;
+    }
 }
 
-export component MenuScreen inherits Page {
-    // (The items' column and the reel are each centered in the body's height.)
-    property <length> column: Theme.phone ? self.body-width : Theme.sideways ? 280px : 416px;
-    property <length> reel-width: Theme.phone ? self.body-width : Theme.sideways ? min(self.body-width - root.column - 22px, self.body-height * 3 / 2) : 720px;
-    property <length> reel-height: self.reel-width * 2 / 3;
-    // A word's row (`MenuItem`'s, big), and the step from one to the next.
-    property <length> item: Theme.handheld ? 68px : 96px;
-    property <length> step: self.item + 8px;
-    // The words (three in a phone's app, without EXIT), 8 apart, centered: on a desktop about as tall as the reel
-    // beside them.
+// A word of the menu. The one the cursor or the pointer is on is dark on a slab in the action's color, its right end
+// slanted as the panel's edge is.
+component Word inherits Rectangle {
+    in property <string> text;
+    in property <Control> nav;
+    in property <int> order;
+    property <bool> on: Nav.shown ? hit.focused : hit.has-hover;
+    property <length> slant: Theme.handheld ? 18px : 26px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Arrive {
+        order: root.order;
+        Rectangle {
+            x: 0;
+            width: root.on ? root.width : 0px;
+            height: root.height;
+            clip: true;
+            opacity: root.on ? 1 : 0;
+            animate width, opacity {
+                duration: Theme.brisk;
+                easing: ease-out;
+            }
+            Path {
+                x: 0;
+                width: root.width;
+                height: root.height;
+                viewbox-width: self.width / 1px;
+                viewbox-height: self.height / 1px;
+                commands: "M 0 0 L " + self.width / 1px + " 0 L " + (self.width - root.slant) / 1px + " " + self.height / 1px + " L 0 " + self.height / 1px + " Z";
+                fill: Theme.action;
+            }
+        }
+
+        Text {
+            x: Theme.handheld ? 16px : 22px;
+            width: root.width - self.x - root.slant;
+            height: root.height;
+            text: root.text;
+            color: root.on ? Theme.action-ink : Theme.text;
+            font-family: Theme.display;
+            font-size: Theme.menu-word;
+            font-weight: Theme.display-bold;
+            letter-spacing: Theme.menu-tracking;
+            vertical-alignment: center;
+            overflow: elide;
+            animate color {
+                duration: Theme.quick;
+            }
+        }
+    }
+
+    hit := Focusable {
+        nav: root.nav;
+    }
+}
+
+export component MenuScreen inherits Rectangle {
+    // What of the window is past the safe area the screen is laid out in: the picture and the panel go under it.
+    property <length> least: Theme.sideways && Theme.phone-app ? 12px : 0px;
+    property <length> left: max(Shell.safe-left, root.least);
+    // The panel: how wide it is at its top, and how much less at its foot; and where the field's place starts, by which
+    // the edge is at the field's height.
+    property <length> panel: Theme.sideways ? 326px : 560px;
+    property <length> slant: Theme.sideways ? 38px : 80px;
+    property <length> clear: root.panel - root.slant * 0.45;
+    property <length> within: Theme.phone ? 0px : root.width - root.clear;
+    // On a phone held upright, the reel's box.
+    property <length> box-width: root.width - 2 * Theme.margin;
+    property <length> box-height: self.box-width * 2 / 3;
+    // The words (three in a phone's app, without EXIT), centered in the body's height; upright under the box.
+    property <length> item: Theme.handheld ? 68px : 92px;
+    property <length> step: self.item + (Theme.sideways ? 4px : 8px);
+    property <length> word-width: Theme.phone ? page.body-width : Theme.sideways ? 280px : 440px;
     property <int> items: Theme.phone-app ? 3 : 4;
-    property <length> items-height: self.items * self.item + (self.items - 1) * 8px;
-    property <length> items-top: Theme.phone ? self.reel-height + 12px : (self.body-height - self.items-height) / 2;
-    property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height) / 2;
-    logo: true;
-    hints: [
-        { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
-        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Open") },
-        { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Change game") },
-    ];
-    // (The parts assemble in turn as the menu arrives: the words, the reel.)
-    Arrive {
-        order: 0;
-        MenuItem {
-            x: 0;
-            y: root.items-top;
-            width: root.column;
-            nav: Control.play;
-            text: I18n.upper(@tr("Play"));
-            big: true;
-        }
+    property <length> items-top: Theme.phone ? self.box-height + 12px : (page.body-height - self.items * self.step + self.step - self.item) / 2;
+    init => {
+        MenuView.place(root.within);
+    }
+    changed within => {
+        MenuView.place(root.within);
     }
 
-    Arrive {
-        order: 1;
-        MenuItem {
-            x: 0;
-            y: root.items-top + root.step;
-            width: root.column;
-            nav: Control.replays;
-            text: I18n.upper(@tr("Replays"));
-            big: true;
-        }
-    }
-
-    Arrive {
-        order: 2;
-        MenuItem {
-            x: 0;
-            y: root.items-top + 2 * root.step;
-            width: root.column;
-            nav: Control.settings;
-            text: I18n.upper(@tr("Settings"));
-            big: true;
-        }
-    }
-
-    if !Theme.phone-app: Arrive {
-        order: 3;
-        MenuItem {
-            x: 0;
-            y: root.items-top + 3 * root.step;
-            width: root.column;
-            nav: Control.exit;
-            text: I18n.upper(@tr("Exit"));
-            big: true;
-        }
-    }
-
-    // The reel. (`parent` here is the screen's root, where this is written; the page's body is where it is put.)
     // Each battle of the reel fades in.
     fade := Tween {
         seq: MenuView.reel-seq;
         duration: Theme.settle;
     }
 
-    Arrive {
-        order: 2;
-        from-x: 24px;
+    // The picture: over the whole window (its middle is the field's place's, so it goes on past the window's right), or
+    // in the box. It goes as the screen leaves, with the panel.
+    Rectangle {
+        opacity: Shell.leaving ? 0 : 1;
+        animate opacity {
+            duration: Theme.leave;
+            easing: ease-in;
+        }
         Rectangle {
             opacity: fade.t;
             Picture {
-                x: root.body-width - root.reel-width;
-                y: root.reel-top;
-                width: root.reel-width;
-                height: root.reel-height;
-                ground: Theme.inset;
+                x: Theme.phone ? Theme.margin : -root.left;
+                y: Theme.phone ? Theme.header + 16px : -Shell.safe-top;
+                width: Theme.phone ? root.box-width : root.width + root.clear + 2 * root.left;
+                height: Theme.phone ? root.box-height : root.height + Shell.safe-top + Shell.safe-bottom;
+                ground: Theme.phone ? Theme.inset : transparent;
             }
         }
 
+        if !Theme.phone: Arrive {
+            from-x: -32px;
+            Rectangle {
+                // (It starts a little past the window's edge: it slides in.)
+                property <length> past: root.left + 40px;
+                property <float> high: self.height / 1px;
+                property <float> top: self.width / 1px;
+                property <float> foot: (self.width - root.slant) / 1px;
+                x: -self.past;
+                y: Theme.header;
+                width: root.panel + self.past;
+                height: root.height - Theme.header - Theme.footer + (Theme.footer > 0px ? 0px : Shell.safe-bottom);
+                Path {
+                    viewbox-width: parent.top;
+                    viewbox-height: parent.high;
+                    commands: "M 0 0 L " + parent.top + " 0 L " + parent.foot + " " + parent.high + " L 0 " + parent.high + " Z";
+                    fill: Theme.bar.with-alpha(0.97);
+                }
+
+                Path {
+                    viewbox-width: parent.top;
+                    viewbox-height: parent.high;
+                    commands: "M " + (parent.top - 4) + " 0 L " + parent.top + " 0 L " + parent.foot + " " + parent.high + " L " + (parent.foot - 4) + " " + parent.high + " Z";
+                    fill: Theme.cursor;
+                }
+            }
+        }
+    }
+
+    page := Page {
+        logo: true;
+        hints: [
+            { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
+            { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Open") },
+            { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Change game") },
+        ];
+        Word {
+            x: 0;
+            y: root.items-top;
+            width: root.word-width;
+            height: root.item;
+            nav: Control.play;
+            text: I18n.upper(@tr("Play"));
+        }
+
+        Word {
+            x: 0;
+            y: root.items-top + root.step;
+            width: root.word-width;
+            height: root.item;
+            order: 1;
+            nav: Control.replays;
+            text: I18n.upper(@tr("Replays"));
+        }
+
+        Word {
+            x: 0;
+            y: root.items-top + 2 * root.step;
+            width: root.word-width;
+            height: root.item;
+            order: 2;
+            nav: Control.settings;
+            text: I18n.upper(@tr("Settings"));
+        }
+
+        if !Theme.phone-app: Word {
+            x: 0;
+            y: root.items-top + 3 * root.step;
+            width: root.word-width;
+            height: root.item;
+            order: 3;
+            nav: Control.exit;
+            text: I18n.upper(@tr("Exit"));
+        }
+
         Rectangle {
-            x: root.body-width - root.reel-width + 12px;
-            y: root.reel-top + root.reel-height - 12px - self.height;
+            x: Theme.phone ? 12px : page.body-width - self.width;
+            y: (Theme.phone ? root.box-height - 12px : page.body-height) - self.height;
             width: demo.preferred-width + 16px;
             height: 22px;
             visible: MenuView.playing;

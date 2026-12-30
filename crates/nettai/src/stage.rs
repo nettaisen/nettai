@@ -149,6 +149,17 @@ pub fn deck_fit(width: f32, height: f32, foot: f32, head: f32, most: u32, factor
     Fit { scale, density: density(scale, factor, sharp, enhancements), columns, rows, header: (head / scale as f32).ceil() as i32, lift }
 }
 
+/// How far the field is raised over a scene's middle, in rows ([`scene_fit`]): its panels are in the frame's lower half.
+const SCENE_LIFT: i32 = 15;
+
+/// A battle as scenery (the main menu's) over the whole of a space of `width` by `height` display pixels: the largest
+/// multiple whose field is in the `within` in the space's middle, the frame always over the whole space.
+pub fn scene_fit(width: f32, height: f32, within: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
+    let scale = ((within / WIDTH as f32).min(height / HEIGHT as f32).floor() as u32).max(1);
+    let over = |space: f32, least: usize| ((space / scale as f32).ceil() as u32).max(least as u32);
+    Fit { scale, density: density(scale, factor, sharp, enhancements), columns: over(width, WIDTH), rows: over(height, HEIGHT), header: 0, lift: SCENE_LIFT }
+}
+
 /// The densest a picture with something finer than its pixels is presented (but `sharp`): six
 /// times the frame, 1440x960, about a 1080p display's picture (the user,
 /// on a 4K display's stutter: "do that", of holding it there and letting the
@@ -537,6 +548,16 @@ mod tests {
     /// point, half the scale (each picture pixel drawn as four).
     /// The battle deck's picture: the frame fills its space, as large as has the field over the deck, the field's foot
     /// at the deck's; the picture size asked for holds it.
+    /// A scene covers its space at the largest multiple that has the field where it is to be, and at one at the least.
+    #[test]
+    fn a_scene_covers_its_space() {
+        for (width, height, within, scale) in [(1766.0, 800.0, 794.0, 3), (3532.0, 1600.0, 1588.0, 6), (900.0, 390.0, 120.0, 1)] {
+            let fit = scene_fit(width, height, within, 1.0, false, Enhancements::NONE);
+            assert_eq!(fit.scale, scale);
+            assert!((fit.columns * scale) as f32 >= width && (fit.rows * scale) as f32 >= height);
+        }
+    }
+
     #[test]
     fn a_camera_move_eases_and_can_turn_back_without_a_jump() {
         let start = Instant::now();

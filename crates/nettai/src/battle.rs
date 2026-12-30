@@ -792,6 +792,20 @@ impl Shell {
         self.place_picture(fit, shown);
     }
 
+    /// Show `stage`'s battle as scenery over the whole room its `Picture` has, the field in the `within` (logical pixels)
+    /// in the room's middle (`stage::scene_fit`).
+    pub fn show_scene(&mut self, stage: &mut Stage, within: f32) {
+        if !self.drawing || self.room_fit(&mut stage.surface).is_none() {
+            return;
+        }
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        let factor = ui.window().scale_factor();
+        let fit = stage::scene_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, within * factor, self.scale.os, self.sharp, self.settings.enhancements());
+        let shown = stage.picture(fit);
+        self.place_picture(fit, shown);
+    }
+
     /// Show a picture of a screen's own in the room its `Picture` has (a replay's viewer): `present` draws it
     /// into the buffer it is given, a frame as large as it is given (the original's 240 by 160 but where
     /// `large`, a battle's picture: with the window filled as large as the room), when `surface` is out of date (the

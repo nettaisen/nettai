@@ -2020,6 +2020,9 @@ Each is settled unless the user changes it.
     people will play megaman"). The still is of the replay's hardest hit. The numbers stand upright in their own column (a
     slanted edge that moved them was "awful"). The day is today's or yesterday's word, else the date. The tabs show only
     while the queue holds something; the queue's entries are tiles too, with no days.
+118. **The main menu is over the demo battle** (2026-12-29; it replaces the words beside a boxed reel). Mockup B of the title
+    screens, with the field moved clear of the panel: the reel fills the window, behind the header and the footer; the words
+    are on a dark panel at the left with a slanted edge in the cursor's color, the one the cursor is on dark on an amber slab.
 
 ## 3. Chosen where the user gave no answer
 
@@ -2257,13 +2260,13 @@ The cards are side by side, and upright on a phone one under the other, the pict
 the 5DS-style music on too, and the others off.
 
 ### Main menu
-- Left: PLAY, REPLAYS, SETTINGS and EXIT (§2.50), each the word alone, 48 (`Theme.menu-word`, tracked 0.075em), in
-  a column 416 wide, rows 96 tall 8 apart, centered in the body's height, about as tall as the reel beside
-  them; nothing under them (About is in Settings, §2.53). The longest word the languages have (the
-  pseudo-locale's REPLAYS) fits the column's 384 for text. On a phone the words are 32 on rows 68, under the reel. Practice is
+- Left (§2.118): a panel 560 wide at its top and 480 at its foot, with PLAY, REPLAYS, SETTINGS and EXIT (§2.50), each the
+  word alone, 48 (`Theme.menu-word`, tracked 0.075em), in a column 440 wide, rows 92 tall 8 apart, centered in the body's
+  height; nothing under them (About is in Settings, §2.53). The longest word the languages have (the
+  pseudo-locale's REPLAYS) fits the column's 392 for text. On a phone the words are 32 on rows 68, under the reel. Practice is
   a button of Play's and the builds are Play's (§2.50, §2.57).
-- Right: the demo reel, the battle picture at three times (720 by 480), with no caption under it ("don't show the
-  caption text").
+- Behind it: the demo reel over the whole window, without the HUD, its field in what the panel leaves; a DEMO mark at the
+  bottom right, and no caption ("don't show the caption text"). On a phone held upright the reel is in a box over the words.
 - The selected game's title music plays across the menu screens and fades out as a battle starts.
 
 ### Play

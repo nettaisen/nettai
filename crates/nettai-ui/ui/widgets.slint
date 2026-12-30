@@ -22,7 +22,7 @@ import { Fact, Heading, Label, Message, Mono, Note, ProblemMark, ProblemNote, Re
 import { Field as PlainField, Reach } from "@tayne/field.slint";
 import { Button, ButtonKind, CheckBox, IconButton, KeyCap, Select as PlainSelect, Slider, Stepper as PlainStepper, WordButton } from "@tayne/controls.slint";
 import { GridView, ListView, Marker, RowTouch, Scrollbar, ScrollPage } from "@tayne/scroll.slint";
-import { MenuItem as PlainMenuItem, Row, RowBack } from "@tayne/rows.slint";
+import { MenuItem, Row, RowBack } from "@tayne/rows.slint";
 import { Tab, TabBar as PlainTabBar } from "@tayne/tabs.slint";
 import { Bar, GroupTitle, PanelBack, ReadyMark, Rule } from "@tayne/panels.slint";
 import { Bars, Connection, LinkPanel, LinkRow } from "@tayne/link.slint";
@@ -35,7 +35,7 @@ export {
     ArrowDown, ArrowLeft, ArrowRight, Chevron, Cut,
     Fact, Heading, Label, Message, Mono, Note, ProblemMark, ProblemNote, Refusal, Value,
     Button, ButtonKind, CheckBox, IconButton, KeyCap, Reach, Slider, WordButton,
-    GridView, ListView, Marker, Row, RowBack, RowTouch, Scrollbar, ScrollPage, Tab,
+    GridView, ListView, Marker, MenuItem, Row, RowBack, RowTouch, Scrollbar, ScrollPage, Tab,
     Bar, Bars, Connection, DropGap, GroupTitle, InputKey, Lifted, LinkPanel, LinkRow, MenuFrame, PanelBack, Popup, ReadyMark, RemoveTarget, Rule,
     SeekAct, SeekBar, SeekPart, Sheet,
 }
@@ -295,15 +295,6 @@ export component Field inherits PlainField {
     weight: root.heading ? Theme.display-bold : root.code ? 700 : 400;
     tracking: root.heading ? (Theme.handheld ? min(1.2px, Theme.title-tracking) : Theme.title-tracking) : root.code ? 1.3px : 0px;
     worded: root.code;
-}
-
-// An item of a menu, as tayne has it: a menu overlay's (48 tall), and the main menu's (`big`: 96 tall, a phone's 68, in
-// `Theme.menu-word`).
-export component MenuItem inherits PlainMenuItem {
-    height: !root.big ? 48px : (Theme.handheld ? 68px : 96px);
-    pad: root.big && !Theme.handheld ? 24px : 16px;
-    face: !root.big ? 14px : Theme.menu-word;
-    tracking: !root.big ? 0.9px : Theme.menu-tracking;
 }
 
 // A row of tabs, as tayne has it. In the header's row (`headed`: a phone held sideways) its ends fade into the header's
