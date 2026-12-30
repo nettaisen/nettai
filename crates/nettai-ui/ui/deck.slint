@@ -203,6 +203,46 @@ export struct DimmingSide {
     wedge: float,
 }
 
+// The banners, from the back, their edges, and where they go: those over the field, and those that end the battle.
+export struct BandsShown {
+    bands: [DeckBand],
+    edges: [BandEdge],
+    y: length,
+    height: length,
+    end-y: length,
+    end-height: length,
+    // How far in the shade is that is over the battle under one of those, 0 to 1.
+    end-shade: float,
+}
+
+// The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
+// newer, how far it is swept out again, and where it goes.
+export struct DimmingShown {
+    shown: bool,
+    mine: DimmingSide,
+    theirs: DimmingSide,
+    edge: float,
+    mine-newer: bool,
+    gone: float,
+    y: length,
+    height: length,
+    // How far in from the window's sides the plates over it are.
+    margin: length,
+}
+
+// The other console's deck, in the replay viewer's small picture (or beside the first): as `DeckView` says the window's
+// own, in a room `width` by `height`.
+export global OtherDeck {
+    in property <bool> shown;
+    in property <[DeckItem]> items;
+    in property <bool> paused;
+    in property <BandsShown> bands;
+    in property <DimmingShown> dimming;
+    in property <[StackIcon]> stack;
+    in property <length> width;
+    in property <length> height;
+}
+
 // The deck, as the app says it each frame.
 export global DeckView {
     in property <bool> shown;
@@ -211,25 +251,8 @@ export global DeckView {
     in property <bool> paused;
     // What goes on by itself does: the light over what waits, the stripes, the arrows.
     in property <bool> motion;
-    // The banners, from the back, their edges, and where they go.
-    in property <[DeckBand]> bands;
-    in property <[BandEdge]> band-edges;
-    in property <length> band-y;
-    in property <length> band-height;
-    in property <length> end-y;
-    in property <length> end-height;
-    // How far in the shade is that is over the battle under one of those, 0 to 1.
-    in property <float> end-shade;
-    // The dimming band, over the field and across the window: each side's chip, where the edge between them is and whose is the
-    // newer, how far it is swept out again, and where it goes.
-    in property <bool> dimming;
-    in property <DimmingSide> dimming-mine;
-    in property <DimmingSide> dimming-theirs;
-    in property <float> dimming-edge;
-    in property <bool> dimming-mine-newer;
-    in property <float> dimming-gone;
-    in property <length> dimming-y;
-    in property <length> dimming-height;
+    in property <BandsShown> bands;
+    in property <DimmingShown> dimming;
     // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
     in property <[StackIcon]> stack;
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
@@ -2674,11 +2697,12 @@ component Judge inherits Rectangle {
 
 // The banners, over the field and across the window: each sweeps in behind a lit edge, its words where they stay.
 export component DeckBands inherits Rectangle {
-    for band in DeckView.bands: Rectangle {
+    in property <BandsShown> shown;
+    for band in root.shown.bands: Rectangle {
         x: band.from * root.width;
-        y: band.end ? DeckView.end-y : DeckView.band-y;
+        y: band.end ? root.shown.end-y : root.shown.y;
         width: max(0, band.to - band.from) * root.width;
-        height: band.end ? DeckView.end-height : DeckView.band-height;
+        height: band.end ? root.shown.end-height : root.shown.height;
         clip: true;
         Rectangle {
             x: -parent.x;
@@ -2691,9 +2715,9 @@ export component DeckBands inherits Rectangle {
             }
         }
     }
-    for edge in DeckView.band-edges: SweepEdge {
-        y: edge.end ? DeckView.end-y : DeckView.band-y;
-        height: edge.end ? DeckView.end-height : DeckView.band-height;
+    for edge in root.shown.edges: SweepEdge {
+        y: edge.end ? root.shown.end-y : root.shown.y;
+        height: edge.end ? root.shown.end-height : root.shown.height;
         at: edge.at * root.width;
         right: edge.right;
         tone: BandColors.lit(edge.tone);
@@ -2704,12 +2728,13 @@ export component DeckBands inherits Rectangle {
 component DimmingChip inherits Rectangle {
     in property <DimmingSide> side;
     in property <bool> mine;
+    in property <length> plates;
     in property <length> slant;
     // How much of it shows, from its side; where its end is the slanted one, its art is gone into its ground there.
     in property <length> reach;
     in property <bool> slanted;
     property <BandTone> tone: root.mine ? BandTone.mine : BandTone.theirs;
-    property <length> margin: max(12px, root.width - DeckView.foe-x - DeckView.foe-width);
+    property <length> margin: max(12px, root.plates);
     property <length> size: clamp(root.height * 0.33, 18px, 64px);
     property <bool> pictured: root.side.art.width > 0;
     // Its words are beside its art, toward the middle: how far in from its side. Where the other's edge comes they go
@@ -2812,13 +2837,14 @@ component DimmingChip inherits Rectangle {
 // The band of the chips that dim the battle. The newer chip is over the one that waits, its inner end slanted: in its ground's color, which its art is
 // gone into there.
 component DimmingParts inherits Rectangle {
+    in property <DimmingShown> shown;
     property <length> slant: root.height * 0.45;
     // (The edge's middle: past the window's side where one has it all.)
-    property <length> edge: DeckView.dimming-edge * (root.width + root.slant) - root.slant / 2;
-    property <bool> both: DeckView.dimming-mine.shown && DeckView.dimming-theirs.shown;
+    property <length> edge: root.shown.edge * (root.width + root.slant) - root.slant / 2;
+    property <bool> both: root.shown.mine.shown && root.shown.theirs.shown;
     for over in [false, true]: Rectangle {
-        property <bool> mine: DeckView.dimming-mine-newer == over;
-        property <DimmingSide> side: self.mine ? DeckView.dimming-mine : DeckView.dimming-theirs;
+        property <bool> mine: root.shown.mine-newer == over;
+        property <DimmingSide> side: self.mine ? root.shown.mine : root.shown.theirs;
         // (Whole to the slant's near end, or under the other's to its far one.)
         property <length> end: root.edge + (self.mine == over ? -root.slant / 2 : root.slant / 2);
         visible: self.side.shown;
@@ -2830,6 +2856,7 @@ component DimmingParts inherits Rectangle {
             width: parent.mine ? clamp(parent.end, 0px, root.width) : root.width - self.x;
             clip: true;
             DimmingChip {
+                plates: root.shown.margin;
                 x: -parent.x;
                 width: root.width;
                 side: part.side;
@@ -2849,7 +2876,7 @@ component DimmingParts inherits Rectangle {
             fill: BandColors.light(parent.mine ? BandTone.mine : BandTone.theirs).mix(BandColors.ground(parent.mine ? BandTone.mine : BandTone.theirs).with-alpha(1), parent.side.flash * 0.85);
         }
 
-        if over && DeckView.dimming-mine-newer: Rectangle {
+        if over && root.shown.mine-newer: Rectangle {
             x: root.edge - root.slant / 2;
             y: 0;
             width: root.slant;
@@ -2859,8 +2886,8 @@ component DimmingParts inherits Rectangle {
 
         // The time left to cut in on it, from its user's side: all of it is the side's whole foot, to the slanted edge's.
         if over: Rectangle {
-            property <bool> mine: DeckView.dimming-mine-newer;
-            property <DimmingSide> side: self.mine ? DeckView.dimming-mine : DeckView.dimming-theirs;
+            property <bool> mine: root.shown.mine-newer;
+            property <DimmingSide> side: self.mine ? root.shown.mine : root.shown.theirs;
             property <length> foot: clamp(root.edge - root.slant / 2, 0px, root.width);
             visible: self.side.open;
             x: self.mine ? 0px : self.foot;
@@ -2878,7 +2905,7 @@ component DimmingParts inherits Rectangle {
 
     // (A cut-in is taken: its user's mark, till its telop comes.)
     for theirs in [false, true]: Rectangle {
-        property <float> in: theirs ? DeckView.dimming-theirs.wedge : DeckView.dimming-mine.wedge;
+        property <float> in: theirs ? root.shown.theirs.wedge : root.shown.mine.wedge;
         property <length> wide: self.in * max(root.width, 520px);
         property <color> tone: BandColors.lit(theirs ? BandTone.theirs : BandTone.mine);
         visible: self.in > 0;
@@ -2911,19 +2938,21 @@ component DimmingParts inherits Rectangle {
 
 // The dimming band: it sweeps out the way its newer chip came in, as a turn's banner does, behind a slanted edge.
 export component DimmingBand inherits Rectangle {
+    in property <DimmingShown> shown;
     property <length> slant: root.height * 0.45;
-    property <bool> rightward: DeckView.dimming-mine-newer;
-    property <bool> goes: DeckView.dimming-gone > 0;
+    property <bool> rightward: root.shown.mine-newer;
+    property <bool> goes: root.shown.gone > 0;
     // (The edge's middle.)
-    property <length> end: (root.rightward ? DeckView.dimming-gone : 1 - DeckView.dimming-gone) * (root.width + root.slant) - root.slant / 2;
+    property <length> end: (root.rightward ? root.shown.gone : 1 - root.shown.gone) * (root.width + root.slant) - root.slant / 2;
     // (Of whichever side the edge is over.)
-    property <BandTone> tone: root.end < DeckView.dimming-edge * (root.width + root.slant) - root.slant / 2 ? BandTone.mine : BandTone.theirs;
+    property <BandTone> tone: root.end < root.shown.edge * (root.width + root.slant) - root.slant / 2 ? BandTone.mine : BandTone.theirs;
     clip: true;
     Rectangle {
         x: root.goes && root.rightward ? clamp(root.end + root.slant / 2, 0px, root.width) : 0px;
         width: !root.goes ? root.width : root.rightward ? root.width - self.x : clamp(root.end - root.slant / 2, 0px, root.width);
         clip: true;
         DimmingParts {
+            shown: root.shown;
             x: -parent.x;
             width: root.width;
             height: root.height;
@@ -3042,5 +3071,115 @@ export component DeckPiece inherits Rectangle {
     }
     if root.kind == DeckKind.description: Description {
         item: root.item;
+    }
+}
+
+// The deck over a battle's picture, as large as its room (`DeckRoom`), and what it does to the picture: dark while the
+// battle is stopped for the custom screen, with the chips picked so far over the navi; and dark under the banner that ends
+// it. `picture-*`: the picture's room, in this one's units; `frame-*`: the frame in that, and how large a pixel of it is.
+export component DeckLayer inherits Rectangle {
+    in property <length> picture-x;
+    in property <length> picture-y;
+    in property <length> picture-width;
+    in property <length> picture-height;
+    in property <length> frame-x;
+    in property <length> frame-y;
+    in property <length> unit;
+    in property <bool> warns;
+    // The deck: the window's own, unless it is said.
+    in property <[DeckItem]> items: DeckView.items;
+    in property <bool> paused: DeckView.paused;
+    in property <[StackIcon]> stack: DeckView.stack;
+    in property <BandsShown> bands: DeckView.bands;
+    in property <DimmingShown> dimming: DeckView.dimming;
+    in property <bool> acts: DeckView.acts;
+    // It darkens the picture: not the second of two over one.
+    in property <bool> darkens: true;
+    Rectangle {
+        x: root.picture-x;
+        y: root.picture-y;
+        width: root.picture-width;
+        height: root.picture-height;
+        background: Theme.inset;
+        visible: root.darkens;
+        opacity: root.paused ? 0.5 : 0;
+        animate opacity {
+            duration: Theme.settle;
+        }
+    }
+
+    // The chips picked so far, over the navi as the fight stacks them, where the picture has them.
+    Rectangle {
+        x: root.picture-x + root.frame-x;
+        y: root.picture-y + root.frame-y;
+        width: 0;
+        height: 0;
+        // (They go with the dark.)
+        opacity: root.paused ? 1 : 0;
+        animate opacity {
+            duration: Theme.settle;
+        }
+        for one in root.stack: Image {
+            // (On the display's pixels, as the picture draws a piece between its own.)
+            x: round(one.x * root.unit / 1phx) * 1phx;
+            y: round(one.y * root.unit / 1phx) * 1phx;
+            width: 16 * root.unit;
+            height: self.width;
+            source: one.icon;
+            image-rendering: pixelated;
+        }
+    }
+
+    for item in root.items: DeckPiece {
+        item: item;
+        warns: root.warns;
+    }
+    if root.acts && Nav.pad: DeckActs { }
+    // (The battle is over: it is dark under what says so.)
+    if root.bands.end-shade > 0: Rectangle {
+        x: root.picture-x;
+        y: root.picture-y;
+        width: root.picture-width;
+        height: root.picture-height;
+        background: Theme.inset.with-alpha(root.bands.end-shade * 0.5);
+    }
+    DeckBands {
+        shown: root.bands;
+        x: root.picture-x;
+        width: root.picture-width;
+    }
+    if root.dimming.shown: DimmingBand {
+        shown: root.dimming;
+        x: root.picture-x;
+        y: root.dimming.y;
+        width: root.picture-width;
+        height: root.dimming.height;
+    }
+}
+
+// The room a screen has for the deck, which it says to the app (`DeckView.x` to `height`) whether or not the deck shows.
+export component DeckRoom inherits Rectangle {
+    property <length> ax: self.absolute-position.x;
+    property <length> ay: self.absolute-position.y;
+    function place() {
+        DeckView.x = root.ax;
+        DeckView.y = root.ay;
+        DeckView.width = self.width;
+        DeckView.height = self.height;
+    }
+    init => {
+        place();
+    }
+    changed ax => {
+        place();
+    }
+    changed ay => {
+        place();
+    }
+    changed width => {
+        place();
+    }
+    changed height => {
+        place();
     }
 }

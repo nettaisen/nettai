@@ -13,7 +13,7 @@ use i_slint_backend_winit::winit::keyboard::KeyCode;
 use nettai_battle::perspective::Announcement;
 use nettai_battle::custom::layer::Target;
 use nettai_battle::input::Keys;
-use nettai_frontend::deck::{Item, Kind};
+use nettai_frontend::deck::{Decked, Item, Kind};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use nettai_ui::{BattleKind, Theme};
@@ -1059,7 +1059,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     // (And its way out, the traps set, a chip that attacks after, and a beast.)
                     let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::AttacksAfter(_) | Kind::Telop(_)));
                     let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
-                    let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming();
+                    let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming().shown;
                     if step % 2 == 0 && shots.get() < 90 && up {
                         drop(write(ui, tour, &format!("deck-cut{:02}-{lang}-{size}", shots.get())));
                         shots.set(shots.get() + 1);

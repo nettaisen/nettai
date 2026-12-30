@@ -592,8 +592,18 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, key(KeyCode::KeyI, 1));
     add(SETTLE, key(KeyCode::KeyP, 1));
     shot(add, "viewer-overlays", Pair::None, Also::Nothing);
+    // (The round's custom screen, in both pictures; then both consoles on one screen there; and back.)
+    add(SETTLE, key(KeyCode::BracketLeft, 1));
+    add(SETTLE, key(KeyCode::Period, 170));
+    shot(add, "viewer-custom", Pair::None, Also::Nothing);
     add(SETTLE, key(KeyCode::KeyI, 1));
     add(SETTLE, key(KeyCode::KeyP, 1));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 2))));
+    shot(add, "viewer-both-custom", Pair::None, Also::Nothing);
+    add(SETTLE, act(Action::Right));
+    add(SETTLE, act(Action::Right));
+    shot(add, "viewer-both", Pair::None, Also::Nothing);
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 1))));
     // The playback speed: its row in the ⋯ menu (the fifth: PLAYER, BUILDS, INPUT DISPLAY, OTHER SIDE'S PICTURE, PLAYBACK SPEED), its own menu of the four, 2× chosen (the badge by the
     // buttons), then 1× again.
     add(SETTLE, activate(Control::More, 0));
@@ -825,21 +835,21 @@ fn delete(add: &mut dyn FnMut(u64, Step), until: impl Fn(fn(&ReplaysView) -> boo
             app.shell.nav.show_cursor(true, false);
         }),
     );
-    add(SETTLE, until(|view| view.get_count() == 19));
+    add(SETTLE, until(|view| view.get_count() == 20));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.nav.focus(Control::List, 0)));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::End)));
     // The question, DELETE (Cancel is focused), Enter.
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::Delete)));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::Right)));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().act(Action::Confirm)));
-    add(SETTLE, until(|view| view.get_count() == 18));
+    add(SETTLE, until(|view| view.get_count() == 19));
     add(
         SETTLE,
         Box::new(|ui, app, tour| {
             let view = ui.global::<ReplaysView>();
             let there = nettai_files::exists(tour.dir.join("replays/scrap.nettaireplay"));
             let focus = app.borrow().shell.nav.focused().map(|k| format!("{:?}[{}]", k.id, k.index)).unwrap_or_default();
-            say(tour, "replays.txt", &format!("{}: a file deleted from the list: the file is {}, the list has {} (18 without it), the focus is on {focus}\n", tour.tag.borrow(), if there { "still there" } else { "gone" }, view.get_count()));
+            say(tour, "replays.txt", &format!("{}: a file deleted from the list: the file is {}, the list has {} (19 without it), the focus is on {focus}\n", tour.tag.borrow(), if there { "still there" } else { "gone" }, view.get_count()));
         }),
     );
 }

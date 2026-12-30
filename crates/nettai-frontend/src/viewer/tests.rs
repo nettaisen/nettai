@@ -807,3 +807,67 @@ fn a_seek_has_the_partners_in_their_places() {
     v.frame();
     assert_eq!((v.renderer().hud_state.party, v.renderer().other_hud.party), (None, Some(straight[241])));
 }
+
+/// A side's deck wherever a seek lands is the one playing straight there has, whichever side is shown and whether or not
+/// its deck was on the way; a screen of both has none, and what is one side's own picture is the game's own.
+#[test]
+fn a_seek_has_the_deck_as_it_was_played() {
+    use crate::deck::{Decked, Kind, Room, Seat, Shape};
+    let content = nettai_match::testing::exe6_content();
+    let (replay, ticks) = recorded(&content, "exe6", 7);
+    let ticks = (ticks as u32).min(1500);
+    let room = Some(Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false, seat: Seat::Alone });
+    let mut v = viewer(&content, &replay, 0);
+    assert!(v.deck_items().is_empty(), "nobody asked");
+    let own = v.frame();
+    v.set_deck(room);
+    let mut straight = Vec::new();
+    loop {
+        let mut both = [0, 1].map(|side| {
+            v.set_view(side);
+            v.deck_items()
+        });
+        v.set_view(0);
+        straight.push(std::mem::take(&mut both));
+        if v.position() >= ticks || !v.step_forward() {
+            break;
+        }
+    }
+    let has = |kind: fn(&Kind) -> bool| straight.iter().filter(|s| s[0].iter().any(|i| kind(&i.kind))).count();
+    assert!(has(|k| *k == Kind::Ok) > 0 && has(|k| *k == Kind::Next) > 0, "a hand picked and fought with");
+    let mut fresh = viewer(&content, &replay, 1);
+    for at in [ticks, 0, ticks - 1, 700, 241, 500, 90] {
+        for v in [&mut v, &mut fresh] {
+            v.set_deck(None);
+            v.seek(at);
+            v.set_deck(room);
+            for side in [0, 1] {
+                v.set_view(side);
+                assert_eq!(v.deck_items(), straight[at as usize][side as usize], "tick {at}, side {side}");
+            }
+        }
+    }
+    // The other side's beside it, as it is shown from there, and nothing of the side shown changed.
+    v.seek(700);
+    v.set_view(0);
+    v.set_other_deck(room);
+    assert_eq!(v.from_other_side(|v| v.deck_items()), straight[700][1]);
+    assert_eq!((v.view(), v.deck_items()), (0, straight[700][0].clone()));
+    fresh.set_view(1);
+    fresh.seek(700);
+    assert_eq!(v.frame_view(1).pixels, fresh.frame().pixels);
+    v.seek(0);
+    v.set_deck(None);
+    assert_eq!(v.frame_view(0).pixels, own.pixels);
+    v.set_deck(room);
+    // Both on one screen: a hand each, in its own part of the room.
+    let seat = |seat| room.map(|room| Room { seat, ..room });
+    v.set_both(true);
+    v.set_deck(seat(Seat::Left));
+    v.set_other_deck(seat(Seat::Right));
+    v.seek(241);
+    let cards = |items: &[crate::deck::Item]| items.iter().filter(|i| matches!(i.kind, Kind::Chip | Kind::Next | Kind::Ok | Kind::Waiting)).map(|i| i.at).collect::<Vec<_>>();
+    let (left, right) = (cards(&v.deck_items()), v.from_other_side(|v| cards(&v.deck_items())));
+    assert!(!left.is_empty() && !right.is_empty());
+    assert!(left.iter().all(|at| at.x + at.w <= 640.0) && right.iter().all(|at| at.x >= 640.0), "{left:?} {right:?}");
+}

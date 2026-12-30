@@ -234,6 +234,16 @@ fn half_place(factor: f32, upright: bool, width: f32, height: f32, by: f32) -> h
     halves::Place { width: size(width), height: size(height), by: size(by), upright }
 }
 
+/// A second, small picture ([`Shell::show_inset`]), in the window's logical pixels.
+pub struct Inset {
+    pub image: Option<slint::Image>,
+    pub width: f32,
+    pub height: f32,
+    /// Where the frame is in it (cut by it, where it is larger), and how large a pixel of it is.
+    pub picture: crate::nav::Rect,
+    pub unit: f32,
+}
+
 impl Shell {
     /// Start a battle: the two cards while it is made ready, then the battle. The battle before it, if there
     /// is one, ends unheard.
@@ -413,8 +423,8 @@ impl Shell {
         let ui = self.ui();
         let size = ui.window().size();
         let (width, height) = (size.width as f32, size.height as f32);
-        let fit = match kind != BattleKind::Replay && self.settings.style().deck() {
-            true => self.deck_fit(width, height, 0.0, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor())),
+        let fit = match self.settings.style().deck() {
+            true => self.deck_fit(width, height, 0.0, self.deck_room(width / ui.window().scale_factor(), height / ui.window().scale_factor(), kind == BattleKind::Replay)),
             false => self.fit(width, height),
         };
         let enhancements = self.enhancements();
@@ -640,7 +650,7 @@ impl Shell {
         // The deck round it, where it is played on one.
         let ui = self.ui();
         let deck = ui.global::<nettai_ui::DeckView>();
-        let room = (self.settings.style().deck() && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height()));
+        let room = (self.settings.style().deck() && deck.get_width() > 0.0 && deck.get_height() > 0.0).then(|| self.deck_room(deck.get_width(), deck.get_height(), false));
         b.stage.player.set_deck(room);
         // (The window may have turned since.)
         let perspective = self.enhancements().perspective;
@@ -681,7 +691,7 @@ impl Shell {
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);
-                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: &self.bindings, party: shell.get_party(), result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
+                let made = deck::Made { kit, graphics: &graphics, lang: self.i18n.code, bindings: Some(&self.bindings), party: shell.get_party(), result_follows: b.kind == BattleKind::Online, held: self.touch.held(), now, motion: ui.global::<nettai_ui::Theme>().get_motion(), redrawn: self.redrawn_chips(), field: self.field_top(deck.get_width(), deck.get_height(), room) };
                 b.deck.show(&deck, &mut b.stage.player, room, &mut self.touch, (deck.get_x(), deck.get_y()), made);
             }
             _ => b.deck.hide(&deck, &mut self.touch),
@@ -794,9 +804,88 @@ impl Shell {
         self.redrawn_chips().map(|pixels| (units * pixels).round().max(2.0) as u32)
     }
 
-    /// The battle deck's room in a battle of `width` by `height` units, in the window's layout.
-    fn deck_room(&self, width: f32, height: f32) -> nettai_frontend::deck::Room {
-        deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app())
+    /// The battle deck's room in a battle of `width` by `height` units, in the window's layout; `watched`: nobody plays on
+    /// it (a replay's), so it has no pad.
+    fn deck_room(&self, width: f32, height: f32, watched: bool) -> nettai_frontend::deck::Room {
+        let room = deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app());
+        nettai_frontend::deck::Room { touch: room.touch && !watched, ..room }
+    }
+
+    /// The room of a watched battle's deck in the screen's (`DeckRoom`), where the battle style has one.
+    pub fn watched_room(&self) -> Option<nettai_frontend::deck::Room> {
+        let ui = self.ui();
+        let deck = ui.global::<nettai_ui::DeckView>();
+        let (width, height) = (deck.get_width(), deck.get_height());
+        (self.settings.style().deck() && width > 0.0 && height > 0.0).then(|| self.deck_room(width, height, true))
+    }
+
+    /// Tell the window the other console's deck in `room`, as [`Shell::show_watched`] does the shown one's: in its small
+    /// picture `inset` units wide, or beside the shown one's in the window (`None`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_watched_other(&self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, inset: Option<f32>, now: Instant) {
+        let ui = self.ui();
+        let graphics = kit.ready.graphics(self.i18n.code);
+        let moves = crate::games::Names::of(kit.content(), &graphics).moves(of.battle(), side);
+        party.hud(of.battle(), side, moves, |n| party::pictures_of(self, Some(kit), n), Default::default());
+        let small = inset.map_or(1.0, |width| width / room.width);
+        let field = match inset {
+            Some(width) => room.foot().1 - stage::FIELD_PANELS * self.inset_fit(room, width * ui.window().scale_factor()).scale as f32 / (ui.window().scale_factor() * small),
+            None => self.field_top(room.width, room.height, room),
+        };
+        let made = deck::Made {
+            kit,
+            graphics: &graphics,
+            lang: self.i18n.code,
+            bindings: None,
+            party: party.shown(),
+            result_follows: false,
+            held: Buttons::empty(),
+            now,
+            motion: ui.global::<nettai_ui::Theme>().get_motion(),
+            field,
+            redrawn: self.redrawn_chips().map(|factor| factor * small),
+        };
+        state.show(&ui.global::<nettai_ui::OtherDeck>(), of, room, &mut Default::default(), (0.0, 0.0), made);
+    }
+
+    /// How the small picture `width` display pixels wide fits with the deck in `room` round it.
+    fn inset_fit(&self, room: nettai_frontend::deck::Room, width: f32) -> stage::Fit {
+        let small = width / room.width;
+        stage::deck_fit(width, room.height * small, room.foot().1 * small, room.head() * small, 0, self.scale.os, self.sharp, self.settings.enhancements())
+    }
+
+    /// Tell the window the deck of a battle watched, in `room`, at `now`. `state` and `party`: what was kept of it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_watched(&mut self, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, kit: &crate::builds::Kit, room: nettai_frontend::deck::Room, now: Instant) {
+        let ui = self.ui();
+        let (view, shell) = (ui.global::<nettai_ui::DeckView>(), ui.global::<nettai_ui::Shell>());
+        let graphics = kit.ready.graphics(self.i18n.code);
+        let moves = crate::games::Names::of(kit.content(), &graphics).moves(of.battle(), side);
+        party.show(&shell, of.battle(), side, moves, |n| party::pictures_of(self, Some(kit), n), Default::default());
+        let made = deck::Made {
+            kit,
+            graphics: &graphics,
+            lang: self.i18n.code,
+            bindings: None,
+            party: shell.get_party(),
+            result_follows: false,
+            held: Buttons::empty(),
+            now,
+            motion: ui.global::<nettai_ui::Theme>().get_motion(),
+            field: self.field_top(room.width, room.height, room),
+            redrawn: self.redrawn_chips(),
+        };
+        state.show(&view, of, room, &mut Default::default(), (view.get_x(), view.get_y()), made);
+    }
+
+    /// The deck of a battle watched is put away.
+    pub fn hide_watched(&mut self, state: &mut deck::DeckState) {
+        let ui = self.ui();
+        let view = ui.global::<nettai_ui::DeckView>();
+        if view.get_shown() {
+            state.hide(&view, &mut Default::default());
+            ui.global::<nettai_ui::Shell>().set_party(Default::default());
+        }
     }
 
     /// Where the field starts in a deck's `room` of `width` by `height` units, from its top.
@@ -836,18 +925,19 @@ impl Shell {
             return;
         }
         let Some(fit) = self.room_fit(&mut stage.surface) else { return };
-        let fit = match stage.player.deck_room() {
-            None => fit,
-            Some(room) => {
-                let ui = self.ui();
-                let shell = ui.global::<nettai_ui::Shell>();
-                let factor = ui.window().scale_factor();
-                let past = ui.global::<nettai_ui::DeckView>().get_y() - shell.get_picture_room_y() - shell.get_safe_top();
-                self.deck_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, past * factor, room)
-            }
-        };
+        let fit = self.round_deck(fit, stage.player.deck_room());
         let shown = stage.picture(fit);
         self.place_picture(fit, shown);
+    }
+
+    /// How the picture fits the screen's room with the deck in `room` round it; none: `fit`, as without one.
+    fn round_deck(&self, fit: stage::Fit, room: Option<nettai_frontend::deck::Room>) -> stage::Fit {
+        let Some(room) = room else { return fit };
+        let ui = self.ui();
+        let shell = ui.global::<nettai_ui::Shell>();
+        let factor = ui.window().scale_factor();
+        let past = ui.global::<nettai_ui::DeckView>().get_y() - shell.get_picture_room_y() - shell.get_safe_top();
+        self.deck_fit(shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor, past * factor, room)
     }
 
     /// Show `stage`'s battle as scenery over the whole room its `Picture` has, the field in the `within` (logical pixels)
@@ -868,29 +958,37 @@ impl Shell {
     /// into the buffer it is given, a frame as large as it is given (the original's 240 by 160 but where
     /// `large`, a battle's picture: with the window filled as large as the room), when `surface` is out of date (the
     /// screen sets `surface.stale` as its picture changes) or the room changed.
-    pub fn show_surface(&mut self, surface: &mut Surface, large: bool, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) {
+    /// `deck`: the room of the deck round it, where it has one.
+    pub fn show_surface(&mut self, surface: &mut Surface, large: bool, deck: Option<nettai_frontend::deck::Room>, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) {
         if !self.drawing {
             return;
         }
         let Some(fit) = self.room_fit(surface) else { return };
-        let fit = if large { fit } else { fit.original() };
+        let fit = if large { self.round_deck(fit, deck) } else { fit.original() };
         let shown = surface.picture(fit, present);
         self.place_picture(fit, shown);
     }
 
     /// A second, small picture over the window's one (the replay viewer's other console): `multiple` times the
     /// frame in the display's pixels, presented at the window's density as the picture is (`stage::fit`), as an
-    /// image of its own, when `surface` is out of date or its size changed. Its image when there is a new one to
-    /// show, and its size in the window's logical pixels; none in a frame the window doesn't draw.
-    pub fn show_inset(&mut self, surface: &mut Surface, multiple: u32, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) -> Option<(Option<slint::Image>, f32, f32)> {
+    /// image of its own, when `surface` is out of date or its size changed; with a deck in `room` round it, the picture
+    /// there. Its image when there is a new one to show, and how it is; none in a frame the window doesn't draw.
+    pub fn show_inset(&mut self, surface: &mut Surface, multiple: u32, room: Option<nettai_frontend::deck::Room>, present: impl FnOnce(nettai_render::compose::Size, &mut [u32], usize, usize)) -> Option<Inset> {
         if !self.drawing {
             return None;
         }
         let factor = self.ui().window().scale_factor();
         let (width, height) = ((nettai_render::compose::WIDTH as u32 * multiple) as f32, (nettai_render::compose::HEIGHT as u32 * multiple) as f32);
-        let fit = stage::fit(width, height, self.scale.os, self.sharp, self.settings.enhancements()).original();
+        let fit = match room {
+            Some(room) => self.inset_fit(room, width),
+            None => stage::fit(width, height, self.scale.os, self.sharp, self.settings.enhancements()).original(),
+        };
         let image = surface.picture(fit, present);
-        Some((image, width / factor, height / factor))
+        let (w, h) = ((fit.columns * fit.scale) as f32, (fit.rows * fit.scale) as f32);
+        // (In its middle, on the display's pixels.)
+        let at = |room: f32, size: f32| ((room - size) / 2.0).round() / factor;
+        let picture = crate::nav::Rect { x: at(width, w), y: at(height, h), w: w / factor, h: h / factor };
+        Some(Inset { image, width: width / factor, height: height / factor, picture, unit: fit.scale as f32 / factor })
     }
 
     /// Play samples of a screen's own this frame (a replay's viewer's: 32768 Hz, stereo), which ran `ticks` of

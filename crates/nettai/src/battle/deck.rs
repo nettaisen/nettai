@@ -18,12 +18,12 @@ use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::Player;
 use nettai_frontend::coming::{Coming, coming};
 use nettai_frontend::game::Graphics;
-use nettai_frontend::deck::{Item, Kind, Place, Room, Shape as Outline};
+use nettai_frontend::deck::{Decked, Item, Kind, Place, Room, Seat, Shape as Outline};
 use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, DeckKind, DeckView, PartyHud, StackIcon};
+use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, BandsShown, DeckKind, DeckView, DimmingShown, OtherDeck, PartyHud, StackIcon};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -44,6 +44,7 @@ pub struct DeckState {
     bands: Bands,
     /// The banners as the window has them.
     banded: Vec<Band>,
+    bands_shown: BandsShown,
     /// Where the last one was, which its art still goes by as it leaves.
     band_at: Place,
     /// A form chosen on it is its own beast: the navi is in Beast Out, or is to be.
@@ -89,7 +90,8 @@ pub struct Made<'a> {
     pub kit: &'a Kit,
     pub graphics: &'a Graphics,
     pub lang: &'static str,
-    pub bindings: &'a Bindings,
+    /// What the player's keys and buttons are; none: they do nothing on it (a replay's).
+    pub bindings: Option<&'a Bindings>,
     pub party: PartyHud,
     /// The match's result has a screen of its own (`MatchResult`), which comes over the last banner.
     pub result_follows: bool,
@@ -584,48 +586,93 @@ pub fn room(width: f32, height: f32, phone: bool, sideways: bool, touch: bool) -
     } else {
         Outline::Wide
     };
-    Room { shape, width, height, touch: phone || touch }
+    Room { shape, width, height, touch: phone || touch, seat: Seat::Alone }
 }
+
+/// Where a deck is shown: the window's own ([`DeckView`]), or the other console's beside it ([`OtherDeck`]).
+pub trait Shows {
+    fn shown(&self) -> bool;
+    fn show(&self, shown: bool);
+    fn items(&self, items: ModelRc<DeckItem>);
+    fn paused(&self, paused: bool);
+    fn stack(&self, stack: ModelRc<StackIcon>);
+    fn bands(&self, bands: BandsShown);
+    fn dimming(&self, dimming: DimmingShown);
+
+    /// The window's own, where this is it: what else of the window goes round the deck is told it.
+    fn window(&self) -> Option<&DeckView<'_>> {
+        None
+    }
+}
+
+macro_rules! shows {
+    ($view:ident $(, $window:item)?) => {
+        impl Shows for $view<'_> {
+            fn shown(&self) -> bool {
+                self.get_shown()
+            }
+            fn show(&self, shown: bool) {
+                self.set_shown(shown);
+            }
+            fn items(&self, items: ModelRc<DeckItem>) {
+                self.set_items(items);
+            }
+            fn paused(&self, paused: bool) {
+                self.set_paused(paused);
+            }
+            fn stack(&self, stack: ModelRc<StackIcon>) {
+                self.set_stack(stack);
+            }
+            fn bands(&self, bands: BandsShown) {
+                self.set_bands(bands);
+            }
+            fn dimming(&self, dimming: DimmingShown) {
+                self.set_dimming(dimming);
+            }
+            $($window)?
+        }
+    };
+}
+
+shows!(OtherDeck);
+shows!(
+    DeckView,
+    fn window(&self) -> Option<&DeckView<'_>> {
+        Some(self)
+    }
+);
 
 impl DeckState {
     /// The deck isn't shown.
-    pub fn hide(&mut self, view: &DeckView, touch: &mut TouchPad) {
-        if view.get_shown() {
-            view.set_shown(false);
-            view.set_stack(ModelRc::default());
-            view.set_bands(ModelRc::default());
-            view.set_band_edges(ModelRc::default());
-            view.set_dimming(false);
+    pub fn hide(&mut self, view: &dyn Shows, touch: &mut TouchPad) {
+        if view.shown() {
+            view.show(false);
+            view.stack(ModelRc::default());
+            view.bands(BandsShown::default());
+            view.dimming(DimmingShown::default());
             touch.forget();
             *self = DeckState::default();
         }
     }
 
+    /// The battle is somewhere else (a replay was sought through): what was on its way is there.
+    pub fn jump(&mut self) {
+        let was = std::mem::take(self);
+        *self = DeckState { shown: was.shown, buttons: was.buttons, faces: was.faces, soul_time: was.soul_time, banded: was.banded, bands_shown: was.bands_shown, dimmed: was.dimmed, stack: was.stack, ..DeckState::default() };
+    }
+
     /// Tell the window the deck as the battle stands, and the fingers where its keys are.
     /// `corner`: the battle's own corner in the window, which the keys' places are from.
-    pub fn show(&mut self, view: &DeckView, player: &mut Player, room: Room, touch: &mut TouchPad, corner: (f32, f32), made: Made) {
-        if !view.get_shown() {
+    pub fn show(&mut self, view: &dyn Shows, player: &mut dyn Decked, room: Room, touch: &mut TouchPad, corner: (f32, f32), made: Made) {
+        if !view.shown() {
             touch.forget();
-            view.set_items(ModelRc::from(self.shown.clone()));
-            view.set_shown(true);
+            view.items(ModelRc::from(self.shown.clone()));
+            view.show(true);
         }
-        view.set_motion(made.motion);
-        view.set_foot(room.foot().0);
-        let (right, top) = room.corner();
-        view.set_corner_right(right);
-        view.set_corner(top);
-        let foe = room.foe();
-        view.set_foe_x(foe.x);
-        view.set_foe_y(foe.y);
-        view.set_foe_width(foe.w);
-        view.set_foe_height(foe.h);
-        let warning = room.warning();
-        view.set_warning_x(warning.x);
-        view.set_warning_y(warning.y);
-        view.set_warning_width(warning.w);
-        view.set_warning_height(warning.h);
-        view.set_warned(room.warned());
         let mut items = player.deck_items();
+        if let Some(window) = view.window() {
+            self.around(window, room, &items, &made);
+        }
         self.beast = {
             let side = player.battle().setup.local_side;
             let b = player.battle();
@@ -633,30 +680,18 @@ impl DeckState {
             let picked = |i: &Item| i.picked > 0 && matches!(i.kind, Kind::Button(button) if b.content.defs.button(button).name == "beast_out");
             b.content.form(worn).traits.contains(FormTraits::SHOWS_TARGET_MARKER) || items.iter().any(picked)
         };
-        let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
-        view.set_acts(acts.is_some());
-        if let Some((x, y)) = acts {
-            view.set_acts_x(x);
-            view.set_acts_y(y);
-            view.set_pad_choose(made.bindings.pad_drawn(Acts::CHOOSE, &[]));
-            view.set_pad_back(made.bindings.pad_drawn(Acts::TAKE_BACK, &[]));
-            view.set_pad_details(made.bindings.pad_drawn(Acts::DETAILS, &[]));
-        }
-        // (Upright a description has the notice's place.)
-        let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
-        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove)));
-        view.set_notice_x(notice.x);
-        view.set_notice_y(notice.y);
-        view.set_notice_width(notice.w);
-        view.set_notice_height(if described { 0.0 } else { notice.h });
         let paused = items.iter().any(|i| i.kind == Kind::Clock && i.on);
-        view.set_paused(paused);
+        view.paused(paused);
         // (The first picked is in front: drawn last. As the fight starts they stay as they are and go with the dark,
         // the picture's own under them.)
         let stack = if paused { player.picked_icons() } else { self.stack.clone() };
+        if room.seat == Seat::Right {
+            // (The left one's deck says the rest.)
+            items.retain(|i| matches!(i.kind, Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description));
+        }
         if self.stack != stack {
             let icons: Vec<StackIcon> = stack.iter().rev().map(|&(chip, x, y)| StackIcon { icon: made.kit.pictures.icon(chip), x, y }).collect();
-            view.set_stack(ModelRc::new(VecModel::from(icons)));
+            view.stack(ModelRc::new(VecModel::from(icons)));
             self.stack = stack;
         }
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
@@ -665,7 +700,9 @@ impl DeckState {
             Press::Menu => None,
         }));
         let on = |p: Option<(f32, f32)>, i: &Item| p.is_some_and(|(x, y)| reach(i).holds(x, y)) && takes(i);
-        view.set_hand(items.iter().any(|i| on(self.over, i)));
+        if let Some(window) = view.window() {
+            window.set_hand(items.iter().any(|i| on(self.over, i)));
+        }
         let side = player.battle().setup.local_side;
         let emotion = self.emotion(player, side);
         let plates = [(side, 0), (side ^ 1, 1)].map(|(of, k)| plated(player.battle(), of, side, &self.plates[k]));
@@ -674,7 +711,7 @@ impl DeckState {
         let flickered = std::mem::replace(&mut self.black, black) != black;
         self.field(player.battle(), side, &mut items);
         self.banner(view, player.battle(), side, &items, room, &made);
-        self.dim(view, player.battle(), &items, &made);
+        self.dim(view, player.battle(), &items, room, &made);
         attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
         self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
@@ -758,8 +795,45 @@ impl DeckState {
         self.made_of = Some(of);
     }
 
+    /// Tell the window what else goes round the deck, in its `room`.
+    fn around(&self, view: &DeckView, room: Room, items: &[Item], made: &Made) {
+        view.set_motion(made.motion);
+        view.set_foot(room.foot().0);
+        let (right, top) = room.corner();
+        view.set_corner_right(right);
+        view.set_corner(top);
+        let foe = room.foe();
+        view.set_foe_x(foe.x);
+        view.set_foe_y(foe.y);
+        view.set_foe_width(foe.w);
+        view.set_foe_height(foe.h);
+        let warning = room.warning();
+        view.set_warning_x(warning.x);
+        view.set_warning_y(warning.y);
+        view.set_warning_width(warning.w);
+        view.set_warning_height(warning.h);
+        view.set_warned(room.warned());
+        let acts = room.acts().filter(|_| items.iter().any(|i| i.kind == Kind::Ok));
+        let acts = acts.zip(made.bindings);
+        view.set_acts(acts.is_some());
+        if let Some(((x, y), bindings)) = acts {
+            view.set_acts_x(x);
+            view.set_acts_y(y);
+            view.set_pad_choose(bindings.pad_drawn(Acts::CHOOSE, &[]));
+            view.set_pad_back(bindings.pad_drawn(Acts::TAKE_BACK, &[]));
+            view.set_pad_details(bindings.pad_drawn(Acts::DETAILS, &[]));
+        }
+        // (Upright a description has the notice's place.)
+        let described = room.shape == Outline::Upright && items.iter().any(|i| i.kind == Kind::Description);
+        let notice = room.notice(items.iter().any(|i| matches!(i.kind, Kind::Switch(_) | Kind::ChargedMove)));
+        view.set_notice_x(notice.x);
+        view.set_notice_y(notice.y);
+        view.set_notice_width(notice.w);
+        view.set_notice_height(if described { 0.0 } else { notice.h });
+    }
+
     /// Tell the window the banners as they are drawn now.
-    fn banner(&mut self, view: &DeckView, b: &Battle, side: u8, items: &[Item], room: Room, made: &Made) {
+    fn banner(&mut self, view: &dyn Shows, b: &Battle, side: u8, items: &[Item], room: Room, made: &Made) {
         let found = items.iter().find_map(|i| match i.kind {
             Kind::Banner(says) => Some((says, i.at)),
             _ => None,
@@ -771,13 +845,11 @@ impl DeckState {
                 let field = room.foot().1 - made.field;
                 self.end_high = (field * END_BAND).max(LEAST_BAND);
                 let middle = (made.field + field / 2.0).min(room.height * END_MIDDLE);
-                view.set_end_y(middle - self.end_high / 2.0);
-                view.set_end_height(self.end_high);
+                (self.bands_shown.end_y, self.bands_shown.end_height) = (middle - self.end_high / 2.0, self.end_high);
             } else {
                 // (On the dimming band's middle line, which ends at the field.)
                 let dimming = room.dimming();
-                view.set_band_y((dimming.y + (over_field(dimming, made) - at.h) / 2.0).max(dimming.y));
-                view.set_band_height(at.h);
+                (self.bands_shown.y, self.bands_shown.height) = ((dimming.y + (over_field(dimming, made) - at.h) / 2.0).max(dimming.y), at.h);
             }
         }
         // (The last banner stays until the result's screen has come over it.)
@@ -790,10 +862,11 @@ impl DeckState {
         if bands.is_empty() && self.banded.is_empty() {
             return;
         }
-        view.set_band_edges(ModelRc::new(VecModel::from(edges)));
+        self.bands_shown.edges = ModelRc::new(VecModel::from(edges));
         let over = |band: &Band| if band.says.ends_battle() { (band.to - band.from) * band.halves } else { 0.0 };
-        view.set_end_shade(bands.iter().map(over).sum::<f32>().min(1.0));
+        self.bands_shown.end_shade = bands.iter().map(over).sum::<f32>().min(1.0);
         if bands == self.banded {
+            view.bands(self.bands_shown.clone());
             return;
         }
         let names = Names::of(&b.content, made.graphics);
@@ -841,18 +914,17 @@ impl DeckState {
                 out
             })
             .collect();
-        view.set_bands(ModelRc::new(VecModel::from(shown)));
+        self.bands_shown.bands = ModelRc::new(VecModel::from(shown));
+        view.bands(self.bands_shown.clone());
         self.banded = bands;
     }
 
     /// Tell the window the dimming band as it is drawn now.
-    fn dim(&mut self, view: &DeckView, b: &Battle, items: &[Item], made: &Made) {
+    fn dim(&mut self, view: &dyn Shows, b: &Battle, items: &[Item], room: Room, made: &Made) {
         let shown = self.dimming.follow(items, made.now, made.motion);
         let Some(shown) = shown else {
             if self.dimmed.take().is_some() {
-                view.set_dimming(false);
-                view.set_dimming_mine(DimmingSide::default());
-                view.set_dimming_theirs(DimmingSide::default());
+                view.dimming(DimmingShown::default());
             }
             return;
         };
@@ -882,14 +954,18 @@ impl DeckState {
                 wedge: shown.wedges[k],
             }
         };
-        view.set_dimming_mine(side(0));
-        view.set_dimming_theirs(side(1));
-        view.set_dimming_edge(shown.edge);
-        view.set_dimming_mine_newer(shown.newer == 0);
-        view.set_dimming_gone(shown.gone);
-        view.set_dimming_y(at.y);
-        view.set_dimming_height(height);
-        view.set_dimming(true);
+        let foe = room.foe();
+        view.dimming(DimmingShown {
+            shown: true,
+            mine: side(0),
+            theirs: side(1),
+            edge: shown.edge,
+            mine_newer: shown.newer == 0,
+            gone: shown.gone,
+            y: at.y,
+            height,
+            margin: room.width - foe.x - foe.w,
+        });
         self.dimmed = Some((shown, height));
     }
 
@@ -963,7 +1039,7 @@ impl DeckState {
     }
 
     /// The emotion window drawn anew, where it changed.
-    fn emotion(&mut self, player: &mut Player, side: u8) -> bool {
+    fn emotion(&mut self, player: &mut dyn Decked, side: u8) -> bool {
         let Some(now) = player.emotion_window(side) else {
             // (A navi deleted as the round is decided leaves its face on the plate, as it was last.)
             let b = player.battle();
@@ -1014,8 +1090,8 @@ impl DeckState {
         let names = Names::of(content, made.graphics);
         let pictures = &made.kit.pictures;
         let hint = |out: &mut DeckItem, act: Acts| {
-            if !room.touch {
-                (out.key, out.pad) = (made.bindings.key_cap(act).into(), made.bindings.pad_drawn(act, &[]));
+            if let Some(bindings) = made.bindings.filter(|_| !room.touch) {
+                (out.key, out.pad) = (bindings.key_cap(act).into(), bindings.pad_drawn(act, &[]));
             }
         };
         let mut out = DeckItem {
@@ -1094,11 +1170,11 @@ impl DeckState {
             out.picture = art.unwrap_or_else(|| pictures.face(form, None));
         }
         // (Its key of the number row, in a window.)
-        if let (Outline::Wide, false, Some(place)) = (room.shape, room.touch, i.key) {
-            out.key = made.bindings.row_cap(place).into();
+        if let (Outline::Wide, false, Some(place), Some(bindings)) = (room.shape, room.touch, i.key, made.bindings) {
+            out.key = bindings.row_cap(place).into();
             // (A button that switches does nothing else, where there is something to switch.)
             let switches: &[Acts] = if made.party.shown || !made.party.charged_move.is_empty() { &[Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT] } else { &[] };
-            out.pad = hand_act(place).map(|act| made.bindings.pad_drawn(act, switches)).unwrap_or_default();
+            out.pad = hand_act(place).map(|act| bindings.pad_drawn(act, switches)).unwrap_or_default();
         }
         out.kind = match i.kind {
             Kind::Me => {
@@ -1402,7 +1478,7 @@ mod tests {
         assert_eq!(press_of(&item(Kind::Ok, Keys::empty())), None);
     }
 
-    const ROOM: Room = Room { shape: Outline::Wide, width: 1280.0, height: 800.0, touch: false };
+    const ROOM: Room = Room { shape: Outline::Wide, width: 1280.0, height: 800.0, touch: false, seat: Seat::Alone };
 
     fn chip(kind: Kind, slot: u8, x: f32) -> Item {
         Item { slot: Some(slot), at: nettai_frontend::deck::Place::new(x, 600.0, 100.0, 100.0), ..Item::of(kind) }

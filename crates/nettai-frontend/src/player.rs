@@ -33,6 +33,7 @@
 //! }
 //! ```
 
+use crate::deck::Decked;
 use crate::driver::{Driver, LivePlayer, NetStatus, Opponent, StopReason, Training};
 use crate::game::{Enhancements, Graphics, Loaded, VectorFont};
 use crate::preload::Late;
@@ -436,8 +437,6 @@ impl Player {
 
     /// Show the battle with the deck in `room` round it (`crate::deck`), the
     /// picture without what the deck shows; none, as the game shows it.
-    /// For a battle the local player plays: a replay's has no layer for it
-    /// to go through, and no items.
     pub fn set_deck(&mut self, room: Option<crate::deck::Room>) {
         let side = self.session.battle.setup.local_side;
         match (&mut self.deck, room) {
@@ -462,50 +461,6 @@ impl Player {
     /// The room of the deck shown, if one is.
     pub fn deck_room(&self) -> Option<crate::deck::Room> {
         self.deck.as_ref().map(|d| d.room)
-    }
-
-    /// The deck's items as the battle stands, and their places (none: no
-    /// deck).
-    pub fn deck_items(&self) -> Vec<crate::deck::Item> {
-        let side = self.session.battle.setup.local_side & 1;
-        let (Some(deck), Some(layer)) = (&self.deck, self.session.driver.layers()[side as usize]) else { return Vec::new() };
-        let mut deck = *deck;
-        deck.breath = self.breath;
-        deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
-    }
-
-    /// The chips picked so far as their icons over the player's navi, where
-    /// the fight has them, while the battle is stopped for the custom screen:
-    /// each chip and its icon's top left in the frame's pixels, the first
-    /// picked first (none with no deck). A modifier that folds into the chip
-    /// before it (Atk+10, WhiCapsl) has none, as in the fight. They are the
-    /// player's alone: no other console has them.
-    pub fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
-        use crate::deck::Kind;
-        let items = self.deck_items();
-        if !items.iter().any(|i| i.kind == Kind::Clock && i.on) {
-            return Vec::new();
-        }
-        let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
-        // (A capsule has the place of the chip it is mixed into, which is before it.)
-        picks.sort_by_key(|&(k, _)| k);
-        picks.dedup_by_key(|&mut (k, _)| k);
-        let content = &*self.session.battle.content;
-        let mut chips: Vec<nettai_content_api::ChipHandle> = Vec::new();
-        for (_, chip) in picks {
-            // (One that folds into the chip before it has no icon, as it leaves the hand.)
-            let folds = content.chip(chip).modifier.is_some() && !nettai_battle::custom::builder::stays_unfolded(content, chips.last().copied(), chip);
-            if !folds {
-                chips.push(chip);
-            }
-        }
-        self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips)
-    }
-
-    /// The emotion window of side `side` as its frames have it, for the deck's
-    /// plate.
-    pub fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {
-        self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
     }
 
     /// A pointer's event on the deck, in its room's units, as
@@ -1008,6 +963,29 @@ impl Player {
     /// oneself (`nettai_render::present`).
     pub fn text(&mut self) -> Option<&mut TextRenderer> {
         self.text.as_mut()
+    }
+}
+
+impl Decked for Player {
+    fn battle(&self) -> &Battle {
+        &self.session.battle
+    }
+
+    fn deck_items(&self) -> Vec<crate::deck::Item> {
+        let side = self.session.battle.setup.local_side & 1;
+        let (Some(deck), Some(layer)) = (&self.deck, self.session.driver.layers()[side as usize]) else { return Vec::new() };
+        let mut deck = *deck;
+        deck.breath = self.breath;
+        deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
+    }
+
+    fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
+        let chips = crate::deck::picks(&self.session.battle, &self.deck_items());
+        if chips.is_empty() { Vec::new() } else { self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips) }
+    }
+
+    fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {
+        self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
     }
 }
 

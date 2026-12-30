@@ -13,6 +13,7 @@ import { DialogFrame } from "@tayne/dialogs.slint";
 import { Arrive } from "../motion.slint";
 import { BuildSheet, BuildOverview } from "../build.slint";
 import { InputDisplay } from "../inputs.slint";
+import { DeckView, DeckLayer, DeckRoom, OtherDeck } from "../deck.slint";
 
 // A replay's row in the list.
 export struct ReplayRow {
@@ -142,11 +143,19 @@ export global ReplaysView {
     // The other console's picture is on, small in the corner of the one shown: its image (a texture of its own,
     // written in place), and its place and size in the picture's room, on the display's pixels.
     in property <bool> inset-on;
+    // Both consoles' decks are over the one picture.
+    in property <bool> beside;
     in property <image> inset;
     in property <length> inset-x;
     in property <length> inset-y;
     in property <length> inset-width;
     in property <length> inset-height;
+    // Its picture in that (cut by it), and how large a pixel of the game is there.
+    in property <length> inset-picture-x;
+    in property <length> inset-picture-y;
+    in property <length> inset-picture-width;
+    in property <length> inset-picture-height;
+    in property <length> inset-unit;
     // The viewer's controls are shown over the picture (docs/design/app-ui.md §2.90): the app says when (an input
     // lately, paused or at the end, a setting taken, the builds, the export, the ⋯ menu or the popup up next open;
     // always on a phone). The pointer resting on the transport holds them too.
@@ -1502,13 +1511,61 @@ component ViewerPage inherits Rectangle {
     property <bool> shown: ReplaysView.hud || controls.has-hover;
     // (On a phone, where the page's parts are, in the body's coordinates.)
     property <length> phone-top: 28px;
-    property <length> phone-transport: root.phone-top + root.width * 2 / 3 + 12px;
+    // With the battle deck: on a phone the picture and the deck have the page down to the transport, at its foot; elsewhere
+    // the window, to its edges past a phone's notch and home bar, as a battle's (battle.slint).
+    property <bool> decked: DeckView.shown;
+    property <length> phone-transport: root.decked ? page.body-height - 104px : root.phone-top + root.width * 2 / 3 + 12px;
+    property <length> least: root.decked && Theme.sideways && Theme.phone-app ? 12px : 0px;
+    property <length> past-left: root.decked && !root.phone ? max(Shell.safe-left, root.least) : 0px;
+    property <length> past-top: root.decked && !root.phone ? Shell.safe-top : 0px;
     room := Picture {
+        x: -root.past-left;
+        y: root.phone ? (root.decked ? Theme.header : Theme.header + 16px + root.phone-top) : -root.past-top;
+        width: root.width + root.past-left + (root.decked && !root.phone ? max(Shell.safe-right, root.least) : 0px);
+        height: root.phone ? (root.decked ? DeckView.foot : root.width * 2 / 3) : root.height + root.past-top + (root.decked ? Shell.safe-bottom : 0px);
+        ground: root.phone && !root.decked ? Theme.inset : transparent;
+    }
+
+    deck-room := DeckRoom {
         x: 0;
-        y: root.phone ? Theme.header + 16px + root.phone-top : 0px;
+        y: root.phone ? Theme.header : 0px;
         width: root.width;
-        height: root.phone ? root.width * 2 / 3 : root.height;
-        ground: root.phone ? Theme.inset : transparent;
+        height: root.phone ? root.height - self.y - 104px - 24px : root.height;
+    }
+
+    if root.decked: DeckLayer {
+        x: deck-room.x;
+        y: deck-room.y;
+        width: deck-room.width;
+        height: deck-room.height;
+        picture-x: room.x - deck-room.x;
+        picture-y: room.y - deck-room.y;
+        picture-width: room.width;
+        picture-height: room.height;
+        frame-x: Shell.picture-x;
+        frame-y: Shell.picture-y;
+        unit: Shell.picture-height / max(1, Shell.picture-rows);
+    }
+    // (Both consoles on one screen: the right one's hand.)
+    if root.decked && ReplaysView.beside: DeckLayer {
+        x: deck-room.x;
+        y: deck-room.y;
+        width: deck-room.width;
+        height: deck-room.height;
+        picture-x: room.x - deck-room.x;
+        picture-y: room.y - deck-room.y;
+        picture-width: room.width;
+        picture-height: room.height;
+        frame-x: Shell.picture-x;
+        frame-y: Shell.picture-y;
+        unit: Shell.picture-height / max(1, Shell.picture-rows);
+        items: OtherDeck.items;
+        paused: OtherDeck.paused;
+        stack: OtherDeck.stack;
+        bands: OtherDeck.bands;
+        dimming: OtherDeck.dimming;
+        acts: false;
+        darkens: false;
     }
 
     // (While the page is hidden the pointer is too, over the picture and around it.)
@@ -1528,8 +1585,8 @@ component ViewerPage inherits Rectangle {
     }
 
     // Over the picture, each while it is on (and there throughout, shown by `visible`: an `if` would be a
-    // component of its own): the other console's picture in the bottom right corner of the one shown, a line
-    // around it; and the input display in its top right corner, under the line the battle's own text takes there
+    // component of its own): the other console's picture in the bottom right corner of the one shown (with the
+    // battle deck, over the deck's cards), a line around it; and the input display in its top right corner, under the line the battle's own text takes there
     // (its top 20 rows), as Practice's is. Both are placed by the picture's room (`Picture`: in the window's
     // coordinates, as this page's are), take no clicks, and are under the page: the transport is over them while
     // it is shown.
@@ -1541,20 +1598,54 @@ component ViewerPage inherits Rectangle {
         height: ReplaysView.inset-height + 2px;
         border-width: 1px;
         border-color: Theme.line;
-        Image {
+        Rectangle {
             x: 1px;
             y: 1px;
             width: ReplaysView.inset-width;
             height: ReplaysView.inset-height;
-            source: ReplaysView.inset;
-            image-rendering: pixelated;
+            clip: true;
+            Image {
+                x: ReplaysView.inset-picture-x;
+                y: ReplaysView.inset-picture-y;
+                width: ReplaysView.inset-picture-width;
+                height: ReplaysView.inset-picture-height;
+                source: ReplaysView.inset;
+                image-rendering: pixelated;
+            }
+
+            // (With the battle deck: the other console's own round its picture, drawn in its room and made small.)
+            if OtherDeck.shown: Rectangle {
+                property <float> small: ReplaysView.inset-width / OtherDeck.width;
+                x: 0;
+                y: 0;
+                width: OtherDeck.width;
+                height: OtherDeck.height;
+                transform-origin: { x: 0px, y: 0px };
+                transform-scale: self.small;
+                DeckLayer {
+                    picture-x: 0;
+                    picture-y: 0;
+                    picture-width: parent.width;
+                    picture-height: parent.height;
+                    frame-x: ReplaysView.inset-picture-x / parent.small;
+                    frame-y: ReplaysView.inset-picture-y / parent.small;
+                    unit: ReplaysView.inset-unit / parent.small;
+                    items: OtherDeck.items;
+                    paused: OtherDeck.paused;
+                    stack: OtherDeck.stack;
+                    bands: OtherDeck.bands;
+                    dimming: OtherDeck.dimming;
+                    acts: false;
+                }
+            }
         }
     }
 
     InputDisplay {
         visible: ReplaysView.inputs && Shell.picture-shown;
-        x: Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
+        // (With the battle deck: at the right, under the deck's plates; on a phone, where the chips just used are.)
+        x: root.decked ? deck-room.x + deck-room.width - self.width - DeckView.corner-right : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
+        y: root.decked ? deck-room.y + DeckView.corner - (root.phone ? 60px : 0px) : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
         held-top: ReplaysView.held-shown;
         held-bottom: ReplaysView.held-other;
     }
@@ -1600,7 +1691,7 @@ component ViewerPage inherits Rectangle {
                 x: 0;
                 y: 0;
                 height: 20px;
-                text: root.phone ? ReplaysView.title : "";
+                text: root.phone && !root.decked ? ReplaysView.title : "";
             }
         }
 

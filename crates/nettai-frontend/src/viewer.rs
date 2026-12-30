@@ -66,6 +66,7 @@
 //! }
 //! ```
 
+use crate::deck::{Deck, Decked, Item, Room, Seat, Shape};
 use crate::driver::Place;
 use crate::game::{Graphics, Loaded};
 use crate::party::Tabs;
@@ -136,6 +137,8 @@ struct State {
     huds: [HudState; 2],
     /// By side.
     tabs: [Tabs; 2],
+    /// By side.
+    decks: [Deck; 2],
     /// By sound ([`SOUNDS`]); none: a silent viewer.
     audio: Option<[BattleAudio; SOUNDS]>,
     /// Each side's custom screen layer (the replay's driver's), by side.
@@ -329,6 +332,11 @@ pub struct Viewer {
     /// Each side's, by side, followed every tick; and its limit of switches as last asked, with the round it is of.
     tabs: [Tabs; 2],
     limits: [Option<(u32, Option<u32>)>; 2],
+    /// Each side's deck, by side, followed every tick; and the room of the one shown ([`Viewer::set_deck`]).
+    decks: [Deck; 2],
+    room: Option<Room>,
+    /// The room of the other side's, in its own picture ([`Viewer::set_other_deck`]).
+    other_room: Option<Room>,
     /// The replay's ticks, how its input ends, and what it says of
     /// itself.
     length: u32,
@@ -475,6 +483,9 @@ impl Viewer {
             partners: false,
             tabs: Default::default(),
             limits: [None; 2],
+            decks: [Deck::new(NO_ROOM); 2],
+            room: None,
+            other_room: None,
             length: replay.ticks.len() as u32,
             end: replay.end,
             info: replay.info.clone(),
@@ -495,6 +506,9 @@ impl Viewer {
         };
         for (side, tabs) in (0..).zip(&mut viewer.tabs) {
             tabs.follow(&viewer.session.battle, side);
+        }
+        for (side, deck) in (0..).zip(&mut viewer.decks) {
+            deck.observe(&viewer.session.battle, side);
         }
         viewer.keyframes.push(viewer.state());
         Ok(viewer)
@@ -760,6 +774,52 @@ impl Viewer {
         self.partners = partners;
     }
 
+    /// Show the side shown with its battle deck in `room` round the picture from now on ([`crate::deck`]), the picture
+    /// without what the deck shows; none (as a viewer opens): as the game shows it. The deck is the side's as it was
+    /// played, whatever was shown until now: it runs every tick. On a screen of both ([`Viewer::set_both`]) it is
+    /// the left one's of two ([`Seat`]), the right one's [`Viewer::set_other_deck`]'s.
+    pub fn set_deck(&mut self, room: Option<Room>) {
+        self.room = room;
+    }
+
+    /// The room of the deck shown, if one is.
+    pub fn deck_room(&self) -> Option<Room> {
+        self.room
+    }
+
+    /// The other side's own picture ([`Viewer::frame_view`]) with its battle deck in `room` round it from now on, as
+    /// [`Viewer::set_deck`] has the side shown's; none (as a viewer opens): as the game shows it.
+    pub fn set_other_deck(&mut self, room: Option<Room>) {
+        self.other_room = room;
+    }
+
+    /// The room of the other side's deck, if one is.
+    pub fn other_deck_room(&self) -> Option<Room> {
+        self.other_room
+    }
+
+    /// `of` the viewer as the other side's console has this tick: its battle, its HUD and its deck, for what a host reads
+    /// of them ([`Decked`]) beside the shown one's. Nothing of what is shown or heard changes.
+    pub fn from_other_side<R>(&mut self, of: impl FnOnce(&mut Viewer) -> R) -> R {
+        let consoles = std::mem::replace(&mut self.renderer.consoles, Consoles::One);
+        let both = std::mem::replace(&mut self.both, false);
+        self.turn_round();
+        let made = of(self);
+        self.turn_round();
+        self.both = both;
+        self.renderer.consoles = consoles;
+        made
+    }
+
+    /// The two sides change places, the sound and the picture's stage as they are.
+    fn turn_round(&mut self) {
+        self.view ^= 1;
+        self.session.battle.setup.local_side = self.view;
+        std::mem::swap(&mut self.room, &mut self.other_room);
+        // (The renderer follows nothing else by side: its stage clock and its graphics are both consoles'.)
+        swap_huds(&mut self.renderer);
+    }
+
     // ---- Indexing ahead ----------------------------------------------------
 
     /// The furthest tick reached so far, by playing, seeking or indexing: a
@@ -789,8 +849,8 @@ impl Viewer {
             ran += 1;
         }
         self.frontier = (!self.whole).then(|| self.state());
-        let Viewer { session, renderer, tabs, audio, view, rounds, .. } = self;
-        put(&here, session, renderer, tabs, audio, *view, rounds);
+        let Viewer { session, renderer, tabs, decks, audio, view, rounds, .. } = self;
+        put(&here, session, renderer, tabs, decks, audio, *view, rounds);
         self.level();
         self.whole
     }
@@ -894,7 +954,10 @@ impl Viewer {
     /// The battle's picture now, with nothing over it: the renderer's frame size (`Renderer::frame_size`).
     pub fn frame(&mut self) -> Frame {
         self.put_partners();
-        self.renderer.render(&self.session.battle, self.session.driver.layers())
+        self.renderer.bare = self.deck_room().is_some();
+        let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
+        self.renderer.bare = false;
+        frame
     }
 
     /// The picture into the host's pixels, as [`crate::Player::present`]:
@@ -919,19 +982,13 @@ impl Viewer {
     /// viewer shows both on one ([`Viewer::frame`] for the side shown on its own, the other's as
     /// [`Viewer::present_view`] draws it).
     pub fn frame_view(&mut self, side: u8) -> Frame {
-        self.put_partners();
+        if side != self.view && side < 2 {
+            return self.from_other_side(Viewer::frame);
+        }
         let consoles = std::mem::replace(&mut self.renderer.consoles, Consoles::One);
-        let frame = if side == self.view || side > 1 {
-            self.renderer.render(&self.session.battle, self.session.driver.layers())
-        } else {
-            // (The renderer follows nothing else by side: its stage clock and its graphics are both consoles'.)
-            swap_huds(&mut self.renderer);
-            self.session.battle.setup.local_side = side;
-            let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
-            self.session.battle.setup.local_side = self.view;
-            swap_huds(&mut self.renderer);
-            frame
-        };
+        let both = std::mem::replace(&mut self.both, false);
+        let frame = self.frame();
+        self.both = both;
         self.renderer.consoles = consoles;
         frame
     }
@@ -1048,11 +1105,15 @@ impl Viewer {
         if self.session.new_round {
             self.renderer.reset();
             self.tabs = Default::default();
+            self.decks.iter_mut().for_each(Deck::clear);
         }
         // (Both consoles' HUDs: the renderer follows each.)
         self.renderer.observe(&self.session.battle);
         for (side, tabs) in (0..).zip(&mut self.tabs) {
             tabs.follow(&self.session.battle, side);
+        }
+        for (side, deck) in (0..).zip(&mut self.decks) {
+            deck.observe(&self.session.battle, side);
         }
         if let Some(audio) = &mut self.audio {
             let ticked = ticked(&self.session);
@@ -1092,6 +1153,7 @@ impl Viewer {
             battle: self.session.battle.save_state(),
             huds,
             tabs: self.tabs,
+            decks: self.decks,
             audio: self.audio.clone(),
             layers: self.session.driver.layers().map(|l| l.copied()),
             stopped: self.session.stopped.clone(),
@@ -1115,13 +1177,13 @@ impl Viewer {
 
     /// Be as a kept state was.
     fn restore(&mut self, kept: Kept) {
-        let Viewer { session, renderer, tabs, audio, view, rounds, keyframes, frontier, near, .. } = self;
+        let Viewer { session, renderer, tabs, decks, audio, view, rounds, keyframes, frontier, near, .. } = self;
         let state = match kept {
             Kept::Keyframe(i) => &keyframes[i],
             Kept::Frontier => frontier.as_ref().expect("a frontier to go on from"),
             Kept::Near(i) => &near[i],
         };
-        put(state, session, renderer, tabs, audio, *view, rounds);
+        put(state, session, renderer, tabs, decks, audio, *view, rounds);
         self.level();
     }
 
@@ -1149,6 +1211,42 @@ impl Viewer {
     }
 }
 
+/// A chip's icon's width in the frame's pixels.
+const ICON: f32 = 16.0;
+
+/// The room of a deck that isn't shown, whose places nobody asks for.
+const NO_ROOM: Room = Room { shape: Shape::Wide, width: 0.0, height: 0.0, touch: false, seat: Seat::Alone };
+
+impl Decked for Viewer {
+    fn battle(&self) -> &Battle {
+        &self.session.battle
+    }
+
+    fn deck_items(&self) -> Vec<Item> {
+        let side = self.view & 1;
+        let (Some(room), Some(layer)) = (self.deck_room(), self.session.driver.layers()[side as usize]) else { return Vec::new() };
+        self.decks[side as usize].in_room(room).items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
+    }
+
+    fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
+        let chips = crate::deck::picks(&self.session.battle, &self.deck_items());
+        if chips.is_empty() {
+            return Vec::new();
+        }
+        let icons = self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips);
+        if self.deck_room().is_none_or(|room| room.seat != Seat::Right) {
+            return icons;
+        }
+        // (Over the navi at the right, where the left console's picture has it: the field's other way round.)
+        let columns = self.renderer.size.width as f32;
+        icons.into_iter().map(|(chip, x, y)| (chip, columns - ICON - x, y)).collect()
+    }
+
+    fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {
+        self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
+    }
+}
+
 /// A viewer's sound as it opens on `game` (none: the game's sound isn't
 /// loaded): one console's, copied for the other.
 fn sound_of(game: &Loaded, music: Option<Arc<RoundMusic>>, remixes: Vec<BankRemixes>) -> Option<BattleAudio> {
@@ -1168,11 +1266,13 @@ fn ticked(session: &Session) -> &Battle {
 }
 
 /// Put `state` in a viewer's parts, shown from `view`'s side.
+#[allow(clippy::too_many_arguments)]
 fn put(
     state: &State,
     session: &mut Session,
     renderer: &mut Renderer,
     tabs: &mut [Tabs; 2],
+    decks: &mut [Deck; 2],
     audio: &mut Option<[BattleAudio; SOUNDS]>,
     view: u8,
     rounds: &[u32],
@@ -1185,6 +1285,7 @@ fn put(
     renderer.hud_state.clone_from(&state.huds[view as usize]);
     renderer.other_hud.clone_from(&state.huds[view as usize ^ 1]);
     *tabs = state.tabs;
+    *decks = state.decks;
     if let (Some(audio), Some(kept)) = (audio, &state.audio) {
         audio.clone_from(kept);
     }

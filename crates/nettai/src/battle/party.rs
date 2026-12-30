@@ -89,6 +89,11 @@ impl PartyState {
         }
     }
 
+    /// What was shown last ([`PartyState::hud`]).
+    pub fn shown(&self) -> PartyHud {
+        self.shown.clone().unwrap_or_default()
+    }
+
     /// What is shown of side `side`'s party in `b` this frame (a default, not shown: it has no partners), where it
     /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).

@@ -165,7 +165,7 @@ impl Cards {
                     kit: &kit,
                     graphics: &graphics,
                     lang,
-                    bindings: &shell.bindings,
+                    bindings: Some(&shell.bindings),
                     party: Default::default(),
                     result_follows: false,
                     held: Buttons::empty(),
@@ -198,6 +198,7 @@ fn open_custom_screen(player: &mut Player) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nettai_frontend::deck::Decked;
 
     /// The battle the cards show has its custom screen open, with a hand to choose from, in each game.
     #[test]

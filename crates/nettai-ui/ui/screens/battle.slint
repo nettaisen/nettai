@@ -8,7 +8,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Control } from "../nav.slint";
 import { Shell, Picture, LinkFigures, PartyMember, PartyHud } from "../shell.slint";
-import { LinkWarning, DeckView, DeckPiece, MicSign, DeckActs, DeckBands, DimmingBand } from "../deck.slint";
+import { LinkWarning, DeckView, DeckLayer, DeckRoom, MicSign } from "../deck.slint";
 import { CrossKey } from "../cross.slint";
 import { Face } from "@tayne-battlenetwork/parts.slint";
 import { Button, Connection, LinkPanel, LinkRow, MenuFrame } from "../widgets.slint";
@@ -766,66 +766,17 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
-    // (Stopped for the custom screen, the field is dark under the deck.)
-    if DeckView.shown: Rectangle {
-        x: picture.x;
-        y: picture.y;
-        width: picture.width;
-        height: picture.height;
-        background: Theme.inset;
-        opacity: DeckView.paused ? 0.5 : 0;
-        animate opacity {
-            duration: Theme.settle;
-        }
-    }
-
-    // The chips picked so far, over the navi as the fight stacks them, where the picture has them.
-    if DeckView.shown: Rectangle {
-        x: picture.x + Shell.picture-x;
-        y: picture.y + Shell.picture-y;
-        width: 0;
-        height: 0;
-        property <length> unit: Shell.picture-height / max(1, Shell.picture-rows);
-        // (They go with the dark.)
-        opacity: DeckView.paused ? 1 : 0;
-        animate opacity {
-            duration: Theme.settle;
-        }
-        for one in DeckView.stack: Image {
-            // (On the display's pixels, as the picture draws a piece between its own.)
-            x: round(one.x * parent.unit / 1phx) * 1phx;
-            y: round(one.y * parent.unit / 1phx) * 1phx;
-            width: 16 * parent.unit;
-            height: self.width;
-            source: one.icon;
-            image-rendering: pixelated;
-        }
-    }
-
     // The deck, and its pointer: as the picture's above, over the whole room.
     if DeckView.shown: Rectangle {
-        for item in DeckView.items: DeckPiece {
-            item: item;
+        DeckLayer {
+            picture-x: picture.x;
+            picture-y: picture.y;
+            picture-width: picture.width;
+            picture-height: picture.height;
+            frame-x: Shell.picture-x;
+            frame-y: Shell.picture-y;
+            unit: Shell.picture-height / max(1, Shell.picture-rows);
             warns: Shell.connection-shown && Shell.connection-warns && Shell.connection-down < 0;
-        }
-        if DeckView.acts && Nav.pad: DeckActs { }
-        // (The battle is over: it is dark under what says so.)
-        if DeckView.end-shade > 0: Rectangle {
-            x: picture.x;
-            y: picture.y;
-            width: picture.width;
-            height: picture.height;
-            background: Theme.inset.with-alpha(DeckView.end-shade * 0.5);
-        }
-        DeckBands {
-            x: picture.x;
-            width: picture.width;
-        }
-        if DeckView.dimming: DimmingBand {
-            x: picture.x;
-            y: DeckView.dimming-y;
-            width: picture.width;
-            height: DeckView.dimming-height;
         }
         TouchArea {
             mouse-cursor: DeckView.hand ? MouseCursor.pointer : MouseCursor.default;
@@ -859,29 +810,7 @@ export component BattleScreen inherits Rectangle {
             }
         }
     }
-    property <length> ax: self.absolute-position.x;
-    property <length> ay: self.absolute-position.y;
-    function place() {
-        DeckView.x = root.ax;
-        DeckView.y = root.ay;
-        DeckView.width = self.width;
-        DeckView.height = self.height;
-    }
-    init => {
-        place();
-    }
-    changed ax => {
-        place();
-    }
-    changed ay => {
-        place();
-    }
-    changed width => {
-        place();
-    }
-    changed height => {
-        place();
-    }
+    DeckRoom { }
 
     // (A phone held sideways: at the foot, right of the pad's MENU, clear of START in the corner.)
     property <bool> overlay: Theme.phone-app && !Theme.phone;

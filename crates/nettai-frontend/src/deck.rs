@@ -33,6 +33,8 @@ const STRIP_GAP: f32 = 8.0;
 const WARNING: f32 = 28.0;
 const OK_SLOT: u8 = 10;
 const SPECIAL_SLOT: u8 = 11;
+/// Upright, how far from the foot the lowest of the cards' buttons is.
+const UNDER_CARDS: f32 = 104.0;
 /// The gauge's full count.
 const FULL: i32 = 0x4000;
 /// The last turn's timer as its time is up, and how long it goes before
@@ -94,6 +96,17 @@ pub enum Shape {
     Upright,
 }
 
+/// Whose cards a room has: the one player's; or, with both consoles on one screen, the left player's or the right one's,
+/// each side's hand in its own part of the room, two short rows of it (upright one under the other). What the two decks
+/// both say (the plates, the strip, the banners) is the left one's to show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Seat {
+    #[default]
+    Alone,
+    Left,
+    Right,
+}
+
 /// The room the deck and the picture have, in the host's units, and
 /// whether it is played by touch (the fight's own buttons are there then).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,6 +115,7 @@ pub struct Room {
     pub width: f32,
     pub height: f32,
     pub touch: bool,
+    pub seat: Seat,
 }
 
 /// What an item is.
@@ -295,6 +309,50 @@ impl Item {
     }
 }
 
+/// A battle whose deck a host draws: one played ([`crate::Player`]), or a
+/// replay's ([`crate::viewer::Viewer`]).
+pub trait Decked {
+    fn battle(&self) -> &Battle;
+
+    /// The deck's items as the battle stands, and their places (none: no
+    /// deck).
+    fn deck_items(&self) -> Vec<Item>;
+
+    /// The chips picked so far as their icons over the player's navi, where
+    /// the fight has them, while the battle is stopped for the custom screen:
+    /// each chip and its icon's top left in the frame's pixels, the first
+    /// picked first (none with no deck). A modifier that folds into the chip
+    /// before it (Atk+10, WhiCapsl) has none, as in the fight. They are the
+    /// player's alone: no other console has them.
+    fn picked_icons(&self) -> Vec<(ChipHandle, f32, f32)>;
+
+    /// The emotion window of side `side` as its frames have it, for the deck's
+    /// plate.
+    fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow>;
+}
+
+/// The chips picked among `items`, for their icons over the navi
+/// ([`Decked::picked_icons`]).
+pub(crate) fn picks(b: &Battle, items: &[Item]) -> Vec<ChipHandle> {
+    if !items.iter().any(|i| i.kind == Kind::Clock && i.on) {
+        return Vec::new();
+    }
+    let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
+    // (A capsule has the place of the chip it is mixed into, which is before it.)
+    picks.sort_by_key(|&(k, _)| k);
+    picks.dedup_by_key(|&mut (k, _)| k);
+    let content = &*b.content;
+    let mut chips: Vec<ChipHandle> = Vec::new();
+    for (_, chip) in picks {
+        // (One that folds into the chip before it has no icon, as it leaves the hand.)
+        let folds = content.chip(chip).modifier.is_some() && !nettai_battle::custom::builder::stays_unfolded(content, chips.last().copied(), chip);
+        if !folds {
+            chips.push(chip);
+        }
+    }
+    chips
+}
+
 /// What was dealt to a slot, kept past the screen for the fight.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Dealt {
@@ -422,8 +480,10 @@ impl Room {
     /// `buttons`: how many are at the cards' end.
     fn places(&self, buttons: usize) -> Places {
         let (w, h) = (self.width, self.height);
+        // (Upright with no pad to press, the cards are at the foot: nothing is under them.)
+        let h = if self.shape == Shape::Upright && !self.touch { h + UNDER_CARDS } else { h };
         let at = Place::new;
-        match self.shape {
+        let places = match self.shape {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
                 let end = if buttons > 0 { 132.0 } else { 0.0 };
@@ -521,7 +581,8 @@ impl Room {
                     banner: dimming.middle_line(64.0),
                 }
             }
-        }
+        };
+        if self.seat == Seat::Alone { places } else { places.shared(self, buttons) }
     }
 
     /// Where the band of a chip that dims goes, down to the field at most.
@@ -605,6 +666,44 @@ impl Room {
 }
 
 impl Places {
+    /// One of the two hands on a screen of both consoles.
+    fn shared(mut self, room: &Room, buttons: usize) -> Places {
+        let right = room.seat == Seat::Right;
+        // The whole's left, its width and its foot, a hand's height, and the width of what is at the cards' end.
+        let (x, w, foot, h, end) = match room.shape {
+            Shape::Wide => ((room.width - 1152.0) / 2.0, 1152.0, room.height - 24.0, 150.0, 92.0),
+            Shape::Sideways => (12.0, room.width - 24.0, room.height - 14.0, 100.0, 66.0),
+            Shape::Upright => (16.0, room.width - 32.0, room.height, 156.0, 76.0),
+        };
+        let gap = 7.0;
+        let between = if room.shape == Shape::Upright { 12.0 } else { 20.0 };
+        let (x, y, w) = match room.shape {
+            Shape::Upright => (x, foot - h - if right { 0.0 } else { h + between }, w),
+            _ => (x + if right { (w + between) / 2.0 } else { 0.0 }, foot - h, (w - between) / 2.0),
+        };
+        let at = |k: f32, y: f32, h: f32| Place::new(x + w - end * k - gap * (k - 1.0), y, end, h);
+        let half = (h - gap) / 2.0;
+        self.ok = at(1.0, y, h);
+        self.column = [at(2.0, y + half + gap, half), at(2.0, y, half)];
+        self.alone = at(2.0, y, h);
+        let taken = if room.shape == Shape::Upright {
+            // (Narrow: the buttons are over OK.)
+            let low = (half - 5.0) / 2.0;
+            self.ok = at(1.0, y + half + gap, half);
+            self.column = [at(1.0, y + low + 5.0, low), at(1.0, y, low)];
+            self.alone = at(1.0, y, half);
+            1.0
+        } else if buttons > 0 {
+            2.0
+        } else {
+            1.0
+        };
+        self.cards = Place::new(x, y, w - (end + gap) * taken, h);
+        (self.gap, self.rows) = (5.0, 2);
+        self.description = Place::new(x, y - 96.0, w, 88.0);
+        self
+    }
+
     /// The fight's: the cards' area is the queue's, beside the pad where there
     /// is one there; upright the pad and what is pressed beside it have the
     /// room of the cards' second row. By touch each is where the host's pad of
@@ -614,6 +713,17 @@ impl Places {
     fn in_fight(mut self, room: &Room) -> Places {
         let (w, h) = (room.width, room.height);
         match room.shape {
+            // (A row, at the foot.)
+            _ if room.seat != Seat::Alone => {
+                let row = (self.cards.h - self.gap) / 2.0;
+                (self.cards.y, self.cards.h) = (self.cards.bottom() - row, row);
+                self.custom = Place::new(self.strip.middle().0 - 66.0, self.strip.bottom(), 132.0, TAB);
+            }
+            // (Watched, the next chip is under the queue, as wide as OK is.)
+            Shape::Upright if !room.touch => {
+                self.cards.h = 112.0;
+                self.custom = self.column[0];
+            }
             Shape::Upright => {
                 let m = self.cards.x;
                 self.cards.h = 112.0;
@@ -667,6 +777,11 @@ impl Places {
 impl Deck {
     pub fn new(room: Room) -> Deck {
         Deck { room, dealt: Default::default(), shuffles: false, picks: [None; 6], hand_of: Default::default(), ended: 0, cuts_in: None, joypad: Joypad::new(0), mode: Mode::Battle, latched: Keys::empty(), last: Keys::empty(), on_tab: false, hides: false, moved: false, reads: None, left: 0, breath: Default::default() }
+    }
+
+    /// It as it is, in another room.
+    pub fn in_room(self, room: Room) -> Deck {
+        Deck { room, ..self }
     }
 
     /// Another round: nothing dealt.
@@ -851,7 +966,8 @@ impl Deck {
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
         // (Upright the button is clear of a banner.)
         let covered = bare || (says.is_some() || decided) && self.room.shape != Shape::Upright;
-        if p.is_none() && !covered && (ready || !self.room.tabbed()) {
+        // (On a screen of both, nobody's to press.)
+        if p.is_none() && !covered && (ready || !self.room.tabbed()) && self.room.seat == Seat::Alone {
             out.push(Item { keys: if ready { Keys::L } else { Keys::empty() }, dim: !ready, ..Item::new(Kind::Custom, places.custom) });
         }
         // (The count goes up as a custom screen opens: before the first it is

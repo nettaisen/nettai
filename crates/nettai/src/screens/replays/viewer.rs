@@ -36,14 +36,17 @@ use super::export::game_for_thread;
 use super::indexing::{Indexing, Taken};
 use super::thumbnails::{Bucket, Thumbnails};
 use super::{clock, name, played};
+use crate::battle::deck::DeckState;
+use crate::battle::party::PartyState;
 use crate::nav::Key;
 use crate::shell::Shell;
 use crate::sound::Cue;
 use crate::stage::Surface;
 use nettai_match::Side;
+use nettai_frontend::deck::{Room, Seat, Shape};
 use nettai_frontend::player::{FRAME_RATE, TICK_SECONDS, tick_at, time_of};
 use nettai_frontend::viewer::{KEYFRAME_EVERY, ROUND_START_GRACE, Speed, Viewer};
-use nettai_ui::{PickMark, ReplaysView};
+use nettai_ui::{OtherDeck, PickMark, ReplaysView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -88,6 +91,9 @@ const SPEED_WORDS: [&str; 4] = ["½×", "1×", "2×", "4×"];
 /// The other console's picture is a whole multiple of the frame about this part of the shown one's width (a
 /// third), at least the frame itself, in the display's pixels.
 const INSET_PART: f32 = 3.0;
+
+/// The room of the deck in the other console's picture, in its own units: the frame's shape.
+const INSET_ROOM: Room = Room { shape: Shape::Wide, width: 1200.0, height: 800.0, touch: false, seat: Seat::Alone };
 
 /// How far the other console's picture is in from the shown one's bottom right corner, in the game's pixels.
 const INSET_MARGIN: f32 = 4.0;
@@ -212,6 +218,14 @@ pub struct Watching {
     ended: Option<Instant>,
     /// The bar's previews, from the first hover over it.
     thumbs: Option<Thumbnails>,
+    /// The battle deck round the picture, where the battle style has one: what the window keeps of it and of the party on
+    /// it, and what its pictures are of.
+    deck: DeckState,
+    party: PartyState,
+    /// The other console's, in its small picture.
+    other_deck: DeckState,
+    other_party: PartyState,
+    kit: Option<std::rc::Rc<crate::builds::Kit>>,
     /// The game as the replay plays it, where it isn't the game's own: other content of it (the revision the
     /// replay was made on, `Games::other_ready`).
     ready: Option<std::rc::Rc<crate::games::Ready>>,
@@ -224,7 +238,9 @@ impl Watching {
         if let Some(speed) = std::env::var("NETTAI_REPLAY_SPEED").ok().and_then(|s| ["half", "1", "2", "4"].iter().position(|name| *name == s)) {
             viewer.set_speed(Speed::ALL[speed]);
         }
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, ready }
+        // (A party's partners are in the game's own picture; with the deck, they are the deck's.)
+        viewer.set_partners(true);
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -398,6 +414,58 @@ impl Watching {
     fn landed(&mut self) {
         self.queue.clear();
         self.surface.stale = true;
+        self.deck.jump();
+        self.other_deck.jump();
+    }
+
+    /// Whether the battle deck is round the picture, which the controls are over.
+    pub fn decked(&self) -> bool {
+        self.viewer.deck_room().is_some()
+    }
+
+    /// The deck's room, where the side shown is shown with its deck (with both on one screen, the left one's of the two):
+    /// not on an upright phone whose page has the export's options under the picture.
+    fn deck_room(&self, shell: &Shell) -> Option<Room> {
+        let ui = shell.ui();
+        let exporting = shell.scale.phone && ui.global::<ReplaysView>().get_exporting();
+        let seat = if self.viewer.both() { Seat::Left } else { Seat::Alone };
+        shell.watched_room().filter(|_| !exporting).map(|room| Room { seat, ..room })
+    }
+
+    /// What the decks' pictures are of.
+    fn kit(&mut self, shell: &Shell) -> Option<std::rc::Rc<crate::builds::Kit>> {
+        if self.kit.is_none() {
+            self.kit = self.ready_in(shell).zip(shell.game()).and_then(|(ready, game)| crate::builds::kit_of(game, &ready));
+        }
+        self.kit.clone()
+    }
+
+    /// The deck as the tick shown has it, round the picture; or put away.
+    fn show_deck(&mut self, shell: &mut Shell, now: Instant) {
+        let Some(room) = self.viewer.deck_room() else { return self.hide_deck(shell) };
+        let Some(kit) = self.kit(shell) else { return };
+        let side = self.viewer.view();
+        shell.show_watched(&mut self.deck, &mut self.party, &mut *self.viewer, side, &kit, room, now);
+        if room.seat == Seat::Alone {
+            return;
+        }
+        let beside = Room { seat: Seat::Right, ..room };
+        self.viewer.set_other_deck(Some(beside));
+        let Watching { viewer, other_deck, other_party, .. } = self;
+        viewer.from_other_side(|viewer| shell.show_watched_other(other_deck, other_party, viewer, side ^ 1, &kit, beside, None, now));
+    }
+
+    /// The deck is put away: the viewer goes, or shows the game's own picture.
+    pub fn hide_deck(&mut self, shell: &mut Shell) {
+        shell.hide_watched(&mut self.deck);
+        self.party = PartyState::default();
+        self.hide_other_deck(shell);
+    }
+
+    /// The other console's deck is put away.
+    fn hide_other_deck(&mut self, shell: &Shell) {
+        self.other_deck.hide(&shell.ui().global::<OtherDeck>(), &mut Default::default());
+        self.other_party = PartyState::default();
     }
 
     /// Play, or pause; from the end, play again from the start.
@@ -596,7 +664,6 @@ impl Watching {
 
     fn show_overlays(&self, view: &ReplaysView) {
         view.set_inputs(self.overlays.inputs);
-        view.set_inset_on(self.overlays.inset);
     }
 
     /// Show both builds, or put them away (a match whose setups weren't open: refused).
@@ -778,22 +845,37 @@ impl Watching {
         self.viewer.take_samples(&mut self.queue);
         self.measure_sound(had);
         self.hand_sound(shell, elapsed, playing);
+        let room = self.deck_room(shell);
+        if room != self.viewer.deck_room() {
+            self.viewer.set_deck(room);
+            self.surface.stale = true;
+        }
         let Watching { viewer, surface, inset, .. } = self;
         let (stale, began) = (surface.stale, Instant::now());
         // (The other console's picture is of the same tick: out of date when this one is.)
         inset.stale |= stale;
-        shell.show_surface(surface, true, |size, buffer, width, height| {
+        shell.show_surface(surface, true, room, |size, buffer, width, height| {
             viewer.renderer().size = size;
             viewer.present(buffer, width, height)
         });
-        if self.overlays.inset {
-            self.show_inset(shell);
+        // (With both consoles' decks on one screen there is nothing more to see in the other's own picture.)
+        let beside = room.is_some_and(|room| room.seat == Seat::Left);
+        let ui = shell.ui();
+        ui.global::<ReplaysView>().set_inset_on(self.overlays.inset && !beside);
+        ui.global::<ReplaysView>().set_beside(beside);
+        if self.overlays.inset && !beside {
+            self.show_inset(shell, now);
+        } else if !beside {
+            self.hide_other_deck(shell);
         }
         if let (Some(s), true) = (self.stats.as_mut(), stale) {
             add(&mut s.pictures, began.elapsed());
         }
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
+        if shell.drawing {
+            self.show_deck(shell, now);
+        }
         self.show_held(&view);
         self.tell(&view);
         if let Some(image) = self.thumbs.as_mut().and_then(|t| t.frame(now)) {
@@ -805,13 +887,19 @@ impl Watching {
 
     /// The other console's picture, small in the shown one's bottom right corner: a whole multiple of the frame
     /// about a third of its width, a few of the game's pixels in from its corner, on the display's pixels.
-    fn show_inset(&mut self, shell: &mut Shell) {
+    fn show_inset(&mut self, shell: &mut Shell, now: Instant) {
         let Some(fit) = self.surface.fit() else { return };
         let multiple = ((fit.scale as f32 / INSET_PART).round() as u32).max(1);
         let other = self.viewer.view() ^ 1;
+        // (In the battle's style, as the shown one is.)
+        let room = shell.settings.style().deck().then_some(INSET_ROOM);
+        if room != self.viewer.other_deck_room() {
+            self.viewer.set_other_deck(room);
+            self.inset.stale = true;
+        }
         let viewer = &mut self.viewer;
-        // (The original's 240 columns: the shown console's frame is drawn as wide again after it.)
-        let Some((image, width, height)) = shell.show_inset(&mut self.inset, multiple, |size, buffer, w, h| {
+        // (Its own columns and rows: the shown console's frame is drawn as large again after it.)
+        let Some(crate::battle::Inset { image, width, height, picture: at, unit }) = shell.show_inset(&mut self.inset, multiple, room, |size, buffer, w, h| {
             let shown = std::mem::replace(&mut viewer.renderer().size, size);
             viewer.present_view(other, buffer, w, h);
             viewer.renderer().size = shown;
@@ -824,10 +912,29 @@ impl Watching {
             view.set_inset(image);
         }
         let margin = INSET_MARGIN * fit.scale as f32 / ui.window().scale_factor();
-        view.set_inset_x(picture.get_picture_x() + picture.get_picture_width() - width - margin);
-        view.set_inset_y(picture.get_picture_y() + picture.get_picture_height() - height - margin);
+        let (right, foot) = match self.viewer.deck_room() {
+            // (Over the deck's cards.)
+            Some(room) => {
+                let deck = ui.global::<nettai_ui::DeckView>();
+                (deck.get_x() - picture.get_picture_room_x() + room.width - room.corner().0, deck.get_y() - picture.get_picture_room_y() + room.foot().0)
+            }
+            None => (picture.get_picture_x() + picture.get_picture_width() - margin, picture.get_picture_y() + picture.get_picture_height()),
+        };
+        view.set_inset_x(right - width);
+        view.set_inset_y(foot - margin - height);
         view.set_inset_width(width);
         view.set_inset_height(height);
+        view.set_inset_picture_x(at.x);
+        view.set_inset_picture_y(at.y);
+        view.set_inset_picture_width(at.w);
+        view.set_inset_picture_height(at.h);
+        view.set_inset_unit(unit);
+        let (Some(room), Some(kit)) = (room, self.kit(shell)) else { return self.hide_other_deck(shell) };
+        let deck = ui.global::<OtherDeck>();
+        deck.set_width(room.width);
+        deck.set_height(room.height);
+        let Watching { viewer, other_deck, other_party, .. } = self;
+        viewer.from_other_side(|viewer| shell.show_watched_other(other_deck, other_party, viewer, other, &kit, room, Some(width), now));
     }
 
     /// The input display's buttons: each side's as the tick shown holds them (the battle's own, as Practice's

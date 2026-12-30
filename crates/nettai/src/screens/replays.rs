@@ -912,7 +912,9 @@ impl Replays {
         if let Some(speed) = speed {
             watching.set_speed(speed);
         }
-        self.watching = Some(watching);
+        if let Some(mut before) = self.watching.replace(watching) {
+            before.hide_deck(shell);
+        }
         self.woke = (hidden != Some(true)).then(Instant::now);
         // (`show` sets the viewer's view.)
         shell.refresh();
@@ -920,7 +922,8 @@ impl Replays {
 
     /// Leave the viewer for the list.
     fn stop_watching(&mut self, shell: &mut Shell) {
-        let Some(w) = self.watching.take() else { return };
+        let Some(mut w) = self.watching.take() else { return };
+        w.hide_deck(shell);
         if std::mem::take(&mut self.moving) {
             shell.drop_cards(false);
         }
@@ -1465,7 +1468,9 @@ impl Replays {
         let open = w.builds_shown() || self.export.is_some() || self.up_next || shell.picker_open();
         let ended = w.ended();
         let follows = self.moving || self.queued && ended && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
-        let shown = shell.scale.phone || lately || !(w.playing() || follows) || shell.nav.grabbed() || open;
+        // (Paused, the deck's cards are to be seen: the controls are over them.)
+        let watched = w.playing() || follows || w.decked() && !ended;
+        let shown = shell.scale.phone || lately || !watched || shell.nav.grabbed() || open;
         if self.hud != Some(shown) {
             self.hud = Some(shown);
             shell.ui().global::<ReplaysView>().set_hud(shown);
