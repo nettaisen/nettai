@@ -209,6 +209,9 @@ pub struct Watching {
     /// The match's two sides, where its builds may be shown; and whether they are.
     sides: Option<Box<[Side; 2]>>,
     builds: bool,
+    /// Their key is held, and they show while it is.
+    builds_held: bool,
+    peeking: bool,
     /// What else is on over the picture; the other console's picture (its own image); and the buttons the
     /// input display was last told each side holds.
     overlays: Overlays,
@@ -245,7 +248,7 @@ impl Watching {
         }
         // (A party's partners are in the game's own picture; with the deck, they are the deck's.)
         viewer.set_partners(true);
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, opened: Instant::now(), clock: Duration::ZERO, posters: Posters::default(), ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, opened: Instant::now(), clock: Duration::ZERO, posters: Posters::default(), ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -354,6 +357,8 @@ impl Watching {
         let when = played(&shell.i18n, self.viewer.info().when);
         view.set_when(format!("{} · {}", when.full, when.time).into());
         view.set_builds_open(self.sides.is_some());
+        view.set_builds_key(shell.bindings.key_cap(crate::input::Acts::BUILDS).into());
+        view.set_builds_pad(shell.bindings.pad_face(crate::input::Acts::BUILDS));
         if self.builds {
             self.show_builds(shell);
         }
@@ -694,6 +699,7 @@ impl Watching {
             return shell.sound.play(Cue::Refused);
         }
         self.builds = !self.builds;
+        self.peeking = false;
         if self.builds {
             self.show_builds(shell);
             Posters::to_top(shell);
@@ -704,9 +710,23 @@ impl Watching {
         shell.ui().global::<ReplaysView>().set_builds_shown(self.builds);
     }
 
+    /// Both builds' key is `held`, as in a match (Tab, Select on a pad): they show while it is. Shown already, they stay.
+    pub fn hold_builds(&mut self, shell: &mut Shell, held: bool) {
+        if held == std::mem::replace(&mut self.builds_held, held) {
+            return;
+        }
+        if held && !self.builds {
+            self.toggle_builds(shell);
+            self.peeking = self.builds;
+        } else if !held && self.peeking {
+            self.hide_builds(shell);
+        }
+    }
+
     /// Put both builds away. True if they were shown.
     pub fn hide_builds(&mut self, shell: &mut Shell) -> bool {
         let was = std::mem::take(&mut self.builds);
+        self.peeking = false;
         if was {
             shell.nav.close(BUILDS);
             shell.ui().global::<ReplaysView>().set_builds_shown(false);

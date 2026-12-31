@@ -43,7 +43,7 @@ use super::builds::editor;
 use crate::control::{ControlExt, Part};
 use crate::battle::{BattleEvent, BattleStart, Play};
 use crate::errors::UserError;
-use crate::input::{Action, KeyPress};
+use crate::input::{Action, Acts, KeyPress};
 use crate::lang::I18n;
 use crate::nav::{Key, Rect};
 use crate::builds::cast::Artist;
@@ -2054,17 +2054,6 @@ impl Screen for Replays {
         true
     }
 
-    fn button(&mut self, shell: &mut Shell, button: anypad::Button) -> bool {
-        // Select shows both builds, or puts them away.
-        match &mut self.watching {
-            Some(w) if !self.up_next && button == anypad::Button::Back => {
-                w.toggle_builds(shell);
-                true
-            }
-            _ => false,
-        }
-    }
-
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
         // (The viewer's are `claim`'s.)
         if self.up_next || self.watching.is_some() || self.asking.is_some() {
@@ -2239,6 +2228,9 @@ impl Screen for Replays {
             return;
         }
         if let Some(w) = &mut self.watching {
+            // (In the export mode Tab moves the focus.)
+            let builds = (shell.keys.held | shell.pad.held(&shell.bindings)).contains(Acts::BUILDS);
+            w.hold_builds(shell, builds && self.export.is_none() && !self.up_next && shell.dialog.is_none());
             if shell.drawing { w.frame(shell, now) } else { w.rest(shell) }
             // The engine stopped short of the replay's end (as it played, or at a frame stepped or sought to):
             // the replay ends there, and the player is told so over the list.

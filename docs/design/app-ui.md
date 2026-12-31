@@ -1753,7 +1753,7 @@ Each is settled unless the user changes it.
        queue's next, as before); B, I and P as before; E the export mode (as E on the list); Esc back (the builds put
        away first, then to the list). Tab and the pages do nothing.
      - *The pad:* the D-pad's Left and Right seek and its Up and Down change the speed; A and the north button play
-       and pause; the shoulders go a round; START opens the ⋯ menu; Select shows both builds; B goes back.
+       and pause; the shoulders go a round; START opens the ⋯ menu; Select held shows both builds (Tab too: 2026-12-30); B goes back.
      - *What opens over it* has keys of its own, as before: the ⋯ menu and the speeds', the popup up next, a dialog,
        each with the cursor on it, Esc closing it.
      - *The export mode* is a form, and keeps one: its controls (SET START HERE, SET END HERE, the Range, CANCEL,

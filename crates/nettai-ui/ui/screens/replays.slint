@@ -132,6 +132,9 @@ export global ReplaysView {
     // Both builds may be shown (the match's setups were open), and are: the console shown's player's at the
     // left, the other's at the right.
     in property <bool> builds-open;
+    // What they show by while it is held, as the player's bindings have it (Tab, the pad's Select).
+    in property <string> builds-key;
+    in property <PadButton> builds-pad;
     in property <bool> builds-shown;
     // The input display is on (both players' buttons over the picture: the console shown's player's over the
     // other's), and the buttons each holds (the GBA's bits).
@@ -1658,7 +1661,7 @@ component ViewerPage inherits Rectangle {
         back: I18n.upper(@tr("Replays"));
         status: @tr("{n} round" | "{n} rounds" % ReplaysView.rounds);
         // (The viewer's keys are its own, none moving a focus (docs/design/app-ui.md §2.100): the arrows seek, M and
-        // START open the ⋯ menu, B and Select show both builds where they may be. In the export mode the brackets
+        // START open the ⋯ menu, Tab and Select show both builds where they may be, while they are held (B keeps them). In the export mode the brackets
         // and the shoulders set the range's ends, and Back leaves the mode.)
         hints: ReplaysView.exporting ? [
             { key: "Space", pad: PadButton.north, text: @tr("Play or pause") },
@@ -1671,7 +1674,7 @@ component ViewerPage inherits Rectangle {
             { key: "←", key2: "→", pad: PadButton.move, text: @tr("Seek") },
             { key: ",", key2: ".", text: @tr("Step a frame") },
             { key: "[", key2: "]", pad: PadButton.shoulders, text: @tr("Previous or next round") },
-            { key: "B", pad: PadButton.select, text: @tr("Builds") },
+            { key: ReplaysView.builds-key, pad: ReplaysView.builds-pad, text: @tr("Builds") },
             { key: "M", pad: PadButton.start, text: @tr("Menu") },
             { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         ] : [

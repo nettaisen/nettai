@@ -585,9 +585,10 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 1))));
     shot(add, "viewer-other-side", Pair::None, Also::Nothing);
     // Both builds (the match's setups were open), the other console's player's at the left.
-    add(SETTLE, key(KeyCode::KeyB, 1));
+    // They show while Tab is held.
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held.insert(crate::input::Acts::BUILDS)));
     shot(add, "viewer-builds", Pair::None, Also::Nothing);
-    add(SETTLE, act(Action::Back));
+    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held.remove(crate::input::Acts::BUILDS)));
     // The input display and the other console's picture in the corner (I and P), on together, then off.
     add(SETTLE, key(KeyCode::KeyI, 1));
     add(SETTLE, key(KeyCode::KeyP, 1));

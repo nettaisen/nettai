@@ -4046,12 +4046,12 @@ screen runs the ticks due, presents the picture into the window's texture if one
   `NETTAI_WINDOW_PROBE=hide:20:12`: the timer ran one frame, then nothing for the 12 seconds, and the replay went
   on from the tick it was at, its stretches as loud as without the hiding. The app is kept awake
   (`Shell::stay_awake`) while a replay plays in a window that is drawn, and while a video is being made.
-- *The builds.* Where the match's setups were open, BUILDS (the ⋯ menu, checked while they are shown; B, or
-  Select on a pad) shows both over the picture's sides, as a match shows them
-  (`BuildPair`, §8), the console shown's player's at the left in red, the other's at the right in blue (the
+- *The builds.* Where the match's setups were open, holding Tab (Select on a pad) shows both as in a match
+  (`Watching::hold_builds`, by the key bound to them), and BUILDS (the ⋯ menu, checked while they are shown) and B
+  until they are put away: over the picture's sides (`BuildPair`, §8), the console shown's player's at the left in red, the other's at the right in blue (the
   colors of their sides of the picture), YOU over the name of the side that recorded it and OPPONENT over the
   other's, each name the player's (a replay holds no build's). While they show, Up and Down, the pages, Home and End
-  scroll them, both together (`Replays::claim`); a press on them or between them, BUILDS, B, Select or Esc puts them
+  scroll them, both together (`Replays::claim`); a press on them or between them, BUILDS, B or Esc puts them
   away. The replay goes on under them, and its other keys still work. On a desktop they cover neither the transport, the
   header nor the footer (docs/design/app-ui.md §2.95): they end 12 over the transport (`ViewerBuilds::foot`: the page's
   body ends 24 over the footer, the transport 108 tall at its foot; in the export mode 12 over its options, 120 higher).
