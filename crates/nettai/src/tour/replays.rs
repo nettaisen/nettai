@@ -6,7 +6,7 @@
 //!
 //! The pass has replays of its own, made here the first time through (`crate::replays::folder` is the pass's
 //! folder while it runs): three sets of the selected game played by themselves and recorded, written again
-//! under other names, days and kinds of match, with a few files that don't read beside them. So its pictures
+//! under other names and days, with a few files that don't read beside them. So its pictures
 //! don't depend on what the player has recorded.
 //!
 //! A delete is carried out too, of a file made for it; `replays.txt` in the pass's folder says whether the file
@@ -24,7 +24,7 @@ use crate::shell::{App, Shell};
 use nettai_battle::Content;
 use nettai_battle::battle::mode;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent, bot_tick};
-use nettai_frontend::replay::{Info, MatchKind, Recorder, Replay};
+use nettai_frontend::replay::{Info, Recorder, Replay};
 use nettai_frontend::session::Session;
 use nettai_ui::{AppWindow, ReplaysView, Theme};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
@@ -72,7 +72,7 @@ pub(crate) fn record_match(content: &Arc<Content>, m: &nettai_match::Match, seed
     let sink = Sink::default();
     let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
     let mut s = Session::new(Box::new(LivePlayer::against(nettai_match::Set::of(content, m, seed), opponent, seed as u64)));
-    s.record(Recorder::new(Box::new(sink.clone()), content, m, &Info::of(MatchKind::Offline, 0))?)?;
+    s.record(Recorder::new(Box::new(sink.clone()), content, m, &Info::of(0))?)?;
     // (The left navi's own presses: a direction, the buster and a chip now and then, from the seed.)
     let (mut random, mut held) = (seed as u64 | 1, nettai_battle::input::Keys::empty());
     while s.ticks < most {
@@ -125,33 +125,33 @@ pub(super) fn make(shell: &Shell, dir: &Path) -> Result<(), String> {
         let file = nettai_files::File::options().write(true).open(&path).map_err(|e| e.to_string())?;
         file.set_modified(web_time::UNIX_EPOCH + std::time::Duration::from_secs(when)).map_err(|e| e.to_string())
     };
-    // (Which set, the side that recorded, the other player, when, online, open setups, cut after this part.)
+    // (Which set, the side that recorded, the other player, when, open setups, cut after this part.)
     let me = shell.settings.name.clone();
-    let listed: [(usize, u8, &str, (u32, u32, u32), bool, bool, Option<f32>); 15] = [
-        (0, 0, "weenie", (11, 21, 42), true, true, None),
-        (1, 1, "weenie", (11, 21, 30), true, true, None),
-        (2, 0, "", (11, 20, 58), false, true, None),
-        (0, 1, "moosh", (10, 23, 15), true, false, None),
-        (1, 0, "moosh", (10, 22, 51), true, true, Some(0.45)),
-        (2, 1, "", (9, 19, 4), false, true, None),
-        (0, 0, "playerwithalongname", (8, 21, 20), true, true, None),
-        (1, 1, "playerwithalongname", (8, 21, 2), true, true, None),
-        (2, 0, "weenie", (7, 22, 10), true, true, None),
-        (0, 1, "weenie", (7, 21, 48), true, true, None),
-        (1, 0, "ネットバトラー", (6, 20, 15), true, true, None),
-        (2, 1, "moosh", (5, 19, 30), true, true, None),
-        (0, 0, "weenie", (4, 23, 1), true, true, None),
-        (1, 1, "zed", (3, 18, 44), true, true, None),
-        (2, 0, "zed", (2, 12, 5), true, true, None),
+    let listed: [(usize, u8, &str, (u32, u32, u32), bool, Option<f32>); 15] = [
+        (0, 0, "weenie", (11, 21, 42), true, None),
+        (1, 1, "weenie", (11, 21, 30), true, None),
+        (2, 0, "", (11, 20, 58), true, None),
+        (0, 1, "moosh", (10, 23, 15), false, None),
+        (1, 0, "moosh", (10, 22, 51), true, Some(0.45)),
+        (2, 1, "", (9, 19, 4), true, None),
+        (0, 0, "playerwithalongname", (8, 21, 20), true, None),
+        (1, 1, "playerwithalongname", (8, 21, 2), true, None),
+        (2, 0, "weenie", (7, 22, 10), true, None),
+        (0, 1, "weenie", (7, 21, 48), true, None),
+        (1, 0, "ネットバトラー", (6, 20, 15), true, None),
+        (2, 1, "moosh", (5, 19, 30), true, None),
+        (0, 0, "weenie", (4, 23, 1), true, None),
+        (1, 1, "zed", (3, 18, 44), true, None),
+        (2, 0, "zed", (2, 12, 5), true, None),
     ];
-    for (i, (set, side, other, (day, hour, minute), online, open_setups, cut)) in listed.into_iter().enumerate() {
+    for (i, (set, side, other, (day, hour, minute), open_setups, cut)) in listed.into_iter().enumerate() {
         let replay = &sets[set];
         let when = october(day, hour, minute);
         let mut names = [me.clone(), other.to_string()];
         if side == 1 {
             names.swap(0, 1);
         }
-        let info = Info { when, side, kind: if online { MatchKind::Online } else { MatchKind::Offline }, open_setups, names };
+        let info = Info { when, side, open_setups, names };
         let ticks = cut.map(|part| (replay.ticks.len() as f32 * part) as usize);
         save(&format!("{i:02}.nettaireplay"), &written(replay, &info, ticks), when)?;
     }
@@ -160,7 +160,7 @@ pub(super) fn make(shell: &Shell, dir: &Path) -> Result<(), String> {
     let mut other = sets[0].clone();
     other.head.content = "999.0.0".into();
     let when = october(9, 12, 0);
-    save("other.nettaireplay", &written(&other, &Info { when, names: [me, "weenie".into()], ..Info::of(MatchKind::Online, 0) }, None), when)?;
+    save("other.nettaireplay", &written(&other, &Info { when, names: [me, "weenie".into()], ..Info::of(0) }, None), when)?;
     save("notes.nettaireplay", b"not a replay", october(1, 8, 0))?;
     nettai_files::write(dir.join("made"), b"").map_err(|e| e.to_string())
 }
@@ -452,9 +452,6 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, until(|view| view.get_still()));
     shot(add, "replays-search", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.edit(shell, Control::Search, 0, "", true))));
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 1))));
-    shot(add, "replays-online", Pair::None, Also::Nothing);
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Kind, 0, 0))));
     // A replay and a file that is none, dropped together: the replay kept and selected, far down the list by its day
     // (once: another pass finds it there), and the other said over it.
     add(
@@ -796,7 +793,7 @@ mod tests {
         let _ = nettai_files::remove_dir_all(&dir);
         nettai_files::create_dir_all(&dir).unwrap();
         let replay = record(&content, "exe6", 7, 900).unwrap();
-        let info = |when: u64, side: u8| Info { when, names: ["Lan".into(), "Chaud".into()], ..Info::of(MatchKind::Online, side) };
+        let info = |when: u64, side: u8| Info { when, names: ["Lan".into(), "Chaud".into()], ..Info::of(side) };
         let mut other = replay.clone();
         other.head.content = "999.0.0".into();
         nettai_files::write(dir.join("first.nettaireplay"), written(&replay, &info(100, 0), None)).unwrap();
@@ -911,7 +908,7 @@ mod tests {
         let mut library = Library::default();
         for seed in [7, 8, 9] {
             let replay = record(&content, "exe6", seed, 12_000).unwrap();
-            nettai_files::write(out.join(format!("{seed}.nettaireplay")), written(&replay, &Info { when: seed as u64, ..Info::of(MatchKind::Online, 0) }, None)).unwrap();
+            nettai_files::write(out.join(format!("{seed}.nettaireplay")), written(&replay, &Info { when: seed as u64, ..Info::of(0) }, None)).unwrap();
         }
         library.list(&out);
         wait(&mut library, |found| found.iter().any(|f| matches!(f, Found::Listed)));
@@ -964,12 +961,12 @@ mod tests {
         let _ = nettai_files::remove_dir_all(&dir);
         nettai_files::create_dir_all(&dir).unwrap();
         let replay = record(&content, "exe6", 7, 60).unwrap();
-        let bytes = written(&replay, &Info { when: 100, ..Info::of(MatchKind::Online, 0) }, None);
+        let bytes = written(&replay, &Info { when: 100, ..Info::of(0) }, None);
         let mut damaged = bytes.clone();
         damaged.push(0xE0);
         let mut other_game = replay.clone();
         other_game.head.game = "exe5".into();
-        let mut other_damaged = written(&other_game, &Info { when: 100, ..Info::of(MatchKind::Online, 0) }, None);
+        let mut other_damaged = written(&other_game, &Info { when: 100, ..Info::of(0) }, None);
         other_damaged.push(0xE0);
         nettai_files::write(dir.join("damaged.nettaireplay"), &damaged).unwrap();
         nettai_files::write(dir.join("other.nettaireplay"), &other_damaged).unwrap();

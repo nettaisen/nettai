@@ -8,7 +8,7 @@
 use crate::driver::LivePlayer;
 pub use crate::driver::short_set;
 use crate::game::Graphics;
-use crate::replay::{Info, MatchKind, Recorder, Replay};
+use crate::replay::{Info, Recorder, Replay};
 use crate::session::Session;
 use nettai_audio::BattleAudio;
 use nettai_battle::content::Content;
@@ -61,7 +61,7 @@ pub fn recorded_with(content: &Arc<Content>, game: &str, seed: u32, mut also: im
 pub fn recorded_match(content: &Arc<Content>, m: &nettai_match::Match, seed: u32, most: u32, mut plays: impl FnMut(&nettai_battle::Battle, u32) -> nettai_battle::PlayerTick) -> (Replay, u64, Option<nettai_battle::BattleResult>) {
     let sink = Shared::default();
     let mut s = Session::new(Box::new(LivePlayer::new(nettai_match::Set::of(content, m, seed))));
-    let info = Info { when: 1_790_000_000, names: ["Lan".into(), String::new()], ..Info::of(MatchKind::Offline, 0) };
+    let info = Info { when: 1_790_000_000, names: ["Lan".into(), String::new()], ..Info::of(0) };
     s.record(Recorder::new(Box::new(sink.clone()), content, m, &info).unwrap()).unwrap();
     while (s.ticks as u32) < most {
         let input = plays(&s.battle, s.ticks as u32);

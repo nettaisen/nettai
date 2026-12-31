@@ -21,9 +21,9 @@
 //! head   := "HEAD", length (u32), engine version (string), game (string),
 //!           content version (string), the first battle's digest before any tick (u64)
 //! info   := "INFO", length (u32), when (u64: unix seconds), the side that
-//!           recorded (a byte: 0, 1), the kind of match (a byte: 0 offline,
-//!           1 online), open setups (a byte: 0 no, 1 yes), the players'
-//!           names by side (two strings)
+//!           recorded (a byte: 0, 1), a byte that says nothing (1), open
+//!           setups (a byte: 0 no, 1 yes), the players' names by side
+//!           (two strings)
 //! match  := "MTCH", length (u32), the match in nettai-match's binary
 //! input  := "TICK", then a record per tick to the end of the file
 //! record := control (a byte), then what its bits announce, in their order:
@@ -185,36 +185,8 @@ impl fmt::Display for Mismatch {
 
 impl std::error::Error for Mismatch {}
 
-/// The kind of match a replay is of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MatchKind {
-    /// Played on one machine: no other player over a network.
-    Offline,
-    /// Played against another player over the network.
-    Online,
-}
-
-impl MatchKind {
-    /// The kind's byte in the info.
-    fn byte(self) -> u8 {
-        match self {
-            MatchKind::Offline => 0,
-            MatchKind::Online => 1,
-        }
-    }
-
-    fn of_byte(b: u8) -> Option<MatchKind> {
-        match b {
-            0 => Some(MatchKind::Offline),
-            1 => Some(MatchKind::Online),
-            _ => None,
-        }
-    }
-}
-
-/// What a replay says about itself besides: when, who recorded it, what
-/// kind of match it was and whether its setups were open, the players'
-/// names. (Nothing of a player's build but what the match holds of it: no
+/// What a replay says about itself besides: when, who recorded it,
+/// whether its setups were open, the players' names. (Nothing of a player's build but what the match holds of it: no
 /// build's name.)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
@@ -223,8 +195,6 @@ pub struct Info {
     /// The side whose player recorded it (0 or 1): the one a viewer is
     /// shown by default.
     pub side: u8,
-    /// The kind of match it was.
-    pub kind: MatchKind,
     /// The match was played with open setups: each player could be shown
     /// the other's, and so may a viewer of the replay. Where they weren't,
     /// neither player was shown the other's, and a viewer isn't shown
@@ -236,11 +206,11 @@ pub struct Info {
 }
 
 impl Info {
-    /// The info of a match of `kind` recorded from `side`, with open
+    /// The info of a match recorded from `side`, with open
     /// setups, at no stated time, by players without names: for the rest
     /// to be filled in.
-    pub fn of(kind: MatchKind, side: u8) -> Info {
-        Info { when: 0, side, kind, open_setups: true, names: Default::default() }
+    pub fn of(side: u8) -> Info {
+        Info { when: 0, side, open_setups: true, names: Default::default() }
     }
 }
 
@@ -327,7 +297,8 @@ impl<W: Write> Writer<W> {
         section(&mut b, b"HEAD", &h);
         let mut i = info.when.to_le_bytes().to_vec();
         i.push(info.side);
-        i.push(info.kind.byte());
+        // (It says nothing: a file without it is another format, which would refuse every replay there is.)
+        i.push(1);
         i.push(info.open_setups as u8);
         for name in &info.names {
             string(&mut i, name);
@@ -556,14 +527,13 @@ impl Replay {
         if side > 1 {
             return Err(format!("the info's recording side is {side}, not 0 or 1"));
         }
-        let kind = i.u8()?;
-        let kind = MatchKind::of_byte(kind).ok_or_else(|| format!("the info's kind of match is {kind}, not 0 (offline) or 1 (online)"))?;
+        i.u8()?;
         let open_setups = match i.u8()? {
             0 => false,
             1 => true,
             n => return Err(format!("the info's open setups is {n}, not 0 or 1")),
         };
-        let info = Info { when, side, kind, open_setups, names: [i.string()?, i.string()?] };
+        let info = Info { when, side, open_setups, names: [i.string()?, i.string()?] };
         i.done()?;
         let match_bytes = b.section(b"MTCH", "match")?.rest.to_vec();
         b.what = "input";

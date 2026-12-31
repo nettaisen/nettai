@@ -38,7 +38,7 @@ use nettai_frontend::Player;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent, bot_tick};
 use nettai_frontend::game::{self, Loaded, Options};
 use nettai_frontend::player::time_of;
-use nettai_frontend::replay::{Info, MatchKind, Recorder, Replay, ReplayPlayer};
+use nettai_frontend::replay::{Info, Recorder, Replay, ReplayPlayer};
 use nettai_frontend::session::Session;
 use nettai_frontend::viewer::{BattlePart, ConsoleSound, IndexPart, KEYFRAME_EVERY, Viewer};
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -222,7 +222,7 @@ fn run() -> Result<String, String> {
     let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
     let driver = LivePlayer::against(nettai_match::Set::of(content, &m, seed), opponent, seed as u64);
     let mut s = Session::new(Box::new(driver));
-    s.record(Recorder::new(Box::new(std::io::BufWriter::new(file)), content, &m, &Info::of(MatchKind::Offline, 0))?)?;
+    s.record(Recorder::new(Box::new(std::io::BufWriter::new(file)), content, &m, &Info::of(0))?)?;
     let mut masher = nettai_netplay_masher(seed as u64);
     while s.ticks < ticks {
         let mashed = masher.buttons();

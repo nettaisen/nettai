@@ -23,7 +23,7 @@ use nettai_battle::custom::Layer;
 use nettai_battle::{Battle, BattleResult, PlayerTick, RoundEnd, TickInput};
 use nettai_match::{After, Match, Set};
 // (What a host reads of a replay, without naming nettai-replay.)
-pub use nettai_replay::{End, Info, MatchKind, Mismatch, ReadError, Replay, Tick};
+pub use nettai_replay::{End, Info, Mismatch, ReadError, Replay, Tick};
 use nettai_replay::{Head, Writer};
 
 use crate::driver::{Driver, Place, Step};
@@ -81,7 +81,7 @@ impl Recorder {
     /// match passes the flag on by making the recorder here, and a viewer
     /// reads it back as `Replay::info.open_setups` (`Viewer::info`).
     pub fn of_agreement(out: Box<dyn Write + Send>, content: &Arc<Content>, agreed: &crate::lobby::Agreement, when: u64) -> Result<Recorder, String> {
-        let info = Info { when, side: agreed.side as u8, kind: MatchKind::Online, open_setups: agreed.open_setups(), names: agreed.names.clone() };
+        let info = Info { when, side: agreed.side as u8, open_setups: agreed.open_setups(), names: agreed.names.clone() };
         let m = Match { seed: Some(agreed.seed), ..agreed.m.clone() };
         Recorder::new(out, content, &m, &info)
     }
@@ -458,7 +458,7 @@ pub(crate) mod tests {
             let sink = Shared::default();
             let live = LivePlayer::new(Set::of(content, &m, 7));
             let mut s = Session::new(Box::new(short_set::Scripted { live, winners: winners.to_vec() }));
-            s.record(Recorder::new(Box::new(sink.clone()), content, &m, &Info::of(MatchKind::Offline, 0)).unwrap()).unwrap();
+            s.record(Recorder::new(Box::new(sink.clone()), content, &m, &Info::of(0)).unwrap()).unwrap();
             let mut scores = Vec::new();
             while s.step(nettai_battle::PlayerTick::default()) {
                 assert!(s.ticks < 60_000, "{case}: the set doesn't end ({})", s.driver.position());
@@ -519,7 +519,7 @@ pub(crate) mod tests {
         assert_eq!(content.background_of(played[0]), Some(("exe5", "nebula_area")));
         let sink = Shared::default();
         let mut s = Session::new(Box::new(LivePlayer::new(Set::of(&content, &m, 7))));
-        s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(MatchKind::Offline, 0)).unwrap()).unwrap();
+        s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(0)).unwrap()).unwrap();
         while s.step(short_set::shooter(&s.battle, 0, s.ticks as u32)) {}
         let replay = Replay::read(&sink.bytes()).unwrap();
         let kept = nettai_match::binary::read_match(&content, &replay.match_bytes).unwrap();
@@ -539,7 +539,7 @@ pub(crate) mod tests {
         let m = short_set::of(content, game, 7);
         let sink = Shared::default();
         let mut s = Session::new(Box::new(LivePlayer::new(Set::of(content, &m, 7))));
-        let info = Info { when: 1_790_000_000, names: ["Lan".into(), String::new()], ..Info::of(MatchKind::Offline, 0) };
+        let info = Info { when: 1_790_000_000, names: ["Lan".into(), String::new()], ..Info::of(0) };
         s.record(Recorder::new(Box::new(sink.clone()), content, &m, &info).unwrap()).unwrap();
         while s.step(short_set::shooter(&s.battle, 0, s.ticks as u32)) {}
         assert_eq!(s.result, Some(BattleResult::Won), "{game}");
@@ -627,7 +627,7 @@ pub(crate) mod tests {
             let m = short_set::of(&content, game, 7);
             let sink = Shared::default();
             let mut s = Session::new(Box::new(LivePlayer::new(Set::of(&content, &m, 7)).with_input_delay(3)));
-            s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(MatchKind::Offline, 0)).unwrap()).unwrap();
+            s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(0)).unwrap()).unwrap();
             let mut seen = Vec::new();
             let mut up = 0;
             loop {
@@ -688,7 +688,7 @@ pub(crate) mod tests {
             live.set_opponent(crate::driver::Opponent { in_fight: crate::driver::InFight::SecondPad, ..Default::default() });
             live.set_second_pad(Some(Keys::empty()));
             let mut s = Session::new(Box::new(live));
-            s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(MatchKind::Offline, 0)).unwrap()).unwrap();
+            s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(0)).unwrap()).unwrap();
             let mut seen = Vec::new();
             loop {
                 let tick = s.ticks as u32;
@@ -746,7 +746,7 @@ pub(crate) mod tests {
         }
         let sink = Shared::default();
         let mut s = Session::new(Box::new(LivePlayer::new(Set::of(&content, &m, 11))));
-        s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(MatchKind::Offline, 0)).unwrap()).unwrap();
+        s.record(Recorder::new(Box::new(sink.clone()), &content, &m, &Info::of(0)).unwrap()).unwrap();
         let mut masher = nettai_netplay::standin::Masher::new(11);
         let started = web_time::Instant::now();
         while s.ticks < 60_000 {

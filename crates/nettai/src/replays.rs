@@ -607,12 +607,12 @@ impl Reel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nettai_frontend::replay::{End, MatchKind};
+    use nettai_frontend::replay::End;
 
     /// A replay that says nothing but when it was played.
     fn replay(when: u64) -> Replay {
         let head = nettai_replay::Head { engine: String::new(), game: "a-game".into(), content: String::new(), start: 0 };
-        Replay { head, match_bytes: Vec::new(), info: Info { when, ..Info::of(MatchKind::Online, 0) }, ticks: Vec::new(), end: End::Open }
+        Replay { head, match_bytes: Vec::new(), info: Info { when, ..Info::of(0) }, ticks: Vec::new(), end: End::Open }
     }
 
     /// A replay imported is kept as it was, under its file's name, numbered where that is taken; one the folder has

@@ -3812,8 +3812,7 @@ only where even that doesn't.
 §2.117), each day's first under the day's name: the still with the two who fought over it, their parties behind them (`Artist::draw`, `Place::Tile`), the recorder's at the
 left; under it the opponent (the other player's name; `P1` or `P2` where the replay has none), the length and the rounds as
 the recorder's, in the result's color. The days are CLDR's, by ICU (`I18n::day`, `full_day`, `days_ago`): no catalog
-has a month or a date's pattern. The search is by opponent. The filter
-between All and Online is there only while the game has replays of both kinds. Enter on a row watches it (a click chooses it
+has a month or a date's pattern. The search is by opponent. Enter on a row watches it (a click chooses it
 and no more: WATCH starts it), E (and its menu's EXPORT VIDEO) asks how to
 export it (below), Delete asks once (Cancel focused) and removes the file. No build's name is anywhere: a replay has none.
 

@@ -793,7 +793,7 @@ mod tests {
         // Each one's info is its agreement's: an online match with open
         // setups, recorded from its own side, by the names the lobby had.
         for (side, replay) in [&a, &b].into_iter().enumerate() {
-            let info = nettai_replay::Info { when: 1_790_000_000, side: side as u8, kind: nettai_replay::MatchKind::Online, open_setups: true, names: names[side].clone() };
+            let info = nettai_replay::Info { when: 1_790_000_000, side: side as u8, open_setups: true, names: names[side].clone() };
             assert_eq!(replay.info, info, "side {side}");
         }
         assert_eq!(names[0], names[1]);
@@ -1418,7 +1418,7 @@ mod tests {
         for (side, crate::lobby::Agreement { set, m, .. }) in agreed(&content, &Settings::of_match(&m, nettai_match::testing::rulesets("exe6").preset("unrestricted").unwrap().clone()), m.sides.clone()).into_iter().enumerate() {
             let channel = Rtc(links[side].clone(), Vec::new());
             let mut s = Session::new(Box::new(NetPlayer::new(channel, side, set, no_delay())));
-            let info = nettai_replay::Info::of(nettai_replay::MatchKind::Online, side as u8);
+            let info = nettai_replay::Info::of(side as u8);
             s.record(Recorder::new(Box::new(sinks[side].clone()), &content, &m, &info).unwrap()).unwrap();
             playing.push(s);
         }

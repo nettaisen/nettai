@@ -2815,9 +2815,8 @@ it names them, and another minor version or content refuses it with what differs
 replays folder (docs/app.md §2), and `nettai-tool --match FILE --headless F
 --record set.nettaireplay` a set played headless; in the library,
 `Player::record(Recorder::new(sink, &content, &m, &info)?)` before the first
-tick. The `info` says when, which side recorded, the players' names, the
-kind of match (`MatchKind::Offline` or `Online`) and whether its setups were
-open (`Info::of(kind, side)` is one with the rest left out, its setups
+tick. The `info` says when, which side recorded, the players' names
+and whether its setups were open (`Info::of(side)` is one with the rest left out, its setups
 open: an offline set's, both builds the player's to see). **A netplay
 match's recorder is made of its agreement**, `Recorder::of_agreement(sink,
 &content, &agreement, when)`: the lobby's `Agreement` has the match and its
@@ -2909,7 +2908,7 @@ out)`, `set_language`), and has a transport:
 | | |
 |---|---|
 | `length()`, `duration()` | the replay's ticks and its time, known as it opens (the file's) |
-| `info()` | what the replay says of itself: the names, the kind of match, open setups |
+| `info()` | what the replay says of itself: the names, open setups |
 | `rounds()` | each round's first tick, in order (the file's marks): the bar's marks |
 | `position()`, `time()`, `round()`, `at_end()` | where it is |
 | `seek(tick)`, `seek_time(time)` | go there (past the end: the end) |
@@ -3085,7 +3084,7 @@ file   := "NTRP", format version (string), head, info, match, input
 head   := "HEAD", length (u32), engine version (string), game (string),
           content version (string), the first battle's digest before any tick (u64)
 info   := "INFO", length (u32), when (u64: unix seconds), the side that
-          recorded (a byte), the kind of match (a byte: 0 offline, 1 online),
+          recorded (a byte), a byte that says nothing (1),
           open setups (a byte: 0 no, 1 yes), the players' names by side
           (two strings)
 match  := "MTCH", length (u32), the match in nettai-match's binary

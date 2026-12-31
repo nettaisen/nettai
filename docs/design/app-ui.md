@@ -1858,7 +1858,7 @@ Each is settled unless the user changes it.
        no room for both) and IMPORT, EXPORT, DUPLICATE and DELETE, compact; under it the category's panel the body's
        width, its search on its header line between what the category allows and its quick choices, its items in as
        many columns as fit (a Party page's keys at the left and their programs in one column beside them).
-     - *Replays:* the list at the left (the search and ALL/ONLINE on one row over it; the date with its time, the
+     - *Replays:* the list at the left (the search over it; the date with its time, the
        opponent, the result, the length), the tabs in the header's row (REPLAYS, and QUEUE while the queue holds
        something); the replay's panel beside it, its still three fifths of the panel's width with the facts beside it
        (each fact's word over its value), then WATCH and its arrow, EXPORT VIDEO, and SHOW FILE beside DELETE, each row
@@ -2687,7 +2687,7 @@ DUPLICATE and DELETE.
 
 ### Replays
 - **The tabs:** REPLAYS and QUEUE (§2.91) over the tiles, while the queue holds something.
-- **The list** (§2.117): All, Online (and Training only if training is ever recorded), a search by opponent and IMPORT;
+- **The list** (§2.117): a search by opponent and IMPORT;
   tiles of a still, the length, both faces, the opponent, the time and the rounds, under each day's name; under them, for
   the selected replay, WATCH and its arrow (ADD TO QUEUE, PLAY NEXT: §2.92), EXPORT VIDEO, SHOW FILE and ⋯ (EXPORT REPLAY
   and, apart, DELETE: docs/app.md §16, "Replays in and out"); a right click on a tile opens its menu (WATCH, ADD TO QUEUE,

@@ -59,7 +59,7 @@ use queue::Queue;
 use tiles::Tiles;
 use nettai_battle::BattleResult;
 use nettai_frontend::player::time_of;
-use nettai_frontend::replay::{ENGINE, Info, MatchKind, Outcome};
+use nettai_frontend::replay::{ENGINE, Info, Outcome};
 use nettai_ui::{BattleKind, ButtonKind, DialogButton, ReplayRow, ReplaysView, VersusCard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -288,7 +288,6 @@ pub struct Replays {
     /// The files listed, as places in the library's entries, in the list's order.
     rows: Vec<usize>,
     model: Rc<VecModel<ReplayRow>>,
-    online_only: bool,
     search: String,
     /// The replay shown beside the list.
     selected: Option<PathBuf>,
@@ -606,19 +605,14 @@ impl Replays {
             // The game's replays: those whose head names it. (A file whose head doesn't read names no game: it is
             // listed with every one.)
             let of_game: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].game.as_ref().is_none_or(|g| g == game)).collect();
-            let kind = |i: usize| entries[i].read.as_ref().ok().map(|s| s.info.kind);
-            let kinds = of_game.iter().any(|&i| kind(i) == Some(MatchKind::Online)) && of_game.iter().any(|&i| kind(i) == Some(MatchKind::Offline));
-            self.online_only &= kinds;
-            view.set_kinds(kinds);
-            view.set_kind(self.online_only as i32);
             view.set_count(of_game.len() as i32);
             let needle = self.search.trim().to_lowercase();
             let mut headed: Option<String> = None;
             for i in of_game {
                 let entry = &entries[i];
                 let shown = match &entry.read {
-                    Ok(s) => (!self.online_only || s.info.kind == MatchKind::Online) && (needle.is_empty() || name(&view, &s.info, s.info.side ^ 1).to_lowercase().contains(&needle)),
-                    Err(_) => !self.online_only && needle.is_empty(),
+                    Ok(s) => needle.is_empty() || name(&view, &s.info, s.info.side ^ 1).to_lowercase().contains(&needle),
+                    Err(_) => needle.is_empty(),
                 };
                 if !shown {
                     continue;
@@ -636,7 +630,6 @@ impl Replays {
                 self.rows.push(i);
             }
         } else {
-            view.set_kinds(false);
             view.set_count(0);
         }
         self.library.entries = entries;
@@ -1709,7 +1702,6 @@ impl Replays {
         if let Some((path, game)) = last {
             self.imported = Some(path);
             self.refused = refused.take();
-            self.online_only = false;
             self.search.clear();
             shell.ui().global::<ReplaysView>().set_search(Default::default());
             self.close_sheet(shell);
@@ -1857,10 +1849,6 @@ impl Screen for Replays {
             return;
         }
         match id {
-            Control::Kind => {
-                self.online_only = !self.online_only;
-                self.fill(shell);
-            }
             // (Letting go of a tile held, which selected it.)
             Control::List if std::mem::take(&mut self.held) => {}
             Control::List if !self.picks.is_empty() => self.pick_row(shell, index),
@@ -1901,10 +1889,6 @@ impl Screen for Replays {
         }
         match (&mut self.watching, id) {
             (Some(w), Control::Seek) => w.skip(SKIP * by),
-            (None, Control::Kind) => {
-                self.online_only = by > 0;
-                self.fill(shell);
-            }
             _ => {}
         }
     }
@@ -1942,10 +1926,6 @@ impl Screen for Replays {
             },
             (Some(w), Control::ReplaySpeed) => w.choose_speed(shell, choice),
             (Some(w), Control::ReplaySide) => w.choose_side(shell, choice),
-            (None, Control::Kind) => {
-                self.online_only = choice == 1;
-                self.fill(shell);
-            }
             // A tile's box.
             (None, Control::Picks) => self.pick_row(shell, index),
             // A finger held on a tile selects it (`choice` 1), then is let go.
