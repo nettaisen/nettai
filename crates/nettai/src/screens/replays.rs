@@ -1868,7 +1868,6 @@ impl Screen for Replays {
                 self.select(shell, index);
                 self.watch_selected(shell);
             }
-            Control::Picks => self.pick_row(shell, index),
             Control::PicksAll | Control::PicksNone => self.pick_all(shell, id == Control::PicksAll),
             Control::PicksDelete => self.ask_delete_picked(shell),
             Control::PicksQueue => self.enqueue_picked(shell),
@@ -1947,6 +1946,8 @@ impl Screen for Replays {
                 self.online_only = choice == 1;
                 self.fill(shell);
             }
+            // A tile's box.
+            (None, Control::Picks) => self.pick_row(shell, index),
             // A finger held on a tile selects it (`choice` 1), then is let go.
             (None, Control::Hold) => {
                 self.held = choice == 1;

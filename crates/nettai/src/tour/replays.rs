@@ -495,8 +495,9 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     // the pass's folder, and stopped.
     add(SETTLE, focus(Control::List, 0));
     add(SETTLE, until(|view| view.get_still()));
-    add(SETTLE, activate(Control::Picks, 0));
-    add(SETTLE, activate(Control::Picks, 1));
+    for at in 0..2 {
+        add(SETTLE, Box::new(move |_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::Picks, at, 0))));
+    }
     shot(add, "replays-selected", Pair::None, Also::Nothing);
     add(SETTLE, activate(Control::PicksExport, 0));
     shot(add, "replays-export-selected", Pair::None, Also::Nothing);
