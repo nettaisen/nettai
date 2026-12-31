@@ -1617,6 +1617,13 @@ component HpBar inherits Rectangle {
         height: parent.height + 3px;
         rim: 3px;
         theirs: root.theirs;
+    }
+
+    // (Over the outline's inner half: it is as thick as the plates'.)
+    FootBand {
+        width: 100%;
+        height: 100%;
+        theirs: root.theirs;
         fill: Plates.bar;
     }
 
@@ -1638,17 +1645,20 @@ component HpBar inherits Rectangle {
 }
 
 // The round's switches, the two members' together, in a row under them: those left lit in their player's color (`on`: the
-// other's), each leaning as the HP's bar does and edged as the plates are.
+// other's, whose row is the mirror image), each leaning as the HP's bar does and edged as the plates are.
 export component SwitchesLeft inherits Rectangle {
     in property <DeckItem> item;
     property <length> step: (self.width + 3px) / max(root.item.uses, 1);
     for i in root.item.uses: FootBand {
-        x: i * root.step - 1.5px;
-        y: -1.5px;
-        width: root.step;
-        height: root.height + 3px;
-        rim: 3px;
-        fill: i >= root.item.uses - root.item.picked ? Plates.bar : root.item.on ? Theme.p2 : Theme.p1;
+        // (Which it is from its own side's end.)
+        property <int> place: root.item.on ? root.item.uses - 1 - i : i;
+        x: i * root.step - 0.75px;
+        y: -0.75px;
+        width: root.step - 1.5px;
+        height: root.height + 1.5px;
+        rim: 1.5px;
+        theirs: root.item.on;
+        fill: self.place >= root.item.uses - root.item.picked ? Plates.bar : root.item.on ? Theme.p2 : Theme.p1;
     }
 }
 
@@ -1671,8 +1681,6 @@ component Status inherits Rectangle {
     property <bool> counts: root.item.picked > 0;
     // (The window's face, 29 of its pixels by 14.)
     property <length> face-width: (root.height - 2px) * 29 / 14;
-    // (At its foot, the HP's bar.)
-    property <length> foot: root.small ? 12px : 15px;
     Plate {
         theirs: !root.mine;
         cut: root.small ? 8px : 10px;
@@ -1764,11 +1772,11 @@ component Status inherits Rectangle {
 
         HpBar {
             property <length> beside: root.face-width + 2px;
-            // (As far from the plate's end as from its foot.)
-            property <length> under: 1px + (root.foot - self.height) / 2;
-            x: root.mine ? self.beside : self.under;
-            y: root.height - self.under - self.height;
-            width: parent.width - self.beside - self.under;
+            // (Along the plate's own edge at its foot and its cut corner, whose line is its outline there.)
+            property <length> end: 2px;
+            x: root.mine ? self.beside : self.end;
+            y: root.height - 1.5px - self.height;
+            width: parent.width - self.beside - self.end;
             height: root.small ? 7px : 9px;
             theirs: !root.mine;
             item: root.item;
@@ -2304,7 +2312,8 @@ component MenuPiece inherits Rectangle {
     }
 }
 
-// One of a party battle's switches, a small copy of the player's plate: the member it names, its key and its HP.
+// One of a party battle's switches, a small copy of its player's plate (`on`: the other's, the mirror image): the member it
+// names, its key and its HP.
 export component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
     property <length> bar: root.height > 32px ? 6px : 5px;
@@ -2320,6 +2329,7 @@ export component SwitchPiece inherits Rectangle {
         cut: 7px;
         line: root.item.over || root.item.held ? Theme.cursor : Plates.ink;
         plain: true;
+        theirs: root.item.on;
         Image {
             x: 1px;
             y: 1px;
@@ -2330,7 +2340,7 @@ export component SwitchPiece inherits Rectangle {
         }
 
         hint := KeyHint {
-            x: root.face-width + 3px;
+            x: root.item.on ? parent.width - self.width - root.face-width - 3px : root.face-width + 3px;
             visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
             y: (root.upper - self.height) / 2 + 1px;
             size: 16px;
@@ -2339,7 +2349,7 @@ export component SwitchPiece inherits Rectangle {
         }
 
         Count {
-            x: parent.width - self.width - 6px;
+            x: root.item.on ? 6px : parent.width - self.width - 6px;
             y: 1px + Theme.numbers-rise * self.size;
             height: root.upper;
             value: root.item.value;
@@ -2349,10 +2359,14 @@ export component SwitchPiece inherits Rectangle {
         }
 
         HpBar {
-            x: root.tall ? 5px : root.face-width + 2px;
-            y: root.tall ? 1px + root.high + (root.under - self.height) / 2 : root.height - root.bar - 4px;
-            width: parent.width - self.x - (root.tall ? 7px : 4px);
+            // (Along the plate's own edge at its foot and its cut corner, as the player's plate's is.)
+            property <length> beside: root.tall ? 5px : root.face-width + 2px;
+            property <length> end: root.tall ? 7px : 8px - root.bar;
+            x: root.item.on ? self.end : self.beside;
+            y: root.tall ? 1px + root.high + (root.under - self.height) / 2 : root.height - root.bar - 1.5px;
+            width: parent.width - self.beside - self.end;
             height: root.bar;
+            theirs: root.item.on;
             visible: root.item.most > 0;
             item: root.item;
         }
@@ -2360,6 +2374,7 @@ export component SwitchPiece inherits Rectangle {
 
     // (Lit as it switches, in its player's color: `on`, the other's.)
     SideCut {
+        theirs: root.item.on;
         cut: 7px;
         visible: root.item.moves.lit > 0;
         background: (root.item.on ? Theme.p2 : Theme.p1).with-alpha(0.6);
@@ -2374,13 +2389,15 @@ component ChargedMovePiece inherits Rectangle {
     Plate {
         cut: 7px;
         line: root.item.over || root.item.held ? Theme.cursor : Plates.ink;
+        theirs: root.item.on;
         Line {
             x: 12px;
             y: 0;
-            width: (hint.visible ? hint.x : parent.width) - self.x - 8px;
+            width: (hint.visible ? hint.x + 4px : parent.width) - self.x - 12px;
             height: parent.height;
             text: root.item.text;
             size: root.height > 32px ? 16px : 14px;
+            horizontal-alignment: root.item.on ? right : left;
         }
 
         hint := KeyHint {
@@ -2395,6 +2412,7 @@ component ChargedMovePiece inherits Rectangle {
 
     // (Lit as it switches, in its player's color: `on`, the other's.)
     SideCut {
+        theirs: root.item.on;
         cut: 7px;
         visible: root.item.moves.lit > 0;
         background: (root.item.on ? Theme.p2 : Theme.p1).with-alpha(0.6);

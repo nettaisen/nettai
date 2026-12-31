@@ -1727,7 +1727,7 @@ what playing straight so would.
 
 In the Modern style each console's deck shows its own player's part (`deck::Seat`): the left one's the left plate, the
 right one's the right plate, as that player sees it (its emotion, its turns left, its trap's icon and its party's
-switches under it). The left one's has what is between them, and names each chip as its own player's console does.
+switches under it, all of it the left's mirror image). The left one's has what is between them, and names each chip as its own player's console does.
 
 ### What the engine gives the frontend
 

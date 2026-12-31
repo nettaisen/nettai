@@ -1359,7 +1359,7 @@ impl DeckState {
                         // (Its plain face, as the game's own tabs of the party have it.)
                         let stats = u8::try_from(at).ok().and_then(|at| b.party[side as usize & 1].member(at));
                         let size = plate_window(switch_window(i.at), made.redrawn.unwrap_or(3.0));
-                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, true, "")).unwrap_or_default();
+                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, !out.on, "")).unwrap_or_default();
                         (out.value, out.most) = (m.hp, m.max_hp);
                     }
                     None => out.dim = true,

@@ -930,8 +930,9 @@ impl Deck {
         // telop has their place.)
         let covered = self.room.shape != Shape::Upright && out.iter().any(|i| matches!(i.kind, Kind::Dimming(0) | Kind::Telop(0)));
         if party && !covered && !bare {
+            // (The right plate's are the mirror image: the first at its outer end.)
             for k in 0..2 {
-                out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
+                out.push(Item::new(Kind::Switch(k), places.switches[usize::from(k) ^ usize::from(self.room.seat == Seat::Right)]));
             }
             out.push(Item::new(Kind::SwitchesLeft, places.switches_left));
         }
@@ -942,8 +943,10 @@ impl Deck {
             if let Some(on) = crate::party::back_special(b, side) {
                 let gap = second.x - first.right();
                 let w = ((place.w - gap) * 0.37).round();
-                out.push(Item { value: on as i32, ..Item::new(Kind::BackSpecial, Place { w, ..place }) });
-                (place.x, place.w) = (place.x + w + gap, place.w - w - gap);
+                let mirrored = self.room.seat == Seat::Right;
+                let x = if mirrored { place.right() - w } else { place.x };
+                out.push(Item { value: on as i32, ..Item::new(Kind::BackSpecial, Place { x, w, ..place }) });
+                (place.x, place.w) = (if mirrored { place.x } else { place.x + w + gap }, place.w - w - gap);
             }
             out.push(Item { value: on as i32, ..Item::new(Kind::ChargedMove, place) });
         }
