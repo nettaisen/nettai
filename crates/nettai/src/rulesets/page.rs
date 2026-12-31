@@ -21,7 +21,7 @@ use crate::builds::portraits::Whose;
 use crate::builds::words::Words;
 use crate::rulesets::cards::{self, Listed, Listing, kind_of};
 use crate::screens::builds::folder::show_headings;
-use crate::builds::Kit;
+use crate::builds::{Kit, in_place};
 use crate::games::Names;
 use crate::nav::Key;
 use crate::rulesets::{NAME_LENGTH, Pickable, shown_name, store};
@@ -31,8 +31,8 @@ use nettai_content_api::{ChipHandle, EntryHandle, FormHandle, NaviHandle, Regist
 use nettai_render::figures::Shape;
 use nettai_match::build::Budget;
 use nettai_match::ruleset::{Category, Item, Limit, Name, Rulesets};
-use nettai_ui::{BuildWords, ButtonKind, DialogButton, RulesetChoice, RulesetKey, RulesetLimit, RulesetKind, RulesetMark, RulesetSection, RulesetView};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use nettai_ui::{BuildWords, ButtonKind, DialogButton, RulesetKey, RulesetLimit, RulesetKind, RulesetMark, RulesetSection, RulesetView};
+use slint::{ComponentHandle, Model};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -94,9 +94,6 @@ pub struct Page {
     budget: Option<Budget>,
     /// The category's banned things, as the list beside them has them.
     bans: Vec<Item>,
-    /// The quick choices' rows, changed in place where their count stays (their controls made again would drop the
-    /// focus a press on one left there).
-    choices: Rc<VecModel<RulesetChoice>>,
     /// Paired: the keys' rows shown (None the row of every key, first), and the key chosen (None: every key's).
     keys: Vec<Option<u16>>,
     key: Option<u16>,
@@ -118,7 +115,6 @@ impl Page {
     /// says nothing of its rulesets.
     pub fn open(shell: &mut Shell, kit: Rc<Kit>, shown: Pickable, viewed: bool, back: &str) -> Option<Page> {
         let rulesets = kit.rulesets()?;
-        let choices = Rc::new(VecModel::default());
         let mut page = Page {
             kit,
             rulesets,
@@ -129,7 +125,6 @@ impl Page {
             listed: Listed::default(),
             budget: None,
             bans: Vec::new(),
-            choices: choices.clone(),
             keys: Vec::new(),
             key: None,
             part: 0,
@@ -137,7 +132,6 @@ impl Page {
         };
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
-        view.set_choices(ModelRc::from(choices));
         view.set_back(back.into());
         view.set_search(Default::default());
         page.show(shell);
@@ -210,7 +204,9 @@ impl Page {
                 nettai_ui::Tab { text: name.into(), enabled: true, count: banned as i32, ..Default::default() }
             })
             .collect();
-        view.set_tabs(ModelRc::new(VecModel::from(tabs)));
+        if let Err(rows) = in_place(&view.get_tabs(), tabs) {
+            view.set_tabs(rows);
+        }
         view.set_category(self.category as i32);
         let message = match (&ruleset.name, self.editable()) {
             (_, true) => Default::default(),
@@ -222,13 +218,12 @@ impl Page {
         self.show_items(shell, &names);
     }
 
-    /// The category shown: its quick choices, its cards (those the search leaves), what it bans and its limits.
+    /// The category shown: its cards (those the search leaves), what it bans and its limits.
     fn show_items(&mut self, shell: &Shell, names: &Names) {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         let kit = self.kit.clone();
         let category = self.category().clone();
-        self.show_choices(shell, names, &category);
         self.show_limits(shell, names, &category);
         self.connect(shell, &category);
         view.set_part(self.part);
@@ -310,35 +305,13 @@ impl Page {
         let (ban, allow) = changes(&marks);
         view.set_whose_ban(ban);
         view.set_whose_allow(allow);
-        view.set_marks(ModelRc::new(VecModel::from(marks)));
-        view.set_sections(ModelRc::new(VecModel::from(sections)));
+        if let Err(rows) = in_place(&view.get_marks(), marks) {
+            view.set_marks(rows);
+        }
+        if let Err(rows) = in_place(&view.get_sections(), sections) {
+            view.set_sections(rows);
+        }
         show_headings!(view, self.listed.headings);
-    }
-
-    /// `category`'s quick choices: each version's own things alone, then every version's, lit where they are exactly what
-    /// is allowed of them.
-    fn show_choices(&self, shell: &Shell, names: &Names, category: &Category) {
-        let ui = shell.ui();
-        let groups = self.rulesets.groups_in(category);
-        let chosen = self.shown.ruleset.groups_chosen(&self.rulesets, category);
-        let mut choices: Vec<RulesetChoice> = groups
-            .iter()
-            .map(|g| {
-                let tag = self.kit.builds.group(&g.id).map(|b| self.kit.tag_of(names, b)).unwrap_or_default();
-                RulesetChoice { text: tag.text, version: true, tone: tag.tone, chosen: chosen.as_deref() == Some(&[g.id.as_str()][..]) }
-            })
-            .collect();
-        if !groups.is_empty() {
-            let all = chosen.as_ref().is_some_and(|c| c.len() == groups.len());
-            choices.push(RulesetChoice { text: ui.global::<RulesetView>().get_both_word(), version: false, tone: Default::default(), chosen: all });
-        }
-        if self.choices.row_count() == choices.len() {
-            for (i, choice) in choices.into_iter().enumerate() {
-                self.choices.set_row_data(i, choice);
-            }
-        } else {
-            self.choices.set_vec(choices);
-        }
     }
 
     /// Have the pictures of `category`'s things made as they are asked for, and learn what they cost.
@@ -395,7 +368,9 @@ impl Page {
         });
         let rows: Vec<RulesetLimit> = rows.collect();
         view.set_limits_reset(rows.iter().any(|r| r.changed));
-        view.set_limits(ModelRc::new(VecModel::from(rows)));
+        if let Err(rows) = in_place(&view.get_limits(), rows) {
+            view.set_limits(rows);
+        }
     }
 
     /// A paired category's page: its items (the navis) listed, the row of every key first, each a version's under its
@@ -439,9 +414,11 @@ impl Page {
             Some(k) => view.invoke_key_title(key_name(k).into()),
         };
         view.set_whose(title);
-        view.set_keys(ModelRc::new(VecModel::from(rows)));
+        if let Err(rows) = in_place(&view.get_keys(), rows) {
+            view.set_keys(rows);
+        }
         view.set_key(chosen as i32);
-        view.set_ban_count(0);
+        view.set_ban_count((outer.items.len() - ruleset.allowed_count(outer) + ruleset.ban_count(&inner.fact)) as i32);
         self.bans.clear();
         let words = Words { ui: &ui, kit: &kit, names, i18n: &shell.i18n, element: shell.face_width(16.0) };
         let listed = Listed::of(&words, inner, self.ordered(inner), self.budget.as_ref(), &self.by);
@@ -742,15 +719,6 @@ impl Page {
                 let category = self.category().clone();
                 let all = id == Control::RulesAll;
                 self.change(shell, |r, _| r.allow_only(&category, if all { &category.items } else { &[] }))
-            }
-            Control::RulesSet => {
-                let category = self.category().clone();
-                let groups: Vec<String> = self.rulesets.groups_in(&category).iter().map(|g| g.id.clone()).collect();
-                let chosen: Vec<String> = match groups.get(index.max(0) as usize) {
-                    Some(one) => vec![one.clone()],
-                    None => groups.clone(),
-                };
-                self.change(shell, |r, rulesets| r.allow_groups(rulesets, &category, &chosen.iter().map(String::as_str).collect::<Vec<_>>()))
             }
             Control::RulesVersions => {
                 let one = !self.shown.ruleset.one_per_build;

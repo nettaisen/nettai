@@ -2109,6 +2109,10 @@ Each is settled unless the user changes it.
 130. **Navis, Crosses and souls in the game's order** (2026-12-31). The user: "you should order the crosses and souls in game
     order", "same with the navis". Under each version, everywhere they are listed: navis by the game's numbers of them
     (`Kit::navi_number`), forms as MegaMan's lists have them.
+131. **The rail in place of the version buttons** (2026-12-31). The user: "hitting the team colonel / team protoman / both
+    button next to search in the rulesets editor unexpectedly bans/unbans stuff", "there's just no need for the filters if
+    there's already a jump rail". They are gone. The editor's Navi tab has the rail too. The NaviCust's groups are SOLID and
+    PLUS, and the panel at the left says BANNED on every tab, the Party's with it.
 
 ## 3. Chosen where the user gave no answer
 

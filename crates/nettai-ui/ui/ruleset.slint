@@ -65,14 +65,6 @@ export struct RulesetLimit {
     changed: bool,
 }
 
-// A quick choice of the category's version-own things: a version's (its name and color: `version`), or all of them.
-export struct RulesetChoice {
-    text: string,
-    version: bool,
-    tone: color,
-    chosen: bool,
-}
-
 // Which of the build editor's cards the category's things have.
 export enum RulesetKind {
     chip,
@@ -99,7 +91,6 @@ export global RulesetView {
     in property <int> category;
     // Which half of it an upright phone shows: 0 the cards (a paired category's keys), 1 the panel (its cards).
     in property <int> part;
-    in property <[RulesetChoice]> choices;
     in property <string> search;
     // The cards, by their kind, each the build editor's own; what the ruleset says of each.
     in property <RulesetKind> kind;
@@ -143,8 +134,6 @@ export global RulesetView {
     // The reserved line: why something can't be changed here, in the error red; or quietly, a note.
     in property <string> message;
     in property <bool> message-quiet;
-    // ---- Words the app asks for.
-    out property <string> both-word: @tr("Both");
     out property <string> lobby-word: I18n.upper(@tr("Lobby"));
     out property <string> editor-word: I18n.upper(@tr("Editor"));
     out property <string> preset-word: I18n.upper(@tr("Preset"));
@@ -587,11 +576,11 @@ component BanPane inherits Rectangle {
         y: 9px;
         width: self.preferred-width;
         height: 18px;
-        text: I18n.upper(RulesetView.paired ? @tr("Navis") : @tr("Banned"));
+        text: I18n.upper(@tr("Banned"));
         color: Theme.cursor;
     }
 
-    if !RulesetView.paired: Text {
+    Text {
         x: title.x + title.width + 8px;
         y: title.y;
         width: self.preferred-width;
@@ -730,50 +719,6 @@ component BanPane inherits Rectangle {
     }
 }
 
-// A category's quick choices of its versions' own items (each version's alone, or all of them), as small words
-// after its search: a version's in its color where it is what is allowed, else muted; All
-// in the cursor's color where it is; hairlines between. Each takes a little more than its line, and nothing moves.
-component VersionPicks inherits Rectangle {
-    property <length> pad: 6px;
-    property <length> reach: Theme.handheld ? 6px : 2px;
-    height: 16px;
-    width: words.preferred-width;
-    words := HorizontalLayout {
-        alignment: end;
-        for choice[i] in RulesetView.choices: Rectangle {
-            width: word.preferred-width + 2 * root.pad + (i > 0 ? 1px : 0px);
-            Rectangle {
-                x: 0;
-                y: 3px;
-                width: 1px;
-                height: 10px;
-                visible: i > 0;
-                background: Theme.line;
-            }
-
-            word := Text {
-                x: (i > 0 ? 1px : 0px) + root.pad;
-                width: self.preferred-width;
-                text: I18n.upper(choice.text);
-                color: hit.has-hover && RulesetView.editable ? Theme.cursor : choice.chosen ? (choice.version ? choice.tone : Theme.cursor) : RulesetView.editable ? Theme.muted : Theme.dim;
-                font-family: Theme.display;
-                font-size: 11px;
-                font-weight: Theme.display-bold;
-                letter-spacing: 0.8px;
-                vertical-alignment: center;
-            }
-
-            hit := Focusable {
-                y: -root.reach;
-                height: 16px + 2 * root.reach;
-                nav: Control.rules-set;
-                nav-index: i;
-                enabled: RulesetView.editable;
-            }
-        }
-    }
-}
-
 export component RulesetPage inherits Page {
     property <[Hint]> page-hints: [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
@@ -796,10 +741,8 @@ export component RulesetPage inherits Page {
     property <length> search-y: root.whose-y + (RulesetView.whose != "" ? 26px : 0px);
     property <bool> sorted: RulesetView.sorts.length > 0;
     property <length> sort-width: min(150px, root.right-width * 0.42);
-    property <length> sort-x: (root.choices && !Theme.phone ? picks.x - 12px : root.body-width) - 40px - root.sort-width;
-    // (The versions' quick choices are after the search, or on a phone under it.)
-    property <bool> choices: RulesetView.choices.length > 0;
-    property <length> grid-y: root.search-y + (Theme.phone && root.choices ? 72px : 48px);
+    property <length> sort-x: root.body-width - 40px - root.sort-width;
+    property <length> grid-y: root.search-y + 48px;
     title: RulesetView.name;
     title-nav: RulesetView.editable ? Control.rules-name : Control.none;
     title-most: Theme.sideways ? 152px : 10000px;
@@ -958,7 +901,7 @@ export component RulesetPage inherits Page {
         if root.cards: Field {
             x: root.right;
             y: root.search-y;
-            width: (root.sorted ? root.sort-x - 8px : root.choices && !Theme.phone ? picks.x - 12px : root.body-width) - self.x;
+            width: (root.sorted ? root.sort-x - 8px : root.body-width) - self.x;
             height: 36px;
             nav: Control.rules-search;
             text: RulesetView.search;
@@ -980,12 +923,6 @@ export component RulesetPage inherits Page {
             y: root.search-y;
             nav: Control.rules-direction;
             descending: RulesetView.descending;
-        }
-
-        picks := VersionPicks {
-            x: Theme.phone ? -6px : root.body-width - self.width;
-            y: root.search-y + (Theme.phone ? 46px : 10px);
-            visible: root.choices && root.cards;
         }
 
         if root.cards: ItemGrid {

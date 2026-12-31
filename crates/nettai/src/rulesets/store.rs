@@ -212,7 +212,7 @@ mod tests {
         let mut own = Ruleset::open(Name::Own("Gregar \"cup\"".into()));
         own.one_per_build = true;
         for c in r.categories.clone() {
-            own.allow_groups(&r, &c, &["gregar"]);
+            own.allow_only(&c, &c.items.iter().filter(|i| r.group_of(c.registry, i).is_none_or(|g| g.id == "gregar")).cloned().collect::<Vec<_>>());
         }
         own.set_allowed("folder", &nettai_match::ruleset::Item::of(nettai_match::ids::chip(&content, "exe6", "bass").unwrap().0), false);
         own.set_limit("copies", Some(Limit::Lifted));

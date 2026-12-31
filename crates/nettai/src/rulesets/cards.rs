@@ -3,15 +3,15 @@
 //! sorts them, under the same headings, and what is banned as that tab lists what a build has.
 
 use crate::builds::words::Words;
-use crate::builds::{Kit, grid, party as parties};
+use crate::builds::{Kit, in_place, grid, party as parties};
 use crate::screens::builds::folder::{self, Headings};
 use crate::screens::builds::{auto_battle, editor, navi, navicust, party, patch_cards};
 use crate::shell::Shell;
 use nettai_content_api::{ChipHandle, EntryHandle, NaviHandle, Registry};
 use nettai_match::build::{self, Budget, Checked};
 use nettai_match::ruleset::{Category, Item};
-use nettai_ui::{AutoBattleWords, BuildWords, FolderCard, FolderGroup, NaviView, NavicustWords, PartyRow, PartyWords, PatchCardRow, PatchCardsView, PatchCardsWords, RulesetKind, RulesetView, VersionTag};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use nettai_ui::{AutoBattleWords, BuildWords, FolderCard, NaviView, NavicustWords, PartyRow, PartyWords, PatchCardRow, PatchCardsView, PatchCardsWords, RulesetKind, RulesetView, VersionTag};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
 
 /// The kind of card `category`'s things have.
@@ -140,8 +140,7 @@ impl Listed {
             // (By their versions, as they are.)
             RulesetKind::Navi => {
                 let groups = words.kit.version_groups(names, &say.get_both_versions(), items.iter().map(|i| (category.registry, i.clone())));
-                let rows = groups.iter().enumerate().flat_map(|(at, g)| std::iter::repeat_n((at as i32, FolderGroup { title: g.head.text.clone(), short: g.head.text.clone(), ..Default::default() }), g.count));
-                let headings = Headings::of(rows, true);
+                let headings = Headings::of_versions(&groups);
                 let versions = if headings.groups.is_empty() { Vec::new() } else { groups.into_iter().map(|g| g.head).collect() };
                 Listed { items, headings, versions }
             }
@@ -160,33 +159,42 @@ fn model<T: Clone + 'static>(of: impl IntoIterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from_iter(of))
 }
 
+/// Show rows in the places of those the page has (`in_place`): a change to the ruleset draws no card anew.
+macro_rules! show_rows {
+    ($view:expr, $get:ident, $set:ident, $rows:expr) => {
+        if let Err(rows) = in_place(&$view.$get(), $rows) {
+            $view.$set(rows);
+        }
+    };
+}
+
 /// Give the page the cards of `items`, `category`'s, as the tab of each kind has its library's.
 pub fn show(shell: &Shell, view: &RulesetView, words: &Words, category: &Category, items: &[Item], budget: Option<&Budget>) {
     let say = words.ui.global::<BuildWords>();
     let kind = kind_of(category);
     view.set_kind(kind);
     match kind {
-        RulesetKind::Chip => view.set_chips(model(items.iter().map(|i| {
+        RulesetKind::Chip => show_rows!(view, get_chips, set_chips, (items.iter().map(|i| {
             let chip = ChipHandle(i.def);
             let megabytes = say.invoke_megabytes(words.names.content.chip(chip).mb as i32);
             FolderCard { megabytes, ..folder::chip_card(words, &say, chip, false) }
-        }))),
-        RulesetKind::Navi => view.set_navis(model(items.iter().map(|i| navi::plain_card(shell, words, category.registry, i)))),
+        })).collect()),
+        RulesetKind::Navi => show_rows!(view, get_navis, set_navis, (items.iter().map(|i| navi::plain_card(shell, words, category.registry, i))).collect()),
         RulesetKind::Program => {
             let Some(grid) = words.kit.grid() else { return };
-            view.set_programs(model(items.iter().map(|i| {
+            show_rows!(view, get_programs, set_programs, (items.iter().map(|i| {
                 let colors: Vec<_> = grid.colors.get(&i.def).into_iter().flatten().map(|c| nettai_ui::ProgramColor { tone: grid::tone(Some(c)) }).collect();
                 // (No one of its colors is chosen: a ruleset bans the program whole.)
                 nettai_ui::ProgramRow { colors: model(colors), color: -1, ..navicust::program_row(words, grid, i.def, 0) }
-            })));
+            })).collect());
         }
-        RulesetKind::Card => view.set_cards(cards(words, items, budget)),
+        RulesetKind::Card => show_rows!(view, get_cards, set_cards, cards(words, items, budget).iter().collect()),
         RulesetKind::Party => {
             let table = parties::Shape::of(words.names.content).as_ref().map(party::effects_table).unwrap_or_default();
-            view.set_party(model(items.iter().map(|i| {
+            show_rows!(view, get_party, set_party, (items.iter().map(|i| {
                 let h = EntryHandle(i.def);
                 PartyRow { effects: party::effect_of(words.names, h, &table), ..party::program_row(words, words.names.content, h, budget) }
-            })));
+            })).collect());
         }
     }
 }
@@ -207,15 +215,15 @@ pub fn show_bans(view: &RulesetView, words: &Words, category: &Category, items: 
     view.set_ban_count(items.len() as i32);
     let kind = kind_of(category);
     if kind == RulesetKind::Card {
-        view.set_ban_cards(cards(words, items, budget));
+        show_rows!(view, get_ban_cards, set_ban_cards, cards(words, items, budget).iter().collect());
         return;
     }
-    view.set_bans(model(items.iter().map(|i| match kind {
+    show_rows!(view, get_bans, set_bans, (items.iter().map(|i| match kind {
         RulesetKind::Chip => folder::chip_card(words, &say, ChipHandle(i.def), false),
         _ => {
             let color = |d: &grid::GridData| square(grid::tone(d.colors.get(&i.def).and_then(|c| c.first()).map(String::as_str)));
             let icon = words.kit.grid().filter(|_| kind == RulesetKind::Program).map(color).unwrap_or_default();
             FolderCard { chip: i.def as i32, name: words.names.def(category.registry, i.def).into(), icon, ..Default::default() }
         }
-    })));
+    })).collect());
 }

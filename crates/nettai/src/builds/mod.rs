@@ -76,6 +76,19 @@ pub struct Kit {
     compat: OnceCell<Option<import::Compat>>,
 }
 
+/// `rows` shown in `model`'s rows' places, where they are as many, so what is drawn of each stays; else the model they are
+/// shown by.
+pub fn in_place<T: Clone + 'static>(model: &slint::ModelRc<T>, rows: Vec<T>) -> Result<(), slint::ModelRc<T>> {
+    use slint::Model;
+    if model.row_count() != rows.len() {
+        return Err(slint::ModelRc::new(slint::VecModel::from(rows)));
+    }
+    for (k, r) in rows.into_iter().enumerate() {
+        model.set_row_data(k, r);
+    }
+    Ok(())
+}
+
 impl Kit {
     pub fn content(&self) -> &Arc<Content> {
         self.ready.content()

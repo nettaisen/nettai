@@ -38,6 +38,7 @@ use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::party::{FIELD, Partner, Shape, partners, tone, write};
 use crate::input::Action;
 use crate::screens::builds::editor::{self, Draft, Tab};
+use crate::builds::in_place;
 use crate::screens::builds::folder::{self, Headings};
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -177,17 +178,6 @@ impl NaviFacts {
             .chain(self.named.iter().map(|s| stat_line(stat_name(words, s), s.stat)))
             .collect()
     }
-}
-
-/// `rows` shown in `model`'s rows' places, where they are as many; else the model they are shown by.
-fn in_place<T: Clone + 'static>(model: &ModelRc<T>, rows: Vec<T>) -> Result<(), ModelRc<T>> {
-    if model.row_count() != rows.len() {
-        return Err(ModelRc::new(VecModel::from(rows)));
-    }
-    for (k, r) in rows.into_iter().enumerate() {
-        model.set_row_data(k, r);
-    }
-    Ok(())
 }
 
 /// The most letters a search has.

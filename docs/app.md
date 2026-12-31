@@ -1925,8 +1925,7 @@ MegaMan). The lobby's settings carry the bans by key with the others. Open setup
   (`rules.jump`). The page has the editor's pictures made as the tabs do (`cards::connect`): the lobby opens it with no
   editor there. Beside them, what is banned, in the lines the editor lists a build in (`rules.bans`, a press allowing it), ALLOW ALL,
   BAN ALL, and the category's limits (`rules.limits-number`; RESET), each limit being its category's by the content's
-  `limits` (`category`). Over the cards, the search and the version's quick choices (`rules.set`: each group with
-  items in the category, then Both; their rows changed in place, so a press on one keeps its focus). A phone held
+  `limits` (`category`). Over the cards, the search and the sort. A phone held
   upright shows the cards or the rest (`rules.part`). The name is the header's title (`rules.name`, a field in the
   header where the ruleset can be changed: `Page`'s `title-nav`; saved when confirmed, numbered where another of
   the player's own has it); Versions (ONE VERSION | MIX VERSIONS, design §2.65: the file's `versions`,
@@ -2957,8 +2956,8 @@ build has in the error red and the note's place saying the mix the ruleset has a
 build's state are as the picture's name says); then a ruleset's page
 (`rulesets`): from the Navi tab EDIT by the build's ruleset (`rulesets-preset`: Masters class, read alone,
 the reserved line saying so), DUPLICATE (`rulesets-own`), its chips (`rulesets-chips`, chosen by the category's
-select's choice: a phone has no list of them), the first chip held back and the first version's quick choice
-(`rulesets-chips-held`), and Back, the Folder tab marking what the copy holds back (`rulesets-folder-marked`); the
+select's choice: a phone has no list of them), two chips held back (`rulesets-chips-held`), them sorted by attack
+and the rail pressed (`rulesets-sorted`), and Back, the Folder tab marking what the copy holds back (`rulesets-folder-marked`); the
 game's first preset is picked again after, so the next language's walk is as this one. A game may have one navi or thirteen, a choice or none, four tabs, five or six:
 a step names the control it is for and does nothing where the game has none, and goes to a tab by what it is (its
 word in the bar), never by its place, which is the game's (EXE5's PARTY comes after NAVI). The probe's bursts are the

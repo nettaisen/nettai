@@ -189,6 +189,12 @@ impl Headings {
         if (2..=MOST_GROUPS).contains(&made.groups.len()) { made } else { Headings::default() }
     }
 
+    /// The versions' groups `groups` as headings: a word each on the rail.
+    pub fn of_versions(groups: &[crate::builds::VersionGroup]) -> Headings {
+        let word = |g: &crate::builds::VersionGroup| FolderGroup { title: g.head.text.clone(), short: g.head.text.clone(), ..Default::default() };
+        Headings::of(groups.iter().enumerate().flat_map(|(at, g)| std::iter::repeat_n((at as i32, word(g)), g.count)), true)
+    }
+
     /// A press of the rail at group `at`: the focus on its first row in `list`, its heading at the top.
     pub fn jump(&self, shell: &mut Shell, list: Control, at: i32) {
         if let Some(&row) = usize::try_from(at).ok().and_then(|at| self.starts.get(at)) {

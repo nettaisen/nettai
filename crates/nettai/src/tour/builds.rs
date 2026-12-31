@@ -273,6 +273,9 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     add(90, on_tab(EditorTab::Navi, "Navi"));
     add(SETTLE, card(1, false));
     shot(add, "builds-navi-focus", Pair::Second);
+    // (The rail's last version gone to.)
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibJump, 2, 0)));
+    shot(add, "builds-navi-rail", Pair::None);
     add(SETTLE, card(1, true));
     shot(add, "builds-navi-other", Pair::None);
     add(90, on_tab(EditorTab::Navi, "Navi"));

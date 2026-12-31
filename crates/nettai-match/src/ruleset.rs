@@ -24,7 +24,7 @@
 //!   the chips and forms whose own `version` names it (EXE6's Giga chips,
 //!   Crosses and Beast forms, the Cybeasts among them; EXE4's and EXE5's
 //!   souls and Giga chips) and the variants of its name (Bass-Cross
-//!   MegaMan's). A category's items in a group are its quick choice, and a
+//!   MegaMan's). A
 //!   ruleset of one version per build holds every build to one group.
 //! - **A ruleset** ([`Ruleset`]): what it doesn't name is allowed, so a
 //!   definition the game gains later is allowed by every ruleset until one
@@ -580,39 +580,6 @@ impl Ruleset {
         }
     }
 
-    /// Allow of `category` the items of the groups named in `chosen` and
-    /// none of the other groups' items; what is no group's stays as it was
-    /// (a group's quick choice: Gregar's Crosses, each team's Giga chips).
-    pub fn allow_groups(&mut self, rulesets: &Rulesets, category: &Category, chosen: &[&str]) {
-        for g in &rulesets.groups {
-            for item in rulesets.group_items(category, g) {
-                self.set_allowed(&category.fact, &item, chosen.contains(&g.id.as_str()));
-            }
-        }
-    }
-
-    /// The groups of `category` it allows whole, where each of the
-    /// category's groups is allowed whole or not at all (none: some group is
-    /// allowed in part, or the category has no group's items).
-    pub fn groups_chosen<'r>(&self, rulesets: &'r Rulesets, category: &Category) -> Option<Vec<&'r str>> {
-        let mut chosen = Vec::new();
-        let mut any = false;
-        for g in &rulesets.groups {
-            let of = rulesets.group_items(category, g);
-            if of.is_empty() {
-                continue;
-            }
-            any = true;
-            let allowed = of.iter().filter(|h| self.allows_item(&category.fact, h)).count();
-            if allowed == of.len() {
-                chosen.push(g.id.as_str());
-            } else if allowed != 0 {
-                return None;
-            }
-        }
-        any.then_some(chosen)
-    }
-
     /// How many of `category`'s items it allows.
     pub fn allowed_count(&self, category: &Category) -> usize {
         category.items.iter().filter(|h| self.allows_item(&category.fact, h)).count()
@@ -965,11 +932,6 @@ impl Rulesets {
         self.groups.iter().find(|g| g.has(registry, item))
     }
 
-    /// The groups with items in `category`, in order.
-    pub fn groups_in(&self, category: &Category) -> Vec<&Group> {
-        self.groups.iter().filter(|g| !self.group_items(category, g).is_empty()).collect()
-    }
-
     /// Whether `ruleset` allows definition `h` of category `fact` in some
     /// way: itself, or one of its variants (a card a build can hold under
     /// it, of the variant it allows).
@@ -1182,11 +1144,9 @@ mod tests {
             assert_eq!(names, expected, "{game}");
             assert!(!r.first().bans_anything() && r.first().one_per_build);
             assert!(!r.preset("unrestricted").unwrap().one_per_build);
-            assert_eq!(r.first().groups_chosen(&r, category), Some(groups.to_vec()));
-            assert_eq!(r.first().groups_chosen(&r, chips), Some(groups.to_vec()));
             let senior = r.preset("senior").unwrap();
             assert!(senior.one_per_build && senior.allowed_count(cards) == 0);
-            // A new build of each group plays under Masters class; one version's alone (the page's quick choice)
+            // A new build of each group plays under Masters class; one version's alone
             // refuses the other's.
             let builds = Builds::of(&content, game).unwrap();
             for (v, other) in [(groups[0], groups[1]), (groups[1], groups[0])] {
@@ -1195,7 +1155,7 @@ mod tests {
                 let mut alone = Ruleset::open(Name::Own(other.to_string()));
                 alone.one_per_build = true;
                 for c in r.categories.clone() {
-                    alone.allow_groups(&r, &c, &[other]);
+                    alone.allow_only(&c, &c.items.iter().filter(|i| r.group_of(c.registry, i).is_none_or(|g| g.id == other)).cloned().collect::<Vec<_>>());
                 }
                 let problems = Checked::under(&content, game, &side, &r, &alone).problems;
                 assert!(!problems.is_empty() && problems.iter().all(|p| [forms, "cybeast"].contains(&p.field.as_deref().unwrap_or_default())), "{game} {v}");
@@ -1216,7 +1176,7 @@ mod tests {
         let mut falzar = Ruleset::open(Name::Own("Falzar".into()));
         falzar.one_per_build = true;
         for c in r.categories.clone() {
-            falzar.allow_groups(&r, &c, &["falzar"]);
+            falzar.allow_only(&c, &c.items.iter().filter(|i| r.group_of(c.registry, i).is_none_or(|g| g.id == "falzar")).cloned().collect::<Vec<_>>());
         }
         let problems = Checked::under(&content, "exe6", &gregar, &r, &falzar).problems;
         assert_eq!(problems.len(), 6);

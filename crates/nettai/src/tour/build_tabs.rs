@@ -2012,11 +2012,11 @@ fn pick_navi(which: fn(&nettai_ui::PartyFace) -> bool) -> Step {
     })
 }
 
-/// The first navi after two that can be a partner (Meddy, for the bans its programs have), kept in `picked`.
+/// The first navi after five that can be a partner (Meddy, for the bans its programs have), kept in `picked`.
 fn pick_face(picked: &Rc<RefCell<Picked>>) -> Step {
     pick(picked, |ui| {
         let navis = ui.global::<nettai_ui::PartyView>().get_navis();
-        let (i, navi) = navis.iter().enumerate().skip(2).find(|(_, n)| n.why.is_empty())?;
+        let (i, navi) = navis.iter().enumerate().skip(5).find(|(_, n)| n.why.is_empty())?;
         Some(Picked { list: Control::LibNavis, row: i as i32, name: navi.name.to_string(), ..Default::default() })
     })
 }
@@ -2161,6 +2161,8 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
         add(SETTLE, to_tab(EditorTab::Navi));
         add(SETTLE, press(Control::Navi, 0));
         shot(add, "party-phone-navi-sheet", Pair::None);
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::LibJump, 2, 0)));
+        shot(add, "party-phone-navi-rail", Pair::None);
         add(SETTLE, act(Action::Back));
         // (The ruleset's Party page first, its navis' list.)
         if english {

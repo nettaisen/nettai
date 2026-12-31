@@ -648,11 +648,11 @@ msgstr "夥伴 {}/{}"
 
 # The NaviCust's list's groups: its solid parts, its plus parts, and all by how
 # many blocks they are.
-msgid "Solid parts"
-msgstr "實心零件"
+msgid "Solid"
+msgstr "實心"
 
-msgid "Plus parts"
-msgstr "加成零件"
+msgid "Plus"
+msgstr "加成"
 
 msgid "{n} block"
 msgid_plural "{n} blocks"

@@ -49,6 +49,7 @@ use nettai_match::Wrong;
 use nettai_match::check::Problem;
 use nettai_match::ruleset::Item;
 use crate::builds::overview::{stat_line, stat_name};
+use crate::screens::builds::folder::{Headings, show_headings};
 use crate::builds::pictures::DARK_MEGAMAN;
 use crate::builds::cast::Cast;
 use crate::builds::party;
@@ -69,6 +70,8 @@ struct Card {
 pub struct Navi {
     /// The grid's cards: the game's navis, a choice offered as navis by its presets, in the grid's order.
     cards: Vec<Card>,
+    /// The grid's headings, a version each.
+    headings: Headings,
     /// The selector's forms, each with the fact it is of, in the focus order.
     forms: Vec<(String, FormHandle)>,
     /// What each ALL and NONE of the selector is of (their focus keys' index): a fact of forms, and its version's
@@ -337,6 +340,8 @@ impl Tab for Navi {
             view.set_navis(ModelRc::new(VecModel::from(cards)));
             let items: Vec<(Registry, Item)> = self.cards.iter().map(|&card| Navi::versioned(draft, card)).collect();
             let groups = kit.version_groups(names, &words.ui.global::<nettai_ui::BuildWords>().get_both_versions(), items);
+            self.headings = Headings::of_versions(&groups);
+            show_headings!(view, self.headings);
             view.set_navi_groups(ModelRc::new(VecModel::from_iter(groups.into_iter().map(NaviGroup::from))));
             view.set_name(card_name(current).into());
             let stats: Vec<StatLine> = match &overview {
@@ -597,8 +602,13 @@ impl Tab for Navi {
 
     /// A click or a tap on a choice's segment: its preset.
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: Control, index: i32, choice: i32) {
-        if id == Control::Choice {
-            take(self, shell, draft, index, choice);
+        match id {
+            Control::Choice => take(self, shell, draft, index, choice),
+            Control::LibJump => {
+                let list = if editor::sheet_open(shell, EditorTab::Navi) { SHEET_NAVI } else { Control::Navi };
+                self.headings.jump(shell, list, index);
+            }
+            _ => {}
         }
     }
 
