@@ -99,6 +99,8 @@ struct Piece {
     comes: Way,
     hp: Way,
     trail: Way,
+    /// Whose HP a party's switch had last.
+    member: i32,
     shown: Way,
     striped: Way,
     points: Way,
@@ -214,6 +216,10 @@ impl Piece {
                 moves.comes = self.comes.go(1.0, QUICK, Ease::Out, at);
             }
             DeckKind::Me | DeckKind::Foe | DeckKind::Switch => {
+                // (Another member's HP is there at once: none was lost.)
+                if i.kind == DeckKind::Switch && std::mem::replace(&mut self.member, i.picked) != i.picked {
+                    (self.hp, self.trail) = Default::default();
+                }
                 let left = if i.value > 0 && i.most > 0 { (i.value as f32 / i.most as f32).clamp(0.004, 1.0) } else { 0.0 };
                 // (Both are off at once to where they go: HP that goes a little at a time, as a worn-out navi's, starts them
                 // anew each time, and one slow to start would never get there.)
@@ -296,6 +302,22 @@ mod tests {
         Motion::default().follow(&mut rows, &mut at(0));
         assert_eq!(rows[0].moves.lit, 0.0, "one that waits is no news");
         assert_eq!(lit(DeckKind::Chip, "Sword", 1, 700), 1.0);
+    }
+
+    /// A switch's HP goes to what is left as its member loses some, and is another member's at once.
+    #[test]
+    fn a_switch_has_another_members_hp_at_once() {
+        let mut motion = Motion::default();
+        let mut bar = |picked: i32, value: i32, ms: u64| {
+            let mut rows = [DeckItem { kind: DeckKind::Switch, picked, value, most: 100, ..Default::default() }];
+            let mut at = at(ms);
+            motion.follow(&mut rows, &mut at);
+            (rows[0].moves.hp, rows[0].moves.trail, at.moving)
+        };
+        assert_eq!(bar(1, 100, 0), (1.0, 1.0, false));
+        assert_eq!(bar(0, 50, 100), (0.5, 0.5, false));
+        assert_eq!(bar(0, 25, 200), (0.5, 0.5, true));
+        assert_eq!(bar(1, 100, 210), (1.0, 1.0, false));
     }
 
     /// The turn's words are the ones before until those are gone.
