@@ -257,11 +257,6 @@ impl Watching {
         Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, inset_on, inset: Surface::new(), ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, landed: true, posters: Posters::default(), ready }
     }
 
-    /// The game as the replay plays it, where it isn't the game's own (other content of it).
-    pub fn ready_of_replay(&self) -> Option<std::rc::Rc<crate::games::Ready>> {
-        self.ready.clone()
-    }
-
     /// The game as the replay plays it: other content of it, else the game's own, loaded.
     fn ready_in(&self, shell: &Shell) -> Option<std::rc::Rc<crate::games::Ready>> {
         self.ready.clone().or_else(|| shell.ready().map(|(_, ready)| ready))
@@ -322,7 +317,7 @@ impl Watching {
     }
 
     /// The tick the bar shows: where a drag holds it (up to the index's edge), else where the viewer is (the
-    /// export's SET START HERE and SET END HERE take it).
+    /// clip's SET START HERE and SET END HERE take it).
     pub fn shown(&self) -> u32 {
         self.drag.map_or(self.viewer.position(), |held| held.min(self.viewer.indexed()))
     }
@@ -403,13 +398,6 @@ impl Watching {
     }
 
     // ---- The transport ----------------------------------------------------------------------------------
-
-    /// Go to `tick` and pause there (a handle's place, or a nudge of it: the picture shows the frame it is at).
-    pub fn go_to(&mut self, tick: u32) {
-        self.viewer.set_paused(true);
-        self.drag = None;
-        self.go(tick);
-    }
 
     /// Go to `tick`, or as far as the replay is indexed where that is short of it: at once, either way (it plays
     /// under [`KEYFRAME_EVERY`] ticks).
@@ -585,9 +573,9 @@ impl Watching {
     }
 
     /// The ⋯ menu's rows ([`MENU`]): each one's words and marks. A group's first has a line over it; BUILDS is dim
-    /// where the match's setups weren't open (`toggle_builds` refuses it), EXPORT VIDEO in the export mode; PLAYBACK
+    /// where the match's setups weren't open (`toggle_builds` refuses it), EXPORT VIDEO in the clip mode; PLAYBACK
     /// SPEED says the speed set at its right.
-    pub fn menu(&self, view: &ReplaysView, exporting: bool) -> Vec<(String, PickMark)> {
+    pub fn menu(&self, view: &ReplaysView, clipping: bool) -> Vec<(String, PickMark)> {
         MENU.iter()
             .map(|&item| {
                 let (word, check, dim) = match item {
@@ -595,7 +583,7 @@ impl Watching {
                     MenuItem::Builds => (view.get_builds_word().to_string(), self.builds, self.sides.is_none()),
                     MenuItem::Inset => (view.get_inset_word().to_string(), self.inset_on, false),
                     MenuItem::Speed => (view.get_speed_word().to_string(), false, false),
-                    MenuItem::Export => (view.get_export_word().to_string(), false, exporting),
+                    MenuItem::Export => (view.get_export_word().to_string(), false, clipping),
                 };
                 let value = match item {
                     MenuItem::Speed => SPEED_WORDS[self.speed() as usize].into(),
@@ -626,7 +614,7 @@ impl Watching {
     }
 
     /// A row of the ⋯ menu chosen: as its key does (the side: as the side chosen). The speed and the export are the
-    /// screen's (`Replays::choose`): the speeds' menu, the export mode.
+    /// screen's (`Replays::choose`): the speeds' menu, the clip mode.
     pub fn choose(&mut self, shell: &mut Shell, item: MenuItem) {
         match item {
             MenuItem::Side => {}
@@ -739,7 +727,7 @@ impl Watching {
         self.drag_to((self.viewer.length() as u64 * part.clamp(0, 10_000) as u64 / 10_000) as u32, done);
     }
 
-    /// The bar (or a handle of the export's range) held at `target`, or (`done`) let go there (as far as the replay
+    /// The bar (or a handle of the clip) held at `target`, or (`done`) let go there (as far as the replay
     /// is indexed, at most). While it is held the picture follows in steps: the state the viewer keeps at or before
     /// it, which costs no playing; past the index's edge, the one at or before the edge, as the edge goes on.
     pub fn drag_to(&mut self, target: u32, done: bool) {
@@ -1073,19 +1061,20 @@ mod tests {
         let mut w = Watching::new(Box::new(viewer), PathBuf::new(), None, false, None);
         let length = w.length();
         assert!(length > 3 * KEYFRAME_EVERY, "a set of {length} ticks");
+        w.pause();
         // (Nothing is indexed yet but the start.)
-        w.go_to(length / 2);
+        w.drag_to(length / 2, true);
         assert_eq!((w.viewer.position(), w.shown()), (0, 0));
         w.viewer.index(KEYFRAME_EVERY + 20);
         let edge = w.viewer.indexed();
         assert_eq!(edge, KEYFRAME_EVERY + 20);
-        w.go_to(length);
+        w.drag_to(length, true);
         assert_eq!((w.viewer.position(), w.shown()), (edge, edge));
         w.skip(5);
         assert_eq!(w.viewer.position(), edge);
         w.skip(-1);
         assert_eq!(w.viewer.position(), edge - tick_at(Duration::from_secs(1)) as u32);
-        w.go_to(0);
+        w.drag_to(0, true);
         w.round(1);
         assert_eq!(w.viewer.position(), w.viewer.rounds().get(1).map_or(0, |&next| next.min(edge)));
         // Held past the edge: the bar at the edge, the picture at the kept state before it; the edge goes on, and
@@ -1101,7 +1090,7 @@ mod tests {
         // Indexed whole: to the end.
         while !w.viewer.index(u32::MAX) {}
         assert_eq!(w.viewer.indexed(), length);
-        w.go_to(length);
+        w.drag_to(length, true);
         assert!(w.viewer.at_end());
         assert_eq!(w.shown(), length);
     }

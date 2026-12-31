@@ -7,16 +7,17 @@
 //! ([`UserError`]'s sentence), never a failure of the list. No build's name is anywhere: a replay has none.
 //!
 //! The viewer is the library's `Viewer` ([`viewer::Watching`]): the shell makes it ready behind the two cards
-//! and hands it over, and this screen shows its picture, plays its sound and has its transport. The export is the
-//! viewer's export mode ([`export::Export`], docs/design/app-ui.md §2.96): the transport's bar has the range's two
-//! handles, the transport the range's buttons, EXPORT and CANCEL, and a panel over it the export's options. EXPORT
-//! VIDEO in the list opens the viewer in it.
+//! and hands it over, and this screen shows its picture, plays its sound and has its transport. EXPORT
+//! VIDEO asks what is wanted in a dialog over the list ([`exports::Asking`], docs/design/app-ui.md §2.125) and the
+//! videos are made behind whatever is shown ([`exports::Exports`]), said on their tiles and in a line under them; in
+//! the viewer it cuts a clip first ([`export::Clip`]), between two handles on the transport's bar. Several replays are
+//! selected together by the boxes on their tiles, and exported, queued or deleted at once.
 //!
 //! The picture fills the window, and the viewer's controls are over it while they are wanted ([`HUD_IDLE`]).
 //! A click on a tile (Enter, the pad's A) watches the one replay; the + over its picture (Q) adds it to the play queue
 //! ([`Queue`], docs/design/app-ui.md §2.91, §2.92), and the ⋯ (M, the pad's north, a right click) has the rest
 //! (§2.123). The queue is beside the replays while it holds something, on a phone in a sheet its button opens; it is
-//! reordered there, entries are taken out of it, it is cleared, exported ([`batch::Batch`]) and watched from its start
+//! reordered there, entries are taken out of it, it is cleared, and watched from its start
 //! or from an entry. The queue is what is still to watch: while it plays its head is the replay watched, which
 //! leaves it once played to its end or skipped. The viewer's transport then has the queue's button with the count
 //! up next, which opens a small popup of them with the queue's next (skip; N) and Autoplay next (the settings
@@ -29,8 +30,8 @@
 //! says a speed other than 1×) and the export. The bar previews the battle under the pointer
 //! ([`thumbnails::Thumbnails`]).
 
-mod batch;
 pub(crate) mod export;
+mod exports;
 mod next;
 mod indexing;
 mod queue;
@@ -52,8 +53,8 @@ use crate::replays::{Entry, Found, Library, Seen, Stamp};
 use crate::screens::{Screen, ScreenId};
 use crate::shell::{Dialog, Shell, button};
 use crate::sound::Cue;
-use batch::{Asking, Batch, State};
-use export::Export;
+use export::Clip;
+use exports::{Asking, Exports, State};
 use queue::Queue;
 use tiles::Tiles;
 use nettai_battle::BattleResult;
@@ -131,6 +132,7 @@ enum MenuAction {
     Watch,
     AddToQueue,
     AddToStart,
+    Select,
     Export,
     ShowFile,
     ExportReplay,
@@ -245,7 +247,7 @@ struct Elsewhere {
     reread: HashSet<String>,
     wanted: Option<(String, PathBuf)>,
     was_ready: bool,
-    pending: Option<(PathBuf, Option<u8>, bool)>,
+    pending: Option<(PathBuf, Option<u8>)>,
 }
 
 /// A replay read, and what it plays on: its set, the side it is seen from, the match's two sides where its builds may be
@@ -307,16 +309,16 @@ pub struct Replays {
     /// shown (the match's setups were open).
     opening: Option<PathBuf>,
     sides: Option<Box<[nettai_match::Side; 2]>>,
-    /// The viewer's export mode, while it is in it; and that the replay being made ready opens in it (EXPORT VIDEO
-    /// from the list).
-    export: Option<Export>,
-    export_due: bool,
+    /// The viewer's clip mode, while it is in it.
+    clip: Option<Clip>,
     /// A phone: the queue's sheet is open.
     sheet: bool,
-    /// EXPORT ALL's dialog is open, set so; and the queue's videos being made, or how they came out until the queue
-    /// next changes.
+    /// The export's dialog is open, set so; and the videos being made, and those made since the list was last left.
     asking: Option<Asking>,
-    batch: Option<Batch>,
+    exports: Exports,
+    /// The replays selected together; and one a finger is held on, which selected it (letting go isn't a tap on it).
+    picks: HashSet<PathBuf>,
+    held: bool,
     /// `NETTAI_REPLAY` was answered; its game was selected for it.
     started: bool,
     env_game_asked: bool,
@@ -378,11 +380,6 @@ impl Replays {
         self.selected_row().is_some_and(|(_, row)| row.reason.is_empty())
     }
 
-    /// The queue's videos are being made: it stays as it is till they are.
-    fn batch_running(&self) -> bool {
-        self.batch.as_ref().is_some_and(|b| !b.over())
-    }
-
     fn set_in_queue(&mut self, shell: &Shell, on: bool) {
         self.in_queue = on;
         shell.ui().global::<ReplaysView>().set_in_queue(on);
@@ -393,9 +390,8 @@ impl Replays {
         self.queue_rows.iter().map(|r| r.reason.is_empty()).collect()
     }
 
-    /// The selected game's queue, made where it has none, to be changed: how its videos came out is no longer said.
+    /// The selected game's queue, made where it has none, to be changed.
     fn queue_mut(&mut self, shell: &Shell) -> Option<&mut Queue> {
-        self.batch.take_if(|b| b.over());
         let game = shell.game()?.to_string();
         Some(self.queues.entry(game).or_default())
     }
@@ -527,8 +523,8 @@ impl Replays {
             if listing {
                 self.fill(shell);
             }
-            if let Some((path, side, export)) = self.elsewhere.pending.take() {
-                self.watch(shell, &path, side, export);
+            if let Some((path, side)) = self.elsewhere.pending.take() {
+                self.watch(shell, &path, side);
             }
         }
         self.elsewhere.was_ready = ready;
@@ -662,6 +658,9 @@ impl Replays {
         {
             shell.nav.focus(Control::List, at as i32);
         }
+        self.picks.retain(|path| self.rows.iter().any(|&i| self.library.entries[i].path == *path));
+        self.show_picks(shell);
+        self.show_exports(shell);
         self.fill_queue(shell);
         self.show_selected(shell);
     }
@@ -696,7 +695,6 @@ impl Replays {
         view.set_queue(ModelRc::from(self.queue_model.clone()));
         self.queue_chosen = self.queue_chosen.min(paths.len().saturating_sub(1));
         view.set_queue_chosen(if paths.is_empty() { -1 } else { self.queue_chosen as i32 });
-        self.show_batch(shell);
     }
 
     /// How long the replays at `paths` that play are together.
@@ -819,27 +817,28 @@ impl Replays {
         let here = ready.content().series();
         let mut row = self.row(shell, &game, &entry, here);
         row.heading = self.model.row_data(at).unwrap_or_default().heading;
+        row.picked = self.picks.contains(path);
         self.model.set_row_data(at, row);
+        self.show_exports(shell);
         if self.selected.as_deref() == Some(path) {
             self.show_selected(shell);
         }
     }
 
     /// Watch the replay at `path` from `side`'s console (none: its recorder's): the two cards while it is made
-    /// ready, then the viewer (`BattleEvent::Watching`); with `export`, in its export mode, paused at its start.
-    fn watch(&mut self, shell: &mut Shell, path: &Path, side: Option<u8>, export: bool) {
-        self.export_due = export;
+    /// ready, then the viewer (`BattleEvent::Watching`).
+    fn watch(&mut self, shell: &mut Shell, path: &Path, side: Option<u8>) {
         let Opened { game, replay, set, side, sides, other } = match self.open(shell, path, side) {
             Ok(opened) => opened,
             Err(Unopened::Waits(game, dir)) => {
                 self.elsewhere.wanted = Some((game, dir));
                 self.elsewhere.was_ready = false;
-                self.elsewhere.pending = Some((path.to_path_buf(), side, export));
+                self.elsewhere.pending = Some((path.to_path_buf(), side));
                 return;
             }
             Err(Unopened::Listed(game, made)) => {
                 self.download(&game, made);
-                self.elsewhere.pending = Some((path.to_path_buf(), side, export));
+                self.elsewhere.pending = Some((path.to_path_buf(), side));
                 return;
             }
             Err(Unopened::Failed(error)) => return shell.fail(error),
@@ -900,7 +899,7 @@ impl Replays {
     /// The replay at `path` watched from the list, the viewer left: behind the two cards.
     fn watch_anew(&mut self, shell: &mut Shell, path: &Path) {
         self.stop_watching(shell);
-        self.watch(shell, path, None, false);
+        self.watch(shell, path, None);
     }
 
     /// The replay `watching` is of in the viewer, from its start.
@@ -927,9 +926,7 @@ impl Replays {
         }
         self.next = None;
         let played = w.path().to_path_buf();
-        if let Some(e) = self.export.take() {
-            e.close(shell);
-        }
+        self.leave_clip(shell);
         self.close_up_next(shell);
         self.inset_on = w.inset_on();
         shell.lock_game(false);
@@ -948,16 +945,13 @@ impl Replays {
     /// Watch the queue from its entry `from` on: the first of them that plays (none: refused), the ones before it
     /// passed and out of the queue. The queue's rows are as the list last made them.
     fn watch_queue(&mut self, shell: &mut Shell, from: usize) {
-        if self.batch_running() {
-            return shell.sound.play(Cue::Refused);
-        }
         let plays = self.plays();
         let Some(path) = self.queue_mut(shell).and_then(|q| q.start(from, &plays)) else { return shell.sound.play(Cue::Refused) };
         self.queue_chosen = 0;
         self.fill_queue(shell);
         self.queued = true;
         self.current = true;
-        self.watch(shell, &path, None, false);
+        self.watch(shell, &path, None);
     }
 
     /// While the queue plays: its entry `from` (counted from its head, the replay watched while it is still there)
@@ -971,9 +965,7 @@ impl Replays {
         self.close_up_next(shell);
         let hidden = !shell.ui().global::<ReplaysView>().get_hud();
         self.carried = self.watching.as_ref().map(|w| (w.speed(), hidden));
-        if let Some(e) = self.export.take() {
-            e.close(shell);
-        }
+        self.leave_clip(shell);
         self.queue_chosen = 0;
         self.current = true;
         self.fill_queue(shell);
@@ -1127,8 +1119,8 @@ impl Replays {
 
     /// The queue's chosen entry taken out: the one after it takes its place.
     fn remove_entry(&mut self, shell: &mut Shell) {
-        let (chosen, busy) = (self.queue_chosen, self.batch_running());
-        let Some(queue) = self.queue_mut(shell).filter(|q| !busy && chosen < q.paths.len()) else { return shell.sound.play(Cue::Refused) };
+        let chosen = self.queue_chosen;
+        let Some(queue) = self.queue_mut(shell).filter(|q| chosen < q.paths.len()) else { return shell.sound.play(Cue::Refused) };
         queue.remove(chosen);
         let empty = queue.paths.is_empty();
         self.fill_queue(shell);
@@ -1143,7 +1135,7 @@ impl Replays {
     /// Ask whether to clear the queue: once, Cancel focused.
     fn ask_clear(&mut self, shell: &mut Shell) {
         let count = self.queue(shell).map_or(0, |q| q.paths.len());
-        if count == 0 || self.batch_running() {
+        if count == 0 {
             return shell.sound.play(Cue::Refused);
         }
         let ui = shell.ui();
@@ -1158,15 +1150,15 @@ impl Replays {
         });
     }
 
-    /// What the menu of the selected replay offers (WATCH, PLAY NEXT, ADD TO QUEUE, EXPORT VIDEO where it plays; SHOW
-    /// FILE, EXPORT REPLAY, DELETE), or the chosen queue entry's (WATCH FROM HERE where it plays; MOVE UP, MOVE DOWN,
+    /// What the menu of the selected replay offers (WATCH, PLAY NEXT, ADD TO QUEUE, EXPORT VIDEO where it plays; SELECT,
+    /// SHOW FILE, EXPORT REPLAY, DELETE), or the chosen queue entry's (WATCH FROM HERE where it plays; MOVE UP, MOVE DOWN,
     /// REMOVE).
     fn menu_actions(&self) -> Vec<MenuAction> {
         use MenuAction::*;
         let plays = if self.in_queue { self.plays().get(self.queue_chosen) == Some(&true) } else { self.playable() };
         let mut actions = match (self.in_queue, plays) {
-            (false, true) => vec![Watch, AddToStart, AddToQueue, Export, ShowFile, ExportReplay, Delete],
-            (false, false) => vec![ShowFile, ExportReplay, Delete],
+            (false, true) => vec![Watch, AddToStart, AddToQueue, Select, Export, ShowFile, ExportReplay, Delete],
+            (false, false) => vec![Select, ShowFile, ExportReplay, Delete],
             (true, true) => vec![WatchFromHere, MoveUp, MoveDown, Remove],
             (true, false) => vec![MoveUp, MoveDown, Remove],
         };
@@ -1211,6 +1203,7 @@ impl Replays {
                 MenuAction::Watch => view.get_watch_word(),
                 MenuAction::AddToQueue => view.get_add_word(),
                 MenuAction::AddToStart => view.get_start_word(),
+                MenuAction::Select => view.get_select_word(),
                 MenuAction::Export => view.get_export_word(),
                 MenuAction::ShowFile => view.get_file_word(),
                 MenuAction::ExportReplay => view.get_replay_word(),
@@ -1238,8 +1231,9 @@ impl Replays {
         }
         let Some(path) = self.selected.clone() else { return };
         match action {
-            MenuAction::Watch => self.watch_selected(shell, false),
-            MenuAction::Export => self.watch_selected(shell, true),
+            MenuAction::Watch => self.watch_selected(shell),
+            MenuAction::Select => self.pick(shell, &path),
+            MenuAction::Export => self.ask_export(shell, &[path]),
             MenuAction::ShowFile => {
                 if let Err(why) = crate::given::show(&path) {
                     crate::errors::log(&format!("showing {}", path.display()), &why);
@@ -1260,57 +1254,153 @@ impl Replays {
         }
     }
 
-    /// The selected replay watched, alone; with `export`, in the viewer's export mode, paused at its start.
-    fn watch_selected(&mut self, shell: &mut Shell, export: bool) {
+    /// The selected replay watched, alone.
+    fn watch_selected(&mut self, shell: &mut Shell) {
         let Some(path) = self.selected.clone().filter(|_| self.playable()) else { return shell.sound.play(Cue::Refused) };
         self.queued = false;
-        self.watch(shell, &path, None, export);
+        self.watch(shell, &path, None);
     }
 
-    // ---- The queue exported (`batch`) ----------------------------------------------------------------------
+    // ---- Several replays selected together -----------------------------------------------------------------
 
-    /// The replays of the queue that play, each once, with what they say of themselves.
-    fn to_export(&self, shell: &Shell) -> Vec<(PathBuf, crate::replays::Summary)> {
-        let mut found: Vec<(PathBuf, crate::replays::Summary)> = Vec::new();
-        for (path, plays) in self.queue(shell).map(|q| q.paths.as_slice()).unwrap_or_default().iter().zip(self.plays()) {
-            if plays
-                && !found.iter().any(|(p, _)| p == path)
-                && let Some(Ok(summary)) = self.library.entries.iter().find(|e| e.path == *path).map(|e| &e.read)
-            {
-                found.push((path.clone(), summary.clone()));
+    /// The replay at `path` selected with the others, or no longer.
+    fn pick(&mut self, shell: &mut Shell, path: &Path) {
+        if !self.picks.remove(path) {
+            self.picks.insert(path.to_path_buf());
+        }
+        shell.sound.play(Cue::Pick);
+        self.show_picks(shell);
+    }
+
+    /// The replay on row `index` selected with the others, or no longer.
+    fn pick_row(&mut self, shell: &mut Shell, index: i32) {
+        self.set_in_queue(shell, false);
+        self.select(shell, index);
+        if let Some(path) = self.selected.clone() {
+            self.pick(shell, &path);
+        }
+    }
+
+    /// Every replay listed selected, or none.
+    fn pick_all(&mut self, shell: &mut Shell, all: bool) {
+        self.picks = if all { self.rows.iter().map(|&i| self.library.entries[i].path.clone()).collect() } else { HashSet::new() };
+        self.show_picks(shell);
+        // (With none, what is done with them is gone, and the focus with it.)
+        if !all {
+            self.to_list(shell);
+        }
+    }
+
+    /// Those selected together, in the list's order.
+    fn picked(&self) -> Vec<PathBuf> {
+        self.rows.iter().map(|&i| &self.library.entries[i].path).filter(|path| self.picks.contains(*path)).cloned().collect()
+    }
+
+    /// Those of `paths` that play.
+    fn that_play(&self, paths: &[PathBuf]) -> Vec<PathBuf> {
+        paths.iter().filter(|path| self.row_of(path).and_then(|at| self.model.row_data(at)).is_some_and(|row| row.reason.is_empty())).cloned().collect()
+    }
+
+    /// The marks of those selected together, how many they are, and how long those of them that play.
+    fn show_picks(&mut self, shell: &Shell) {
+        for at in 0..self.rows.len() {
+            let picked = self.picks.contains(&self.library.entries[self.rows[at]].path);
+            if let Some(mut row) = self.model.row_data(at).filter(|row| row.picked != picked) {
+                row.picked = picked;
+                self.model.set_row_data(at, row);
             }
         }
-        found
-    }
-
-    /// EXPORT ALL: its dialog, the focus on EXPORT.
-    fn ask_batch(&mut self, shell: &mut Shell) {
-        let count = self.to_export(shell).len();
-        if count == 0 || self.batch_running() {
-            return shell.sound.play(Cue::Refused);
-        }
-        self.asking = Some(Asking::new(shell));
-        self.show_asking(shell);
+        let play = self.that_play(&self.picked());
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        view.set_batch_count(count as i32);
-        view.set_batch_open(true);
-        shell.nav.open(Part::Batch, Key::new(Control::BatchGo, 0));
+        view.set_picks(self.picks.len() as i32);
+        view.set_picks_play(play.len() as i32);
+        view.set_picks_total(self.long(&play).into());
+    }
+
+    /// Those selected together that play added to the queue, at its end.
+    fn enqueue_picked(&mut self, shell: &mut Shell) {
+        let play = self.that_play(&self.picked());
+        let Some(queue) = self.queue_mut(shell).filter(|_| !play.is_empty()) else { return shell.sound.play(Cue::Refused) };
+        for path in &play {
+            queue.add(path);
+        }
+        self.fill_queue(shell);
+        self.pick_all(shell, false);
+        shell.sound.play(Cue::Pick);
+    }
+
+    /// Ask whether to delete those selected together: once, Cancel focused.
+    fn ask_delete_picked(&mut self, shell: &mut Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<ReplaysView>();
+        shell.ask(Dialog {
+            tag: "delete-picked",
+            title: view.invoke_delete_several(self.picks.len() as i32).into(),
+            message: String::new(),
+            buttons: vec![button(&view.get_cancel(), ButtonKind::Plain), DialogButton { text: view.get_delete(), kind: ButtonKind::Plain, danger: true }],
+            focus: 0,
+            cancel: 0,
+        });
+    }
+
+    fn delete_picked(&mut self, shell: &mut Shell) {
+        let mut failed = false;
+        for path in self.picked() {
+            match nettai_files::remove_file(&path) {
+                Ok(()) => self.library.entries.retain(|e| e.path != path),
+                Err(why) => {
+                    crate::errors::log(&format!("deleting {}", path.display()), &why);
+                    failed = true;
+                }
+            }
+        }
+        self.picks.clear();
+        self.fill(shell);
+        self.to_list(shell);
+        self.library.list(&crate::replays::folder());
+        if failed {
+            shell.fail(UserError::Other);
+        }
+    }
+
+    // ---- The exports (`exports`) ----------------------------------------------------------------------------
+
+    /// EXPORT VIDEO of the replays at `paths`: its dialog, for those that play.
+    fn ask_export(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
+        let summary = |path: &PathBuf| self.library.entries.iter().find(|e| e.path == *path)?.read.as_ref().ok().cloned();
+        let of: Vec<_> = self.that_play(paths).into_iter().filter_map(|path| Some((path.clone(), summary(&path)?))).collect();
+        if of.is_empty() {
+            return shell.sound.play(Cue::Refused);
+        }
+        let asking = Asking::new(shell, of);
+        self.open_asking(shell, asking);
+    }
+
+    fn open_asking(&mut self, shell: &mut Shell, asking: Asking) {
+        self.asking = Some(asking);
+        self.show_asking(shell);
+        shell.ui().global::<ReplaysView>().set_ask_open(true);
+        shell.nav.open(Part::Ask, Key::new(Control::AskGo, 0));
     }
 
     fn show_asking(&self, shell: &Shell) {
         let Some(asking) = &self.asking else { return };
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        view.set_batch_size(asking.sizes(shell).swap_remove(asking.size).into());
-        view.set_batch_view(view.get_batch_views().row_data(asking.view).unwrap_or_default());
-        view.set_batch_folder(export::shown(&asking.folder, false).into());
+        let one = if let [(_, summary)] = &asking.of[..] { name(&view, &summary.info, summary.info.side ^ 1) } else { String::new() };
+        view.set_ask_opponent(one.into());
+        view.set_ask_count(asking.of.len() as i32);
+        view.set_ask_range(asking.ranges(shell).swap_remove(asking.part()).into());
+        view.set_ask_size(asking.sizes(shell).swap_remove(asking.size()).into());
+        view.set_ask_view(view.get_ask_views().row_data(asking.view()).unwrap_or_default());
+        view.set_ask_folder(export::shown(&asking.folder, false).into());
     }
 
     fn close_asking(&mut self, shell: &mut Shell) -> Option<Asking> {
         let asking = self.asking.take()?;
-        shell.ui().global::<ReplaysView>().set_batch_open(false);
-        shell.nav.close(Part::Batch);
+        shell.ui().global::<ReplaysView>().set_ask_open(false);
+        shell.nav.close(Part::Ask);
         Some(asking)
     }
 
@@ -1318,59 +1408,70 @@ impl Replays {
     fn asked(&mut self, shell: &mut Shell, what: Control) {
         let Some(asking) = &self.asking else { return };
         match what {
-            Control::BatchSize => shell.pick(what, 0, asking.sizes(shell), asking.size),
-            Control::BatchView => {
-                let views = shell.ui().global::<ReplaysView>().get_batch_views();
-                shell.pick(what, 0, views.iter().map(|v| v.to_string()).collect(), asking.view);
+            Control::AskRange => shell.pick(what, 0, asking.ranges(shell), asking.part()),
+            Control::AskSize => shell.pick(what, 0, asking.sizes(shell), asking.size()),
+            Control::AskView => {
+                let views = shell.ui().global::<ReplaysView>().get_ask_views();
+                shell.pick(what, 0, views.iter().map(|v| v.to_string()).collect(), asking.view());
             }
-            Control::BatchFolder => {
+            Control::AskFolder => {
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-                shell.choose_folder(&asking.folder, batch::FOLDER);
+                shell.choose_folder(&asking.folder, exports::FOLDER);
             }
-            Control::BatchGo => self.start_batch(shell),
+            Control::AskGo => self.start_export(shell),
             _ => drop(self.close_asking(shell)),
         }
     }
 
-    fn start_batch(&mut self, shell: &mut Shell) {
-        let replays = self.to_export(shell);
+    /// One of the dialog's settings made `to` of what it was (a step), or outright.
+    fn set_asked(&mut self, shell: &Shell, what: Control, to: impl Fn(usize) -> i32) {
+        let Some(asking) = &mut self.asking else { return };
+        match what {
+            Control::AskRange => asking.set_part(to(asking.part())),
+            Control::AskSize => asking.set_size(to(asking.size())),
+            Control::AskView => asking.set_view(to(asking.view())),
+            _ => {}
+        }
+        self.show_asking(shell);
+    }
+
+    /// EXPORT: the videos asked for follow those being made. What they were asked of is done with: the replays
+    /// selected together, the viewer's clip.
+    fn start_export(&mut self, shell: &mut Shell) {
         let (Some(asking), Some((game, ready))) = (self.close_asking(shell), shell.ready()) else { return };
-        shell.settings.remembered.insert(export::FOLDER.into(), asking.folder.display().to_string());
-        shell.save_settings();
-        self.batch = Some(Batch::new(game, ready, asking, replays));
-        self.show_batch(shell);
-        shell.nav.focus(Control::QueueStop, 0);
-    }
-
-    fn stop_batch(&mut self, shell: &mut Shell) {
-        if let Some(batch) = self.batch.as_mut().filter(|b| !b.over()) {
-            batch.stop();
-            self.batch_ended(shell);
+        asking.remember(shell);
+        self.exports.add(&game, &ready, asking);
+        self.leave_clip(shell);
+        if self.watching.is_none() && !self.picks.is_empty() {
+            self.pick_all(shell, false);
         }
+        self.show_exports(shell);
     }
 
-    fn batch_ended(&mut self, shell: &mut Shell) {
-        self.show_batch(shell);
-        if shell.nav.focused().is_some_and(|k| k.id == Control::QueueStop) {
-            shell.nav.focus(Control::QueueExport, 0);
+    /// STOP, or CLOSE of what is said of one that failed.
+    fn stop_exports(&mut self, shell: &mut Shell) {
+        if self.exports.over() {
+            self.exports.clear();
+        } else {
+            self.exports.stop();
         }
+        self.show_exports(shell);
+        self.to_list(shell);
     }
 
-    /// The content the next replay to be exported is played on: none yet while it is on its way, an error where there
+    /// The content a replay of `game` to be exported is played on: none yet while it is on its way, an error where there
     /// is none to be had.
-    fn batch_content(&mut self, shell: &mut Shell, path: &Path) -> Option<Result<Rc<Ready>, UserError>> {
-        let batch = self.batch.as_ref()?;
-        let (game, ready) = (batch.game.clone(), batch.ready.clone());
+    fn export_content(&mut self, shell: &mut Shell, path: &Path, game: &str, ready: Rc<Ready>) -> Option<Result<Rc<Ready>, UserError>> {
         let missing = Some(Err(UserError::ReplayContentMissing));
         let head = match crate::replays::read(path) {
             Ok(replay) => replay.head,
             Err(why) => return Some(Err(UserError::of_replay_read(&format!("exporting {}", path.display()), &why))),
         };
-        let Some(made) = made_on(&game, &head) else { return missing };
-        match self.plays_on(&shell.games, &game, ready.content().series(), made) {
+        let Some(made) = made_on(game, &head) else { return missing };
+        match self.plays_on(&shell.games, game, ready.content().series(), made) {
             Plays::Here => Some(Ok(ready)),
             Plays::Stored(dir) => {
-                shell.games.want_other(&game, &dir, shell.i18n.code);
+                shell.games.want_other(game, &dir, shell.i18n.code);
                 match shell.games.other_ready(&dir) {
                     Some(other) => Some(Ok(other)),
                     None if shell.games.other_failed(&dir) => missing,
@@ -1378,83 +1479,82 @@ impl Replays {
                 }
             }
             Plays::Listed => {
-                self.download(&game, made);
+                self.download(game, made);
                 None
             }
             Plays::Nowhere => missing,
         }
     }
 
-    /// A frame of the queue's videos: the one being made followed, the next begun.
-    fn follow_batch(&mut self, shell: &mut Shell) {
-        let Some(batch) = self.batch.as_mut().filter(|b| !b.over()) else { return };
-        let mut changed = batch.frame();
-        if let Some(path) = batch.due()
-            && let Some(content) = self.batch_content(shell, &path)
-            && let Some(batch) = &mut self.batch
+    /// A frame of the exports: the one being made followed, the next begun.
+    fn follow_exports(&mut self, shell: &mut Shell) {
+        if self.exports.over() {
+            return;
+        }
+        let mut changed = self.exports.frame();
+        if let Some((path, game, ready)) = self.exports.due()
+            && let Some(content) = self.export_content(shell, &path, &game, ready)
         {
             match content {
-                Ok(on) => batch.begin(shell, on),
-                Err(why) => batch.end(State::Failed(why)),
+                Ok(on) => self.exports.begin(shell, on),
+                Err(why) => self.exports.end(State::Failed(why)),
             }
             changed = true;
         }
-        if !changed {
-            return;
+        if changed {
+            self.exports_changed(shell);
         }
-        if self.batch_running() {
-            return self.show_batch(shell);
-        }
-        let failed = self.batch.as_ref().is_some_and(|b| b.failure().is_some());
-        shell.sound.play(if failed { Cue::Refused } else { Cue::Pick });
-        self.batch_ended(shell);
     }
 
-    /// How the queue's videos are, on its rows and over its buttons (another game's queue: nothing of it).
-    fn show_batch(&mut self, shell: &Shell) {
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        let batch = self.batch.as_ref().filter(|b| shell.game() == Some(b.game.as_str()));
-        let paths = self.queue(shell).map(|q| q.paths.clone()).unwrap_or_default();
-        for (at, path) in paths.iter().enumerate().take(self.queue_rows.len()) {
-            let (making, made, outcome) = match batch.and_then(|b| b.state(path).map(|s| (b, s))) {
-                Some((b, State::Waiting)) if b.over() => (Default::default(), 0.0, 0),
-                Some((_, State::Waiting)) => (view.get_waiting_word(), 0.0, 0),
-                Some((b, State::Making(_))) if b.over() => (Default::default(), 0.0, 0),
-                Some((_, State::Making(part))) => (format!("{}%", (part * 100.0).round()).into(), *part, 0),
-                Some((_, State::Saved)) => (view.get_saved_word(), 1.0, 1),
-                Some((_, State::Failed(_))) => (view.get_failed_word(), 1.0, 2),
-                None => (Default::default(), 0.0, 0),
-            };
-            let row = &mut self.queue_rows[at];
-            if (&row.making, row.made, row.outcome) != (&making, made, outcome) {
-                (row.making, row.made, row.outcome) = (making, made, outcome);
-                self.queue_model.set_row_data(at, row.clone());
+    fn exports_changed(&mut self, shell: &mut Shell) {
+        self.show_exports(shell);
+        if self.exports.over() {
+            let failed = self.exports.failure().is_some();
+            shell.sound.play(if failed { Cue::Refused } else { Cue::Pick });
+            // (The line went, and STOP with it.)
+            if !failed && shell.nav.focused().is_some_and(|k| k.id == Control::ExportsStop) {
+                self.to_list(shell);
             }
         }
-        let running = batch.is_some_and(|b| !b.over());
-        let failure = batch.filter(|b| b.over()).and_then(Batch::failure);
-        view.set_batch_running(running);
-        view.set_batch_bad(failure.is_some());
-        view.set_batch_note(match batch {
-            None => Default::default(),
-            Some(b) if running => {
-                let (at, of) = b.place();
-                view.invoke_batch_place(at as i32, of as i32)
+    }
+
+    /// How the videos are: on their replays' tiles, and in the line under them while one is made, or where one failed.
+    fn show_exports(&mut self, shell: &Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<ReplaysView>();
+        for at in 0..self.rows.len() {
+            let (making, made, outcome) = match self.exports.state(&self.library.entries[self.rows[at]].path) {
+                Some(State::Waiting) => (view.get_waiting_word(), 0.0, 0),
+                Some(State::Making(part)) => (format!("{} · {}%", view.get_exporting_word(), (part * 100.0).round()).into(), *part, 0),
+                Some(State::Saved) => (view.get_saved_word(), 1.0, 1),
+                Some(State::Failed(_)) => (view.get_failed_word(), 1.0, 2),
+                None => (Default::default(), 0.0, 0),
+            };
+            let Some(mut row) = self.model.row_data(at) else { continue };
+            if (&row.making, row.made, row.outcome) != (&making, made, outcome) {
+                (row.making, row.made, row.outcome) = (making, made, outcome);
+                self.model.set_row_data(at, row);
             }
-            Some(b) => match failure {
-                Some(why) => why.line(&ui).into(),
-                None if b.stopped => view.get_canceled_word(),
-                None => view.invoke_batch_saved(b.saved() as i32),
-            },
-        });
+        }
+        let who = |summary: &crate::replays::Summary| name(&view, &summary.info, summary.info.side ^ 1);
+        let (line, made, failed) = match (self.exports.making(), self.exports.failure()) {
+            (Some((at, of, summary, part)), _) => {
+                let doing = if of > 1 { view.invoke_exporting_place(at as i32, of as i32) } else { view.get_exporting_word() };
+                (format!("{doing} · {} · {}%", who(summary), (part * 100.0).round()), part, false)
+            }
+            (None, Some((summary, why))) => (format!("{} · {}", who(summary), why.line(&ui)), 0.0, true),
+            (None, None) => (String::new(), 0.0, false),
+        };
+        view.set_exports_line(line.into());
+        view.set_exports_made(made);
+        view.set_exports_failed(failed);
     }
 
     /// A frame of the viewer: its controls shown or hidden, and the queue's next started where it is due.
     ///
     /// The controls show while the player has done anything in the last [`HUD_IDLE`] (or the replay has just
     /// begun), while the replay doesn't play (paused, at its end, held by a drag), while a setting is taken,
-    /// while the builds, the export, the ⋯ menu or the popup of what is up next are open; the pointer
+    /// while the builds, the clip mode, the ⋯ menu or the popup of what is up next are open; the pointer
     /// resting on the transport holds them too (the UI's own). Hidden, the cursor goes with them. Hidden as a replay
     /// ends that the queue's next follows by itself, they stay hidden, and into the next.
     ///
@@ -1463,7 +1563,7 @@ impl Replays {
     fn follow_viewer(&mut self, shell: &mut Shell, now: Instant) {
         let Some(w) = &self.watching else { return };
         let lately = [shell.last_input, self.woke].into_iter().flatten().any(|at| now.saturating_duration_since(at) < HUD_IDLE);
-        let open = w.builds_shown() || self.export.is_some() || self.up_next || shell.picker_open();
+        let open = w.builds_shown() || self.clip.is_some() || self.asking.is_some() || self.up_next || shell.picker_open();
         let ended = w.ended();
         let follows = self.moving || self.queued && ended && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
         // (Paused, the deck's cards are to be seen: the controls are over them.)
@@ -1483,72 +1583,58 @@ impl Replays {
         }
     }
 
-    /// The viewer into its export mode (docs/design/app-ui.md §2.96): the range the whole match, its options over the
-    /// transport, its controls the keys' (`Export::open`). The replay goes on as it was (the builds are put away: the
-    /// options are where they end).
-    fn enter_export(&mut self, shell: &mut Shell) {
+    /// The viewer into its clip mode (docs/design/app-ui.md §2.125): the whole match between the handles, its row over the
+    /// transport, its controls the keys' (`Clip::open`). The replay goes on as it was (the builds are put away).
+    fn enter_clip(&mut self, shell: &mut Shell) {
         let Some(w) = &mut self.watching else { return };
-        if self.export.is_some() {
+        if self.clip.is_some() {
             return;
         }
         let Some(entry) = self.library.entries.iter().find(|e| e.path.as_path() == w.path()) else { return shell.sound.play(Cue::Refused) };
         let Ok(summary) = &entry.read else { return shell.sound.play(Cue::Refused) };
         w.hide_builds(shell);
-        let (path, side) = (w.path().to_path_buf(), w.side());
-        self.export = Some(Export::open(shell, &path, summary, side, w.both(), w.ready_of_replay()));
+        self.clip = Some(Clip::open(shell, w.path(), summary));
         self.hud = None;
     }
 
-    /// Out of the export mode (an export under way is stopped).
-    fn leave_export(&mut self, shell: &mut Shell) {
-        if let Some(e) = self.export.take() {
-            e.close(shell);
+    fn leave_clip(&mut self, shell: &mut Shell) {
+        if let Some(clip) = self.clip.take() {
+            clip.close(shell);
         }
+    }
+
+    /// EXPORT CLIP: the export's dialog, for the part between the handles, seen as the viewer shows it.
+    fn ask_clip(&mut self, shell: &mut Shell) {
+        let (Some(w), Some(clip)) = (&self.watching, &self.clip) else { return };
+        let asking = Asking::of_viewer(shell, clip.of(), clip.part(), w.side(), w.both());
+        self.open_asking(shell, asking);
     }
 
     /// The transport's ⋯ menu (its button, M, the pad's START).
     fn open_more(&mut self, shell: &mut Shell) {
         let Some(w) = &self.watching else { return };
-        let rows = w.menu(&shell.ui().global::<ReplaysView>(), self.export.is_some());
+        let rows = w.menu(&shell.ui().global::<ReplaysView>(), self.clip.is_some());
         shell.pick_marked(Control::More, 0, &Key::new(Control::More, 0), rows);
         // (Its key sounds as its button does.)
         shell.sound.play(Cue::Pick);
     }
 
-    /// The export's range's start (or its `end`) set where the viewer is: SET START HERE, SET END HERE, the brackets
-    /// and the shoulders in the export mode.
+    /// The clip's start (or its `end`) set where the viewer is: SET START HERE, SET END HERE, the brackets and the
+    /// shoulders in the clip mode.
     fn set_here(&mut self, shell: &mut Shell, end: bool) {
-        self.export_with_viewer(shell, if end { Control::ExportEndHere } else { Control::ExportStartHere }, 0, None);
+        if let (Some(w), Some(clip)) = (&self.watching, &mut self.clip) {
+            clip.here(shell, end, w.shown());
+        }
     }
 
-    /// The export mode's handles, buttons and settings that the viewer has a part in:
-    /// each handle (`index` 0 the start, 1 the end) dragged (`choice` of 10,000 of the replay; `held` false: let go
-    /// there), Enter on one going to it, the range's start or end set where the viewer is, the side shown. True: it
-    /// was one of them.
-    fn export_with_viewer(&mut self, shell: &mut Shell, what: Control, index: i32, place: Option<(i32, bool)>) -> bool {
-        let (Some(w), Some(e)) = (&mut self.watching, &mut self.export) else { return false };
-        let end = index == 1;
-        match (what, place) {
-            (Control::ExportHandle, Some((part, held))) => {
-                let tick = (w.length() as u64 * part.clamp(0, 10_000) as u64 / 10_000) as u32;
-                // (The picture follows the handle, in steps while it is held, exactly where it is let go.)
-                let to = e.drag(shell, end, tick).unwrap_or(e.handle(end));
-                w.pause();
-                w.drag_to(to, !held);
-            }
-            (Control::ExportHandle, None) => w.go_to(e.handle(end)),
-            (Control::ExportStartHere | Control::ExportEndHere, _) => {
-                if !e.here(shell, what == Control::ExportEndHere, w.shown()) {
-                    shell.sound.play(Cue::Refused);
-                }
-            }
-            (Control::ExportView, Some((side, _))) => {
-                w.set_view(shell, side);
-                e.set_side(shell, w.side());
-            }
-            _ => return false,
-        }
-        true
+    /// A handle of the clip (its start's, or its `end`'s) held at `part` of 10,000 of the replay, or let go there. The
+    /// picture follows it, in steps while it is held, exactly where it is let go.
+    fn drag_handle(&mut self, shell: &mut Shell, end: bool, part: i32, held: bool) {
+        let (Some(w), Some(clip)) = (&mut self.watching, &mut self.clip) else { return };
+        let tick = (w.length() as u64 * part.clamp(0, 10_000) as u64 / 10_000) as u32;
+        let to = clip.drag(shell, end, tick);
+        w.pause();
+        w.drag_to(to, !held);
     }
 
     /// A phone: the queue's sheet, the focus on its entry chosen.
@@ -1666,7 +1752,7 @@ impl Replays {
             self.started = true;
             shell.go(ScreenId::Replays);
             self.queued = false;
-            self.watch(shell, &path, None, false);
+            self.watch(shell, &path, None);
         }
     }
 }
@@ -1678,32 +1764,18 @@ impl Screen for Replays {
         }
     }
 
-    /// Replays chosen to import; where the export's video goes, as Save as asked; or its file, made as EXPORT asked (in the browser, in the
-    /// page's storage till it is whole).
+    /// Replays chosen to import; a video's file, made to be written; or the folder chosen for videos.
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
-        if purpose == REPLAY_FILES {
-            return self.import(shell, paths);
-        }
         match (purpose, paths, &mut self.asking) {
-            (batch::FILE, ..) => {
-                if let Some(batch) = &mut self.batch {
-                    batch.file_made(shell);
-                    if batch.over() {
-                        self.batch_ended(shell);
-                    }
-                }
-                return;
+            (REPLAY_FILES, ..) => self.import(shell, paths),
+            (exports::FILE, ..) => {
+                self.exports.file_made(shell);
+                self.exports_changed(shell);
             }
-            (batch::FOLDER, [folder], Some(asking)) => {
+            (exports::FOLDER, [folder], Some(asking)) => {
                 asking.folder = folder.clone();
-                return self.show_asking(shell);
+                self.show_asking(shell);
             }
-            _ => {}
-        }
-        let Some(export) = self.export.as_mut() else { return };
-        match purpose {
-            export::VIDEO_FILE => export.chosen_file(shell),
-            export::VIDEO_PLACE => paths.iter().for_each(|path| export.place(shell, path)),
             _ => {}
         }
     }
@@ -1715,21 +1787,14 @@ impl Screen for Replays {
     fn show(&mut self, shell: &mut Shell) {
         Tiles::connect(&self.tiles, &shell.ui().global::<ReplaysView>());
         if let Some(w) = &mut self.watching {
-            // (The viewer's keys are its own, `claim`'s: it shows no cursor but over its export mode and what opens
+            // (The viewer's keys are its own, `claim`'s: it shows no cursor but over its clip mode and what opens
             // over it.)
             shell.nav.enter(VIEWER, Control::Seek);
             shell.nav.bare();
             shell.lock_game(true);
-            // (Opened in its export mode, from the list: paused at its start.)
-            let export = std::mem::take(&mut self.export_due);
-            if export {
-                w.pause();
-            }
             w.show(shell);
-            if export {
-                self.enter_export(shell);
-            } else if let Some(e) = &mut self.export {
-                e.show(shell);
+            if let Some(clip) = &self.clip {
+                clip.show(shell);
             }
             self.show_queue(shell);
             return;
@@ -1745,12 +1810,12 @@ impl Screen for Replays {
     }
 
     fn hide(&mut self, shell: &mut Shell) {
-        if let Some(e) = self.export.take() {
-            e.close(shell);
-        }
+        self.leave_clip(shell);
         self.close_asking(shell);
         self.close_sheet(shell);
         self.close_up_next(shell);
+        self.picks.clear();
+        self.exports.clear();
         if let Some(w) = self.watching.take() {
             self.inset_on = w.inset_on();
             viewer::unwatch(shell);
@@ -1759,18 +1824,12 @@ impl Screen for Replays {
     }
 
     fn activate(&mut self, shell: &mut Shell, id: Control, index: i32) {
-        if id.part() == Some(Part::Export) {
-            // (View: the viewer's side, which the export follows.)
-            let other = self.watching.as_ref().map_or(0, |w| w.side() as i32 ^ 1);
-            if self.export_with_viewer(shell, id, index, (id == Control::ExportView).then_some((other, false))) {
-                return;
-            }
-            if let Some(e) = &mut self.export
-                && e.activate(shell, id)
-            {
-                self.leave_export(shell);
-            }
-            return;
+        match (id.part(), id) {
+            (Some(Part::Ask), _) => return self.asked(shell, id),
+            (_, Control::ClipStartHere | Control::ClipEndHere) => return self.set_here(shell, id == Control::ClipEndHere),
+            (_, Control::ClipGo) => return self.ask_clip(shell),
+            (_, Control::ClipCancel) => return self.leave_clip(shell),
+            _ => {}
         }
         if self.watching.is_some() {
             match id {
@@ -1797,26 +1856,30 @@ impl Screen for Replays {
             }
             return;
         }
-        if id.part() == Some(Part::Batch) {
-            return self.asked(shell, id);
-        }
         match id {
             Control::Kind => {
                 self.online_only = !self.online_only;
                 self.fill(shell);
             }
+            // (Letting go of a tile held, which selected it.)
+            Control::List if std::mem::take(&mut self.held) => {}
+            Control::List if !self.picks.is_empty() => self.pick_row(shell, index),
             Control::List => {
                 self.select(shell, index);
-                self.watch_selected(shell, false);
+                self.watch_selected(shell);
             }
+            Control::Picks => self.pick_row(shell, index),
+            Control::PicksAll | Control::PicksNone => self.pick_all(shell, id == Control::PicksAll),
+            Control::PicksDelete => self.ask_delete_picked(shell),
+            Control::PicksQueue => self.enqueue_picked(shell),
+            Control::PicksExport => self.ask_export(shell, &self.picked()),
+            Control::ExportsStop => self.stop_exports(shell),
             Control::ReplayImport => {
                 let kind = shell.ui().global::<ReplaysView>().get_replay_files().to_string();
                 shell.choose_files(&kind, &[nettai_frontend::replay::EXTENSION], REPLAY_FILES);
             }
             Control::WatchQueue => self.watch_queue(shell, 0),
             Control::QueueClear => self.ask_clear(shell),
-            Control::QueueExport => self.ask_batch(shell),
-            Control::QueueStop => self.stop_batch(shell),
             Control::QueueOpen => self.open_sheet(shell),
             Control::QueueClose => self.close_sheet(shell),
             // (An entry of the queue: a click chooses it, Enter watches the queue from it, and a tap opens its menu.)
@@ -1833,22 +1896,9 @@ impl Screen for Replays {
         }
     }
 
-    fn step(&mut self, shell: &mut Shell, id: Control, index: i32, by: i32) {
-        if id.part() == Some(Part::Export) {
-            if id == Control::ExportView {
-                self.export_with_viewer(shell, id, index, Some(((by > 0) as i32, false)));
-            } else if let Some(e) = &mut self.export {
-                e.step(shell, id, by);
-            }
-            return;
-        }
-        if let Some(asking) = &mut self.asking {
-            match id {
-                Control::BatchSize => asking.set_size(asking.size as i32 + by),
-                Control::BatchView => asking.set_view(asking.view as i32 + by),
-                _ => {}
-            }
-            return self.show_asking(shell);
+    fn step(&mut self, shell: &mut Shell, id: Control, _index: i32, by: i32) {
+        if self.asking.is_some() {
+            return self.set_asked(shell, id, |was| was as i32 + by);
         }
         match (&mut self.watching, id) {
             (Some(w), Control::Seek) => w.skip(SKIP * by),
@@ -1861,23 +1911,12 @@ impl Screen for Replays {
     }
 
     fn choose(&mut self, shell: &mut Shell, id: Control, index: i32, choice: i32) {
-        if id.part() == Some(Part::Export) {
+        match id {
             // (A handle held at `choice` of 10,000 of the replay, `index` 0 the start and 1 the end; its `-done`: let
-            // go there. View: the viewer's side.)
-            let place = match id {
-                Control::ExportHandle => Some((choice, true)),
-                Control::ExportHandleDone => Some((choice, false)),
-                Control::ExportView => Some((choice, false)),
-                _ => None,
-            };
-            let what = if id == Control::ExportHandleDone { Control::ExportHandle } else { id };
-            if place.is_some() && self.export_with_viewer(shell, what, index, place) {
-                return;
-            }
-            if let Some(e) = &mut self.export {
-                e.choose(shell, what, choice);
-            }
-            return;
+            // go there.)
+            Control::ClipHandle | Control::ClipHandleDone => return self.drag_handle(shell, index == 1, choice, id == Control::ClipHandle),
+            Control::AskRange | Control::AskSize | Control::AskView => return self.set_asked(shell, id, |_| choice),
+            _ => {}
         }
         match (&mut self.watching, id) {
             // (The bar: held at `choice` of 10,000, or with `index` 1 let go there.)
@@ -1885,9 +1924,9 @@ impl Screen for Replays {
             // (The pointer over the bar, `index` 1, at `choice` of 10,000; 0, off it: the preview.)
             (Some(w), Control::SeekHover) => w.hover(shell, (index == 1).then_some(choice)),
             // (The transport's ⋯ menu: `Watching::menu`'s rows. PLAYBACK SPEED opens the speeds' menu in its place;
-            // EXPORT VIDEO the export mode.)
+            // EXPORT VIDEO the clip mode.)
             (Some(w), Control::More) => match MENU.get(choice.max(0) as usize) {
-                Some(MenuItem::Export) => self.enter_export(shell),
+                Some(MenuItem::Export) => self.enter_clip(shell),
                 Some(MenuItem::Side) => {
                     let rows = w.side_menu(&shell.ui().global::<ReplaysView>());
                     shell.nav.focus(Control::More, 0);
@@ -1899,34 +1938,21 @@ impl Screen for Replays {
                     shell.nav.focus(Control::More, 0);
                     shell.pick_marked(Control::ReplaySpeed, 0, &Key::new(Control::More, 0), rows);
                 }
-                Some(&item) => {
-                    w.choose(shell, item);
-                    // (In the export mode, the side exported is the one shown.)
-                    if let Some(e) = &mut self.export {
-                        e.set_side(shell, w.side());
-                    }
-                }
+                Some(&item) => w.choose(shell, item),
                 None => {}
             },
             (Some(w), Control::ReplaySpeed) => w.choose_speed(shell, choice),
-            // (The side's menu: the side shown, or both on one screen; in the export mode, the side exported with
-            // it.)
-            (Some(w), Control::ReplaySide) => {
-                w.choose_side(shell, choice);
-                if let Some(e) = &mut self.export {
-                    e.set_side(shell, w.side());
-                }
-            }
+            (Some(w), Control::ReplaySide) => w.choose_side(shell, choice),
             (None, Control::Kind) => {
                 self.online_only = choice == 1;
                 self.fill(shell);
             }
-            // EXPORT ALL's dialog's lists.
-            (None, Control::BatchSize | Control::BatchView) => {
-                if let Some(asking) = &mut self.asking {
-                    if id == Control::BatchSize { asking.set_size(choice) } else { asking.set_view(choice) }
+            // A finger held on a tile selects it (`choice` 1), then is let go.
+            (None, Control::Hold) => {
+                self.held = choice == 1;
+                if self.held {
+                    self.pick_row(shell, index);
                 }
-                self.show_asking(shell);
             }
             // The + and the ⋯ over a replay's picture.
             (None, Control::AddQueue | Control::ReplayMenuOpen) => {
@@ -2000,15 +2026,23 @@ impl Screen for Replays {
                 self.move_entry(shell, if key.code == KeyCode::ArrowUp { -1 } else { 1 });
                 return true;
             }
-            // (M the menu of the replay or the queue's entry; Q adds the selected replay to the queue, E exports it. In
-            // the search they are letters.)
+            // (M the menu of the replay or the queue's entry; X selects the replay with others; Q adds the replay to the
+            // queue and E exports it, or all of those selected. In the search they are letters.)
             if key.repeat || shell.nav.on_field() {
                 return false;
             }
             match key.code {
                 KeyCode::KeyM => self.open_menu(shell),
+                KeyCode::KeyX if !self.in_queue => match self.selected.clone() {
+                    Some(path) => self.pick(shell, &path),
+                    None => shell.sound.play(Cue::Refused),
+                },
+                KeyCode::KeyQ if !self.in_queue && !self.picks.is_empty() => self.enqueue_picked(shell),
                 KeyCode::KeyQ if !self.in_queue => self.enqueue(shell, false),
-                KeyCode::KeyE if !self.in_queue => self.watch_selected(shell, true),
+                KeyCode::KeyE if !self.in_queue => {
+                    let paths = if self.picks.is_empty() { self.selected.iter().cloned().collect() } else { self.picked() };
+                    self.ask_export(shell, &paths);
+                }
                 _ => return false,
             }
             return true;
@@ -2023,11 +2057,11 @@ impl Screen for Replays {
             }
             return true;
         }
-        // (The popup's keys are its own, and a setting of the export's taken has the arrows.)
+        // (The popup's keys are its own, and a setting taken has the arrows.)
         if self.up_next || shell.nav.grabbed() {
             return false;
         }
-        let exporting = self.export.is_some();
+        let clipping = self.clip.is_some();
         let Some(w) = &mut self.watching else { return false };
         match key.code {
             // (Shift: a second. The arrows alone are `claim`'s.)
@@ -2036,16 +2070,16 @@ impl Screen for Replays {
             KeyCode::Period => w.step(1),
             KeyCode::Space | KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::KeyB | KeyCode::KeyP | KeyCode::KeyM | KeyCode::KeyE if key.repeat => {}
             KeyCode::Space => w.toggle(),
-            // (In the export mode the brackets, the handles' shape, set the range's start and end where the viewer is.)
-            KeyCode::BracketLeft | KeyCode::BracketRight if exporting => self.set_here(shell, key.code == KeyCode::BracketRight),
+            // (In the clip mode the brackets, the handles' shape, set the range's start and end where the viewer is.)
+            KeyCode::BracketLeft | KeyCode::BracketRight if clipping => self.set_here(shell, key.code == KeyCode::BracketRight),
             KeyCode::BracketLeft => w.round(-1),
             KeyCode::BracketRight => w.round(1),
             KeyCode::KeyB => w.toggle_builds(shell),
             // (The other console's picture in the corner: a picture in the picture.)
             KeyCode::KeyP => w.toggle_inset(),
             KeyCode::KeyM => self.open_more(shell),
-            KeyCode::KeyE if exporting => {}
-            KeyCode::KeyE => self.enter_export(shell),
+            KeyCode::KeyE if clipping => {}
+            KeyCode::KeyE => self.enter_clip(shell),
             _ => return false,
         }
         true
@@ -2059,6 +2093,7 @@ impl Screen for Replays {
         match action {
             // (In the queue Delete takes the entry out of it: its file stays.)
             Action::Delete if self.in_queue => self.remove_entry(shell),
+            Action::Delete if !shell.nav.on_field() && !self.picks.is_empty() => self.ask_delete_picked(shell),
             Action::Delete if !shell.nav.on_field() && self.selected.is_some() => self.ask_delete(shell),
             Action::Alternate if !shell.nav.on_field() => self.open_menu(shell),
             _ => return false,
@@ -2068,14 +2103,14 @@ impl Screen for Replays {
 
     /// The viewer has no focus to move (docs/design/app-ui.md §2.100): Left and Right always seek, five seconds; Enter,
     /// Space and the pad's A and north play and pause; the shoulders (and the keys bound to L and R) go a round; Up
-    /// and Down change the speed; the pad's START opens the ⋯ menu. In the export mode its controls are a scope the
-    /// keys go through (Up, Down, Tab, Enter: `Export::open`), and the shoulders set the range's start and end; Left
+    /// and Down change the speed; the pad's START opens the ⋯ menu. In the clip mode its controls are a scope the
+    /// keys go through (Up, Down, Tab, Enter: `Clip::open`), and the shoulders set the range's start and end; Left
     /// and Right still seek. Back is the shell's; the popup up next has its own keys.
     fn claim(&mut self, shell: &mut Shell, action: Action) -> bool {
-        if self.up_next {
+        if self.up_next || self.asking.is_some() {
             return false;
         }
-        let exporting = self.export.is_some();
+        let clipping = self.clip.is_some();
         let Some(w) = &mut self.watching else { return false };
         // (The builds shown are what Up, Down and the pages scroll.)
         if let Some(by) = crate::input::scroll_of(action)
@@ -2092,10 +2127,10 @@ impl Screen for Replays {
             Action::Right => w.skip(SKIP),
             Action::Alternate => w.toggle(),
             Action::Menu => self.open_more(shell),
-            Action::Previous | Action::Next if exporting => self.set_here(shell, action == Action::Next),
+            Action::Previous | Action::Next if clipping => self.set_here(shell, action == Action::Next),
             Action::Previous => w.round(-1),
             Action::Next => w.round(1),
-            _ if exporting => return false,
+            _ if clipping => return false,
             Action::Confirm => w.toggle(),
             Action::Up | Action::Down => {
                 let at = w.speed() + if action == Action::Up { 1 } else { -1 };
@@ -2132,11 +2167,8 @@ impl Screen for Replays {
         {
             return true;
         }
-        // (The export mode: an export under way is stopped, else the mode is left.)
-        if let Some(e) = &mut self.export {
-            if e.back(shell) {
-                self.leave_export(shell);
-            }
+        if self.clip.is_some() {
+            self.leave_clip(shell);
             return true;
         }
         if self.watching.is_some() {
@@ -2152,6 +2184,10 @@ impl Screen for Replays {
             shell.cancel_loading();
             return true;
         }
+        if !self.picks.is_empty() {
+            self.pick_all(shell, false);
+            return true;
+        }
         false
     }
 
@@ -2165,6 +2201,9 @@ impl Screen for Replays {
             self.fill_queue(shell);
             self.to_list(shell);
             return;
+        }
+        if tag == "delete-picked" && choice == 1 {
+            return self.delete_picked(shell);
         }
         if tag != "delete" || choice != 1 {
             return;
@@ -2209,14 +2248,11 @@ impl Screen for Replays {
             let listing = shown && self.watching.is_none() && !shell.loading_battle();
             self.follow_elsewhere(shell, listing);
         }
-        if let Some(e) = &mut self.export {
-            e.frame(shell);
-        }
         // A video being made goes on whatever covers the window, as does the queue's next on its way, and a replay playing in a window that is drawn
         // keeps the display on with no key pressed. A replay in a window that isn't drawn stands still (the
         // frame is the shell's timer's then: `Shell::drawing`), and asks for nothing.
-        self.follow_batch(shell);
-        let busy = self.moving || self.batch_running() || self.export.as_ref().is_some_and(Export::running) || (shell.drawing && self.watching.as_ref().is_some_and(Watching::playing));
+        self.follow_exports(shell);
+        let busy = self.moving || !self.exports.over() || (shell.drawing && self.watching.as_ref().is_some_and(Watching::playing));
         if busy != self.awake {
             self.awake = busy;
             shell.stay_awake = busy;
@@ -2225,17 +2261,16 @@ impl Screen for Replays {
             return;
         }
         if let Some(w) = &mut self.watching {
-            // (In the export mode Tab moves the focus.)
+            // (In the clip mode Tab moves the focus.)
             let builds = (shell.keys.held | shell.pad.held(&shell.bindings)).contains(Acts::BUILDS);
-            w.hold_builds(shell, builds && self.export.is_none() && !self.up_next && shell.dialog.is_none());
+            w.hold_builds(shell, builds && self.clip.is_none() && self.asking.is_none() && !self.up_next && shell.dialog.is_none());
             if shell.drawing { w.frame(shell, now) } else { w.rest(shell) }
             // The engine stopped short of the replay's end (as it played, or at a frame stepped or sought to):
             // the replay ends there, and the player is told so over the list.
             if let Some(why) = w.stopped() {
                 crate::errors::log(&format!("watching {}", w.path().display()), &why);
-                if let Some(e) = self.export.take() {
-                    e.close(shell);
-                }
+                self.close_asking(shell);
+                self.leave_clip(shell);
                 self.queued = false;
                 self.stop_watching(shell);
                 shell.fail(UserError::Other);

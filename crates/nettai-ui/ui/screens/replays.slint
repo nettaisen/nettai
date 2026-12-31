@@ -1,15 +1,15 @@
 // Replays (docs/design/app-ui.md §6, §2.123): the selected game's replays, newest first, a tile each, with what can be
 // done with one over its picture, and the play queue beside them (on a phone behind a button); the viewer, the picture
 // filling the window with its controls over it (and the popup of the play queue's entries up next), the bar's preview
-// under the pointer, and its export mode (the range's handles on the bar, its buttons in the transport, the export's
-// options over it). On a phone the viewer's controls are stacked under the picture. Its Rust half is
+// under the pointer, and its clip mode (a clip's handles on the bar, its row over the transport); and the export's dialog. On a phone the viewer's controls are stacked under the picture. Its Rust half is
 // src/screens/replays.rs.
 
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable, Control, Drag } from "../nav.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select } from "../widgets.slint";
+import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, RowTouch, PanelBack, DropGap, Lifted, IconButton, SeekAct, SeekBar, SeekPart, Sheet, Bar, Label, ScrollPage, Select, CheckBox } from "../widgets.slint";
 import { DialogFrame } from "@tayne/dialogs.slint";
+import { AllNone } from "@tayne-battlenetwork/parts.slint";
 import { Arrive } from "../motion.slint";
 import { BuildPair } from "../build.slint";
 import { TouchPad } from "battle.slint";
@@ -34,20 +34,13 @@ export struct ReplayRow {
     heading: string,
     // The rounds won and lost alone.
     rounds: string,
-    // An entry of the queue being exported (docs/design/app-ui.md §2.123): how its video is, in words, how much of it is
-    // made (0 to 1), and whether it was made (1) or failed (2). Empty: it isn't.
+    // It is selected with others.
+    picked: bool,
+    // Its video (docs/design/app-ui.md §2.125): how it is, in words, how much of it is made (0 to 1), and whether it was
+    // made (1) or failed (2). Empty: none was asked for.
     making: string,
     made: float,
     outcome: int,
-}
-
-// Where an export is.
-export enum ExportState {
-    idle,
-    running,
-    done,
-    canceled,
-    failed,
 }
 
 // What Replays shows: src/screens/replays.rs sets these.
@@ -72,16 +65,28 @@ export global ReplaysView {
     in property <string> queue-total;
     in property <bool> in-queue;
     in property <bool> queue-open;
-    // Its videos are being made; the line over its buttons that says so, or how they came out, and whether that is bad.
-    in property <bool> batch-running;
-    in property <string> batch-note;
-    in property <bool> batch-bad;
-    // EXPORT ALL's dialog: it is open, for how many replays, and what it is set to.
-    in property <bool> batch-open;
-    in property <int> batch-count;
-    in property <string> batch-size;
-    in property <string> batch-view;
-    in property <string> batch-folder;
+
+    // ---- Several replays selected together ----
+    // How many, how many of them play, and how long those are in all.
+    in property <int> picks;
+    in property <int> picks-play;
+    in property <string> picks-total;
+
+    // ---- The exports (docs/design/app-ui.md §2.125) ----
+    // The line under the replays while a video is made, or that says why one failed; how much of it is made.
+    in property <string> exports-line;
+    in property <float> exports-made;
+    in property <bool> exports-failed;
+    // The dialog: it is open, for the replay against whom, or for how many, and what it is set to.
+    in property <bool> ask-open;
+    in property <string> ask-opponent;
+    in property <int> ask-count: 1;
+    in property <string> ask-range;
+    in property <string> ask-size;
+    in property <string> ask-view;
+    in property <string> ask-folder;
+
+    // ---- The queue in the viewer ----
     // The viewer plays the queue: its entries up next (after the replay watched, while that is still its head),
     // and whether one of them plays.
     in property <bool> queued;
@@ -149,30 +154,19 @@ export global ReplaysView {
     in property <length> inset-picture-width;
     in property <length> inset-picture-height;
     // The viewer's controls are shown over the picture (docs/design/app-ui.md §2.90): the app says when (an input
-    // lately, paused or at the end, a setting taken, the builds, the export, the ⋯ menu or the popup up next open;
+    // lately, paused or at the end, a setting taken, the builds, the clip mode, the ⋯ menu or the popup up next open;
     // always on a phone). The pointer resting on the transport holds them too.
     in property <bool> hud: true;
     // Whether the queue's next replay starts by itself at the end of one (Autoplay next, remembered).
     in property <bool> autoplay: true;
 
-    // ---- The viewer's export mode (docs/design/app-ui.md §2.96) ----
-    in property <bool> exporting;
-    in property <string> export-size;
-    in property <int> export-view;
-    // 0 the console of the view alone, 1 both on one screen, 2 both side by side.
-    in property <int> export-sides;
-    // The range as the Range's list says it (with its length), and its start and end as times.
-    in property <string> export-part;
-    in property <string> export-range;
-    // The range's handles on the bar, 0 to 1.
+    // ---- The viewer's clip mode (docs/design/app-ui.md §2.125) ----
+    in property <bool> clipping;
+    // The clip's start and end as times, and how long it is; its handles on the bar, 0 to 1.
+    in property <string> clip-range;
+    in property <string> clip-length;
     in property <float> range-start;
     in property <float> range-end: 1;
-    in property <string> export-path;
-    in property <ExportState> export-state;
-    in property <float> export-progress;
-    in property <int> export-round: 1;
-    in property <int> export-rounds: 1;
-    in property <string> export-error;
 
     // ---- Words the Rust half asks for ----
     out property <string> p1: @tr("P1");
@@ -185,13 +179,15 @@ export global ReplaysView {
     out property <string> delete-title: @tr("Delete replay?");
     out property <string> delete: I18n.upper(@tr("Delete"));
     out property <string> cancel: I18n.upper(@tr("Cancel"));
-    // What the system's save dialog calls the file.
-    out property <string> video-kind: @tr("MP4 video");
+    pure public function delete-several(n: int) -> string {
+        return @tr("Delete {n} replay?" | "Delete {n} replays?" % n);
+    }
     // The menu of a replay (its ⋯, or a right click on it), and of a queue entry.
     out property <string> menu-word: I18n.upper(@tr("Menu"));
     out property <string> watch-word: I18n.upper(@tr("Watch"));
     out property <string> add-word: I18n.upper(@tr("Add to queue"));
     out property <string> start-word: I18n.upper(@tr("Play next"));
+    out property <string> select-word: I18n.upper(@tr("verb" => "Select"));
     out property <string> export-word: I18n.upper(@tr("verb" => "Export video"));
     // (In the browser its files are the page's: the replay is downloaded; a phone hands it over.)
     out property <string> file-word: Theme.web || Theme.phone-app ? root.replay-word : I18n.upper(@tr("Show file"));
@@ -215,17 +211,14 @@ export global ReplaysView {
     pure public function replay-count(n: int) -> string {
         return @tr("{n} replay" | "{n} replays" % n);
     }
-    // How the queue's videos are: EXPORT ALL's dialog's views, an entry's video, and the line over the buttons.
-    out property <[string]> batch-views: [@tr("Your side"), @tr("Opponent's side"), @tr("Both on one screen"), @tr("Side by side")];
-    out property <string> waiting-word: @tr("Waiting");
+    // The export's dialog's views; how a replay's video is; and which of several is being made.
+    out property <[string]> ask-views: [@tr("Your side"), @tr("Opponent's side"), @tr("Both on one screen"), @tr("Side by side")];
+    out property <string> waiting-word: @tr("Waiting to export");
+    out property <string> exporting-word: @tr("Exporting");
     out property <string> saved-word: @tr("Saved");
     out property <string> failed-word: @tr("Failed");
-    out property <string> canceled-word: @tr("Export canceled.");
-    pure public function batch-place(at: int, of: int) -> string {
+    pure public function exporting-place(at: int, of: int) -> string {
         return @tr("Exporting {} of {}", at, of);
-    }
-    pure public function batch-saved(n: int) -> string {
-        return @tr("{n} video saved" | "{n} videos saved" % n);
     }
     // A queue entry whose file is gone.
     pure public function missing(file: string) -> string {
@@ -265,9 +258,9 @@ export global ReplaysView {
     pure public function round-part(round: int, length: string) -> string {
         return @tr("Round {} · {}", round, length);
     }
-    // The range of the player's own, between the handles where they put them.
-    pure public function custom-part(length: string) -> string {
-        return @tr("Custom · {}", length);
+    // The clip cut in the viewer.
+    pure public function clip-part(length: string) -> string {
+        return @tr("Clip · {}", length);
     }
     // A round's chapter in an exported video.
     pure public function chapter(round: int) -> string {
@@ -349,7 +342,12 @@ component ReplayTile inherits Rectangle {
     property <color> tone: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
     property <bool> shows: Theme.handheld || touch.has-hover || (Nav.shown && Nav.id == root.nav && Nav.index == root.nav-index);
     property <length> more-x: root.width - 8px - (Theme.handheld ? 44px : 36px);
-    background: root.chosen ? Theme.raised : Theme.panel;
+    // Some are selected: a click on any selects it with them, or no longer.
+    property <bool> picking: ReplaysView.picks > 0;
+    property <bool> marked: root.picking ? root.replay.picked : root.chosen;
+    // (Under how its video is, where one was asked for.)
+    property <length> tools-y: root.replay.making == "" ? 8px : 38px;
+    background: root.marked ? Theme.raised : Theme.panel;
 
     Rectangle {
         x: 0;
@@ -447,9 +445,60 @@ component ReplayTile inherits Rectangle {
 
     Rectangle {
         border-width: 1px;
-        border-color: root.chosen ? Theme.cursor : Theme.line;
+        border-color: root.marked ? Theme.cursor : Theme.line;
         background: touch.has-hover ? Theme.tint-hover : transparent;
     }
+
+    // How its video is.
+    if root.replay.making != "": Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: 30px;
+        background: #0a0e09e6;
+        Text {
+            x: 10px;
+            y: 0;
+            width: parent.width - 20px;
+            height: 26px;
+            text: root.replay.making;
+            color: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.text;
+            font-family: Theme.body;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 26px;
+            height: 4px;
+            background: Theme.inset;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.replay.made, 0, 1);
+                background: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.cursor;
+            }
+        }
+    }
+
+    // (A finger held on it selects it; letting go isn't a tap on it then.)
+    property <bool> held;
+    Timer {
+        interval: 450ms;
+        running: Theme.handheld && touch.pressed && !root.held;
+        triggered => {
+            root.held = true;
+            Nav.choose(Control.hold, root.nav-index, 1);
+        }
+    }
+    changed pressed => {
+        if !root.pressed && root.held {
+            root.held = false;
+            Nav.choose(Control.hold, root.nav-index, 0);
+        }
+    }
+    property <bool> pressed: touch.pressed;
 
     // (Its buttons are in it: the pointer on one is still on the tile, which has them only while it is.)
     touch := RowTouch {
@@ -458,7 +507,7 @@ component ReplayTile inherits Rectangle {
         menu: Control.row-menu;
 
         // (Over the picture while the pointer or the cursor is on the tile; on a phone always.)
-        if root.plays && touch.has-hover && !Theme.handheld: Rectangle {
+        if root.plays && !root.picking && touch.has-hover && !Theme.handheld: Rectangle {
             x: (parent.width - self.width) / 2;
             y: (root.high - self.height) / 2;
             width: 48px;
@@ -473,23 +522,50 @@ component ReplayTile inherits Rectangle {
                 fill: Theme.text;
             }
         }
-        if root.plays && root.shows: TileButton {
+        if root.plays && root.shows && !root.picking: TileButton {
             x: root.more-x - 6px - self.width;
-            y: 8px;
+            y: root.tools-y;
             icon: Signs.plus;
             label: ReplaysView.add-word;
             does: Control.add-queue;
             nav: root.nav;
             nav-index: root.nav-index;
         }
-        if root.shows: TileButton {
+        if root.shows && !root.picking: TileButton {
             x: root.more-x;
-            y: 8px;
+            y: root.tools-y;
             icon: Signs.dots;
             label: ReplaysView.menu-word;
             does: Control.replay-menu-open;
             nav: root.nav;
             nav-index: root.nav-index;
+        }
+        // Its box, as a ruleset's items have theirs. (On a phone only while some are selected: a finger held on a tile
+        // selects the first.)
+        if root.picking || (root.shows && !Theme.handheld): Rectangle {
+            x: 8px;
+            y: root.tools-y;
+            width: Theme.handheld ? 44px : 36px;
+            height: self.width;
+            background: box.has-hover ? Theme.raised : #0a0e09d8;
+            border-width: 1px;
+            border-color: box.has-hover ? Theme.cursor : Theme.line;
+            accessible-role: checkbox;
+            accessible-label: ReplaysView.select-word;
+            accessible-checked: root.replay.picked;
+            CheckBox {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                on: root.replay.picked;
+            }
+
+            box := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.point(root.nav, root.nav-index);
+                    Nav.choose(Control.picks, root.nav-index, 0);
+                }
+            }
         }
     }
 }
@@ -558,17 +634,16 @@ component ReplayGrid inherits Rectangle {
 }
 
 // An entry of the queue: its place, its still, who it was against, its length and rounds, a handle to drag it by, and ✕
-// (the handle's and ✕'s touches are the list's). Being exported, how its video is, in place of the last four.
+// (the handle's and ✕'s touches are the list's).
 component QueueEntry inherits Rectangle {
     in property <ReplayRow> replay;
     in property <int> place;
     // It can't be moved or taken out here (the viewer's popup up next): no handle, and no room for ✕.
     in property <bool> fixed;
     property <bool> plays: root.replay.reason == "";
-    property <bool> making: root.replay.making != "";
     background: Theme.raised;
     border-width: 1px;
-    border-color: root.making && root.replay.outcome == 0 && root.replay.made > 0 ? Theme.cursor : Theme.line;
+    border-color: Theme.line;
     Text {
         x: 0;
         width: 30px;
@@ -597,7 +672,7 @@ component QueueEntry inherits Rectangle {
     Text {
         x: 112px;
         y: root.plays ? 8px : 0px;
-        width: root.width - 112px - (root.making ? 12px + state.width + 8px : root.fixed ? 12px : 64px);
+        width: root.width - 112px - (root.fixed ? 12px : 64px);
         height: root.plays ? 20px : root.height;
         text: root.plays ? root.replay.opponent : root.replay.reason;
         color: root.plays ? Theme.text : Theme.bad;
@@ -609,33 +684,7 @@ component QueueEntry inherits Rectangle {
         overflow: elide;
     }
 
-    state := Text {
-        x: root.width - 12px - self.width;
-        y: 8px;
-        width: self.preferred-width;
-        height: 20px;
-        text: root.replay.making;
-        color: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.muted;
-        font-family: Theme.body;
-        font-size: 13px;
-        vertical-alignment: center;
-    }
-
-    Rectangle {
-        x: 112px;
-        y: 36px;
-        width: root.width - 112px - 12px;
-        height: 4px;
-        visible: root.making;
-        background: Theme.inset;
-        Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.replay.made, 0, 1);
-            background: root.replay.outcome == 1 ? Theme.good : root.replay.outcome == 2 ? Theme.bad : Theme.cursor;
-        }
-    }
-
-    for dot in root.making || root.fixed ? 0 : 6: Rectangle {
+    for dot in root.fixed ? 0 : 6: Rectangle {
         x: root.width - 54px + mod(dot, 2) * 5px;
         y: 21px + floor(dot / 2) * 5px;
         width: 2px;
@@ -647,7 +696,6 @@ component QueueEntry inherits Rectangle {
         x: 112px;
         y: 29px;
         height: 18px;
-        visible: !root.making;
         text: root.plays ? root.replay.length : "";
         color: Theme.muted;
         font-family: Theme.latin;
@@ -660,7 +708,6 @@ component QueueEntry inherits Rectangle {
         x: length.x + length.width + 10px;
         y: 29px;
         height: 18px;
-        visible: !root.making;
         text: root.plays ? root.replay.rounds : "";
         color: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
         font-family: Theme.latin;
@@ -671,13 +718,11 @@ component QueueEntry inherits Rectangle {
 }
 
 // The queue (docs/design/app-ui.md §2.122, §2.123): its entries in order, dragged to another place in it (a finger by the
-// handle, for it to scroll them elsewhere), with how many and how long over them, and WATCH ALL, EXPORT ALL and CLEAR
-// under them; while its videos are made, how far they are and STOP in their place.
+// handle, for it to scroll them elsewhere), with how many and how long over them, and WATCH ALL and CLEAR under
+// them.
 component QueueBody inherits Rectangle {
-    property <bool> busy: ReplaysView.batch-running;
-    property <length> note-room: ReplaysView.batch-note == "" ? 0px : ReplaysView.batch-bad ? 44px : 28px;
     // What is under the entries, and all that is over and under them.
-    property <length> foot: root.note-room + (root.busy ? 72px : 124px);
+    property <length> foot: 76px;
     out property <length> around: 44px + root.foot;
 
     Label {
@@ -760,8 +805,6 @@ component QueueBody inherits Rectangle {
             cross := TouchArea {
                 x: parent.width - 36px;
                 width: 36px;
-                visible: !root.busy;
-                enabled: !root.busy;
                 mouse-cursor: pointer;
                 clicked => {
                     Nav.choose(Control.remove, parent.at, 0);
@@ -779,40 +822,15 @@ component QueueBody inherits Rectangle {
         }
     }
 
-    Note {
-        x: 16px;
-        y: parent.height - root.foot + 4px;
-        width: parent.width - 32px;
-        height: max(24px, root.note-room);
-        visible: ReplaysView.batch-note != "";
-        text: ReplaysView.batch-note;
-        color: ReplaysView.batch-bad ? Theme.bad : root.busy ? Theme.text : ReplaysView.batch-note == ReplaysView.canceled-word ? Theme.muted : Theme.good;
-        wrap: word-wrap;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-
-    Button {
-        x: 16px;
-        y: parent.height - 112px;
-        width: parent.width - 32px;
-        height: 44px;
-        visible: !root.busy;
-        nav: Control.watch-queue;
-        text: I18n.upper(@tr("Watch all"));
-        kind: ButtonKind.main;
-        enabled: !root.busy && ReplaysView.queue.length > 0;
-    }
-
     Button {
         x: 16px;
         y: parent.height - 60px;
         width: parent.width - 40px - clear.width;
         height: 44px;
-        visible: !root.busy;
-        nav: Control.queue-export;
-        text: I18n.upper(@tr("verb" => "Export all"));
-        enabled: !root.busy && ReplaysView.queue.length > 0;
+        nav: Control.watch-queue;
+        text: I18n.upper(@tr("Watch all"));
+        kind: ButtonKind.main;
+        enabled: ReplaysView.queue.length > 0;
     }
 
     clear := Button {
@@ -820,22 +838,10 @@ component QueueBody inherits Rectangle {
         y: parent.height - 60px;
         width: self.natural-width;
         height: 44px;
-        visible: !root.busy;
         nav: Control.queue-clear;
         text: I18n.upper(@tr("Clear"));
         kind: ButtonKind.ghost;
-        enabled: !root.busy && ReplaysView.queue.length > 0;
-    }
-
-    Button {
-        x: 16px;
-        y: parent.height - 60px;
-        width: parent.width - 32px;
-        height: 44px;
-        visible: root.busy;
-        nav: Control.queue-stop;
-        text: I18n.upper(@tr("Stop"));
-        enabled: root.busy;
+        enabled: ReplaysView.queue.length > 0;
     }
 
     if list.dragging: Lifted {
@@ -897,13 +903,15 @@ component QueueSheet inherits Sheet {
     }
 }
 
-// What EXPORT ALL asks, once for all of them: the size, whose view, and the folder (a desktop's: a browser and a phone
-// hand each video over).
-component BatchDialog inherits DialogFrame {
+// What an export asks (docs/design/app-ui.md §2.125): the part of the replay (of several, the whole of each), the size,
+// whose view, and the folder (a desktop's: a browser and a phone hand each video over).
+component ExportDialog inherits DialogFrame {
     property <bool> places: !Theme.web && !Theme.phone-app;
     property <length> label: Theme.phone ? 72px : 120px;
-    property <length> buttons: root.places ? 160px : 112px;
-    title: I18n.upper(@tr("verb" => "Export {n} replay" | "Export {n} replays" % ReplaysView.batch-count));
+    property <bool> one: ReplaysView.ask-count == 1;
+    property <length> under: root.one ? 48px : 0px;
+    property <length> buttons: root.under + (root.places ? 160px : 112px);
+    title: root.one ? I18n.upper(@tr("verb" => "Export vs {}", ReplaysView.ask-opponent)) : I18n.upper(@tr("verb" => "Export {n} replay" | "Export {n} replays" % ReplaysView.ask-count));
     panel-width: 520px;
     content-height: root.buttons + 44px;
     Value {
@@ -911,20 +919,39 @@ component BatchDialog inherits DialogFrame {
         y: 0;
         width: root.label;
         height: 40px;
-        text: @tr("Size");
+        visible: root.one;
+        text: @tr("Range");
     }
 
     Select {
         x: root.label + 12px;
         y: 0;
         width: root.inner-width - self.x;
-        nav: Control.batch-size;
-        value: ReplaysView.batch-size;
+        visible: root.one;
+        nav: Control.ask-range;
+        value: ReplaysView.ask-range;
+        enabled: root.one;
     }
 
     Value {
         x: 0;
-        y: 48px;
+        y: root.under;
+        width: root.label;
+        height: 40px;
+        text: @tr("Size");
+    }
+
+    Select {
+        x: root.label + 12px;
+        y: root.under;
+        width: root.inner-width - self.x;
+        nav: Control.ask-size;
+        value: ReplaysView.ask-size;
+    }
+
+    Value {
+        x: 0;
+        y: root.under + 48px;
         width: root.label;
         height: 40px;
         text: @tr("View");
@@ -932,15 +959,15 @@ component BatchDialog inherits DialogFrame {
 
     Select {
         x: root.label + 12px;
-        y: 48px;
+        y: root.under + 48px;
         width: root.inner-width - self.x;
-        nav: Control.batch-view;
-        value: ReplaysView.batch-view;
+        nav: Control.ask-view;
+        value: ReplaysView.ask-view;
     }
 
     Value {
         x: 0;
-        y: 96px;
+        y: root.under + 96px;
         width: root.label;
         height: 40px;
         visible: root.places;
@@ -949,11 +976,11 @@ component BatchDialog inherits DialogFrame {
 
     PathBox {
         x: root.label + 12px;
-        y: 96px;
+        y: root.under + 96px;
         width: root.inner-width - self.x;
         visible: root.places;
-        nav: Control.batch-folder;
-        value: ReplaysView.batch-folder;
+        nav: Control.ask-folder;
+        value: ReplaysView.ask-folder;
         enabled: root.places;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -964,7 +991,7 @@ component BatchDialog inherits DialogFrame {
         y: root.buttons;
         width: self.natural-width;
         height: 44px;
-        nav: Control.batch-cancel;
+        nav: Control.ask-cancel;
         text: ReplaysView.cancel;
         kind: ButtonKind.ghost;
     }
@@ -974,9 +1001,127 @@ component BatchDialog inherits DialogFrame {
         y: root.buttons;
         width: root.inner-width - self.x;
         height: 44px;
-        nav: Control.batch-go;
+        nav: Control.ask-go;
         text: I18n.upper(@tr("verb" => "Export"));
         kind: ButtonKind.main;
+    }
+}
+
+// Several replays selected together (docs/design/app-ui.md §2.126), in the search's place: how many and how long, ALL and
+// NONE as a ruleset's items have them, and what is done with them. On a phone the buttons are a line of their own.
+component PicksBar inherits Rectangle {
+    property <length> pad: Theme.phone ? 8px : 16px;
+    property <length> gap: 8px;
+    property <length> third: (root.width - 2 * root.gap) / 3;
+    height: Theme.phone ? 84px : 40px;
+    count := Text {
+        x: 0;
+        y: 0;
+        width: self.preferred-width;
+        height: Theme.phone ? 32px : 40px;
+        text: @tr("{} of {} selected", ReplaysView.picks, ReplaysView.rows.length);
+        color: Theme.text;
+        font-family: Theme.display;
+        font-size: 16px;
+        font-weight: Theme.display-bold;
+        vertical-alignment: center;
+    }
+
+    total := Text {
+        x: count.width + 12px;
+        y: 0;
+        width: self.preferred-width;
+        height: count.height;
+        text: ReplaysView.picks-total;
+        color: Theme.muted;
+        font-family: Theme.latin;
+        font-size: 14px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+
+    AllNone {
+        x: Theme.phone ? root.width - self.width : total.x + total.width + 12px;
+        y: (count.height - self.height) / 2;
+        all-nav: Control.picks-all;
+        none-nav: Control.picks-none;
+        set: 0;
+        all: ReplaysView.picks < ReplaysView.rows.length;
+        none: true;
+    }
+
+    delete := Button {
+        x: Theme.phone ? 0px : add.x - root.gap - self.width;
+        y: root.height - self.height;
+        width: Theme.phone ? root.third : self.natural-width;
+        height: 40px;
+        pad: root.pad;
+        nav: Control.picks-delete;
+        text: I18n.upper(@tr("Delete"));
+        kind: ButtonKind.ghost;
+        danger: true;
+    }
+
+    add := Button {
+        x: export.x - root.gap - self.width;
+        y: root.height - self.height;
+        width: Theme.phone ? root.third : self.natural-width;
+        height: 40px;
+        pad: root.pad;
+        nav: Control.picks-queue;
+        text: Theme.phone ? I18n.upper(@tr("Queue")) : I18n.upper(@tr("Add to queue"));
+        enabled: ReplaysView.picks-play > 0;
+    }
+
+    export := Button {
+        x: root.width - self.width;
+        y: root.height - self.height;
+        width: Theme.phone ? root.third : self.natural-width;
+        height: 40px;
+        pad: root.pad;
+        nav: Control.picks-export;
+        text: I18n.upper(@tr("verb" => "Export")) + " " + ReplaysView.picks-play;
+        kind: ButtonKind.main;
+        enabled: ReplaysView.picks-play > 0;
+    }
+}
+
+// The line across the window under the replays while videos are made (docs/design/app-ui.md §2.125): which, how far, and
+// STOP; where one failed, why, and CLOSE.
+component ExportsLine inherits Rectangle {
+    background: Theme.panel;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width * clamp(ReplaysView.exports-made, 0, 1);
+        height: 3px;
+        background: Theme.cursor;
+    }
+
+    Text {
+        x: Theme.margin;
+        width: max(0px, stop.x - 12px - self.x);
+        text: ReplaysView.exports-line;
+        color: ReplaysView.exports-failed ? Theme.bad : Theme.text;
+        font-family: Theme.body;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    stop := Button {
+        x: parent.width - Theme.margin - self.width;
+        y: 6px;
+        width: self.natural-width;
+        height: 36px;
+        nav: Control.exports-stop;
+        text: ReplaysView.exports-failed ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Stop"));
     }
 }
 
@@ -998,12 +1143,18 @@ component ListPage inherits Page {
     property <length> filter-room: ReplaysView.kinds && !Theme.phone ? kind.width + 8px : 0px;
     // (IMPORT, at the search's row's right end, and the queue's button before it.)
     property <length> import-room: import.width + 8px + (!root.docked && root.queued ? open.width + 8px : 0px);
-    property <length> list-top: ReplaysView.kinds && Theme.phone ? 88px : 44px;
+    // While some are selected, what is done with them is in the search's place (on a phone on two lines).
+    property <bool> picking: ReplaysView.picks > 0;
+    property <length> list-top: Theme.phone && (ReplaysView.kinds || root.picking) ? 88px : 44px;
+    // The exports' line, across the window under the replays: 48, from the body's margin under it up.
+    property <bool> exports: ReplaysView.exports-line != "";
+    property <length> margin-under: Theme.phone ? 16px : Theme.sideways ? 12px : 24px;
+    property <length> high: root.body-height - (root.exports ? 48px - root.margin-under + 12px : 0px);
     // (The scroll bar is in the margin.)
     property <length> list-width: self.main-width + (Theme.sideways ? 0px : 12px);
     title: I18n.upper(@tr("Replays"));
     back: I18n.upper(@tr("Menu"));
-    status: !ReplaysView.listed ? "" : ReplaysView.replay-count(ReplaysView.count);
+    status: root.picking ? "" : !ReplaysView.listed ? "" : ReplaysView.replay-count(ReplaysView.count);
     hints: root.docked && ReplaysView.in-queue ? [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch from here") },
@@ -1011,9 +1162,17 @@ component ListPage inherits Page {
         { key: "M", pad: PadButton.north, text: @tr("Menu") },
         { key: "Del", pad: Shell.pad-delete, text: @tr("Remove") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+    ] : root.picking ? [
+        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
+        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("verb" => "Select") },
+        { key: "E", text: @tr("verb" => "Export") },
+        { key: "Q", text: @tr("Add to queue") },
+        { key: "Del", pad: Shell.pad-delete, text: @tr("Delete") },
+        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Clear") },
     ] : [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch") },
+        { key: "X", text: @tr("verb" => "Select") },
         { key: "Q", text: @tr("Add to queue") },
         { key: "M", pad: PadButton.north, text: @tr("Menu") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
@@ -1025,6 +1184,8 @@ component ListPage inherits Page {
             x: 0;
             y: 0;
             width: root.main-width - root.filter-room - root.import-room;
+            visible: !root.picking;
+            enabled: !root.picking;
             nav: Control.search;
             text: ReplaysView.search;
             placeholder: @tr("Search by opponent");
@@ -1034,8 +1195,8 @@ component ListPage inherits Page {
         kind := Seg {
             x: Theme.phone ? 0px : root.main-width - root.import-room - self.width;
             y: Theme.phone ? 50px : 2px;
-            visible: ReplaysView.kinds;
-            enabled: ReplaysView.kinds;
+            visible: ReplaysView.kinds && !root.picking;
+            enabled: ReplaysView.kinds && !root.picking;
             nav: Control.kind;
             first: I18n.upper(@tr("All"));
             second: I18n.upper(@tr("Online"));
@@ -1048,6 +1209,8 @@ component ListPage inherits Page {
             y: 0;
             width: self.natural-width;
             height: search.height;
+            visible: !root.picking;
+            enabled: !root.picking;
             nav: Control.replay-import;
             least: Theme.phone ? 80px : 120px;
             pad: Theme.phone ? 12px : 16px;
@@ -1060,19 +1223,25 @@ component ListPage inherits Page {
             y: 0;
             width: self.natural-width;
             height: search.height;
-            visible: !root.docked && root.queued;
-            enabled: !root.docked && root.queued;
+            visible: !root.docked && root.queued && !root.picking;
+            enabled: !root.docked && root.queued && !root.picking;
             nav: Control.queue-open;
             least: Theme.phone ? 80px : 120px;
             pad: Theme.phone ? 12px : 16px;
             text: I18n.upper(@tr("Queue")) + " " + ReplaysView.queue.length;
         }
 
+        if root.picking: PicksBar {
+            x: 0;
+            y: 0;
+            width: root.main-width;
+        }
+
         ReplayGrid {
             x: 0;
             y: root.list-top;
             width: root.list-width;
-            height: root.body-height - root.list-top;
+            height: root.high - root.list-top;
             nav: Control.list;
             rows: ReplaysView.rows;
             chosen: ReplaysView.chosen;
@@ -1095,13 +1264,20 @@ component ListPage inherits Page {
             opacity: 1 - root.away;
             y: 0;
             width: 312px;
-            height: root.body-height;
+            height: root.high;
             PanelBack { }
 
             QueueBody {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
         }
+    }
+
+    if root.exports: ExportsLine {
+        x: -Theme.margin;
+        y: root.body-height + root.margin-under - 48px;
+        width: root.body-width + 2 * Theme.margin;
+        height: 48px;
     }
 }
 
@@ -1112,15 +1288,15 @@ component ListPage inherits Page {
 // that fill's end (the picture follows a drag in steps, and lands where it is let go); taken (Enter), Left and Right
 // go five seconds.
 // The pointer over it shows a preview of the battle at the time under it, above it (docs/design/app-ui.md §2.96).
-// In the export mode the range is a band in the code color between two handles, brackets taller than the playhead
-// (`export.handle`, 0 the start, 1 the end, to the app; no control of the focus's: the keys set them where the viewer
+// In the clip mode the clip is a band in the code color between two handles, brackets taller than the playhead
+// (`clip-handle`, 0 the start, 1 the end, to the app; no control of the focus's: the keys set them where the viewer
 // is); the pointer pressed within 8 of one drags it (the nearer), anywhere else the bar.
 component ReplayBar inherits SeekBar {
     position: ReplaysView.position;
     ready: ReplaysView.indexed;
     marks: ReplaysView.marks;
-    range-start: ReplaysView.exporting ? ReplaysView.range-start : -1;
-    range-end: ReplaysView.exporting ? ReplaysView.range-end : -1;
+    range-start: ReplaysView.clipping ? ReplaysView.range-start : -1;
+    range-end: ReplaysView.clipping ? ReplaysView.range-end : -1;
     grips: true;
     thumb-shown: ReplaysView.thumb-shown;
     thumb: ReplaysView.thumb;
@@ -1143,9 +1319,9 @@ component ReplayBar inherits SeekBar {
             Nav.choose(Control.seek, act == SeekAct.release ? 1 : 0, round(at * 10000));
         } else {
             if act == SeekAct.press {
-                Nav.point(Control.export-handle, part == SeekPart.start ? 0 : 1);
+                Nav.point(Control.clip-handle, part == SeekPart.start ? 0 : 1);
             }
-            Nav.choose(act == SeekAct.release ? Control.export-handle-done : Control.export-handle, part == SeekPart.start ? 0 : 1, round(at * 10000));
+            Nav.choose(act == SeekAct.release ? Control.clip-handle-done : Control.clip-handle, part == SeekPart.start ? 0 : 1, round(at * 10000));
         }
     }
 }
@@ -1349,218 +1525,80 @@ component ViewerTop inherits Rectangle {
     }
 }
 
-// The export mode's options (docs/design/app-ui.md §2.96, §2.124), a panel at the right over the transport (across a
-// phone): the Range's list and SET START HERE and SET END HERE, Size, Player (the viewer's side, which the export
-// follows), Sides and Save as; under them the bar and its line, which says what to do with the handles, then how far the
-// export is, that it is saved, or what went wrong; then CANCEL and EXPORT. While an export is under way the panel is its
-// bar and CANCEL alone. Handheld, where it is to be short, the lists and the choices are two to a row, without their words.
-component ExportOptions inherits Rectangle {
-    property <bool> close: Theme.handheld;
-    property <bool> busy: ReplaysView.export-state == ExportState.running;
-    property <bool> open: !root.busy;
-    // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
-    property <bool> saves: !Theme.web && !Theme.phone-app;
-    property <length> edge: root.close ? 12px : 16px;
-    property <length> inner: root.width - 2 * root.edge;
-    property <length> half: (root.inner - 8px) / 2;
-    property <length> second: root.edge + root.half + 8px;
-    property <length> label: 84px;
-    property <length> head: root.close ? root.edge : 48px;
-    property <int> rows: (root.close ? 3 : 5) + (root.saves ? 1 : 0);
-    property <length> line-y: root.busy ? root.head : root.row-y(root.rows);
-    pure function row-y(at: int) -> length {
-        return root.head + at * 48px;
+// The clip mode's row (docs/design/app-ui.md §2.125), over the transport: SET START HERE and SET END HERE, the clip's
+// times and its length, CANCEL and EXPORT CLIP, which opens the export's dialog. On a phone it is two rows.
+component ClipRow inherits Rectangle {
+    property <length> edge: Theme.phone ? 12px : 16px;
+    property <length> half: (root.width - 2 * root.edge - 8px) / 2;
+    property <length> second: Theme.phone ? 52px : 6px;
+    height: Theme.phone ? 96px : 48px;
+    Rectangle {
+        x: -Shell.safe-left;
+        width: root.width + Shell.safe-left + Shell.safe-right;
+        background: Theme.bar.with-alpha(1);
     }
-    height: root.line-y + 44px + 40px + root.edge;
-    PanelBack { }
 
-    // (A press on it is not one on the picture.)
-    TouchArea { }
-
-    Label {
+    start := Button {
         x: root.edge;
-        y: 12px;
-        width: root.inner - 116px;
-        height: 24px;
-        visible: !root.close;
-        text: ReplaysView.export-word;
+        y: 6px;
+        width: Theme.phone ? root.half : self.natural-width;
+        height: 36px;
+        pad: 12px;
+        nav: Control.clip-start-here;
+        text: I18n.upper(@tr("Set start here"));
+    }
+
+    end := Button {
+        x: start.x + start.width + 8px;
+        y: 6px;
+        width: Theme.phone ? root.half : self.natural-width;
+        height: 36px;
+        pad: 12px;
+        nav: Control.clip-end-here;
+        text: I18n.upper(@tr("Set end here"));
+    }
+
+    times := Mono {
+        x: Theme.phone ? root.edge : end.x + end.width + 16px;
+        y: root.second;
+        width: self.preferred-width;
+        height: 36px;
+        text: ReplaysView.clip-range;
+        color: Theme.code;
+        font-size: Theme.phone ? 12px : 14px;
     }
 
     Mono {
+        x: times.x + times.width + 12px;
+        y: root.second;
+        width: self.preferred-width;
+        height: 36px;
+        visible: !Theme.phone;
+        text: ReplaysView.clip-length;
+        color: Theme.muted;
+        font-size: 14px;
+    }
+
+    Button {
+        x: go.x - 8px - self.width;
+        y: root.second;
+        width: self.natural-width;
+        height: 36px;
+        pad: 12px;
+        nav: Control.clip-cancel;
+        text: ReplaysView.cancel;
+        kind: ButtonKind.ghost;
+    }
+
+    go := Button {
         x: root.width - root.edge - self.width;
-        y: 12px;
-        width: 116px;
-        height: 24px;
-        visible: !root.close;
-        text: ReplaysView.export-range;
-        color: Theme.code;
-        font-size: 12px;
-        horizontal-alignment: right;
-    }
-
-    // The Range's list: the whole match, each round, the last range of the player's own; and the range's start and end
-    // where the replay is shown.
-    Value {
-        x: root.edge;
-        y: root.row-y(0);
-        width: root.label;
-        height: 40px;
-        visible: root.open && !root.close;
-        text: @tr("Range");
-    }
-
-    Select {
-        x: root.edge + (root.close ? 0px : root.label);
-        y: root.row-y(0);
-        width: root.close ? root.half : root.inner - root.label;
-        visible: root.open;
-        nav: Control.export-part;
-        value: ReplaysView.export-part;
-        enabled: root.open;
-    }
-
-    Button {
-        x: root.edge;
-        y: root.row-y(1);
-        width: root.half;
-        pad: 8px;
-        visible: root.open;
-        nav: Control.export-start-here;
-        text: I18n.upper(@tr("Set start here"));
-        enabled: root.open;
-    }
-
-    Button {
-        x: root.second;
-        y: root.row-y(1);
-        width: root.half;
-        pad: 8px;
-        visible: root.open;
-        nav: Control.export-end-here;
-        text: I18n.upper(@tr("Set end here"));
-        enabled: root.open;
-    }
-
-    Value {
-        x: root.edge;
-        y: root.row-y(2);
-        width: root.label;
-        height: 40px;
-        visible: root.open && !root.close;
-        text: @tr("Size");
-    }
-
-    Select {
-        x: root.close ? root.second : root.edge + root.label;
-        y: root.row-y(root.close ? 0 : 2);
-        width: root.close ? root.half : root.inner - root.label;
-        visible: root.open;
-        nav: Control.export-size;
-        value: ReplaysView.export-size;
-        enabled: root.open;
-    }
-
-    Value {
-        x: root.edge;
-        y: root.row-y(3);
-        width: root.label;
-        height: 40px;
-        visible: root.open && !root.close;
-        text: @tr("Player");
-    }
-
-    Seg {
-        x: root.edge + (root.close ? 0px : root.label);
-        y: root.row-y(root.close ? 2 : 3) + 2px;
-        visible: root.open;
-        nav: Control.export-view;
-        first: ReplaysView.p1;
-        second: ReplaysView.p2;
-        chosen: ReplaysView.export-view;
-        enabled: root.open;
-    }
-
-    // (Both: on one screen, the view's console's field, its player's pieces at the left; side by side: the view's
-    // console at the left, heard first, and the other's at the right.)
-    Value {
-        x: root.edge;
-        y: root.row-y(4);
-        width: root.label;
-        height: 40px;
-        visible: root.open && !root.close;
-        text: @tr("Sides");
-    }
-
-    Seg {
-        x: root.close ? root.width - root.edge - self.width : root.edge + root.label;
-        y: root.row-y(root.close ? 2 : 4) + 2px;
-        visible: root.open;
-        nav: Control.export-sides;
-        first: @tr("sides" => "One");
-        second: @tr("sides" => "Both");
-        third: @tr("sides" => "Side by side");
-        chosen: ReplaysView.export-sides;
-        enabled: root.open;
-    }
-
-    Value {
-        x: root.edge;
-        y: root.row-y(root.rows - 1);
-        width: root.label;
-        height: 40px;
-        visible: root.open && root.saves && !root.close;
-        text: @tr("Save as");
-    }
-
-    PathBox {
-        x: root.edge + (root.close ? 0px : root.label);
-        y: root.row-y(root.rows - 1);
-        width: root.inner - (root.close ? 0px : root.label);
-        visible: root.open && root.saves;
-        nav: Control.export-path;
-        value: ReplaysView.export-path;
-        enabled: root.open && root.saves;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
-    Bar {
-        x: root.edge;
-        y: root.line-y;
-        width: root.inner;
-        value: ReplaysView.export-state == ExportState.done ? 1 : (root.busy ? ReplaysView.export-progress : 0);
-        smooth: false;
-    }
-
-    Note {
-        x: root.edge;
-        y: root.line-y + 6px;
-        width: root.inner;
-        height: 34px;
-        text: root.busy ? @tr("Exporting round {} of {} · {}%", ReplaysView.export-round, ReplaysView.export-rounds, round(ReplaysView.export-progress * 100)) : ReplaysView.export-state == ExportState.done ? @tr("Saved.") : ReplaysView.export-state == ExportState.canceled ? @tr("Export canceled.") : ReplaysView.export-state == ExportState.failed ? ReplaysView.export-error : @tr("Drag the handles on the bar to choose the part to export.");
-        color: ReplaysView.export-state == ExportState.failed ? Theme.bad : ReplaysView.export-state == ExportState.done ? Theme.good : Theme.muted;
-        font-size: 12px;
-        overflow: elide;
-    }
-
-    // CANCEL leaves the export mode (stops an export under way; CLOSE once one is saved); EXPORT starts one.
-    Button {
-        x: root.busy ? root.second : root.edge;
-        y: root.line-y + 44px;
-        width: root.half;
-        nav: Control.export-cancel;
-        text: ReplaysView.export-state == ExportState.done ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Cancel"));
-    }
-
-    Button {
-        x: root.second;
-        y: root.line-y + 44px;
-        width: root.half;
-        visible: root.open;
-        nav: Control.export-go;
-        text: I18n.upper(@tr("verb" => "Export"));
+        y: root.second;
+        width: self.natural-width;
+        height: 36px;
+        pad: 12px;
+        nav: Control.clip-go;
+        text: I18n.upper(@tr("verb" => "Export clip"));
         kind: ButtonKind.main;
-        enabled: root.open;
     }
 }
 
@@ -1715,22 +1753,21 @@ component ViewerPage inherits Rectangle {
         back: I18n.upper(@tr("Replays"));
         Arrive {
             order: 0;
-            // (The export mode's options: at the right over the transport; across a phone. The mode holds the
-            // controls shown.)
-            if ReplaysView.exporting: ExportOptions {
-                x: page.body-width - self.width - max(12px, Theme.margin - 8px);
-                y: controls.y - 12px - self.height;
-                width: root.phone ? page.body-width - 24px : Theme.handheld ? 358px : 356px;
-            }
             // (A touch under the transport: the pointer resting on it holds the page.)
             controls := TouchArea {
                 x: 0;
                 y: page.body-height - self.height;
                 width: page.body-width;
-                height: ViewerBars.foot;
-                Transport {
+                height: ViewerBars.foot + (ReplaysView.clipping ? (Theme.phone ? 96px : 48px) : 0px);
+                if ReplaysView.clipping: ClipRow {
+                    x: 0;
+                    y: 0;
                     width: parent.width;
-                    height: parent.height;
+                }
+                Transport {
+                    y: parent.height - self.height;
+                    width: parent.width;
+                    height: ViewerBars.foot;
 
                     Rectangle { }  // (Copied in: docs/app.md §14.)
                 }
@@ -1920,8 +1957,8 @@ component UpNextPopup inherits Rectangle {
     }
 }
 
-// What opens over Replays: both builds over the viewer and the popup up next, a phone's sheet of the queue, and EXPORT
-// ALL's dialog. (One replay's export is the viewer's own mode since docs/design/app-ui.md §2.96.) It covers the whole
+// What opens over Replays: both builds over the viewer and the popup up next, a phone's sheet of the queue, and the
+// export's dialog. It covers the whole
 // window, over the screen and under the shell's own dialogs and its menus; empty, it takes no clicks.
 export component ReplaysOverlay inherits Rectangle {
     if ReplaysView.watching && ReplaysView.builds-shown: ViewerBuilds {
@@ -1933,7 +1970,7 @@ export component ReplaysOverlay inherits Rectangle {
     if ReplaysView.queue-open && !ReplaysView.watching: QueueSheet {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
-    if ReplaysView.batch-open && !ReplaysView.watching: BatchDialog {
+    if ReplaysView.ask-open: ExportDialog {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 }

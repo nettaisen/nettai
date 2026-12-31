@@ -2074,6 +2074,19 @@ Each is settled unless the user changes it.
       player pressed it ("show controls as well like you would in battle and show the button presses"). A stack of both
       players' pictures was turned down.
     - The input display is gone from Practice and from the viewer ("get rid of input display support entirely").
+125. **Exporting without the player** (2026-12-31; it replaces §2.96's export mode and §2.123's EXPORT ALL). The user: "requiring
+    video export to go through the replay player is kind of a mess". Of the mockups they chose the line under the replays
+    (2A), then "should you just get rid of exporting from the queue?".
+    - EXPORT VIDEO asks in a dialog over the list: Range, Size, View and Folder, set as they were last.
+    - The videos are made one after another behind whatever the player does. Each replay's tile says how its own is; a line
+      under the replays says which is being made, with STOP.
+    - The viewer only cuts a clip: one row over the transport, and the same dialog.
+    - The queue is for watching alone: WATCH ALL and CLEAR.
+126. **Several replays selected** (2026-12-31). The user: "can you add multiselect then?", as the app's other one is ("you should
+    follow that if there is"), with no switch to turn it on ("should you have to toggle multiselect on to use it?").
+    - The ruleset page's: its boxes, a click anywhere on an item, ALL and NONE. A tile's box shows under the pointer; once one
+      is ticked the search gives its place to what can be done with them: DELETE, ADD TO QUEUE, EXPORT.
+    - On a phone a finger held on a tile selects the first ("maybe phones can long press").
 
 ## 3. Chosen where the user gave no answer
 
@@ -2694,32 +2707,19 @@ DUPLICATE and DELETE.
   over the bar shows a preview above it: the battle at the time under the pointer, the frame's size, that time under
   it (§2.96). The viewer's keys are its own, with no focus or cursor (§2.100): Left and Right seek 5 seconds (Shift:
   1), Space and Enter play, comma and period step a frame, the brackets go a round, Up and Down the speed, M the ⋯
-  menu, Q the popup up next, E the export mode; a pad's D-pad, A, shoulders and START the same. The ⋯ menu has the side shown (P1, P2, the one shown checked); BUILDS (B; dim where the
+  menu, Q the popup up next, E the clip mode; a pad's D-pad, A, shoulders and START the same. The ⋯ menu has the side shown (P1, P2, the one shown checked); BUILDS (B; dim where the
   setups weren't open), checked while on; and OTHER SIDE'S PICTURE (P), the other console's, small in the bottom right corner of
   the one shown; PLAYBACK SPEED, the speed set at the row's right ("1×"), which opens the four (½×, 1×, 2×, 4×, the
-  one set checked) in its place; and EXPORT VIDEO, which puts the viewer in its export mode (dim while it is in it).
+  one set checked) in its place; and EXPORT VIDEO, which cuts a clip (dim while it does).
   Both builds are over the picture and never over the top or the transport (§2.95). On a phone upright the
   transport is two rows, the bar over the buttons, and under the picture is the battle's pad, lit as the player shown
   pressed it.
-- **Export:** the viewer's export mode (§2.96; until then a dialog), from the ⋯ menu's EXPORT VIDEO, or from the
-  list (EXPORT VIDEO, E, the pad's north button, a row's menu), which opens the viewer in it, paused at the start.
-  The picture stays, and playing and seeking work as before. The part exported (the user: "add the ability to
-  export a clip in the replay viewer") is a range on the bar, shaded in the code color between two handles,
-  brackets taller than the playhead, the whole match at first: a handle is dragged (the picture following it); SET
-  START HERE and SET END HERE (and the brackets, a pad's shoulders: §2.100) put one where the viewer is (the other going to the match's edge where it would pass it). A panel
-  at the right over the transport has the Range's list (the whole match; each round where there is more than one; Custom,
-  the last range of the player's own, "Custom · 0:12") with the range's times ("00:41–00:53"), those two, CANCEL (CLOSE
-  once saved) and EXPORT, and the options: Size (even multiples of 240 by 160: 2, 4 and 6 times, 4
-  first), View (the viewer's side, which it follows), Sides (One; Both, both players on one screen, the View's at
-  the left, one sound track, the user: "how could you render a dual perspective replay on a single screen?"; or
-  Side by side, the View's at the left: the user, "add support for two sided side by side export"; side by side a
-  sound track a side, the left's first: "for 2 sided replays, audio track 1 should be left player audio, audio
-  track 2 should be right player audio"), Save as;
-  under them the progress bar and its line, which says to drag the handles while nothing exports. A range of the
-  player's own names the file "… part 01.02–01.15". Esc or B stops an export under way, else leaves the mode; while
-  it is on the controls stay shown. Its controls are a scope of the keys (Up, Down, Tab, Enter), and Left and Right
-  still seek. On a phone the range's rows are under the transport's buttons and the options
-  under the transport. The sizes are even because an MP4
+- **Export:** a dialog over the list (§2.125), from a replay's menu, E, or several selected (§2.126): Range (the whole match,
+  or a round), Size (even multiples of 240 by 160: 2, 4 and 6 times, 4 first), View (your side; the opponent's; both on
+  one screen, one sound track; or side by side, a sound track a side, the left's first) and Folder. The videos are made
+  in turn while the player goes on. In the viewer a clip is cut first, between two handles on the bar, brackets taller
+  than the playhead: dragged (the picture following), or put where the viewer is by SET START HERE and SET END HERE (and
+  the brackets, a pad's shoulders). A clip names the file "… part 01.02–01.15". The sizes are even because an MP4
   keeps its color at half resolution, and at an odd multiple every pixel edge fringes (measured: 25 dB at 3 times
   against 40 and 44 at 2 and 4). The export is an MP4 and nothing else: the user, "don't allow raw .nut export".
   (The NUT stream is how `nettai-video` hands the pictures and sound to ffmpeg, never a file the app saves.) Every

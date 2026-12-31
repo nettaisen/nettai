@@ -7,13 +7,13 @@ use nettai_ui::Control;
 /// and the parts of a screen its module asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
-    Batch,
+    Ask,
     Boxes,
     Builds,
     Change,
+    Clip,
     Dialog,
     Direct,
-    Export,
     Lib,
     Lobby,
     Menu,
@@ -55,13 +55,13 @@ impl ControlExt for Control {
     fn part(self) -> Option<Part> {
         use Control as C;
         Some(match self {
-            C::BatchCancel | C::BatchFolder | C::BatchGo | C::BatchSize | C::BatchView => Part::Batch,
+            C::AskCancel | C::AskFolder | C::AskGo | C::AskRange | C::AskSize | C::AskView => Part::Ask,
             C::Boxes0 | C::Boxes1 | C::Boxes2 | C::Boxes3 | C::Boxes4 | C::Boxes5 | C::BoxesCancel | C::BoxesJoin => Part::Boxes,
             C::BuildsSheet => Part::Builds,
             C::ChangeBuilds | C::ChangeCancel => Part::Change,
+            C::ClipCancel | C::ClipEndHere | C::ClipGo | C::ClipHandle | C::ClipHandleDone | C::ClipStartHere => Part::Clip,
             C::DialogButton => Part::Dialog,
             C::DirectAddress | C::DirectCancel | C::DirectConnect | C::DirectCopy | C::DirectHost => Part::Direct,
-            C::ExportCancel | C::ExportEndHere | C::ExportGo | C::ExportHandle | C::ExportHandleDone | C::ExportPart | C::ExportPath | C::ExportSides | C::ExportSize | C::ExportStartHere | C::ExportView => Part::Export,
             C::LibClose | C::LibDirection | C::LibDown | C::LibJump | C::LibNavis | C::LibRegular | C::LibRemove | C::LibRows | C::LibSearch | C::LibSort | C::LibTag | C::LibUp => Part::Lib,
             C::LobbyChange | C::LobbyCustomTime | C::LobbyDelay | C::LobbyFirstTo | C::LobbyLeave | C::LobbyOpen | C::LobbyReady | C::LobbyRules | C::LobbyRuleset | C::LobbyView => Part::Lobby,
             C::MenuBack | C::MenuControls | C::MenuExit | C::MenuKeysPage | C::MenuKeysBinding | C::MenuLeave | C::MenuRedeal | C::MenuReset | C::MenuRestart | C::MenuResume | C::MenuRows | C::MenuRowsAdded | C::MenuRowsOption | C::MenuRowsSecond | C::MenuSetPage | C::MenuSetName | C::MenuSetUpdates | C::MenuSetUiScale | C::MenuSetMotion | C::MenuSetDelay | C::MenuSetEffects | C::MenuSetFullscreen | C::MenuSetLanguage | C::MenuSetMusic | C::MenuSetPicture | C::MenuSetStyle | C::MenuSetPointer | C::MenuSettings | C::MenuTab | C::MenuWaitCopy | C::MenuWaitCustomTime | C::MenuWaitDelay | C::MenuWaitFirstTo | C::MenuWaitOpen | C::MenuWaitRules | C::MenuWaitRuleset => Part::Menu,
@@ -70,7 +70,7 @@ impl ControlExt for Control {
             C::PickClose | C::PickGrid | C::PickGridCell | C::PickOption => Part::Pick,
             C::PlacesPage | C::PlacesPlace => Part::Places,
             C::Programs | C::ProgramsClose | C::ProgramsDirection | C::ProgramsSearch | C::ProgramsSort => Part::Programs,
-            C::Queue | C::QueueClear | C::QueueClose | C::QueueExport | C::QueueStop | C::WatchQueue => Part::Queue,
+            C::Queue | C::QueueClear | C::QueueClose | C::WatchQueue => Part::Queue,
             C::ResultGo => Part::Result,
             C::RulesAll | C::RulesCategories | C::RulesCategory | C::RulesDelete | C::RulesDuplicate | C::RulesExport | C::RulesImport | C::RulesItems | C::RulesItemsAll | C::RulesItemsNone | C::RulesLimits | C::RulesLimitsKind | C::RulesLimitsNumber | C::RulesLimitsReset | C::RulesName | C::RulesNone | C::RulesPair | C::RulesPairKeys | C::RulesPairPrograms | C::RulesSearch | C::RulesSet | C::RulesTab | C::RulesVersions => Part::Rules,
             C::SetPage | C::SetAbout | C::SetBinding | C::SetDelay | C::SetEffects | C::SetFolder | C::SetFullscreen | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetStyle | C::SetPointer | C::SetReset | C::SetUiScale | C::SetUpdates => Part::Set,

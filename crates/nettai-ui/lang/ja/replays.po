@@ -155,12 +155,10 @@ msgstr "このあと再生"
 msgid "Nothing else is in the queue."
 msgstr "再生キューに次のリプレイはありません。"
 
-# ---- The export mode ----
+# ---- The clip mode, and the export's dialog ----
 
-# The viewer's export mode: the part of the replay exported is between two handles on the bar (つまみ), which the
-# pointer drags; the buttons, and the brackets (the footer's hint, "Set start or end"), set the range's start or its
-# end where the replay is shown (the playback position); the Range's list (the whole match, a round, Custom: the player's own) is
-# under the same words as before. The line under the options says what to do while nothing is exporting.
+# The viewer's clip mode: the clip is between two handles on the bar (つまみ), which the pointer drags; the buttons set its
+# start or its end where the replay is shown (the playback position). The dialog's Range is the whole match, a round or the clip.
 msgid "Range"
 msgstr "範囲"
 
@@ -170,31 +168,12 @@ msgstr "ここを開始点に"
 msgid "Set end here"
 msgstr "ここを終了点に"
 
-msgid "Drag the handles on the bar to choose the part to export."
-msgstr "バーの両端のつまみをドラッグして、書き出す範囲を選びます。"
-
 msgid "Size"
 msgstr "サイズ"
-
-# The consoles a video shows: the view's alone, both on one screen (the view's at the left; also the viewer's
-# side menu's third), or both side by side (the view's at the left, heard).
-msgid "Sides"
-msgstr "画面"
-
-msgctxt "sides"
-msgid "One"
-msgstr "片方"
 
 msgctxt "sides"
 msgid "Both"
 msgstr "両方"
-
-msgctxt "sides"
-msgid "Side by side"
-msgstr "横並び"
-
-msgid "Save as"
-msgstr "保存先"
 
 msgid "Whole match · {}"
 msgstr "試合全体 · {}"
@@ -202,21 +181,9 @@ msgstr "試合全体 · {}"
 msgid "Round {} · {}"
 msgstr "ラウンド {} · {}"
 
-msgid "Custom · {}"
-msgstr "指定範囲 · {}"
-
 # A round's chapter in an exported video.
 msgid "Round {}"
 msgstr "ラウンド {}"
-
-msgid "Exporting round {} of {} · {}%"
-msgstr "書き出し中 ラウンド {}/{} · {}%"
-
-msgid "Saved."
-msgstr "保存しました。"
-
-msgid "Export canceled."
-msgstr "書き出しを中止しました。"
 
 msgctxt "verb"
 msgid "Export"
@@ -225,19 +192,11 @@ msgstr "書き出す"
 msgid "Close"
 msgstr "閉じる"
 
-# What the system's save dialog calls the file.
-msgid "MP4 video"
-msgstr "MP4 動画"
-
 # The viewer: both builds, over the picture (B, Select). Over each one's name: YOU (Training's), OPPONENT.
 msgid "Builds"
 msgstr "構築"
 
-# ---- The queue exported: its button and STOP, its dialog, how each video is, and how they are in all ----
-
-msgctxt "verb"
-msgid "Export all"
-msgstr "すべて書き出す"
+# ---- The export's dialog, and the line under the replays with STOP ----
 
 msgid "Stop"
 msgstr "停止"
@@ -272,7 +231,34 @@ msgstr "失敗"
 msgid "Exporting {} of {}"
 msgstr "書き出し中 {}/{}"
 
-msgid "{n} video saved"
-msgid_plural "{n} videos saved"
-msgstr[0] "動画を {n} 本保存しました"
-msgstr[1] "動画を {n} 本保存しました"
+# ---- Exports: of a replay, of several selected (a box on each), of a clip cut in the viewer; on a replay's picture, how
+# its video is ----
+
+msgctxt "verb"
+msgid "Select"
+msgstr "選択"
+
+msgid "Waiting to export"
+msgstr "書き出し待ち"
+
+msgid "Exporting"
+msgstr "書き出し中"
+
+msgid "Clip · {}"
+msgstr "クリップ · {}"
+
+msgctxt "verb"
+msgid "Export vs {}"
+msgstr "{}戦を書き出す"
+
+msgctxt "verb"
+msgid "Export clip"
+msgstr "クリップを書き出す"
+
+msgid "{} of {} selected"
+msgstr "{}/{} 件を選択中"
+
+msgid "Delete {n} replay?"
+msgid_plural "Delete {n} replays?"
+msgstr[0] "リプレイ {n} 件を削除しますか?"
+msgstr[1] "リプレイ {n} 件を削除しますか?"

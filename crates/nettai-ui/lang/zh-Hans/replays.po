@@ -155,12 +155,10 @@ msgstr "即将播放"
 msgid "Nothing else is in the queue."
 msgstr "播放队列中没有其他录像。"
 
-# ---- The export mode ----
+# ---- The clip mode, and the export's dialog ----
 
-# The viewer's export mode: the part of the replay exported is between two handles on the bar (滑块), which the
-# pointer drags; the buttons, and the brackets (the footer's hint, "Set start or end"), set the range's start or its
-# end where the replay is shown (the playback position); the Range's list (the whole match, a round, Custom: the player's own) is
-# under the same words as before. The line under the options says what to do while nothing is exporting.
+# The viewer's clip mode: the clip is between two handles on the bar (滑块), which the pointer drags; the buttons set its
+# start or its end where the replay is shown (the playback position). The dialog's Range is the whole match, a round or the clip.
 msgid "Range"
 msgstr "范围"
 
@@ -170,31 +168,12 @@ msgstr "设为起点"
 msgid "Set end here"
 msgstr "设为终点"
 
-msgid "Drag the handles on the bar to choose the part to export."
-msgstr "拖动进度条两端的滑块，选择要导出的片段。"
-
 msgid "Size"
 msgstr "尺寸"
-
-# The consoles a video shows: the view's alone, both on one screen (the view's at the left; also the viewer's
-# side menu's third), or both side by side (the view's at the left, heard).
-msgid "Sides"
-msgstr "画面"
-
-msgctxt "sides"
-msgid "One"
-msgstr "单方"
 
 msgctxt "sides"
 msgid "Both"
 msgstr "双方"
-
-msgctxt "sides"
-msgid "Side by side"
-msgstr "并排"
-
-msgid "Save as"
-msgstr "保存为"
 
 msgid "Whole match · {}"
 msgstr "整场对战 · {}"
@@ -202,21 +181,9 @@ msgstr "整场对战 · {}"
 msgid "Round {} · {}"
 msgstr "第 {} 回合 · {}"
 
-msgid "Custom · {}"
-msgstr "自定义 · {}"
-
 # A round's chapter in an exported video.
 msgid "Round {}"
 msgstr "第 {} 回合"
-
-msgid "Exporting round {} of {} · {}%"
-msgstr "正在导出第 {}/{} 回合 · {}%"
-
-msgid "Saved."
-msgstr "已保存。"
-
-msgid "Export canceled."
-msgstr "已取消导出。"
 
 msgctxt "verb"
 msgid "Export"
@@ -225,19 +192,11 @@ msgstr "导出"
 msgid "Close"
 msgstr "关闭"
 
-# What the system's save dialog calls the file.
-msgid "MP4 video"
-msgstr "MP4 视频"
-
 # The viewer: both builds, over the picture (B, Select). Over each one's name: YOU (Training's), OPPONENT.
 msgid "Builds"
 msgstr "构筑"
 
-# ---- The queue exported: its button and STOP, its dialog, how each video is, and how they are in all ----
-
-msgctxt "verb"
-msgid "Export all"
-msgstr "全部导出"
+# ---- The export's dialog, and the line under the replays with STOP ----
 
 msgid "Stop"
 msgstr "停止"
@@ -271,6 +230,33 @@ msgstr "失败"
 msgid "Exporting {} of {}"
 msgstr "正在导出 {}/{}"
 
-msgid "{n} video saved"
-msgid_plural "{n} videos saved"
-msgstr[0] "已保存 {n} 个视频"
+# ---- Exports: of a replay, of several selected (a box on each), of a clip cut in the viewer; on a replay's picture, how
+# its video is ----
+
+msgctxt "verb"
+msgid "Select"
+msgstr "选择"
+
+msgid "Waiting to export"
+msgstr "等待导出"
+
+msgid "Exporting"
+msgstr "正在导出"
+
+msgid "Clip · {}"
+msgstr "片段 · {}"
+
+msgctxt "verb"
+msgid "Export vs {}"
+msgstr "导出对战 {}"
+
+msgctxt "verb"
+msgid "Export clip"
+msgstr "导出片段"
+
+msgid "{} of {} selected"
+msgstr "已选择 {}/{}"
+
+msgid "Delete {n} replay?"
+msgid_plural "Delete {n} replays?"
+msgstr[0] "要删除 {n} 段录像吗？"

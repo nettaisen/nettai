@@ -1,18 +1,15 @@
-//! A replay's export as video (docs/design/app-ui.md §2.96; docs/app.md §16): the viewer's export mode, its range
-//! and its options, and the export itself, which is nettai-frontend's (`video`) on a thread of its own: it plays the
-//! replay through a viewer of its own there and pipes the pictures and the sound to `ffmpeg`, which writes the MP4.
+//! A replay's export as video (docs/design/app-ui.md §2.96, §2.125; docs/app.md §16): one video's making, which is
+//! nettai-frontend's (`video`) on a thread of its own ([`launch`]): it plays the replay through a viewer of its own there
+//! and has the platform's codecs make the MP4 of the pictures and the sound; and the clip cut in the viewer ([`Clip`]).
+//! What is asked of an export and the exports in their order are `exports.rs`'s.
 //!
-//! The thread tells how far it is and is told to stop through what the two share ([`Shared`]); the export mode
-//! reads it each frame. The file takes its name only once it is whole, the MP4's head put before its samples
-//! (`video`'s `Made`, the platform's `Stream::finish`): stopped or failed, nothing of it is left. What went
-//! wrong is said in the options' line, in the player's words (`UserError::of_export`); the app saves an MP4 and
-//! nothing else.
+//! The thread tells how far it is and is told to stop through what the two share ([`Shared`]). The file takes its name
+//! only once it is whole, the MP4's head put before its samples (`video`'s `Made`, the platform's `Stream::finish`):
+//! stopped or failed, nothing of it is left.
 //!
-//! The part exported is a range of the replay's ticks, shown on the viewer's bar between two handles: the whole
-//! match at first; a round, or the whole match again, by the Range's list; or any part by the handles (dragged, or
-//! set where the viewer is: SET START HERE, SET END HERE, the brackets, the shoulders). The range is always whole: its start before its end,
-//! both within the replay ([`moved`], [`set_here`]). One that is no round and not the whole match is the player's
-//! own (Custom), and the Range's list keeps the last such to go back to.
+//! A clip is a range of the replay's ticks, shown on the viewer's bar between two handles: the whole match at first, then
+//! any part by the handles (dragged, or set where the viewer is: SET START HERE, SET END HERE, the brackets, the
+//! shoulders). It is always whole: its start before its end, both within the replay ([`moved`], [`set_here`]).
 
 use nettai_ui::Control;
 use super::{clock, name, played};
@@ -22,7 +19,7 @@ use crate::replays::Summary;
 use crate::shell::Shell;
 use nettai_frontend::game::{Loaded, Sound};
 use nettai_frontend::player::time_of;
-use nettai_ui::{ExportState, ReplaysView};
+use nettai_ui::ReplaysView;
 use nettai_frontend::video::{Options, Over, Part, Progress, Sides, Titles};
 use slint::ComponentHandle;
 use std::ops::{ControlFlow, Range};
@@ -80,11 +77,8 @@ pub fn sizes(shell: &Shell, sides: Sides) -> [Size; 3] {
     }
 }
 
-/// The export mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
-const SCOPE: crate::control::Part = crate::control::Part::Export;
-
-/// The sides offered, in the Sides switch's order: One, Both (on one screen), Side by side.
-const SIDES: [Sides; 3] = [Sides::One, Sides::Both, Sides::SideBySide];
+/// The clip mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
+const SCOPE: crate::control::Part = crate::control::Part::Clip;
 
 /// Where the folder last exported to is remembered (the settings' `remembered`).
 pub const FOLDER: &str = "replays.export-folder";
@@ -92,18 +86,7 @@ pub const FOLDER: &str = "replays.export-folder";
 /// The most of a path the options show (its middle is left out past it).
 const PATH_SHOWN: usize = 42;
 
-/// What the video's file is for, as `Replays` hears it once it is made (`Screen::chosen`).
-pub const VIDEO_FILE: &str = "video";
-
-/// What the place the player chose for it is for, likewise.
-pub const VIDEO_PLACE: &str = "video-place";
-
-thread_local! {
-    /// The video's file as it was made, till `Replays` hears of it.
-    static CHOSEN: std::cell::RefCell<Option<std::io::Result<Stream>>> = const { std::cell::RefCell::new(None) };
-}
-
-/// What the export's thread and the export mode share.
+/// What an export's thread and the app share.
 #[derive(Default)]
 struct Shared {
     progress: Option<Progress>,
@@ -116,7 +99,7 @@ pub struct Running {
     shared: Arc<Mutex<Shared>>,
 }
 
-/// What the export's thread and the export mode share, taken as the page's main thread may take a lock.
+/// What an export's thread and the app share, taken as the page's main thread may take a lock.
 fn share(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
     nettai_threads::lock(shared).unwrap_or_else(|e| e.into_inner())
 }
@@ -196,13 +179,48 @@ pub fn folder(shell: &Shell) -> PathBuf {
     shell.settings.remembered.get(FOLDER).map(PathBuf::from).unwrap_or_else(|| videos().join("nettai"))
 }
 
+/// The parts of a replay by its rounds: the whole match, and each round where there is more than one.
+pub fn parts(summary: &Summary) -> Vec<Part> {
+    let rounds = summary.rounds.len() as u32;
+    std::iter::once(Part::Whole).chain((1..=rounds).filter(|_| rounds > 1).map(Part::Round)).collect()
+}
+
+/// A part's ticks.
+pub fn ticks(summary: &Summary, part: &Part) -> Range<u32> {
+    let length = summary.ticks.max(1);
+    match part {
+        Part::Whole => 0..length,
+        Part::Round(n) => summary.rounds[*n as usize - 1]..summary.rounds.get(*n as usize).copied().unwrap_or(length),
+        Part::Ticks(range) => range.clone(),
+    }
+}
+
+/// A part as the Range's list says it, with its length.
+pub fn label(view: &ReplaysView, summary: &Summary, part: &Part) -> String {
+    let length = clock(time_of(ticks(summary, part).len() as u64), true).into();
+    match part {
+        Part::Whole => view.invoke_whole(length),
+        Part::Round(n) => view.invoke_round_part(*n as i32, length),
+        Part::Ticks(_) => view.invoke_clip_part(length),
+    }
+    .into()
+}
+
 /// A video's file in `folder`: the day the replay was played, the opponent, `part` of it where it isn't the whole
 /// match, and the sides, with a number after it where a file of that name is there.
-pub fn file_in(shell: &Shell, folder: &Path, summary: &Summary, part: &str, sides: Sides) -> PathBuf {
+pub fn file_in(shell: &Shell, folder: &Path, summary: &Summary, part: &Part, sides: Sides) -> PathBuf {
     let ui = shell.ui();
     let info = &summary.info;
     let mut stem = file_safe(&format!("{} {}", played(&shell.i18n, info.when).file, name(&ui.global::<ReplaysView>(), info, info.side ^ 1)));
-    stem.push_str(part);
+    stem.push_str(&match part {
+        Part::Whole => String::new(),
+        Part::Round(round) => format!(" round {round}"),
+        Part::Ticks(range) => {
+            // (Its start and end, as the bar's clock says them, with dots: a colon is no file's.)
+            let at = |tick: u32| clock(time_of(tick as u64), true).replace(':', ".");
+            format!(" part {}–{}", at(range.start), at(range.end))
+        }
+    });
     stem.push_str(match sides {
         Sides::One => "",
         Sides::Both => " both",
@@ -217,30 +235,12 @@ impl Drop for Running {
     }
 }
 
-/// The viewer's export mode.
-pub struct Export {
-    /// The game as the replay plays it, where it isn't the game's own (other content of it: the viewer's).
-    ready: Option<std::rc::Rc<crate::games::Ready>>,
-    /// The replay's file, and what it says of itself.
-    replay: PathBuf,
+/// The viewer's clip mode: the part of the replay watched that is to be exported, between the bar's handles.
+pub struct Clip {
+    path: PathBuf,
     summary: Summary,
-    size: usize,
-    /// The console exported: the viewer's, which it follows.
-    side: u8,
-    /// `side`'s console alone, both consoles on one screen (`side`'s at the left, one sound track: both consoles'),
-    /// or both side by side (`side`'s at the left, its sound the first track, the other's the second); by its place
-    /// among [`SIDES`].
-    sides: usize,
-    /// The ticks exported: the start before the end, both within the replay.
+    /// Its ticks: the start before the end, both within the replay.
     range: Range<u32>,
-    /// The last range of the player's own (no round, not the whole match), which the Range's list offers as Custom.
-    custom: Option<Range<u32>>,
-    to: PathBuf,
-    /// The player chose the place: it isn't named again as the range changes.
-    placed: bool,
-    running: Option<Running>,
-    state: ExportState,
-    error: Option<UserError>,
 }
 
 /// `range` with its start (or, `end`, its end) moved to `tick` and held there: the start a tick before the end at
@@ -327,368 +327,62 @@ pub fn game_for_thread(shell: &Shell, ready: &crate::games::Ready, sound: bool) 
     }
 }
 
-impl Export {
-    /// Begin the export mode for the replay at `replay`, shown from `side` (`both`: both consoles on one screen),
-    /// the whole match chosen, the sides as the viewer shows them.
-    pub fn open(shell: &mut Shell, replay: &Path, summary: &Summary, side: u8, both: bool, ready: Option<std::rc::Rc<crate::games::Ready>>) -> Export {
-        let mut export = Export {
-            ready,
-            replay: replay.to_path_buf(),
-            summary: summary.clone(),
-            size: FIRST_SIZE,
-            side: side.min(1),
-            sides: SIDES.iter().position(|&s| s == if both { Sides::Both } else { Sides::One }).unwrap_or(0),
-            range: 0..summary.ticks.max(1),
-            custom: None,
-            to: PathBuf::new(),
-            placed: false,
-            running: None,
-            state: ExportState::Idle,
-            error: None,
-        };
-        export.name(shell);
-        export.show(shell);
-        shell.ui().global::<ReplaysView>().set_exporting(true);
+impl Clip {
+    /// Begin the clip mode for the replay at `path`, the whole match between the handles.
+    pub fn open(shell: &mut Shell, path: &Path, summary: &Summary) -> Clip {
+        let clip = Clip { path: path.to_path_buf(), summary: summary.clone(), range: 0..summary.ticks.max(1) };
+        clip.show(shell);
+        shell.ui().global::<ReplaysView>().set_clipping(true);
         // (Its controls are the keys' alone, as a dialog's are, the focus on SET START HERE: the viewer under it has no
         // focus, its keys its own.)
-        shell.nav.open(SCOPE, crate::nav::Key::new(Control::ExportStartHere, 0));
-        export
+        shell.nav.open(SCOPE, crate::nav::Key::new(Control::ClipStartHere, 0));
+        clip
     }
 
-    /// End the export mode: an export under way is stopped.
     pub fn close(self, shell: &mut Shell) {
-        shell.ui().global::<ReplaysView>().set_exporting(false);
+        shell.ui().global::<ReplaysView>().set_clipping(false);
         shell.nav.close(SCOPE);
     }
 
-    /// Whether an export is under way.
-    pub fn running(&self) -> bool {
-        self.running.is_some()
+    /// The replay it is of.
+    pub fn of(&self) -> (PathBuf, Summary) {
+        (self.path.clone(), self.summary.clone())
     }
 
-    /// The replay's ticks.
-    fn length(&self) -> u32 {
-        self.summary.ticks.max(1)
+    /// What it is of the replay: a round, or the whole match, where it is just that.
+    pub fn part(&self) -> Part {
+        parts(&self.summary).into_iter().find(|part| ticks(&self.summary, part) == self.range).unwrap_or(Part::Ticks(self.range.clone()))
     }
 
-    /// The console exported follows the viewer's.
-    pub fn set_side(&mut self, shell: &mut Shell, side: u8) {
-        self.side = side.min(1);
-        self.show(shell);
-    }
-
-    /// The rounds there are to choose: each where there is more than one.
-    fn parts(&self) -> u32 {
-        match self.summary.rounds.len() as u32 {
-            1 => 0,
-            rounds => rounds,
-        }
-    }
-
-    /// A part's ticks: 0 the whole match, else that round's.
-    fn range_of(&self, part: u32) -> Range<u32> {
-        let rounds = &self.summary.rounds;
-        match part {
-            0 => 0..self.length(),
-            n => rounds[n as usize - 1]..rounds.get(n as usize).copied().unwrap_or(self.length()),
-        }
-    }
-
-    /// The part the range is (none: the player's own).
-    fn part(&self) -> Option<u32> {
-        (0..=self.parts()).find(|&part| self.range_of(part) == self.range)
-    }
-
-    /// The Range's list: the whole match, each round where there is more than one, and the last range of the player's
-    /// own where there is one.
-    fn choices(&self) -> Vec<Range<u32>> {
-        (0..=self.parts()).map(|part| self.range_of(part)).chain(self.custom.clone()).collect()
-    }
-
-    /// A range as the Range's list says it, with its length.
-    fn label(&self, view: &ReplaysView, range: &Range<u32>) -> String {
-        let length = clock(time_of(range.len() as u64), true);
-        match (0..=self.parts()).find(|&part| self.range_of(part) == *range) {
-            Some(0) => view.invoke_whole(length.into()).into(),
-            Some(n) => view.invoke_round_part(n as i32, length.into()).into(),
-            None => view.invoke_custom_part(length.into()).into(),
-        }
-    }
-
-    /// The round the range starts in, from 1.
-    fn first_round(&self) -> u32 {
-        self.summary.rounds.iter().filter(|&&r| r <= self.range.start).count().max(1) as u32
-    }
-
-    /// Where a handle is: the range's start, or (`end`) its end.
+    /// Where a handle is: the clip's start, or (`end`) its end.
     pub fn handle(&self, end: bool) -> u32 {
         if end { self.range.end } else { self.range.start }
     }
 
-    /// A handle dragged to `tick`, held by the other and the replay's ends: where it is then (none while it exports,
-    /// when the range can't change).
-    pub fn drag(&mut self, shell: &mut Shell, end: bool, tick: u32) -> Option<u32> {
-        let range = moved(&self.range, self.length(), end, tick);
-        self.set_range(shell, range).then(|| self.handle(end))
+    /// A handle dragged to `tick`, held by the other and the replay's ends: where it is then.
+    pub fn drag(&mut self, shell: &Shell, end: bool, tick: u32) -> u32 {
+        self.range = moved(&self.range, self.summary.ticks, end, tick);
+        self.show(shell);
+        self.handle(end)
     }
 
     /// A handle set at `tick`, where the viewer is (SET START HERE, SET END HERE): the other goes to the replay's
     /// edge where this one would pass it.
-    pub fn here(&mut self, shell: &mut Shell, end: bool, tick: u32) -> bool {
-        let range = set_here(&self.range, self.length(), end, tick);
-        self.set_range(shell, range)
-    }
-
-    /// The range made `range` (refused while it exports, silently: a drag asks at every move): the player's own, if it
-    /// is no round and not the whole match.
-    fn set_range(&mut self, shell: &mut Shell, range: Range<u32>) -> bool {
-        if !self.open_to_change() {
-            return false;
-        }
-        self.range = range;
-        if self.part().is_none() {
-            self.custom = Some(self.range.clone());
-        }
-        self.name(shell);
+    pub fn here(&mut self, shell: &Shell, end: bool, tick: u32) {
+        self.range = set_here(&self.range, self.summary.ticks, end, tick);
         self.show(shell);
-        true
     }
 
-    /// A size as the video's pixels and the multiple of the frame: with both side by side, twice as wide.
-    /// Name the file, unless the player chose its place: the day it was played, the opponent and the part, in
-    /// the folder last exported to (at first the system's videos folder's `nettai`), with a number after it
-    /// where a file of that name is there.
-    fn name(&mut self, shell: &Shell) {
-        if self.placed {
-            return;
-        }
-        let part = match self.part() {
-            Some(0) => String::new(),
-            Some(round) => format!(" round {round}"),
-            None => {
-                // (The range's start and end, as the bar's clock says them, with dots: a colon is no file's.)
-                let at = |tick: u32| clock(time_of(tick as u64), true).replace(':', ".");
-                format!(" part {}–{}", at(self.range.start), at(self.range.end))
-            }
-        };
-        self.to = file_in(shell, &folder(shell), &self.summary, &part, SIDES[self.sides]);
-    }
-
-    /// Set the view from the export mode's state.
-    pub fn show(&mut self, shell: &mut Shell) {
+    /// Set the view from it.
+    pub fn show(&self, shell: &Shell) {
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
-        view.set_export_size(sizes(shell, SIDES[self.sides])[self.size].label(SIDES[self.sides]).into());
-        view.set_export_view(self.side as i32);
-        view.set_export_sides(self.sides as i32);
-        view.set_export_part(self.label(&view, &self.range).into());
         let at = |tick: u32| clock(time_of(tick as u64), true);
-        view.set_export_range(format!("{}–{}", at(self.range.start), at(self.range.end)).into());
-        let length = self.length() as f32;
+        view.set_clip_range(format!("{}–{}", at(self.range.start), at(self.range.end)).into());
+        view.set_clip_length(clock(time_of(self.range.len() as u64), false).into());
+        let length = self.summary.ticks.max(1) as f32;
         view.set_range_start(self.range.start as f32 / length);
         view.set_range_end(self.range.end as f32 / length);
-        view.set_export_path(shown(&self.to, shell.scale.phone).into());
-        view.set_export_state(self.state);
-        view.set_export_error(self.error.as_ref().map(|e| e.line(&ui)).unwrap_or_default().into());
-        if self.state != ExportState::Running {
-            view.set_export_progress(0.0);
-        }
-    }
-
-    /// The options are the player's to change: not while it exports.
-    fn open_to_change(&mut self) -> bool {
-        if self.running.is_some() {
-            return false;
-        }
-        // (A change is the start of another export: what the last one came to is no longer said.)
-        self.state = ExportState::Idle;
-        self.error = None;
-        true
-    }
-
-    /// The Range's choice at `at` (the whole match, a round, the last of the player's own).
-    fn set_choice(&mut self, shell: &mut Shell, at: usize) {
-        let choices = self.choices();
-        let range = choices[at.min(choices.len() - 1)].clone();
-        self.set_range(shell, range);
-    }
-
-    /// The sides exported, by their place among [`SIDES`] (the file's name says which).
-    fn set_sides(&mut self, shell: &mut Shell, sides: usize) {
-        self.sides = sides.min(SIDES.len() - 1);
-        self.name(shell);
-        self.show(shell);
-    }
-
-    /// Enter or a click on one of its controls. True: the export mode is to end.
-    pub fn activate(&mut self, shell: &mut Shell, what: Control) -> bool {
-        match what {
-            Control::ExportCancel => return self.back(shell),
-            Control::ExportGo => self.start(shell),
-            Control::ExportSize if self.open_to_change() => shell.pick(Control::ExportSize, 0, sizes(shell, SIDES[self.sides]).map(|s| s.label(SIDES[self.sides])).into(), self.size),
-            Control::ExportPart if self.open_to_change() => {
-                let ui = shell.ui();
-                let view = ui.global::<ReplaysView>();
-                let choices = self.choices();
-                let chosen = choices.iter().position(|r| *r == self.range).unwrap_or(0);
-                let options = choices.iter().map(|range| self.label(&view, range)).collect();
-                shell.pick(Control::ExportPart, 0, options, chosen);
-            }
-            Control::ExportSides if self.open_to_change() => self.set_sides(shell, (self.sides + 1) % SIDES.len()),
-            Control::ExportPath if self.open_to_change() => {
-                #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-                shell.choose_place(&shell.ui().global::<ReplaysView>().get_video_kind(), &["mp4"], &self.to, VIDEO_PLACE);
-            }
-            _ => {}
-        }
-        false
-    }
-
-    /// The video goes to `path`, as the player said.
-    pub fn place(&mut self, shell: &mut Shell, path: &Path) {
-        if self.open_to_change() {
-            // (An MP4 and nothing else.)
-            self.to = path.with_extension("mp4");
-            self.placed = true;
-            self.show(shell);
-        }
-    }
-
-    /// Left or Right on one of its settings.
-    pub fn step(&mut self, shell: &mut Shell, what: Control, by: i32) {
-        if !self.open_to_change() {
-            return;
-        }
-        match what {
-            Control::ExportSize => self.size = (self.size as i32 + by).clamp(0, SCALES.len() as i32 - 1) as usize,
-            Control::ExportSides => return self.set_sides(shell, (self.sides as i32 + by.signum()).clamp(0, SIDES.len() as i32 - 1) as usize),
-            _ => {}
-        }
-        self.show(shell);
-    }
-
-    /// A choice made outright: a row of a list, a side of the switch.
-    pub fn choose(&mut self, shell: &mut Shell, what: Control, choice: i32) {
-        if !self.open_to_change() {
-            return;
-        }
-        match what {
-            Control::ExportSize => self.size = choice.clamp(0, SCALES.len() as i32 - 1) as usize,
-            Control::ExportSides => return self.set_sides(shell, choice.max(0) as usize),
-            Control::ExportPart => return self.set_choice(shell, choice.max(0) as usize),
-            _ => {}
-        }
-        self.show(shell);
-    }
-
-    /// Esc, B or CANCEL: an export under way is stopped (the export mode stays, to export again); else true, and the
-    /// export mode is to end.
-    pub fn back(&mut self, _shell: &mut Shell) -> bool {
-        match &self.running {
-            Some(running) => {
-                running.stop.store(true, Ordering::Relaxed);
-                false
-            }
-            None => true,
-        }
-    }
-
-    /// EXPORT: the export starts, on a thread of its own, written to its file as it is made: on the desktop at the
-    /// path the export mode says; in the browser in the page's storage, handed over as a download of that name once
-    /// whole. The file is heard once this call is done (`Replays`' `Screen::chosen`, [`VIDEO_FILE`]).
-    fn start(&mut self, shell: &mut Shell) {
-        if !self.open_to_change() {
-            return;
-        }
-        // (A file of that name made since the export mode began isn't written over, unless the player chose it.)
-        self.name(shell);
-        let to = self.to.clone();
-        crate::when(async move { Stream::at(&to).await }, |app, made| {
-            CHOSEN.with(|kept| *kept.borrow_mut() = Some(made));
-            app.chosen(VIDEO_FILE, &[]);
-        });
-    }
-
-    /// The video's file, made (or it couldn't be): the export starts, written to it.
-    pub fn chosen_file(&mut self, shell: &mut Shell) {
-        let Some(chosen) = CHOSEN.with(|kept| kept.borrow_mut().take()) else { return };
-        match chosen {
-            Ok(stream) if self.open_to_change() => self.begin(shell, stream),
-            Ok(_) => {}
-            Err(why) => {
-                crate::errors::log(&format!("exporting {}", self.replay.display()), &format_args!("{}: {why}", self.to.display()));
-                self.fail(shell, UserError::CantWriteVideo);
-            }
-        }
-    }
-
-    /// The export started, written to `to` as it is made.
-    fn begin(&mut self, shell: &mut Shell, to: Stream) {
-        let Some(ready) = self.ready.clone().or_else(|| shell.ready().map(|(_, ready)| ready)) else { return };
-        let part = match self.part() {
-            Some(0) => Part::Whole,
-            Some(round) => Part::Round(round),
-            None => Part::Ticks(self.range.clone()),
-        };
-        let job = Job { ready: &ready, replay: &self.replay, summary: &self.summary, size: sizes(shell, SIDES[self.sides])[self.size], side: self.side, sides: SIDES[self.sides], part };
-        match launch(shell, job, to) {
-            Ok(running) => {
-                self.running = Some(running);
-                self.state = ExportState::Running;
-                let ui = shell.ui();
-                let view = ui.global::<ReplaysView>();
-                view.set_export_progress(0.0);
-                view.set_export_round(self.first_round() as i32);
-                view.set_export_rounds(self.summary.rounds.len() as i32);
-                self.show(shell);
-                shell.nav.focus(Control::ExportCancel, 0);
-            }
-            Err(error) => self.fail(shell, error),
-        }
-    }
-
-    fn fail(&mut self, shell: &mut Shell, error: UserError) {
-        self.state = ExportState::Failed;
-        self.error = Some(error);
-        shell.sound.play(crate::sound::Cue::Refused);
-        self.show(shell);
-    }
-
-    /// A frame: how far the export is, and how it ended once it has.
-    pub fn frame(&mut self, shell: &mut Shell) {
-        let Some(running) = &self.running else { return };
-        let (progress, done) = running.poll();
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        if let Some(p) = progress {
-            view.set_export_progress(p.fraction());
-            view.set_export_round(p.round as i32);
-            view.set_export_rounds(p.rounds as i32);
-        }
-        let Some(done) = done else { return };
-        self.running = None;
-        match done {
-            Ok(()) => {
-                self.state = ExportState::Done;
-                // The next one goes to the same folder, under a name of its own.
-                if let Some(folder) = self.to.parent() {
-                    shell.settings.remembered.insert(FOLDER.into(), folder.display().to_string());
-                    shell.save_settings();
-                }
-                self.placed = false;
-                shell.sound.play(crate::sound::Cue::Pick);
-                self.show(shell);
-                self.name(shell);
-            }
-            Err(why) => match UserError::of_export(&why) {
-                Some(error) => self.fail(shell, error),
-                None => {
-                    self.state = ExportState::Canceled;
-                    self.show(shell);
-                }
-            },
-        }
-        shell.nav.focus(if self.state == ExportState::Done { Control::ExportCancel } else { Control::ExportGo }, 0);
     }
 }
 
@@ -781,6 +475,5 @@ mod tests {
         assert_eq!(Size::Frame(4).label(Sides::SideBySide), "1920 × 640 (4×)");
         assert_eq!(Size::Deck(1080).label(Sides::Both), "1920 × 1080");
         assert_eq!(Size::Deck(720).label(Sides::SideBySide), "2560 × 720");
-        assert_eq!(SIDES, [Sides::One, Sides::Both, Sides::SideBySide], "the Sides switch's order");
     }
 }

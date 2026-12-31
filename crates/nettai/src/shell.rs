@@ -985,19 +985,6 @@ impl Shell {
         });
     }
 
-    /// Ask the player where a file goes, starting from where it is to go now (`to`): the screen shown hears it with
-    /// `purpose`, as [`Shell::choose_files`]'s. (The desktop's alone: a browser and a phone have no such place.)
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-    pub fn choose_place(&self, kind: &str, extensions: &[&str], to: &std::path::Path, purpose: &'static str) {
-        let name = to.file_name().unwrap_or_default().to_string_lossy();
-        let chosen = tayne::files::choose_save(Filter { kind, extensions }, &name, to.parent());
-        when(chosen, move |app, path| {
-            if let Some(path) = path {
-                app.chosen(purpose, &[path]);
-            }
-        });
-    }
-
     /// Ask the player for a folder, starting from `from`: the screen shown hears it with `purpose`.
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub fn choose_folder(&self, from: &std::path::Path, purpose: &'static str) {

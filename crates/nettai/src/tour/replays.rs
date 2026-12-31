@@ -1,9 +1,8 @@
 //! The screenshot pass's steps through Replays (docs/app.md §13): the list, the selected replay, a search, a
-//! file that doesn't read (selected as the screen arrives from the menu), the delete question, the viewer's export
-//! mode from the list (idle, its start set a second on, under way, failed), the two cards, the viewer (a speed's
+//! file that doesn't read (selected as the screen arrives from the menu), the delete question, two selected
+//! together, an export's dialog and one under way, the two cards, the viewer (a speed's
 //! badge and a second of playback apart, each a pair), the other console, the other console's picture in
-//! the corner, the ⋯ menu, the playback speed's menu and its badge, the export mode from the viewer (one side, both
-//! sides), a replay that fails as it is watched, and a replay's menu.
+//! the corner, the ⋯ menu, the playback speed's menu and its badge, the clip mode and its export's dialog, a replay that fails as it is watched, and a replay's menu.
 //!
 //! The pass has replays of its own, made here the first time through (`crate::replays::folder` is the pass's
 //! folder while it runs): three sets of the selected game played by themselves and recorded, written again
@@ -13,9 +12,8 @@
 //! A delete is carried out too, of a file made for it; `replays.txt` in the pass's folder says whether the file
 //! went and the list followed (it is said there, and isn't one of the pass's own checks).
 //!
-//! `NETTAI_TOUR_EXPORT=1` adds a real export, once: the first replay's last round at twice the frame, to an
-//! MP4 in the pass's folder, through `ffmpeg`; and a second one stopped part way. `export.txt` there says how
-//! each went and what was left in the folder.
+//! `NETTAI_TOUR_EXPORT=1` adds a real export, once: the first replay's last round at the smallest size, to
+//! an MP4 in the pass's folder. `export.txt` there says how it went and what was left in the folder.
 
 use nettai_ui::Control;
 use super::{SETTLE, Step, Tour, compare, write};
@@ -29,7 +27,7 @@ use nettai_battle::battle::mode;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent, bot_tick};
 use nettai_frontend::replay::{Info, MatchKind, Recorder, Replay};
 use nettai_frontend::session::Session;
-use nettai_ui::{AppWindow, ExportState, ReplaysView, Theme};
+use nettai_ui::{AppWindow, ReplaysView, Theme};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model};
 use std::io::Write;
@@ -278,8 +276,7 @@ const QUEUED: &str = "replays/queued.nettaireplay";
 
 /// The play queue's steps (docs/design/app-ui.md §2.91, §2.123; `NETTAI_TOUR_ONLY=queue` takes them alone): a replay's
 /// menu, five replays added (one PLAY NEXT, one whose file then goes), the queue (a phone's button, then its sheet) with
-/// an entry chosen and with the missing one chosen, an entry's menu, CLEAR's question, EXPORT ALL's dialog, its videos
-/// being made and stopped, and the viewer playing the queue, then its next (the missing entry passed by).
+/// an entry chosen and with the missing one chosen, an entry's menu, CLEAR's question, and the viewer playing the queue, then its next (the missing entry passed by).
 pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'static str) {
     let phone = size == "phone";
     let shot = |add: &mut dyn FnMut(u64, Step), name: &'static str| self::shot(add, lang, size, name, Pair::None, Also::Nothing);
@@ -343,25 +340,6 @@ pub(super) fn queue_steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, si
     add(SETTLE, activate(Control::QueueClear, 0));
     shot(add, "queue-clear");
     add(SETTLE, act(Action::Back));
-    // Its videos, for real, into the pass's folder: the first under way, then stopped.
-    add(SETTLE, Box::new(|_, app, tour| drop(app.borrow_mut().shell.settings.remembered.insert("replays.export-folder".into(), tour.dir.join("videos").display().to_string()))));
-    add(SETTLE, activate(Control::QueueExport, 0));
-    shot(add, "queue-export");
-    add(SETTLE, activate(Control::BatchGo, 0));
-    add(SETTLE, until(|view| view.get_queue().iter().any(|row| row.made > 0.05)));
-    shot(add, "queue-exporting");
-    add(SETTLE, activate(Control::QueueStop, 0));
-    shot(add, "queue-export-stopped");
-    // (`NETTAI_TOUR_EXPORT`: all of them, at the smallest size, to the end.)
-    if std::env::var_os("NETTAI_TOUR_EXPORT").is_some() && !phone {
-        add(SETTLE, activate(Control::QueueExport, 0));
-        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::BatchSize, 0, 0))));
-        add(SETTLE, activate(Control::BatchGo, 0));
-        for _ in 0..10 {
-            add(SETTLE, until(|view| !view.get_batch_running()));
-        }
-        shot(add, "queue-exported");
-    }
     // The viewer playing the queue from its start, then its next (past the missing entry).
     add(SETTLE, activate(Control::WatchQueue, 0));
     add(SETTLE, until(|view| view.get_watching()));
@@ -513,53 +491,28 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, act(Action::Back));
     delete(add, until);
 
-    // The viewer's export mode, from the list (E): paused at the start, the range the whole match, the focus on SET
-    // START HERE; the start set a second on (Shift+Right, then [); as an export under way and a failed one look (set
-    // on the view: no export runs here); then the mode left, and the viewer.
+    // Two replays selected together, and what an export of them asks; then one's (E), its video under way for real, into
+    // the pass's folder, and stopped.
     add(SETTLE, focus(Control::List, 0));
     add(SETTLE, until(|view| view.get_still()));
+    add(SETTLE, activate(Control::Picks, 0));
+    add(SETTLE, activate(Control::Picks, 1));
+    shot(add, "replays-selected", Pair::None, Also::Nothing);
+    add(SETTLE, activate(Control::PicksExport, 0));
+    shot(add, "replays-export-selected", Pair::None, Also::Nothing);
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, focus(Control::List, 0));
+    add(SETTLE, Box::new(|_, app, tour| drop(app.borrow_mut().shell.settings.remembered.insert("replays.export-folder".into(), tour.dir.join("videos").display().to_string()))));
     add(SETTLE, key(KeyCode::KeyE, 1));
-    add(SETTLE, until(|view| view.get_watching() && view.get_exporting()));
-    add(SETTLE * 2, focus(Control::ExportStartHere, 0));
-    shot(add, "replays-export", Pair::First, Also::Nothing);
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::ArrowRight, text: None, repeat: false, shift: true }); })));
-    add(SETTLE, key(KeyCode::BracketLeft, 1));
-    shot(add, "replays-export-handle", Pair::Second, Also::Playback);
-    add(
-        SETTLE,
-        Box::new(|ui, app, _| {
-            let view = ui.global::<ReplaysView>();
-            view.set_export_state(ExportState::Running);
-            view.set_export_progress(0.41);
-            view.set_export_round(2);
-            view.set_export_rounds(3);
-            app.borrow_mut().shell.nav.focus(Control::ExportCancel, 0);
-        }),
-    );
+    shot(add, "replays-export", Pair::None, Also::Nothing);
+    add(SETTLE, activate(Control::AskGo, 0));
+    add(SETTLE, until(|view| view.get_exports_made() > 0.05));
     shot(add, "replays-exporting", Pair::None, Also::Nothing);
-    add(
-        SETTLE,
-        Box::new(|ui, app, _| {
-            let view = ui.global::<ReplaysView>();
-            view.set_export_state(ExportState::Failed);
-            view.set_export_error(UserError::NoFfmpeg.line(ui).into());
-            app.borrow_mut().shell.nav.focus(Control::ExportGo, 0);
-        }),
-    );
-    shot(add, "replays-export-failed", Pair::None, Also::Nothing);
-    add(SETTLE, act(Action::Back));
-    add(SETTLE, act(Action::Back));
-    add(SETTLE, until(|view| !view.get_watching()));
+    add(SETTLE, activate(Control::ExportsStop, 0));
     if lang == "en" && !phone && std::env::var_os("NETTAI_TOUR_EXPORT").is_some() {
         export(add);
         shot(add, "replays-exported", Pair::None, Also::Nothing);
-        add(SETTLE, act(Action::Back));
-        add(SETTLE, act(Action::Back));
-        add(SETTLE, until(|view| !view.get_watching()));
-        stop_export(add);
-        add(SETTLE, Box::new(|ui, app, _| if ui.global::<ReplaysView>().get_exporting() { app.borrow_mut().act(Action::Back) }));
-        add(SETTLE, act(Action::Back));
-        add(SETTLE, until(|view| !view.get_watching()));
     }
 
     // The two cards, then the viewer, held a little way into the second round: the focus a step down; a second
@@ -623,14 +576,14 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 2))));
     shot(add, "viewer-speed-badge", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 1))));
-    // The export mode, from the viewer (EXPORT VIDEO, the menu's last): the start set where the viewer is, so the
-    // range is the rest of the match.
+    // The clip mode (EXPORT VIDEO, the menu's last): the start set where the viewer is, so the clip is the rest of the
+    // match; and its export's dialog.
     add(SETTLE, menu(4));
-    add(SETTLE, activate(Control::ExportStartHere, 0));
-    shot(add, "viewer-export", Pair::None, Also::Nothing);
-    // Both consoles side by side.
-    add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ExportSides, 0, 1))));
-    shot(add, "viewer-export-both", Pair::None, Also::Nothing);
+    add(SETTLE, activate(Control::ClipStartHere, 0));
+    shot(add, "viewer-clip", Pair::None, Also::Nothing);
+    add(SETTLE, activate(Control::ClipGo, 0));
+    shot(add, "viewer-clip-export", Pair::None, Also::Nothing);
+    add(SETTLE, act(Action::Back));
     add(SETTLE, act(Action::Back));
     add(SETTLE, act(Action::Back));
     // The viewer of a match whose setups weren't open: BUILDS unavailable.
@@ -709,7 +662,7 @@ fn damage(path: &Path) -> Result<(), String> {
     nettai_files::File::options().write(true).open(path).and_then(|f| f.set_modified(was)).map_err(|e| e.to_string())
 }
 
-/// `NETTAI_TOUR_EXPORT`: a real export of the first replay's last round, at twice the frame, into the pass's
+/// `NETTAI_TOUR_EXPORT`: a real export of the first replay's last round, at the smallest size, into the pass's
 /// folder; `export.txt` there says what came of it.
 fn export(add: &mut dyn FnMut(u64, Step)) {
     add(
@@ -718,18 +671,11 @@ fn export(add: &mut dyn FnMut(u64, Step)) {
             let mut app = app.borrow_mut();
             app.shell.settings.remembered.insert("replays.export-folder".into(), tour.dir.display().to_string());
             app.shell.nav.focus(Control::List, 0);
-            app.with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::KeyE, text: None, repeat: false, shift: false }); });
-        }),
-    );
-    // (The viewer in its export mode; then the last of the Range's list, the last round.)
-    add(SETTLE, until(|view| view.get_watching() && view.get_exporting()));
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
-                s.step(shell, Control::ExportSize, 0, -1);
-                s.choose(shell, Control::ExportPart, 0, i32::MAX);
-                s.activate(shell, Control::ExportGo, 0);
+            app.with_screen(ScreenId::Replays, |s, shell| {
+                s.key(shell, &KeyPress { code: KeyCode::KeyE, text: None, repeat: false, shift: false });
+                s.choose(shell, Control::AskSize, 0, 0);
+                s.choose(shell, Control::AskRange, 0, i32::MAX);
+                s.activate(shell, Control::AskGo, 0);
             })
         }),
     );
@@ -738,16 +684,18 @@ fn export(add: &mut dyn FnMut(u64, Step)) {
         add(
             SETTLE,
             Box::new(|_, _, tour| {
-                *tour.until.borrow_mut() = Some(Box::new(|app: &App| app.shell.ui().global::<ReplaysView>().get_export_state() != ExportState::Running));
+                *tour.until.borrow_mut() = Some(Box::new(|app: &App| {
+                    let ui = app.shell.ui();
+                    let view = ui.global::<ReplaysView>();
+                    view.get_exports_line().is_empty() || view.get_exports_failed()
+                }));
             }),
         );
     }
     add(
         SETTLE,
         Box::new(|ui, _, tour| {
-            let view = ui.global::<ReplaysView>();
-            let made = videos(tour);
-            let said = format!("the export ended {:?}; its line: {:?}; saved as {:?}\nin the folder: {made:?}\n", view.get_export_state(), view.get_export_error(), view.get_export_path());
+            let said = format!("the export ended; its line: {:?}\nin the folder: {:?}\n", ui.global::<ReplaysView>().get_exports_line(), videos(tour));
             say(tour, "export.txt", &said);
         }),
     );
@@ -765,64 +713,6 @@ fn say(tour: &Tour, name: &str, said: &str) {
 fn videos(tour: &Tour) -> Vec<String> {
     let files = nettai_files::read_dir(&tour.dir).into_iter().flatten().flatten().map(|e| e.path());
     files.filter(|p| p.extension().is_some_and(|x| x == "mp4" || x == "part")).map(|p| format!("{} ({} bytes)", p.display(), p.metadata().map_or(0, |m| m.len()))).collect()
-}
-
-/// `NETTAI_TOUR_EXPORT`, after the real export: a second one (the whole match, at six times the frame) stopped
-/// once some of it is written. `export.txt` says how it ended and what is in the folder then: no file of it,
-/// whole or in part.
-fn stop_export(add: &mut dyn FnMut(u64, Step)) {
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            let mut app = app.borrow_mut();
-            app.shell.nav.focus(Control::List, 0);
-            app.with_screen(ScreenId::Replays, |s, shell| { s.key(shell, &KeyPress { code: KeyCode::KeyE, text: None, repeat: false, shift: false }); });
-        }),
-    );
-    add(SETTLE, until(|view| view.get_watching() && view.get_exporting()));
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| {
-                s.step(shell, Control::ExportSize, 0, 1);
-                s.activate(shell, Control::ExportGo, 0);
-            })
-        }),
-    );
-    add(
-        SETTLE,
-        Box::new(|_, _, tour| {
-            *tour.until.borrow_mut() = Some(Box::new(|app: &App| {
-                let ui = app.shell.ui();
-                let view = ui.global::<ReplaysView>();
-                view.get_export_state() != ExportState::Running || view.get_export_progress() > 0.02
-            }));
-        }),
-    );
-    add(
-        SETTLE,
-        Box::new(|ui, app, tour| {
-            let view = ui.global::<ReplaysView>();
-            say(tour, "export.txt", &format!("a second export, at {:.0}% ({:?}), with these in the folder: {:?}\n", view.get_export_progress() * 100.0, view.get_export_state(), videos(tour)));
-            // (CANCEL: only while it runs. With none running, Back would leave the export mode.)
-            if view.get_export_state() == ExportState::Running {
-                app.borrow_mut().act(Action::Back);
-            }
-        }),
-    );
-    add(
-        SETTLE,
-        Box::new(|_, _, tour| {
-            *tour.until.borrow_mut() = Some(Box::new(|app: &App| app.shell.ui().global::<ReplaysView>().get_export_state() != ExportState::Running));
-        }),
-    );
-    add(
-        SETTLE,
-        Box::new(|ui, _, tour| {
-            let view = ui.global::<ReplaysView>();
-            say(tour, "export.txt", &format!("stopped, it ended {:?}; in the folder: {:?}\n", view.get_export_state(), videos(tour)));
-        }),
-    );
 }
 
 /// A delete carried out: of a file made for it (no replay, so the last row), so that the pass's replays stay as

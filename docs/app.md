@@ -2840,7 +2840,7 @@ The libraries' errors are typed the same way, a kind for the player and a detail
 `Reason`), `of_stop` (a match's `StopReason`), `of_replay_read` and `of_refusal` (a replay that doesn't read, or
 isn't played here) and `of_export` (`video`'s) each write the detail and give the kind's sentence; a test
 holds every kind to one. Replays shows the first two at the end of a replay's row and beside the list, and the
-last in its export mode's line (§16); a replay that fails as it is opened or as it plays is a dialog
+last in the exports' line (§16); a replay that fails as it is opened or as it plays is a dialog
 over the list (§16), with the replay's own still or nothing in its box (§1). What breaks a build's rules is
 nettai-match's `Wrong`, which the builds' words (`builds::words`) say in their own catalog and hands to `UserError::BuildUnusable` as the reason. A game that
 can't be loaded is `UserError::LoadFailed`, with the game's name as shown (§1). No Legacy Collection to extract the
@@ -3037,11 +3037,11 @@ days and kinds of match (fifteen files), with three that aren't played beside th
 content's, no replay at all). The steps: the list; the actions beside it (a pair: the focus a step along); a
 search; the Online filter; a file that doesn't read, selected as the screen arrives from the main menu (its box
 empty, nothing of the menu's reel in it: §1); the delete question, and then a delete carried out, of a
-file made for it; the viewer's export mode from the list (E), as it begins and with its start set a second on
-(Shift+Right, then the bracket: a pair), as an export under way looks and as a failed one does (both set on the view: no export runs); the two
+file made for it; two replays selected together and their export's dialog; one's export's dialog (E), and its video under way, for real,
+and stopped; the two
 cards; the viewer held a little way into the second round (a pair a speed's badge apart, Up, and a pair a second of
 playback apart); five seconds on; the other console; both builds over it; the ⋯ menu, the playback speed's menu,
-and the speed's badge at 2×; the export mode from the viewer (its start set where the viewer is; both sides); the
+and the speed's badge at 2×; the clip mode (its start set where the viewer is) and its export's dialog; the
 viewer of a match whose setups weren't open (BUILDS unavailable); a replay that
 fails as it is watched (`replays-watch-failed`: a copy of the first, damaged after the list read it, its size
 and time kept so that the list still offers it, watched as the screen arrives from the menu: the error's dialog
@@ -3814,14 +3814,14 @@ left; under it the opponent (the other player's name; `P1` or `P2` where the rep
 the recorder's, in the result's color. The days are CLDR's, by ICU (`I18n::day`, `full_day`, `days_ago`): no catalog
 has a month or a date's pattern. The search is by opponent. The filter
 between All and Online is there only while the game has replays of both kinds. Enter on a row watches it (a click chooses it
-and no more: WATCH starts it), E (and EXPORT VIDEO, the pad's north button, a row's menu's) opens it in the viewer's
-export mode (below), Delete asks once (Cancel focused) and removes the file. No build's name is anywhere: a replay has none.
+and no more: WATCH starts it), E (and its menu's EXPORT VIDEO) asks how to
+export it (below), Delete asks once (Cancel focused) and removes the file. No build's name is anywhere: a replay has none.
 
 What can be done with a replay is over its picture (docs/design/app-ui.md §2.123), with no buttons under the tiles. A
 click or a tap on the tile, Enter and the pad's A watch it (`Replays::watch_selected`). The + (`add-queue`, Q) adds it to
 the queue, and the ⋯ (`replay-menu-open`, M, the pad's north, a right click) opens its menu (`Replays::open_menu`,
-heard as `replay-menu`): WATCH, PLAY NEXT, ADD TO QUEUE, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE
-(`MenuAction`); one that doesn't play has the last three alone. The two buttons (`TileButton`) show while the pointer or
+heard as `replay-menu`): WATCH, PLAY NEXT, ADD TO QUEUE, SELECT, EXPORT VIDEO, SHOW FILE, EXPORT REPLAY and, apart, DELETE
+(`MenuAction`); one that doesn't play has SELECT and the last three alone. The two buttons (`TileButton`) show while the pointer or
 the cursor is on the tile, and always on a phone, whose menu is a sheet headed with who it was against, when, how long and
 how it went (`Shell::head_menu`). They are no controls of the focus's.
 
@@ -3849,21 +3849,18 @@ row saying `Missing: <file>` (`ReplaysView.missing`), and one that no longer pla
 stay until watching comes to them; whether each plays is its row's (`Replays::plays`: no reason), and watching
 passes those that don't by and takes them out, as it does a replay played past (`Queue::first_from`,
 `Queue::start`). Over its entries are how many they are and how long; under them WATCH ALL (`watch-queue`, from the first
-that plays), EXPORT ALL (`queue-export`) and CLEAR (`queue-clear`, asking once, Cancel focused). A click on an entry
+that plays) and CLEAR (`queue-clear`, asking once, Cancel focused). A click on an entry
 (`queue`) chooses it, Enter watches the queue from it, Delete or its ✕ removes it, Shift+Up and Down or a drag moves it, and
 its menu (M, a right click, a tap on a phone) has WATCH FROM HERE, MOVE UP, MOVE DOWN and, apart, REMOVE. A finger drags
 an entry by its handle alone, for the rest to scroll. ADD TO QUEUE and PLAY NEXT fly the replay's opponent's name to the
 queue, or its button (`Shell::fly`).
 
-**The queue exported** (`screens/replays/batch.rs`, `Batch`; docs/design/app-ui.md §2.123). EXPORT ALL's dialog
-(`Asking`, `BatchDialog`) asks once for the size, the view (your side, the opponent's, both on one screen, side by side)
-and, on a desktop, the folder. Then each replay of the queue that plays is made a video of its own, whole, one after
-another, by what makes a single export (`export::launch`), named as one is (`export::file_in`). It goes on whatever
-screen is shown, and the display is kept on. A replay made on other content waits for that to be ready
-(`Replays::batch_content`). Each entry says how its video is (Waiting, a percentage, Saved, Failed) and a line under them
-which it is on, with STOP (`queue-stop`): the one being made is let go, and those saved stay. One that fails doesn't stop
-the rest; the line says why the first did. While it goes, entries can be added and moved but not taken out or watched
-from; afterwards the queue is as it was, and what came of it is said until the queue next changes.
+**Several replays selected** (docs/design/app-ui.md §2.126; `Replays::picks`, by path). A tile's box (`picks`) shows under
+the pointer; X, SELECT in the ⋯ menu, and a finger held on a tile (`hold`, 450 ms in `ReplayTile`; the tap its letting go
+would be is dropped: `Replays::held`) do the same. While any are selected a click or Enter on a tile selects it or no
+longer, and `PicksBar` is in the search's place: how many and how long, ALL and NONE (tayne's `AllNone`, as on a
+ruleset's page), DELETE (asking once), ADD TO QUEUE and EXPORT, the last two of those that play. Del, Q and E are the
+same. NONE, Esc or B ends it. A search or the filter keeps only those still listed (`Replays::fill`).
 
 **A set of any length.** A replay keeps the match it was played from, and with it the round wins its set was first
 to (the match in nettai-match's binary: a byte, then every round's place: docs/frontend.md §8); its rounds are as
@@ -3889,9 +3886,9 @@ screen runs the ticks due, presents the picture into the window's texture if one
   play and pause, comma and period step a frame (and pause; no button does), the brackets and the shoulders (the
   keys bound to L and R) go a round, Up and Down change the speed a step (refused past the ends), M and the pad's
   START open the ⋯ menu (`Replays::open_more`), Q the popup up next, N the queue's next, B (Select) and P as
-  their rows, E the export mode; Tab, the pages and Delete are taken and do nothing; Esc goes back to the list.
+  their rows, E the clip mode; Tab, the pages and Delete are taken and do nothing; Esc goes back to the list.
   The bar is still a `Focusable` (`seek`) for its place, which the preview and the tour go by. At its end a replay
-  stops with the transport there; play starts it again. The viewer marks no clip outside the export mode (below).
+  stops with the transport there; play starts it again. The viewer marks no clip outside the clip mode (below).
 - *The ⋯ menu* is the app's picker as a menu whose rows have marks (`Shell::pick_marked`; the UI's `PickMark`
   each row: `check`, drawn at its right; `dim`; `line`, over a group's first; `value`, a choice's value at its right
   in the muted color), 264 wide with its right edge at the button's, over it where there is more room (as it is at
@@ -3900,7 +3897,7 @@ screen runs the ticks due, presents the picture into the window's texture if one
   PICTURE (each checked while on); PLAYBACK SPEED, the speed set as its value, which opens the speeds' own menu in
   its place (`Watching::speed_menu`, the same picker by ⋯, ½×, 1×, 2×, 4× with the one set checked, heard as
   `speed`: `choose_speed`; the focus is put on ⋯ first, for that menu to give it back to); and EXPORT VIDEO, which
-  the screen does (`Replays::enter_export`: the export mode), dim while in it. BUILDS is dim where the
+  the screen does (`Replays::enter_clip`: the clip mode), dim while in it. BUILDS is dim where the
   setups weren't open: the shell refuses a dim row itself (`Picking::dim`), the menu staying open, so the screen
   never hears it. While the menu is open the controls stay and Autoplay next waits (`Shell::picker_open`). The
   menu is the shell's `PickerLayer`, over every screen and its overlay: nothing over the viewer covers it. (Until
@@ -4074,40 +4071,36 @@ screen runs the ticks due, presents the picture into the window's texture if one
   too (a `TouchArea` over them while they are hidden). The ⋯ menu is the picker's sheet. One component is both shapes (what differs
   placed by `Theme.phone`), since two under an `if` each cost more (§14).
 
-**The export** (`Export`) is the viewer's export mode (docs/design/app-ui.md §2.96; until then a dialog over the
-list or the viewer). The ⋯ menu's EXPORT VIDEO (and E) begins it (`Replays::enter_export`: the builds put away); its
-controls are a scope of the keys (`Nav::open("export.")` in `Export::open`, closed by `Export::close`, the focus on
-SET START HERE), through which Up, Down, Tab and Enter go, where Left and Right still seek and Space plays; the
-list's EXPORT VIDEO (and E, the pad's north button, a row's menu, a phone's sheet) watches
-the replay with `export` set (`Replays::watch`, `export_due`), and the viewer, as it is shown, is paused at its
-start and begins it. `ReplaysView.exporting` says it is on; it holds the controls shown (`Replays::follow_viewer`).
-Playing, pausing, stepping and seeking work as they do outside it.
+**The export** (docs/design/app-ui.md §2.125). `exports::Asking` is what its dialog asks (`ExportDialog`, a scope of the
+keys, `Part::Ask`): Range (the whole match, each round where there are more than one, and a clip cut in the viewer; of
+several replays the whole of each, with no row for it), Size (2, 4 and 6 times the frame, 4 at first), View (your side,
+the opponent's, both on one screen, side by side) and, on a desktop, Folder. The last three are remembered in the
+settings (`replays.export-size`, `replays.export-view`, `replays.export-folder`).
 
-- *The range* is `Export::range`, ticks always whole: its start a tick before its end at least, both within the
+`exports::Exports` are the videos asked for, made one after another by `export::launch` whatever screen is shown, with
+the display kept on (`Replays::busy`); more can be asked for meanwhile, each with its own settings. A replay made on
+other content waits for that to be ready (`Replays::export_content`). A replay's tile says how its video is over its
+picture (Waiting to export, a percentage, Saved, Failed), and a line under the replays (`ExportsLine`) which is being
+made, with STOP (`exports-stop`): that one is let go with those waiting, and those saved stay. One that fails doesn't
+stop the rest; the line says why the first did until it is closed. What came of them goes as the screen is left, or as
+the next is asked for.
+
+**A clip** (`export::Clip`) is cut in the viewer: the ⋯ menu's EXPORT VIDEO, or E (`Replays::enter_clip`), begins the
+clip mode, a row over the transport (`ClipRow`, two rows upright): SET START HERE, SET END HERE, the clip's times and
+length, CANCEL and EXPORT CLIP, which opens the dialog with the clip as its Range and the view as the viewer's. Its
+controls are a scope of the keys (`Part::Clip`), where Left and Right still seek and Space plays. The replay can go on
+being watched as the video is made; leaving the viewer stops no export.
+
+- *Its range* is `Clip::range`, ticks always whole: its start a tick before its end at least, both within the
   replay (`export::moved` for a handle dragged, which stops at the other and at the ends;
   `export::set_here` for SET START HERE and SET END HERE, which put one at the viewer's tick, `Watching::shown`, the
   other going to the replay's edge where it would pass it; both tested). The bar draws it as a band in the code
   color between two handles (`range-start`, `range-end`, 0 to 1), no controls of the focus's (§2.100), under the
-  bar's `TouchArea`, which takes the pointer: pressed within 8 of a handle it drags the nearer (`export.handle`
-  while held, `export.handle-done` let go, `index` 0 the start and 1 the end, each with the place of 10,000),
+  bar's `TouchArea`, which takes the pointer: pressed within 8 of a handle it drags the nearer (`clip-handle`
+  while held, `clip-handle-done` let go, `index` 0 the start and 1 the end, each with the place of 10,000),
   elsewhere it seeks as before. The picture follows a dragged handle (`Watching::drag_to`: the kept states while
-  held, exactly where let go). The keys set a handle where the viewer is: SET START HERE and SET END HERE, the
-  brackets and the shoulders (`Replays::set_here`). A range that is no round and not the
-  whole match is kept as Custom (`Export::custom`), the last such, which the Range's list offers after the whole
-  match and the rounds; the list's value is the range's (`export-part`: "Custom · 0:12"), and its times are said
-  beside it (`export-range`).
-- *The options* (`ExportOptions`, under an `if`) are one panel over the transport at the right, 356 wide: the Range's
-  list (`export.part`, a select) with the range's times in its heading; SET START HERE and SET END HERE
-  (`export.start-here`, `export.end-here`); Size (2, 4 and 6 times the frame, 4 chosen; the deck's its own), Player (the
-  viewer's side: `export.view` sets `Watching::set_view` and the export follows, as it does the ⋯ menu's PLAYER), Sides
-  (One, Both on one screen, or Side by side: the user, "add support for two sided side by side export"; a `Seg` of three,
-  chosen as the viewer shows the replay when the mode opens), Save as; the bar and its line, which while nothing exports
-  says to drag the handles; CANCEL (`export.cancel`; CLOSE once saved) and EXPORT (`export.go`). While an export is under
-  way it is the bar, its line and CANCEL. Handheld it has no heading and no words before the choices, two to a row;
-  upright it has the window's width.
-- *Leaving:* Esc, B or CANCEL stop an export under way and the mode stays (`Export::back`); with none under way they
-  end it (`Replays::leave_export`), the focus back on the bar. Leaving the viewer, the queue's next and the engine
-  stopping end it too, an export under way stopped (`Running` is dropped: told, and waited for).
+  held, exactly where let go). The brackets and the shoulders set one where the viewer is (`Replays::set_here`). A
+  range that is just a round, or the whole match, is exported as that (`Clip::part`).
 
 A range of the player's own is `Part::Ticks` (as the viewer's clip was until §2.95), its file named
 "part 00.41–00.53"; a round's `Part::Round`, the whole match's `Part::Whole`. With Both, the video is both
@@ -4131,16 +4124,15 @@ MP4 as the tracks' titles are (`video`'s `chapters`, vidja's `mp4`, docs/fronten
 which ffmpeg, VLC and mpv read. EXPORT
 runs nettai-frontend's `video` export on a thread of its own, with a copy of what the window plays from (the game's
 graphics in the language shown, the text as the settings have it, its sound); the thread says how far it is
-and is told to stop through what the two share, which the export mode reads each frame. CANCEL (or Esc, or B) stops an
-export under way and leaves the mode on; with none under way it ends it. The line says the round and
-the percentage, then "Saved.", or what went wrong in the player's words (`UserError::of_export`: ffmpeg not
+and is told to stop through what the two share, which `Exports` reads each frame. The tile says the percentage, then
+"Saved", and the line under the replays what went wrong in the player's words (`UserError::of_export`: ffmpeg not
 found, the file not written, anything else with the log named). The app keeps awake while one runs (§1).
 
 - *The file* is an MP4 and nothing else, made the same way on every platform: the platform's codecs are given
   each frame's picture as NV12 and each sound track's 48 kHz samples, and nettai-frontend's `video` has the MP4 made of what they
   make (by vidja, the encoder it shares with Tango, docs/frontend.md §8). It is named for the day, the opponent
   and the part, in the folder last exported to (at first the system's videos folder's `nettai`), with a number
-  after it where that name is taken; Save as asks for another place in the system's dialog. It takes its name only
+  after it where that name is taken. It takes its name only
   once it is whole: stopped or failed, nothing is left (docs/frontend.md §8, "Video").
 - *What every platform's MP4 holds*: H.264 with no B-frames (each frame decoded when it is shown, so its time is
   its count on the tick's time base, exact), a key frame at least every 120 frames, 4:2:0 tagged BT.709 in the
