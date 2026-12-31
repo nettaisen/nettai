@@ -17,6 +17,7 @@ use nettai_battle::custom::layer::{Gesture, Layer, Presented, Sub, Target};
 use nettai_battle::custom::builder::FormedAdvance;
 use nettai_battle::custom::screen::{MAX_SELECTIONS, ProgramAdvanceStep};
 use nettai_battle::custom::{ButtonCell, FolderChip, Phase, SlotKind, SlotState};
+use nettai_battle::hud::CustomGauge;
 use nettai_battle::input::{Joypad, Keys};
 use nettai_battle::Battle;
 use nettai_battle::perspective::{Announcement, TelopName};
@@ -235,7 +236,7 @@ pub struct Item {
     /// clock's battle is stopped for the custom screen; the next
     /// chip would cut in on the other player's now.
     pub on: bool,
-    /// A plate's: what is set is being set now, in the place of any set before.
+    /// A plate's: what is set is being set now, in the place of any set before. The gauge's: a chip is changing how fast it fills.
     /// The clock's: the gauge is full.
     pub fresh: bool,
     /// The folder's Regular chip.
@@ -248,7 +249,7 @@ pub struct Item {
     /// OK's: the seconds left to press it, 0 where the round has no limit.
     /// The clock's: those left of the last turn's fight.
     pub seconds: u16,
-    /// The HP's color, as the HP box has it (0 plain, 1 healing, 2 low).
+    /// The HP's color, as the HP box has it (0 plain, 1 healing, 2 low). The gauge's: how fast it fills (0 plain, 1 fast, 2 slow).
     pub tone: u8,
     /// The clock's and the gauge's: it is the battle's last turn. In its
     /// fight, once it is timed (the clock's `most`), the gauge is the time
@@ -965,7 +966,16 @@ impl Deck {
         let turns_left = if (begun || over) && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
         // (Not there while a beast plays.)
         if !bare {
-            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, joined: places.strip.y < places.me.bottom(), ..Item::new(Kind::Gauge, places.strip) });
+            let tone = match b.gauge.rate.cmp(&CustomGauge::new().rate) {
+                std::cmp::Ordering::Equal => 0,
+                std::cmp::Ordering::Greater => 1,
+                std::cmp::Ordering::Less => 2,
+            };
+            // (The game has an arrow at its gauge then.)
+            let fresh = b.warnings[side as usize & 1].iter().any(|w| w.at.is_none());
+            // (Its sound plays on every 16th frame: `Battle::warn`.)
+            let since = if fresh { (b.consoles[side as usize & 1].frames & 0xF) as u16 } else { 0 };
+            out.push(Item { value, most, tone, fresh, since, on: p.is_some(), dim: sent, last, turns_left, joined: places.strip.y < places.me.bottom(), ..Item::new(Kind::Gauge, places.strip) });
         }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;

@@ -53,7 +53,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   game's number rolls from the other's.
 - **The strip at the top** is the custom gauge, joined to both plates, with the turn written over its middle and what fills it going by behind; upright
   it is a row of its own under them. The turn stays there on the custom screen, the gauge
-  empty and the strip in OK's color, arrows lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
+  empty, arrows in the color it fills in (its speed's) lighting toward the turn from both its ends, until the player has sent their choice: then they are dim and still, and OK's place says Waiting.
   Until a turn has begun it says how many are left with it ("13 turns left", the last in red), its banner saying its
   number next. A match's last turn is Final turn, in red: the strip fills with its fight's time, the seconds left on it, up to
   Time up. The fight has no Custom, as the game's gauge opens nothing there.
@@ -65,7 +65,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   opponent's plate opens its panel at any time.
 - **A line of the host's** (the wait for an opponent, docs/design/app-ui.md §2.108) goes under the strip, between the
   telops; upright in the row under the field, after a party battle's switches, a description taking its place (`Room::notice`).
-- **The custom gauge** full is the game's: green, its stripes going by, with a flash as it fills.
+- **The custom gauge** (from mockups of 2026-12-31) fills in white, its end an arrow with two more ahead of it, and the turn dark over it. One that fills fast is FastGauge's yellow with three arrows ahead, a slow one SlowGauge's green with one, for as long
+  as it does (`CustomGauge::rate`). As a chip changes that, while the game has its arrow at its gauge, all of it is in that color, with a
+  tab under it that names it, and both are lit white at each of the game's sounds (`Battle::warn`). Full it stays in its color, with dark
+  stripes going by and a flash in Custom's color as it fills.
 - **EXE6's Crosses** are a list, one under the other as in the game, each its key, its name and at its end its picture, cut as the build editor's tiles are, up from the Cross button with the hand to be seen beside
   it (upright in the chips' place), while that button is on. With one
   chosen the button has it, and a press un-chooses it, the picks kept, instead of opening the list.

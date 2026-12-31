@@ -100,9 +100,10 @@ struct Piece {
     hp: Way,
     trail: Way,
     shown: Way,
-    green: Way,
+    striped: Way,
     points: Way,
     quiet: Way,
+    told: Way,
     /// The gauge's, as it had something last: how full, whether that was all, and whether it was the last turn's.
     kept: (f32, bool, bool),
     /// The turn, as it was said last, and before that.
@@ -227,9 +228,10 @@ impl Piece {
                     self.kept = (full, ready, i.last);
                 }
                 moves.shown = self.shown.go(on(full > 0.0), SETTLE, Ease::InOut, at);
-                moves.green = self.green.go(on(self.kept.1), SETTLE, Ease::InOut, at);
+                moves.striped = self.striped.go(on(self.kept.1), SETTLE, Ease::InOut, at);
                 moves.points = self.points.go(on(i.on), SETTLE, Ease::InOut, at);
                 moves.quiet = self.quiet.go(on(i.dim), SETTLE, Ease::InOut, at);
+                moves.told = self.told.go(on(i.fresh), QUICK, Ease::Out, at);
                 (moves.full, moves.last) = (self.kept.0, self.kept.2);
                 let shine = self.light.shine((none(), ready.into()), false, SET_PIECE, at);
                 moves.lit = if ready { shine } else { 0.0 };

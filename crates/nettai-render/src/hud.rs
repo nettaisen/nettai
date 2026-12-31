@@ -1435,7 +1435,7 @@ pub fn draw<'a>(
         let group = (0..5).map(|k| glyph(tiles, if word.is_some() { 0 } else { k }, hud.enemy_palette, x + 8 * k as i32, y, 0, None)).collect();
         insert_named(list, text, NAME_BUCKET, group, word);
     }
-    warning_parts(b, hud, view, seat, list, problems);
+    warning_parts(b, hud, view, seat, pieces.gauge, list, problems);
 }
 
 /// What `seat`'s console draws next keeps to `anchor` (on the right of a
@@ -1518,10 +1518,11 @@ const GAUGE_WARNING: (i32, i32) = (0x78, 0x0C);
 /// 0xB0). (A place left of or above the screen, within 16 pixels, makes
 /// the original write a garbled sprite: not drawn here, and no netbattle
 /// marker goes there.) `seat`'s console's: on the right of a screen of
-/// both, those the left's doesn't show, a place's mirrored about it.
-fn warning_parts<'a>(b: &Battle, hud: &'a Hud, view: &View, seat: Seat, list: &mut SpriteList<'a>, problems: &mut Problems) {
+/// both, those the left's doesn't show, a place's mirrored about it. Over the
+/// gauge none where that isn't drawn (`gauge`).
+fn warning_parts<'a>(b: &Battle, hud: &'a Hud, view: &View, seat: Seat, gauge: bool, list: &mut SpriteList<'a>, problems: &mut Problems) {
     let console = seat.side as usize & 1;
-    for w in &b.warnings[console] {
+    for w in b.warnings[console].iter().filter(|w| gauge || w.at.is_some()) {
         if seat.mirrored() && b.warnings[console ^ 1].contains(w) {
             continue;
         }

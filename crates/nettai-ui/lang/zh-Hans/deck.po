@@ -93,6 +93,12 @@ msgid "You lose"
 msgstr "你输了"
 
 # (As the Legacy Collection has it in every language.)
+msgid "Fast gauge"
+msgstr "快速量表"
+
+msgid "Slow gauge"
+msgstr "缓慢量表"
+
 msgid "Counter hit!"
 msgstr "COUNTER HIT!"
 

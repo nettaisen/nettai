@@ -24,7 +24,7 @@ use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, BandsShown, DeckKind, DeckView, DimmingShown, OtherDeck, PartyHud};
+use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, BandsShown, DeckKind, DeckMoves, DeckView, DimmingShown, OtherDeck, PartyHud};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -520,6 +520,8 @@ impl Telops {
 
 /// The window's rows, one to a piece for the whole battle: a piece that comes or goes moves no other's row, so what
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
+const GAUGE: usize = 4;
+const CLOCK: usize = 5;
 const BLANKS: usize = 8;
 const CARDS: usize = BLANKS + 10;
 const BESIDE: usize = CARDS + 10;
@@ -552,8 +554,8 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::BackSpecial => Some(2),
             Kind::ChargedMove => Some(3),
             // (The turn over the gauge.)
-            Kind::Gauge => Some(4),
-            Kind::Clock => Some(5),
+            Kind::Gauge => Some(GAUGE),
+            Kind::Clock => Some(CLOCK),
             Kind::Menu => Some(6),
             Kind::Buster => Some(7),
             // (By its slot, 8 to 11, so one that goes moves no other's.)
@@ -829,6 +831,11 @@ impl DeckState {
         }
         let mut at = At { moving: false, ..at };
         self.motion.follow(&mut now, &mut at);
+        // (The turn is over the gauge, and dark where that is light.)
+        let gauge = now[GAUGE].clone();
+        let clock = &mut now[CLOCK];
+        clock.tone = gauge.tone;
+        clock.moves = DeckMoves { lit: clock.moves.lit, turn: clock.moves.turn.clone(), ..gauge.moves };
         self.moving = at.moving;
         self.telops.come(&mut now);
         for (row, item) in now.into_iter().enumerate() {
@@ -1253,7 +1260,10 @@ impl DeckState {
                 DeckKind::CounterHit
             }
             Kind::Clock => DeckKind::Clock,
-            Kind::Gauge => DeckKind::Gauge,
+            Kind::Gauge => {
+                out.since = i.since.into();
+                DeckKind::Gauge
+            }
             Kind::Blank => DeckKind::Blank,
             Kind::Chip => {
                 // (One a button holds is chosen as a pick is. It lights as it lands.)

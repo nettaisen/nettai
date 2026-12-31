@@ -81,14 +81,15 @@ export struct DeckMoves {
     // Its HP, and what was just lost, going after it.
     hp: float,
     trail: float,
-    // The gauge's: that it has something, how full it is (or was last), whether that is the last turn's, and how much it is
-    // green, has its arrows and has them still.
+    // The gauge's: that it has something, how full it is (or was last), whether that is the last turn's, how much it is
+    // striped, has its arrows and has them still, and how much it says its speed. The turn's too, which is over it.
     shown: float,
     full: float,
     last: bool,
-    green: float,
+    striped: float,
     points: float,
     quiet: float,
+    told: float,
     // The turn to say: the one before, till its words are gone.
     turn: DeckTurn,
 }
@@ -1489,6 +1490,14 @@ component SideCut inherits Path {
 }
 
 global Plates {
+    // The gauge, by how fast it fills (0 the plain one, 1 fast, 2 slow, in their chips' colors).
+    public pure function gauge(speed: int) -> color {
+        return speed == 1 ? #f4b40a : speed == 2 ? #00a01c : #e9eef5;
+    }
+    // Its stripes as it is full.
+    public pure function stripes(speed: int) -> color {
+        return speed == 1 ? #5a3c00 : speed == 2 ? #00491a : #26324a;
+    }
     // What the plates and the gauge between them are on.
     out property <color> ink: #070d20;
     // (Lighter than it, for the part of an HP bar that is gone.)
@@ -1972,27 +1981,73 @@ component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.moves.full;
     property <length> fade: min(70px, root.width * 0.2);
+    property <color> filling: root.item.moves.last ? Theme.bad.mix(Theme.inset, 0.5) : Plates.gauge(root.item.tone);
     background: Plates.ink;
+    // (Its speed is said as it changes: a tab drops from it, all of it in the speed's color, white at each of the game's
+    // sounds: `since`, the ticks since one, 16 from one to the next.)
+    property <float> since: min(1, root.item.since / 16);
+    property <float> beat: root.item.fresh && DeckView.motion ? 0.75 * (1 - root.since) * (1 - root.since) : 0;
+    if root.item.moves.told > 0: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height;
+        width: 132px;
+        height: 24px;
+        clip: true;
+        HangTab {
+            y: (root.item.moves.told - 1) * parent.height;
+            width: parent.width;
+            height: parent.height;
+            lean: 12px;
+            background: Plates.gauge(root.item.tone).mix(white, 1 - root.beat);
+        }
+
+        Line {
+            x: 14px;
+            y: (root.item.moves.told - 1) * parent.height;
+            width: parent.width - 28px;
+            height: parent.height;
+            text: I18n.upper(root.item.tone == 1 ? @tr("Fast gauge") : @tr("Slow gauge"));
+            color: root.item.tone == 1 ? Plates.ink : Theme.text;
+            size: 14px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+        }
+    }
+
     // (In a row of its own the border goes round its ends too.)
     property <length> end: root.item.joined ? 0px : 1.5px;
-    Rectangle {
+    inside := Rectangle {
+        // (Its end is an arrow, this deep.)
+        property <length> point: self.height * 0.4;
+        property <length> at: self.width * root.full;
         x: root.end;
         y: 1.5px;
         width: parent.width - 2 * root.end;
         height: parent.height - 3px;
         clip: true;
         if root.item.moves.shown > 0: Rectangle {
-            x: 0;
-            width: parent.width * root.full;
             opacity: root.item.moves.shown;
-            clip: true;
-            background: root.item.moves.last ? Theme.bad.mix(Theme.inset, 0.5) : #2f8fa3;
-            // (Full it is the game's: green, its stripes going by. One path, moved, to the end of its first stripe and
-            // round.)
-            if root.item.moves.green > 0: Rectangle {
-                opacity: root.item.moves.green;
+            if root.full < 1: Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: self.width / 1px;
+                viewbox-height: self.height / 1px;
+                fill: root.filling;
+                MoveTo { x: -20; y: 0; }
+                LineTo { x: (inside.at - inside.point) / 1px; y: 0; }
+                LineTo { x: inside.at / 1px; y: inside.height / 2px; }
+                LineTo { x: (inside.at - inside.point) / 1px; y: inside.height / 1px; }
+                LineTo { x: -20; y: inside.height / 1px; }
+                Close { }
+            }
+            if root.full >= 1: Rectangle {
+                background: root.filling;
+            }
+            // (Full it has dark stripes going by. One path, moved, to the end of its first stripe and round.)
+            if root.item.moves.striped > 0: Rectangle {
+                opacity: root.item.moves.striped;
                 clip: true;
-                background: #0f8f46;
+                background: root.filling;
                 Path {
                     property <length> stripe: parent.height * 1.5;
                     x: DeckView.motion ? -self.stripe + mod(DeckView.clock, 0.6s) / 0.6s * self.stripe : -self.stripe;
@@ -2001,7 +2056,7 @@ component Gauge inherits Rectangle {
                     height: parent.height;
                     viewbox-width: 1440;
                     viewbox-height: 16;
-                    fill: #7bf58c;
+                    fill: Plates.stripes(root.item.tone);
                     commands: "M0 16 L12 0 L24 0 L12 16 Z M24 16 L36 0 L48 0 L36 16 Z M48 16 L60 0 L72 0 L60 16 Z M72 16 L84 0 L96 0 L84 16 Z M96 16 L108 0 L120 0 L108 16 Z M120 16 L132 0 L144 0 L132 16 Z M144 16 L156 0 L168 0 L156 16 Z M168 16 L180 0 L192 0 L180 16 Z M192 16 L204 0 L216 0 L204 16 Z M216 16 L228 0 L240 0 L228 16 Z M240 16 L252 0 L264 0 L252 16 Z M264 16 L276 0 L288 0 L276 16 Z M288 16 L300 0 L312 0 L300 16 Z M312 16 L324 0 L336 0 L324 16 Z M336 16 L348 0 L360 0 L348 16 Z M360 16 L372 0 L384 0 L372 16 Z M384 16 L396 0 L408 0 L396 16 Z M408 16 L420 0 L432 0 L420 16 Z M432 16 L444 0 L456 0 L444 16 Z M456 16 L468 0 L480 0 L468 16 Z M480 16 L492 0 L504 0 L492 16 Z M504 16 L516 0 L528 0 L516 16 Z M528 16 L540 0 L552 0 L540 16 Z M552 16 L564 0 L576 0 L564 16 Z M576 16 L588 0 L600 0 L588 16 Z M600 16 L612 0 L624 0 L612 16 Z M624 16 L636 0 L648 0 L636 16 Z M648 16 L660 0 L672 0 L660 16 Z M672 16 L684 0 L696 0 L684 16 Z M696 16 L708 0 L720 0 L708 16 Z M720 16 L732 0 L744 0 L732 16 Z M744 16 L756 0 L768 0 L756 16 Z M768 16 L780 0 L792 0 L780 16 Z M792 16 L804 0 L816 0 L804 16 Z M816 16 L828 0 L840 0 L828 16 Z M840 16 L852 0 L864 0 L852 16 Z M864 16 L876 0 L888 0 L876 16 Z M888 16 L900 0 L912 0 L900 16 Z M912 16 L924 0 L936 0 L924 16 Z M936 16 L948 0 L960 0 L948 16 Z M960 16 L972 0 L984 0 L972 16 Z M984 16 L996 0 L1008 0 L996 16 Z M1008 16 L1020 0 L1032 0 L1020 16 Z M1032 16 L1044 0 L1056 0 L1044 16 Z M1056 16 L1068 0 L1080 0 L1068 16 Z M1080 16 L1092 0 L1104 0 L1092 16 Z M1104 16 L1116 0 L1128 0 L1116 16 Z M1128 16 L1140 0 L1152 0 L1140 16 Z M1152 16 L1164 0 L1176 0 L1164 16 Z M1176 16 L1188 0 L1200 0 L1188 16 Z M1200 16 L1212 0 L1224 0 L1212 16 Z M1224 16 L1236 0 L1248 0 L1236 16 Z M1248 16 L1260 0 L1272 0 L1260 16 Z M1272 16 L1284 0 L1296 0 L1284 16 Z M1296 16 L1308 0 L1320 0 L1308 16 Z M1320 16 L1332 0 L1344 0 L1332 16 Z M1344 16 L1356 0 L1368 0 L1356 16 Z M1368 16 L1380 0 L1392 0 L1380 16 Z M1392 16 L1404 0 L1416 0 L1404 16 Z M1416 16 L1428 0 L1440 0 L1428 16 Z";
                 }
 
@@ -2013,7 +2068,7 @@ component Gauge inherits Rectangle {
                     height: parent.height;
                     viewbox-width: self.width / 1px;
                     viewbox-height: self.height / 1px;
-                    fill: #0f8f46;
+                    fill: root.filling;
                     MoveTo { x: turn-ground.lean; y: 0; }
                     LineTo { x: turn-ground.width / 1px; y: 0; }
                     LineTo { x: turn-ground.width / 1px - turn-ground.lean; y: turn-ground.height / 1px; }
@@ -2023,10 +2078,16 @@ component Gauge inherits Rectangle {
             }
         }
 
-        // (White as it fills up.)
+        Rectangle {
+            visible: root.item.moves.told > 0;
+            background: Plates.gauge(root.item.tone).mix(white, 1 - root.beat);
+            opacity: root.item.moves.told;
+        }
+
+        // (Lit in Custom's color as it fills up: white wouldn't show on the plain one.)
         Rectangle {
             visible: root.item.moves.lit > 0;
-            background: white;
+            background: Theme.action;
             opacity: root.item.moves.lit;
         }
 
@@ -2043,12 +2104,27 @@ component Gauge inherits Rectangle {
             background: @linear-gradient(270deg, Plates.ink 0%, Plates.ink.with-alpha(0) 100%);
         }
 
-        // (Where it has got to, as bright by the plates as between them.)
+        // (The arrows ahead of its end, as bright by the plates as between them: more of them the faster it fills.)
         if root.item.moves.shown > 0 && root.full < 1: Rectangle {
-            x: parent.width * root.full - self.width;
-            width: min(2px, parent.width * root.full);
-            opacity: root.item.moves.shown;
-            background: root.item.last ? Theme.bad : #d6fbff;
+            opacity: root.item.moves.shown * (1 - root.item.moves.told);
+            for i in root.item.moves.last || root.item.tone == 0 ? 2 : root.item.tone == 1 ? 3 : 1: ahead := Path {
+                property <float> thick: 5.5;
+                property <float> deep: inside.point / 1px;
+                x: inside.at - inside.point + 5px + i * 12px;
+                width: inside.point + 5.5px;
+                height: parent.height;
+                viewbox-width: self.width / 1px;
+                viewbox-height: self.height / 1px;
+                opacity: 1 - 0.28 * i;
+                fill: root.item.moves.last ? Theme.bad : root.filling;
+                MoveTo { x: 0; y: 0; }
+                LineTo { x: ahead.thick; y: 0; }
+                LineTo { x: ahead.thick + ahead.deep; y: ahead.height / 2px; }
+                LineTo { x: ahead.thick; y: ahead.height / 1px; }
+                LineTo { x: 0; y: ahead.height / 1px; }
+                LineTo { x: ahead.deep; y: ahead.height / 2px; }
+                Close { }
+            }
         }
 
         if root.item.moves.points > 0: Rectangle {
@@ -2070,7 +2146,7 @@ component Gauge inherits Rectangle {
                 height: 12px;
                 viewbox-width: 7;
                 viewbox-height: 12;
-                fill: Theme.action;
+                fill: Plates.gauge(root.item.tone);
                 opacity: self.shine + (0.25 - self.shine) * root.item.moves.quiet;
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
@@ -2095,20 +2171,49 @@ component SweepEdge inherits Rectangle {
 }
 
 // The turn, on the gauge's tab. Before its turn begins, how many are left.
-component Clock inherits Rectangle {
+component TurnWords inherits Line {
     in property <DeckItem> item;
+    in property <color> ink: Theme.text;
     // (The words before go before these come.)
     property <DeckTurn> turn: root.item.moves.turn;
-    Line {
-        x: 6px;
-        width: parent.width - 12px;
-        height: parent.height;
-        text: I18n.upper(root.turn.left > 0 ? (root.turn.left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.turn.left)) : !root.turn.last ? @tr("Turn {}", root.turn.number) : root.turn.open ? @tr("Final turn") : root.turn.seconds > 0 ? @tr("Final turn: {}", root.turn.seconds) : @tr("Time up"));
-        color: root.turn.last && root.turn.left > 0 ? Theme.bad : Theme.text;
-        opacity: root.item.moves.lit > 0 ? abs(root.item.moves.lit - 0.5) * 2 : 1;
-        size: root.height >= 26px ? 16px : 14px;
-        font-weight: Theme.display-bold;
-        horizontal-alignment: center;
+    text: I18n.upper(root.turn.left > 0 ? (root.turn.left == 1 ? @tr("1 turn left") : @tr("{} turns left", root.turn.left)) : !root.turn.last ? @tr("Turn {}", root.turn.number) : root.turn.open ? @tr("Final turn") : root.turn.seconds > 0 ? @tr("Final turn: {}", root.turn.seconds) : @tr("Time up"));
+    color: root.turn.last && root.turn.left > 0 ? Theme.bad : root.ink;
+    opacity: root.item.moves.lit > 0 ? abs(root.item.moves.lit - 0.5) * 2 : 1;
+    size: root.height >= 26px ? 16px : 14px;
+    font-weight: Theme.display-bold;
+    horizontal-alignment: center;
+}
+
+// The turn, dark over what of the gauge is light: the plain one's filling and the fast one's.
+component Clock inherits Rectangle {
+    in property <DeckItem> item;
+    property <DeckMoves> moves: root.item.moves;
+    property <bool> all: root.moves.told > 0.5 ? root.item.tone == 1 : root.moves.shown > 0.5 && root.moves.striped > 0.5 && root.item.tone != 2;
+    property <bool> some: root.moves.told <= 0.5 && root.moves.shown > 0.5 && !root.moves.last && root.item.tone != 2;
+    property <length> light: root.all ? root.width : root.some ? max(0px, root.width * root.moves.full - root.height * 0.2) : 0px;
+    Rectangle {
+        x: root.light;
+        width: root.width - root.light;
+        clip: true;
+        TurnWords {
+            x: 6px - root.light;
+            width: root.width - 12px;
+            height: root.height;
+            item: root.item;
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        width: root.light;
+        clip: true;
+        TurnWords {
+            x: 6px;
+            width: root.width - 12px;
+            height: root.height;
+            item: root.item;
+            ink: Plates.ink;
+        }
     }
 }
 
