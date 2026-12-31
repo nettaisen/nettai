@@ -1626,17 +1626,8 @@ component ViewerPage inherits Rectangle {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    if root.decked: DeckLayer {
-        x: deck-room.x;
-        y: deck-room.y;
-        width: deck-room.width;
-        height: deck-room.height;
-        picture-x: room.x - deck-room.x;
-        picture-y: room.y - deck-room.y;
-        picture-width: room.width;
-        picture-height: room.height;
-    }
-    // (Both consoles on one screen: the right one's hand.)
+    // (Both consoles on one screen: the right one's plate and hand, under the left one's, which has the big telops across
+    // both.)
     if root.decked && ReplaysView.beside: DeckLayer {
         x: deck-room.x;
         y: deck-room.y;
@@ -1652,7 +1643,17 @@ component ViewerPage inherits Rectangle {
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;
         acts: false;
-        darkens: false;
+    }
+    if root.decked: DeckLayer {
+        x: deck-room.x;
+        y: deck-room.y;
+        width: deck-room.width;
+        height: deck-room.height;
+        picture-x: room.x - deck-room.x;
+        picture-y: room.y - deck-room.y;
+        picture-width: room.width;
+        picture-height: room.height;
+        darkens: !ReplaysView.beside;
     }
 
     // (While the page is hidden the pointer is too, over the picture and around it.)

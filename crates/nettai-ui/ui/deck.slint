@@ -3214,13 +3214,7 @@ export component DeckPicture inherits Window {
     default-font-family: Theme.body;
     default-font-size: 14px;
     default-font-weight: 400;
-    DeckLayer {
-        width: root.width;
-        height: root.height;
-        picture-width: root.width;
-        picture-height: root.height;
-    }
-
+    // (Under the left one's, which has the big telops across both.)
     if root.beside: DeckLayer {
         width: root.width;
         height: root.height;
@@ -3232,6 +3226,13 @@ export component DeckPicture inherits Window {
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;
         acts: false;
-        darkens: false;
+    }
+
+    DeckLayer {
+        width: root.width;
+        height: root.height;
+        picture-width: root.width;
+        picture-height: root.height;
+        darkens: !root.beside;
     }
 }

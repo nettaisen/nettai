@@ -837,7 +837,10 @@ impl DeckState {
             now[LEAVES] = DeckItem { dx: by.0 * gone, dy: by.1 * gone, shows: shows.max(0.0), ..item.clone() };
         }
         let mut at = At { moving: false, ..at };
-        self.motion.follow(&mut now, &mut at);
+        // (The right one of two decks on one screen has its own player's plate at the right.)
+        let [own, other] = self.fielded.map(|(member, _)| member);
+        let members = if room.seat == Seat::Right { [other, own] } else { [own, other] };
+        self.motion.follow(&mut now, members, &mut at);
         // (The turn is over the gauge, and dark where that is light.)
         let gauge = now[GAUGE].clone();
         let clock = &mut now[CLOCK];

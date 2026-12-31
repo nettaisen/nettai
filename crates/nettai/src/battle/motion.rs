@@ -99,8 +99,8 @@ struct Piece {
     comes: Way,
     hp: Way,
     trail: Way,
-    /// Whose HP a party's switch had last.
-    member: i32,
+    /// Whose HP a plate or a party's switch had last.
+    member: Option<i32>,
     shown: Way,
     striped: Way,
     points: Way,
@@ -127,15 +127,21 @@ fn turn_of(turn: &DeckTurn) -> i32 {
 }
 
 impl Motion {
-    /// Says of each of `rows` how it is on its way.
-    pub fn follow(&mut self, rows: &mut [DeckItem], at: &mut At) {
+    /// Says of each of `rows` how it is on its way. `members`: the party's member each plate is of, the left one's and the
+    /// right one's.
+    pub fn follow(&mut self, rows: &mut [DeckItem], members: [Option<u8>; 2], at: &mut At) {
         self.0.resize_with(rows.len(), Piece::default);
         for (item, piece) in rows.iter_mut().zip(&mut self.0) {
             if piece.kind != Some(item.kind) {
                 *piece = Piece { kind: Some(item.kind), ..Piece::default() };
             }
             if item.kind != DeckKind::Nothing {
-                item.moves = piece.follow(item, at);
+                let member = match item.kind {
+                    DeckKind::Me => members[0].map(i32::from),
+                    DeckKind::Foe => members[1].map(i32::from),
+                    _ => Some(item.picked),
+                };
+                item.moves = piece.follow(item, member, at);
             }
             // (How many times it was told, or landed, is all this was for.)
             if matches!(item.kind, DeckKind::Telop | DeckKind::Chip) {
@@ -146,7 +152,7 @@ impl Motion {
 }
 
 impl Piece {
-    fn follow(&mut self, i: &DeckItem, at: &mut At) -> DeckMoves {
+    fn follow(&mut self, i: &DeckItem, member: Option<i32>, at: &mut At) -> DeckMoves {
         let on = |yes: bool| if yes { 1.0 } else { 0.0 };
         let card = matches!(i.kind, DeckKind::Chip | DeckKind::Blank) && !i.beside;
         let beside = matches!(i.kind, DeckKind::Button | DeckKind::FormTab) || i.kind == DeckKind::Chip && i.beside;
@@ -217,7 +223,7 @@ impl Piece {
             }
             DeckKind::Me | DeckKind::Foe | DeckKind::Switch => {
                 // (Another member's HP is there at once: none was lost.)
-                if i.kind == DeckKind::Switch && std::mem::replace(&mut self.member, i.picked) != i.picked {
+                if std::mem::replace(&mut self.member, member) != member {
                     (self.hp, self.trail) = Default::default();
                 }
                 let left = if i.value > 0 && i.most > 0 { (i.value as f32 / i.most as f32).clamp(0.004, 1.0) } else { 0.0 };
@@ -290,7 +296,7 @@ mod tests {
         let mut motion = Motion::default();
         let mut lit = |kind: DeckKind, text: &str, picked: i32, ms: u64| {
             let mut rows = [DeckItem { kind, text: text.into(), picked, ..Default::default() }];
-            motion.follow(&mut rows, &mut at(ms));
+            motion.follow(&mut rows, [None; 2], &mut at(ms));
             rows[0].moves.lit
         };
         assert_eq!(lit(DeckKind::Telop, "Cannon", 0, 0), 1.0);
@@ -299,25 +305,28 @@ mod tests {
         assert_eq!(lit(DeckKind::Telop, "Sword", 0, 600), 1.0);
         assert_eq!(lit(DeckKind::Chip, "Sword", 0, 700), 0.0);
         let mut rows = [DeckItem { kind: DeckKind::Telop, text: "ProtoMan".into(), dim: true, ..Default::default() }];
-        Motion::default().follow(&mut rows, &mut at(0));
+        Motion::default().follow(&mut rows, [None; 2], &mut at(0));
         assert_eq!(rows[0].moves.lit, 0.0, "one that waits is no news");
         assert_eq!(lit(DeckKind::Chip, "Sword", 1, 700), 1.0);
     }
 
-    /// A switch's HP goes to what is left as its member loses some, and is another member's at once.
+    /// A plate's or a switch's HP goes to what is left as its member loses some, and is another member's at once.
     #[test]
-    fn a_switch_has_another_members_hp_at_once() {
-        let mut motion = Motion::default();
-        let mut bar = |picked: i32, value: i32, ms: u64| {
-            let mut rows = [DeckItem { kind: DeckKind::Switch, picked, value, most: 100, ..Default::default() }];
-            let mut at = at(ms);
-            motion.follow(&mut rows, &mut at);
-            (rows[0].moves.hp, rows[0].moves.trail, at.moving)
-        };
-        assert_eq!(bar(1, 100, 0), (1.0, 1.0, false));
-        assert_eq!(bar(0, 50, 100), (0.5, 0.5, false));
-        assert_eq!(bar(0, 25, 200), (0.5, 0.5, true));
-        assert_eq!(bar(1, 100, 210), (1.0, 1.0, false));
+    fn another_members_hp_is_there_at_once() {
+        for kind in [DeckKind::Me, DeckKind::Foe, DeckKind::Switch] {
+            let mut motion = Motion::default();
+            let mut bar = |picked: i32, value: i32, ms: u64| {
+                let mut rows = [DeckItem { kind, picked: if kind == DeckKind::Switch { picked } else { 0 }, value, most: 100, ..Default::default() }];
+                motion.follow(&mut rows, [Some(picked as u8); 2], &mut at(ms));
+                (rows[0].moves.hp, rows[0].moves.trail)
+            };
+            assert_eq!(bar(1, 100, 0), (1.0, 1.0));
+            assert_eq!(bar(0, 50, 100), (0.5, 0.5));
+            assert_eq!(bar(0, 25, 200), (0.5, 0.5));
+            let (hp, trail) = bar(0, 25, 255);
+            assert!(0.25 < hp && hp < trail && trail < 0.5, "{hp} {trail}");
+            assert_eq!(bar(1, 100, 260), (1.0, 1.0));
+        }
     }
 
     /// The turn's words are the ones before until those are gone.
@@ -326,7 +335,7 @@ mod tests {
         let mut motion = Motion::default();
         let mut turn = |value: i32, ms: u64| {
             let mut rows = [DeckItem { kind: DeckKind::Clock, value, most: 60, ..Default::default() }];
-            motion.follow(&mut rows, &mut at(ms));
+            motion.follow(&mut rows, [None; 2], &mut at(ms));
             (rows[0].moves.turn.number, rows[0].moves.lit)
         };
         assert_eq!(turn(3, 0), (3, 0.0));
