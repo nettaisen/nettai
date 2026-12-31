@@ -195,7 +195,7 @@ pub fn round_music(games: &Games, ready: &Ready, music: &Music) -> Option<Arc<Ro
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A pick no longer offered shows as the backgrounds'.
@@ -213,7 +213,7 @@ mod tests {
     /// Game `content` as it is read (content/'s, its assets made up: each numbered by its handle): its sound a
     /// bank with a song at each of its sounds' numbers (the library's testing bank's songs), its battle's music and
     /// its themes held notes on the music player, every other a short note on another.
-    fn loaded(content: Arc<Content>) -> Loaded {
+    pub(crate) fn loaded(content: Arc<Content>) -> Loaded {
         let mut bank = (*nettai_frontend::testing::bank(&content)).clone();
         // (Sound 0's song is a held note on the music player, sound 1's a short one on player 1.)
         let (held, short) = (bank.songs[0].clone(), bank.songs[1].clone());

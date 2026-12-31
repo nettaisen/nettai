@@ -4,11 +4,14 @@
 use super::Kit;
 use super::cast::Cast;
 use super::overview;
+use crate::games::Ready;
 use crate::input::Scroll;
 use crate::shell::Shell;
 use nettai_match::Side;
 use nettai_ui::{BuildSheet, PairView};
 use slint::ComponentHandle;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,6 +22,27 @@ pub const FOOT: u32 = 0x0C1836;
 #[derive(Default)]
 pub struct Posters {
     arrived: Arc<AtomicBool>,
+    /// What the window has of these: shown again as they were, they aren't made again.
+    made: RefCell<Option<Made>>,
+}
+
+/// Both builds as they were made.
+struct Made {
+    of: Of,
+    /// Their game as it was loaded.
+    ready: Weak<Ready>,
+    /// The window's `PairView.seq` with them: another's in their place count it on.
+    seq: i32,
+}
+
+/// What both builds were made of.
+#[derive(PartialEq)]
+struct Of {
+    /// (And whether the game had its lettering yet.)
+    lang: (&'static str, bool),
+    /// How many display pixels a unit of the collection's art is; none: the game's own.
+    art: Option<f32>,
+    players: [Option<(String, String, Side)>; 2],
 }
 
 impl Posters {
@@ -26,6 +50,12 @@ impl Posters {
     pub fn show(&self, shell: &Shell, kit: &Kit, left: (&str, &str, &Side), right: Option<(&str, &str, &Side)>) {
         let ui = shell.ui();
         let view = ui.global::<PairView>();
+        let player = |(label, name, side): (&str, &str, &Side)| (label.to_string(), name.to_string(), side.clone());
+        let lang = shell.i18n.code;
+        let of = Of { lang: (lang, kit.ready.has_language(lang)), art: shell.redrawn_chips(), players: [Some(player(left)), right.map(player)] };
+        if self.made.borrow().as_ref().is_some_and(|made| made.of == of && made.ready.as_ptr() == Rc::as_ptr(&kit.ready) && made.seq == view.get_seq()) {
+            return;
+        }
         let poster = |(label, name, side): (&str, &str, &Side)| {
             let (sheet, face) = overview::sheet(shell, kit, label, name, side);
             let (cast, factor) = (Cast::of_side(kit.content(), side, face), shell.redrawn_chips());
@@ -49,7 +79,9 @@ impl Posters {
             (false, Some(art)) => art(width, height, by),
             (false, None) => Default::default(),
         });
-        view.set_seq(view.get_seq().wrapping_add(1));
+        let seq = view.get_seq().wrapping_add(1);
+        view.set_seq(seq);
+        *self.made.borrow_mut() = Some(Made { of, ready: Rc::downgrade(&kit.ready), seq });
     }
 
     /// Art drawn since the last frame is shown.
@@ -57,7 +89,11 @@ impl Posters {
         if self.arrived.swap(false, Ordering::Acquire) {
             let ui = shell.ui();
             let view = ui.global::<PairView>();
-            view.set_seq(view.get_seq().wrapping_add(1));
+            let seq = view.get_seq();
+            view.set_seq(seq.wrapping_add(1));
+            if let Some(made) = self.made.borrow_mut().as_mut().filter(|made| made.seq == seq) {
+                made.seq = seq.wrapping_add(1);
+            }
         }
     }
 

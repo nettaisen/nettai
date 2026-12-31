@@ -81,6 +81,16 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
     }
 }
 
+/// How wide a chip's picture is in the overview.
+const CHIP_ART: f32 = 56.0;
+
+/// Make the pictures of the chips in `folders` as their overviews show them, on threads of their own.
+pub fn want_chips(shell: &Shell, kit: &Kit, folders: &[nettai_battle::custom::SavedFolder]) {
+    let Some(width) = shell.face_width(CHIP_ART) else { return };
+    let chips: Vec<_> = folders.iter().flat_map(|f| f.chips.iter().map(|c| c.id)).collect();
+    kit.pictures.want_redrawn(&chips, width);
+}
+
 /// The folder's chips, those of one code once, in the folder's order.
 fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> {
     let (kit, names) = (words.kit, words.names);
@@ -88,7 +98,7 @@ fn sheet_chips(shell: &Shell, words: &Words, folder: &Folder) -> Vec<SheetChip> 
     for (entry, chip) in folder.chips.iter().enumerate() {
         let Some(chip) = *chip else { continue };
         let at = out.iter().position(|(of, _)| *of == chip).unwrap_or_else(|| {
-            let redrawn = shell.face_width(56.0).and_then(|w| kit.pictures.redrawn(chip.id, w));
+            let redrawn = shell.face_width(CHIP_ART).and_then(|w| kit.pictures.redrawn(chip.id, w));
             let line = SheetChip {
                 redrawn: redrawn.is_some(),
                 art: redrawn.unwrap_or_else(|| kit.pictures.art(chip.id)),

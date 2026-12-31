@@ -484,6 +484,8 @@ impl Shell {
             let chips = set.folders()[viewer as usize & 1].chips.iter();
             if let Some(kit) = crate::builds::kit_of(game, ready) {
                 kit.pictures.want_portraits();
+                // (Both builds are shown over the battle, which can't wait for their pictures.)
+                crate::builds::overview::want_chips(self, &kit, set.folders());
                 art.push(Box::new(move || kit.pictures.portraits_unpacked()));
             }
             if let Some(portraits) = &graphics.form_portraits {

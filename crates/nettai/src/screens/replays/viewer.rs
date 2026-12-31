@@ -355,9 +355,8 @@ impl Watching {
         view.set_total(clock(self.viewer.duration(), true).into());
         let when = played(&shell.i18n, self.viewer.info().when);
         view.set_when(format!("{} · {}", when.full, when.time).into());
-        if self.builds {
-            self.show_builds(shell);
-        }
+        // (Made before they are asked for: the replay plays on as they come up.)
+        self.show_builds(shell);
         view.set_builds_shown(self.builds);
         self.show_side(&view);
         self.told = None;
@@ -547,9 +546,7 @@ impl Watching {
         if self.viewer.set_view(side.clamp(0, 1) as u8) {
             self.landed();
             self.show_side(&shell.ui().global::<ReplaysView>());
-            if self.builds {
-                self.show_builds(shell);
-            }
+            self.show_builds(shell);
         }
     }
 

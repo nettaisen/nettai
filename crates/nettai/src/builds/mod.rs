@@ -24,7 +24,6 @@ use nettai_content_api::Registry;
 use nettai_match::build::{Builds, Choice, Group, Preset, TEXT_TABLE};
 use nettai_match::ruleset::{Item, Rulesets};
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -149,9 +148,12 @@ pub fn preset_name(names: &Names, choice: &Choice, preset: &Preset) -> String {
 }
 
 thread_local! {
-    /// Each game's kit, by the game's id.
-    static KITS: RefCell<HashMap<String, Rc<Kit>>> = RefCell::new(HashMap::new());
+    /// The games' kits, each game's last few asked for ([`KITS_KEPT`]), the latest last.
+    static KITS: RefCell<Vec<Rc<Kit>>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How many kits of one game are kept: its own content's, and other content's of it (a replay's).
+const KITS_KEPT: usize = 2;
 
 /// The selected game's kit. None while the game loads, or if it says nothing of its builds (why is in the log).
 pub fn kit(shell: &Shell) -> Option<Rc<Kit>> {
@@ -162,8 +164,13 @@ pub fn kit(shell: &Shell) -> Option<Rc<Kit>> {
 /// Game `game`'s kit, the game loaded.
 pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
     // (A kit is of the game as it was loaded: one loaded again, on other content, has a new one.)
-    if let Some(kit) = KITS.with(|kits| kits.borrow().get(game).cloned()).filter(|kit| Rc::ptr_eq(&kit.ready, ready)) {
-        return Some(kit);
+    let kept = KITS.with_borrow_mut(|kits| {
+        let at = kits.iter().position(|kit| kit.game == game && Rc::ptr_eq(&kit.ready, ready))?;
+        kits[at..].rotate_left(1);
+        kits.last().cloned()
+    });
+    if kept.is_some() {
+        return kept;
     }
     let builds = match Builds::of(ready.content(), game) {
         Ok(builds) => builds,
@@ -183,7 +190,14 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
         rulesets: OnceCell::new(),
         compat: OnceCell::new(),
     });
-    KITS.with(|kits| kits.borrow_mut().insert(game.to_string(), kit.clone()));
+    KITS.with_borrow_mut(|kits| {
+        if kits.iter().filter(|kit| kit.game == game).count() >= KITS_KEPT
+            && let Some(oldest) = kits.iter().position(|kit| kit.game == game)
+        {
+            kits.remove(oldest);
+        }
+        kits.push(kit.clone());
+    });
     Some(kit)
 }
 
@@ -192,4 +206,28 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
 #[allow(dead_code)] // (The tabs to come read them.)
 pub fn module_data(content: &Content, game: &str, name: &str) -> Option<nettai_content_api::Data> {
     nettai_battle::behavior::content_module_data(content, &format!("{game}:{name}"))?.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A replay's other content of a game has its kit beside the game's own: neither is made again as the other is asked for.
+    #[test]
+    fn a_games_contents_keep_their_kits() {
+        let ready = || Rc::new(Ready::on_thread(crate::music::tests::loaded(nettai_match::testing::exe6_content())));
+        let (own, others) = (ready(), [ready(), ready()]);
+        let kit = kit_of("exe6", &own).unwrap();
+        for other in &others {
+            let of_other = kit_of("exe6", other).unwrap();
+            assert!(!Rc::ptr_eq(&kit, &of_other));
+            for _ in 0..2 {
+                assert!(Rc::ptr_eq(&of_other, &kit_of("exe6", other).unwrap()));
+                // (The game's own is asked for each frame.)
+                assert!(Rc::ptr_eq(&kit, &kit_of("exe6", &own).unwrap()));
+            }
+        }
+        // (The one not asked for since goes.)
+        assert_eq!(KITS.with_borrow(Vec::len), KITS_KEPT);
+    }
 }

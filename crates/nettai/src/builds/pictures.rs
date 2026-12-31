@@ -27,8 +27,8 @@ const DIMMING_KEPT: usize = 16;
 /// How many redrawn pictures are kept, at the sizes they are shown.
 const REDRAWN_KEPT: usize = 128;
 
-/// How many sizes of them are made ahead at once: the folder's lines' and the library's cards'.
-const AHEAD_KEPT: usize = 2;
+/// How many sizes of them are made ahead at once: the folder's lines', the library's cards' and a match's builds'.
+const AHEAD_KEPT: usize = 3;
 /// How many are made at once, before it is waited whether the size lasts (a window being resized asks for one after
 /// another), and how long.
 const AHEAD_FIRST: usize = 40;
@@ -394,7 +394,7 @@ impl Pictures {
     /// they are asked for.
     pub fn want_redrawn(&self, chips: &[ChipHandle], width: u32) {
         let mut ahead = self.ahead.borrow_mut();
-        let Some(pictures) = self.graphics.chip_pictures().filter(|_| ahead.iter().all(|a| a.width != width)) else { return };
+        let Some(pictures) = self.graphics.chip_pictures().filter(|_| !ahead.iter().any(|a| a.width == width && chips.iter().all(|c| a.pictures.contains_key(c) || self.pictured(*c).is_none()))) else { return };
         let (mut of, mut made) = (HashMap::new(), Vec::<(String, OnceLock<Option<Image>>)>::new());
         for &chip in chips {
             let Some(shown) = self.pictured(chip) else { continue };
@@ -420,8 +420,7 @@ impl Pictures {
     /// A chip's picture of those made ahead (`want_redrawn`); none: it isn't among them.
     fn ahead(&self, chip: ChipHandle, width: u32) -> Option<Option<Image>> {
         let ahead = self.ahead.borrow();
-        let of = ahead.iter().find(|a| a.width == width)?;
-        let (key, slot) = &of.made[*of.pictures.get(&chip)?];
+        let (key, slot) = ahead.iter().filter(|a| a.width == width).find_map(|a| Some(&a.made[*a.pictures.get(&chip)?]))?;
         let pictures = self.graphics.chip_pictures()?;
         Some(slot.get_or_init(|| redrawn_at(pictures, key, width)).clone())
     }
