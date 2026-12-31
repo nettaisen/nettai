@@ -8,7 +8,6 @@ use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::Battle;
 use nettai_battle::content::{ChipClass, ChipFamily};
-use nettai_battle::kinds::player::emotion_name;
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::deck::Parts;
 use nettai_match::build::Face;
@@ -476,35 +475,28 @@ impl Pictures {
         })
     }
 
-    /// The head of side `side`'s navi for its HP plate, `width` by `height` pixels: `navi` in `form`, or as that one's
-    /// `alternate` (EXE5's Chaos Unison); `mine`, at the left and looking right, a dark MegaMan shown as one, else mirrored;
-    /// in the colors of the emotion `mood`. None: the collection has none that can be.
-    pub fn plate(&self, b: &Battle, side: usize, (navi, form, alternate): (NaviHandle, FormHandle, bool), (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
-        let local = nettai_content_api::keys::local;
-        let dark = mine && navi == b.stats[side].navi && emotion_name(b, side as u8) == DARK;
-        let form = local(&b.content.defs.form(form).key);
-        let navi = local(&b.content.defs.navi(navi).key);
-        let dark = if dark { "dark_megaman" } else { navi };
-        let alternate = alternate.then(|| self.head(form, true, (width, height), mine, mood)).flatten();
-        alternate.or_else(|| [form, dark, navi].into_iter().find_map(|key| self.head(key, false, (width, height), mine, mood)))
-    }
-
-    /// A navi's head, as [`Pictures::plate`]'s.
-    pub fn member(&self, navi: NaviHandle, size: (u32, u32)) -> Option<slint::Image> {
-        self.head(nettai_content_api::keys::local(&self.ready.content().defs.navi(navi).key), false, size, true, "")
-    }
-
-    fn head(&self, key: &str, alternate: bool, (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
-        let kept = (format!("{key} on a plate, {alternate}, {mine}, {mood}"), Shape { width, height, ..Default::default() });
+    /// The game's emotion window of side `side`'s navi across its HP plate, `width` by `height` pixels: `navi` in `form`, or
+    /// as that one's `alternate`, with the emotion `mood`; `mine`, at the left and looking right, else mirrored. None: the
+    /// game's graphics have none.
+    pub fn window(&self, b: &Battle, side: usize, (navi, form, alternate): (NaviHandle, FormHandle, bool), (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
+        let content = self.ready.content();
+        // (The base form's second set, EXE5's Hub Style's.)
+        let variant = alternate || b.looks[side & 1].face_variant && content.form(form).base;
+        let kept = (format!("{navi:?} in {form:?} in the emotion window, {variant}, {mine}, {mood}"), Shape { width, height, ..Default::default() });
         if let Some(kept) = self.placed.borrow().get(&kept) {
             return kept.clone();
         }
-        let made = self.portraits.plate(key, alternate, mood, width, height).map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
+        let window = pictures::emotion_window(&self.graphics.view(), content, navi, form, mood, variant);
+        let made = window.and_then(|i| figures::windowed(&i, 32, width, height)).map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
+        self.keep(kept, made)
+    }
+
+    fn keep(&self, key: (String, Shape), made: Option<slint::Image>) -> Option<slint::Image> {
         let mut placed = self.placed.borrow_mut();
         if placed.len() >= REDRAWN_KEPT {
             placed.clear();
         }
-        placed.insert(kept, made.clone());
+        placed.insert(key, made.clone());
         made
     }
 

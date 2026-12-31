@@ -71,8 +71,8 @@ pub struct DeckState {
     plates: [Plated; 2],
     /// The member of its party each plate has the HP of, and whether the number is still on its way there from another's.
     fielded: [(Option<u8>, bool); 2],
-    /// The emotion window as it was drawn last.
-    emotion: Option<(EmotionWindow, slint::Image)>,
+    /// The emotion window as it was last.
+    emotion: Option<EmotionWindow>,
     /// The player's plate is black (`flickers`).
     black: bool,
     /// The mouse holds one of the pad's keys down.
@@ -133,9 +133,6 @@ fn over_field(at: Place, made: &Made) -> f32 {
 /// Full Synchro, as every game's rules call it.
 const FULL_SYNCHRO: &str = "full_synchro";
 
-/// What a plate says in an emotion's place while the navi is in a form that acts on its own, EXE6's Beast Over.
-const BEAST_OVER: &str = "beast_over";
-
 /// What an HP plate shows of its navi.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Plated {
@@ -160,8 +157,6 @@ pub(super) fn plated(b: &Battle, side: u8, viewer: u8, was: &Plated) -> Plated {
     } else if coming.is_some_and(|c| c.member.is_some()) {
         // (Another navi's is not told before it is in.)
         ""
-    } else if b.content.form(form).traits.contains(FormTraits::CONTROLLED) {
-        BEAST_OVER
     } else if side == viewer {
         emotion_name(b, side)
     } else {
@@ -196,33 +191,27 @@ fn counted_form(b: &Battle, side: u8) -> bool {
     counted(stats.form) && !counted(stats.starting_form) && !b.content.form(stats.form).traits.contains(FormTraits::CONTROLLED)
 }
 
-/// An emotion's color on a plate, and that of its name on it, as the emotion window has it; none: it isn't said.
-fn mood_colors(mood: &str) -> Option<(slint::Color, slint::Color)> {
-    let (line, ink) = match mood {
-        FULL_SYNCHRO => (0x4DF71E, 0x04180A),
-        "angry" => (0xFF3A14, 0xFFFFFF),
-        BEAST_OVER => (0xE0261C, 0xFFFFFF),
-        "worried" => (0xA3B84A, 0x141A04),
-        "critical" => (0xF838B8, 0xFFFFFF),
-        "evil" => (0xA865FF, 0xFFFFFF),
-        "tired" => (0xB89A72, 0x1A1206),
-        "worn_out" => (0xFF9A63, 0x240D02),
-        _ => return None,
-    };
-    let color = |v: u32| slint::Color::from_argb_encoded(0xFF00_0000 | v);
-    Some((color(line), color(ink)))
-}
+/// The colors of the emotions that double the next chip, as the emotion window has them: Full Synchro's, and Angry's.
+const FULL_SYNCHRO_COLOR: u32 = 0xFF4D_F71E;
+const ANGRY_COLOR: u32 = 0xFFFF_3A14;
 
-/// Whether a plate's head is black for its navi's bugs, as its emotion window flickers: by turns, or, with less motion
+/// Whether a plate's face is black for its navi's bugs, as its emotion window flickers: by turns, or, with less motion
 /// asked for, for all of the flicker. (It stops with the round's result, and the plate stays.)
 fn flickers(window: &nettai_battle::console::EmotionWindow, motion: bool) -> bool {
     window.running && if motion { window.is_black() || window.is_gone() } else { window.flickers != 0 }
 }
 
-/// The size in display pixels of the head on a plate at `place` (the window's `PlateHead`), at `factor` display pixels a unit.
-fn plate_head(place: Place, factor: f32) -> (u32, u32) {
-    let high = (place.h - 3.0) * factor;
-    ((high * 96.0 / 51.0).round() as u32, high.round() as u32)
+/// The size in display pixels of the emotion window across a plate at `place` (the window's `Status`: within its border).
+fn plate_window(place: Place, factor: f32) -> (u32, u32) {
+    let size = |v: f32| ((v - 2.0) * factor).round().max(1.0) as u32;
+    (size(place.w), size(place.h))
+}
+
+/// The part of a switch's plate at `place` that its emotion window is across: as high as leaves the HP, and its control
+/// where one is named, their room beside the face (29 of the window's pixels by 14), at most as high as the plate.
+fn switch_window(place: Place) -> Place {
+    let beside = if place.w >= 100.0 { 57.0 } else { 34.0 };
+    Place { h: place.h.min((place.w - beside) * 14.0 / 29.0 + 2.0), ..place }
 }
 
 /// About how much of a card's height its picture hasn't: the lines over and under it.
@@ -613,6 +602,7 @@ pub trait Shows {
     fn show(&self, shown: bool);
     fn items(&self, items: ModelRc<DeckItem>);
     fn dark(&self, dark: f32);
+    fn stage(&self, stage: f32);
     fn stack(&self, stack: ModelRc<StackIcon>);
     fn bands(&self, bands: BandsShown);
     fn dimming(&self, dimming: DimmingShown);
@@ -637,6 +627,9 @@ macro_rules! shows {
             }
             fn dark(&self, dark: f32) {
                 self.set_dark(dark);
+            }
+            fn stage(&self, stage: f32) {
+                self.set_stage(stage);
             }
             fn stack(&self, stack: ModelRc<StackIcon>) {
                 self.set_stack(stack);
@@ -704,6 +697,7 @@ impl DeckState {
         };
         let paused = items.iter().any(|i| i.kind == Kind::Clock && i.on);
         let mut at = At { now: made.now, motion: made.motion, moving: false };
+        view.stage(1.0 - nettai_render::render::screen_fade(player.battle()).share());
         view.dark(self.dark.go(if paused { 1.0 } else { 0.0 }, SETTLE, Ease::Linear, &mut at));
         // (The first picked is in front: drawn last. As the fight starts they stay as they are and go with the dark,
         // the picture's own under them.)
@@ -899,6 +893,7 @@ impl DeckState {
         }
         self.bands_shown.edges = ModelRc::new(VecModel::from(edges));
         let over = |band: &Band| if band.says.ends_battle() { (band.to - band.from) * band.halves } else { 0.0 };
+        self.bands_shown.stays = self.told_at.is_some();
         self.bands_shown.end_shade = bands.iter().map(over).sum::<f32>().min(1.0);
         if bands == self.banded {
             view.bands(self.bands_shown.clone());
@@ -1047,13 +1042,11 @@ impl DeckState {
         self.unison_turns(b, side, Some(c.form), c.alternate).map(|turns| (turns, true, true))
     }
 
-    /// Plate `of`'s emotion on its item: its name and its colors.
-    fn mood(&self, out: &mut DeckItem, of: usize, names: &Names) {
-        let mood = &self.plates[of].mood;
-        let Some((line, ink)) = mood_colors(mood) else { return };
-        (out.moody, out.mood_line, out.mood_ink) = (true, line, ink);
-        // (The window has the word for Beast Over, as its button's.)
-        out.more = if mood == BEAST_OVER { mood.into() } else { names.text(nettai_content::locale::EMOTIONS, mood).unwrap_or_default().into() };
+    /// The game's emotion window across plate `of`, side `side`'s, at `at`: its face says the emotion.
+    fn window(&self, of: usize, b: &Battle, side: u8, at: Place, made: &Made) -> slint::Image {
+        let (side, plate) = (side as usize & 1, &self.plates[of]);
+        let size = plate_window(at, made.redrawn.unwrap_or(3.0));
+        made.kit.pictures.window(b, side, plate.worn(b, side), size, of == 0, &plate.mood).unwrap_or_default()
     }
 
     /// The turns side `side` would be in soul `form` for: the soul's own (EXE4's), or those of the side's setup (EXE5's,
@@ -1073,7 +1066,7 @@ impl DeckState {
         }
     }
 
-    /// The emotion window drawn anew, where it changed.
+    /// The emotion window anew, where it changed.
     fn emotion(&mut self, player: &mut dyn Decked, side: u8) -> bool {
         let Some(now) = player.emotion_window(side) else {
             // (A navi deleted as the round is decided leaves its face on the plate, as it was last.)
@@ -1081,11 +1074,10 @@ impl DeckState {
             let stays = b.is_decided() && !b.hud_hidden.emotion_window;
             return !stays && self.emotion.take().is_some();
         };
-        if self.emotion.as_ref().is_some_and(|(was, _)| *was == now) {
+        if self.emotion.as_ref() == Some(&now) {
             return false;
         }
-        let shown = crate::builds::pictures::image(Some(now.picture.clone()));
-        self.emotion = Some((now, shown));
+        self.emotion = Some(now);
         true
     }
 
@@ -1152,10 +1144,7 @@ impl DeckState {
             last: i.last,
             fresh: i.fresh,
             turns_left: i.turns_left as i32,
-            area: match i.panels {
-                [0, 0] => 0.5,
-                [mine, theirs] => f32::from(mine) / f32::from(mine + theirs),
-            },
+            joined: i.joined,
             ..Default::default()
         };
         if let Some(chip) = i.chip {
@@ -1181,8 +1170,7 @@ impl DeckState {
         }
         if i.kind == Kind::Next && out.doubled {
             // (In the color of the emotion that doubles it.)
-            let (line, _) = mood_colors(if self.plates[0].mood == "angry" { "angry" } else { FULL_SYNCHRO }).unwrap_or_default();
-            out.mood_line = line;
+            out.mood_line = slint::Color::from_argb_encoded(if self.plates[0].mood == "angry" { ANGRY_COLOR } else { FULL_SYNCHRO_COLOR });
             out.moody = true;
         }
         if let Some(form) = i.form {
@@ -1214,32 +1202,20 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
-                let head = made.redrawn.and_then(|f| pictures.plate(b, side as usize, self.plates[0].worn(b, side as usize), plate_head(i.at, f), true, &self.plates[0].mood));
-                out.redrawn = head.is_some();
-                self.mood(&mut out, 0, &names);
+                out.picture = self.window(0, b, side, i.at, made);
                 out.black = self.black;
-                if let Some((window, shown)) = &self.emotion {
-                    out.picture = self.plates[0].coming.map_or_else(|| shown.clone(), |c| pictures.face(c.form, None));
-                    let count = window.count;
+                if let Some(count) = self.emotion.as_ref().map(|window| window.count) {
                     // (What the count is of: a soul's unison, or a beast. Its last turn too, with none after it.)
                     if let Some((count, counted, soul)) = self.turns_left(b, side, count) {
                         (out.uses, out.picked) = (count, counted.into());
                         out.text = if soul { "soul" } else { "" }.into();
                     }
                 }
-                if let Some(head) = head {
-                    out.picture = head;
-                }
                 out.element = i.chip.map_or_else(|| pictures.hidden_icon(), |c| pictures.icon(c));
                 DeckKind::Me
             }
             Kind::Foe => {
-                let other = side as usize ^ 1;
-                let head = made.redrawn.and_then(|f| pictures.plate(b, other, self.plates[1].worn(b, other), plate_head(i.at, f), false, &self.plates[1].mood));
-                out.redrawn = head.is_some();
-                // (Else the game's, as it is with no emotion: that is its player's to know.)
-                out.picture = head.unwrap_or_else(|| pictures.face(self.plates[1].worn(b, other).1, None));
-                self.mood(&mut out, 1, &names);
+                out.picture = self.window(1, b, side ^ 1, i.at, made);
                 out.element = pictures.hidden_icon();
                 DeckKind::Foe
             }
@@ -1277,7 +1253,7 @@ impl DeckState {
                 // (Its name, as the words go by; what it would unite with is its picture.)
                 let name = content.defs.button(button).name.as_str();
                 // (With no turns of Beast Out left it is Beast Over.)
-                let left = self.emotion.as_ref().and_then(|(window, _)| window.count);
+                let left = self.emotion.as_ref().and_then(|window| window.count);
                 let over = name == "beast_out" && left == Some(0);
                 let name = if over { "beast_over" } else { name };
                 (out.text, out.more) = (name.into(), name.replace('_', " ").into());
@@ -1345,10 +1321,11 @@ impl DeckState {
                 out.picked = at;
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
                     Some(m) => {
-                        let navi = nettai_frontend::party::view(b, side).and_then(|v| Some(v.members.get(usize::try_from(at).ok()?)?.navi));
-                        let head = made.redrawn.zip(navi).and_then(|(f, navi)| pictures.member(navi, plate_head(i.at, f)));
-                        out.redrawn = head.is_some();
-                        (out.picture, out.value, out.most) = (head.unwrap_or(m.face), m.hp, m.max_hp);
+                        // (Its plain face, as the game's own tabs of the party have it.)
+                        let stats = u8::try_from(at).ok().and_then(|at| b.party[side as usize & 1].member(at));
+                        let size = plate_window(switch_window(i.at), made.redrawn.unwrap_or(3.0));
+                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, true, "")).unwrap_or_default();
+                        (out.value, out.most) = (m.hp, m.max_hp);
                     }
                     None => out.dim = true,
                 }

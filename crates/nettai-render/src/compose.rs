@@ -527,6 +527,16 @@ pub enum Fade {
     White(u8),
 }
 
+impl Fade {
+    /// How far it has gone toward its color, 0 to 1.
+    pub fn share(self) -> f32 {
+        match self {
+            Fade::None => 0.0,
+            Fade::Black(n) | Fade::White(n) => f32::from(n.min(16)) / 16.0,
+        }
+    }
+}
+
 /// Screen-wide fades. The original fades palettes: `stage` is a fade of the
 /// background palettes the stage draws with (the background, the field and
 /// the backdrop), `hud` one of the HUD layer's, `dialogue` one of the

@@ -144,6 +144,30 @@ pub fn form_face(graphics: &Graphics, c: &Content, form: nettai_content_api::For
     image(tiles, 4, 2, palettes.first()?)
 }
 
+/// The emotion window of `navi` in `form` for `emotion` (by its name in the game's rules; one they don't have: the plain
+/// one), of the form's second set with `variant`: its face and the box the face brings, 48x16, or with none the face
+/// alone, 32x16; MegaMan's, of a navi the game drew none of (EXE4's others). None: the game's graphics have none.
+pub fn emotion_window(graphics: &Graphics, c: &Content, navi: nettai_content_api::NaviHandle, form: nettai_content_api::FormHandle, emotion: &str, variant: bool) -> Option<Image> {
+    let rules = &c.rules().emotion;
+    let emotion = rules.by_name(emotion).unwrap_or_default();
+    let problems = &mut Problems::default();
+    let own = c.navi(navi);
+    let (number, tiles, palette) = if own.changes_form() || own.mugshot.is_none() {
+        let (number, face) = crate::lookups::form_face(graphics, c, form, emotion, variant, problems);
+        let (tiles, palettes) = face?;
+        (number?, tiles, palettes.first()?)
+    } else {
+        // (In its second palette in Full Synchro.)
+        let (tiles, palettes, number) = crate::lookups::navi_face(graphics, c, navi, emotion, problems)?;
+        let full_synchro = rules.role(emotion) == Some(nettai_battle::content::EmotionRole::FullSynchro);
+        (number, tiles, palettes.get(usize::from(full_synchro)).or(palettes.first())?)
+    };
+    let face = image(tiles, 4, 2, palette)?;
+    let Some(beside) = graphics.bundle().hud.mugshot_box(number).and_then(|t| image(t, 2, 2, palette)) else { return Some(face) };
+    let rows = face.rgba.chunks_exact(4 * face.width as usize).zip(beside.rgba.chunks_exact(4 * beside.width as usize));
+    Some(Image { width: face.width + beside.width, height: face.height, rgba: rows.flat_map(|(f, b)| f.iter().chain(b)).copied().collect() })
+}
+
 /// A form's face in the emotion window for `emotion` (by its name in the
 /// game's rules), of its second set with `variant`, 32x16, in its first
 /// palette: what a round shows of a navi, for a tool.

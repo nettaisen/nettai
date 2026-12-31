@@ -23,17 +23,10 @@ use nettai_frontend::party::{self, Panel};
 use nettai_ui::{PadInput, PartyHud, PartyMember};
 use slint::{ModelRc, VecModel};
 
-/// The size in units of a head on a plate, as the deck's plates have it.
-pub const HEAD: (f32, f32) = (33.0 * 96.0 / 51.0, 33.0);
-
-/// The pictures of a navi: its face, and its head on a plate (empty: it has none); the collection's art at `redrawn` display
-/// pixels a unit, or (none) the game's faces.
-pub fn pictures_of(redrawn: Option<f32>, kit: Option<&crate::builds::Kit>, navi: nettai_content_api::NaviHandle) -> [slint::Image; 2] {
-    let Some(kit) = kit else { return Default::default() };
-    let size = |factor: f32| ((HEAD.0 * factor).round() as u32, (HEAD.1 * factor).round() as u32);
-    let head = redrawn.and_then(|factor| kit.pictures.member(navi, size(factor)));
+/// A navi's face; the collection's art at `redrawn` display pixels a unit, or (none) the game's.
+pub fn picture_of(redrawn: Option<f32>, kit: Option<&crate::builds::Kit>, navi: nettai_content_api::NaviHandle) -> slint::Image {
     // (As wide as the widest place of one: the phone's pad's.)
-    [kit.pictures.navi(navi, redrawn.map(|factor| (48.0 * factor).round().max(2.0) as u32)), head.unwrap_or_default()]
+    kit.map(|kit| kit.pictures.navi(navi, redrawn.map(|factor| (48.0 * factor).round().max(2.0) as u32))).unwrap_or_default()
 }
 
 /// What the window keeps of a battle's party.
@@ -82,10 +75,10 @@ impl PartyState {
 
     /// What the window shows of side `side`'s party this frame (none: it has no partners), told to the UI where it
     /// changed. `moves` are the names of the charged move and the B+Back special its navi has on, where it has two of them
-    /// (`Names::moves`); `pictures`
-    /// gives a navi's ([`pictures_of`]); `keys` the two switches' controls as bound.
-    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) {
-        if let Some(hud) = self.hud(b, side, moves, pictures, keys) {
+    /// (`Names::moves`); `picture`
+    /// gives a navi's ([`picture_of`]); `keys` the two switches' controls as bound.
+    pub fn show(&mut self, shell: &nettai_ui::Shell, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], picture: impl Fn(nettai_content_api::NaviHandle) -> slint::Image, keys: [(slint::SharedString, PadInput); 2]) {
+        if let Some(hud) = self.hud(b, side, moves, picture, keys) {
             shell.set_party(hud);
         }
     }
@@ -96,10 +89,10 @@ impl PartyState {
     }
 
     /// What is shown of side `side`'s party in `b` this frame (a default, not shown: it has no partners), where it
-    /// changed since the last frame (none: as it was). `pictures` gives a navi's ([`pictures_of`]); `keys` the two switches' controls
+    /// changed since the last frame (none: as it was). `picture` gives a navi's ([`picture_of`]); `keys` the two switches' controls
     /// (none shown where they are nobody's: a replay's).
     #[allow(clippy::too_many_arguments)]
-    pub fn hud(&mut self, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], pictures: impl Fn(nettai_content_api::NaviHandle) -> [slint::Image; 2], keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
+    pub fn hud(&mut self, b: &nettai_battle::Battle, side: u8, moves: [Option<String>; 2], picture: impl Fn(nettai_content_api::NaviHandle) -> slint::Image, keys: [(slint::SharedString, PadInput); 2]) -> Option<PartyHud> {
         let view = party::view(b, side);
         self.panel.follow(view.as_ref());
         let hud = match &view {
@@ -113,8 +106,7 @@ impl PartyState {
                 let limit = *self.limit.get_or_insert_with(|| party::limit(b, side));
                 let place = |m: Option<u8>| m.map_or(-1, |m| m as i32);
                 let members: Vec<PartyMember> = v.members.iter().map(|m| {
-                    let [face, head] = pictures(m.navi);
-                    PartyMember { face, head, hp: m.hp as i32, max_hp: m.max_hp as i32 }
+                    PartyMember { face: picture(m.navi), hp: m.hp as i32, max_hp: m.max_hp as i32 }
                 }).collect();
                 let [(left_key, left_pad), (right_key, right_pad)] = keys;
                 PartyHud {

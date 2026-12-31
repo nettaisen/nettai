@@ -28,22 +28,26 @@ netplay and the games' content know nothing of it: two players can each have eit
 | Cards | The game's ten cells, in one row, or upright five to a row: the hand in its slots, a picked one with its number; in the last two, as in the game, the Dust chute, Shuffle, Arm Change, the capsules or EXE4's dark chips, where the hand has no chips there. A cell the game hides (past what the hand can hold) isn't there; one that could hold a chip and has none is an empty frame | The queue: the chips after the next one, lined up to its button, the nearest first, each the size it had in the hand and looking as it did there. The chips not picked are gone |
 | By OK, at the cards' end (upright at OK's left) | What the game has by OK: Beast Out and Unite (a Chaos Unison's too, with its own art); and EXE6's Cross | Custom: with a keyboard, a gamepad or a mouse a tab under the turn's as the gauge is full; by touch a button, dim till then, where the classic pad's R is, over the next chip upright, and sideways under the opponent's telop |
 | Right | OK, with the time left to press it where the round has a limit, and how many chips it sends of the five it can, with a mark for each, or with none picked how many of the last hand it keeps; then Waiting until the fight goes on | The next chip: a press uses it. In a window both are a card larger than the hand's, with room for the longest damage (`300+60×2`), the next chip's key under it as theirs are, and the field is raised over them |
-| Top | Each player's plate, with the navi's head and HP; the turn | The turn, on the custom gauge |
+| Top | Each player's plate, with the navi's face and HP; the turn | The turn, on the custom gauge |
 
-- **The plates** (picked from mockups on 2026-12-28) mirror each other, red the player's and blue the opponent's: the navi's
-  head at the outer end, redrawn (`[plates]` in a game's portraits.toml; with no redrawn art the game's own), a large HP number and its bar. The
-  navi's emotion is in the plate: its color on the border and behind the head, its name on a strip under the head. In
-  Full Synchro the head is in blues but for its eyes. The opponent's plate shows only what the field does of theirs, Full
-  Synchro while its aura is seen. The opponent's name isn't on the battle at all. The turns left in beast form
-  are at the strip's end, only while in one (BEAST with no emotion to name), to its last turn's 0; before it they are on
-  Beast Out's button, which is Beast Over's, with its own art, once they are spent. The HP's bar is at the plate's foot
-  beside the strip, its ends leaning as the strip's and the plate's corner do; HP that goes a little at a time, as a
-  worn-out navi's, it keeps up with. The gauge has a line over and under it alone, from the
-  player's red to the opponent's blue whatever it shows, and what it shows and its words fade over to the next: full it is
-  the game's, green with stripes going by, white for a moment as it fills up. The head is in the emotion's colors, as the game's emotion window has
-  them, and in Beast Over the strip says so.
+- **The plates** (from mockups of 2026-12-28 and 2026-12-30) mirror each other, bordered in black as the gauge between
+  them is: red and blue lines clashed with the faces' own colors. At the outer end is the game's own emotion window (`figures::windowed`), its pixels
+  as they are and as high as the plate, nothing of it cut but its frame: a face, and what is behind it running on toward the
+  HP and fading to the plate's black. EXE4's and EXE5's bring the box beside the face, whose lines, flames or spike are the
+  background there; EXE6's have none, and their background's color runs on. The face says the emotion: there is no name of
+  it, and no color of it on the border. (The redrawn head in the emotion's colors was here first, with its name on a strip
+  under it: one expression for all of them.) A navi whose game drew no face has MegaMan's, as EXE4's others than MegaMan do
+  in the game's own window. The opponent's plate shows only what the field does of theirs, Full Synchro while its aura is seen. The
+  opponent's name isn't on the battle at all. The turns left in a beast's or a soul's form are on a black tab of the plate's
+  under the face, in its side's color, as the buttons say them (BEAST ×3), only while in one, to its last turn's 0; before it they are on Beast Out's button, which is Beast Over's, with its own art,
+  once they are spent. The HP is a large number, and its bar is at the plate's foot, from the face's edge, its ends leaning as
+  the plate's corner does, with no edge of its own and its lost part solid; both are red at a quarter. HP that goes a little at
+  a time, as a worn-out navi's, it keeps up with. The gauge is black round as the
+  plates are, goes to black where it meets them (not in a row of its own), with the edge it has got to
+  bright all the way, and what it shows and its words fade over to the next: full it is the game's, green with
+  stripes going by, white for a moment as it fills up.
 - **A plate changes with the choice** (`nettai_frontend::coming`): it shows a Cross, a beast, a soul (a Chaos Unison as
-  one) or another member of the party, its head, HP and turns, from the moment it is chosen on the custom screen, or a
+  one) or another member of the party, its face, HP and turns, from the moment it is chosen on the custom screen, or a
   switch taken on in the fight, and not from the middle of the animation as the game does. The opponent's shows theirs
   from the turn's start: what is chosen on their screen is theirs to know. A member's HP is there at once, where the
   game's number rolls from the other's.
@@ -86,7 +90,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
-  up to the border at its user's side and gone into the side's color toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up takes its
+  up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up takes its
   place at once and comes the same way, the same chip again too (`Telops::count`). It comes lit in its side's color, down
   onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
   at once). A chip that dims the battle has the band of 2.0.1.
@@ -96,10 +100,12 @@ netplay and the games' content know nothing of it: two players can each have eit
   the same way on, toward who was hit.
 - **With no chip left** the next chip's button isn't there. (Its key still takes a finger, which may hold it yet for the
   chip just used.)
-- **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its
-  key.
+- **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button says so, with its
+  key, a light coming and going over it.
+- **The next chip's card is OK's yellow** while a press uses it, its words dark on it, and dark while none does: on the
+  hand's own ground it didn't look like something to press.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
-  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (the damage white: the chip to use and the telops have it in the original's colors, it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
+  screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (the damage white: the telops have it in the original's colors, it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,
   and one the pointer or the keys are on a little; the keys under them stay.
   On a phone held sideways, whose cards are narrow, the code is by the icon and the name under the art. The next chip's
   button in the fight is laid out the same, with its key at the top right, as on OK
@@ -136,7 +142,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
-- **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's head, HP and HP bar, with the round's switches left, which
+- **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's emotion window as the players' have it, HP and HP bar, with the round's switches left, which
   the members share, once at their end: under the player's plate, where the player's own telop goes over them while it is up (no switch is made then); upright on the
   strip under the field, at the left. By touch a switch takes only a finger that comes down on it: a thumb that slides
   onto it from another button switches nothing (`TouchPad`).
@@ -172,6 +178,8 @@ holds the battle up. How they are drawn on their way is `crates/nettai/src/battl
   hidden, but upright, where no band is over its button.
 - **The emotion stays** on the plate after a round is decided, where the game's goes with its result.
 - With **Reduce motion** they are there and gone at once.
+- **The deck comes and goes with the picture**, from black as a battle starts and to it as one ends, by the picture's own
+  steps (`render::screen_fade`, `DeckView.stage`): all of it but a match's last result, which stays.
 
 ## 2.0.1 The dimming band
 
@@ -180,8 +188,8 @@ The telop of a chip that dims the battle is a band across the whole window, from
 are. It is up as long as the game's own telop is: nothing of it holds the battle up. "Cut in" is only what a chip does
 that is played into another's dimming.
 
-- **A chip that dims the battle** sweeps its band in from its user's side: its art at that side, gone into the band's
-  ground, and beside it, toward the middle and clear of it, its whole name with its damage under it. "????" and no art where the game hides it. The bar at its foot is
+- **A chip that dims the battle** sweeps its band in from its user's side: its art at that side, gone into the
+  side's color, which goes to black past the words as a telop's does, with a black line along its top and its foot and black at its slanted end; and beside the art, toward the middle and clear of it, its whole name with its damage under it. "????" and no art where the game hides it. The bar just over the line at its foot is
   the time left to cut in on it, by the engine's own test (`Battle::cut_in_left`); there is none on a chip that can't be
   cut in on (`Battle::telop_takes_cut_in`).
 - **A cut-in taken** (`Battle::cutting_in`, `Kind::CutIn`) shows at once as a slanted CUT IN from its player's side; the
@@ -191,7 +199,7 @@ that is played into another's dimming.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
 - **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is under its
-  user's plate as a telop is, with a NEXT flag hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
+  user's plate as a telop is, with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
   the band does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom
@@ -221,8 +229,7 @@ that is played into another's dimming.
 - The Dust chute, Shuffle and Arm Change are drawn by the app (`Sign`) on stripes: the game's pictures of them are their
   names over again. EXE5's capsules are chips, and cards as the hand's are; one that is used has the number of the chip
   it is mixed into, and that chip has its picture on its art's corner, in the fight too (`Item::mixed`).
-- A soul's turns left are on the plate as a beast's are, by the word Unison: the head says whose.
-- The gauge's line is as much in each side's color as the field is that side's.
+- A soul's turns left are on the plate as a beast's are, by the word Soul: the face says whose.
 - What the mouse or the focus is on rises and is lit, goes down as it is pressed (a card goes straight up to where a picked one stands), and a pick lights its card. The HP bar
   leaves what was lost a moment. Custom is lit as the gauge fills and breathes while it waits, and OK is lit at each of
   the last ten seconds.

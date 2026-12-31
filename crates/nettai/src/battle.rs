@@ -79,7 +79,7 @@ pub(crate) const LEAD: u32 = 240;
 pub(crate) fn show_watched_on(view: &dyn deck::Shows, state: &mut deck::DeckState, party: &mut party::PartyState, of: &mut dyn nettai_frontend::deck::Decked, side: u8, room: nettai_frontend::deck::Room, corner: (f32, f32), how: &Watched) -> Option<nettai_ui::PartyHud> {
     let &Watched { kit, graphics, lang, redrawn, field, motion, now } = how;
     let moves = crate::games::Names::of(kit.content(), graphics).moves(of.battle(), side);
-    let hud = party.hud(of.battle(), side, moves, |n| party::pictures_of(redrawn, Some(kit), n), Default::default());
+    let hud = party.hud(of.battle(), side, moves, |n| party::picture_of(redrawn, Some(kit), n), Default::default());
     let made = deck::Made { kit, graphics, lang, bindings: None, party: party.shown(), result_follows: false, held: Buttons::empty(), now, motion, field, redrawn };
     state.show(view, of, room, &mut Default::default(), corner, made);
     hud
@@ -725,9 +725,9 @@ impl Shell {
         shell.set_breath(b.stage.player.breath().shown() as i32);
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [Acts::SWITCH_LEFT, Acts::SWITCH_RIGHT].map(|act| (self.bindings.key_cap(act).into(), self.bindings.pad_drawn(act, &[])));
-        let pictures = |n| party::pictures_of(self.redrawn_chips(), kit.as_deref(), n);
+        let picture = |n| party::picture_of(self.redrawn_chips(), kit.as_deref(), n);
         let moves = kit.as_ref().map(|kit| crate::games::Names::of(kit.content(), &kit.ready.graphics(self.i18n.code)).moves(b.stage.player.battle(), b.viewer)).unwrap_or_default();
-        b.party.show(&shell, b.stage.player.battle(), b.viewer, moves, pictures, keys);
+        b.party.show(&shell, b.stage.player.battle(), b.viewer, moves, picture, keys);
         match (room, &kit) {
             (Some(room), Some(kit)) => {
                 let graphics = kit.ready.graphics(self.i18n.code);

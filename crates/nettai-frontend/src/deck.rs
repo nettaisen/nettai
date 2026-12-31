@@ -28,6 +28,11 @@ const DIRECTIONS: Keys = Keys::UP.union(Keys::DOWN).union(Keys::LEFT).union(Keys
 /// The slots that are always chips of the hand; the next two are chips of a
 /// larger hand, or the rules' buttons.
 const HAND: usize = 8;
+/// The room under the player's plate for its tab, the turns left in a form (the window's `Status`): in a window, and on a
+/// phone.
+const TURNS_TAB: f32 = 12.0;
+const LOW_TURNS_TAB: f32 = 8.0;
+
 /// The gap between the strip at the top, the plates and the host's warning.
 const STRIP_GAP: f32 = 8.0;
 /// How wide that warning is.
@@ -274,9 +279,9 @@ pub struct Item {
     /// The ticks since a Program Advance's parts became its card, on the card
     /// and on the word over it.
     pub since: u16,
-    /// The gauge's: how many panels of the field are the player's, and the
-    /// other's.
-    pub panels: [u8; 2],
+    /// The gauge's: it goes from one plate to the other, not in a row of its
+    /// own.
+    pub joined: bool,
 }
 
 /// The chips a Program Advance was made of; none of any other chip.
@@ -329,7 +334,7 @@ impl Item {
             waits: false,
             lies: false,
             since: 0,
-            panels: [0; 2],
+            joined: false,
         }
     }
 }
@@ -536,11 +541,11 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(x, 76.0, 113.0, 36.0), at(x + 117.0, 76.0, 113.0, 36.0)],
+                    switches: [at(x, 76.0 + TURNS_TAB, 113.0, 29.0), at(x + 117.0, 76.0 + TURNS_TAB, 113.0, 29.0)],
                     // (A row under the two, as wide as they are.)
-                    switches_left: at(x, 115.0, 230.0, 6.0),
+                    switches_left: at(x, 108.0 + TURNS_TAB, 230.0, 6.0),
                     menu: at(x, 145.0, GEAR, GEAR),
-                    telops: [at(x, 76.0, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0, 300.0, 64.0)],
+                    telops: [at(x, 76.0 + TURNS_TAB, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0 + TURNS_TAB, 300.0, 64.0)],
                     counter: at(w / 2.0, 90.0, 0.0, 50.0).widened(460.0),
                     description: at(w / 2.0 - 280.0, h - 262.0, 560.0, 100.0),
                     dimming,
@@ -570,10 +575,10 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(m, 56.0, 86.0, 44.0), at(m + 90.0, 56.0, 86.0, 44.0)],
-                    switches_left: at(m, 103.0, 176.0, 6.0),
-                    menu: at(m, 115.0, GEAR, GEAR),
-                    telops: [at(m, 56.0, 230.0, 54.0), at(w - m - 230.0, 56.0, 230.0, 54.0)],
+                    switches: [at(m, 56.0 + LOW_TURNS_TAB, 86.0, 44.0), at(m + 90.0, 56.0 + LOW_TURNS_TAB, 86.0, 44.0)],
+                    switches_left: at(m, 103.0 + LOW_TURNS_TAB, 176.0, 6.0),
+                    menu: at(m, 115.0 + LOW_TURNS_TAB, GEAR, GEAR),
+                    telops: [at(m, 56.0 + LOW_TURNS_TAB, 230.0, 54.0), at(w - m - 230.0, 56.0 + LOW_TURNS_TAB, 230.0, 54.0)],
                     // (Clear of the other player's: left of the middle where there is no room there.)
                     counter: at((w / 2.0 - counter / 2.0).min(w - m - 238.0 - counter), 62.0, counter, 40.0),
                     description: at(cards.x, h - 200.0, cards.w, 80.0),
@@ -586,9 +591,10 @@ impl Room {
                 let m = 16.0;
                 let dimming = at(0.0, 86.0, w, 120.0);
                 Places {
-                    me: at(m, 10.0, 172.0, 42.0),
-                    foe: at(w - m - 172.0, 10.0, 172.0, 42.0),
-                    strip: at(m, 58.0, w - 2.0 * m, 22.0),
+                    me: at(m, 5.0, 172.0, 42.0),
+                    foe: at(w - m - 172.0, 5.0, 172.0, 42.0),
+                    // (The tab's room between.)
+                    strip: at(m, 60.0, w - 2.0 * m, 22.0),
                     // (These three the fight's: `Places::in_fight`.)
                     custom: Place::default(),
                     cards: at(m, h - 434.0, w - 2.0 * m, 194.0),
@@ -991,8 +997,7 @@ impl Deck {
         let turns_left = if (begun || over) && p.is_none() { 0 } else { b.turns_left(turn).unwrap_or(0) };
         // (Not there while a beast plays.)
         if !bare {
-            let of = |who: u8| (1..=6).flat_map(|x| (1..=3).map(move |y| (x, y))).filter(|&(x, y)| b.field.panel(x, y).is_some_and(|panel| panel.alliance & 1 == who & 1)).count() as u8;
-            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, panels: [of(side), of(side ^ 1)], ..Item::new(Kind::Gauge, places.strip) });
+            out.push(Item { value, most, on: p.is_some(), dim: sent, last, turns_left, joined: places.strip.y < places.me.bottom(), ..Item::new(Kind::Gauge, places.strip) });
         }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;

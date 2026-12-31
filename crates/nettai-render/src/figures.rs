@@ -387,6 +387,75 @@ pub fn mirrored(i: &Image) -> Image {
     Image { width: i.width, height: i.height, rgba: i.rgba.chunks_exact(4 * i.width.max(1) as usize).flat_map(row).collect() }
 }
 
+/// An emotion window across a plate `width` by `height`, looking right from its left end: all that is in its frame, as high
+/// as the plate, each row's end running on, and from the face's edge clear by degrees. `face`: how wide the face's part
+/// of it is, with what is left of it (what is past it is the box the face brings). None: there is nothing in it.
+pub fn windowed(i: &Image, face: u32, width: u32, height: u32) -> Option<Image> {
+    /// How far in from the left a patch of light behind the head is not, and over how many pixels one goes, past the face.
+    const PATCH: u32 = 14;
+    const PATCH_GOES: f32 = 10.0;
+    let at = |x: u32, y: u32| -> [u8; 4] { std::array::from_fn(|c| i.rgba[4 * (y * i.width + x) as usize + c]) };
+    let left = (0..i.width).find(|&x| at(x, i.height / 2)[3] > 0)?;
+    let frame = at(left, i.height / 2);
+    let rows = i.height.checked_sub(2).filter(|&rows| rows > 0)?;
+    let (from, boxed) = (left + 1, i.width > face);
+    // (What is behind the face alone: the color its edge has the most of, low down, where the head isn't.)
+    let low = || (i.height / 2..=rows).flat_map(|y| [at(face - 1, y), at(face - 2, y)]);
+    let behind = low().max_by_key(|&color| low().filter(|&c| c == color).count())?;
+    // (A second color there, a patch of light: none of the head's, which has its colors further in too. It goes over to
+    // the first.)
+    let patch = |color: [u8; 4]| low().filter(|&c| c == color).count() >= 4 && !(1..=rows).any(|y| (from..from + PATCH).any(|x| at(x, y) == color));
+    let ends: Vec<(u32, [u8; 4])> = (1..=rows)
+        .map(|y| {
+            if !boxed {
+                let end = at(face - 1, y);
+                return (face, if patch(end) { end } else { behind });
+            }
+            // (Up to the box's frame, whose corner is cut.)
+            let end = (face..i.width).rev().find(|&x| at(x, y)[3] > 0 && at(x, y) != frame).unwrap_or(face - 1);
+            (end + 1, at(end, y))
+        })
+        .collect();
+    // (Each pixel is what of the window's pixels is under it: its own are square, and the edges between them the same
+    // everywhere.)
+    let pixel = height as f32 / rows as f32;
+    let under = |n: u32, most: u32| {
+        let (a, b) = (n as f32 / pixel, (n + 1) as f32 / pixel);
+        let first = a as u32;
+        let share = ((first + 1) as f32 - a).min(b - a) / (b - a);
+        [(first.min(most), share), ((first + 1).min(most), 1.0 - share)]
+    };
+    let shown = |x: u32, y: u32| {
+        let (end, past) = ends[y as usize];
+        if from + x < end {
+            at(from + x, y + 1)
+        } else if boxed {
+            past
+        } else {
+            let gone = ((from + x - end) as f32 / PATCH_GOES).min(1.0);
+            std::array::from_fn(|c| (f32::from(past[c]) * (1.0 - gone) + f32::from(behind[c]) * gone).round() as u8)
+        }
+    };
+    let (edge, fades) = ((face - from) as f32 * pixel, height as f32 * 1.7);
+    let mut out = Image { width, height, rgba: Vec::with_capacity(4 * (width * height) as usize) };
+    for y in 0..height {
+        let down = under(y, rows - 1);
+        for x in 0..width {
+            let mut color = [0.0f32; 4];
+            for (row, tall) in down {
+                for (column, wide) in under(x, u32::MAX - from) {
+                    for (sum, v) in color.iter_mut().zip(shown(column, row)) {
+                        *sum += f32::from(v) * tall * wide;
+                    }
+                }
+            }
+            color[3] *= (1.0 - (x as f32 + 0.5 - edge) / fades).clamp(0.0, 1.0).powf(1.5);
+            out.rgba.extend(color.map(|v| v.round() as u8));
+        }
+    }
+    Some(out)
+}
+
 /// A figure and where its head is in it.
 pub struct Headed {
     pub image: Image,
@@ -414,19 +483,6 @@ pub fn bust(f: &Headed, share: f32, tint: u32, w: u32, h: u32) -> Image {
     striped(&part, shade(tint), Shape { width: w, height: h, ..Default::default() })
 }
 
-/// A plate's head is drawn at this size first: as wide as an HP plate has it for its height.
-pub const PLATE: (u32, u32) = (384, 204);
-
-/// A figure's head and shoulders alone, [`PLATE`] large, `zoom` times as large as a plate has them: in the middle, and
-/// near the top.
-pub fn plate(f: &Headed, zoom: f32) -> Image {
-    let (w, h) = PLATE;
-    let high = f.tall * 51.0 / 36.0 / zoom;
-    let wide = high * w as f32 / h as f32;
-    let part = part(&f.image, (f.middle[0] - wide / 2.0).round() as i32, (f.middle[1] - high * 19.0 / 51.0).round() as i32, wide.round().max(1.0) as u32, high.round().max(1.0) as u32);
-    scaled(&part, w as usize, h as usize)
-}
-
 /// A figure on black: its light is its own, and it is as clear as it is dark.
 pub fn on_black(i: &Image) -> Image {
     let mut out = i.clone();
@@ -450,146 +506,6 @@ pub fn grounded(i: &Image, ground: [u8; 3]) -> Image {
             *v = (f32::from(*v) * cover + f32::from(g) * (1.0 - cover)) as u8;
         }
         p[3] = 255;
-    }
-    out
-}
-
-/// A figure without its smoke: what is less than all but there is not.
-pub fn unsmoked(i: &Image) -> Image {
-    let mut out = i.clone();
-    for p in out.rgba.chunks_exact_mut(4) {
-        p[3] = (((f32::from(p[3]) / 255.0 - 0.9) / 0.1).max(0.0) * 255.0) as u8;
-    }
-    out
-}
-
-/// Where an eye is: the middle of its oval, and half its width and its height.
-pub type Oval = [f32; 4];
-
-/// The colors of a plate's head by how light it is, from dark to light.
-pub type Ramp = [(f32, [f32; 3])];
-
-/// Full Synchro's blues.
-pub const BLUES: &Ramp = &[(0.0, [16.0, 6.0, 74.0]), (70.0, [10.0, 60.0, 150.0]), (150.0, [24.0, 160.0, 226.0]), (255.0, [214.0, 252.0, 255.0])];
-
-/// A critical navi's pinks, the emotion window's own.
-pub const PINKS: &Ramp = &[
-    (0.0, [48.0, 0.0, 32.0]),
-    (45.0, [112.0, 24.0, 80.0]),
-    (85.0, [152.0, 40.0, 96.0]),
-    (125.0, [216.0, 72.0, 112.0]),
-    (165.0, [248.0, 120.0, 144.0]),
-    (210.0, [248.0, 184.0, 200.0]),
-    (255.0, [248.0, 224.0, 240.0]),
-];
-
-/// A worn-out navi's oranges, the emotion window's own.
-pub const ORANGES: &Ramp = &[
-    (0.0, [24.0, 24.0, 0.0]),
-    (43.0, [74.0, 41.0, 41.0]),
-    (85.0, [107.0, 33.0, 57.0]),
-    (128.0, [165.0, 57.0, 57.0]),
-    (170.0, [206.0, 90.0, 66.0]),
-    (213.0, [239.0, 132.0, 82.0]),
-    (255.0, [247.0, 165.0, 115.0]),
-];
-
-/// A plate's head in the shade of a color, so much of it.
-pub fn shaded(i: &Image, color: [f32; 3], much: f32) -> Image {
-    let mut out = i.clone();
-    for p in out.rgba.chunks_exact_mut(4) {
-        for c in 0..3 {
-            p[c] = (f32::from(p[c]) * (1.0 - much + much * color[c] / 255.0)).round() as u8;
-        }
-    }
-    out
-}
-
-/// A plate's head turned evil: its skin purple, and the rest a little.
-pub fn evil(i: &Image) -> Image {
-    let mut out = i.clone();
-    for p in out.rgba.chunks_exact_mut(4) {
-        let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
-        let skin = r > 170.0 && g > 110.0 && g < 235.0 && b > 60.0 && b < 215.0 && r - g > 18.0 && g - b > 12.0 && b > 0.42 * r;
-        let to = if skin {
-            let light = (r + g + b) / 3.0 / 205.0;
-            [196.0 * light, 112.0 * light, 200.0 * light]
-        } else {
-            [r * 0.88 + 16.0, g * 0.76, b * 0.86 + 34.0]
-        };
-        for c in 0..3 {
-            p[c] = to[c].min(255.0) as u8;
-        }
-    }
-    out
-}
-
-/// A plate's head ([`plate`]) in the colors of `ramp`, by how light it is. The eyes in the ovals `eyes`, those of their
-/// pixels that `theirs` takes, keep their colors.
-pub fn ramped(i: &Image, ramp: &Ramp, eyes: &[Oval], theirs: impl Fn([i32; 3]) -> bool) -> Image {
-    /// What a head's lightness is raised to at least, and by what power at most: a dark one is to be told from its plate.
-    const LEAST: f32 = 105.0;
-    let (w, h) = (i.width as usize, i.height as usize);
-    let light = |p: &[u8]| 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
-    let (mut sum, mut count) = (0.0, 0.0);
-    for y in h * 8 / 204..h * 148 / 204 {
-        for p in i.rgba[4 * (y * w + w * 120 / 384)..4 * (y * w + w * 264 / 384)].chunks_exact(4).filter(|p| p[3] > 0) {
-            (sum, count) = (sum + light(p), count + 1.0);
-        }
-    }
-    let power = (sum / f32::max(count, 1.0) / LEAST).clamp(0.62, 1.0);
-    // The eyes' pixels, and the pupil and the shine within them.
-    let mut mask = vec![0.0f32; w * h];
-    let scale = w as f32 / PLATE.0 as f32;
-    for [x, y, rx, ry] in eyes.iter().map(|e| e.map(|v| v * scale)) {
-        for py in (y - ry).max(0.0) as usize..((y + ry) as usize + 1).min(h) {
-            for px in (x - rx).max(0.0) as usize..((x + rx) as usize + 1).min(w) {
-                let p = &i.rgba[4 * (py * w + px)..];
-                let within = ((px as f32 - x) / rx).powi(2) + ((py as f32 - y) / ry).powi(2) <= 1.0;
-                if within && theirs([p[0], p[1], p[2]].map(i32::from)) {
-                    mask[py * w + px] = 1.0;
-                }
-            }
-        }
-    }
-    if !eyes.is_empty() {
-        let about = |m: &[f32], far: usize, of: fn(f32, f32) -> f32| -> Vec<f32> {
-            (0..w * h)
-                .map(|at| {
-                    let (x, y) = (at % w, at / w);
-                    (y.saturating_sub(far)..=(y + far).min(h - 1)).flat_map(|y| (x.saturating_sub(far)..=(x + far).min(w - 1)).map(move |x| y * w + x)).map(|n| m[n]).fold(m[at], of)
-                })
-                .collect()
-        };
-        // (The pupil and the shine have no color; what is beside an eye does.)
-        let own: Vec<bool> = mask.iter().map(|&m| m > 0.0).collect();
-        mask = about(&mask, 2, f32::max);
-        for (at, m) in mask.iter_mut().enumerate() {
-            let p = &i.rgba[4 * at..4 * at + 3];
-            let plain = p.iter().max().unwrap_or(&0) - p.iter().min().unwrap_or(&0) < 60;
-            *m = if own[at] || *m > 0.0 && plain { 1.0 } else { 0.0 };
-        }
-    }
-    // (Its edge soft.)
-    let soft = |at: usize| {
-        let (x, y) = (at % w, at / w);
-        if x == 0 || y == 0 || x + 1 == w || y + 1 == h {
-            return mask[at];
-        }
-        let row = |at: usize| 0.18 * (mask[at - 1] + mask[at + 1]) + 0.64 * mask[at];
-        0.18 * (row(at - w) + row(at + w)) + 0.64 * row(at)
-    };
-    let mut out = i.clone();
-    for (at, p) in out.rgba.chunks_exact_mut(4).enumerate().filter(|(_, p)| p[3] > 0) {
-        let v = 255.0 * (light(p) / 255.0).powf(power);
-        let k = ramp[1..ramp.len() - 1].iter().filter(|(from, _)| v > *from).count();
-        let ((from, a), (to, b)) = (ramp[k], ramp[k + 1]);
-        let own = soft(at);
-        for c in 0..3 {
-            let colored = a[c] + (b[c] - a[c]) * ((v - from) / (to - from)).clamp(0.0, 1.0);
-            let kept = (f32::from(p[c]) * 1.12 + 6.0).min(255.0);
-            p[c] = (colored + (kept - colored) * own).round() as u8;
-        }
     }
     out
 }

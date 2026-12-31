@@ -205,6 +205,17 @@ fn film_counter(add: &mut dyn FnMut(u64, Step), mine: bool) {
     film(add, 40, move |player| told(player));
 }
 
+/// Whether the tour's deck is `named`.
+fn deck_is(named: &str) -> bool {
+    std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == named)
+}
+
+/// Whether the picture is on its way from black or to it.
+fn fading(player: &mut nettai_frontend::Player) -> bool {
+    let gone = nettai_render::render::screen_fade(player.battle()).share();
+    gone > 0.0 && gone < 1.0
+}
+
 /// Film the damage judge (`NETTAI_TOUR_DECK=judge`, `judge_lost`, `judge_draw`), both players having shot at each other all the
 /// battle: from a little before its time is up till its result is gone.
 fn film_judge(add: &mut dyn FnMut(u64, Step), wins: Option<bool>) {
@@ -250,6 +261,9 @@ fn film_judge(add: &mut dyn FnMut(u64, Step), wins: Option<bool>) {
             }
         }),
     );
+    if deck_is("fade_out") {
+        return film(add, 500, fading);
+    }
     let told = std::cell::Cell::new(false);
     film(add, 600, move |player| {
         let says = player.battle().announcement_for(0);
@@ -333,7 +347,9 @@ fn start(app: &mut App) {
     let both = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "anti_navi_both");
     let navis = folder.clone();
     let folder = if both { folder.replacen("chip = \"protoman\", code = \"B\"", "chip = \"anti_navi\", code = \"*\"", 1) } else { folder };
-    let side = format!("navi = \"megaman\"\n{lines}{more}regular_chip = 0\nfolder = [{folder}]\n");
+    // (`NETTAI_TOUR_NAVI`: the navi both sides play.)
+    let navi = std::env::var("NETTAI_TOUR_NAVI").unwrap_or_else(|_| "megaman".into());
+    let side = format!("navi = \"{navi}\"\n{lines}{more}regular_chip = 0\nfolder = [{folder}]\n");
     // (`NETTAI_TOUR_DECK=foe`: an opponent of traps alone, which uses them.)
     let foe = std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "foe");
     let trap = if game.to_string() == "exe4" { "anti_sword" } else { "anti_damage" };
@@ -442,12 +458,18 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
         return;
     }
+    // (`NETTAI_TOUR_DECK=fade`: the battle coming from black; `fade_out`: going to it, after the judge.)
+    if deck_is("fade") {
+        film(add, 900, fading);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.end_battle()));
+        return;
+    }
     add(9000, Box::new(|_, _, _| {}));
     if let Some(mine) = counter() {
         return film_counter(add, mine);
     }
     let judge = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
-        "judge" => Some(Some(true)),
+        "judge" | "fade_out" => Some(Some(true)),
         "judge_lost" => Some(Some(false)),
         "judge_draw" => Some(None),
         _ => None,

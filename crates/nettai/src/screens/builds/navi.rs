@@ -108,7 +108,7 @@ fn art_name(whose: Whose) -> String {
     match whose {
         Whose::Navi(key) => format!("navi/{key}"),
         Whose::Form(key) => format!("form/{key}"),
-        Whose::Face(_) | Whose::NaviFace(_) | Whose::Alternate(_) | Whose::AlternateFace(_) | Whose::Button(..) | Whose::MemberForm(_) | Whose::Plate(_) | Whose::AlternatePlate(_) => unreachable!("the page has none of the small faces, nor of a party's or a plate's"),
+        Whose::Face(_) | Whose::NaviFace(_) | Whose::Alternate(_) | Whose::AlternateFace(_) | Whose::Button(..) | Whose::MemberForm(_) => unreachable!("the page has none of the small faces, nor of a party's"),
     }
 }
 

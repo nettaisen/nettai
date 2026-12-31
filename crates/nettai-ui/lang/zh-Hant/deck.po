@@ -19,7 +19,7 @@ msgstr "獸化"
 msgid "Beast Over"
 msgstr "超獸化"
 
-msgid "Unison"
+msgid "Soul"
 msgstr "共鳴"
 
 msgid "Beast"

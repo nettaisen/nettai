@@ -247,6 +247,7 @@ mod tests {
         shown: Cell<bool>,
         items: RefCell<ModelRc<DeckItem>>,
         dark: Cell<f32>,
+        stage: Cell<f32>,
         stack: RefCell<ModelRc<StackIcon>>,
         bands: RefCell<BandsShown>,
         dimming: RefCell<DimmingShown>,
@@ -265,6 +266,9 @@ mod tests {
         fn dark(&self, dark: f32) {
             self.dark.set(dark);
         }
+        fn stage(&self, stage: f32) {
+            self.stage.set(stage);
+        }
         fn stack(&self, stack: ModelRc<StackIcon>) {
             self.stack.replace(stack);
         }
@@ -281,6 +285,7 @@ mod tests {
     struct Drawn {
         items: Vec<(DeckItem, [(u32, u32); 5])>,
         dark: f32,
+        stage: f32,
         stack: Vec<(f32, f32)>,
         bands: Vec<DeckBand>,
         edges: Vec<BandEdge>,
@@ -309,6 +314,7 @@ mod tests {
                     })
                     .collect(),
                 dark,
+                stage: self.stage.get(),
                 stack: if dark > 0.0 { self.stack.borrow().iter().map(|i| (i.x, i.y)).collect() } else { Vec::new() },
                 bands: bands.bands.iter().map(|b| DeckBand { art_mine: Default::default(), art_theirs: Default::default(), ..b }).collect(),
                 edges: bands.edges.iter().collect(),
@@ -379,7 +385,7 @@ mod tests {
             let now = told.drawn();
             if now != played[tick] {
                 let items: Vec<String> = now.items.iter().zip(&played[tick].items).filter(|(a, b)| a != b).map(|(a, b)| format!("\n  landed {a:?}\n  played {b:?}")).collect();
-                let rest = (now.dark != played[tick].dark, now.stack != played[tick].stack, now.bands != played[tick].bands, now.edges != played[tick].edges, now.shade != played[tick].shade, now.dimming != played[tick].dimming);
+                let rest = (now.dark != played[tick].dark, now.stage != played[tick].stage, now.stack != played[tick].stack, now.bands != played[tick].bands, now.edges != played[tick].edges, now.shade != played[tick].shade, now.dimming != played[tick].dimming);
                 wrong.push(format!("tick {tick}: {rest:?}{}", items.join("")));
             }
         }

@@ -103,7 +103,6 @@ struct Piece {
     green: Way,
     points: Way,
     quiet: Way,
-    area: Way,
     /// The gauge's, as it had something last: how full, whether that was all, and whether it was the last turn's.
     kept: (f32, bool, bool),
     /// The turn, as it was said last, and before that.
@@ -154,7 +153,6 @@ impl Piece {
         let picked = i.picked > 0;
         let holds = i.kind == DeckKind::FormTab && !i.text.is_empty();
         let lit = match i.kind {
-            DeckKind::Next => i.on,
             DeckKind::Waiting => false,
             _ => !i.dim,
         };
@@ -197,7 +195,7 @@ impl Piece {
         // (The pieces rise a little to the mouse or the focus, and go down as they are pressed. The hand's cards rise more, a
         // picked one stands up out of the hand, and one pressed doesn't go down: it is on its way up.)
         let still = matches!(i.kind, DeckKind::Menu | DeckKind::Mic | DeckKind::Buster);
-        let rises = i.focus || i.over && !tab && !still && !matches!(i.kind, DeckKind::Next | DeckKind::Switch | DeckKind::ChargedMove);
+        let rises = i.focus || i.over && !tab && !still && !matches!(i.kind, DeckKind::Switch | DeckKind::ChargedMove);
         let stands = if card && picked && !i.lies { 8.0 } else { 0.0 };
         let lift = if i.down && !(card && i.kind == DeckKind::Chip) && !still && i.kind != DeckKind::Direction {
             2.0
@@ -231,7 +229,6 @@ impl Piece {
                 moves.green = self.green.go(on(self.kept.1), SETTLE, Ease::InOut, at);
                 moves.points = self.points.go(on(i.on), SETTLE, Ease::InOut, at);
                 moves.quiet = self.quiet.go(on(i.dim), SETTLE, Ease::InOut, at);
-                moves.area = self.area.go(i.area, SET_PIECE, Ease::InOut, at);
                 (moves.full, moves.last) = (self.kept.0, self.kept.2);
                 let shine = self.light.shine((none(), ready.into()), false, SET_PIECE, at);
                 moves.lit = if ready { shine } else { 0.0 };

@@ -22,9 +22,6 @@ pub struct Portraits {
     pub alternates: HashMap<String, Portrait>,
     /// The custom screen's buttons', by name and then by the form chosen or worn, or the version, each is drawn for.
     pub buttons: HashMap<String, HashMap<String, Portrait>>,
-    /// What the heads on the battle's HP plates have of their own, by the navi's or the form's key: one not here is its
-    /// `navis`' or `forms`' head as it is.
-    pub plates: HashMap<String, Plate>,
     /// How far down a chip's picture the part is that the dimming band shows of it, 0 to 1, by the chip's key.
     pub dimming: HashMap<String, f32>,
 }
@@ -49,57 +46,6 @@ pub struct Portrait {
     /// What a list of nothing but forms calls it, by language: without the word they all end in.
     #[serde(default)]
     pub name: HashMap<String, String>,
-}
-
-/// A head on an HP plate.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct Plate {
-    /// The picture it is in, where it isn't the entry's, and the head there as it is.
-    pub picture: Option<Picture>,
-    pub head: Option<Head>,
-    /// What that picture is.
-    pub kind: PlateKind,
-    /// It looks left there: a plate's looks right.
-    pub mirrored: bool,
-    /// How many times as large as the others' it is.
-    pub zoom: Option<f32>,
-    /// Its eyes, which keep their colors in Full Synchro.
-    pub eyes: Option<Eyes>,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlateKind {
-    /// A scene, with its ground.
-    #[default]
-    Scene,
-    /// A figure on paper, which is cut out.
-    Figure,
-    /// A figure on black.
-    Black,
-}
-
-/// Eyes on a plate's head: their ovals (the middle and half the width and the height) on a plate 384 by 204, and which of
-/// the pixels in those are theirs.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Eyes {
-    pub color: EyeColor,
-    pub at: Vec<[f32; 4]>,
-}
-
-/// The colors that are an eye's, among what is about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EyeColor {
-    Any,
-    Green,
-    /// Green, and no skin or yellow beside it.
-    PlainGreen,
-    Teal,
-    Yellow,
-    Red,
 }
 
 /// Where a picture is.
@@ -183,18 +129,6 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
                 r.error(&at, format!("no form has the key {key}"));
             }
         }
-        for (key, plate) in &portraits.plates {
-            let known = portraits.navis.contains_key(key) || c.defs.forms.iter().any(|f| nettai_content_api::keys::local(&f.key) == key);
-            if !known {
-                r.error(&at, format!("no navi here and no form has the key {key}, whose plate it is"));
-            }
-            if plate.picture.is_some() != plate.head.is_some() || plate.head.is_some_and(|h| h.tall == 0) {
-                r.error(&at, format!("{key}: a plate's picture has a head in it"));
-            }
-            if plate.zoom.is_some_and(|z| !(0.5..=3.0).contains(&z)) {
-                r.error(&at, format!("{key}: its zoom is not from 0.5 to 3"));
-            }
-        }
         for (key, focus) in &portraits.dimming {
             if !c.defs.chips.iter().any(|chip| nettai_content_api::keys::local(&chip.key) == key) {
                 r.error(&at, format!("no chip has the key {key}"));
@@ -203,9 +137,8 @@ pub fn check_games(dir: &Path, c: &nettai_battle::Content, r: &mut crate::report
                 r.error(&at, format!("{key}: its focus {focus} is not from 0 to 1"));
             }
         }
-        let pictures = portraits.plates.iter().filter_map(|(key, plate)| Some((key, plate.picture.as_ref()?)));
         let own = portraits.navis.iter().chain(&portraits.forms).chain(&portraits.alternates).chain(portraits.buttons.values().flatten());
-        for (key, picture) in pictures.chain(own.map(|(key, portrait)| (key, &portrait.picture))) {
+        for (key, picture) in own.map(|(key, portrait)| (key, &portrait.picture)) {
             if let Picture::File { file } = picture
                 && !nettai_files::is_file(&dir.join(&game).join(file))
             {
