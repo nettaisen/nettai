@@ -2299,10 +2299,9 @@ three cards, each the button itself (the user: "you should reverse it so modern 
 | Battle layout | the battle deck | the game's own | the game's own |
 | Sharp text, sharp HUD, smooth motion, HD chip art | on | on | – |
 | Fills the window | on | – | – |
-| Perspective view (not in the browser, nor upright) | on | – | – |
 | 5DS-style music | on | – | – |
 
-None of these is a setting of its own any more. The words under a card are short and plain. Its picture is the window in
+None of these is a setting of its own any more. (Modern had the perspective view too, off since 2026-12-30; the renderer still has it.) The words under a card are short and plain. Its picture is the window in
 small, at the game's own first custom screen, drawn by the renderer and the deck as that style draws it. A card pressed sets
 the style and goes to the menu; the cursor starts on Modern; Back does nothing. The cards are side by side, and upright on a
 phone one under the other, the picture at the left.
