@@ -102,7 +102,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   chip just used.)
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button says so, with its
   key, a light coming and going over it.
-- **The next chip's card is OK's yellow** while a press uses it, its words dark on it, and dark while none does: on the
+- **The next chip's card is OK's yellow** while a press uses it, at once or as
+  the navi's step ends (`Battle::takes_chip`, or it cuts in), its words dark on it, and dark and not to be clicked while none does: on the
   hand's own ground it didn't look like something to press.
 - **A chip's card** has the game's own small icon for it at its top with its name, to scan the hand by as on the game's own
   screen; its art whole under them, up to the line round the card at both sides; its code, element and damage at the foot (the damage white: the telops have it in the original's colors, it and what is added to it orange, the "×2" of a doubled one white); its place in the picks where its icon was, once it is picked. A picked card stands up out of the hand,

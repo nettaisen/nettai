@@ -263,6 +263,8 @@ fn a_turn_is_played() {
                 apart(&items, room);
                 let shown: Vec<(u8, bool)> = items.iter().filter(|i| i.kind == Kind::Chip).map(|i| (i.picked, i.dim)).collect();
                 assert_eq!(shown, [(0, false)], "{label}: the queue is the chip after the next one");
+                // (The fight's first ticks take no press.)
+                until(&mut p, "a chip to use", |p| item(p, |i| i.kind == Kind::Next && !i.dim).is_some());
                 let next = item(&p, |i| i.kind == Kind::Next).unwrap();
                 assert!(next.chip.is_some() && !next.dim && next.keys == Keys::A, "{label}: {next:?}");
                 assert_eq!(items.iter().any(|i| i.kind == Kind::Buster), room.touch, "{label}: the pad is touch's");
@@ -1036,6 +1038,75 @@ fn a_hand_is_kept_where_none_is_picked() {
         click(&mut p, Target::Slot(OK_SLOT));
         until(&mut p, "the fight again", fights);
         assert_eq!(hand(&p), was, "{game}");
+    }
+}
+
+/// The next chip is lit only while a press uses it: not from a press till that chip is used, nor while the battle is
+/// dimmed for one.
+#[test]
+fn the_next_chip_is_lit_while_a_press_uses_it() {
+    for (game, trap) in [("exe4", "anti_sword"), ("exe5", "anti_damage"), ("exe6", "anti_damage")] {
+        let mut p = player(game, &[(trap, "*")], "", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        for slot in [0, 1, 2, OK_SLOT] {
+            click(&mut p, Target::Slot(slot));
+        }
+        let lit = |p: &Player| item(p, |i| i.kind == Kind::Next).is_some_and(|i| !i.dim);
+        let left = |p: &Player| p.battle().hands[0].remaining();
+        until(&mut p, "a chip to use", |p| lit(p));
+        for used in 1..=2 {
+            let had = left(&p);
+            press(&mut p, Keys::A);
+            until(&mut p, "its dimming", |p| {
+                assert!(p.battle().is_dimmed() || left(p) < had || !lit(p), "{game}: asked for already");
+                p.battle().is_dimmed()
+            });
+            assert_eq!(left(&p), had - 1, "{game}: use {used}");
+            while p.battle().is_dimmed() {
+                assert!(!lit(&p), "{game}: dimmed");
+                p.tick(Keys::empty());
+            }
+            until(&mut p, "the next to use", |p| lit(p));
+        }
+    }
+}
+
+/// At each tick of a fight with chips that don't dim it, a press uses the next chip where that is lit, and doesn't where it isn't.
+#[test]
+fn a_press_uses_the_next_chip_where_it_is_lit() {
+    for game in ["exe4", "exe5", "exe6"] {
+        let mut p = player(game, &[("cannon", "*")], "", WIDE);
+        until(&mut p, "the custom screen", chooses);
+        for slot in [0, 1, 2, OK_SLOT] {
+            click(&mut p, Target::Slot(slot));
+        }
+        use nettai_battle::input::PlayerTick;
+        let lit = |p: &Player| item(p, |i| i.kind == Kind::Next).is_some_and(|i| !i.dim);
+        let left = |b: &nettai_battle::battle::Battle| b.hands[0].remaining();
+        until(&mut p, "a chip to use", |p| lit(p));
+        // (A step, a shot, a chip, and what comes after each.)
+        let (mut was, mut saw) = (Keys::empty(), [0; 2]);
+        for tick in 0..240 {
+            let keys = match tick {
+                20..24 => Keys::LEFT,
+                60..64 => Keys::B,
+                100..102 => Keys::A,
+                _ => Keys::empty(),
+            };
+            // (Held, A is no press, and B let go of with it is the shot, which goes first.)
+            if !was.intersects(Keys::A | Keys::B) {
+                let mut b = p.battle().clone();
+                let had = left(&b);
+                for k in 0..60 {
+                    b.tick(&[PlayerTick::buttons(if k == 0 { Keys::A } else { Keys::empty() }), PlayerTick::default()], Default::default());
+                }
+                assert_eq!(left(&b) < had, lit(&p), "{game}: tick {tick}");
+                saw[usize::from(lit(&p))] += 1;
+            }
+            p.tick(keys);
+            was = keys;
+        }
+        assert!(saw.iter().all(|&n| n > 20), "{game}: {saw:?}");
     }
 }
 

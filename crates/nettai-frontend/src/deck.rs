@@ -1394,9 +1394,11 @@ impl Deck {
         }
         let mut next = Item { keys: Keys::A, dim: true, ..Item::new(Kind::Next, places.ok) };
         if let (Some(&(s, k)), Some(r)) = (left.first(), b.player(side)) {
-            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), parts: made_of(k), dim: !fighting, ..held(b, side, k, next) };
+            next = Item { slot: Some(s), code: code(s as usize, k), mixed: mixed(s as usize, k), parts: made_of(k), ..held(b, side, k, next) };
             next.bonus = nettai_battle::kinds::player::next_chip_bonus(b, r);
             next.on = self.cuts_in.is_some_and(|(_, cuts_in)| cuts_in);
+            // (Lit while a press uses it, and no longer.)
+            next.dim = !(fighting && !b.is_decided() && (next.on || b.takes_chip(side)));
             next.doubled = nettai_battle::kinds::player::next_chip_doubles(b, r);
         }
         out.push(next);

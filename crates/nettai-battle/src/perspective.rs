@@ -478,6 +478,29 @@ impl Battle {
             && !self.clone().rules_cut_in_barred(side, navi, chip)
     }
 
+    /// A press for `side`'s next chip uses it, at once or as the navi's step ends: its chips are enabled, no attack is asked
+    /// for already, its player has the navi, which stands or steps (what is asked for in an attack goes as that ends, and in a
+    /// flinch or the like), and the battle isn't dimmed (where only a cut-in is taken: [`Battle::next_chip_cuts_in`]).
+    pub fn takes_chip(&self, side: u8) -> bool {
+        use crate::actor::Requests;
+        use crate::kinds::player::NaviAction;
+        let Some(navi) = self.player(side) else { return false };
+        let Some(actor) = self.player_actor(side).map(|a| self.actors.get(a)) else { return false };
+        let form = self.content.form(self.stats[side as usize & 1].form);
+        // (A step is an attack's slot 4, whose end keeps what is asked for.)
+        let free = match actor.navi_action {
+            NaviAction::Idle => true,
+            NaviAction::Engine(_) | NaviAction::Content(_) => actor.attack.kind == 4,
+            _ => false,
+        };
+        free && !self.paused
+            && !self.is_dimmed()
+            && self.hands[side as usize & 1].next_chip().is_some()
+            && crate::kinds::player::chips_enabled(self, navi)
+            && !actor.requests.intersects(Requests::ATTACKS)
+            && !form.traits.contains(crate::content::FormTraits::CONTROLLED)
+    }
+
     /// What `viewer`'s console shows of its navi's chips.
     pub fn chip_hud_for(&self, viewer: u8) -> crate::hud::ChipHud {
         self.chip_hud[viewer as usize & 1]

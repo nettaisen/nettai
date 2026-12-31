@@ -1134,7 +1134,8 @@ impl DeckState {
             dim: i.dim,
             focus: i.focus && focus,
             on: i.on,
-            held: matches!(press_of(i), Some(Press::Key(bit)) if made.held.contains(Buttons::from_bits_retain(1 << bit))),
+            // (The next chip's not while a press doesn't use it.)
+            held: !(i.kind == Kind::Next && i.dim) && matches!(press_of(i), Some(Press::Key(bit)) if made.held.contains(Buttons::from_bits_retain(1 << bit))),
             regular: i.regular,
             uses: i.uses as i32,
             value: i.value,
@@ -1381,7 +1382,7 @@ impl DeckState {
     /// the custom screen's to take. True as well for the menu's.
     pub fn point(&mut self, player: &mut Player, touch: &mut TouchPad, kind: PointerKind, button: PointerButton, x: f32, y: f32) -> Option<Press> {
         self.keyed = false;
-        let under = player.deck_items().iter().find(|i| reach(i).holds(x, y)).and_then(press_of);
+        let under = player.deck_items().iter().find(|i| reach(i).holds(x, y)).filter(|i| i.kind != Kind::Next || takes(i)).and_then(press_of);
         self.over = (!matches!(kind, PointerKind::Left | PointerKind::Cancel)).then_some((x, y));
         match kind {
             PointerKind::Down => self.down = Some((x, y)),
