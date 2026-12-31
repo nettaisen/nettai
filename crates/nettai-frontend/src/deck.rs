@@ -516,7 +516,7 @@ impl Room {
             Shape::Wide => {
                 let x = (w - 1152.0) / 2.0;
                 let end = if buttons > 0 { 132.0 } else { 0.0 };
-                let column = |y: f32, height: f32| at(x + 900.0, h - y, 120.0, height);
+                let column = |y: f32, height: f32| at(x + 922.0, h - y, 120.0, height);
                 // (In a low window nearer the plates.)
                 let dimming = at(0.0, (h * 0.1).max(76.0), w, (h * 0.22).clamp(96.0, 260.0));
                 Places {
@@ -525,13 +525,13 @@ impl Room {
                     // (From plate to plate.)
                     strip: at(x + 230.0, 18.0, 1152.0 - 2.0 * 230.0, 26.0),
                     custom: at(x, h - 138.0, 120.0, 114.0),
-                    cards: at(x, h - 138.0, 1020.0 - end, 114.0),
+                    cards: at(x, h - 138.0, 1042.0 - end, 114.0),
                     gap: 7.0,
                     rows: 1,
                     column: [column(77.0, 53.0), column(138.0, 53.0)],
                     alone: column(138.0, 114.0),
-                    // (A card's shape, larger: the field is over it.)
-                    ok: at(x + 1032.0, h - 191.0, 120.0, 167.0),
+                    // (A card, a fifth larger: the field is over it.)
+                    ok: at(x + 1152.0 - 98.0, h - 161.0, 98.0, 137.0),
                     pad: at(x, h - 192.0, 168.0, 168.0),
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes

@@ -1250,8 +1250,11 @@ component Main inherits Rectangle {
     property <bool> last: root.timed && root.item.seconds <= 10;
     property <length> head: root.timed ? 27px : 0px;
     property <color> ink: root.lit || root.cuts ? Theme.action-ink : Theme.text;
-    // (What the key takes of the next chip's name's line.)
-    property <length> key-room: key.width > 0 ? key.width + 8px : 0px;
+    // (The next chip as a card of the hand's, larger: its key is under it, as theirs are.)
+    property <bool> card: root.next && root.width < 100px && root.height > 120px;
+    property <length> size: root.card ? 15px : 13px;
+    // (What the key takes of its name's line.)
+    property <length> key-room: key.width > 0 && !root.card ? key.width + 8px : 0px;
     // (Doubled by the navi's emotion, a light in that one's color about it.)
     if root.next && root.item.moody && !root.item.dim: Rectangle {
         for i in 4: Cut {
@@ -1326,7 +1329,7 @@ component Main inherits Rectangle {
             height: 21px;
             text: root.item.text;
             color: root.cuts || root.item.class == DeckClass.standard ? root.ink : DeckTone.of(root.item.class);
-            size: 13px;
+            size: root.size;
         }
 
         letter := Text {
@@ -1336,7 +1339,7 @@ component Main inherits Rectangle {
             text: root.item.code;
             color: root.cuts ? root.ink : Theme.code;
             font-family: Theme.latin;
-            font-size: 13px * Theme.code-size(root.item.code);
+            font-size: root.size * Theme.code-size(root.item.code);
             font-weight: 700;
             vertical-alignment: center;
         }
@@ -1357,7 +1360,7 @@ component Main inherits Rectangle {
             height: 20px;
             damage: root.item.damage;
             doubled: root.item.doubled;
-            size: 13px;
+            size: root.size;
             lit: root.cuts;
         }
     }
@@ -1459,12 +1462,12 @@ component Main inherits Rectangle {
 
     // (At the end of the next chip's name's line, and of OK's time's.)
     key := KeyHint {
-        x: parent.width - self.width - 8px;
-        y: root.next ? 4px : 6px;
+        x: root.card ? (parent.width - self.width) / 2 : parent.width - self.width - 8px;
+        y: root.card ? parent.height + 4px : root.next ? 4px : 6px;
         visible: root.lit || root.next;
         key: root.item.key;
         pad: root.item.pad;
-        ink: root.last ? Theme.muted : root.ink;
+        ink: root.card ? Theme.text : root.last ? Theme.muted : root.ink;
     }
 }
 
