@@ -160,6 +160,8 @@ export struct DeckItem {
     dx: length,
     dy: length,
     shows: float,
+    // A plate's on its way to another's place: how large what is on it is (0: it is in its own).
+    scale: float,
     // The mouse is on it, where a click does something; and it is pressed.
     over: bool,
     down: bool,
@@ -1669,7 +1671,9 @@ export component SwitchesLeft inherits Rectangle {
 component Status inherits Rectangle {
     in property <DeckItem> item;
     property <bool> mine: root.item.kind == DeckKind.me;
-    property <bool> small: root.height < 50px;
+    property <float> scale: root.item.scale > 0 ? root.item.scale : 1;
+    property <bool> small: root.height / root.scale < 50px;
+    property <length> cut: (root.small ? 8px : 10px) * root.scale;
     property <color> tone: root.item.tone == 1 ? Theme.good : root.item.tone == 2 ? Theme.bad : Theme.text;
     // (Online, a press on the other player's plate opens the connection's panel; while the link is down, how long is in
     // the HP's place.)
@@ -1677,13 +1681,13 @@ component Status inherits Rectangle {
     property <bool> down: root.linked && Shell.connection-down >= 0;
     // (Over the bar.)
     property <length> upper: root.height * 0.7;
-    property <length> pad: root.small ? 9px : 11px;
+    property <length> pad: (root.small ? 9px : 11px) * root.scale;
     property <bool> counts: root.item.picked > 0;
     // (The window's face, 29 of its pixels by 14.)
     property <length> face-width: (root.height - 2px) * 29 / 14;
     Plate {
         theirs: !root.mine;
-        cut: root.small ? 8px : 10px;
+        cut: root.cut;
         plain: true;
         line: root.down ? Theme.bad : root.linked && Shell.connection-open ? Theme.cursor : Plates.ink;
         Image {
@@ -1710,7 +1714,7 @@ component Status inherits Rectangle {
             visible: !root.down;
             value: root.item.value;
             color: root.tone;
-            size: root.small ? 21px : 26px;
+            size: (root.small ? 21px : 26px) * root.scale;
         }
 
         if root.down: Line {
@@ -1732,12 +1736,12 @@ component Status inherits Rectangle {
         // (A trap or the like that is set, as far from the HP on either plate: the player's own by its icon, the other
         // player's as the game has it, unnamed.)
         mark := Rectangle {
-            property <length> gap: root.small ? 5px : 8px;
+            property <length> gap: (root.small ? 5px : 8px) * root.scale;
             // (The room the HP has at its most, so that the mark stays where it is as the HP loses a digit.)
             property <length> room: max(most.preferred-width, hp.width);
             x: root.mine ? parent.width - root.pad - self.room - self.gap - self.width : root.pad + self.room + self.gap;
             y: (root.upper - self.height) / 2 + 1px;
-            width: root.small ? 16px : 24px;
+            width: (root.small ? 16px : 24px) * root.scale;
             height: self.width;
             visible: root.item.on && !root.down;
             // (As it is set, in another's place too, it comes as a telop does: lit in its side's color, a ring going out.)
@@ -1773,11 +1777,11 @@ component Status inherits Rectangle {
         HpBar {
             property <length> beside: root.face-width + 2px;
             // (Along the plate's own edge at its foot and its cut corner, whose line is its outline there.)
-            property <length> end: 2px;
+            property <length> end: root.cut + 1px - self.height;
             x: root.mine ? self.beside : self.end;
             y: root.height - 1.5px - self.height;
             width: parent.width - self.beside - self.end;
-            height: root.small ? 7px : 9px;
+            height: (root.small ? 7px : 9px) * root.scale;
             theirs: !root.mine;
             item: root.item;
         }
@@ -2316,17 +2320,19 @@ component MenuPiece inherits Rectangle {
 // names, its key and its HP.
 export component SwitchPiece inherits Rectangle {
     in property <DeckItem> item;
-    property <length> bar: root.height > 32px ? 6px : 5px;
+    property <float> scale: root.item.scale > 0 ? root.item.scale : 1;
+    property <length> cut: 7px * root.scale;
+    property <length> bar: (root.height / root.scale > 32px ? 6px : 5px) * root.scale;
     // (The emotion window from its outer end, as high as leaves what is beside its face room, `switch_window`; on a
     // plate higher than that the bar is under it.)
-    property <length> high: root.item.picture.width > 0 ? (root.width - 2px) * root.item.picture.height / root.item.picture.width : root.height - 2px;
+    property <length> high: root.item.picture.width > 0 ? min(root.height - 2px, (root.width - 2px) * root.item.picture.height / root.item.picture.width) : root.height - 2px;
     property <length> face-width: root.high * 29 / 14;
     property <length> under: root.height - 2px - root.high;
     property <bool> tall: root.under > root.bar;
-    property <length> upper: root.tall ? root.high : root.height - root.bar - 5px;
+    property <length> upper: root.tall ? root.high : root.height - root.bar - 5px * root.scale;
     opacity: root.item.dim ? 0.45 : 1;
     Plate {
-        cut: 7px;
+        cut: root.cut;
         line: root.item.over || root.item.held ? Theme.cursor : Plates.ink;
         plain: true;
         theirs: root.item.on;
@@ -2343,25 +2349,25 @@ export component SwitchPiece inherits Rectangle {
             x: root.item.on ? parent.width - self.width - root.face-width - 3px : root.face-width + 3px;
             visible: Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "";
             y: (root.upper - self.height) / 2 + 1px;
-            size: 16px;
+            size: 16px * root.scale;
             key: root.item.key;
             pad: root.item.pad;
         }
 
         Count {
-            x: root.item.on ? 6px : parent.width - self.width - 6px;
+            x: root.item.on ? 6px * root.scale : parent.width - self.width - 6px * root.scale;
             y: 1px + Theme.numbers-rise * self.size;
             height: root.upper;
             value: root.item.value;
             visible: root.item.most > 0;
             color: root.item.value > 0 ? Theme.text : Theme.bad;
-            size: root.width >= 100px || root.item.value < 1000 ? 14px : 11.5px;
+            size: (root.width / root.scale >= 100px || root.item.value < 1000 ? 14px : 11.5px) * root.scale;
         }
 
         HpBar {
             // (Along the plate's own edge at its foot and its cut corner, as the player's plate's is.)
-            property <length> beside: root.tall ? 5px : root.face-width + 2px;
-            property <length> end: root.tall ? 7px : 8px - root.bar;
+            property <length> beside: root.tall ? 5px * root.scale : root.face-width + 2px;
+            property <length> end: root.tall ? 7px * root.scale : root.cut + 1px - root.bar;
             x: root.item.on ? self.end : self.beside;
             y: root.tall ? 1px + root.high + (root.under - self.height) / 2 : root.height - root.bar - 1.5px;
             width: parent.width - self.beside - self.end;
@@ -2375,7 +2381,7 @@ export component SwitchPiece inherits Rectangle {
     // (Lit as it switches, in its player's color: `on`, the other's.)
     SideCut {
         theirs: root.item.on;
-        cut: 7px;
+        cut: root.cut;
         visible: root.item.moves.lit > 0;
         background: (root.item.on ? Theme.p2 : Theme.p1).with-alpha(0.6);
         opacity: root.item.moves.lit;

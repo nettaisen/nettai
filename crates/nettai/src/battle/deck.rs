@@ -41,6 +41,7 @@ pub struct DeckState {
     /// its way out.
     next: Option<Option<u8>>,
     leaving: Option<Leaving>,
+    trade: Trade,
     bands: Bands,
     motion: Motion,
     /// Something moved as it was shown last.
@@ -320,6 +321,48 @@ struct Leaving {
     since: Duration,
 }
 
+/// How long two of a party's members take to trade places.
+const TRADES: Duration = Duration::from_millis(260);
+
+/// A party's switch: the plate of the member that comes in goes from the button that named it to the player's plate's place,
+/// and that of the one it comes in for the other way.
+#[derive(Default)]
+struct Trade {
+    /// Who was where as it was shown last: on the plate, and on the two buttons.
+    was: Option<(Option<u8>, [i32; 2])>,
+    /// The button of the last switch, and since when.
+    on: Option<(usize, Duration)>,
+}
+
+impl Trade {
+    /// The button whose member is on its way at `now`, and how far, where the plate has `member` now and the buttons
+    /// `named`.
+    fn follow(&mut self, member: Option<u8>, named: [i32; 2], now: Duration, motion: bool) -> Option<(usize, f32)> {
+        if let (Some((Some(left), before)), Some(came)) = (self.was.replace((member, named)), member)
+            && let Some(k) = (0..2).find(|&k| before[k] == i32::from(came) && named[k] == i32::from(left))
+        {
+            self.on = Some((k, now));
+        }
+        let (k, since) = self.on.filter(|_| motion)?;
+        let t = now.saturating_sub(since).as_secs_f32() / TRADES.as_secs_f32();
+        if t >= 1.0 {
+            self.on = None;
+            return None;
+        }
+        Some((k, t * t * (3.0 - 2.0 * t)))
+    }
+}
+
+/// Plate `own` in the place `to`, from the window's side on (`right`: the right one): as large as fits there with all that is
+/// on it, and about as wide for its height as it is.
+fn plate_in(own: Place, to: Place, right: bool) -> Place {
+    /// How much wider for its height a plate may be drawn: its face goes with it.
+    const WIDER: f32 = 1.15;
+    let scale = (to.w / own.w).min(to.h / own.h);
+    let (w, h) = (to.w.min(WIDER * own.w * scale), own.h * scale);
+    Place::new(if right { to.right() - w } else { to.x }, to.y + (to.h - h) / 2.0, w, h)
+}
+
 impl Glides {
     fn of(i: &Item) -> Option<Followed> {
         match (i.kind, i.target) {
@@ -535,7 +578,9 @@ const REST: usize = UNDER + 1;
 /// The telops, the player's and the other's.
 const TELOPS: usize = REST + 4;
 const NEXT: usize = REST + 3;
-const ROWS: usize = REST + 12;
+/// The player's plate on its way from a button of its party's, over that button's.
+const COMES: usize = REST + 12;
+const ROWS: usize = COMES + 1;
 
 /// The row each item has: its own, or for the cards and the buttons its slot's, or for the forms and the pad its place among them.
 fn rows(items: &[Item]) -> Vec<Option<usize>> {
@@ -847,6 +892,26 @@ impl DeckState {
         clock.tone = gauge.tone;
         clock.moves = DeckMoves { lit: clock.moves.lit, turn: clock.moves.turn.clone(), ..gauge.moves };
         self.moving = at.moving;
+        let named = [made.party.left, made.party.right];
+        if let Some((k, way)) = self.trade.follow(own, named, made.now, made.motion) {
+            self.moving = true;
+            let place = |kind: Kind| of.0.iter().find(|i| i.kind == kind).map(|i| i.at);
+            if let (Some(plate), Some(button)) = (place(Kind::Me), place(Kind::Switch(k as u8))) {
+                let mut goes = |row: usize, own: Place, from: Place, left: f32| {
+                    let from = plate_in(own, from, room.seat == Seat::Right);
+                    let part = |to: f32, from: f32| to + (from - to) * left;
+                    let item = &mut now[row];
+                    (item.x, item.y) = (part(own.x, from.x), part(own.y, from.y));
+                    (item.width, item.height) = (part(own.w, from.w), part(own.h, from.h));
+                    item.scale = item.height / own.h;
+                };
+                goes(0, plate, button, 1.0 - way);
+                goes(2 + k, button, plate, 1.0 - way);
+                // (Its way says that it switched.)
+                now[2 + k].moves.lit = 0.0;
+                now.swap(0, COMES);
+            }
+        }
         self.telops.come(&mut now);
         for (row, item) in now.into_iter().enumerate() {
             match self.shown.row_data(row) {
@@ -1490,6 +1555,33 @@ fn doubled(i: &Item) -> bool {
 mod tests {
     use super::*;
     use nettai_battle::input::Keys;
+
+    /// A party's plates trade places from the frame both say so, and not as a party or a round is new.
+    #[test]
+    fn a_switch_trades_the_plates_places() {
+        let mut trade = Trade::default();
+        let ms = Duration::from_millis;
+        assert_eq!(trade.follow(Some(0), [1, 2], ms(0), true), None);
+        assert_eq!(trade.follow(Some(2), [1, 0], ms(100), true), Some((1, 0.0)));
+        assert_eq!(trade.follow(Some(2), [1, 0], ms(230), true), Some((1, 0.5)));
+        assert_eq!(trade.follow(Some(1), [2, 0], ms(240), true), Some((0, 0.0)), "another on its way");
+        assert_eq!(trade.follow(Some(1), [2, 0], ms(500), true), None);
+        assert_eq!(trade.follow(Some(0), [1, 2], ms(600), true), None, "all of them are new");
+        assert_eq!(trade.follow(Some(1), [0, 2], ms(700), false), None, "nothing moves");
+    }
+
+    /// A plate in another's place is within it, at its own side's end.
+    #[test]
+    fn a_plate_fits_in_anothers_place() {
+        let (plate, button) = (Place::new(64.0, 18.0, 230.0, 54.0), Place::new(181.0, 91.0, 113.0, 29.0));
+        for (own, to) in [(plate, button), (button, plate), (Place::new(12.0, 10.0, 188.0, 40.0), Place::new(12.0, 70.0, 86.0, 44.0)), (Place::new(12.0, 70.0, 86.0, 44.0), Place::new(12.0, 10.0, 188.0, 40.0))] {
+            for right in [false, true] {
+                let at = plate_in(own, to, right);
+                assert!(at.x >= to.x - 0.01 && at.right() <= to.right() + 0.01 && at.y >= to.y - 0.01 && at.bottom() <= to.bottom() + 0.01, "{own:?} in {to:?}: {at:?}");
+                assert!(if right { (at.right() - to.right()).abs() < 0.01 } else { at.x == to.x });
+            }
+        }
+    }
 
     /// A telop leaves once it is gone, and one in its place doesn't wait for it; with Reduce motion at once.
     #[test]
