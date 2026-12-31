@@ -2000,7 +2000,16 @@ component Gauge inherits Rectangle {
     in property <DeckItem> item;
     property <float> full: root.item.moves.full;
     property <color> filling: root.item.moves.last ? Theme.bad.mix(Theme.inset, 0.5) : Plates.gauge(root.item.tone);
-    background: Plates.ink;
+    // (Its border goes round its ends too: between the plates those are under the plates' own edges, as thick, so that it is
+    // whole where a plate is on its way and no thicker where it isn't.)
+    property <length> border: 1.5px;
+    property <length> end: root.item.joined ? 0px : root.border;
+    Rectangle {
+        x: root.end - root.border;
+        width: parent.width - 2 * self.x;
+        background: Plates.ink;
+    }
+
     // (Its speed is said as it changes: a tab drops from it, and arrows run along all of it in its filling's place.)
     if root.item.moves.told > 0: Rectangle {
         x: (parent.width - self.width) / 2;
@@ -2029,16 +2038,14 @@ component Gauge inherits Rectangle {
         }
     }
 
-    // (In a row of its own the border goes round its ends too.)
-    property <length> end: root.item.joined ? 0px : 1.5px;
     inside := Rectangle {
         // (Its end is an arrow, this deep.)
         property <length> point: self.height * 0.4;
         property <length> at: self.width * root.full;
         x: root.end;
-        y: 1.5px;
+        y: root.border;
         width: parent.width - 2 * root.end;
-        height: parent.height - 3px;
+        height: parent.height - 2 * root.border;
         clip: true;
         if root.item.moves.shown > 0: Rectangle {
             opacity: root.item.moves.shown * (1 - root.item.moves.told);
