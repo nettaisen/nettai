@@ -1251,8 +1251,8 @@ component Main inherits Rectangle {
     property <length> head: root.timed ? 27px : 0px;
     property <color> ink: root.lit || root.cuts ? Theme.action-ink : Theme.text;
     // (The next chip as a card of the hand's, larger: its key is under it, as theirs are.)
-    property <bool> card: root.next && root.width < 100px && root.height > 120px;
-    property <length> size: root.card ? 15px : 13px;
+    property <bool> card: root.next && root.height > 120px;
+    property <length> size: root.card ? 14px : 13px;
     // (What the key takes of its name's line.)
     property <length> key-room: key.width > 0 && !root.card ? key.width + 8px : 0px;
     // (Doubled by the navi's emotion, a light in that one's color about it.)
