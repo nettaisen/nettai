@@ -90,10 +90,10 @@ netplay and the games' content know nothing of it: two players can each have eit
   in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
-  up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up takes its
-  place at once and comes the same way, the same chip again too (`Telops::count`). It comes lit in its side's color, down
-  onto its place, with a ring going out from it, and leaves back up under its plate (120 ms; Reduce motion:
-  at once). A chip that dims the battle has the band of 2.0.1.
+  up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up comes
+  over it the same way, the same chip again too (`Telops::count`). It comes in from its side of the window, as the
+  dimming band does, lit in its side's color with a ring going out from it, and leaves back out there (120 ms; Reduce
+  motion: at once). A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
   say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, a slash goes out to each end of it, and it leaves
@@ -199,8 +199,8 @@ that is played into another's dimming.
   keep their size: they go out toward its side before the edge as far as its art can spare, and the edge cuts off what is left of them.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
-- **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is under its
-  user's plate as a telop is, with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
+- **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it comes in under
+  its user's plate from their side as a telop does, but with no light, with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
   the band does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom

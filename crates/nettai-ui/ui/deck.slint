@@ -1798,7 +1798,7 @@ component Slant inherits Path {
 // color, which goes to black as the plate's art does.
 component Telop inherits Rectangle {
     in property <DeckItem> item;
-    // (One that was cut in on is here till it attacks, and is no news: it comes with no light.)
+    // (One that was cut in on is here till it attacks, and is no news: it comes in with no light.)
     property <bool> waits: root.item.dim;
     property <color> side: BandColors.lit(root.item.on ? BandTone.theirs : BandTone.mine);
     // (With no second line the name has both.)
@@ -1807,12 +1807,10 @@ component Telop inherits Rectangle {
     property <bool> theirs: root.item.on;
     // (From its side: by the art, which is gone there.)
     property <length> words: art.width > 0 ? art.width : 14px;
-    // (It comes at once, all of it: lit in its side's color, down onto its place, and a ring goes out from it. Another
-    // chip's in its place comes as it did, the same chip's again too: its `value`.)
-    property <float> comes: root.item.moves.lit;
+    // (It comes lit in its side's color, in from its side of the window (its `dx`), and a ring goes out from it. Another
+    // chip's comes over it as it did, the same chip's again too: its `value`.)
+    property <float> comes: root.waits ? 0 : root.item.moves.lit;
     property <float> early: max(0, root.comes * 2 - 1);
-    x: 0;
-    y: -14px * root.early * root.early;
     ring := Rectangle {
         property <length> out: 34px * (1 - root.comes * root.comes);
         x: -self.out;

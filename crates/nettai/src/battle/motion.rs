@@ -182,8 +182,8 @@ impl Piece {
                 self.light.shine((none(), i.value + i32::from(ready) + if last { i.seconds * 100 } else { 0 }), false, SETTLE, at)
             }
             DeckKind::Switch | DeckKind::ChargedMove => self.light.shine((none(), i.picked), false, SETTLE, at),
-            // (One that was cut in on is here till it attacks, and is no news.)
-            DeckKind::Telop => self.light.shine((i.text.clone(), i.value), !i.dim, SET_PIECE, at),
+            // (One that was cut in on only comes in by it: the window doesn't light that.)
+            DeckKind::Telop => self.light.shine((i.text.clone(), i.value), true, SET_PIECE, at),
             DeckKind::CounterHit => self.light.shine((none(), i.on.into()), true, SET_PIECE, at),
             DeckKind::Me | DeckKind::Foe => {
                 let shine = self.light.shine((none(), i.fresh.into()), i.fresh, SET_PIECE, at);

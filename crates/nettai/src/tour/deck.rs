@@ -30,7 +30,7 @@ fn build(game: &str) -> (&'static str, &'static [(&'static str, &'static str)]) 
     }
     // (`NETTAI_TOUR_DECK=cuts`: navis that dim the battle, on both sides.)
     // (`NETTAI_TOUR_DECK=used`: the other player uses chips that don't dim the battle.)
-    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used") || counter().is_some() {
+    if std::env::var("NETTAI_TOUR_DECK").is_ok_and(|d| d == "used" || d == "telop_film") || counter().is_some() {
         return (if game == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" }, &[("cannon", "*")]);
     }
     // (`NETTAI_TOUR_DECK=anti_navi`: a navi chip into the other player's AntiNavi, `anti_navi_mine`: theirs into the
@@ -203,6 +203,35 @@ fn film_counter(add: &mut dyn FnMut(u64, Step), mine: bool) {
         }),
     );
     film(add, 40, move |player| told(player));
+}
+
+/// Film the other player's telops, whose Cannons are used one soon after another.
+fn film_telops(add: &mut dyn FnMut(u64, Step)) {
+    let up = |player: &nettai_frontend::Player| player.deck_items().iter().any(|i| i.kind == Kind::Telop(1));
+    add(
+        SETTLE,
+        Box::new(move |ui, app, _| {
+            ui.global::<Theme>().set_motion(true);
+            let mut app = app.borrow_mut();
+            let Some(b) = app.shell.battle.as_mut() else { return };
+            let player = &mut b.stage.player;
+            if let Some(live) = player.live_mut() {
+                live.set_opponent(Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst });
+            }
+            for at in 0..12_000 {
+                if up(player) {
+                    break;
+                }
+                let choosing = player.battle().round.mode != nettai_battle::battle::mode::FIGHTING;
+                player.tick(match at % 32 {
+                    0 | 1 if choosing => Keys::START,
+                    16 | 17 if choosing => Keys::A,
+                    _ => Keys::empty(),
+                });
+            }
+        }),
+    );
+    film(add, 260, |_| true);
 }
 
 /// Whether the tour's deck is `named`.
@@ -467,6 +496,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(9000, Box::new(|_, _, _| {}));
     if let Some(mine) = counter() {
         return film_counter(add, mine);
+    }
+    // (`NETTAI_TOUR_DECK=telop_film`: the other player's telops as they come, over each other too, and go. Filmed.)
+    if deck_is("telop_film") {
+        return film_telops(add);
     }
     let judge = std::env::var("NETTAI_TOUR_DECK").ok().and_then(|d| match d.as_str() {
         "judge" | "fade_out" => Some(Some(true)),
