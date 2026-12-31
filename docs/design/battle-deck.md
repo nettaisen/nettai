@@ -92,8 +92,8 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
   up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up comes
   over it the same way, the same chip again too (`Telops::count`). It sweeps in from its side of the window over
-  the dimming band's own time and easing (`bands::SWEEP`), behind a lit edge with its side's color streaming after it, and
-  leaves on the same way, fading (120 ms; Reduce motion: at once). A Program Advance has its card's picture, here and on
+  the dimming band's own time and easing (`bands::SWEEP`), its side's color streaming after it, lit white and with a ring going out from it, and
+  leaves by drifting a little on the same way as it fades (120 ms; Reduce motion: at once). A Program Advance has its card's picture, here and on
   the dimming band: those of the chips in its recipe side by side. A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
@@ -199,7 +199,7 @@ that is played into another's dimming.
   There are never more than two.
 - **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is there under
   its user's plate as a telop is (the band was over it: it doesn't slide in), with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, a `Kind::Telop` that is `dim`), and leaves as its own attack starts, as
-  the band does.
+  a telop does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom
   button, the hand and a chip that attacks after, all at once and back at once. The number under a navi stays, and by touch the buttons do.

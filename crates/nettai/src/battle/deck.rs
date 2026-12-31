@@ -420,18 +420,21 @@ impl Glides {
 /// How far a counter hit's plate goes as it leaves, in units (`CounterHit` in deck.slint comes as far).
 const COUNTER_GOES: f32 = 160.0;
 
+/// How far a telop drifts on as it leaves, in units.
+const TELOP_GOES: f32 = 56.0;
+
 /// How far a telop has come where its light is `lit`: over [`bands::SWEEP`], eased as what sweeps is.
 fn swept(lit: f32) -> f32 {
     bands::eased(Duration::ZERO, bands::SWEEP, super::motion::SET_PIECE.mul_f32(1.0 - lit.clamp(0.0, 1.0)), true)
 }
 
-/// How far a telop at `at` is from its side's end of the window (`k`: whose it is), where it comes from. It goes as far on.
+/// How far a telop at `at` is from its side's end of the window (`k`: whose it is), where it comes from.
 fn telop_way(k: u8, at: nettai_frontend::deck::Place, room: Room) -> f32 {
     if k == 0 { -at.right() } else { room.width - at.x }
 }
 
-/// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop on
-/// the way it came ([`telop_way`]), and a counter hit over [`bands::SWEEP`], on toward who was hit.
+/// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop
+/// a little on the way it came, and a counter hit over [`bands::SWEEP`], on toward who was hit.
 #[derive(Default)]
 struct Telops {
     up: [Option<(Item, Option<Duration>)>; 4],
@@ -747,7 +750,8 @@ impl DeckState {
             .iter()
             .zip(moved)
             .map(|(i, moved)| match i.kind {
-                Kind::Telop(k) => (i, (-telop_way(k, i.at, room) * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
+                // (On the way it came.)
+                Kind::Telop(k) => (i, (if k == 1 { -TELOP_GOES } else { TELOP_GOES } * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
                 // (On the way it came: from who landed it to who was hit.)
                 Kind::CounterHit(who) => (i, (if who == 1 { -COUNTER_GOES } else { COUNTER_GOES } * gone[2], 0.0, 1.0 - gone[2])),
                 Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
