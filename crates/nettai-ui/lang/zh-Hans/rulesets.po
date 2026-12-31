@@ -19,9 +19,6 @@ msgstr "预设无法更改。复制后即可作为自己的规则修改。"
 msgid "This is your opponent's choice. Duplicate it to make your own."
 msgstr "这是对手选择的规则。复制后即可作为自己的规则修改。"
 
-msgid "{} of {} allowed"
-msgstr "允许 {}/{}"
-
 msgid "One version"
 msgstr "单一版本"
 

@@ -2102,6 +2102,13 @@ Each is settled unless the user changes it.
     editor and the ruleset view and for all games". The Navi tab's grid, the Party tab's faces and a ruleset's page have them
     under a heading each, those of no version first (Both). EXE4's navis have their souls' versions, so a ruleset of one
     version per build holds them to it as it does EXE5's and EXE6's.
+129. **The ruleset's page has the editor's own widgets** (2026-12-31). The user: "why does the ruleset editor use
+    different widgets than the editor? where is the jump rail?" Its cards, sorts, direction, headings and rail are the
+    ones of the editor's tab for the same things, and its banned list has the lines a build is listed in. A banned
+    card is dimmed, with a red edge and BANNED across its picture (at its corner where it has none).
+130. **Navis, Crosses and souls in the game's order** (2026-12-31). The user: "you should order the crosses and souls in game
+    order", "same with the navis". Under each version, everywhere they are listed: navis by the game's numbers of them
+    (`Kit::navi_number`), forms as MegaMan's lists have them.
 
 ## 3. Chosen where the user gave no answer
 

@@ -19,9 +19,6 @@ msgstr "內建規則無法變更。複製後即可成為你自己的規則。"
 msgid "This is your opponent's choice. Duplicate it to make your own."
 msgstr "這是對手選擇的規則。複製後即可成為你自己的規則。"
 
-msgid "{} of {} allowed"
-msgstr "可用 {}/{}"
-
 msgid "One version"
 msgstr "單一版本"
 

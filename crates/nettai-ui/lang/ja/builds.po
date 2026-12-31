@@ -116,10 +116,6 @@ msgstr "タブ"
 msgid "Choose"
 msgstr "選ぶ"
 
-msgid "{n} navi"
-msgid_plural "{n} navis"
-msgstr[0] "ナビ {n}体"
-
 msgid "Element"
 msgstr "属性"
 

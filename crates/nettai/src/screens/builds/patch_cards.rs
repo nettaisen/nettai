@@ -70,12 +70,12 @@ const SEARCH_LENGTH: usize = 24;
 /// The sorts, in the order the library's select lists them (`PatchCardsWords.sorts`): the number, the name, the MB
 /// (in a game with slots, the slot).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Sort {
+pub(crate) enum Sort {
     Number,
     Name,
     Cost,
 }
-const SORTS: [Sort; 3] = [Sort::Number, Sort::Name, Sort::Cost];
+pub(crate) const SORTS: [Sort; 3] = [Sort::Number, Sort::Name, Sort::Cost];
 
 /// Choose `variant` for card `h` in the side's list (none: it has none to choose): whether it took.
 fn with_variant(content: &Content, side: &mut nettai_match::Side, h: EntryHandle, variant: Option<&str>) -> bool {
@@ -86,7 +86,7 @@ fn with_variant(content: &Content, side: &mut nettai_match::Side, h: EntryHandle
 }
 
 /// Card `card` as a ruleset holds it back.
-fn item((h, variant): &Card) -> nettai_match::ruleset::Item {
+pub(crate) fn item((h, variant): &Card) -> nettai_match::ruleset::Item {
     nettai_match::ruleset::Item { def: h.0, variant: variant.clone() }
 }
 
@@ -161,6 +161,105 @@ fn room_of(content: &Content, name: &str) -> usize {
     }
 }
 
+/// Have `kit`'s cards' pictures made at the display's density as they are shown, those of `cards` ready ahead, in order.
+pub(crate) fn connect(shell: &Shell, kit: Rc<crate::builds::Kit>, cards: impl Iterator<Item = EntryHandle>) {
+    let factor = shell.scale.os * shell.scale.unit;
+    let mut all: Vec<u8> = Vec::new();
+    for n in cards.filter_map(|h| kit.card_number(kit.content().defs.entry(h).id())) {
+        if !all.contains(&n) {
+            all.push(n);
+        }
+    }
+    let ui = shell.ui();
+    let view = ui.global::<PatchCardsView>();
+    view.set_pictured(kit.pictures.has_patch_cards());
+    view.on_picture(move |card, width, _| {
+        let width = (width * factor).round().max(1.0) as u32;
+        kit.pictures.want_patch_cards(&all, width);
+        u8::try_from(card).ok().and_then(|n| kit.pictures.patch_card(n, width)).unwrap_or_default()
+    });
+}
+
+/// `cards`, in the library's order, sorted (that order kept among equals), and their groups by that sort: a card's cost is
+/// its slot in a game whose cards have one each, else its MB as `budget` has it.
+pub(crate) fn listed(words: &crate::builds::words::Words, budget: Option<&Budget>, mut cards: Vec<Card>, sort: Sort, descending: bool) -> (Vec<Card>, Headings) {
+    let content = words.names.content;
+    let slots = words.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
+    match sort {
+        // (The library's order is the cards' numbers'.)
+        Sort::Number => {}
+        Sort::Name => cards.sort_by_cached_key(|c| words.names.entry(c.0).to_lowercase()),
+        Sort::Cost => cards.sort_by_cached_key(|&(h, _)| match (slots, budget) {
+            (Some(s), _) => s.own(content, h).map_or(u32::MAX, |n| n as u32),
+            (_, Some(b)) => b.cost_of(content, h),
+            _ => 0,
+        }),
+    }
+    if descending {
+        cards.reverse();
+    }
+    let group = |(h, _): &Card| match sort {
+        Sort::Number => folder::named(match words.kit.card_number(content.defs.entry(*h).id()) {
+            Some(n) => {
+                let from = n as i32 / 10 * 10;
+                Group { key: from, title: format!("{:03}–{:03}", from.max(1), from + 9), short: from.max(1).to_string() }
+            }
+            None => Group { key: -1, title: "–".into(), short: "–".into() },
+        }),
+        Sort::Name => folder::named(Group::of_name(&words.names.entry(*h))),
+        Sort::Cost => folder::named(match (slots, budget) {
+            (Some(s), _) => {
+                let slot = s.own(content, *h);
+                let name = slot.and_then(|n| s.name(n)).unwrap_or("–").to_string();
+                Group { key: slot.map_or(-1, |n| n as i32), title: name.clone(), short: name }
+            }
+            (_, Some(b)) => Group::of_megabytes(b.cost_of(content, *h) as i32),
+            _ => Group::of_megabytes(0),
+        }),
+    };
+    let headings = Headings::of(cards.iter().map(group), false);
+    (cards, headings)
+}
+
+/// A card as a row shows it (none: an empty row or slot).
+pub(crate) fn row_of(words: &crate::builds::words::Words, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> PatchCardRow {
+    let content = words.names.content;
+    let slots = words.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
+    let slot_name = |n: usize| slots.and_then(|s| s.name(n)).unwrap_or_default().to_string();
+    let Some(card) = card else { return PatchCardRow { slot: slot.map(slot_name).unwrap_or_default().into(), ..Default::default() } };
+    let h = card.0;
+    let own = slots.and_then(|s| s.own(content, h));
+    PatchCardRow {
+        there: true,
+        // (As its game shows it: `074`.)
+        number: words.kit.card_number(content.defs.entry(h).id()).map(|n| format!("{n:03}")).unwrap_or_default().into(),
+        // (Its variant's version is its mark, after the card's own name: the strip says both in words.)
+        name: words.names.entry(h).into(),
+        version: words.kit.version_tag_of(words.names, Registry::Entry, &item(card)),
+        megabytes: budget.map(|b| words.ui.global::<BuildWords>().invoke_megabytes(b.cost_of(content, h) as i32)).unwrap_or_default(),
+        slot: slot.or(own).map(slot_name).unwrap_or_default().into(),
+        ..Default::default()
+    }
+}
+
+/// Cards as the page shows them: what the list says of each, its number, and what it does.
+pub(crate) fn printed(words: &crate::builds::words::Words, cards: impl Iterator<Item = (Option<Card>, PatchCardRow)>) -> ModelRc<PatchCardRow> {
+    let content = words.names.content;
+    let named = cards::named_by(words.kit);
+    let all = cards.map(|(card, row)| {
+        let Some((h, variant)) = card else { return PatchCardRow { card: -1, ..row } };
+        let lines = cards::lines(words.names, h, variant.as_deref(), &named).unwrap_or_default();
+        let of = |bug: bool| ModelRc::new(VecModel::from_iter(lines.iter().filter(|l| l.bug == bug).map(|l| SharedString::from(l.text.as_str()))));
+        PatchCardRow { card: words.kit.card_number(content.defs.entry(h).id()).map_or(-1, i32::from), effects: of(false), bugs: of(true), ..row }
+    });
+    ModelRc::new(VecModel::from_iter(all))
+}
+
+/// The cards' list's budget in a build of `side`, checked (`checked`).
+pub(crate) fn budget_of(checked: &mut Checked, content: &std::sync::Arc<Content>, side: &nettai_match::Side) -> Option<Budget> {
+    checked.overview(content, side).and_then(|o| o.budget(FIELD).cloned())
+}
+
 impl PatchCards {
     /// The cards' collection and the library, read the first time.
     fn read(&mut self, draft: &Draft) {
@@ -184,24 +283,10 @@ impl PatchCards {
         let kit = draft.kit.clone();
         self.art = Some((kit.clone(), factor));
         self.arts += 1;
-        let content = draft.content();
-        let number = |h: &EntryHandle| draft.kit.card_number(content.defs.entry(*h).id());
         // (The build's first, then the library's: what is seen first.)
-        let mut all: Vec<u8> = Vec::new();
-        for n in PatchCards::installed(draft).iter().flatten().map(|c| &c.0).chain(&self.cards).filter_map(number) {
-            if !all.contains(&n) {
-                all.push(n);
-            }
-        }
-        let ui = shell.ui();
-        let view = ui.global::<PatchCardsView>();
-        view.set_pictured(kit.pictures.has_patch_cards());
-        view.on_picture(move |card, width, _| {
-            let width = (width * factor).round().max(1.0) as u32;
-            kit.pictures.want_patch_cards(&all, width);
-            u8::try_from(card).ok().and_then(|n| kit.pictures.patch_card(n, width)).unwrap_or_default()
-        });
-        view.set_art(self.arts);
+        let installed = PatchCards::installed(draft);
+        connect(shell, kit, installed.iter().flatten().map(|c| c.0).chain(self.cards.iter().copied()));
+        shell.ui().global::<PatchCardsView>().set_art(self.arts);
     }
 
     /// The game's cards go in slots (EXE4's).
@@ -220,112 +305,19 @@ impl PatchCards {
         out
     }
 
-    /// The card's number as its game shows it (`074`).
-    fn number(&self, draft: &Draft, h: EntryHandle) -> String {
-        let id = draft.content().defs.entry(h).id();
-        draft.kit.card_number(id).map(|n| format!("{n:03}")).unwrap_or_default()
-    }
-
     /// The library's rows, as sorted and searched.
     fn list(&mut self, shell: &Shell, draft: &Draft, budget: Option<&Budget>) {
         let content = draft.content();
-        let slots = draft.kit.builds.slots.clone();
         let wanted = self.search.to_lowercase();
-        let rows: Vec<Card> = draft.with_words(shell, |words| {
-            let mut found: Vec<(String, u32, Card)> = self
-                .cards
-                .iter()
-                .filter_map(|&h| {
-                    let name = words.names.entry(h);
-                    words.names.entry_found(h, &wanted).then(|| {
-                        let cost = match (&slots, budget) {
-                            (Some(s), _) if s.field == FIELD => s.own(content, h).map_or(u32::MAX, |n| n as u32),
-                            (_, Some(b)) => b.cost_of(content, h),
-                            _ => 0,
-                        };
-                        // (Each of its variants, in their order; a card without, itself.)
-                        let variants = nettai_match::ruleset::variants_of(content, Registry::Entry, h.0);
-                        let variants: Vec<Option<String>> = if variants.is_empty() { vec![None] } else { variants.into_iter().map(Some).collect() };
-                        variants.into_iter().map(move |v| (name.clone(), cost, (h, v))).collect::<Vec<_>>()
-                    })
-                })
-                .flatten()
-                .collect();
-            // (The library's order is the cards' numbers': a sort by name or cost keeps it among equals.)
-            match SORTS[self.sort.min(SORTS.len() - 1)] {
-                Sort::Number => {}
-                Sort::Name => found.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase())),
-                Sort::Cost => found.sort_by_key(|f| f.1),
-            }
-            if self.descending {
-                found.reverse();
-            }
-            found.into_iter().map(|f| f.2).collect()
-        });
-        self.rows = rows;
-        let sort = SORTS[self.sort.min(SORTS.len() - 1)];
-        let own = slots.as_ref().filter(|s| s.field == FIELD);
-        self.headings = draft.with_words(shell, |words| {
-            let group = |(h, _): &Card| match sort {
-                Sort::Number => folder::named(match draft.kit.card_number(content.defs.entry(*h).id()) {
-                    Some(n) => {
-                        let from = n as i32 / 10 * 10;
-                        Group { key: from, title: format!("{:03}–{:03}", from.max(1), from + 9), short: from.max(1).to_string() }
-                    }
-                    None => Group { key: -1, title: "–".into(), short: "–".into() },
-                }),
-                Sort::Name => folder::named(Group::of_name(&words.names.entry(*h))),
-                Sort::Cost => folder::named(match (own, budget) {
-                    (Some(s), _) => {
-                        let slot = s.own(content, *h);
-                        let name = slot.and_then(|n| s.name(n)).unwrap_or("–").to_string();
-                        Group { key: slot.map_or(-1, |n| n as i32), title: name.clone(), short: name }
-                    }
-                    (_, Some(b)) => Group::of_megabytes(b.cost_of(content, *h) as i32),
-                    _ => Group::of_megabytes(0),
-                }),
-            };
-            Headings::of(self.rows.iter().map(group), false)
-        });
-    }
-
-    /// A card as a row shows it (none: an empty row or slot).
-    fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> PatchCardRow {
-        let content = draft.content();
-        let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
-        let slot_name = |n: usize| slots.and_then(|s| s.name(n)).unwrap_or_default().to_string();
-        let ui = shell.ui();
-        let say = ui.global::<BuildWords>();
-        let Some(card) = card else { return PatchCardRow { slot: slot.map(slot_name).unwrap_or_default().into(), ..Default::default() } };
-        let h = card.0;
-        draft.with_words(shell, |words| {
-            let own = slots.and_then(|s| s.own(content, h));
-            PatchCardRow {
-                there: true,
-                number: self.number(draft, h).into(),
-                // (Its variant's version is its mark, after the card's own name: the strip says both in words.)
-                name: words.names.entry(h).into(),
-                version: words.kit.version_tag_of(words.names, Registry::Entry, &item(card)),
-                megabytes: budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32)).unwrap_or_default(),
-                slot: slot.or(own).map(slot_name).unwrap_or_default().into(),
-                ..Default::default()
-            }
-        })
-    }
-
-    /// Cards as the page shows them: what the list says of each, its number, and what it does.
-    fn printed(shell: &Shell, draft: &Draft, cards: impl Iterator<Item = (Option<Card>, PatchCardRow)>) -> ModelRc<PatchCardRow> {
-        let content = draft.content();
-        draft.with_words(shell, |words| {
-            let named = cards::named_by(words.kit);
-            let all = cards.map(|(card, row)| {
-                let Some((h, variant)) = card else { return PatchCardRow { card: -1, ..row } };
-                let lines = cards::lines(words.names, h, variant.as_deref(), &named).unwrap_or_default();
-                let of = |bug: bool| ModelRc::new(VecModel::from_iter(lines.iter().filter(|l| l.bug == bug).map(|l| SharedString::from(l.text.as_str()))));
-                PatchCardRow { card: words.kit.card_number(content.defs.entry(h).id()).map_or(-1, i32::from), effects: of(false), bugs: of(true), ..row }
+        (self.rows, self.headings) = draft.with_words(shell, |words| {
+            // (Each of a card's variants, in their order; a card without, itself.)
+            let found = self.cards.iter().filter(|&&h| words.names.entry_found(h, &wanted)).flat_map(|&h| {
+                let variants = nettai_match::ruleset::variants_of(content, Registry::Entry, h.0);
+                let variants: Vec<Option<String>> = if variants.is_empty() { vec![None] } else { variants.into_iter().map(Some).collect() };
+                variants.into_iter().map(move |v| (h, v))
             });
-            ModelRc::new(VecModel::from_iter(all))
-        })
+            listed(words, budget, found.collect(), SORTS[self.sort.min(SORTS.len() - 1)], self.descending)
+        });
     }
 
     /// The build's problems with its card at `i` of `installed` (none: an empty slot), the ruleset's among them (a card
@@ -356,7 +348,7 @@ impl PatchCards {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let mut row = self.row_of(shell, draft, c.as_ref(), slotted.then_some(i), budget);
+                let mut row = draft.with_words(shell, |words| row_of(words, c.as_ref(), slotted.then_some(i), budget));
                 row.bad |= !PatchCards::problems(draft, &installed, i).is_empty();
                 row
             })
@@ -364,7 +356,7 @@ impl PatchCards {
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
         let cards = installed.iter().flatten().count() as i32;
-        view.set_installed(PatchCards::printed(shell, draft, installed.iter().cloned().zip(rows)));
+        view.set_installed(draft.with_words(shell, |words| printed(words, installed.iter().cloned().zip(rows))));
         view.set_slot(self.slot.min(installed.len().saturating_sub(1)) as i32);
         view.set_counts(PatchCardCounts {
             cards,
@@ -398,7 +390,7 @@ impl PatchCards {
             .iter()
             .map(|card| {
                 let h = card.0;
-                let mut row = self.row_of(shell, draft, Some(card), None, budget);
+                let mut row = draft.with_words(shell, |words| row_of(words, Some(card), None, budget));
                 let is_in = held.contains(&Some(card.clone()));
                 // (Its card in, of another variant: putting this one in chooses it, nothing refuses it.)
                 let other = !is_in && held.iter().flatten().any(|c| c.0 == h);
@@ -425,7 +417,7 @@ impl PatchCards {
             .collect();
         let ui = shell.ui();
         let view = ui.global::<PatchCardsView>();
-        view.set_rows(PatchCards::printed(shell, draft, self.rows.iter().cloned().map(Some).zip(rows)));
+        view.set_rows(draft.with_words(shell, |words| printed(words, self.rows.iter().cloned().map(Some).zip(rows))));
         folder::show_headings!(view, self.headings);
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
@@ -484,7 +476,7 @@ impl PatchCards {
     fn budget(draft: &mut Draft) -> Option<Budget> {
         let content = draft.content().clone();
         let side = draft.side().clone();
-        draft.checked.overview(&content, &side).and_then(|o| o.budget(FIELD).cloned())
+        budget_of(&mut draft.checked, &content, &side)
     }
 
     /// The build's cards changed (or the library's order, or the search): everything shown anew.

@@ -135,13 +135,13 @@ fn head_at(slots: &[Slot], row: usize) -> Option<usize> {
 }
 
 /// What program `h` does: its effects in text table `table`'s words, for a line that lists them (`I18n.join`).
-fn effect_of(names: &crate::games::Names, h: EntryHandle, table: &str) -> ModelRc<slint::SharedString> {
+pub(crate) fn effect_of(names: &crate::games::Names, h: EntryHandle, table: &str) -> ModelRc<slint::SharedString> {
     let named: crate::builds::cards::Named = &|_, _| None;
     crate::builds::overview::items(crate::builds::cards::lines_in(names, h, table, named).unwrap_or_default().into_iter().map(|l| l.text))
 }
 
 /// A program's row: its name, its slots as budget `b` costs them, its color.
-fn program_row(words: &crate::builds::words::Words, content: &Content, h: EntryHandle, b: Option<&Budget>) -> PartyRow {
+pub(crate) fn program_row(words: &crate::builds::words::Words, content: &Content, h: EntryHandle, b: Option<&Budget>) -> PartyRow {
     PartyRow { name: words.names.entry(h).into(), blocks: b.map_or(0, |b| b.cost_of(content, h)) as i32, tone: tone(content, h), ..Default::default() }
 }
 
@@ -196,12 +196,45 @@ const SEARCH_LENGTH: usize = 24;
 /// The library's sorts, in the order its select lists them (`PartyView.sorts`): the game's order,
 /// the name, the slots.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Sort {
+pub(crate) enum Sort {
     Library,
     Name,
     Blocks,
 }
-const SORTS: [Sort; 3] = [Sort::Library, Sort::Name, Sort::Blocks];
+pub(crate) const SORTS: [Sort; 3] = [Sort::Library, Sort::Name, Sort::Blocks];
+
+/// `programs`, in the game's order, sorted (that order kept among equals), and their groups by that sort: their slots as
+/// budget `costing` costs them.
+pub(crate) fn listed(words: &crate::builds::words::Words, own: &PartyWords, costing: Option<&Budget>, programs: Vec<EntryHandle>, sort: Sort, descending: bool) -> (Vec<EntryHandle>, Headings) {
+    let cost = |h| costing.map_or(0, |b| b.cost_of(words.names.content, h));
+    let mut found: Vec<(String, u32, EntryHandle)> = programs.into_iter().map(|h| (words.names.entry(h).to_lowercase(), cost(h), h)).collect();
+    match sort {
+        Sort::Library => {}
+        Sort::Name => found.sort_by(|a, b| a.0.cmp(&b.0)),
+        Sort::Blocks => found.sort_by_key(|f| f.1),
+    }
+    if descending {
+        found.reverse();
+    }
+    let group = |(name, slots, _): &(String, u32, EntryHandle)| match sort {
+        Sort::Library => (0, FolderGroup::default()),
+        Sort::Name => folder::named(Group::of_name(name)),
+        Sort::Blocks => (*slots as i32, FolderGroup { title: own.invoke_slots(*slots as i32), short: slots.to_string().into(), ..Default::default() }),
+    };
+    let headings = Headings::of(found.iter().map(group), false);
+    (found.into_iter().map(|f| f.2).collect(), headings)
+}
+
+/// A budget to cost the programs by, for a build of `side`: a check's of it with `navi` its one partner.
+pub(crate) fn costing_of(content: &std::sync::Arc<Content>, game: &str, mut side: nettai_match::Side, shape: &Shape, navi: NaviHandle) -> Option<Budget> {
+    write(content, &mut side, shape, &[Partner { navi: Some(navi), programs: Vec::new() }]).then_some(())?;
+    Checked::of(content, game, &side).overview(content, &side)?.budget_of(FIELD, 0).cloned()
+}
+
+/// The text table of the effects of `shape`'s programs, their collection's own (`<collection>_effects`).
+pub(crate) fn effects_table(shape: &Shape) -> String {
+    format!("{}_effects", shape.collection)
+}
 
 /// How the programs are listed: what their search holds, its sort (by its place in the sorts) and direction.
 #[derive(Clone, Default)]
@@ -378,7 +411,7 @@ impl Party {
         let content = draft.content();
         let slot = self.marked().for_program();
         let budget = slot.partner().and_then(|i| budgets.get(i).cloned().flatten());
-        let table = self.effects_table();
+        let table = self.shape.as_ref().map(effects_table).unwrap_or_default();
         self.shown_programs
             .iter()
             .map(|&h| PartyRow {
@@ -414,52 +447,32 @@ impl Party {
             return;
         }
         self.costing = budgets.iter().flatten().next().cloned().or_else(|| {
-            let shape = self.shape.clone()?;
-            let n = *self.navis.first()?;
-            let content = draft.content().clone();
-            let mut side = draft.side().clone();
-            write(&content, &mut side, &shape, &[Partner { navi: Some(n), programs: Vec::new() }]).then_some(())?;
-            Checked::of(&content, &draft.kit.game, &side).overview(&content, &side)?.budget_of(FIELD, 0).cloned()
+            costing_of(draft.content(), &draft.kit.game, draft.side().clone(), self.shape.as_ref()?, *self.navis.first()?)
         });
     }
 
-    /// The navis offered, in their versions' order (the builds data's groups, in their order; those of none first).
+    /// The navis offered, in their versions' order (the builds data's groups, in their order; those of none first),
+    /// each version's in the game's.
     fn offered(&self, draft: &Draft) -> Vec<NaviHandle> {
         let content = draft.content();
         let kit = &draft.kit;
         let own = draft.side().navi(content);
         let mut offered: Vec<NaviHandle> = nettai_match::navis(content, &kit.game).into_iter().filter(|&n| n != own).collect();
-        offered.sort_by_key(|&n| kit.version_rank(Registry::Navi, &Item::of(n.0)));
+        offered.sort_by_key(|&n| (kit.version_rank(Registry::Navi, &Item::of(n.0)), kit.navi_number(n)));
         offered
     }
 
     /// The library's programs, as searched (a name that holds what was typed) and sorted (the game's order kept among
     /// equals).
     fn list(&mut self, shell: &Shell, draft: &Draft) {
-        let content = draft.content();
         let Listing { search, sort, descending } = self.listing.clone();
         let search = search.to_lowercase();
-        let mut found: Vec<(String, u32, EntryHandle)> = draft.with_words(shell, |words| {
-            let cost = |h| self.costing.as_ref().map_or(0, |b| b.cost_of(content, h));
-            self.library.iter().filter(|&&h| words.names.entry_found(h, &search)).map(|&h| (words.names.entry(h).to_lowercase(), cost(h), h)).collect()
-        });
-        match SORTS[sort.min(SORTS.len() - 1)] {
-            Sort::Library => {}
-            Sort::Name => found.sort_by(|a, b| a.0.cmp(&b.0)),
-            Sort::Blocks => found.sort_by_key(|f| f.1),
-        }
-        if descending {
-            found.reverse();
-        }
         let ui = shell.ui();
         let own = ui.global::<PartyWords>();
-        let group = |(name, slots, _): &(String, u32, EntryHandle)| match SORTS[sort.min(SORTS.len() - 1)] {
-            Sort::Library => (0, FolderGroup::default()),
-            Sort::Name => folder::named(Group::of_name(name)),
-            Sort::Blocks => (*slots as i32, FolderGroup { title: own.invoke_slots(*slots as i32), short: slots.to_string().into(), ..Default::default() }),
-        };
-        self.headings = Headings::of(found.iter().map(group), false);
-        self.shown_programs = found.into_iter().map(|f| f.2).collect();
+        (self.shown_programs, self.headings) = draft.with_words(shell, |words| {
+            let found = self.library.iter().copied().filter(|&h| words.names.entry_found(h, &search)).collect();
+            listed(words, &own, self.costing.as_ref(), found, SORTS[sort.min(SORTS.len() - 1)], descending)
+        });
     }
 
     /// Slot row `row` is the marked one, the library for its partner. The library's rows change in place where they are as
@@ -613,11 +626,6 @@ impl Party {
     /// The row of slot `slot`, if PARTY shows it.
     fn row_of(&self, slot: Slot) -> Option<usize> {
         self.slots.iter().position(|&s| s == slot)
-    }
-
-    /// The collection's own text table of its programs' effects (`<collection>_effects`).
-    fn effects_table(&self) -> String {
-        format!("{}_effects", self.shape.as_ref().map_or("", |s| s.collection.as_str()))
     }
 
     /// A navi's facts as the build would field it, and alone (no programs; kept, a navi once): a partner's its own,

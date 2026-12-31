@@ -72,7 +72,7 @@ impl ControlExt for Control {
             C::Programs | C::ProgramsClose | C::ProgramsDirection | C::ProgramsSearch | C::ProgramsSort => Part::Programs,
             C::Queue | C::QueueClear | C::QueueClose | C::WatchQueue => Part::Queue,
             C::ResultGo => Part::Result,
-            C::RulesAll | C::RulesBans | C::RulesCategory | C::RulesDuplicate | C::RulesItems | C::RulesItemsAll | C::RulesItemsNone | C::RulesLimitsNumber | C::RulesLimitsReset | C::RulesMenu | C::RulesName | C::RulesNone | C::RulesPair | C::RulesPairKeys | C::RulesPart | C::RulesSearch | C::RulesSet | C::RulesTab | C::RulesVersions => Part::Rules,
+            C::RulesAll | C::RulesBans | C::RulesCategory | C::RulesDirection | C::RulesDuplicate | C::RulesItems | C::RulesItemsAll | C::RulesItemsNone | C::RulesJump | C::RulesLimitsNumber | C::RulesLimitsReset | C::RulesMenu | C::RulesName | C::RulesNone | C::RulesPair | C::RulesPairKeys | C::RulesPart | C::RulesSearch | C::RulesSet | C::RulesSort | C::RulesTab | C::RulesVersions => Part::Rules,
             C::SetPage | C::SetAbout | C::SetBinding | C::SetDelay | C::SetEffects | C::SetFolder | C::SetFullscreen | C::SetLanguage | C::SetMotion | C::SetMusic | C::SetName | C::SetPicture | C::SetStyle | C::SetPointer | C::SetReset | C::SetUiScale | C::SetUpdates => Part::Set,
             C::SheetClose | C::SheetNavi | C::SheetText => Part::Sheet,
             C::SourceChoose => Part::Source,

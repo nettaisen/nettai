@@ -36,15 +36,13 @@ use crate::screens::builds::folder::{self, Headings};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use nettai_battle::Content;
-use nettai_battle::content::ChipCode;
-use nettai_battle::custom::FolderChip;
 use nettai_content_api::ChipHandle;
 use nettai_match::build::{self, ChipInfo, Sort};
 use nettai_ui::{AutoBattleView, AutoBattleWords, BuildWords, ChipDetail, EditorTab, FolderCard, PlaceBox, PlaceList};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// The sorts, in the order the library's select lists them (`AutoBattleWords.sorts`).
-const SORTS: [Sort; 5] = [Sort::Library, Sort::Name, Sort::Mb, Sort::Element, Sort::Attack];
+pub(crate) const SORTS: [Sort; 5] = [Sort::Library, Sort::Name, Sort::Mb, Sort::Element, Sort::Attack];
 
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = 24;
@@ -190,35 +188,17 @@ impl AutoBattle {
             self.chips = chips
                 .unwrap_or_default()
                 .into_iter()
-                .map(|mut c: ChipInfo| {
-                    c.codes.truncate(1);
-                    if c.codes.is_empty() {
-                        c.codes.push(ChipCode::ASTERISK);
-                    }
-                    c
-                })
+                .map(folder::one_row)
                 .collect();
             self.chips_for = (!self.chips.is_empty()).then_some(holds);
             self.row = 0;
         }
         let wanted = self.search.to_lowercase();
-        self.rows = draft.with_words(shell, |words| {
-            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| words.names.chip_found(c.chip, &wanted)).cloned().collect();
-            build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip_short(chip)).into_iter().map(|c| c.id).collect()
-        });
-        // (Each class once, as the folder's library has them.)
-        if SORTS.get(self.sort) == Some(&Sort::Library) {
-            match self.descending {
-                true => self.rows.sort_by_key(|&chip| std::cmp::Reverse(folder::class_rank(&content, chip))),
-                false => self.rows.sort_by_key(|&chip| folder::class_rank(&content, chip)),
-            }
-        }
         let ui = shell.ui();
         let say = ui.global::<BuildWords>();
-        let sort = SORTS[self.sort.min(SORTS.len() - 1)];
-        self.headings = draft.with_words(shell, |words| {
-            let group = |&id: &ChipHandle| folder::chip_group(words, &say, sort, FolderChip { id, code: ChipCode::ASTERISK });
-            Headings::of(self.rows.iter().map(group), sort == Sort::Library)
+        (self.rows, self.headings) = draft.with_words(shell, |words| {
+            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| words.names.chip_found(c.chip, &wanted)).cloned().collect();
+            folder::listed(words, &say, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending)
         });
     }
 

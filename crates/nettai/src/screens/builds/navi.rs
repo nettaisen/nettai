@@ -120,6 +120,18 @@ fn whose(art: &str) -> Option<Whose<'_>> {
     }
 }
 
+/// The card of navi or form `item` of `registry`, as the page has a navi's: its name, and its art, or the game's face of it.
+pub(crate) fn plain_card(shell: &Shell, words: &crate::builds::words::Words, registry: Registry, item: &Item) -> NaviCard {
+    let (kit, content) = (words.kit, words.names.content);
+    let local = nettai_content_api::keys::local;
+    let (whose, face) = match registry {
+        Registry::Form => (Whose::Form(local(&content.defs.form(FormHandle(item.def)).key)), kit.pictures.face(FormHandle(item.def), None)),
+        _ => (Whose::Navi(local(&content.defs.navi(NaviHandle(item.def)).key)), kit.pictures.navi(NaviHandle(item.def), None)),
+    };
+    let art = shell.redrawn_chips().filter(|_| kit.pictures.has_portrait(whose)).map(|_| art_name(whose)).unwrap_or_default();
+    NaviCard { name: words.names.def(registry, item.def).into(), face, art: art.into(), ..Default::default() }
+}
+
 /// What the page calls the collection's art of navi `navi` by; empty: it has none, or the game's faces are shown.
 pub(super) fn art_of(shell: &Shell, kit: &crate::builds::Kit, navi: NaviHandle) -> String {
     let whose = Whose::Navi(nettai_content_api::keys::local(&kit.content().defs.navi(navi).key));
@@ -137,7 +149,7 @@ fn with_partners(shell: &Shell, draft: &Draft, front: String) -> String {
 }
 
 /// The art the page calls `art`, `[width, height, slant, corner]` in units of `pixels` display pixels each.
-pub(super) fn draw(kit: &crate::builds::Kit, art: &str, place: [f32; 4], faint: bool, pixels: f32) -> slint::Image {
+pub(crate) fn draw(kit: &crate::builds::Kit, art: &str, place: [f32; 4], faint: bool, pixels: f32) -> slint::Image {
     let [width, height, slant, corner] = place.map(|units| (units * pixels).round().max(0.0) as u32);
     let shape = Shape { width, height, slant, corner, faint };
     let (art, behind) = art.split_once('+').map_or((art, None), |(front, behind)| (front, Some(behind)));
@@ -162,12 +174,11 @@ impl Navi {
         content.defs.fact_name(PlayerFact::Navi).map(str::to_string).into_iter().collect()
     }
 
-    /// The grid's cards (by version, those of none first, the game's own navi before the others: the content states no
-    /// order of the others, which are by their keys), a choice offered as navis by its presets.
+    /// The grid's cards (by version, those of none first, each version's in the game's order: `Kit::navi_number`), a choice offered as navis by its presets.
     fn cards(draft: &Draft) -> Vec<Card> {
         let (content, builds) = (draft.content(), &draft.kit.builds);
         let mut navis = nettai_match::navis(content, &draft.kit.game);
-        navis.sort_by_key(|&n| !content.navi(n).changes_form());
+        navis.sort_by_key(|&n| draft.kit.navi_number(n));
         let mut cards: Vec<Card> = navis
             .into_iter()
             .flat_map(|navi| match builds.choices.iter().position(|c| c.cards && c.navi() == Some(navi)) {

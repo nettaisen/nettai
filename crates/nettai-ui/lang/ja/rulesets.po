@@ -18,9 +18,6 @@ msgstr "プリセットは変更できません。複製すると自分のルー
 msgid "This is your opponent's choice. Duplicate it to make your own."
 msgstr "対戦相手が選んだルールです。複製すると自分のルールにできます。"
 
-msgid "{} of {} allowed"
-msgstr "{}/{} 使用可"
-
 msgid "One version"
 msgstr "1バージョンのみ"
 

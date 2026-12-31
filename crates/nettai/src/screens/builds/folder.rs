@@ -32,6 +32,7 @@ use crate::nav::Key;
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
+use nettai_battle::content::ChipCode;
 use nettai_battle::Content;
 use nettai_battle::content::strings::Strings;
 use nettai_battle::content::{ChipFlags, PlayerFact};
@@ -144,7 +145,7 @@ fn unplaced<'d>(draft: &'d Draft, fields: &[String], folder: &Chips) -> Vec<&'d 
 }
 
 /// A chip as a card shows it, in no code; at its foot its damage, or with `by_mb` its MB.
-pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHandle, by_mb: bool) -> FolderCard {
+pub(crate) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHandle, by_mb: bool) -> FolderCard {
     let record = words.names.content.chip(chip);
     FolderCard {
         chip: chip.0 as i32,
@@ -165,7 +166,7 @@ pub(super) fn chip_card(words: &Words, say: &nettai_ui::BuildWords, chip: ChipHa
 /// A list's groups by its sort (`FolderView.groups` and the like): each one's heading and first row. A list of one group,
 /// or of more than can be told apart, has none.
 #[derive(Default)]
-pub(super) struct Headings {
+pub(crate) struct Headings {
     pub groups: Vec<FolderGroup>,
     pub starts: Vec<i32>,
     /// The rail has a word for each.
@@ -223,7 +224,7 @@ macro_rules! show_headings {
         view.set_headed(!headings.groups.is_empty());
     }};
 }
-pub(super) use show_headings;
+pub(crate) use show_headings;
 
 /// A group as its heading and the rail say it.
 pub(super) fn named(group: Group) -> (i32, FolderGroup) {
@@ -254,6 +255,31 @@ pub(super) fn chip_group(words: &Words, say: &nettai_ui::BuildWords, sort: Sort,
         Sort::Element => (record.family.0 as i32, FolderGroup { icon: words.kit.pictures.chip_element(chip.id, words.element), ..Default::default() }),
         Sort::Attack => named(Group::of_damage(record.damage as i32)),
     }
+}
+
+/// `chips`, a row each, as a library that asks no code lists them: sorted, and their groups by that sort.
+pub(crate) fn listed(words: &Words, say: &nettai_ui::BuildWords, chips: &[ChipInfo], sort: Sort, descending: bool) -> (Vec<ChipHandle>, Headings) {
+    let content = words.names.content;
+    let mut rows: Vec<ChipHandle> = build::sorted(content, chips, sort, descending, &|chip| words.names.chip_short(chip)).into_iter().map(|c| c.id).collect();
+    // (Each class once, as the folder's library has them.)
+    if sort == Sort::Library {
+        match descending {
+            true => rows.sort_by_key(|&chip| std::cmp::Reverse(class_rank(content, chip))),
+            false => rows.sort_by_key(|&chip| class_rank(content, chip)),
+        }
+    }
+    let group = |&id: &ChipHandle| chip_group(words, say, sort, FolderChip { id, code: ChipCode::ASTERISK });
+    let headings = Headings::of(rows.iter().map(group), sort == Sort::Library);
+    (rows, headings)
+}
+
+/// `chip` as a list of chips in no code has it ([`listed`]): its one row.
+pub(crate) fn one_row(mut chip: ChipInfo) -> ChipInfo {
+    chip.codes.truncate(1);
+    if chip.codes.is_empty() {
+        chip.codes.push(ChipCode::ASTERISK);
+    }
+    chip
 }
 
 impl Folder {

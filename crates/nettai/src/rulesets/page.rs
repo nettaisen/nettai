@@ -4,8 +4,8 @@
 //! and hand it its controls ([`PREFIX`]) and the answer to its question ([`DELETE`]); what it did
 //! that the screen must hear of it says ([`Outcome`]): the ruleset it shows is another, or changed, or gone.
 //!
-//! A category's things are cards under their versions' headings (chips under their classes'), and what it bans is listed
-//! beside them, over its limits (`nettai_match::ruleset::LimitDef::category`), each the game's own until a number is
+//! A category's things are the build editor's cards, sorted and under headings as its tabs' are ([`super::cards`]), with the
+//! rail that jumps to them, and what it bans is listed beside them, over its limits (`nettai_match::ruleset::LimitDef::category`), each the game's own until a number is
 //! stepped to: 0 to its most, then none.
 //!
 //! A category another is kept within (`nettai_match::ruleset::Category::within`: EXE5's party, its partners' programs
@@ -18,18 +18,20 @@
 use nettai_ui::Control;
 use crate::control::{ControlExt, Part};
 use crate::builds::portraits::Whose;
-use crate::builds::words::kind;
-use crate::builds::{Kit, VersionGroup};
+use crate::builds::words::Words;
+use crate::rulesets::cards::{self, Listed, Listing, kind_of};
+use crate::screens::builds::folder::show_headings;
+use crate::builds::Kit;
 use crate::games::Names;
 use crate::nav::Key;
 use crate::rulesets::{NAME_LENGTH, Pickable, shown_name, store};
 use crate::shell::{Dialog, Shell};
 use crate::sound::Cue;
-use nettai_battle::content::ChipFlags;
 use nettai_content_api::{ChipHandle, EntryHandle, FormHandle, NaviHandle, Registry};
 use nettai_render::figures::Shape;
+use nettai_match::build::Budget;
 use nettai_match::ruleset::{Category, Item, Limit, Name, Rulesets};
-use nettai_ui::{BuildWords, ButtonKind, DialogButton, RulesetChoice, RulesetItem, RulesetKey, RulesetLimit, RulesetPicture, RulesetSection, RulesetView};
+use nettai_ui::{BuildWords, ButtonKind, DialogButton, RulesetChoice, RulesetKey, RulesetLimit, RulesetKind, RulesetMark, RulesetSection, RulesetView};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -46,9 +48,6 @@ pub const RULESET_FILES: &str = "rulesets";
 
 /// The tag of the question DELETE asks (`Screen::answered`: 1 deletes).
 pub const DELETE: &str = "rules.delete";
-
-/// How tall (in units) the picture of a row is at most: it has room for a head alone.
-const SMALL: f32 = 42.0;
 
 /// What a step `by` makes of a limit that stands as `limit`: the game's own (none), 0 to `most`, then no limit, round and
 /// round; off the game's own, `start`.
@@ -86,13 +85,13 @@ pub struct Page {
     shown: Pickable,
     /// The host's ruleset, viewed by a joiner: read alone, whatever it is.
     viewed: bool,
-    /// The category shown, by its place in the list (the categories but those within another), and what its items
-    /// are filtered by.
+    /// The category shown, by its place in the list (the categories but those within another), what its cards are
+    /// searched for and sorted by, and them as they are listed (paired: the inner category's).
     category: usize,
-    search: String,
-    /// The cards' things, in order (paired: the inner category's), and each heading's first.
-    rows: Vec<Item>,
-    starts: Vec<i32>,
+    by: Listing,
+    listed: Listed,
+    /// What the cards' things cost a build.
+    budget: Option<Budget>,
     /// The category's banned things, as the list beside them has them.
     bans: Vec<Item>,
     /// The quick choices' rows, changed in place where their count stays (their controls made again would drop the
@@ -103,8 +102,8 @@ pub struct Page {
     key: Option<u16>,
     /// Which half of the category an upright phone shows (`RulesetView.part`).
     part: i32,
-    /// The category the pictures are asked for of (`RulesetView.picture`), by its place in the list.
-    pictured: Option<usize>,
+    /// The category whose cards' pictures and costs are asked for, by its place in the list.
+    connected: Option<usize>,
 }
 
 /// A name as it is typed: one line, no room at its start, [`NAME_LENGTH`] letters at most.
@@ -126,15 +125,15 @@ impl Page {
             shown,
             viewed,
             category: 0,
-            search: String::new(),
-            rows: Vec::new(),
-            starts: Vec::new(),
+            by: Listing::default(),
+            listed: Listed::default(),
+            budget: None,
             bans: Vec::new(),
             choices: choices.clone(),
             keys: Vec::new(),
             key: None,
             part: 0,
-            pictured: None,
+            connected: None,
         };
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
@@ -227,12 +226,11 @@ impl Page {
     fn show_items(&mut self, shell: &Shell, names: &Names) {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
-        let say = ui.global::<BuildWords>();
         let kit = self.kit.clone();
         let category = self.category().clone();
         self.show_choices(shell, names, &category);
         self.show_limits(shell, names, &category);
-        self.connect_pictures(shell, &category);
+        self.connect(shell, &category);
         view.set_part(self.part);
         let inner = self.inner_of(&category).cloned();
         view.set_paired(inner.is_some());
@@ -246,65 +244,18 @@ impl Page {
         }
         view.set_keys(Default::default());
         self.keys.clear();
-        view.set_pictured(match category.registry {
-            Registry::Chip => RulesetPicture::Chip,
-            Registry::Navi | Registry::Form => RulesetPicture::Face,
-            _ => RulesetPicture::None,
-        });
-        let content = kit.content();
-        let items = self.ordered(&category);
-        // (A card's variant by its card's name and its version's: "Bass-Cross MegaMan (Gregar)".)
-        let name_of = |i: &Item| {
-            // (A chip's as the game has it, as wherever chips are listed.)
-            let name = match category.registry {
-                Registry::Chip => names.chip_short(ChipHandle(i.def)),
-                registry => names.def(registry, i.def),
-            };
-            match &i.variant {
-                Some(v) => say.invoke_card_variant(name.into(), kit.version_name(names, v).into()).to_string(),
-                None => name,
-            }
-        };
-        // The headings: navis' and forms' versions', where they have any; chips' classes'.
-        let by_version = matches!(category.registry, Registry::Navi | Registry::Form);
-        let line = |i: &Item| RulesetItem {
-            def: i.def as i32,
-            name: name_of(i).into(),
-            // (None under its version's heading.)
-            version: if by_version { Default::default() } else { kit.version_tag_of(names, category.registry, i) },
-            banned: !self.shown.ruleset.allows_item(&category.fact, i),
-            note: Default::default(),
-        };
-        let bans: Vec<Item> = items.iter().filter(|i| !self.shown.ruleset.allows_item(&category.fact, i)).cloned().collect();
-        view.set_bans(ModelRc::new(VecModel::from_iter(bans.iter().map(line))));
-        let search = self.search.to_lowercase();
-        let found = |i: &Item| match category.registry {
-            Registry::Chip => names.chip_found(ChipHandle(i.def), &search),
-            _ => search.is_empty() || crate::games::has_words(&name_of(i), &search),
-        };
-        let rows: Vec<Item> = items.into_iter().filter(|i| found(i)).collect();
-        let groups: Vec<VersionGroup> = match category.registry {
-            _ if by_version => kit.version_groups(names, &say.get_both_versions(), rows.iter().map(|i| (category.registry, i.clone()))),
-            Registry::Chip => {
-                let mut groups: Vec<VersionGroup> = Vec::new();
-                let mut last = None;
-                for (at, i) in rows.iter().enumerate() {
-                    let chip = content.chip(ChipHandle(i.def));
-                    let dark = chip.flags.contains(ChipFlags::DARK);
-                    if last != Some((chip.class, dark)) {
-                        last = Some((chip.class, dark));
-                        groups.push(VersionGroup { head: view.invoke_heading(say.invoke_class(kind(chip.class), dark)), first: at, count: 0 });
-                    }
-                    groups.last_mut().expect("just pushed").count += 1;
-                }
-                groups
-            }
-            _ => Vec::new(),
-        };
-        view.set_items(ModelRc::new(VecModel::from_iter(rows.iter().map(line))));
-        self.show_sections(shell, &category.fact, &rows, groups);
-        self.rows = rows;
+        let ruleset = &self.shown.ruleset;
+        let fact = category.fact.as_str();
+        let ordered = self.ordered(&category);
+        let bans: Vec<Item> = ordered.iter().filter(|i| !ruleset.allows_item(fact, i)).cloned().collect();
+        let words = Words { ui: &ui, kit: &kit, names, i18n: &shell.i18n, element: shell.face_width(16.0) };
+        let listed = Listed::of(&words, &category, ordered, self.budget.as_ref(), &self.by);
+        cards::show(shell, &view, &words, &category, &listed.items, self.budget.as_ref());
+        cards::show_bans(&view, &words, &category, &bans, self.budget.as_ref());
+        view.set_whose(Default::default());
+        self.listed = listed;
         self.bans = bans;
+        self.show_marks(shell, kind_of(&category), |i| RulesetMark { banned: !self.shown.ruleset.allows_item(fact, i), note: Default::default() });
     }
 
     /// `category`'s things in their lists' order: the chips the library's, by class; the entries their collection's (a
@@ -330,30 +281,38 @@ impl Page {
                     items.sort_by_key(place(sorted.into_iter().map(|(_, h)| h.0).collect()));
                 }
             }
-            Registry::Navi => items.sort_by_key(|i| (kit.version_rank(Registry::Navi, i), !content.navi(NaviHandle(i.def)).changes_form())),
+            Registry::Navi => items.sort_by_key(|i| (kit.version_rank(Registry::Navi, i), kit.navi_number(NaviHandle(i.def)))),
             Registry::Form => items.sort_by_key(|i| kit.version_rank(Registry::Form, i)),
             _ => {}
         }
         items
     }
 
-    /// The cards' headings: `groups` of `rows`, the things of `fact` (none: the cards alone).
-    fn show_sections(&mut self, shell: &Shell, fact: &str, rows: &[Item], groups: Vec<VersionGroup>) {
+    /// What the page says of its cards of kind `kind`: how they are sorted, which are banned (`mark`), and their headings, each
+    /// with whether banning or allowing everything under it would change anything.
+    fn show_marks(&self, shell: &Shell, kind: RulesetKind, mark: impl Fn(&Item) -> RulesetMark) {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
-        self.starts = groups.iter().map(|g| g.first as i32).collect();
-        let sections = groups.into_iter().map(|g| {
-            let allowed = rows[g.first..g.first + g.count].iter().filter(|i| self.shown.ruleset.allows_item(fact, i)).count();
-            let note = if allowed == g.count { g.count.to_string().into() } else { view.invoke_allowed(allowed as i32, g.count as i32) };
-            RulesetSection { head: g.head, note, ban: allowed > 0, allow: allowed < g.count }
-        });
-        let sections: Vec<RulesetSection> = sections.collect();
+        view.set_sorts(cards::sorts(&ui, kind));
+        view.set_sort(self.by.sort as i32);
+        view.set_descending(self.by.descending);
+        let marks: Vec<RulesetMark> = self.listed.items.iter().map(mark).collect();
+        // (One every navi's ban holds back is no heading's to change.)
+        let changes = |of: &[RulesetMark]| (of.iter().any(|m| !m.banned), of.iter().any(|m| m.banned && m.note.is_empty()));
+        let starts = &self.listed.headings.starts;
+        let sections: Vec<RulesetSection> = (0..starts.len())
+            .map(|at| {
+                let end = starts.get(at + 1).map_or(marks.len(), |&e| e as usize);
+                let (ban, allow) = changes(&marks[starts[at] as usize..end]);
+                RulesetSection { version: self.listed.versions.get(at).cloned().unwrap_or_default(), ban, allow }
+            })
+            .collect();
+        let (ban, allow) = changes(&marks);
+        view.set_whose_ban(ban);
+        view.set_whose_allow(allow);
+        view.set_marks(ModelRc::new(VecModel::from(marks)));
         view.set_sections(ModelRc::new(VecModel::from(sections)));
-        let starts = if self.starts.is_empty() { vec![0] } else { self.starts.clone() };
-        // (Only where they changed: they lay out every card.)
-        if view.get_starts().iter().ne(starts.iter().copied()) {
-            view.set_starts(ModelRc::new(VecModel::from(starts)));
-        }
+        show_headings!(view, self.listed.headings);
     }
 
     /// `category`'s quick choices: each version's own things alone, then every version's, lit where they are exactly what
@@ -382,42 +341,28 @@ impl Page {
         }
     }
 
-    /// Have the pictures of `category`'s things made as they are asked for: a chip's, or a navi's or a form's art, as sharp
-    /// as it is seen where there is any, else the game's own.
-    fn connect_pictures(&mut self, shell: &Shell, category: &Category) {
-        if self.pictured.replace(self.category) == Some(self.category) {
+    /// Have the pictures of `category`'s things made as they are asked for, and learn what they cost.
+    fn connect(&mut self, shell: &Shell, category: &Category) {
+        if self.connected.replace(self.category) == Some(self.category) {
             return;
         }
+        let cards_of = self.inner_of(category).unwrap_or(category).clone();
+        cards::connect(shell, &self.kit, &cards_of);
+        self.budget = cards::budget(&self.kit, &cards_of);
+        // (A line's picture of a navi's or a form's face: the keys', and the banned ones'.)
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         let kit = self.kit.clone();
         let factor = shell.redrawn_chips();
         let registry = category.registry;
-        let chips: Vec<ChipHandle> = if registry == Registry::Chip { category.items.iter().map(|i| ChipHandle(i.def)).collect() } else { Vec::new() };
         view.on_picture(move |def, width, height, _| {
             let def = def.max(0) as u16;
-            let shape = |f: f32| Shape { width: (width * f).round().max(1.0) as u32, height: (height * f).round().max(1.0) as u32, corner: if height > SMALL { (8.0 * f).round() as u32 } else { 0 }, ..Default::default() };
             let content = kit.content();
             let local = nettai_content_api::keys::local;
+            let drawn = |whose: Whose| factor.and_then(|f| kit.pictures.portrait(whose, Shape { width: (width * f).round().max(1.0) as u32, height: (height * f).round().max(1.0) as u32, ..Default::default() }));
             match registry {
-                Registry::Chip => {
-                    let chip = ChipHandle(def);
-                    let redrawn = factor.and_then(|f| {
-                        kit.pictures.want_redrawn(&chips, shape(f).width);
-                        kit.pictures.redrawn(chip, shape(f).width)
-                    });
-                    redrawn.unwrap_or_else(|| kit.pictures.art(chip))
-                }
-                Registry::Navi => {
-                    let key = local(&content.defs.navi(NaviHandle(def)).key);
-                    let whose = if height > SMALL { Whose::Navi(key) } else { Whose::NaviFace(key) };
-                    factor.and_then(|f| kit.pictures.portrait(whose, shape(f))).unwrap_or_else(|| kit.pictures.navi(NaviHandle(def), None))
-                }
-                Registry::Form => {
-                    let key = local(&content.defs.form(FormHandle(def)).key);
-                    let whose = if height > SMALL { Whose::Form(key) } else { Whose::Face(key) };
-                    factor.and_then(|f| kit.pictures.portrait(whose, shape(f))).unwrap_or_else(|| kit.pictures.face(FormHandle(def), None))
-                }
+                Registry::Navi => drawn(Whose::NaviFace(local(&content.defs.navi(NaviHandle(def)).key))).unwrap_or_else(|| kit.pictures.navi(NaviHandle(def), None)),
+                Registry::Form => drawn(Whose::Face(local(&content.defs.form(FormHandle(def)).key))).unwrap_or_else(|| kit.pictures.face(FormHandle(def), None)),
                 _ => Default::default(),
             }
         });
@@ -465,9 +410,8 @@ impl Page {
             r => names.def(r, h),
         };
         // (By the versions' order; navis each in the game's order, by their actor records' numbers.)
-        let content = kit.content();
         let number = |i: &Item| match outer.registry {
-            Registry::Navi => content.identity(content.navi(NaviHandle(i.def)).identity).record.ai_index,
+            Registry::Navi => kit.navi_number(NaviHandle(i.def)),
             _ => 0,
         };
         let mut items: Vec<Item> = outer.items.clone();
@@ -490,40 +434,27 @@ impl Page {
             }
         }
         let chosen = self.keys.iter().position(|k| *k == self.key).unwrap_or(0);
-        let search = self.search.to_lowercase();
-        let programs: Vec<Item> = self.ordered(inner).into_iter().filter(|i| search.is_empty() || crate::games::has_words(&names.def(inner.registry, i.def), &search)).collect();
-        let lines = programs.iter().map(|item| {
-            let all = ruleset.allows_item(&inner.fact, item);
-            RulesetItem {
-                def: item.def as i32,
-                name: names.def(inner.registry, item.def).into(),
-                version: Default::default(),
-                banned: !all || self.key.is_some_and(|k| !ruleset.allows_for(&inner.fact, k, item)),
-                note: if all || self.key.is_none() { Default::default() } else { view.get_inherited_note() },
-            }
-        });
-        let lines: Vec<RulesetItem> = lines.collect();
-        let allowed = lines.iter().filter(|l| !l.banned).count();
         let title = match self.key {
             None => view.get_all_keys_title(),
             Some(k) => view.invoke_key_title(key_name(k).into()),
         };
-        // (One heading, which says whose they are.)
-        let open = lines.iter().filter(|l| !l.banned && l.note.is_empty()).count();
-        let banned = lines.iter().filter(|l| l.banned && l.note.is_empty()).count();
-        let section = RulesetSection { head: view.invoke_heading(title), note: view.invoke_allowed(allowed as i32, lines.len() as i32), ban: open > 0, allow: banned > 0 };
-        self.starts = vec![0];
-        if view.get_starts().iter().ne([0]) {
-            view.set_starts(ModelRc::new(VecModel::from(vec![0])));
-        }
-        view.set_sections(ModelRc::new(VecModel::from(vec![section])));
+        view.set_whose(title);
         view.set_keys(ModelRc::new(VecModel::from(rows)));
         view.set_key(chosen as i32);
-        view.set_pictured(RulesetPicture::None);
-        view.set_items(ModelRc::new(VecModel::from(lines)));
-        view.set_bans(Default::default());
-        self.rows = programs;
+        view.set_ban_count(0);
         self.bans.clear();
+        let words = Words { ui: &ui, kit: &kit, names, i18n: &shell.i18n, element: shell.face_width(16.0) };
+        let listed = Listed::of(&words, inner, self.ordered(inner), self.budget.as_ref(), &self.by);
+        cards::show(shell, &view, &words, inner, &listed.items, self.budget.as_ref());
+        self.listed = listed;
+        let ruleset = &self.shown.ruleset;
+        self.show_marks(shell, kind_of(inner), |item| {
+            let all = ruleset.allows_item(&inner.fact, item);
+            RulesetMark {
+                banned: !all || self.key.is_some_and(|k| !ruleset.allows_for(&inner.fact, k, item)),
+                note: if all || self.key.is_none() { Default::default() } else { view.get_inherited_note() },
+            }
+        });
     }
 
     /// Paired: show key row `index`'s items (the row of every key's, or a navi's).
@@ -562,12 +493,33 @@ impl Page {
         }
     }
 
-    /// The things under heading `index` of the cards.
+    /// The things under heading `index` of the cards; every card's where it is none.
     fn under(&self, index: i32) -> Vec<Item> {
-        let at = index.max(0) as usize;
-        let first = self.starts.get(at).copied().unwrap_or(0) as usize;
-        let end = self.starts.get(at + 1).map_or(self.rows.len(), |&e| e as usize);
-        self.rows.get(first..end).unwrap_or_default().to_vec()
+        let (items, starts) = (&self.listed.items, &self.listed.headings.starts);
+        let Some(at) = usize::try_from(index).ok().filter(|&at| at < starts.len()) else { return items.clone() };
+        let end = starts.get(at + 1).map_or(items.len(), |&e| e as usize);
+        items[starts[at] as usize..end].to_vec()
+    }
+
+    /// Sort the cards by `sort`, the most first where that is what it is for.
+    fn sort_by(&mut self, shell: &mut Shell, sort: usize) {
+        if self.by.sort != sort {
+            self.by.descending = cards::most_first(self.shown_kind(), sort);
+        }
+        self.by.sort = sort;
+        self.relist(shell);
+    }
+
+    /// The cards are sorted anew: they are shown from the first.
+    fn relist(&mut self, shell: &mut Shell) {
+        self.show_again(shell);
+        shell.nav.list_to_top(&shell.ui(), Control::RulesItems);
+    }
+
+    /// The kind of the cards shown.
+    fn shown_kind(&self) -> RulesetKind {
+        let category = self.category();
+        kind_of(self.inner_of(category).unwrap_or(category))
     }
 
     /// The ruleset's menu: IMPORT, EXPORT, DUPLICATE, and DELETE where it is the player's own.
@@ -654,6 +606,8 @@ impl Page {
         self.viewed = false;
         self.save(shell);
         self.show(shell);
+        // (DUPLICATE is gone from the player's own.)
+        shell.nav.focus(Control::RulesMenu, 0);
         shell.sound.play(Cue::Pick);
         Outcome::Changed(self.shown.clone())
     }
@@ -759,7 +713,7 @@ impl Page {
                 let item = Item::of(key);
                 self.change(shell, |r, _| r.set_allowed(&fact, &item, !r.allows_item(&fact, &item)))
             }
-            Control::RulesItems => match self.rows.get(index.max(0) as usize).cloned() {
+            Control::RulesItems => match self.listed.items.get(index.max(0) as usize).cloned() {
                 Some(item) => self.turn(shell, &item),
                 None => Outcome::Nothing,
             },
@@ -802,6 +756,16 @@ impl Page {
                 let one = !self.shown.ruleset.one_per_build;
                 self.change(shell, |r, _| r.one_per_build = one)
             }
+            Control::RulesSort => {
+                let options = shell.ui().global::<RulesetView>().get_sorts().iter().map(|s| s.to_string()).collect();
+                shell.pick(id, 0, options, self.by.sort);
+                Outcome::Nothing
+            }
+            Control::RulesDirection => {
+                self.by.descending = !self.by.descending;
+                self.relist(shell);
+                Outcome::Nothing
+            }
             Control::RulesPart => {
                 self.part = 1 - self.part;
                 shell.ui().global::<RulesetView>().set_part(self.part);
@@ -835,6 +799,11 @@ impl Page {
                 self.change(shell, |r, _| r.set_limit(&def.name, to))
             }
             Control::RulesPart => self.activate(shell, id, index),
+            Control::RulesSort => {
+                let count = shell.ui().global::<RulesetView>().get_sorts().row_count().max(1) as i32;
+                self.sort_by(shell, (self.by.sort as i32 + by).rem_euclid(count) as usize);
+                Outcome::Nothing
+            }
             Control::RulesCategory => {
                 let count = self.listed().len() as i32;
                 if count > 0 {
@@ -864,6 +833,14 @@ impl Page {
                 }
                 Outcome::Nothing
             }
+            Control::RulesSort => {
+                self.sort_by(shell, choice.max(0) as usize);
+                Outcome::Nothing
+            }
+            Control::RulesJump => {
+                self.listed.headings.jump(shell, Control::RulesItems, index);
+                Outcome::Nothing
+            }
             Control::RulesMenu => match choice {
                 0 => self.import(shell),
                 1 => self.export(shell),
@@ -886,7 +863,7 @@ impl Page {
         let view = ui.global::<RulesetView>();
         match id {
             Control::RulesSearch => {
-                self.search = text.to_string();
+                self.by.search = text.to_string();
                 view.set_search(text.into());
                 self.show_again(shell);
                 Outcome::Nothing
@@ -936,7 +913,7 @@ impl Page {
         self.category = index;
         self.key = None;
         self.part = 0;
-        self.search.clear();
+        self.by = Listing::default();
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         view.set_category(index as i32);

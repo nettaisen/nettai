@@ -104,21 +104,7 @@ impl Draft {
                 all.push(chip);
             }
         }
-        let kit = self.kit.clone();
-        let ui = shell.ui();
-        let view = ui.global::<FolderView>();
-        view.on_picture(move |chip, width, _, alone| {
-            let chip = ChipHandle(chip.max(0) as u16);
-            let redrawn = factor.and_then(|f| {
-                let width = (width * f).round().max(1.0) as u32;
-                if !alone {
-                    kit.pictures.want_redrawn(&all, width);
-                }
-                kit.pictures.redrawn(chip, width)
-            });
-            redrawn.unwrap_or_else(|| kit.pictures.art(chip))
-        });
-        view.set_art(view.get_art() + 1);
+        connect_chips(shell, self.kit.clone(), all);
     }
 
     /// The side a match is handed.
@@ -305,6 +291,25 @@ impl Draft {
         let names = Names::of(self.kit.content(), &graphics);
         f(&Words { ui: &ui, kit: &self.kit, names: &names, i18n: &shell.i18n, element: shell.face_width(16.0) })
     }
+}
+
+/// Have `kit`'s chips' pictures made as sharp as they are seen (`FolderView.picture`), those of `all` ready ahead, in order.
+pub(crate) fn connect_chips(shell: &Shell, kit: Rc<Kit>, all: Vec<ChipHandle>) {
+    let factor = shell.redrawn_chips();
+    let ui = shell.ui();
+    let view = ui.global::<FolderView>();
+    view.on_picture(move |chip, width, _, alone| {
+        let chip = ChipHandle(chip.max(0) as u16);
+        let redrawn = factor.and_then(|f| {
+            let width = (width * f).round().max(1.0) as u32;
+            if !alone {
+                kit.pictures.want_redrawn(&all, width);
+            }
+            kit.pictures.redrawn(chip, width)
+        });
+        redrawn.unwrap_or_else(|| kit.pictures.art(chip))
+    });
+    view.set_art(view.get_art() + 1);
 }
 
 /// `side` checked as a build of `kit`'s game, under `ruleset` where there is one.

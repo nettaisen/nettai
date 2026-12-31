@@ -20,6 +20,7 @@ use crate::shell::Shell;
 use nettai_match::ruleset::{Name, Ruleset, TEXT_TABLE};
 use std::path::PathBuf;
 
+mod cards;
 pub mod page;
 pub mod store;
 

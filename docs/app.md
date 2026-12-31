@@ -1917,9 +1917,13 @@ MegaMan). The lobby's settings carry the bans by key with the others. Open setup
   (`Outcome::Changed`: the ruleset shown changed and was saved, or is a copy; `Renamed`, the player's own named
   anew, the builds made for it renamed with it; `Deleted`). It is laid out as the build editor is (design §2.127): the
   categories are its tabs (`rules.tab`; a phone's select, `rules.category`), each with how many things it bans; the
-  chosen one's things are cards (`rules.items`), a press banning one or allowing it again, under headings with BAN ALL
-  and ALLOW ALL (a navi's or a form's version, `Kit::version_groups`; a chip's class), their pictures asked for as they
-  come into view (`RulesetView.picture`). Beside them, what is banned (`rules.bans`, a press allowing it), ALLOW ALL,
+  chosen one's things are the build editor's own cards of their kind (`rules.items`; `RulesetKind`: a chip's, a navi's or
+  a form's, a NaviCust program's, a patch card's, a party program's), a press banning one or allowing it again. They
+  are listed by the same functions as the editor's tabs list theirs (`rulesets/cards.rs`, on each tab's `listed`): the
+  tab's sorts and direction (`rules.sort`, `rules.direction`; none for navis and forms, which are under their versions,
+  `Kit::version_groups`), its headings, with BAN ALL and ALLOW ALL at each one's end, and the rail that jumps to them
+  (`rules.jump`). The page has the editor's pictures made as the tabs do (`cards::connect`): the lobby opens it with no
+  editor there. Beside them, what is banned, in the lines the editor lists a build in (`rules.bans`, a press allowing it), ALLOW ALL,
   BAN ALL, and the category's limits (`rules.limits-number`; RESET), each limit being its category's by the content's
   `limits` (`category`). Over the cards, the search and the version's quick choices (`rules.set`: each group with
   items in the category, then Both; their rows changed in place, so a press on one keeps its focus). A phone held

@@ -444,8 +444,9 @@ fn choose_other(other: bool) -> Step {
 /// A ruleset's page over the editor (docs/design/app-ui.md §2.59), on the build `switched` left: from the Navi tab,
 /// EDIT by the build's ruleset (the game's first preset, Masters class: `rulesets-preset`, read alone, the
 /// reserved line saying so); DUPLICATE, the player's own copy (`rulesets-own`); its category of chips
-/// (`rulesets-chips`); two chips banned (`rulesets-chips-held`), and on a phone the list of them (`rulesets-banned`); its last
-/// category, a game's forms in a section a version (`rulesets-forms`: EXE6's Crosses); and Back, the
+/// (`rulesets-chips`); two chips banned (`rulesets-chips-held`), them sorted by attack and
+/// jumped through by the rail (`rulesets-sorted`), and on a phone the list of them (`rulesets-banned`); its last
+/// category, a game's forms in a section a version (`rulesets-forms`: EXE6's Crosses) and the one before it (`rulesets-souls`: EXE4's and EXE5's); and Back, the
 /// editor marking what the copy holds back (`rulesets-folder-marked`: the Folder tab, the library's rows).
 fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair)) {
     add(SETTLE, tab(EditorTab::Navi));
@@ -461,6 +462,12 @@ fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, St
     add(SETTLE, press(Control::RulesItems, 7));
     add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-chips-held", Pair::None);
+    // (Sorted by attack, the strongest first, and the rail's third group gone to.)
+    add(SETTLE, press(Control::RulesSort, 0));
+    add(SETTLE, act(Action::Back));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesSort, 0, 4)));
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesJump, 2, 0)));
+    shot(add, "rulesets-sorted", Pair::None);
     add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesPart, 0, 1)));
     shot(add, "rulesets-banned", Pair::None);
     add(SETTLE, screen(|s, shell| {
@@ -469,6 +476,13 @@ fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, St
     }));
     add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-forms", Pair::None);
+    // (The one before it: EXE4's and EXE5's last is the auto battle's chips, theirs the souls.)
+    add(SETTLE, screen(|s, shell| {
+        let last = shell.ui().global::<nettai_ui::RulesetView>().get_tabs().row_count() as i32 - 1;
+        s.choose(shell, Control::RulesCategory, 0, last - 1);
+    }));
+    add(SETTLE, focus(Control::RulesItems, 0));
+    shot(add, "rulesets-souls", Pair::None);
     add(SETTLE, act(Action::Back));
     add(SETTLE, tab(EditorTab::Folder));
     add(SETTLE, focus(Control::Slot, 0));

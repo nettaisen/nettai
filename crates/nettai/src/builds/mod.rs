@@ -142,6 +142,13 @@ impl Kit {
         group.and_then(|g| self.builds.groups.iter().position(|o| o.id == g.id)).map_or(0, |at| at + 1)
     }
 
+    /// Where navi `navi` comes in its game's own order, which every list of navis is in: the game's number of it (its actor
+    /// record's), the game's own navi's the first.
+    pub fn navi_number(&self, navi: nettai_content_api::NaviHandle) -> u8 {
+        let content = self.content();
+        content.identity(content.navi(navi).identity).record.ai_index
+    }
+
     /// `items`, in their versions' order ([`Kit::version_rank`]), as each version's under its heading, those of none
     /// under `both`'s; under no heading where none is a version's.
     pub fn version_groups(&self, names: &Names, both: &nettai_ui::VersionTag, items: impl IntoIterator<Item = (Registry, Item)>) -> Vec<VersionGroup> {

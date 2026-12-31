@@ -16,27 +16,28 @@ import { Theme, I18n } from "theme.slint";
 import { Focusable, Control, Nav } from "nav.slint";
 import { Message, RowBack, Tab, Button, ButtonKind, Cut, Field, GridView, Label, ListView, PanelBack, RowTouch, Rule, ScrollPage, Seg, Select, TabBar, WordButton } from "widgets.slint";
 import { Stepper as PlainStepper } from "@tayne/controls.slint";
-import { FolderLine, FolderView } from "@tayne-battlenetwork/folder.slint";
+import { Direction } from "@tayne-battlenetwork/cards.slint";
+import { ChipCard, ChipCardShape, EntryLook, FolderCard, FolderGroup, FolderLine, FolderView, GroupHead, JumpRail } from "@tayne-battlenetwork/folder.slint";
+import { NaviCard, NaviLook } from "@tayne-battlenetwork/navi.slint";
+import { ProgramLook, ProgramRow } from "@tayne-battlenetwork/navicust.slint";
+import { GroupLine } from "@tayne-battlenetwork/parts.slint";
+import { PartyRow, ProgramCard } from "@tayne-battlenetwork/party.slint";
+import { InstalledLook, PatchCardRow, PatchCardsView, Printed, PrintedLook } from "@tayne-battlenetwork/patch-cards.slint";
 import { VersionTag } from "build.slint";
 import { Arrive } from "motion.slint";
 import { Hint, PadButton, Page, Shell } from "shell.slint";
 
-// A thing of the category shown, on its card and in the list of the banned: its place among the game's (what
-// `RulesetView.picture` has its picture by), its name, its version's color (none: clear), and whether the ruleset bans
-// it. `note`: why pressing it does nothing (a program banned for every navi, where one navi's are shown).
-export struct RulesetItem {
-    def: int,
-    name: string,
-    version: VersionTag,
+// What the ruleset says of a card's thing: it is banned; `note`, why pressing it does nothing (a program banned for every
+// navi, where one navi's are shown).
+export struct RulesetMark {
     banned: bool,
     note: string,
 }
 
-// A heading of the cards: its words and their color, how many of its things are allowed, and whether banning them all or
-// allowing them all would change anything.
+// A heading of the cards beyond its group's: the version it is (none), and whether banning everything under it or allowing
+// it all would change anything.
 export struct RulesetSection {
-    head: VersionTag,
-    note: string,
+    version: VersionTag,
     ban: bool,
     allow: bool,
 }
@@ -72,11 +73,13 @@ export struct RulesetChoice {
     chosen: bool,
 }
 
-// What a category's cards show under their names.
-export enum RulesetPicture {
-    none,
+// Which of the build editor's cards the category's things have.
+export enum RulesetKind {
     chip,
-    face,
+    navi,
+    program,
+    card,
+    party,
 }
 
 // What the page shows: src/rulesets/page.rs sets these.
@@ -98,16 +101,35 @@ export global RulesetView {
     in property <int> part;
     in property <[RulesetChoice]> choices;
     in property <string> search;
-    // The cards, their headings (none: the cards alone) and each heading's first card.
-    in property <[RulesetItem]> items;
+    // The cards, by their kind, each the build editor's own; what the ruleset says of each.
+    in property <RulesetKind> kind;
+    in property <[FolderCard]> chips;
+    in property <[NaviCard]> navis;
+    in property <[ProgramRow]> programs;
+    in property <[PatchCardRow]> cards;
+    in property <[PartyRow]> party;
+    in property <[RulesetMark]> marks;
+    // How they are sorted (no sorts: they are in one order), their groups by that sort, each one's first card, and that they
+    // have headings and the rail that jumps to them (a word each on it: `jump-words`).
+    in property <[string]> sorts;
+    in property <int> sort;
+    in property <bool> descending;
+    in property <[FolderGroup]> groups;
     in property <[RulesetSection]> sections;
     in property <[int]> starts;
-    in property <RulesetPicture> pictured;
-    // A thing's picture, in a place of this shape. `art` changes where the pictures do.
+    in property <bool> headed;
+    in property <bool> jump-words;
+    // Whose they are (a paired category's), and whether banning or allowing them all would change anything.
+    in property <string> whose;
+    in property <bool> whose-ban;
+    in property <bool> whose-allow;
+    // The face of a navi or a form, in a place of this size. `art` changes where the pictures do.
     pure callback picture(def: int, width: length, height: length, art: int) -> image;
     in property <int> art;
     // The category's banned things; every one is (`all-banned`), and whether banning or allowing all would change anything.
-    in property <[RulesetItem]> bans;
+    in property <int> ban-count;
+    in property <[FolderCard]> bans;
+    in property <[PatchCardRow]> ban-cards;
     in property <bool> all-banned;
     in property <bool> can-ban;
     in property <bool> can-allow;
@@ -129,13 +151,6 @@ export global RulesetView {
     out property <string> import-word: I18n.upper(@tr("verb" => "Import"));
     out property <string> fixed-preset: @tr("A preset can't be changed. Duplicate it to make your own.");
     out property <string> fixed-viewed: @tr("This is your opponent's choice. Duplicate it to make your own.");
-    // A heading of the cards that is no version's.
-    public pure function heading(text: string) -> VersionTag {
-        return { text: text, tone: Theme.code };
-    }
-    public pure function allowed(n: int, of: int) -> string {
-        return @tr("{} of {} allowed", n, of);
-    }
     public pure function banned-count(n: int) -> string {
         return n == 0 ? "" : @tr("{} banned", n);
     }
@@ -158,77 +173,53 @@ export global RulesetView {
     }
 }
 
-// A thing's picture, over the whole of its box: art drawn for it fills it; a game's own keeps its pixels.
-component Picture inherits Image {
-    in property <int> def;
-    in property <bool> faint;
-    source: RulesetView.picture(root.def, root.width, root.height, RulesetView.art);
-    image-fit: RulesetView.pictured == RulesetPicture.chip ? ImageFit.cover : ImageFit.contain;
-    image-rendering: self.source.width > 64 ? ImageRendering.smooth : ImageRendering.pixelated;
-    opacity: root.faint ? 0.4 : 1;
-}
-
-// A thing's card: its name, and under it its picture; BANNED across it where the ruleset bans it.
+// A thing's card, the build editor's of its kind; BANNED on it where the ruleset bans it.
 component ItemCard inherits Rectangle {
     in property <int> index;
-    property <RulesetItem> item: RulesetView.items[root.index];
-    property <bool> plain: RulesetView.pictured == RulesetPicture.none;
-    property <length> top: root.plain ? root.height : 28px;
-    Cut {
-        cut: 9px;
-        background: Theme.shade;
-        line: root.item.banned ? Theme.bad : Theme.line;
-    }
-
-    Text {
-        x: 9px;
-        y: 0;
-        width: (root.plain && root.item.banned ? band.x : version.visible ? version.x : parent.width - 4px) - 5px - self.x;
-        height: root.top;
-        text: root.item.name;
-        color: root.item.banned ? Theme.bad : Theme.text;
-        font-family: Theme.display;
-        font-size: min(13px, max(10px, 13px * (self.width / max(1px, natural.preferred-width))));
-        font-weight: Theme.display-semibold;
-        vertical-alignment: center;
-        overflow: elide;
-        natural := Text {
-            visible: false;
-            text: root.item.name;
-            font-family: Theme.display;
-            font-size: 13px;
-            font-weight: Theme.display-semibold;
+    property <RulesetMark> mark: RulesetView.marks[root.index];
+    property <RulesetKind> kind: RulesetView.kind;
+    // (Across its picture; on a card with none, at its corner.)
+    property <bool> pictured: root.kind == RulesetKind.chip || root.kind == RulesetKind.navi || (root.kind == RulesetKind.card && PatchCardsView.pictured);
+    Rectangle {
+        opacity: root.mark.banned ? 0.45 : 1;
+        if root.kind == RulesetKind.chip: ChipCard {
+            card: RulesetView.chips[root.index];
+            hover: touch.has-hover;
+        }
+        if root.kind == RulesetKind.navi: NaviLook {
+            navi: RulesetView.navis[root.index];
+            hover: touch.has-hover;
+        }
+        if root.kind == RulesetKind.program: ProgramLook {
+            program: RulesetView.programs[root.index];
+            hover: touch.has-hover;
+        }
+        if root.kind == RulesetKind.card: PrintedLook {
+            card: RulesetView.cards[root.index];
+            hover: touch.has-hover;
+        }
+        if root.kind == RulesetKind.party: ProgramCard {
+            row-data: RulesetView.party[root.index];
+            effects: RulesetView.party[root.index].effects;
+            hover: touch.has-hover;
         }
     }
 
-    version := Rectangle {
-        x: parent.width - 16px;
-        y: (root.top - self.height) / 2;
-        width: 7px;
-        height: 7px;
-        visible: root.item.version.text != "" && !(root.plain && root.item.banned);
-        background: root.item.version.tone;
+    if root.mark.banned: Cut {
+        cut: 9px;
+        background: transparent;
+        line: root.mark.note != "" ? Theme.muted : Theme.bad;
     }
 
-    if !root.plain: Picture {
-        x: 1px;
-        y: root.top;
-        width: parent.width - 2px;
-        height: parent.height - self.y - 1px;
-        def: root.item.def;
-        faint: root.item.banned;
-    }
-
-    band := Rectangle {
-        x: root.plain ? parent.width - self.width - 8px : 1px;
-        y: root.plain ? (parent.height - self.height) / 2 : root.top + (parent.height - root.top - self.height) / 2;
-        width: root.plain ? min(word.preferred-width + 12px, parent.width * 0.6) : parent.width - 2px;
+    if root.mark.banned: Rectangle {
+        x: root.pictured ? 1px : parent.width - self.width - 1px;
+        y: !root.pictured ? 1px : root.kind == RulesetKind.card ? (parent.height - 62px - self.height) / 2 : (parent.height - self.height) / 2;
+        width: root.pictured ? parent.width - 2px : min(word.preferred-width + 14px, parent.width * 0.6);
         height: 20px;
-        visible: root.item.banned;
-        background: root.item.note != "" ? Theme.muted : Theme.bad;
+        background: root.mark.note != "" ? Theme.muted : Theme.bad;
         word := Text {
             width: parent.width - 6px;
-            text: root.item.note != "" ? (Theme.handheld ? RulesetView.all-keys-word : root.item.note) : I18n.upper(@tr("Banned"));
+            text: root.mark.note != "" ? (Theme.handheld ? RulesetView.all-keys-word : root.mark.note) : I18n.upper(@tr("Banned"));
             color: Theme.action-ink;
             font-family: Theme.display;
             font-size: 11px;
@@ -237,13 +228,6 @@ component ItemCard inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-    }
-
-    Cut {
-        cut: 9px;
-        background: Theme.text.with-alpha(0.12);
-        line: transparent;
-        visible: touch.has-hover && RulesetView.editable;
     }
 
     touch := RowTouch {
@@ -280,44 +264,22 @@ component SectionWord inherits Rectangle {
     }
 }
 
-// A heading of the cards.
+// A heading of the cards, as the build editor has it, with BAN ALL and ALLOW ALL at its end.
 component SectionHead inherits Rectangle {
     in property <int> index;
     property <RulesetSection> section: RulesetView.sections[root.index];
-    property <length> end: RulesetView.editable ? allow.x : self.width;
+    property <length> end: RulesetView.editable ? allow.x - 4px : self.width;
     height: 26px;
-    words := Text {
+    if root.section.version.text == "": GroupHead {
         x: 0;
-        width: min(self.preferred-width, root.end - 10px);
-        height: parent.height;
-        text: I18n.upper(root.section.head.text);
-        color: root.section.head.tone;
-        font-family: Theme.display;
-        font-size: 15px;
-        font-weight: Theme.display-bold;
-        vertical-alignment: center;
-        overflow: elide;
+        width: root.end;
+        group: RulesetView.groups[root.index];
     }
-
-    Rectangle {
-        x: words.width + 10px;
-        y: 13px;
-        width: max(0px, (note.visible ? note.x : root.end) - 10px - self.x);
-        height: 1px;
-        background: Theme.line;
-    }
-
-    note := Text {
-        // (Where the heading leaves it room.)
-        visible: words.width + self.width + 30px < root.end;
-        x: root.end - self.width - 6px;
-        width: self.preferred-width;
-        height: parent.height;
-        text: root.section.note;
-        color: Theme.muted;
-        font-family: Theme.body;
-        font-size: 12px;
-        vertical-alignment: center;
+    if root.section.version.text != "": GroupLine {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: root.end;
+        head: root.section.version;
     }
 
     allow := SectionWord {
@@ -339,19 +301,19 @@ component SectionHead inherits Rectangle {
     }
 }
 
-// The cards, as many to a line as fit.
+// The cards, as many to a line as in their own tab of the build editor, and the rail that jumps to their headings.
 component ItemGrid inherits Rectangle {
-    property <length> gap: 8px;
-    property <length> room: self.width - 12px;
-    property <bool> face: RulesetView.pictured == RulesetPicture.face;
-    property <bool> plain: RulesetView.pictured == RulesetPicture.none;
-    property <length> least: root.plain ? (Theme.handheld ? 160px : 190px) : root.face ? (Theme.handheld ? 104px : 168px) : Theme.handheld ? 92px : 108px;
-    property <int> columns: max(1, floor((root.room + root.gap) / (root.least + root.gap)));
-    property <length> card-width: floor((root.room + root.gap) / root.columns / 1px) * 1px - root.gap;
-    property <length> card-height: root.plain ? 40px : 29px + floor(root.card-width * (root.face ? 0.6 : 0.8571) / 1px) * 1px;
-    property <length> pitch: root.card-height + root.gap;
-    property <length> heading: RulesetView.sections.length > 0 ? 32px : 0px;
-    property <[FolderLine]> lines: FolderView.lines(root.columns, RulesetView.starts, RulesetView.items.length);
+    property <RulesetKind> kind: RulesetView.kind;
+    property <length> rail: RulesetView.headed ? 26px : 0px;
+    property <length> room: self.width - root.rail - 12px;
+    property <length> least: root.kind == RulesetKind.chip ? (Theme.handheld ? 92px : 104px) : root.kind == RulesetKind.navi ? (Theme.handheld ? 98px : 150px) : root.kind == RulesetKind.program ? 228px : root.kind == RulesetKind.card ? (Theme.handheld ? 146px : 222px) : (Theme.handheld ? 140px : 200px);
+    property <int> columns: max(1, floor((root.room + 8px) / (root.least + 8px)));
+    property <length> card-width: floor((root.room + 8px) / root.columns / 1px) * 1px - 8px;
+    property <length> card-height: root.kind == RulesetKind.chip ? ChipCardShape.high(root.card-width) : root.kind == RulesetKind.navi ? (Theme.handheld ? 24px : 30px) + floor(root.card-width * 0.63 / 1px) * 1px : root.kind == RulesetKind.program ? 106px : root.kind == RulesetKind.card ? (PatchCardsView.pictured ? floor((root.card-width - 2px) / Printed.shape / 1px) * 1px : 0px) + 62px : 92px;
+    property <length> pitch: root.card-height + 8px;
+    property <length> heading: RulesetView.headed ? 30px : 0px;
+    property <int> count: RulesetView.marks.length;
+    property <[FolderLine]> lines: FolderView.lines(root.columns, RulesetView.starts, root.count);
     property <int> category: RulesetView.category;
     changed category => {
         grid.to-top();
@@ -359,16 +321,16 @@ component ItemGrid inherits Rectangle {
     grid := GridView {
         x: 0;
         y: 0;
-        width: parent.width;
+        width: root.room + 12px;
         height: parent.height;
         nav: Control.rules-items;
-        count: RulesetView.items.length;
+        count: root.count;
         columns: root.columns;
         starts: RulesetView.starts;
         heading: root.heading;
         cell-width: root.card-width;
         cell-height: root.card-height;
-        content-height: root.lines.length * root.pitch + RulesetView.starts.length * root.heading - root.gap;
+        content-height: root.lines.length * root.pitch + RulesetView.starts.length * root.heading - 8px;
         mouse-pan: Theme.handheld;
         for line in root.lines: Rectangle {
             property <length> over: line.begins ? root.heading : 0px;
@@ -378,7 +340,7 @@ component ItemGrid inherits Rectangle {
             height: root.pitch + self.over;
             // (Only what is in view is made, and a line past each end of it.)
             if self.y < grid.scroll + grid.height + root.pitch && self.y + self.height > grid.scroll - root.pitch: Rectangle {
-                if line.begins && root.heading > 0px: SectionHead {
+                if line.begins && RulesetView.headed: SectionHead {
                     x: 0;
                     y: 0;
                     width: parent.width;
@@ -386,7 +348,7 @@ component ItemGrid inherits Rectangle {
                 }
 
                 for k in line.count: ItemCard {
-                    x: k * (root.card-width + root.gap);
+                    x: k * (root.card-width + 8px);
                     y: line.begins ? root.heading : 0px;
                     width: root.card-width;
                     height: root.card-height;
@@ -396,7 +358,7 @@ component ItemGrid inherits Rectangle {
         }
     }
 
-    if RulesetView.items.length == 0 && RulesetView.search != "": Text {
+    if root.count == 0 && RulesetView.search != "": Text {
         y: 24px;
         height: 20px;
         text: @tr("Nothing found");
@@ -405,51 +367,47 @@ component ItemGrid inherits Rectangle {
         font-size: 13px;
         horizontal-alignment: center;
     }
+
+    if root.rail > 0px: JumpRail {
+        x: parent.width - 24px;
+        y: 0;
+        height: parent.height;
+        nav: Control.rules-jump;
+        groups: RulesetView.groups;
+        group: FolderView.group-at(root.columns, RulesetView.starts, root.count, grid.scroll, root.pitch, root.heading);
+        words: RulesetView.jump-words;
+    }
 }
 
-// A banned thing's row: its picture, its name, and a cross. Pressed, it is allowed again.
+// A banned thing's line, as the build editor lists what a build has: a patch card's as the build's cards', any other's as the
+// folder's; and a cross. Pressed, it is allowed again.
 component BanRow inherits Rectangle {
-    in property <RulesetItem> item;
-    in property <int> nav-index;
-    property <length> art: RulesetView.pictured == RulesetPicture.none ? 0px : RulesetView.pictured == RulesetPicture.face ? 62px : 48px;
+    in property <int> index;
+    property <RulesetKind> kind: RulesetView.kind;
+    property <length> cross: RulesetView.editable ? 30px : 0px;
     clip: true;
-    background: touch.has-hover ? Theme.tint-hover : Theme.shade;
-    if root.art > 0px: Rectangle {
-        x: 0;
-        width: root.art;
-        clip: true;
-        Picture {
-            x: 0;
-            y: (parent.height - self.height) / 2;
-            width: root.art;
-            height: RulesetView.pictured == RulesetPicture.face ? parent.height : 42px;
-            def: root.item.def;
-        }
+    if root.kind == RulesetKind.card: InstalledLook {
+        card: RulesetView.ban-cards[root.index];
+        hover: touch.has-hover;
+        width: root.width - root.cross;
     }
-
+    if root.kind == RulesetKind.chip: EntryLook {
+        card: RulesetView.bans[root.index];
+        hover: touch.has-hover;
+    }
+    if root.kind == RulesetKind.navi: EntryLook {
+        card: RulesetView.bans[root.index];
+        picture: RulesetView.picture(self.card.chip, 62px, 53px, RulesetView.art);
+        hover: touch.has-hover;
+    }
+    if root.kind == RulesetKind.program || root.kind == RulesetKind.party: EntryLook {
+        card: RulesetView.bans[root.index];
+        bare: true;
+        hover: touch.has-hover;
+    }
     Text {
-        x: root.art + 10px;
-        width: max(0px, version.x - 6px - self.x);
-        text: root.item.name;
-        color: Theme.text;
-        font-family: Theme.display;
-        font-size: 13px;
-        font-weight: Theme.display-semibold;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    version := Rectangle {
-        x: parent.width - 42px;
-        width: 7px;
-        height: 7px;
-        visible: root.item.version.text != "";
-        background: root.item.version.tone;
-    }
-
-    Text {
-        x: parent.width - 26px;
-        width: 16px;
+        x: parent.width - 28px;
+        width: 20px;
         visible: RulesetView.editable;
         text: "×";
         color: Theme.bad;
@@ -461,7 +419,7 @@ component BanRow inherits Rectangle {
 
     touch := RowTouch {
         nav: Control.rules-bans;
-        nav-index: root.nav-index;
+        nav-index: root.index;
     }
 }
 
@@ -481,14 +439,15 @@ component KeyRow inherits Rectangle {
         hover: choose.has-hover;
     }
 
-    if !root.line.all: Picture {
+    if !root.line.all: Image {
         x: 4px;
         y: 2px;
         width: 50px;
         height: parent.height - 4px;
+        source: RulesetView.picture(root.line.def, self.width, self.height, RulesetView.art);
         image-fit: contain;
-        def: root.line.def;
-        faint: root.line.banned;
+        image-rendering: self.source.width > 64 ? ImageRendering.smooth : ImageRendering.pixelated;
+        opacity: root.line.banned ? 0.4 : 1;
     }
 
     Text {
@@ -637,30 +596,35 @@ component BanPane inherits Rectangle {
         y: title.y;
         width: self.preferred-width;
         height: 18px;
-        text: RulesetView.bans.length;
-        color: RulesetView.bans.length > 0 ? Theme.bad : Theme.muted;
+        text: RulesetView.ban-count;
+        color: RulesetView.ban-count > 0 ? Theme.bad : Theme.muted;
         font-family: Theme.display;
         font-size: 14px;
         font-weight: Theme.display-bold;
         vertical-alignment: center;
     }
 
-    ban-all := WordButton {
-        x: parent.width - root.pad + self.pad - self.width;
+    // (Made as the ruleset becomes the player's own: a control takes the focus from when it is made.)
+    if RulesetView.editable: Rectangle {
+        x: parent.width - root.pad + ban-all.pad - self.width;
         y: 7px;
-        visible: RulesetView.editable;
-        nav: RulesetView.editable ? Control.rules-none : Control.none;
-        text: I18n.upper(@tr("Ban all"));
-        enabled: RulesetView.can-ban;
-    }
+        width: allow-all.width + ban-all.width;
+        height: ban-all.height;
+        allow-all := WordButton {
+            x: 0;
+            y: 0;
+            nav: Control.rules-all;
+            text: I18n.upper(@tr("Allow all"));
+            enabled: RulesetView.can-allow;
+        }
 
-    WordButton {
-        x: ban-all.x - self.width;
-        y: 7px;
-        visible: RulesetView.editable;
-        nav: RulesetView.editable ? Control.rules-all : Control.none;
-        text: I18n.upper(@tr("Allow all"));
-        enabled: RulesetView.can-allow;
+        ban-all := WordButton {
+            x: allow-all.width;
+            y: 0;
+            nav: Control.rules-none;
+            text: I18n.upper(@tr("Ban all"));
+            enabled: RulesetView.can-ban;
+        }
     }
 
     // (Every one of a long list says less than that they all are.)
@@ -671,19 +635,18 @@ component BanPane inherits Rectangle {
         height: max(0px, parent.height - self.y - root.limits-height - 8px);
         visible: !RulesetView.paired;
         nav: Control.rules-bans;
-        count: RulesetView.paired || RulesetView.all-banned ? 0 : RulesetView.bans.length;
-        row-height: root.row-height;
+        count: RulesetView.paired || RulesetView.all-banned ? 0 : RulesetView.ban-count;
+        row-height: RulesetView.kind == RulesetKind.card ? 58px : root.row-height;
         gap: 3px;
         for at in list.shown: BanRow {
             y: (list.first + at) * list.pitch;
             width: list.row-width;
             height: list.row-height;
-            item: RulesetView.bans[list.first + at];
-            nav-index: list.first + at;
+            index: list.first + at;
         }
     }
 
-    if !RulesetView.paired && (RulesetView.all-banned || RulesetView.bans.length == 0): Text {
+    if !RulesetView.paired && (RulesetView.all-banned || RulesetView.ban-count == 0): Text {
         x: root.pad;
         y: 42px;
         width: parent.width - 2 * root.pad;
@@ -748,11 +711,10 @@ component BanPane inherits Rectangle {
             color: Theme.cursor;
         }
 
-        WordButton {
+        if RulesetView.editable: WordButton {
             x: parent.width + self.pad - self.width;
             y: 6px;
-            visible: RulesetView.editable;
-            nav: RulesetView.editable ? Control.rules-limits-reset : Control.none;
+            nav: Control.rules-limits-reset;
             text: I18n.upper(@tr("Reset"));
             enabled: RulesetView.limits-reset;
         }
@@ -830,7 +792,11 @@ export component RulesetPage inherits Page {
     // (Upright, the panel is the first half of a paired category, and the second of any other.)
     property <bool> panel: !Theme.phone || (RulesetView.part == 1) != RulesetView.paired;
     property <bool> cards: !Theme.phone || !root.panel;
-    property <length> search-y: root.top + (Theme.sideways ? 44px : 0px);
+    property <length> whose-y: root.top + (Theme.sideways ? 44px : 0px);
+    property <length> search-y: root.whose-y + (RulesetView.whose != "" ? 26px : 0px);
+    property <bool> sorted: RulesetView.sorts.length > 0;
+    property <length> sort-width: min(150px, root.right-width * 0.42);
+    property <length> sort-x: (root.choices && !Theme.phone ? picks.x - 12px : root.body-width) - 40px - root.sort-width;
     // (The versions' quick choices are after the search, or on a phone under it.)
     property <bool> choices: RulesetView.choices.length > 0;
     property <length> grid-y: root.search-y + (Theme.phone && root.choices ? 72px : 48px);
@@ -905,7 +871,8 @@ export component RulesetPage inherits Page {
             height: 36px;
             compact: true;
             visible: !RulesetView.editable;
-            nav: RulesetView.editable ? Control.none : Control.rules-duplicate;
+            enabled: !RulesetView.editable;
+            nav: Control.rules-duplicate;
             text: I18n.upper(Theme.handheld ? @tr("Duplicate") : @tr("Duplicate to edit"));
             kind: ButtonKind.main;
         }
@@ -957,14 +924,62 @@ export component RulesetPage inherits Page {
 
     Arrive {
         order: 2;
+        // (Whose programs they are, as the Party tab says it.)
+        Label {
+            x: root.right;
+            y: root.whose-y;
+            width: max(0px, allow-whose.x - self.x - 8px);
+            height: 18px;
+            visible: root.cards && RulesetView.whose != "";
+            text: I18n.upper(RulesetView.whose);
+            color: Theme.code;
+        }
+
+        allow-whose := SectionWord {
+            x: ban-whose.x - self.width;
+            y: root.whose-y - 4px;
+            visible: ban-whose.visible;
+            text: I18n.upper(@tr("Allow all"));
+            can: RulesetView.whose-allow && self.visible;
+            act: Control.rules-items-all;
+            index: -1;
+        }
+
+        ban-whose := SectionWord {
+            x: root.body-width - self.width;
+            y: root.whose-y - 4px;
+            visible: root.cards && RulesetView.whose != "" && RulesetView.editable;
+            text: I18n.upper(@tr("Ban all"));
+            can: RulesetView.whose-ban && self.visible;
+            act: Control.rules-items-none;
+            index: -1;
+        }
+
         if root.cards: Field {
             x: root.right;
             y: root.search-y;
-            width: root.right-width - (root.choices && !Theme.phone ? picks.width + 12px : 0px);
+            width: (root.sorted ? root.sort-x - 8px : root.choices && !Theme.phone ? picks.x - 12px : root.body-width) - self.x;
             height: 36px;
             nav: Control.rules-search;
             text: RulesetView.search;
             placeholder: @tr("Search");
+        }
+
+        // (Made where there is a sort: a control takes the focus from when it is made.)
+        if root.sorted && root.cards: Select {
+            x: root.sort-x;
+            y: root.search-y;
+            width: root.sort-width;
+            height: 36px;
+            nav: Control.rules-sort;
+            value: RulesetView.sorts[RulesetView.sort];
+        }
+
+        if root.sorted && root.cards: Direction {
+            x: root.sort-x + root.sort-width + 4px;
+            y: root.search-y;
+            nav: Control.rules-direction;
+            descending: RulesetView.descending;
         }
 
         picks := VersionPicks {

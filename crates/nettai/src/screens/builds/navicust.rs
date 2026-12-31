@@ -83,14 +83,14 @@ use std::sync::Arc;
 
 /// The sorts of the list, in the order its select lists them (the UI's `NavicustWords.sorts`): Size is how many cells.
 #[derive(Clone, Copy, PartialEq)]
-enum Sort {
+pub(crate) enum Sort {
     Library,
     Name,
     Color,
     Size,
 }
 
-const SORTS: [Sort; 4] = [Sort::Library, Sort::Name, Sort::Color, Sort::Size];
+pub(crate) const SORTS: [Sort; 4] = [Sort::Library, Sort::Name, Sort::Color, Sort::Size];
 
 /// The colors programs come in, in the order that sort has them.
 const COLORS: [&str; 6] = ["white", "pink", "yellow", "red", "blue", "green"];
@@ -322,6 +322,55 @@ fn swatch(color: slint::Color) -> slint::Image {
     slint::Image::from_rgb8(square)
 }
 
+/// `rows`, each a program in one of its colors, sorted, and their groups by that sort.
+pub(crate) fn listed(words: &crate::builds::words::Words, own: &NavicustWords, data: Option<&GridData>, mut rows: Vec<(u16, u8)>, sort: Sort, descending: bool) -> (Vec<(u16, u8)>, Headings) {
+    let plus = |piece: u16| data.is_some_and(|d| d.plus.contains(&piece));
+    let blocks = |piece: u16| data.map_or(0, |d| page::boxed(&d.shape(piece, false, 0)).0.iter().filter(|&&c| c).count());
+    let color_name = |(piece, color): (u16, u8)| data.and_then(|d| d.colors.get(&piece)?.get(color as usize).cloned());
+    let hue = |row: (u16, u8)| color_name(row).and_then(|name| COLORS.iter().position(|c| *c == name)).unwrap_or(COLORS.len());
+    match sort {
+        Sort::Library => rows.sort_by_key(|&(piece, _)| plus(piece)),
+        Sort::Name => rows.sort_by_cached_key(|&(piece, _)| words.names.entry(EntryHandle(piece)).to_lowercase()),
+        Sort::Color => rows.sort_by_cached_key(|&row| hue(row)),
+        Sort::Size => rows.sort_by_cached_key(|&(piece, _)| blocks(piece)),
+    }
+    if descending {
+        rows.reverse();
+    }
+    let group = |&row: &(u16, u8)| match sort {
+        Sort::Library => {
+            let word = if plus(row.0) { own.get_plus_parts() } else { own.get_solid_parts() };
+            (plus(row.0) as i32, FolderGroup { title: word.clone(), short: word, ..Default::default() })
+        }
+        Sort::Name => folder::named(Group::of_name(&words.names.entry(EntryHandle(row.0)))),
+        Sort::Color => (hue(row) as i32, FolderGroup { icon: swatch(tone(color_name(row).as_deref())), ..Default::default() }),
+        Sort::Size => {
+            let n = blocks(row.0) as i32;
+            (n, FolderGroup { title: own.invoke_blocks(n), short: n.to_string().into(), ..Default::default() })
+        }
+    };
+    let headings = Headings::of(rows.iter().map(group), sort == Sort::Library);
+    (rows, headings)
+}
+
+/// Program `piece` in its color `color` as a card has it, whatever a build has of it.
+pub(crate) fn program_row(words: &crate::builds::words::Words, d: &GridData, piece: u16, color: u8) -> ProgramRow {
+    let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
+    // (A program of one shape alone has no compressed shape: "there's only one form of it".)
+    let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
+    ProgramRow {
+        name: words.names.entry(EntryHandle(piece)).into(),
+        tone: tone(d.colors.get(&piece).and_then(|c| c.get(color as usize)).map(String::as_str)),
+        plus: d.plus.contains(&piece),
+        description: Navicust::says(words, piece),
+        shape: ModelRc::new(VecModel::from(shape)),
+        columns,
+        compressed: ModelRc::new(VecModel::from(compressed)),
+        compressed_columns,
+        ..Default::default()
+    }
+}
+
 impl Navicust {
     /// The game's grid, read the first time it is asked for, and the part of the engine's grid drawn: what any of
     /// the game's boards has a cell on (EXE6's 7x7, EXE5's and EXE4's 5x5 in its middle).
@@ -362,40 +411,13 @@ impl Navicust {
     /// with none, each in each of its colors; and their groups.
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
         let wanted = self.search.to_lowercase();
-        let plus = |piece: u16| self.data.iter().flatten().any(|d| d.plus.contains(&piece));
-        let blocks = |piece: u16| self.data.iter().flatten().map(|d| page::boxed(&d.shape(piece, false, 0)).0.iter().filter(|&&c| c).count()).sum::<usize>();
-        let hue = |(piece, color): (u16, u8)| self.color_name(piece, color).and_then(|name| COLORS.iter().position(|c| *c == name)).unwrap_or(COLORS.len());
-        let sort = self.sorted();
         let ui = shell.ui();
         let own = ui.global::<NavicustWords>();
-        let (rows, headings) = draft.with_words(shell, |words| {
+        (self.rows, self.headings) = draft.with_words(shell, |words| {
             let found = self.programs.iter().copied().filter(|&piece| words.names.entry_found(EntryHandle(piece), &wanted));
-            let mut rows: Vec<(u16, u8)> = found.flat_map(|piece| (0..self.colors(piece) as u8).map(move |color| (piece, color))).collect();
-            match sort {
-                Sort::Library => rows.sort_by_key(|&(piece, _)| plus(piece)),
-                Sort::Name => rows.sort_by_cached_key(|&(piece, _)| words.names.entry(EntryHandle(piece)).to_lowercase()),
-                Sort::Color => rows.sort_by_cached_key(|&row| hue(row)),
-                Sort::Size => rows.sort_by_cached_key(|&(piece, _)| blocks(piece)),
-            }
-            if self.descending {
-                rows.reverse();
-            }
-            let group = |&row: &(u16, u8)| match sort {
-                Sort::Library => {
-                    let word = if plus(row.0) { own.get_plus_parts() } else { own.get_solid_parts() };
-                    (plus(row.0) as i32, FolderGroup { title: word.clone(), short: word, ..Default::default() })
-                }
-                Sort::Name => folder::named(Group::of_name(&words.names.entry(EntryHandle(row.0)))),
-                Sort::Color => (hue(row) as i32, FolderGroup { icon: swatch(tone(self.color_name(row.0, row.1).as_deref())), ..Default::default() }),
-                Sort::Size => {
-                    let n = blocks(row.0) as i32;
-                    (n, FolderGroup { title: own.invoke_blocks(n), short: n.to_string().into(), ..Default::default() })
-                }
-            };
-            let headings = Headings::of(rows.iter().map(group), sort == Sort::Library);
-            (rows, headings)
+            let rows: Vec<(u16, u8)> = found.flat_map(|piece| (0..self.colors(piece) as u8).map(move |color| (piece, color))).collect();
+            listed(words, &own, self.data.as_ref().and_then(Option::as_ref), rows, self.sorted(), self.descending)
         });
-        (self.rows, self.headings) = (rows, headings);
     }
 
     /// The name of `piece`'s color `color`.
@@ -547,7 +569,6 @@ impl Navicust {
             self.rows
                 .iter()
                 .map(|&(piece, color)| {
-                    let name = self.color_name(piece, color);
                     // (The ruleset holds a program back whole: each of its colors' parts with it.)
                     let allowed = draft.allows(grid::PIECES_FIELD, piece);
                     let copies: Vec<&grid::Placed> = self.copies(&parts, (piece, color)).into_iter().map(|i| &parts[i]).collect();
@@ -565,23 +586,7 @@ impl Navicust {
                         _ if !allowed => ProgramState::NotAllowed,
                         _ => ProgramState::None,
                     };
-                    let (shape, columns) = page::boxed(&d.shape(piece, false, 0));
-                    // (A program of one shape alone has no compressed shape: "there's only one form of it".)
-                    let (compressed, compressed_columns) = if d.compresses(piece) { page::boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
-                    ProgramRow {
-                        name: words.names.entry(EntryHandle(piece)).into(),
-                        tone: tone(name.as_deref()),
-                        plus: d.plus.contains(&piece),
-                        state,
-                        copies: copies.len() as i32,
-                        flagged,
-                        description: Navicust::says(words, piece),
-                        shape: ModelRc::new(VecModel::from(shape)),
-                        columns,
-                        compressed: ModelRc::new(VecModel::from(compressed)),
-                        compressed_columns,
-                        ..Default::default()
-                    }
+                    ProgramRow { state, copies: copies.len() as i32, flagged, ..program_row(words, d, piece, color) }
                 })
                 .collect()
         });

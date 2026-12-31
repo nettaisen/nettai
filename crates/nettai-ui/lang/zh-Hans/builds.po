@@ -116,10 +116,6 @@ msgstr "标签页"
 msgid "Choose"
 msgstr "选择"
 
-msgid "{n} navi"
-msgid_plural "{n} navis"
-msgstr[0] "{n} 名领航员"
-
 msgid "Element"
 msgstr "属性"
 
