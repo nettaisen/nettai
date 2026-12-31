@@ -1260,10 +1260,7 @@ impl DeckState {
                 DeckKind::CounterHit
             }
             Kind::Clock => DeckKind::Clock,
-            Kind::Gauge => {
-                out.since = i.since.into();
-                DeckKind::Gauge
-            }
+            Kind::Gauge => DeckKind::Gauge,
             Kind::Blank => DeckKind::Blank,
             Kind::Chip => {
                 // (One a button holds is chosen as a pick is. It lights as it lands.)

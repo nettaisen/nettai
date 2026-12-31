@@ -973,9 +973,7 @@ impl Deck {
             };
             // (The game has an arrow at its gauge then.)
             let fresh = b.warnings[side as usize & 1].iter().any(|w| w.at.is_none());
-            // (Its sound plays on every 16th frame: `Battle::warn`.)
-            let since = if fresh { (b.consoles[side as usize & 1].frames & 0xF) as u16 } else { 0 };
-            out.push(Item { value, most, tone, fresh, since, on: p.is_some(), dim: sent, last, turns_left, joined: places.strip.y < places.me.bottom(), ..Item::new(Kind::Gauge, places.strip) });
+            out.push(Item { value, most, tone, fresh, on: p.is_some(), dim: sent, last, turns_left, joined: places.strip.y < places.me.bottom(), ..Item::new(Kind::Gauge, places.strip) });
         }
         // (A button is there all through the fight, and dim till the gauge is full; the gauge's tab drops as it is.)
         let ready = fighting && b.gauge.enabled && gauge >= FULL && !last;
