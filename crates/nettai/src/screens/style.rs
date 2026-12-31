@@ -11,6 +11,7 @@ use crate::stage::{self, Fit, Surface};
 use nettai_battle::battle::mode;
 use nettai_frontend::deck::Shape;
 use nettai_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use nettai_frontend::game::Enhancements;
 use nettai_frontend::player::Player;
 use nettai_ui::{Control, DeckView, StylePicture, StyleView, Theme};
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -131,7 +132,9 @@ impl Cards {
         let (width, height) = (*width as f32, *height as f32);
         let mut pictures = Vec::new();
         for style in BattleStyle::ALL {
+            // (Upright a battle is always flat.)
             let enhancements = style.enhancements();
+            let enhancements = Enhancements { perspective: enhancements.perspective && !shell.scale.phone, ..enhancements };
             player.set_enhancements(enhancements, font.clone());
             let room = style.deck().then(|| deck::room(width, height, shell.scale.phone, shell.scale.sideways, theme.get_phone_app()));
             player.set_deck(room);

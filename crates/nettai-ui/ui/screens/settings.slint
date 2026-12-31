@@ -32,7 +32,7 @@ export global SettingsView {
     // The battle style chosen, and what each is called and is, in their order (settings.rs's `Style::ALL`).
     in property <int> style: 0;
     out property <[BattleStyle]> styles: [
-        { name: @tr("Modern"), says: @tr("New layout, sharp graphics.") },
+        { name: @tr("Modern"), says: Theme.has-perspective ? @tr("New layout, sharp graphics and perspective view.") : @tr("New layout, sharp graphics.") },
         { name: @tr("Enhanced"), says: @tr("Original layout, sharp graphics.") },
         { name: @tr("Original"), says: @tr("Original layout and graphics.") },
     ];

@@ -56,6 +56,10 @@ pub struct Settings {
     pub remembered: BTreeMap<String, String>,
 }
 
+/// The perspective view is offered: in the app, not in a browser, until it is measured there. (Upright a battle is always
+/// flat: `Shell::enhancements`.)
+const PERSPECTIVE: bool = !cfg!(target_family = "wasm");
+
 /// How battles look and sound: the first start asks for it, and Settings has it after.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -83,10 +87,9 @@ impl Style {
         self == Style::Modern
     }
 
-    /// (The perspective view is no style's: Modern had it until 2026-12-30.)
     pub fn enhancements(self) -> nettai_frontend::game::Enhancements {
         let (on, modern) = (self != Style::Original, self == Style::Modern);
-        nettai_frontend::game::Enhancements { text: on, hud: on, motion: on, chips: on, fill: modern, perspective: false }
+        nettai_frontend::game::Enhancements { text: on, hud: on, motion: on, chips: on, fill: modern, perspective: modern && PERSPECTIVE }
     }
 }
 
