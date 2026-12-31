@@ -34,6 +34,19 @@ const HAND: usize = 8;
 const TURNS_TAB: f32 = 12.0;
 const LOW_TURNS_TAB: f32 = 8.0;
 
+/// How far the line between a party's two switches leans, in all, on a tile as high as `at`: as the HP bars do, and less on a
+/// high one, whose faces it would cut.
+pub fn switch_lean(at: Place) -> f32 {
+    if at.h > 40.0 { 16.0 } else { 28.0 }
+}
+
+/// A party's two switches on their one tile `at`, the first at its side's end: up to where the line between them is halfway
+/// down, so that each has as much room beside its face.
+fn halves(at: Place) -> [Place; 2] {
+    let first = at.w / 2.0 + switch_lean(at) / 4.0;
+    [Place { w: first, ..at }, Place { x: at.x + first, w: at.w - first, ..at }]
+}
+
 /// The gap between the strip at the top, the plates and the host's warning.
 const STRIP_GAP: f32 = 8.0;
 /// How wide that warning is.
@@ -510,9 +523,9 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(x, 76.0 + TURNS_TAB, 113.0, 29.0), at(x + 117.0, 76.0 + TURNS_TAB, 113.0, 29.0)],
-                    // (A row under the two, as wide as they are.)
-                    switches_left: at(x, 108.0 + TURNS_TAB, 230.0, 6.0),
+                    switches: halves(at(x, 76.0 + TURNS_TAB, 230.0, 29.0)),
+                    // (A tab under them, from their tile's edge, in as much room as they have.)
+                    switches_left: at(x, 103.5 + TURNS_TAB, 230.0, 16.0),
                     menu: at(x, 145.0, GEAR, GEAR),
                     telops: [at(x, 76.0 + TURNS_TAB, 300.0, 64.0), at(x + 1152.0 - 300.0, 76.0 + TURNS_TAB, 300.0, 64.0)],
                     counter: at(w / 2.0, 90.0, 0.0, 50.0).widened(460.0),
@@ -544,8 +557,8 @@ impl Room {
                     buster: Place::default(),
                     // (Under the player's plate, where the player's telop goes
                     // over them: `Deck::items`.)
-                    switches: [at(m, 56.0 + LOW_TURNS_TAB, 86.0, 44.0), at(m + 90.0, 56.0 + LOW_TURNS_TAB, 86.0, 44.0)],
-                    switches_left: at(m, 103.0 + LOW_TURNS_TAB, 176.0, 6.0),
+                    switches: halves(at(m, 56.0 + LOW_TURNS_TAB, 176.0, 44.0)),
+                    switches_left: at(m, 98.5 + LOW_TURNS_TAB, 176.0, 13.0),
                     menu: at(m, 115.0 + LOW_TURNS_TAB, GEAR, GEAR),
                     telops: [at(m, 56.0 + LOW_TURNS_TAB, 230.0, 54.0), at(w - m - 230.0, 56.0 + LOW_TURNS_TAB, 230.0, 54.0)],
                     // (Clear of the other player's: left of the middle where there is no room there.)
@@ -575,8 +588,8 @@ impl Room {
                     pad: Place::default(),
                     buster: Place::default(),
                     // (On the strip under the field, away from the buster.)
-                    switches: [at(m, h - 479.0, 86.0, 27.0), at(m + 90.0, h - 479.0, 86.0, 27.0)],
-                    switches_left: at(m, h - 450.0, 176.0, 5.0),
+                    switches: halves(at(m, h - 479.0, 176.0, 27.0)),
+                    switches_left: at(m, h - 453.5, 176.0, 13.0),
                     menu: at(m, h - LOW_GEAR - 14.0, LOW_GEAR, LOW_GEAR),
                     telops: [at(m, 90.0, 175.0, 50.0), at(w - m - 175.0, 90.0, 175.0, 50.0)],
                     // (Under them.)
@@ -707,12 +720,13 @@ impl Places {
         (self.gap, self.rows) = (5.0, 2);
         self.description = Place::new(x, y - 96.0, w, 88.0);
         if right {
-            // (This one's own plate is the other end's, its switches under it.)
-            self.me = self.foe;
-            let by = self.foe.right() - self.switches[1].right();
+            // (This one's own plate is the other end's.)
+            // (Its switches under it, the first at the outer end too.)
+            let ends = self.me.x + self.foe.right();
             for place in self.switches.iter_mut().chain([&mut self.switches_left]) {
-                place.x += by;
+                place.x = ends - place.right();
             }
+            self.me = self.foe;
         }
         self
     }
@@ -930,18 +944,17 @@ impl Deck {
         // telop has their place.)
         let covered = self.room.shape != Shape::Upright && out.iter().any(|i| matches!(i.kind, Kind::Dimming(0) | Kind::Telop(0)));
         if party && !covered && !bare {
-            // (The right plate's are the mirror image: the first at its outer end.)
             for k in 0..2 {
-                out.push(Item::new(Kind::Switch(k), places.switches[usize::from(k) ^ usize::from(self.room.seat == Seat::Right)]));
+                out.push(Item::new(Kind::Switch(k), places.switches[usize::from(k)]));
             }
             out.push(Item::new(Kind::SwitchesLeft, places.switches_left));
         }
         if let Some(on) = crate::party::charged_move(b, side).filter(|_| !covered && !bare) {
             let [first, second] = places.switches;
-            let mut place = Place::new(first.x, first.y, second.right() - first.x, first.h);
+            let mut place = Place::new(first.x.min(second.x), first.y, first.w + second.w, first.h);
             // (Its left end the special's, whose names are short.)
             if let Some(on) = crate::party::back_special(b, side) {
-                let gap = second.x - first.right();
+                let gap = 4.0;
                 let w = ((place.w - gap) * 0.37).round();
                 let mirrored = self.room.seat == Seat::Right;
                 let x = if mirrored { place.right() - w } else { place.x };

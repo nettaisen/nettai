@@ -25,6 +25,10 @@ msgstr "ソウル"
 msgid "Beast"
 msgstr "ビースト"
 
+# A tab with how many navi changes are left: "Changes ×2".
+msgid "Changes"
+msgstr "チェンジ"
+
 msgid "Arm Change"
 msgstr "アームチェンジ"
 

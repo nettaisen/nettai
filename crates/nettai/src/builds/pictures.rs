@@ -12,7 +12,7 @@ use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::deck::Parts;
 use nettai_match::build::Face;
 use nettai_render::chip_pictures::{self, ChipPictures};
-use nettai_render::figures::{self, Leans, Shape};
+use nettai_render::figures::{self, Edge, Leans, Shape};
 use nettai_render::graphics::GameGraphics;
 use nettai_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -492,17 +492,21 @@ impl Pictures {
 
     /// The game's emotion window of side `side`'s navi across its HP plate, `width` by `height` pixels: `navi` in `form`, or
     /// as that one's `alternate`, with the emotion `mood`; `mine`, at the left and looking right, else mirrored. None: the
-    /// game's graphics have none.
-    pub fn window(&self, b: &Battle, side: usize, (navi, form, alternate): (NaviHandle, FormHandle, bool), (width, height): (u32, u32), mine: bool, mood: &str) -> Option<slint::Image> {
+    /// game's graphics have none. `edge`: where it ends, as at the left.
+    pub fn window(&self, b: &Battle, side: usize, (navi, form, alternate): (NaviHandle, FormHandle, bool), (width, height): (u32, u32), edge: Option<Edge>, mine: bool, mood: &str) -> Option<slint::Image> {
         let content = self.ready.content();
         // (The base form's second set, EXE5's Hub Style's.)
         let variant = alternate || b.looks[side & 1].face_variant && content.form(form).base;
-        let kept = (format!("{navi:?} in {form:?} in the emotion window, {variant}, {mine}, {mood}"), Shape { width, height, ..Default::default() });
+        let kept = (format!("{navi:?} in {form:?} in the emotion window, {variant}, {edge:?}, {mine}, {mood}"), Shape { width, height, ..Default::default() });
         if let Some(kept) = self.placed.borrow().get(&kept) {
             return kept.clone();
         }
         let window = pictures::emotion_window(&self.graphics.view(), content, navi, form, mood, variant);
-        let made = window.and_then(|i| figures::windowed(&i, 32, width, height)).map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
+        let made = window.and_then(|i| figures::windowed(&i, 32, width, height)).map(|i| match edge {
+            Some(edge) => figures::edged(i, edge),
+            None => i,
+        });
+        let made = made.map(|i| image(Some(if mine { i } else { figures::mirrored(&i) })));
         self.keep(kept, made)
     }
 

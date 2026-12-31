@@ -25,6 +25,10 @@ msgstr "共鳴"
 msgid "Beast"
 msgstr "獸化"
 
+# A tab with how many navi changes are left: "Changes ×2".
+msgid "Changes"
+msgstr "變更"
+
 msgid "Arm Change"
 msgstr "手臂變換"
 

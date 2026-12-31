@@ -116,7 +116,7 @@ impl PartyState {
                     left: place(self.panel.member(0)),
                     right: place(self.panel.member(1)),
                     switches: v.switches as i32,
-                    limit: limit.map_or(v.switches as i32, |l| l as i32),
+                    limit: limit.map_or(0, |l| l as i32),
                     left_key,
                     right_key,
                     left_pad,

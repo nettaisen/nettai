@@ -20,7 +20,7 @@ use nettai_frontend::Player;
 use nettai_frontend::coming::{Coming, coming};
 use nettai_frontend::game::Graphics;
 use nettai_frontend::deck::{Decked, Item, Kind, Place, Room, Seat, Shape as Outline};
-use nettai_render::figures::Shape;
+use nettai_render::figures::{Edge, Shape};
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
@@ -204,11 +204,18 @@ fn plate_window(place: Place, factor: f32) -> (u32, u32) {
     (size(place.w), size(place.h))
 }
 
-/// The part of a switch's plate at `place` that its emotion window is across: as high as leaves the HP, and its control
-/// where one is named, their room beside the face (29 of the window's pixels by 14), at most as high as the plate.
-fn switch_window(place: Place) -> Place {
-    let beside = if place.w >= 100.0 { 57.0 } else { 34.0 };
-    Place { h: place.h.min((place.w - beside) * 14.0 / 29.0 + 2.0), ..place }
+/// The size in display pixels of the emotion window on the half of a party's tile at `place`, and the line between the halves
+/// across it (`SwitchPiece` in deck.slint has the same): as high as leaves the HP, and its control where one is named, their
+/// room beside the face (29 of the window's pixels by 14), at most as high as the tile.
+fn switch_window(place: Place, second: bool, factor: f32) -> ((u32, u32), Edge) {
+    let lean = nettai_frontend::deck::switch_lean(place);
+    // (The first's room is up to the middle of the line; the second's face starts at the line's foot.)
+    let room = if second { place.w + lean / 2.0 } else { place.w };
+    let beside = if room >= 100.0 { 57.0 } else { 34.0 };
+    let whole = Place { w: place.w + lean / 2.0 + 0.75, h: place.h.min((room - beside) * 14.0 / 29.0 + 2.0), ..place };
+    // (From the window's own corner, a unit in from the tile's.)
+    let line = |y: f32| (if second { 0.75 + lean * (1.0 - y / place.h) } else { whole.w - 0.75 - lean * y / place.h } - 1.0) * factor;
+    (plate_window(whole, factor), Edge { top: line(1.0), foot: line(whole.h - 1.0), after: second })
 }
 
 /// About how much of a card's height its picture hasn't: the lines over and under it.
@@ -892,7 +899,7 @@ impl DeckState {
         // (The turn is over the gauge, and dark where that is light.)
         let gauge = now[GAUGE].clone();
         let clock = &mut now[CLOCK];
-        clock.tone = gauge.tone;
+        (clock.tone, clock.joined) = (gauge.tone, gauge.joined);
         clock.moves = DeckMoves { lit: clock.moves.lit, turn: clock.moves.turn.clone(), ..gauge.moves };
         self.moving = at.moving;
         let named = [made.party.left, made.party.right];
@@ -1149,7 +1156,7 @@ impl DeckState {
     fn window(&self, of: usize, b: &Battle, side: u8, at: Place, mine: bool, made: &Made) -> slint::Image {
         let (side, plate) = (side as usize & 1, &self.plates[of]);
         let size = plate_window(at, made.redrawn.unwrap_or(3.0));
-        made.kit.pictures.window(b, side, plate.worn(b, side), size, mine, &plate.mood).unwrap_or_default()
+        made.kit.pictures.window(b, side, plate.worn(b, side), size, None, mine, &plate.mood).unwrap_or_default()
     }
 
     /// The turns side `side` would be in soul `form` for: the soul's own (EXE4's), or those of the side's setup (EXE5's,
@@ -1425,12 +1432,13 @@ impl DeckState {
                 // (Lit as it names another.)
                 out.picked = at;
                 out.on = room.seat == Seat::Right;
+                (out.second, out.lean) = (k == 1, nettai_frontend::deck::switch_lean(i.at));
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
                     Some(m) => {
                         // (Its plain face, as the game's own tabs of the party have it.)
                         let stats = u8::try_from(at).ok().and_then(|at| b.party[side as usize & 1].member(at));
-                        let size = plate_window(switch_window(i.at), made.redrawn.unwrap_or(3.0));
-                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, !out.on, "")).unwrap_or_default();
+                        let (size, edge) = switch_window(i.at, k == 1, made.redrawn.unwrap_or(3.0));
+                        out.picture = stats.and_then(|s| pictures.window(b, side as usize, (s.navi, s.form, false), size, Some(edge), !out.on, "")).unwrap_or_default();
                         (out.value, out.most) = (m.hp, m.max_hp);
                     }
                     None => out.dim = true,
