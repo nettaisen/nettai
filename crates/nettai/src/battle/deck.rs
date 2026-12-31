@@ -503,7 +503,12 @@ impl Telops {
             }
             let Some((was, since)) = &mut self.up[k] else { return 0.0 };
             let over = if matches!(was.kind, Kind::CounterHit(_)) { bands::SWEEP } else { bands::LEAVE };
-            let gone = bands::eased(*since.get_or_insert(now), over, now, motion);
+            let since = *since.get_or_insert(now);
+            let gone = match was.kind {
+                // (Slow off its place, as it was slow to it.)
+                Kind::Telop(_) if motion => (now.saturating_sub(since).as_secs_f32() / over.as_secs_f32()).min(1.0).powi(3),
+                _ => bands::eased(since, over, now, motion),
+            };
             if gone < 1.0 {
                 items.push(*was);
             } else {
@@ -1478,7 +1483,7 @@ mod tests {
         assert_eq!(at(&[telop(1)], Duration::ZERO, true), (vec![telop(1)], 0.0));
         assert_eq!(at(&[], bands::LEAVE, true), (vec![telop(1)], 0.0));
         let (there, gone) = at(&[], bands::LEAVE * 3 / 2, true);
-        assert!(there == [telop(1)] && gone > 0.0 && gone < 1.0);
+        assert!(there == [telop(1)] && (gone - 0.125).abs() < 0.01, "slow off its place: {gone}");
         assert_eq!(at(&[telop(2)], bands::LEAVE * 3 / 2, true), (vec![telop(2)], 0.0));
         at(&[], bands::LEAVE * 2, true);
         assert!(at(&[], bands::LEAVE * 3, true).0.is_empty());

@@ -93,7 +93,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up comes
   over it the same way, the same chip again too (`Telops::count`). It comes a little way in from its side over
   the dimming band's own time and easing (`bands::SWEEP`), fading in, lit white and with a ring going out from it, and
-  leaves by going as far on the same way as it fades (120 ms; Reduce motion: at once). A Program Advance has its card's picture, here and on
+  leaves by going as far on the same way as it fades, its easing the other way round (120 ms; Reduce motion: at once). A Program Advance has its card's picture, here and on
   the dimming band: those of the chips in its recipe side by side. A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
