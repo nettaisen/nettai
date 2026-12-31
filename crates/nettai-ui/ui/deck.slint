@@ -556,8 +556,12 @@ component Card inherits Rectangle {
     property <bool> narrow: self.width < 56px;
     // How far up it is (`DeckPiece`'s `lift`).
     in property <length> raised;
-    property <length> foot: self.height < 90px || self.width < 70px ? 15px : 18px;
-    property <length> icon: self.width < 70px && !root.narrow ? 14px : root.narrow ? 16px : 21px;
+    // (What is on it is as large as its width allows, and changes with that: a Program Advance's card goes from as wide as its
+    // parts were to one card's width. 0 a small card's, 1 a whole one's; and then the Program Advance's, 1 at its widest.)
+    property <float> whole: clamp((self.width - 60px) / 16px, 0, 1);
+    property <float> wide: root.item.class == DeckClass.advance ? clamp((self.width - 100px) / 70px, 0, 1) : 0;
+    property <length> foot: self.height < 90px ? 15px : 15px + 3px * root.whole;
+    property <length> icon: root.narrow ? 16px : 14px + 7px * root.whole;
     property <length> head: 3px + root.icon + 3px;
     // (The art is as wide as the card, up to the line round it, or as tall as the lines leave it; in the middle of what they leave.)
     property <length> most: self.height - root.head - root.foot - (root.narrow ? 14px : 3px);
@@ -623,7 +627,7 @@ component Card inherits Rectangle {
         height: root.narrow ? 13px : root.icon;
         text: root.item.text;
         color: root.chosen ? Theme.action-ink : root.item.class == DeckClass.standard ? Theme.text : root.class;
-        size: parent.width < 70px ? 11px : root.item.fresh ? 17px : 12px;
+        size: 11px + 1px * root.whole + 5px * root.wide;
         horizontal-alignment: root.narrow ? center : left;
     }
 
@@ -634,7 +638,7 @@ component Card inherits Rectangle {
         text: root.item.code;
         color: root.chosen ? Theme.action-ink : Theme.code;
         font-family: Theme.latin;
-        font-size: (root.narrow ? 12px : parent.width < 70px ? 11px : 13px) * Theme.code-size(root.item.code);
+        font-size: (root.narrow ? 12px : 11px + 2px * root.whole) * Theme.code-size(root.item.code);
         font-weight: 700;
         vertical-alignment: center;
     }
@@ -655,7 +659,7 @@ component Card inherits Rectangle {
         height: root.foot;
         damage: root.item.damage;
         doubled: root.item.doubled;
-        size: root.narrow ? 10px : parent.width < 70px ? 11px : root.item.fresh ? 17px : 13px;
+        size: root.narrow ? 10px : 11px + 2px * root.whole + 4px * root.wide;
         lit: root.chosen;
         own-color: Theme.text;
     }
@@ -1552,8 +1556,12 @@ component Plate inherits Rectangle {
 component FootBand inherits Path {
     in property <bool> theirs;
     in property <float> part: 1;
-    property <float> wide: root.width / 1px;
-    property <float> high: root.height / 1px;
+    // (An outline this wide, half of it outside the band: its box is that much larger.)
+    in property <length> rim;
+    property <float> wide: (root.width - root.rim) / 1px;
+    property <float> high: (root.height - root.rim) / 1px;
+    stroke: Plates.ink;
+    stroke-width: root.rim;
     property <float> to: (root.wide - root.high) * root.part;
     // (Its own side's end square: the plate's edge is there.)
     in property <bool> square;
@@ -1601,9 +1609,13 @@ component SideTab inherits Rectangle {
 component HpBar inherits Rectangle {
     in property <DeckItem> item;
     in property <bool> theirs;
+    // (Edged as the plates are: the face goes on under it.)
     FootBand {
-        width: 100%;
-        height: 100%;
+        x: -1.5px;
+        y: -1.5px;
+        width: parent.width + 3px;
+        height: parent.height + 3px;
+        rim: 3px;
         theirs: root.theirs;
         fill: Plates.bar;
     }
@@ -1625,34 +1637,25 @@ component HpBar inherits Rectangle {
     }
 }
 
-// The round's switches, the two members' together, in a row under them: those left lit, each leaning as the HP's bar does.
+// The round's switches, the two members' together, in a row under them: those left lit in their player's color (`on`: the
+// other's), each leaning as the HP's bar does and edged as the plates are.
 export component SwitchesLeft inherits Rectangle {
     in property <DeckItem> item;
     property <length> step: (self.width + 3px) / max(root.item.uses, 1);
-    for i in root.item.uses: Path {
-        // (The path is drawn inside the line's half width, as `Cut`'s is.)
-        property <float> w: (self.width - 1px) / 1px;
-        property <float> h: (self.height - 1px) / 1px;
-        x: i * root.step;
-        width: root.step - 3px;
-        height: root.height;
-        viewbox-width: self.w;
-        viewbox-height: self.h;
-        stroke: Theme.p1;
-        stroke-width: 1px;
-        fill: i < root.item.uses - root.item.picked ? Theme.p1 : Plates.ink;
-        MoveTo { x: h; y: 0; }
-        LineTo { x: w; y: 0; }
-        LineTo { x: w - h; y: h; }
-        LineTo { x: 0; y: h; }
-        Close { }
+    for i in root.item.uses: FootBand {
+        x: i * root.step - 1.5px;
+        y: -1.5px;
+        width: root.step;
+        height: root.height + 3px;
+        rim: 3px;
+        fill: i >= root.item.uses - root.item.picked ? Plates.bar : root.item.on ? Theme.p2 : Theme.p1;
     }
 }
 
 // The two plates at the top, each other's mirror image, dark as the gauge between them, with no lines of their sides'
 // colors, which the faces' own clash with: at the outer end the game's emotion window,
 // gone into the plate toward its HP, whose face says the emotion: the player's own, or what the field shows of the other
-// player's.
+// player's (with both consoles on one screen, their own too).
 component Status inherits Rectangle {
     in property <DeckItem> item;
     property <bool> mine: root.item.kind == DeckKind.me;
@@ -1665,7 +1668,7 @@ component Status inherits Rectangle {
     // (Over the bar.)
     property <length> upper: root.height * 0.7;
     property <length> pad: root.small ? 9px : 11px;
-    property <bool> counts: root.mine && root.item.picked > 0;
+    property <bool> counts: root.item.picked > 0;
     // (The window's face, 29 of its pixels by 14.)
     property <length> face-width: (root.height - 2px) * 29 / 14;
     // (At its foot, the HP's bar.)
@@ -1685,11 +1688,11 @@ component Status inherits Rectangle {
         }
 
         if root.item.black: Rectangle {
-            x: 1px;
+            x: root.mine ? 1px : parent.width - 1px - self.width;
             y: 1px;
             width: root.face-width * 1.2;
             height: parent.height - 2px;
-            background: @linear-gradient(90deg, black 0%, black 80%, transparent 100%);
+            background: root.mine ? @linear-gradient(90deg, black 0%, black 80%, transparent 100%) : @linear-gradient(270deg, black 0%, black 80%, transparent 100%);
         }
 
         hp := Count {
@@ -2355,11 +2358,11 @@ export component SwitchPiece inherits Rectangle {
         }
     }
 
-    // (Lit as it switches.)
+    // (Lit as it switches, in its player's color: `on`, the other's.)
     SideCut {
         cut: 7px;
         visible: root.item.moves.lit > 0;
-        background: Theme.p1.with-alpha(0.6);
+        background: (root.item.on ? Theme.p2 : Theme.p1).with-alpha(0.6);
         opacity: root.item.moves.lit;
     }
 }
@@ -2390,11 +2393,11 @@ component ChargedMovePiece inherits Rectangle {
         }
     }
 
-    // (Lit as it switches.)
+    // (Lit as it switches, in its player's color: `on`, the other's.)
     SideCut {
         cut: 7px;
         visible: root.item.moves.lit > 0;
-        background: Theme.p1.with-alpha(0.6);
+        background: (root.item.on ? Theme.p2 : Theme.p1).with-alpha(0.6);
         opacity: root.item.moves.lit;
     }
 }

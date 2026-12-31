@@ -808,6 +808,27 @@ fn a_seek_has_the_partners_in_their_places() {
             assert_eq!(shown(v), straight[at as usize], "tick {at}");
         }
     }
+    // With the decks of both on one screen, the switches are under their player's plate, whichever end that is.
+    use crate::deck::{Kind, Room, Seat, Shape};
+    let room = |seat| Some(Room { shape: Shape::Wide, width: 1280.0, height: 800.0, touch: false, seat });
+    let switches = |items: Vec<crate::deck::Item>| items.iter().filter(|i| matches!(i.kind, Kind::Switch(_) | Kind::SwitchesLeft)).map(|i| i.at).collect::<Vec<_>>();
+    v.set_both(true);
+    v.set_deck(room(Seat::Left));
+    v.set_other_deck(room(Seat::Right));
+    let mut seen = 0;
+    for (view, right) in [(0, false), (1, true)] {
+        v.set_view(view);
+        for at in (200..900).step_by(20) {
+            v.seek(at);
+            let of_left = if right { v.from_other_side(|v| switches(v.deck_items())) } else { switches(v.deck_items()) };
+            assert!(of_left.iter().all(|at| (at.x >= 640.0) == right), "{of_left:?}");
+            seen += of_left.len();
+        }
+    }
+    assert!(seen > 0, "no switch was shown");
+    (v.set_both(false), v.set_deck(None), v.set_other_deck(None));
+    v.set_view(0);
+    v.seek(241);
     // The other console's own picture has the other side's: none, and the left's again after.
     v.set_view(1);
     v.frame();

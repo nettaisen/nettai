@@ -1725,6 +1725,10 @@ own effects), and all four run every tick and are kept with each state, so
 that a change into or out of Both, of the side at the left, or a seek hears
 what playing straight so would.
 
+In the Modern style each console's deck shows its own player's part (`deck::Seat`): the left one's the left plate, the
+right one's the right plate, as that player sees it (its emotion, its turns left, its trap's icon and its party's
+switches under it). The left one's has what is between them, and names each chip as its own player's console does.
+
 ### What the engine gives the frontend
 
 Presentation outputs: the simulation reads none of them (`digest.rs` lists

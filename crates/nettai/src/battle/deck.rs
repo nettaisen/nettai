@@ -730,8 +730,11 @@ impl DeckState {
         view.stage(1.0 - nettai_render::render::screen_fade(player.battle()).share());
         view.dark(self.dark.go(if paused { 1.0 } else { 0.0 }, SETTLE, Ease::Linear, &mut at));
         if room.seat == Seat::Right {
-            // (The left one's deck says the rest.)
-            items.retain(|i| matches!(i.kind, Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description | Kind::Advance));
+            // (The left one's deck says the rest; this one's plate, which is all its own player sees of it, is here.)
+            items.retain(|i| matches!(i.kind, Kind::Me | Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description | Kind::Advance | Kind::Switch(_) | Kind::SwitchesLeft | Kind::ChargedMove | Kind::BackSpecial));
+        }
+        if room.seat == Seat::Left {
+            items.retain(|i| i.kind != Kind::Foe);
         }
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {
@@ -1070,11 +1073,12 @@ impl DeckState {
         self.unison_turns(b, side, Some(c.form), c.alternate).map(|turns| (turns, true, true))
     }
 
-    /// The game's emotion window across plate `of`, side `side`'s, at `at`: its face says the emotion.
-    fn window(&self, of: usize, b: &Battle, side: u8, at: Place, made: &Made) -> slint::Image {
+    /// The game's emotion window across plate `of`, side `side`'s, at `at`: its face says the emotion. `mine`: the plate at
+    /// the left.
+    fn window(&self, of: usize, b: &Battle, side: u8, at: Place, mine: bool, made: &Made) -> slint::Image {
         let (side, plate) = (side as usize & 1, &self.plates[of]);
         let size = plate_window(at, made.redrawn.unwrap_or(3.0));
-        made.kit.pictures.window(b, side, plate.worn(b, side), size, of == 0, &plate.mood).unwrap_or_default()
+        made.kit.pictures.window(b, side, plate.worn(b, side), size, mine, &plate.mood).unwrap_or_default()
     }
 
     /// The turns side `side` would be in soul `form` for: the soul's own (EXE4's), or those of the side's setup (EXE5's,
@@ -1231,7 +1235,8 @@ impl DeckState {
         }
         out.kind = match i.kind {
             Kind::Me => {
-                out.picture = self.window(0, b, side, i.at, made);
+                let right = room.seat == Seat::Right;
+                out.picture = self.window(0, b, side, i.at, !right, made);
                 out.black = self.black;
                 if let Some(count) = self.emotion.as_ref().map(|window| window.count) {
                     // (What the count is of: a soul's unison, or a beast. Its last turn too, with none after it.)
@@ -1241,10 +1246,10 @@ impl DeckState {
                     }
                 }
                 out.element = i.chip.map_or_else(|| pictures.hidden_icon(), |c| pictures.icon(c));
-                DeckKind::Me
+                if right { DeckKind::Foe } else { DeckKind::Me }
             }
             Kind::Foe => {
-                out.picture = self.window(1, b, side ^ 1, i.at, made);
+                out.picture = self.window(1, b, side ^ 1, i.at, false, made);
                 out.element = pictures.hidden_icon();
                 DeckKind::Foe
             }
@@ -1348,6 +1353,7 @@ impl DeckState {
                 let at = if k == 0 { made.party.left } else { made.party.right };
                 // (Lit as it names another.)
                 out.picked = at;
+                out.on = room.seat == Seat::Right;
                 match usize::try_from(at).ok().and_then(|at| made.party.members.row_data(at)) {
                     Some(m) => {
                         // (Its plain face, as the game's own tabs of the party have it.)
@@ -1367,10 +1373,12 @@ impl DeckState {
             }
             Kind::SwitchesLeft => {
                 (out.picked, out.uses) = (made.party.switches, made.party.limit);
+                out.on = room.seat == Seat::Right;
                 DeckKind::SwitchesLeft
             }
             Kind::ChargedMove => {
                 (out.text, out.picked) = (made.party.charged_move.clone(), i.value);
+                out.on = room.seat == Seat::Right;
                 // (A replay's is nobody's.)
                 if !made.party.right_key.is_empty() || made.party.right_pad != Default::default() {
                     hint(&mut out, Acts::SWITCH_RIGHT);
@@ -1379,6 +1387,7 @@ impl DeckState {
             }
             Kind::BackSpecial => {
                 (out.text, out.picked) = (made.party.back_special.clone(), i.value);
+                out.on = room.seat == Seat::Right;
                 if !made.party.left_key.is_empty() || made.party.left_pad != Default::default() {
                     hint(&mut out, Acts::SWITCH_LEFT);
                 }

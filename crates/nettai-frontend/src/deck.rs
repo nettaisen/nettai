@@ -706,6 +706,14 @@ impl Places {
         self.cards = Place::new(x, y, w - (end + gap) * taken, h);
         (self.gap, self.rows) = (5.0, 2);
         self.description = Place::new(x, y - 96.0, w, 88.0);
+        if right {
+            // (This one's own plate is the other end's, its switches under it.)
+            self.me = self.foe;
+            let by = self.foe.right() - self.switches[1].right();
+            for place in self.switches.iter_mut().chain([&mut self.switches_left]) {
+                place.x += by;
+            }
+        }
         self
     }
 
@@ -887,6 +895,11 @@ impl Deck {
             places = places.in_fight(&self.room);
         }
         let party = crate::party::view(b, side).is_some();
+        // (With both on one screen the other's switches are under their plate, and the chip they just used under those.)
+        let switches = |side: u8| crate::party::view(b, side).is_some() || crate::party::charged_move(b, side).is_some();
+        if self.room.seat == Seat::Left && self.room.shape != Shape::Upright && switches(side ^ 1) {
+            places.telops[1].y = places.switches_left.bottom() + 6.0;
+        }
         let mut out = Vec::new();
         let fighting = b.round.mode == mode::FIGHTING;
         // (A chip can hide the game's gauge while it plays: Gregar and Falzar.
@@ -1014,7 +1027,10 @@ impl Deck {
     /// player.
     fn telops(&self, b: &Battle, side: u8, places: &Places, out: &mut Vec<Item>) {
         // (The one that waits, till it attacks after the cut-in: not while a beast plays.)
-        if let Some(t) = b.attacks_after(side).filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
+        // (With both on one screen each chip is named as its own player's console names it.)
+        let both = self.room.seat == Seat::Left;
+        let waits = b.attacks_after(side).and_then(|t| if both && t.remote { b.attacks_after(side ^ 1).map(|own| nettai_battle::perspective::ShownTelop { remote: true, ..own }) } else { Some(t) });
+        if let Some(t) = waits.filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
             let k = u8::from(t.remote);
             let chip = match t.name {
                 TelopName::Chip(chip) => Some(Some(chip)),
@@ -1035,7 +1051,7 @@ impl Deck {
             let (left, all) = b.cut_in_left(if remote { side } else { side ^ 1 }).unwrap_or_default();
             out.push(Item { chip, damage: shows, bonus, doubled, value: left as i32, most: all as i32, on, ..Item::new(kind, at) });
         };
-        for (t, _) in b.telops_for(side).into_iter().flatten() {
+        for (t, _) in if both { b.telops_for_both(side) } else { b.telops_for(side) }.into_iter().flatten() {
             let on = b.telop_takes_cut_in(if t.remote { side ^ 1 } else { side });
             let kind = Kind::Dimming(u8::from(t.remote));
             match t.name {
