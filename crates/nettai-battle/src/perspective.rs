@@ -438,13 +438,14 @@ impl Battle {
         (self.is_dimmed() && to_come && matches!(other.state, DimmingState::ShowingName | DimmingState::Waiting)).then_some(side)
     }
 
-    /// The side whose chip was cut in on and is still to attack once the cut-in has; none while either's telop is still to
-    /// end.
-    pub fn attacks_after(&self) -> Option<u8> {
+    /// The chip that was cut in on and is still to attack once the cut-in has, as its telop named it on `viewer`'s console;
+    /// none while either's telop is still to end.
+    pub fn attacks_after(&self, viewer: u8) -> Option<ShownTelop> {
         use crate::dimming::DimmingState::{Ending, Running, Waiting};
-        [0u8, 1].into_iter().find(|&side| {
-            self.is_dimmed() && self.dimming[side as usize].state == Waiting && matches!(self.dimming[side as usize ^ 1].state, Running | Ending)
-        })
+        let side = [0usize, 1].into_iter().find(|&side| self.is_dimmed() && self.dimming[side].state == Waiting && matches!(self.dimming[side ^ 1].state, Running | Ending))?;
+        let controller = self.dimming[side].controller?;
+        let hidden = self.objects.get(controller).telop_chip.map(|c| c.hidden).unwrap_or_default();
+        Some(shown(crate::dimming::telop_of(self, controller, hidden), viewer))
     }
 
     /// `side`'s player is setting a trap or the like, in the place of any set before: from when it is set until its

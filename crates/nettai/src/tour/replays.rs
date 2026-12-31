@@ -67,11 +67,15 @@ pub(crate) fn record(content: &Arc<Content>, game: &str, seed: u32, most: u64) -
 /// A set of `game` played by itself from `seed` (both navis pressing at random) for `most` ticks at the most,
 /// recorded.
 pub(crate) fn record_bytes(content: &Arc<Content>, game: &str, seed: u32, most: u64) -> Result<Vec<u8>, String> {
-    let m = nettai_match::Match { seed: Some(seed), ..nettai_match::pick::live(content, game, seed, None)? };
+    record_match(content, &nettai_match::Match { seed: Some(seed), ..nettai_match::pick::live(content, game, seed, None)? }, seed, most)
+}
+
+/// A set of `m` played by itself, as [`record_bytes`]'s.
+pub(crate) fn record_match(content: &Arc<Content>, m: &nettai_match::Match, seed: u32, most: u64) -> Result<Vec<u8>, String> {
     let sink = Sink::default();
     let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
-    let mut s = Session::new(Box::new(LivePlayer::against(nettai_match::Set::of(content, &m, seed), opponent, seed as u64)));
-    s.record(Recorder::new(Box::new(sink.clone()), content, &m, &Info::of(MatchKind::Offline, 0))?)?;
+    let mut s = Session::new(Box::new(LivePlayer::against(nettai_match::Set::of(content, m, seed), opponent, seed as u64)));
+    s.record(Recorder::new(Box::new(sink.clone()), content, m, &Info::of(MatchKind::Offline, 0))?)?;
     // (The left navi's own presses: a direction, the buster and a chip now and then, from the seed.)
     let (mut random, mut held) = (seed as u64 | 1, nettai_battle::input::Keys::empty());
     while s.ticks < most {

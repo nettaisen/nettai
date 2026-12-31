@@ -62,6 +62,8 @@ pub struct TelopChip {
     /// The controller's damage, when it isn't in the object's `damage`
     /// (the engine's navi chip controller keeps its damage word apart).
     pub damage: Option<u16>,
+    /// Who sees "????" for it, once its telop has come up.
+    pub hidden: TelopHidden,
 }
 
 /// What a telop says (`sub_801E792`'s arguments for banners 0x4C and

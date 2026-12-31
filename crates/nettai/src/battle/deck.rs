@@ -61,8 +61,6 @@ pub struct DeckState {
     dimming: DimmingBand,
     /// The band as the window has it, and how high it is.
     dimmed: Option<(Shown, f32)>,
-    /// What each side's telop said while the battle is dimmed, the player's first.
-    told: [Option<Item>; 2],
     telops: Telops,
     buttons: HashMap<ButtonHandle, slint::Image>,
     /// The faces on the Cross button with none chosen, and what they were made of.
@@ -573,28 +571,9 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
             Kind::Mic => Some(REST + 10),
             Kind::Advance => Some(REST + 11),
             // (Their own lists: `bands`, `dimming`.)
-            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) | Kind::AttacksAfter(_) => None,
+            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) => None,
         })
         .collect()
-}
-
-/// The chip that attacks after the one that cut in on it, as a telop under its user's plate until it does, which doesn't
-/// come as one just used does (`dim`): as its own telop told it (`told`, kept while the battle is dimmed).
-fn attack_after(items: &mut [Item], told: &mut [Option<Item>; 2], dimmed: bool) {
-    if !dimmed {
-        *told = [None; 2];
-    }
-    for i in items {
-        match i.kind {
-            Kind::Dimming(k) => told[k as usize] = Some(*i),
-            Kind::AttacksAfter(k) => {
-                if let Some(was) = told[k as usize] {
-                    *i = Item { at: i.at, kind: Kind::Telop(k), dim: true, tone: 0, value: 0, most: 0, ..was };
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 /// What a press on an item does, but the custom screen's own.
@@ -717,6 +696,11 @@ impl DeckState {
             view.show(true);
         }
         let mut items = player.deck_items();
+        // (Nobody plays in a replay, and an act may have no key.)
+        let keyed = made.bindings.is_some_and(|b| !b.key_cap(Acts::MIC).is_empty() || b.pad_drawn(Acts::MIC, &[]).icon != nettai_ui::PadIcon::None);
+        if !keyed && !room.touch && let Some(i) = items.iter_mut().find(|i| i.kind == Kind::Mic) {
+            i.at.w -= nettai_frontend::deck::MIC_KEY;
+        }
         if let Some(window) = view.window() {
             self.around(window, room, &items, &made);
             window.set_clock(made.now.as_millis() as i64);
@@ -754,7 +738,6 @@ impl DeckState {
         self.field(player.battle(), side, &mut items);
         self.banner(view, player.battle(), side, &items, room, &made);
         self.dim(view, player.battle(), &items, room, &made);
-        attack_after(&mut items, &mut self.told, player.battle().is_dimmed());
         self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
         let focus = !room.touch || self.keyed;
@@ -1388,7 +1371,7 @@ impl DeckState {
                 DeckKind::Mic
             }
             // (It has no row: `banner`.)
-            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) | Kind::AttacksAfter(_) => DeckKind::Nothing,
+            Kind::Banner(_) | Kind::Dimming(_) | Kind::CutIn(_) => DeckKind::Nothing,
             Kind::Description => {
                 let run = || names.run_message(b.stats[side as usize & 1].navi);
                 // (Of neither, it is the navi's word on running, or empty: the cursor is on nothing.)

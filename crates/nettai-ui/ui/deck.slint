@@ -1784,22 +1784,6 @@ component Slant inherits Path {
     Close { }
 }
 
-// The edge of something that sweeps, as the app's own sweeps have it: a lit line, and its color soft behind it.
-component SweepEdge inherits Rectangle {
-    in property <length> at;
-    in property <bool> right;
-    in property <color> tone;
-    in property <length> reach: 120px;
-    x: root.right ? root.at - root.reach : root.at;
-    width: root.reach;
-    background: root.right ? @linear-gradient(90deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.45) 100%) : @linear-gradient(90deg, root.tone.with-alpha(0.45) 0%, root.tone.with-alpha(0) 100%);
-    Rectangle {
-        x: root.right ? parent.width - self.width : 0px;
-        width: min(3px, parent.width);
-        background: root.tone.mix(white, 0.6);
-    }
-}
-
 // The chip just used, under its user's plate: its art at that side, and beside it its name and its damage, on its side's
 // color, which goes to black as the plate's art does.
 component Telop inherits Rectangle {
@@ -1813,9 +1797,24 @@ component Telop inherits Rectangle {
     property <bool> theirs: root.item.on;
     // (From its side: by the art, which is gone there.)
     property <length> words: art.width > 0 ? art.width : 14px;
-    // (It sweeps in from its side of the window (its `dx`) as the dimming band does, behind a lit edge, with its side's color
-    // streaming after it. Another chip's comes over it as it did, the same chip's again too: its `value`.)
+    // (It sweeps in from its side of the window (its `dx`) as the dimming band does, its side's color streaming after it,
+    // lit white and then in that color, and a ring goes out from it. Another chip's comes over it as it did, the same
+    // chip's again too: its `value`.)
     property <float> sweeps: root.item.moves.comes;
+    property <float> comes: root.item.moves.lit;
+    property <float> early: max(0, root.comes * 2 - 1);
+    ring := Rectangle {
+        property <length> out: 34px * (1 - root.comes * root.comes);
+        x: -self.out;
+        y: -self.out;
+        width: root.width + 2 * self.out;
+        height: root.height + 2 * self.out;
+        visible: root.comes > 0;
+        opacity: root.comes;
+        border-width: 4px;
+        border-color: root.side;
+    }
+
     Rectangle {
         visible: root.sweeps > 0;
         opacity: min(1, root.sweeps * 6);
@@ -1887,12 +1886,14 @@ component Telop inherits Rectangle {
         text: I18n.upper(@tr("chip" => "Next"));
     }
 
-    // (The edge it comes behind.)
-    if root.sweeps > 0: SweepEdge {
-        height: root.height;
-        at: root.theirs ? 0px : root.width;
-        right: !root.theirs;
-        tone: root.side;
+    // (White, then its side's color, off it.)
+    SideCut {
+        theirs: root.theirs;
+        cut: 12px;
+        visible: root.comes > 0;
+        background: root.side.mix(white, 1 - root.early);
+        line: white;
+        opacity: min(1, root.comes * 1.15);
     }
 }
 
@@ -2088,6 +2089,22 @@ component Gauge inherits Rectangle {
     }
 }
 
+// The edge of something that sweeps, as the app's own sweeps have it: a lit line, and its color soft behind it.
+component SweepEdge inherits Rectangle {
+    in property <length> at;
+    in property <bool> right;
+    in property <color> tone;
+    in property <length> reach: 120px;
+    x: root.right ? root.at - root.reach : root.at;
+    width: root.reach;
+    background: root.right ? @linear-gradient(90deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.45) 100%) : @linear-gradient(90deg, root.tone.with-alpha(0.45) 0%, root.tone.with-alpha(0) 100%);
+    Rectangle {
+        x: root.right ? parent.width - self.width : 0px;
+        width: min(3px, parent.width);
+        background: root.tone.mix(white, 0.6);
+    }
+}
+
 // The turn, on the gauge's tab. Before its turn begins, how many are left.
 component Clock inherits Rectangle {
     in property <DeckItem> item;
@@ -2161,7 +2178,7 @@ component MicPiece inherits Rectangle {
         blows: root.item.on;
     }
 
-    if root.item.key != "" || Nav.pad: KeyHint {
+    if Nav.pad ? root.item.pad.icon != PadIcon.none : root.item.key != "": KeyHint {
         x: 58px;
         y: (parent.height - self.height) / 2;
         key: root.item.key;

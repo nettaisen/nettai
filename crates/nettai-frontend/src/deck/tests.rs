@@ -1162,7 +1162,7 @@ fn a_chip_cut_in_on_attacks_after() {
         click(&mut p, Target::Slot(0));
         click(&mut p, Target::Slot(OK_SLOT));
         until(&mut p, "the fight", fights);
-        let after = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::AttacksAfter(k)).map(|_| k));
+        let after = |p: &Player| [0, 1].into_iter().find_map(|k| item(p, |i| i.kind == Kind::Telop(k) && i.dim).map(|_| k));
         let telop = |p: &Player| item(p, |i| matches!(i.kind, Kind::Dimming(_) | Kind::CutIn(_))).is_some();
         press(&mut p, Keys::A);
         until(&mut p, "the telop", |p| item(p, |i| i.kind == Kind::Dimming(0) && i.value > 0).is_some());
@@ -1177,6 +1177,9 @@ fn a_chip_cut_in_on_attacks_after() {
             // (Its own effect runs from the tick it isn't there.)
             let state = p.battle().dimming[0].state;
             waited += usize::from(now == Some(0));
+            // (Named by the battle as it stands, whatever came before: its user sees its name.)
+            let named = item(&p, |i| i.kind == Kind::Telop(0)).map(|i| i.chip.map(|c| p.battle().content.defs.chip(c).key.clone()));
+            assert!(now != Some(0) || named.flatten().is_some_and(|key| key == chip), "{game} {chip}");
             assert!(now.is_none() || state == nettai_battle::dimming::DimmingState::Waiting, "{game}: {now:?}");
             attacked |= waited > 0 && now.is_none() && state == nettai_battle::dimming::DimmingState::Running;
             p.tick(Keys::empty());

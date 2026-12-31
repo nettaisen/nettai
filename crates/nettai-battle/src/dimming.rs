@@ -304,7 +304,10 @@ fn telop(b: &mut Battle, r: ObjectRef, no_cut_in_runs: bool) {
             (false, 1) => TelopHidden::FromBoth,
             (false, _) => TelopHidden::FromOpponent,
         };
-        start_telop(b, r, side, hidden);
+        if let Some(named) = &mut b.objects.get_mut(r).telop_chip {
+            named.hidden = hidden;
+        }
+        start_telop(b, r, hidden);
         b.sound(SoundRole::Telop);
         b.objects.get_mut(r).phase_init = 4;
         return;
@@ -323,11 +326,9 @@ fn telop(b: &mut Battle, r: ObjectRef, no_cut_in_runs: bool) {
     advance(b, r, if (no_cut_in_runs && rec.no_cut_in) || user_alive { 1 } else { 2 });
 }
 
-/// The telop of controller `r`, `side`'s (`sub_801E792` with banner 0x4C
-/// or 0x50, the controller's chip, and for a chip whose damage shows the
-/// controller's damage and the chip's bonus): what it says is
-/// presentation, kept with the banner.
-fn start_telop(b: &mut Battle, r: ObjectRef, side: u8, hidden: TelopHidden) {
+/// What the telop of controller `r` says: the controller's chip, and for a
+/// chip whose damage shows the controller's damage and the chip's bonus.
+pub(crate) fn telop_of(b: &Battle, r: ObjectRef, hidden: TelopHidden) -> Telop {
     let o = b.objects.get(r);
     let named = o.telop_chip;
     // A controller's zeroed chip field names the zeroed chip.
@@ -337,7 +338,14 @@ fn start_telop(b: &mut Battle, r: ObjectRef, side: u8, hidden: TelopHidden) {
         Some(c) if shows_damage => (c.damage.unwrap_or(o.damage), c.bonus),
         _ => (0, 0),
     };
-    show(b, Telop { side, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden });
+    Telop { side: o.alliance, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden }
+}
+
+/// The telop of controller `r` (`sub_801E792` with banner 0x4C or 0x50):
+/// what it says (`telop_of`) is presentation, kept with the banner.
+fn start_telop(b: &mut Battle, r: ObjectRef, hidden: TelopHidden) {
+    let telop = telop_of(b, r, hidden);
+    show(b, telop);
     // sub_801BED6(0x10000): a used chip's name makes way, where the game's
     // does.
     if b.game_rules().effects.used_chips_end_early {
@@ -363,9 +371,9 @@ pub fn telop_running(b: &mut Battle, r: ObjectRef, chip: Option<ChipHandle>) -> 
             }
         }
         if b.objects.get(r).telop_chip.is_none() {
-            b.objects.get_mut(r).telop_chip = Some(TelopChip { chip, bonus: 0, damage: None });
+            b.objects.get_mut(r).telop_chip = Some(TelopChip { chip, ..Default::default() });
         }
-        start_telop(b, r, side, TelopHidden::No);
+        start_telop(b, r, TelopHidden::No);
         b.sound(SoundRole::Telop);
         b.objects.get_mut(r).phase_init = 4;
         return false;

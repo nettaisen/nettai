@@ -198,7 +198,7 @@ that is played into another's dimming.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
 - **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is there under
-  its user's plate as a telop is (the band was over it: it doesn't slide in), with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
+  its user's plate as a telop is (the band was over it: it doesn't slide in), with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, a `Kind::Telop` that is `dim`), and leaves as its own attack starts, as
   the band does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom

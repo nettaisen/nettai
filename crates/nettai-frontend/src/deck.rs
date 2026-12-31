@@ -135,7 +135,8 @@ pub enum Kind {
     Foe,
     /// The chip just used that doesn't dim the battle, under its user's
     /// plate, as the game names the other player's (0 the player's, 1 the
-    /// other's).
+    /// other's); or (`dim`) the one that was cut in on,
+    /// till it attacks after the cut-in.
     Telop(u8),
     /// The telop of a chip that dims the battle, over the field (0 the
     /// player's, 1 the other's): no `chip` where it is hidden. Its `value` of
@@ -144,10 +145,6 @@ pub enum Kind {
     Dimming(u8),
     /// Whose cut-in is taken, while its telop waits for the other's to end.
     CutIn(u8),
-    /// The chip that was cut in on, till it attacks after the cut-in, under its
-    /// user's plate (0 the player's, 1 the other's). Which it is its telop said
-    /// (`Dimming`).
-    AttacksAfter(u8),
     /// A counter hit, by who landed it (0 the player, 1 the other).
     CounterHit(u8),
     /// The turn, written on the gauge.
@@ -434,7 +431,8 @@ const LOW_GEAR: f32 = 36.0;
 /// How wide the microphone's is: its sign and its levels, and its key where
 /// there are keys.
 const MIC: f32 = 60.0;
-const MIC_KEY: f32 = 28.0;
+/// Of that, its key's: a host that says no key leaves it off.
+pub const MIC_KEY: f32 = 28.0;
 
 /// The ticks the description keeps what the cursor left before it is empty: the
 /// time a pointer takes over the gap from one card to the next.
@@ -916,7 +914,7 @@ impl Deck {
         // (No switch is made while the player's own chip dims the battle, the
         // time its telop is up or it is still to attack: but upright, the
         // telop has their place.)
-        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| matches!(i.kind, Kind::Dimming(0) | Kind::AttacksAfter(0)));
+        let covered = self.room.shape != Shape::Upright && out.iter().any(|i| matches!(i.kind, Kind::Dimming(0) | Kind::Telop(0)));
         if party && !covered && !bare {
             for k in 0..2 {
                 out.push(Item::new(Kind::Switch(k), places.switches[k as usize]));
@@ -1007,6 +1005,19 @@ impl Deck {
     /// The chips just used, as the game's telops name them for side `side`'s
     /// player.
     fn telops(&self, b: &Battle, side: u8, places: &Places, out: &mut Vec<Item>) {
+        // (The one that waits, till it attacks after the cut-in: not while a beast plays.)
+        if let Some(t) = b.attacks_after(side).filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
+            let k = u8::from(t.remote);
+            let chip = match t.name {
+                TelopName::Chip(chip) => Some(Some(chip)),
+                TelopName::Hidden => Some(None),
+                TelopName::Unknown => None,
+            };
+            if let Some(chip) = chip {
+                let damage = if t.damage == 0 { ShownDamage::None } else { ShownDamage::Of(t.damage) };
+                out.push(Item { chip, damage, bonus: t.bonus, doubled: t.doubled, dim: true, ..Item::new(Kind::Telop(k), places.telops[k as usize]) });
+            }
+        }
         let mut say = |kind: Kind, at: Place, remote: bool, chip: Option<ChipHandle>, damage: u16, bonus: u16, doubled: bool, on: bool| {
             if out.iter().any(|i| i.kind == kind) {
                 return;
@@ -1033,11 +1044,6 @@ impl Deck {
         }
         if let Some(who) = b.cutting_in() {
             out.push(Item::new(Kind::CutIn(u8::from(who != side & 1)), places.dimming));
-        }
-        // (Not while a beast plays.)
-        if let Some(who) = b.attacks_after().filter(|_| !b.hud_hidden.gauge && !b.hud_hidden.level_gauge) {
-            let k = u8::from(who != side & 1);
-            out.push(Item::new(Kind::AttacksAfter(k), places.telops[k as usize]));
         }
     }
 

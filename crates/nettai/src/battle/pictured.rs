@@ -234,7 +234,8 @@ impl Over for DeckPictures {
 mod tests {
     use super::*;
     use crate::battle::{LEAD, deck, time_of_deck};
-    use nettai_ui::{BandEdge, BandsShown, DeckBand, DeckItem, DimmingShown};
+    use nettai_replay::Replay;
+    use nettai_ui::{BandEdge, BandsShown, DeckBand, DeckItem, DeckKind, DimmingShown};
     use slint::{Model, ModelRc};
 
     /// What a deck tells its window, kept to be looked at.
@@ -322,17 +323,28 @@ mod tests {
     fn a_deck_landed_on_is_as_it_was_played() {
         std::thread::scope(|scope| {
             for id in ["exe4", "exe5", "exe6"] {
-                scope.spawn(move || landed_on(id));
+                for cuts in [false, true] {
+                    scope.spawn(move || landed_on(id, cuts));
+                }
             }
         });
     }
 
-    fn landed_on(id: &str) {
+    /// `cuts`: in a battle of navi chips alone, which cut in on each other.
+    fn landed_on(id: &str, cuts: bool) {
         let style = Style::plain(id);
         let mut loaded = nettai_frontend::game::load(id, &Default::default()).unwrap();
         loaded.enhancements = crate::settings::Settings::default().enhancements();
         loaded.font = loaded.font_in("en");
-        let replay = crate::tour::record_set(&loaded.game.content, id, 7, 3000).unwrap();
+        let content = &loaded.game.content;
+        let replay = if cuts {
+            let lines = if id == "exe6" { "cybeast = \"falzar_beast\"\n" } else { "" };
+            let side = format!("navi = \"megaman\"\n{lines}regular_chip = 0\nfolder = [{}]\n", r#"{ chip = "protoman", code = "B" }, { chip = "roll", code = "R" },"#.repeat(15));
+            let m = nettai_match::parse(content, &format!("game = \"{id}\"\nseed = 7\n[[round]]\n[left]\n{side}[right]\n{side}")).unwrap();
+            Replay::read(&crate::tour::record_match(content, &m, 7, 3000).unwrap()).unwrap()
+        } else {
+            crate::tour::record_set(content, id, 7, 3000).unwrap()
+        };
         let mut viewer = Viewer::open(&loaded, &replay, Some(0)).unwrap();
         let ready = Rc::new(Ready::on_thread(loaded));
         let kit = crate::builds::kit_of(id, &ready).unwrap();
@@ -355,6 +367,8 @@ mod tests {
         let moved = played.iter().filter(|d| d.items.iter().any(|(i, _)| i.moves.lit > 0.0 || i.dx != 0.0)).count();
         let (banners, dimmed) = (played.iter().filter(|d| !d.bands.is_empty()).count(), played.iter().filter(|d| d.dimming.shown).count());
         assert!(moved > 100 && banners > 50, "{id}: {moved} ticks with something moving, {banners} with a banner");
+        let waits = played.iter().filter(|d| d.items.iter().any(|(i, _)| i.kind == DeckKind::Telop && i.dim)).count();
+        assert!(!cuts || waits > 100, "{id}: {waits} ticks with a chip that waits");
         // (Back through it, then forward, in steps that come to every part of what moves.)
         let ticks = (0..played.len()).step_by(17);
         let (mut took, mut took_seeking) = (Duration::ZERO, Duration::ZERO);

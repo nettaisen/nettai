@@ -3111,7 +3111,7 @@ impl CoreApi for Battle {
         // What its telop shows (the controller's +0x30 and +0x32, which the
         // controller's own spawn stored).
         if let (Some(c), Some((chip, bonus))) = (controller, telop) {
-            self.objects.get_mut(c).telop_chip = Some(crate::hud::TelopChip { chip, bonus, damage: None });
+            self.objects.get_mut(c).telop_chip = Some(crate::hud::TelopChip { chip, bonus, ..Default::default() });
         }
         Battle::start_dimming(self, side & 1, no_cut_in, controller, user);
     }

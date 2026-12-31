@@ -1146,7 +1146,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
                     let bare = player.battle().hud_hidden.gauge;
                     drop(a);
                     // (And its way out, the traps set, a chip that attacks after, and a beast.)
-                    let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::AttacksAfter(_) | Kind::Telop(_)));
+                    let up = up || bare || items.iter().any(|i| matches!(i.kind, Kind::Telop(_)));
                     let set = items.iter().any(|i| matches!(i.kind, Kind::Me | Kind::Foe) && i.on);
                     let up = up || set || ui.global::<nettai_ui::DeckView>().get_dimming().shown;
                     if step % 2 == 0 && shots.get() < 90 && up {
