@@ -318,7 +318,7 @@ impl Page {
         let mut rows: Vec<(Item, String)> = items.into_iter().map(|i| {
             let name = shown(&i);
             (i, name)
-        }).filter(|(_, name)| search.is_empty() || name.to_lowercase().contains(&search)).collect();
+        }).filter(|(_, name)| search.is_empty() || crate::games::has_words(name, &search)).collect();
         // (In sections: the rows by their versions' order, each version's in its own order; a version none of whose
         // items the search leaves has no section.)
         let section_of = |item: &Item| rulesets.group_of(category.registry, item).and_then(|g| groups.iter().position(|o| o.id == g.id)).unwrap_or(0);
@@ -487,7 +487,7 @@ impl Page {
             Registry::Navi => content.identity(content.navi(NaviHandle(i.def)).identity).record.ai_index,
             _ => 0,
         };
-        let mut items: Vec<&Item> = outer.items.iter().filter(|i| search.is_empty() || key_name(i.def).to_lowercase().contains(&search)).collect();
+        let mut items: Vec<&Item> = outer.items.iter().filter(|i| search.is_empty() || crate::games::has_words(&key_name(i.def), &search)).collect();
         items.sort_by_key(|i| (group_of(i), number(i)));
         let own_bans = |k: u16| ruleset.banned_for(&inner.fact, k).count() as i32;
         let mut rows = vec![RulesetKey {

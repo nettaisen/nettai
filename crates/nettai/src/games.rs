@@ -1094,16 +1094,16 @@ impl<'a> Names<'a> {
         self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.name.clone()))
     }
 
-    /// Whether what was typed in a search, `wanted` (in lowercase), is in a chip's whole name or in the game's.
+    /// Whether a chip's whole name or the game's has what was typed in a search, `wanted` (in lowercase: [`has_words`]).
     pub fn chip_found(&self, chip: nettai_content_api::ChipHandle, wanted: &str) -> bool {
-        wanted.is_empty() || [self.chip(chip), self.chip_short(chip)].iter().any(|name| name.to_lowercase().contains(wanted))
+        wanted.is_empty() || [self.chip(chip), self.chip_short(chip)].iter().any(|name| has_words(name, wanted))
     }
 
-    /// Whether what was typed in a search, `wanted` (in lowercase), is in an entry's whole name or in the game's.
+    /// Whether an entry's whole name or the game's has what was typed in a search, `wanted` (in lowercase: [`has_words`]).
     pub fn entry_found(&self, entry: nettai_content_api::EntryHandle, wanted: &str) -> bool {
         let d = self.content.defs.entry(entry);
         let short = || self.pick(d.id(), |s, k| s.entry(&d.collection, k).and_then(|c| c.name.clone()));
-        wanted.is_empty() || [self.entry(entry), short()].iter().any(|name| name.to_lowercase().contains(wanted))
+        wanted.is_empty() || [self.entry(entry), short()].iter().any(|name| has_words(name, wanted))
     }
 
     /// What R says of a chip and of a form, and a navi's word on running, each as running text; none where the strings
@@ -1181,9 +1181,24 @@ pub fn one_line(d: &str) -> String {
     out
 }
 
+/// Whether every word of `wanted` (in lowercase) is in `name`, each anywhere in it: "recov 10" finds "Recovery 10".
+pub fn has_words(name: &str, wanted: &str) -> bool {
+    let name = name.to_lowercase();
+    wanted.split_whitespace().all(|word| name.contains(word))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A search finds a name by parts of its words, all of them.
+    #[test]
+    fn a_search_finds_parts_of_words() {
+        for name in ["Recovery 10", "Recov10"] {
+            assert!(has_words(name, "recov 10") && has_words(name, "10 rec") && has_words(name, "recov  "), "{name}");
+            assert!(!has_words(name, "recov 30") && !has_words(name, "area 10"), "{name}");
+        }
+    }
 
     /// A description's lines run together as its language has them: the game's break inside a word is mended, a
     /// hyphen of its own kept, and Japanese has no space put in.
