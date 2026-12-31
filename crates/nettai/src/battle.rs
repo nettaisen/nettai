@@ -45,6 +45,7 @@ mod dimming;
 pub(crate) mod halves;
 mod hold;
 mod motion;
+pub mod shots;
 pub(crate) mod link;
 pub(crate) mod party;
 pub(crate) mod pictured;

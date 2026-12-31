@@ -170,7 +170,7 @@ so its middle is the middle of what the panel leaves, and the picture covers all
 columns fit what the panel leaves (and the perspective view's board is fitted to those columns, not to the whole frame:
 `Size::clear`), whatever the picture size and the window's filling are set to. It has no HUD and no
 custom screen (`Player::set_bare`), and the reel passes over the ticks of a custom screen. On a phone held upright the
-reel is in a 3:2 box, as the game shows it.
+reel is in a 3:2 box, as the game shows it; in the Modern style, whose deck has no room there, bare as on the menu.
 
 In the enhanced mode a battle's picture is as wide and as tall as its box at that multiple: the frame has as
 many whole columns and rows as the box has at the scale, 240 by 160 at least (`stage::columns`, `stage::rows`,
@@ -3800,7 +3800,8 @@ its own, started when it first asks something, and takes what the thread found a
   still, a little after the hardest hit. All of it is kept with the outcome. The UI asks for a tile's still and faces
   as it draws them (`ReplaysView.picture`, `face`), so only those in view are made, the last asked for first and before
   any playing out; each is an empty picture until it comes, and `ReplaysView.pictures` going up has them asked for again.
-  A still is the replay played to its tick and drawn at three times the original's size. It is kept between runs as a PNG
+  A still is the replay sought to its tick and drawn at three times the original's size, in the settings' style, with the
+  battle deck in the Modern one: by `battle/shots.rs`, as the seek bar's previews are. It is kept between runs as a PNG
   in `replay-stills` beside the outcomes' file (`replays::stills`), named by the file's and the content's hash and what it
   was drawn with, and goes when its replay does. In memory the stills in view are kept and up to 40 more.
 

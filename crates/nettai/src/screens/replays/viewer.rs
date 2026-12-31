@@ -34,12 +34,12 @@ use nettai_ui::Control;
 use crate::control::Part;
 use super::export::game_for_thread;
 use super::indexing::{Indexing, Taken};
-use super::thumbnails::{Bucket, Thumbnails, WithDeck};
+use super::thumbnails::{Bucket, Thumbnails};
 use super::{clock, name, played};
 use crate::builds::posters::Posters;
 use crate::battle::deck::DeckState;
 use crate::battle::party::PartyState;
-use crate::battle::pictured::Style;
+use crate::battle::shots::Shown;
 use crate::nav::Key;
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -679,13 +679,11 @@ impl Watching {
         // (At the window's density, as the picture is: a whole multiple of the frame.)
         let density = ui.window().scale_factor().round().max(1.0) as u32;
         // (In the battle's style, as the picture is: another's are another thread's.)
-        let deck = self.viewer.deck_room().map(|_| (self.viewer.both(), density));
-        if self.thumbs.as_ref().is_none_or(|thumbs| !thumbs.has_deck(deck)) {
+        let (deck, both) = (shell.settings.style().deck(), self.viewer.both());
+        if self.thumbs.as_ref().is_none_or(|thumbs| !thumbs.drawn_as(deck, both, density)) {
             let (Some(ready), Some(id)) = (self.ready_in(shell), shell.game()) else { return };
-            let game = || game_for_thread(shell, &ready, false);
-            let with = deck.map(|(both, density)| WithDeck { style: Style::of(shell, id), game: game(), both, density });
-            self.thumbs = Some(Thumbnails::start(game(), self.path.clone(), with));
-            view.set_thumb_wide(deck.is_some());
+            self.thumbs = Some(Thumbnails::start(Shown::of(shell, id, &ready), self.path.clone(), both, density));
+            view.set_thumb_wide(deck);
         }
         let bucket = Bucket::of(tick, self.viewer.view(), density).shown_both(self.viewer.both());
         if let Some(thumbs) = &mut self.thumbs {

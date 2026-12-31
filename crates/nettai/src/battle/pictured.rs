@@ -1,5 +1,5 @@
-//! The battle deck over pictures made off the screen (a video of a replay in the Modern style, the viewer's previews of the
-//! times on its bar): the window's own components, drawn by the thread that makes them. That thread has a Slint of its own (its platform is a thread's), whose
+//! The battle deck over pictures made off the screen (a video of a replay in the Modern style, the pictures of one:
+//! `super::shots`): the window's own components, drawn by the thread that makes them. That thread has a Slint of its own (its platform is a thread's), whose
 //! clock is the replay's: a tick is a sixtieth of a second on it however long it takes to draw, so what moves in the
 //! video moves as it does in the window. It draws with Slint's software renderer, on a clear ground, only what changed;
 //! `nettai_frontend::video` lays it over each frame.
@@ -25,6 +25,8 @@ use std::time::Duration;
 
 /// The room a deck is laid out in, in the UI's units: a wide window's.
 const ROOM: (f32, f32) = (1280.0, 720.0);
+/// The least width of one, in units: a narrower picture's room is this wide, and higher (the viewer's small picture's).
+const NARROWEST: f32 = 1200.0;
 
 /// How the window shows the decks, taken to the thread that makes the video.
 pub struct Style {
@@ -56,9 +58,29 @@ impl Style {
 }
 
 /// The thread's platform: windows nobody sees, on the replay's clock.
+#[derive(Clone)]
 struct Offscreen {
     clock: Rc<Cell<Duration>>,
     made: Rc<RefCell<Option<Rc<MinimalSoftwareWindow>>>>,
+}
+
+thread_local! {
+    static HERE: RefCell<Option<Offscreen>> = const { RefCell::new(None) };
+}
+
+impl Offscreen {
+    /// This thread's, made with `style`'s fonts the first time.
+    fn here(style: &Style) -> Result<Offscreen, String> {
+        HERE.with_borrow_mut(|here| {
+            if let Some(here) = here {
+                return Ok(here.clone());
+            }
+            let new = Offscreen { clock: Default::default(), made: Default::default() };
+            slint::fontique_012::set_shared_collection(style.fonts.clone()).map_err(|e| e.to_string())?;
+            slint::platform::set_platform(Box::new(new.clone())).map_err(|e| e.to_string())?;
+            Ok(here.insert(new).clone())
+        })
+    }
 }
 
 impl Platform for Offscreen {
@@ -104,20 +126,17 @@ pub struct DeckPictures {
 
 impl DeckPictures {
     /// The decks of a video of `sides` whose pictures are `width` by `height` each, of the replay `viewer` plays, which
-    /// draws its frames for them from now on. `game`: the game as this thread has it. Once a thread.
+    /// draws its frames for them from now on. `game`: the game as this thread has it.
     pub fn start(style: Style, game: Loaded, viewer: &mut Viewer, sides: Sides, (width, height): (u32, u32)) -> Result<DeckPictures, String> {
         let said = |e: &dyn std::fmt::Display| format!("the battle deck can't be drawn: {e}");
-        let clock = Rc::new(Cell::new(Duration::ZERO));
-        let made = Rc::new(RefCell::new(None));
-        slint::fontique_012::set_shared_collection(style.fonts.clone()).map_err(|e| said(&e))?;
-        slint::platform::set_platform(Box::new(Offscreen { clock: clock.clone(), made: made.clone() })).map_err(|e| said(&e))?;
+        let Offscreen { clock, made } = Offscreen::here(&style).map_err(|e| said(&e))?;
         let enhancements = game.enhancements;
         let ready = Rc::new(Ready::on_thread(game));
         let kit = crate::builds::kit_of(&style.game, &ready).ok_or_else(|| said(&"its builds' data can't be read"))?;
         let graphics = ready.graphics(style.lang);
-        let factor = height as f32 / ROOM.1;
+        let factor = (height as f32 / ROOM.1).min(width as f32 / NARROWEST);
         let seat = if sides == Sides::Both { Seat::Left } else { Seat::Alone };
-        let room = Room { shape: Shape::Wide, width: width as f32 / factor, height: ROOM.1, touch: false, seat };
+        let room = Room { shape: Shape::Wide, width: width as f32 / factor, height: height as f32 / factor, touch: false, seat };
         // (Every one of the picture's pixels is drawn: the video is looked at whole.)
         let fit = stage::deck_fit(width as f32, height as f32, room.foot().1 * factor, room.head() * factor, 0, 1.0, true, enhancements);
         viewer.set_deck(Some(room));

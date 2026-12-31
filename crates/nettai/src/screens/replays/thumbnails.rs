@@ -19,14 +19,11 @@
 //! preview not drawn yet shows the nearest one kept meanwhile.
 //!
 //! **In the battle's style.** With the battle deck round the picture, a preview has it too, drawn as a video's is
-//! ([`DeckPictures`]): the deck of a tick landed on is made of the ticks before it.
+//! (`crate::battle::shots`, the tiles' pictures' too): the deck of a tick landed on is made of the ticks before it.
 
-use crate::battle::pictured::{DeckPictures, Style};
+use crate::battle::shots::{Shots, Shown};
 use crate::stage;
-use nettai_frontend::game::Loaded;
 use nettai_frontend::player::{tick_at, time_of};
-use nettai_frontend::video::{Over, Sides, present_under};
-use nettai_frontend::viewer::Viewer;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration;
@@ -130,15 +127,6 @@ impl<T> Cache<T> {
     }
 }
 
-/// The battle deck round the previews: how the window shows it, and the game for it; both consoles are on the one screen.
-/// It is a thread's for good.
-pub struct WithDeck {
-    pub style: Style,
-    pub game: Loaded,
-    pub both: bool,
-    pub density: u32,
-}
-
 /// A preview asked of the thread.
 struct Ask {
     bucket: Bucket,
@@ -164,28 +152,29 @@ pub struct Thumbnails {
     last_ask: Option<Instant>,
     /// The bucket whose preview the view has (none: it has none).
     shown: Option<Bucket>,
-    /// The deck it is drawn with, if it is: both consoles', and the pixels to a unit.
-    deck: Option<(bool, u32)>,
+    /// How they are drawn: with the battle deck, both consoles on one screen, and the pixels to a unit.
+    drawn_as: (bool, bool, u32),
     /// The thread ended (the engine stopped it, or it couldn't open the replay): no more are asked for.
     ended: bool,
 }
 
 impl Thumbnails {
     /// Start the thread for the replay at `path`, played on `game` (whose sound is left out: none is made).
-    pub fn start(game: Loaded, path: PathBuf, deck: Option<WithDeck>) -> Thumbnails {
-        let with = deck.as_ref().map(|d| (d.both, d.density));
+    /// They are all of `both` consoles on one screen or of one's, and of `density`.
+    pub fn start(shown: Shown, path: PathBuf, both: bool, density: u32) -> Thumbnails {
+        let with = (shown.deck.is_some(), both, density);
         let (asks, asked) = mpsc::channel();
         let (done, drawn) = mpsc::channel();
-        let started = nettai_threads::spawn("previews", move || work(game, path, deck, asked, done));
+        let started = nettai_threads::spawn("previews", move || work(shown, path, both, density, asked, done));
         if let Err(why) = &started {
             crate::errors::log("starting the bar's previews", why);
         }
-        Thumbnails { asks, drawn, cache: Cache::new(CACHE_BYTES), hovered: None, asked: None, last_ask: None, shown: None, deck: with, ended: started.is_err() }
+        Thumbnails { asks, drawn, cache: Cache::new(CACHE_BYTES), hovered: None, asked: None, last_ask: None, shown: None, drawn_as: with, ended: started.is_err() }
     }
 
-    /// Whether these are drawn with such a deck (none: with none).
-    pub fn has_deck(&self, deck: Option<(bool, u32)>) -> bool {
-        self.deck == deck
+    /// Whether these are drawn so: with the battle deck, both consoles on one screen, and of such a density.
+    pub fn drawn_as(&self, deck: bool, both: bool, density: u32) -> bool {
+        self.drawn_as == (deck, both, density)
     }
 
     /// The pointer is over the bar at `bucket`'s time, or (none) left it.
@@ -245,26 +234,18 @@ impl Thumbnails {
 
 /// The thread: a silent viewer of the replay, indexing ahead while nothing is asked, and drawing the latest preview
 /// asked for. It ends when the screen drops its end of the channel, or when the engine stops it.
-fn work(game: Loaded, path: PathBuf, deck: Option<WithDeck>, asks: Receiver<Ask>, drawn: Sender<Drawn>) {
+fn work(shown: Shown, path: PathBuf, both: bool, density: u32, asks: Receiver<Ask>, drawn: Sender<Drawn>) {
     let doing = format!("previewing {}", path.display());
     let replay = match crate::replays::read(&path) {
         Ok(replay) => replay,
         Err(why) => return crate::errors::log(&doing, &why),
     };
-    let mut viewer = match nettai_frontend::session::in_engine(|| Viewer::open(&game, &replay, None)) {
-        Ok(Ok(viewer)) => viewer,
-        Ok(Err(refused)) => return crate::errors::log(&doing, &refused),
+    let wide = if shown.deck.is_some() { DECK_WIDTH } else { WIDTH };
+    let size = (wide * density as usize, HEIGHT * density as usize);
+    let mut shots = match nettai_frontend::session::in_engine(|| Shots::open(shown, &replay, None, both, size)) {
+        Ok(Ok(shots)) => shots,
+        Ok(Err(why)) => return crate::errors::log(&doing, &why),
         Err(panic) => return crate::errors::log(&doing, &format_args!("the engine stopped: {}", nettai_frontend::session::panic_message(panic.as_ref()))),
-    };
-    viewer.set_paused(true);
-    let mut deck = match deck.map(|WithDeck { style, game, both, density }| {
-        viewer.set_both(both);
-        let size = (DECK_WIDTH as u32 * density, HEIGHT as u32 * density);
-        DeckPictures::start(style, game, &mut viewer, if both { Sides::Both } else { Sides::One }, size)
-    }) {
-        Some(Err(why)) => return crate::errors::log(&doing, &why),
-        Some(Ok(deck)) => Some(deck),
-        None => None,
     };
     let mut whole = false;
     loop {
@@ -277,7 +258,7 @@ fn work(game: Loaded, path: PathBuf, deck: Option<WithDeck>, asks: Receiver<Ask>
             match asks.try_recv() {
                 Ok(ask) => ask,
                 Err(TryRecvError::Empty) => {
-                    match nettai_frontend::session::in_engine(|| viewer.index(INDEX_SLICE)) {
+                    match nettai_frontend::session::in_engine(|| shots.viewer.index(INDEX_SLICE)) {
                         Ok(done) => whole = done,
                         Err(panic) => return crate::errors::log(&doing, &format_args!("the engine stopped indexing: {}", nettai_frontend::session::panic_message(panic.as_ref()))),
                     }
@@ -288,30 +269,16 @@ fn work(game: Loaded, path: PathBuf, deck: Option<WithDeck>, asks: Receiver<Ask>
         };
         // (The latest asked for: the ones before it were passed by.)
         let ask = asks.try_iter().last().unwrap_or(ask);
-        let density = ask.bucket.density.max(1) as usize;
-        let (w, h) = (WIDTH * density, HEIGHT * density);
-        let mut pixels = vec![0u32; w * h];
         let drew = nettai_frontend::session::in_engine(|| {
-            viewer.seek(ask.tick);
-            if let Some(deck) = &mut deck {
-                viewer.set_view(ask.bucket.side);
-                deck.start(&mut viewer);
-                let over = deck.draw(&mut viewer).remove(0);
-                pixels = present_under(&mut viewer, &deck.picture(), &over);
-                return;
-            }
-            if ask.bucket.both {
-                viewer.set_view(ask.bucket.side);
-                viewer.set_both(true);
-                viewer.present(&mut pixels, w, h);
-            } else {
-                viewer.present_view(ask.bucket.side, &mut pixels, w, h);
-            }
+            shots.viewer.seek(ask.tick);
+            shots.viewer.set_view(ask.bucket.side);
+            shots.take()
         });
-        if let Err(panic) = drew {
-            return crate::errors::log(&doing, &format_args!("the engine stopped at tick {}: {}", ask.tick, nettai_frontend::session::panic_message(panic.as_ref())));
-        }
-        if drawn.send(Drawn { bucket: ask.bucket, width: pixels.len() / h, pixels }).is_err() {
+        let pixels = match drew {
+            Ok(pixels) => pixels,
+            Err(panic) => return crate::errors::log(&doing, &format_args!("the engine stopped at tick {}: {}", ask.tick, nettai_frontend::session::panic_message(panic.as_ref()))),
+        };
+        if drawn.send(Drawn { bucket: ask.bucket, width: size.0, pixels }).is_err() {
             return;
         }
     }
@@ -387,13 +354,13 @@ mod tests {
         let mut loaded = nettai_frontend::game::load("exe6", &Default::default()).unwrap();
         loaded.enhancements = crate::settings::Settings::default().enhancements();
         loaded.font = loaded.font_in("en");
-        let game = || Loaded { game: loaded.game.clone(), graphics: loaded.graphics.clone(), enhancements: loaded.enhancements, font: loaded.font.clone(), sound: None };
+        let game = || nettai_frontend::game::Loaded { game: loaded.game.clone(), graphics: loaded.graphics.clone(), enhancements: loaded.enhancements, font: loaded.font.clone(), sound: None };
         let bytes = crate::tour::record_bytes(&loaded.game.content, "exe6", 7, 2400).unwrap();
         let path = out.join("previewed.replay");
         std::fs::write(&path, bytes).unwrap();
-        let style = || std::thread::spawn(|| Style::plain("exe6")).join().unwrap();
+        let style = || std::thread::spawn(|| crate::battle::pictured::Style::plain("exe6")).join().unwrap();
         for both in [false, true] {
-            let mut thumbs = Thumbnails::start(game(), path.clone(), Some(WithDeck { style: style(), game: game(), both, density: 2 }));
+            let mut thumbs = Thumbnails::start(Shown { game: game(), deck: Some((style(), game())) }, path.clone(), both, 2);
             for second in [2, 9, 15, 30, 9] {
                 let began = Instant::now();
                 let bucket = Bucket { second, side: 0, density: 2, both };

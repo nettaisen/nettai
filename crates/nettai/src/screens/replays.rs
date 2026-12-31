@@ -30,7 +30,7 @@
 //! ([`thumbnails::Thumbnails`]).
 
 mod batch;
-mod export;
+pub(crate) mod export;
 mod next;
 mod indexing;
 mod queue;
@@ -47,7 +47,8 @@ use crate::input::{Action, Acts, KeyPress};
 use crate::lang::I18n;
 use crate::nav::{Key, Rect};
 use crate::builds::cast::Artist;
-use crate::replays::{Entry, Found, Library, Look, Seen, Stamp};
+use crate::battle::shots::Shown;
+use crate::replays::{Entry, Found, Library, Seen, Stamp};
 use crate::screens::{Screen, ScreenId};
 use crate::shell::{Dialog, Shell, button};
 use crate::sound::Cue;
@@ -729,8 +730,7 @@ impl Replays {
     /// played out (it asks again then).
     fn ask_pictures(&mut self, shell: &Shell) {
         let Some((game, ready)) = shell.ready() else { return };
-        let enhancements = shell.settings.enhancements();
-        let look = format!("{game} {} {enhancements:?}", shell.i18n.code);
+        let look = format!("{game} {} {:?}", shell.i18n.code, shell.settings.style());
         let ui = shell.ui();
         let view = ui.global::<ReplaysView>();
         if self.tiles.borrow_mut().look(look, shell.redrawn_chips()) {
@@ -754,9 +754,7 @@ impl Replays {
             let (Ok(s), Some(Ok(seen))) = (&entry.read, self.library.played(&entry)) else { continue };
             let moment = seen.moment;
             let Some(on) = self.ready_for(&shell.games, &game, &ready, here, &entry) else { continue };
-            let font = on.loaded.font_in(shell.i18n.code).filter(|_| enhancements.wants_font());
-            let look = Look { graphics: on.graphics(shell.i18n.code), enhancements, font, language: shell.i18n.code };
-            self.library.still(&entry, s.info.side, moment, on.content(), look);
+            self.library.still(&entry, s.info.side, moment, Shown::of(shell, &game, &on), shell.i18n.code);
             self.tiles.borrow_mut().asked(file);
         }
         let Some(kit) = crate::builds::kit_of(&game, &ready) else { return };

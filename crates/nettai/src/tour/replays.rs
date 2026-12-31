@@ -1009,7 +1009,8 @@ mod tests {
     #[ignore]
     fn a_tiles_pictures() {
         use crate::builds::cast::Artist;
-        use crate::replays::{FaceOf, Look};
+        use crate::battle::{pictured::Style, shots::Shown};
+        use crate::replays::FaceOf;
         use nettai_frontend::game;
         let out = std::path::PathBuf::from(std::env::var("NETTAI_TILES").expect("NETTAI_TILES: where the pictures go"));
         nettai_files::create_dir_all(&out).unwrap();
@@ -1047,8 +1048,9 @@ mod tests {
             let (played, began) = (began.elapsed(), web_time::Instant::now());
             let seen = library.played(&entry).unwrap().as_ref().unwrap().clone();
             let enhancements = crate::settings::Settings::default().enhancements();
-            let look = Look { graphics: loaded.graphics.clone(), enhancements, font: loaded.font_in("en"), language: "en" };
-            library.still(&entry, 0, seen.moment, &content, look);
+            let game = || game::Loaded { game: loaded.game.clone(), graphics: loaded.graphics.clone(), enhancements, font: loaded.font_in("en"), sound: None };
+            let style = std::thread::spawn(|| Style::plain("exe6")).join().unwrap();
+            library.still(&entry, 0, seen.moment, Shown { game: game(), deck: Some((style, game())) }, "en");
             let still = picture(&mut library);
             eprintln!("{name}: {} ticks played out in {played:.2?}; its still, at {}, in {:.2?}; {:?} {:?}", seen.outcome.ticks, seen.moment, began.elapsed(), seen.navis, seen.starts);
             save(format!("{name}.png"), still);

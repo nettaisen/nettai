@@ -282,7 +282,8 @@ while a replay is paused and goes at its speed. Where a replay is landed on, the
 silently (`Viewer::once_more`), through the same code, so what was under way there is under way. The viewer, its small
 picture, the seek bar's previews and a video all do so.
 
-- **The seek bar's previews** are drawn as a video's frames are, at 284 by 160 units (`thumbnails.rs`, `WithDeck`).
+- **The seek bar's previews** are drawn as a video's frames are, at 284 by 160 units (`battle/shots.rs`).
+- **A replay's tile** has the deck in its still, by the same code, in a room of 1200 by 800 units.
 
 - **The other player's small picture** has its own deck, in a room of 1200 by 800 units made small.
 - **Both on one screen**: the plates, the gauge and the banners are shared, and each player's hand is under their own

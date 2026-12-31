@@ -135,6 +135,10 @@ impl Screen for Menu {
             shell.ui().global::<MenuView>().set_reel_seq(self.reels);
         }
         let Some(reel) = &mut self.reel else { return };
+        // (Behind the menu; on a phone held upright in a box of its own, as the game shows it, which the Modern style doesn't:
+        // its deck has no room there.)
+        let within = shell.ui().global::<MenuView>().get_within();
+        let bare = within > 0.0 || shell.settings.style().deck();
         if shell.still {
             // The screenshot pass: the reel played to one tick and held there, so two shots of the menu differ
             // only where the menu does.
@@ -142,8 +146,8 @@ impl Screen for Menu {
             reel.stage.surface.stale |= reel.ticks <= STILL_AT;
             reel.ticks = STILL_AT + 1;
         } else {
-            // (Behind the menu the custom screen isn't drawn: the battle goes on to the fight.)
-            if shell.ui().global::<MenuView>().get_within() > 0.0 {
+            // (The custom screen isn't drawn: the battle goes on to the fight.)
+            if bare {
                 let mut skipped = 0;
                 while skipped < SKIP_A_FRAME && reel.stage.player.battle().round.mode == mode::CUSTOM && reel.tick() {
                     skipped += 1;
@@ -159,9 +163,7 @@ impl Screen for Menu {
         reel.stage.samples.clear();
         // (START in a reel's fight opens nothing.)
         reel.stage.player.take_pause_requests();
-        // (Behind the menu; on a phone held upright in a box of its own, as the game shows it.)
-        let within = shell.ui().global::<MenuView>().get_within();
-        reel.stage.player.set_bare(within > 0.0);
+        reel.stage.player.set_bare(bare);
         if within > 0.0 {
             shell.show_scene(&mut reel.stage, within);
         } else {

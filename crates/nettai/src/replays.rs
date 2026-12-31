@@ -21,14 +21,12 @@ use crate::builds::pictures::{MINE, THEIRS};
 use cache::{Cache, Id};
 use nettai_battle::{Battle, Content};
 use nettai_battle::battle::mode;
-use nettai_frontend::game::{Graphics, Enhancements};
+use crate::battle::shots::{Shots, Shown};
 use nettai_frontend::replay::{Info, Outcome, ReadError, Refused, Replay};
 use nettai_content_api::NaviHandle;
 use nettai_match::build::{Checked, Face};
-use nettai_frontend::viewer::Viewer;
 use nettai_render::figures::{self, Shape};
 use nettai_render::pictures::Image;
-use nettai_render::vfont::{TextRenderer, VectorFont};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -145,16 +143,6 @@ pub struct FaceOf {
     pub left: bool,
 }
 
-/// What a still is drawn with: the game's graphics in the language shown, and the graphics enhancements the settings
-/// say.
-#[derive(Clone)]
-pub struct Look {
-    pub graphics: Graphics,
-    pub enhancements: Enhancements,
-    pub font: Option<Arc<VectorFont>>,
-    pub language: &'static str,
-}
-
 enum Job {
     List(PathBuf),
     Play(Key, Id, Arc<Content>),
@@ -162,13 +150,13 @@ enum Job {
     Face(FaceOf, Box<Artist>),
 }
 
-/// A still to make: of which file on which content, from which side's console, at which tick.
+/// A still to make: of which file on which content, from which side's console, at which tick, and shown how.
 struct StillOf {
     id: Id,
     side: u8,
     moment: u32,
-    content: Arc<Content>,
-    look: Box<Look>,
+    shown: Box<Shown>,
+    language: &'static str,
 }
 
 enum Told {
@@ -247,10 +235,10 @@ impl Library {
 
     /// Make a still of `entry` from `side`'s console at its `moment`, or take the one kept: [`Found::Still`] brings it.
     /// Those asked for last are made first.
-    pub fn still(&mut self, entry: &Entry, side: u8, moment: u32, content: &Arc<Content>, look: Look) {
+    pub fn still(&mut self, entry: &Entry, side: u8, moment: u32, shown: Shown, language: &'static str) {
         let Some(file) = entry.digest else { return };
-        let id = Id { file, content: content.hash().0 };
-        self.ask(Job::Still(entry.key(), StillOf { id, side, moment, content: content.clone(), look: Box::new(look) }));
+        let id = Id { file, content: shown.game.game.content.hash().0 };
+        self.ask(Job::Still(entry.key(), StillOf { id, side, moment, shown: Box::new(shown), language }));
     }
 
     /// Make a face: [`Found::Face`] brings it.
@@ -355,16 +343,17 @@ fn work(jobs: Receiver<Job>, tell: Sender<Told>, cache_file: Option<PathBuf>) {
             let picture = guarded(|| face(&of, &with)).flatten();
             Told::Face(of, picture)
         } else if let Some((key, of)) = shots.pop() {
-            let name = stills::name(&of.id, of.side, of.moment, &of.look);
+            let name = stills::name(&of.id, of.side, of.moment, &of.shown, of.language);
+            let (id, moment) = (of.id, of.moment);
             let kept = stills.as_ref().and_then(|s| s.read(&name));
             let began = Instant::now();
             let picture = kept.or_else(|| {
-                let made = guarded(|| still_of(&key.0, &of)).flatten();
+                let made = guarded(|| still_of(&key.0, of)).flatten();
                 if stats {
-                    eprintln!("replays stats: a still at tick {} made in {:.2?}", of.moment, began.elapsed());
+                    eprintln!("replays stats: a still at tick {} made in {:.2?}", moment, began.elapsed());
                 }
                 if let (Some(stills), Some(picture)) = (&stills, &made) {
-                    stills.write(&of.id, &name, picture);
+                    stills.write(&id, &name, picture);
                 }
                 made
             });
@@ -516,19 +505,19 @@ impl Watch {
     }
 }
 
-/// A still, a frame three times the original's.
-fn still_of(path: &Path, of: &StillOf) -> Option<Image> {
+/// A still, three times the original's frame.
+fn still_of(path: &Path, of: StillOf) -> Option<Image> {
     let replay = read(path).ok()?;
-    let look = &of.look;
-    // (A still is a picture at rest: the background where the game puts it.)
-    let renderer = look.graphics.renderer(Enhancements { motion: false, ..look.enhancements }, look.font.clone());
-    let mut viewer = Viewer::with(&of.content, &replay, Some(of.side), renderer, None, None).ok()?;
-    while viewer.position() < of.moment && viewer.step_forward() {}
-    let frame = viewer.frame();
     let (width, height) = (stills::SCALE * nettai_render::compose::WIDTH, stills::SCALE * nettai_render::compose::HEIGHT);
-    let mut buffer = vec![0; width * height];
-    nettai_render::present::present(&frame, look.font.clone().map(TextRenderer::new).as_mut(), &mut buffer, width, height);
-    let rgba = buffer.iter().flat_map(|px| [(px >> 16) as u8, (px >> 8) as u8, *px as u8, 0xFF]).collect();
+    let mut shown = *of.shown;
+    // (A still is a picture at rest: the background where the game puts it.)
+    for game in std::iter::once(&mut shown.game).chain(shown.deck.as_mut().map(|(_, game)| game)) {
+        game.enhancements.motion = false;
+    }
+    let shots = Shots::open(shown, &replay, Some(of.side), false, (width, height));
+    let mut shots = shots.inspect_err(|why| crate::errors::log(&format!("picturing {}", path.display()), why)).ok()?;
+    shots.viewer.seek(of.moment);
+    let rgba = shots.take().iter().flat_map(|px| [(px >> 16) as u8, (px >> 8) as u8, *px as u8, 0xFF]).collect();
     Some(Image { width: width as u32, height: height as u32, rgba })
 }
 

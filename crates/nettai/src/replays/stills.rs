@@ -2,8 +2,8 @@
 //! starts: a folder of PNGs beside the outcomes' cache, each named for the replay's bytes, the content it was played
 //! on and what it was drawn with. One that can't be read is made again; those of files no longer listed go.
 
-use super::Look;
 use super::cache::Id;
+use crate::battle::shots::Shown;
 use nettai_render::pictures::Image;
 use std::hash::Hasher;
 use std::path::{Path, PathBuf};
@@ -16,9 +16,12 @@ pub struct Stills {
 }
 
 /// A still's file: its replay's hash first (`Stills::keep` reads it back).
-pub fn name(id: &Id, side: u8, moment: u32, look: &Look) -> String {
+pub fn name(id: &Id, side: u8, moment: u32, shown: &Shown, language: &str) -> String {
     let mut h = nettai_battle::digest::StableHasher::new();
-    h.write(format!("{:?} {} {}", look.enhancements, look.font.is_some(), look.language).as_bytes());
+    h.write(format!("{:?} {} {language}", shown.game.enhancements, shown.game.font.is_some()).as_bytes());
+    if shown.deck.is_some() {
+        h.write(b" deck");
+    }
     format!("{:016x}-{:016x}-{side}-{moment}-{:016x}.png", id.file, id.content, h.finish())
 }
 
