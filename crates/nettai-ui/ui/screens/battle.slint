@@ -189,7 +189,9 @@ component PadKey inherits Rectangle {
     property <length> ay: self.absolute-position.y;
     property <bool> held: Shell.pad-held.length > root.button && Shell.pad-held[root.button];
     function place() {
-        Shell.pad-key(root.button, root.ax, root.ay, self.width, self.height);
+        if !Shell.pad-watched {
+            Shell.pad-key(root.button, root.ax, root.ay, self.width, self.height);
+        }
     }
     if root.direction: CrossKey {
         button: root.button;
@@ -218,6 +220,7 @@ component PadKey inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: !Shell.pad-watched;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 Shell.touch(root.button, true);
@@ -362,10 +365,12 @@ component MicKey inherits Rectangle {
 // beside it (`Shell.battle-note`: its owner's words). In a party battle, under MENU: the switches' two buttons, each
 // with the member it names, and between them the navi changes left (EXE5 DS's bottom screen's party panel, as its touch
 // screen offers it).
-component TouchPad inherits Rectangle {
+export component TouchPad inherits Rectangle {
     menu := Button {
         x: 0;
         y: 0;
+        visible: !Shell.pad-watched;
+        enabled: !Shell.pad-watched;
         nav: Control.pad-menu;
         text: I18n.upper(@tr("Menu"));
     }
@@ -375,7 +380,7 @@ component TouchPad inherits Rectangle {
         y: 0;
         width: parent.width - self.x - (Shell.hears-mic ? 80px : 0px);
         height: menu.height;
-        text: Shell.battle-note;
+        text: Shell.pad-watched ? "" : Shell.battle-note;
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 12px;

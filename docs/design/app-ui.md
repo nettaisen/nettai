@@ -2064,6 +2064,16 @@ Each is settled unless the user changes it.
     are hidden as the queue's next starts by itself stay hidden. The queue goes out the way it came in with its last replay.
     The next replay takes the last one's place in the viewer behind the two cards alone, made ready before it is needed ("it goes back to the replays
     page first then also stalls before loading the new replay when playback ends").
+124. **The viewer's controls out of the way, and no input display** (2026-12-31). The user: "the replay ui is so obtrusive".
+    Of the mockups they chose full-size controls that go when idle ("just hide the ui instead when inactive"), not thin
+    lines that stay, with the battle where it is ("don't move the ui") and the title at the top.
+    - No header and no footer. At the top, who is playing and the round over the gauge, between the HP boxes, and Back in
+      the corner; at the foot one flat row with everything, across the window.
+    - The export's options are one panel at the right over that row; while an export runs, its progress and CANCEL.
+    - A phone upright is the same ("the phone view still sucks"), and under its picture has the battle's own pad, lit as the
+      player pressed it ("show controls as well like you would in battle and show the button presses"). A stack of both
+      players' pictures was turned down.
+    - The input display is gone from Practice and from the viewer ("get rid of input display support entirely").
 
 ## 3. Chosen where the user gave no answer
 
@@ -2430,7 +2440,7 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
   two cards and the jack-in first as for any battle; EXIT and Back go back to the editor on the build. It starts
   on the defaults: the player's build the one edited, the dummy on
   the same build, Arena Random, Background Random, Music the game's own, and the menu's options at their
-  defaults (Stands still, Normal, every option normal, the input display off). The practice menu is open over
+  defaults (Stands still, Normal, every option normal). The practice menu is open over
   the battle as it starts, the focus on RESUME (the user: "when practice mode starts you should also bring up
   the menu immediately"), so the dummy and the stage can be set before fighting: the round's opening plays
   under it, and the battle is held as its custom screen begins, nothing of it changing but its music (§2.57);
@@ -2475,7 +2485,7 @@ online, read in that order. In the body's units (1216 by 644 at the reference wi
     value and the dummy's side by side under YOU and DUMMY, each column a control of its own (2026-10-25: "change
     the practice ui so settings that are player/dummy are in a 2 column view rather than sequentially"; they were
     Your HP and Dummy's HP, a row each); Custom gauge (normal, always full), Chip draw (shuffled, folder order),
-    Input display (a group of its own, Display, until §2.56), Input delay
+    Input delay
   - RESUME, REDEAL, RESTART, SETTINGS, EXIT (§2.40; since §2.57 back to PLAY, the build still chosen; no QUIT TO MENU). Restart is
     also R or the pad's top button. REDEAL shuffles the player's whole folder anew and deals from it (the user: "practice
     mode should give me an option to redeal my chips"): a custom screen up opens again on the new hand, in the fight one
@@ -2675,33 +2685,31 @@ DUPLICATE and DELETE.
   its start) and CLEAR over its entries, the list's rows (a missing one says so); under them, for the entry chosen,
   WATCH FROM HERE, MOVE UP, MOVE DOWN and, apart, REMOVE. It is what is still to watch: a replay leaves it once
   played to its end or skipped, and missing entries are passed by and leave (§2.92).
-- **The viewer:** the picture fills the window (§2.90), and over it, shown while wanted and fading after 2.5 seconds
-  without input while it plays: the header, the footer (the replay's rounds, "3 rounds"), and at its foot a
-  transport (§2.94, §2.95, §2.96): the time, a bar to click or drag with a mark where each round begins and how
-  far the replay is indexed (no seek goes past it), the
-  length; then to the round's start, play or pause, the next round, a badge of the speed while it isn't 1× ("2×"),
-  and the round shown ("Round 2 of 3"); at the right, while the queue plays, the queue's button with the count up
-  next (its popup: NEXT, N, and Autoplay next, on at first, over the entries up next: §2.92), and ⋯. The pointer
+- **The viewer:** the picture fills the window (§2.90), and over it, shown while wanted and gone after 2.5 seconds
+  without input while it plays (§2.124): at the top, who is playing and the round shown ("Round 2 of 3") between the HP
+  boxes, and Back; at the foot a transport across the window: to the round's start, play or pause, the next round, a badge
+  of the speed while it isn't 1× ("2×"), the time, a bar to click or drag with a mark where each round begins and how far
+  the replay is indexed (no seek goes past it), the length; at the right, while the queue plays, the queue's button with
+  the count up next (its popup: NEXT, N, and Autoplay next, on at first, over the entries up next: §2.92), and ⋯. The pointer
   over the bar shows a preview above it: the battle at the time under the pointer, the frame's size, that time under
   it (§2.96). The viewer's keys are its own, with no focus or cursor (§2.100): Left and Right seek 5 seconds (Shift:
   1), Space and Enter play, comma and period step a frame, the brackets go a round, Up and Down the speed, M the ⋯
   menu, Q the popup up next, E the export mode; a pad's D-pad, A, shoulders and START the same. The ⋯ menu has the side shown (P1, P2, the one shown checked); BUILDS (B; dim where the
-  setups weren't open) and two toggles, each off at first and checked while on (the user: "add support for input
-  view and picture in picture in replay viewer"): INPUT DISPLAY (I), Practice's, both players' buttons in the
-  picture's top right corner; and OTHER SIDE'S PICTURE (P), the other console's, small in the bottom right corner of
+  setups weren't open), checked while on; and OTHER SIDE'S PICTURE (P), the other console's, small in the bottom right corner of
   the one shown; PLAYBACK SPEED, the speed set at the row's right ("1×"), which opens the four (½×, 1×, 2×, 4×, the
   one set checked) in its place; and EXPORT VIDEO, which puts the viewer in its export mode (dim while it is in it).
-  Both builds are over the picture and never over the transport, the header or the footer (§2.95). On a phone: the
-  bar; the three buttons with the queue's and ⋯ at the right.
+  Both builds are over the picture and never over the top or the transport (§2.95). On a phone upright the
+  transport is two rows, the bar over the buttons, and under the picture is the battle's pad, lit as the player shown
+  pressed it.
 - **Export:** the viewer's export mode (§2.96; until then a dialog), from the ⋯ menu's EXPORT VIDEO, or from the
   list (EXPORT VIDEO, E, the pad's north button, a row's menu), which opens the viewer in it, paused at the start.
   The picture stays, and playing and seeking work as before. The part exported (the user: "add the ability to
   export a clip in the replay viewer") is a range on the bar, shaded in the code color between two handles,
   brackets taller than the playhead, the whole match at first: a handle is dragged (the picture following it); SET
-  START HERE and SET END HERE (and the brackets, a pad's shoulders: §2.100) put one where the viewer is (the other going to the match's edge where it would pass it). The transport's
-  row has those two, the Range's list (the whole match; each round where there is more than one; Custom, the last
-  range of the player's own, "Custom · 0:12"), the range's times ("00:41–00:53"), CANCEL (CLOSE once saved) and
-  EXPORT. Over the transport a panel of the options: Size (even multiples of 240 by 160: 2, 4 and 6 times, 4
+  START HERE and SET END HERE (and the brackets, a pad's shoulders: §2.100) put one where the viewer is (the other going to the match's edge where it would pass it). A panel
+  at the right over the transport has the Range's list (the whole match; each round where there is more than one; Custom,
+  the last range of the player's own, "Custom · 0:12") with the range's times ("00:41–00:53"), those two, CANCEL (CLOSE
+  once saved) and EXPORT, and the options: Size (even multiples of 240 by 160: 2, 4 and 6 times, 4
   first), View (the viewer's side, which it follows), Sides (One; Both, both players on one screen, the View's at
   the left, one sound track, the user: "how could you render a dual perspective replay on a single screen?"; or
   Side by side, the View's at the left: the user, "add support for two sided side by side export"; side by side a

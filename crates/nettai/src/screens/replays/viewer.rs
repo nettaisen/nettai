@@ -15,13 +15,11 @@
 //! players' builds in, the console shown's player's at the left; the sides of a match whose setups weren't open
 //! aren't kept.
 //!
-//! Two things more may be on over the picture, each off at first and toggled by its row of the transport's ⋯
+//! One thing more may be on over the picture, off at first and toggled by its row of the transport's ⋯
 //! menu ([`MenuItem`], which has the sides, the playback speed and the export too) or a key
-//! ([`Overlays`]): the input display, both players' buttons as the tick shown holds them (Practice's display,
-//! the console shown's player's row over the other's); and the other console's picture, small in the picture's
-//! corner, presented from the same tick as the one shown (the library's `Viewer::present_view`: the replay is
-//! played once) as an image of its own (`Shell::show_inset`). Each follows the replay wherever it goes,
-//! playing, paused, stepped or sought, since each is drawn from the tick the picture is.
+//! (`inset_on`): the other console's picture, small in the picture's corner, presented from the same tick as the one shown (the library's `Viewer::present_view`: the replay is
+//! played once) as an image of its own (`Shell::show_inset`). It follows the replay wherever it goes,
+//! playing, paused, stepped or sought, since it is drawn from the tick the picture is.
 //!
 //! Its sound is at the levels Settings has (the shell's `battle_levels`: Music is the replay's music too). And
 //! it stands still while the window isn't drawn (minimized, hidden, covered: the frames the shell's timer runs
@@ -64,14 +62,6 @@ const BUILDS: Part = Part::Builds;
 /// The samples a tick's sound is, at the device's rate: 4389/8.
 const TICK_SAMPLES: f64 = 548.625;
 
-/// What is on over the picture, besides the builds: the input display, and the other console's picture in the
-/// corner. Off at first; the screen keeps them from one replay to the next while the app runs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Overlays {
-    pub inputs: bool,
-    pub inset: bool,
-}
-
 /// What the transport's ⋯ menu holds, in its order (docs/design/app-ui.md §2.95, §2.96, §2.97): the side shown (the
 /// console's, P1 or P2 at the row's right; it opens the two sides' own menu, [`Watching::side_menu`]), what may be over the picture (each checked while it is on), the playback speed (the
 /// speed set at the row's right; it opens the speeds' own menu, [`Watching::speed_menu`]), and the export.
@@ -79,13 +69,12 @@ pub struct Overlays {
 pub enum MenuItem {
     Side,
     Builds,
-    Inputs,
     Inset,
     Speed,
     Export,
 }
 
-pub const MENU: [MenuItem; 6] = [MenuItem::Side, MenuItem::Builds, MenuItem::Inputs, MenuItem::Inset, MenuItem::Speed, MenuItem::Export];
+pub const MENU: [MenuItem; 5] = [MenuItem::Side, MenuItem::Builds, MenuItem::Inset, MenuItem::Speed, MenuItem::Export];
 
 /// The speeds as the menus and the badge say them.
 const SPEED_WORDS: [&str; 4] = ["½×", "1×", "2×", "4×"];
@@ -213,11 +202,9 @@ pub struct Watching {
     /// Their key is held, and they show while it is.
     builds_held: bool,
     peeking: bool,
-    /// What else is on over the picture; the other console's picture (its own image); and the buttons the
-    /// input display was last told each side holds.
-    overlays: Overlays,
+    /// Whether the other console's picture is on over this one, and its own image.
+    inset_on: bool,
     inset: Surface,
-    held: Option<[nettai_battle::input::Keys; 2]>,
     /// When it played to its end, while it is still there (a seek or a step to the end isn't playing to it): the
     /// play queue's next starts then (`Replays::follow_viewer`).
     ended: Option<Instant>,
@@ -250,16 +237,24 @@ fn show_decks_of(shell: &mut Shell, viewer: &mut Viewer, (deck, party): (&mut De
     }
 }
 
+/// The window's back from the viewer to the screen's list, and the on-screen pad's to the fingers.
+pub fn unwatch(shell: &mut Shell) {
+    let ui = shell.ui();
+    ui.global::<ReplaysView>().set_watching(false);
+    ui.global::<nettai_ui::Shell>().set_pad_watched(false);
+    shell.show_pad();
+}
+
 impl Watching {
     /// A viewer made ready, of the replay at `path`: playing from its start (the screenshot pass holds it
     /// still, a little way into its second round where it has one), with `overlays` on over its picture.
-    pub fn new(mut viewer: Box<Viewer>, path: PathBuf, sides: Option<Box<[Side; 2]>>, overlays: Overlays, ready: Option<std::rc::Rc<crate::games::Ready>>) -> Watching {
+    pub fn new(mut viewer: Box<Viewer>, path: PathBuf, sides: Option<Box<[Side; 2]>>, inset_on: bool, ready: Option<std::rc::Rc<crate::games::Ready>>) -> Watching {
         if let Some(speed) = std::env::var("NETTAI_REPLAY_SPEED").ok().and_then(|s| ["half", "1", "2", "4"].iter().position(|name| *name == s)) {
             viewer.set_speed(Speed::ALL[speed]);
         }
         // (A party's partners are in the game's own picture; with the deck, they are the deck's.)
         viewer.set_partners(true);
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, landed: true, posters: Posters::default(), ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("NETTAI_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, builds_held: false, peeking: false, inset_on, inset: Surface::new(), ended: None, thumbs: None, deck: DeckState::default(), party: PartyState::default(), other_deck: DeckState::default(), other_party: PartyState::default(), kit: None, landed: true, posters: Posters::default(), ready }
     }
 
     /// The game as the replay plays it, where it isn't the game's own (other content of it).
@@ -276,9 +271,9 @@ impl Watching {
         &self.path
     }
 
-    /// What is on over the picture besides the builds.
-    pub fn overlays(&self) -> Overlays {
-        self.overlays
+    /// Whether the other console's picture is on over this one.
+    pub fn inset_on(&self) -> bool {
+        self.inset_on
     }
 
     /// The side whose console is shown (with both on one screen, the left's).
@@ -354,11 +349,9 @@ impl Watching {
         }
         self.surface.refresh();
         self.inset.refresh();
-        self.held = None;
         // (The previews are drawn anew: the language or the graphics may have changed under them.)
         self.thumbs = None;
         view.set_thumb_shown(false);
-        self.show_overlays(&view);
         self.show_speed(&view);
         let length = self.viewer.length().max(1) as f32;
         let marks: Vec<f32> = self.viewer.rounds().iter().skip(1).map(|&start| start as f32 / length).collect();
@@ -367,9 +360,6 @@ impl Watching {
         view.set_total(clock(self.viewer.duration(), true).into());
         let when = played(&shell.i18n, self.viewer.info().when);
         view.set_when(format!("{} · {}", when.full, when.time).into());
-        view.set_builds_open(self.sides.is_some());
-        view.set_builds_key(shell.bindings.key_cap(crate::input::Acts::BUILDS).into());
-        view.set_builds_pad(shell.bindings.pad_face(crate::input::Acts::BUILDS));
         if self.builds {
             self.show_builds(shell);
         }
@@ -377,6 +367,7 @@ impl Watching {
         self.show_side(&view);
         self.told = None;
         self.tell(&view);
+        ui.global::<nettai_ui::Shell>().set_pad_watched(true);
         view.set_watching(true);
     }
 
@@ -443,13 +434,11 @@ impl Watching {
         self.viewer.deck_room().is_some()
     }
 
-    /// The deck's room, where the side shown is shown with its deck (with both on one screen, the left one's of the two):
-    /// not on an upright phone whose page has the export's options under the picture.
+    /// The deck's room, where the side shown is shown with its deck (with both on one screen, the left one's of the two,
+    /// which have no pad).
     fn deck_room(&self, shell: &Shell) -> Option<Room> {
-        let ui = shell.ui();
-        let exporting = shell.scale.phone && ui.global::<ReplaysView>().get_exporting();
         let seat = if self.viewer.both() { Seat::Left } else { Seat::Alone };
-        shell.watched_room().filter(|_| !exporting).map(|room| Room { seat, ..room })
+        shell.watched_room().map(|room| Room { seat, touch: room.touch && seat == Seat::Alone, ..room })
     }
 
     /// What the decks' pictures are of.
@@ -589,18 +578,10 @@ impl Watching {
         }
     }
 
-    /// The input display on, or off.
-    pub fn toggle_inputs(&mut self, shell: &mut Shell) {
-        self.overlays.inputs = !self.overlays.inputs;
-        self.held = None;
-        self.show_overlays(&shell.ui().global::<ReplaysView>());
-    }
-
     /// The other console's picture in the corner on, or off.
-    pub fn toggle_inset(&mut self, shell: &mut Shell) {
-        self.overlays.inset = !self.overlays.inset;
+    pub fn toggle_inset(&mut self) {
+        self.inset_on = !self.inset_on;
         self.inset.refresh();
-        self.show_overlays(&shell.ui().global::<ReplaysView>());
     }
 
     /// The ⋯ menu's rows ([`MENU`]): each one's words and marks. A group's first has a line over it; BUILDS is dim
@@ -612,8 +593,7 @@ impl Watching {
                 let (word, check, dim) = match item {
                     MenuItem::Side => (view.get_side_word().to_string(), false, false),
                     MenuItem::Builds => (view.get_builds_word().to_string(), self.builds, self.sides.is_none()),
-                    MenuItem::Inputs => (view.get_inputs_word().to_string(), self.overlays.inputs, false),
-                    MenuItem::Inset => (view.get_inset_word().to_string(), self.overlays.inset, false),
+                    MenuItem::Inset => (view.get_inset_word().to_string(), self.inset_on, false),
                     MenuItem::Speed => (view.get_speed_word().to_string(), false, false),
                     MenuItem::Export => (view.get_export_word().to_string(), false, exporting),
                 };
@@ -651,8 +631,7 @@ impl Watching {
         match item {
             MenuItem::Side => {}
             MenuItem::Builds => self.toggle_builds(shell),
-            MenuItem::Inputs => self.toggle_inputs(shell),
-            MenuItem::Inset => self.toggle_inset(shell),
+            MenuItem::Inset => self.toggle_inset(),
             MenuItem::Speed | MenuItem::Export => {}
         }
     }
@@ -690,10 +669,6 @@ impl Watching {
             thumbs.hover(Some(bucket));
             view.set_thumb_shown(thumbs.has(&bucket));
         }
-    }
-
-    fn show_overlays(&self, view: &ReplaysView) {
-        view.set_inputs(self.overlays.inputs);
     }
 
     /// Show both builds, or put them away (a match whose setups weren't open: refused).
@@ -915,9 +890,9 @@ impl Watching {
         // (With both consoles' decks on one screen there is nothing more to see in the other's own picture.)
         let beside = room.is_some_and(|room| room.seat == Seat::Left);
         let ui = shell.ui();
-        ui.global::<ReplaysView>().set_inset_on(self.overlays.inset && !beside);
+        ui.global::<ReplaysView>().set_inset_on(self.inset_on && !beside);
         ui.global::<ReplaysView>().set_beside(beside);
-        if self.overlays.inset && !beside {
+        if self.inset_on && !beside {
             self.show_inset(shell);
         } else if !beside {
             self.hide_other_deck(shell);
@@ -929,8 +904,11 @@ impl Watching {
         let view = ui.global::<ReplaysView>();
         if shell.drawing {
             self.show_decks(shell);
+            if self.viewer.deck_room().is_none() {
+                // (The pad of the battle's other styles, on a phone upright: the deck has its own.)
+                shell.show_pad_held(crate::battle::held_by(self.viewer.battle(), self.viewer.view()));
+            }
         }
-        self.show_held(&view);
         self.tell(&view);
         if let Some(image) = self.thumbs.as_mut().and_then(|t| t.frame(now)) {
             view.set_thumb(image);
@@ -987,24 +965,6 @@ impl Watching {
         let deck = ui.global::<OtherDeck>();
         deck.set_width(room.width);
         deck.set_height(room.height);
-    }
-
-    /// The input display's buttons: each side's as the tick shown holds them (the battle's own, as Practice's
-    /// are), the console shown's player's first. Told where they changed.
-    fn show_held(&mut self, view: &ReplaysView) {
-        if !self.overlays.inputs {
-            return;
-        }
-        let shown = self.viewer.view() as usize;
-        let inputs = &self.viewer.battle().inputs;
-        use nettai_battle::input::Keys;
-        let held = [inputs[shown].held & Keys::BUTTONS, inputs[shown ^ 1].held & Keys::BUTTONS];
-        if self.held != Some(held) {
-            self.held = Some(held);
-            // (The UI draws them by bit.)
-            view.set_held_shown(held[0].bits() as i32);
-            view.set_held_other(held[1].bits() as i32);
-        }
     }
 
     /// A frame the window doesn't draw (the shell's timer runs it: the window is minimized, hidden or covered):
@@ -1110,7 +1070,7 @@ mod tests {
         let (replay, _) = recorded(&content, "exe6", 7);
         let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
         let viewer = Viewer::with(&content, &replay, None, renderer, None, None).unwrap();
-        let mut w = Watching::new(Box::new(viewer), PathBuf::new(), None, Overlays::default(), None);
+        let mut w = Watching::new(Box::new(viewer), PathBuf::new(), None, false, None);
         let length = w.length();
         assert!(length > 3 * KEYFRAME_EVERY, "a set of {length} ticks");
         // (Nothing is indexed yet but the start.)
@@ -1153,7 +1113,7 @@ mod tests {
         let content = nettai_match::testing::exe6_content();
         let (replay, _) = recorded(&content, "exe6", 7);
         let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
-        let mut w = Watching::new(Box::new(Viewer::with(&content, &replay, None, renderer, None, None).unwrap()), PathBuf::new(), None, Overlays::default(), None);
+        let mut w = Watching::new(Box::new(Viewer::with(&content, &replay, None, renderer, None, None).unwrap()), PathBuf::new(), None, false, None);
         let frame = Duration::from_millis(5);
         let on = |w: &mut Watching| {
             let was = w.viewer.time_shown();
@@ -1174,6 +1134,31 @@ mod tests {
         assert!(w.viewer.time_shown() > was);
     }
 
+    /// On a phone the watched deck has a battle's pad, and what is held on it is the buttons its own player holds at the
+    /// tick shown.
+    #[test]
+    fn the_pad_shows_what_the_player_watched_holds() {
+        use nettai_frontend::deck::{Decked, Kind};
+        let content = nettai_match::testing::exe6_content();
+        let (replay, _) = recorded(&content, "exe6", 7);
+        let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
+        let mut viewer = Viewer::with(&content, &replay, None, renderer, None, None).unwrap();
+        viewer.set_deck(Some(Room { shape: Shape::Upright, width: 390.0, height: 720.0, touch: true, seat: Seat::Alone }));
+        let (mut pads, mut pressed) = (0, [false; 2]);
+        while !viewer.at_end() && viewer.position() < 3000 {
+            viewer.advance(Duration::from_millis(17));
+            let b = viewer.battle();
+            for side in 0..2 {
+                let held = crate::battle::held_by(b, side);
+                assert_eq!(held.bits(), (b.inputs[side as usize].held & nettai_battle::input::Keys::BUTTONS).bits());
+                pressed[side as usize] |= !held.is_empty();
+            }
+            pads += usize::from(viewer.deck_items().iter().filter(|i| i.kind == Kind::Direction).count() == 4);
+        }
+        assert!(pressed.contains(&true), "somebody pressed something");
+        assert!(pads > 0, "the fight has its pad");
+    }
+
     /// The index comes from its thread: each frame takes in the parts made since, the edge going on with them and
     /// the bar held past it following; with the last the replay is indexed whole and nothing more is done. A thread
     /// that ends short of the end leaves the index where it got: the window's thread doesn't index.
@@ -1185,7 +1170,7 @@ mod tests {
             let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
             Viewer::with(&content, &replay, None, renderer, None, None).unwrap()
         };
-        let mut w = Watching::new(Box::new(open()), PathBuf::new(), None, Overlays::default(), None);
+        let mut w = Watching::new(Box::new(open()), PathBuf::new(), None, false, None);
         let length = w.length();
         let (send, parts) = std::sync::mpsc::channel();
         w.indexing = IndexThread::Going(Indexing::of(parts));
@@ -1217,7 +1202,7 @@ mod tests {
         w.drag_to(length, true);
         assert!(w.viewer.at_end());
         // A thread that ends short: the index stays where it got.
-        let mut w = Watching::new(Box::new(open()), PathBuf::new(), None, Overlays::default(), None);
+        let mut w = Watching::new(Box::new(open()), PathBuf::new(), None, false, None);
         let (send, parts) = std::sync::mpsc::channel();
         w.indexing = IndexThread::Going(Indexing::of(parts));
         send.send(open().index_part(KEYFRAME_EVERY + 20)).unwrap();

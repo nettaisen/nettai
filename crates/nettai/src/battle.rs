@@ -69,6 +69,11 @@ pub(crate) fn time_of_deck(into: Duration) -> Duration {
     Duration::from_secs(1) + into
 }
 
+/// The buttons side `side` of a battle watched holds, as the pad has them.
+pub(crate) fn held_by(battle: &nettai_battle::battle::Battle, side: u8) -> Buttons {
+    Buttons::from_bits_retain((battle.inputs[side as usize & 1].held & nettai_battle::input::Keys::BUTTONS).bits())
+}
+
 /// The ticks a deck is made of before the one it is shown at, where it didn't follow the battle there
 /// (`Viewer::once_more`): longer than anything on it lasts that it isn't told anew each tick.
 pub(crate) const LEAD: u32 = 240;
@@ -80,7 +85,9 @@ pub(crate) fn show_watched_on(view: &dyn deck::Shows, state: &mut deck::DeckStat
     let &Watched { kit, graphics, lang, redrawn, field, motion, now } = how;
     let moves = crate::games::Names::of(kit.content(), graphics).moves(of.battle(), side);
     let hud = party.hud(of.battle(), side, moves, |n| party::picture_of(redrawn, Some(kit), n), Default::default());
-    let made = deck::Made { kit, graphics, lang, bindings: None, party: party.shown(), result_follows: false, held: Buttons::empty(), now, motion, field, redrawn };
+    // (What its player holds, on the pad where there is one.)
+    let held = if room.touch { held_by(of.battle(), side) } else { Buttons::empty() };
+    let made = deck::Made { kit, graphics, lang, bindings: None, party: party.shown(), result_follows: false, held, now, motion, field, redrawn };
     state.show(view, of, room, &mut Default::default(), corner, made);
     hud
 }
@@ -844,10 +851,10 @@ impl Shell {
     }
 
     /// The battle deck's room in a battle of `width` by `height` units, in the window's layout; `watched`: nobody plays on
-    /// it (a replay's), so it has no pad.
+    /// it (a replay's), so it has a pad only on a phone upright, where there is room for one, to show what its player presses.
     fn deck_room(&self, width: f32, height: f32, watched: bool) -> nettai_frontend::deck::Room {
         let room = deck::room(width, height, self.scale.phone, self.scale.sideways, self.ui().global::<nettai_ui::Theme>().get_phone_app());
-        nettai_frontend::deck::Room { touch: room.touch && !watched, ..room }
+        nettai_frontend::deck::Room { touch: room.touch && (!watched || self.scale.phone), ..room }
     }
 
     /// The room of a watched battle's deck in the screen's (`DeckRoom`), where the battle style has one.

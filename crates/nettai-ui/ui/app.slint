@@ -18,7 +18,7 @@ export { HalfLine }
 import { BattleScreen } from "screens/battle.slint";
 import { DeckView } from "deck.slint";
 import { PlayPart, PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView, MatchOutcome, WaitBanner, WaitPanel, JoinedNotice } from "screens/play.slint";
-import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
+import { PracticeMenu, PracticeGettingReady, PracticeView } from "screens/practice.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
@@ -159,13 +159,6 @@ export component AppWindow inherits Window {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if root.in-battle: BattleScreen {
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
-        // (Practice's input display: over its battle's picture, wherever that is shown. It is there throughout and
-        // shown when it is on: an `if` would be a component for it.)
-        PracticeInputs {
-            visible: Shell.battle == BattleKind.practice && PracticeView.inputs;
-
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         // (The dummy that fights getting ready, in the corner netplay's connection takes: over the battle's picture,

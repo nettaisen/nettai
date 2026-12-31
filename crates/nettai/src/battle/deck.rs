@@ -705,6 +705,10 @@ impl DeckState {
             view.show(true);
         }
         let mut items = player.deck_items();
+        if made.bindings.is_none() {
+            // (The viewer has a menu of its own.)
+            items.retain(|i| i.kind != Kind::Menu);
+        }
         // (Nobody plays in a replay, and an act may have no key.)
         let keyed = made.bindings.is_some_and(|b| !b.key_cap(Acts::MIC).is_empty() || b.pad_drawn(Acts::MIC, &[]).icon != nettai_ui::PadIcon::None);
         if !keyed && !room.touch && let Some(i) = items.iter_mut().find(|i| i.kind == Kind::Mic) {
@@ -749,7 +753,7 @@ impl DeckState {
         self.dim(view, player.battle(), &items, room, &made);
         self.telops.count(&mut items, player.battle().used_chip_for(side).map_or(0, |used| used.ticks));
         let gone = self.telops.follow(&mut items, made.now, made.motion && !player.battle().hud_hidden.gauge);
-        let focus = !room.touch || self.keyed;
+        let focus = !room.touch || self.keyed || made.bindings.is_none();
         self.glides.shuffle(&mut items, made.motion);
         let moved = self.glides.follow(&items, room, made.now, made.motion);
         let moved: Vec<Moved> = items

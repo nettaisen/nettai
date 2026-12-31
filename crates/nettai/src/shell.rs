@@ -602,7 +602,11 @@ impl Shell {
 
     /// Tell the UI which of the on-screen pad's buttons are held, if that changed: it draws them pressed.
     pub(crate) fn show_pad(&mut self) {
-        let held = self.touch.held();
+        self.show_pad_held(self.touch.held());
+    }
+
+    /// Tell the UI `held` as the on-screen pad's buttons held, if that changed.
+    pub(crate) fn show_pad_held(&mut self, held: Buttons) {
         if held != self.pad_shown {
             self.pad_shown = held;
             let buttons: Vec<bool> = (0..16).map(|bit| held.contains(Buttons::from_bits_retain(1 << bit))).collect();

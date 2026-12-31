@@ -3360,7 +3360,7 @@ the components used in one place (given the child, or measured copied in).
 ## 15. Practice
 
 docs/design/app-ui.md §6, "Practice": you against a dummy set up from a menu while practicing. It is
-`src/screens/practice.rs` and `ui/screens/practice.slint` (the practice menu and the input display).
+`src/screens/practice.rs` and `ui/screens/practice.slint` (the practice menu).
 
 **No screen of its own** (docs/design/app-ui.md §2.57: the user, "i feel like the practice button is in a weird
 place", then the whole play/build/practice flow rethought, "sure do that"). Practice's entry is gone (its rows,
@@ -3376,8 +3376,8 @@ build gone, or no longer one that can be played) goes back to Play with the fail
 - **What it starts on** (`Practice::start_own`): the player's build the visit's (Play's chosen one; shown from
   elsewhere, the screenshot pass, the one Play remembers, `play::remembered`, else the first that can be
   played), the dummy on the visit's dummy's build (at first the player's own), the place, the music and the
-  menu's choices the visit's (at first Random, Random, "By background", Stands still, Normal, every option normal,
-  the input display off). The builds are read as Play lists them (`play::shelved`), and those that can be played
+  menu's choices the visit's (at first Random, Random, "By background", Stands still, Normal, every option
+  normal). The builds are read as Play lists them (`play::shelved`), and those that can be played
   are what the menu's Dummy's build offers (`practice::Pick`: a build and its place among the game's files).
 - **The menu opens as it starts** (the user: "when practice mode starts you should also bring up the menu
   immediately"): the session's `Start::menu` has `Practice::battle` open the practice menu at `Started`, over the
@@ -3583,7 +3583,6 @@ rows are a model (`PracticeView.rows`: one row component under one `for`), made 
 | Options: Emotion (two columns: yours, the dummy's) | Normal, then the game's: Full Synchro, Angry, and BN4's and BN5's Worried and Evil, BN6's Tired and Very tired (the user's names and order; the content's `[emotions]` words) | `Training::emotions`, by side: the navi held in that emotion whatever would change it (a chip that spends Full Synchro, anger running out: `kinds::player::hold_emotion`, by the facts the game's rules hold it by); Normal, as the game goes |
 | Options: Custom gauge | Normal, Always full | `Training::full_gauge`: the custom gauge is full whenever it runs |
 | Options: Chip draw | Shuffled, Folder order | `Training::chip_draw`: both sides' custom screens deal from their folders' tops, in the folders' own order |
-| Options: Input display | Off, On | the app's own drawing, below |
 | Options: Input delay | 0 to 10 frames, not round | netplay's input delay, the one setting (the user: "practice mode should have the same input delay as netplay and adjusting it should adjust the netplay delay"): saved, Play's lobby and Settings showing it too, the battle's player taking it at once (the library's `LivePlayer` holds the player's tick words back that many ticks, as a netplay match's delay has them seen); the row says the setting as the menu opens, which the lobby beside a waiting invite may have changed |
 
 **Its rows' look** (`MenuRow`): bare, a group's title over each group, the hover tint on a row. Its controls are
@@ -3643,10 +3642,9 @@ once. Left and Right still step them. The list is the battle's owner's, as the m
 list over a battle is heard by the battle's owner, Practice, whatever screen started the session).
 
 The groups are DUMMY, STAGE and OPTIONS (ダミー, ステージ, オプション; docs/design/app-ui.md §2.56: "having an
-"arena" field under "arena" is so weird"): no group is named for one of its rows and none has one row; the input
-display, a group of its own before, is the last of OPTIONS.
+"arena" field under "arena" is so weird"): no group is named for one of its rows and none has one row.
 
-The Options rows but the input display are the library's training options (`Player::set_training`, set at once on the battle behind
+The Options rows are the library's training options (`Player::set_training`, set at once on the battle behind
 the menu): host-side options a practice session sets between ticks, applied to the battle's own typed state
 (a navi's HP, the custom gauge, the battle folder the custom screen deals from) before each tick, never a rule
 of the simulation. With them at their normal values the battle is
@@ -3667,9 +3665,9 @@ button restart. A session another screen started (Play's, beside a waiting invit
 it gives one, worded its way: CANCEL INVITE (hosting directly, STOP HOSTING), and on a phone INVITE AND MATCH SETTINGS as
 the one row at the top. The
 menu opens on RESUME every time (the user: "when opening the pause menu in training, focus should always default
-to the resume button"). The dummy's setup, the battle's options and the input display are
+to the resume button"). The dummy's setup and the battle's options are
 the visit's (`practice::Visit`), as the place and the dummy's build are: each visit starts on their defaults
-(Stands still, Normal, every option normal, the input display off, the dummy on the player's own build; the
+(Stands still, Normal, every option normal, the dummy on the player's own build; the
 user: "yes for the practice options, they should all reset to default", "you should also not remember the last
 dummy build either"), and the player's build is Play's chosen one; a session another screen started begins as
 that screen says, the dummy on the player's own build, every battle option at its normal value and the place
@@ -3750,14 +3748,6 @@ shows in a session beside a waiting invite as in any. The user picked its look f
 *Adding a row*: a value of `PracticeOption` and its words in practice.slint (`label`, `value`; a row whose
 values are the content's names has them as its text, as Arena's), its place in `ROWS`, and what it does in
 `values`, `value` and `Practice::change_option`. A group's title is a row too.
-
-**The input display** (`PracticeInputs`) is the app's own: two rows of ten buttons (the directions, A, B, L, R,
-SELECT, START), the player's over the dummy's in their sides' colors, each lit while it is held. It reads what
-each side's tick held (`Battle::inputs[n].held`, the fight's input record, which takes each tick's buttons, the
-custom screen's ticks' too) after the frame's ticks, and tells the UI only when they change. It is in the picture's top right
-corner, under the eighth the battle's own text takes there; on a phone, under MENU. It is drawn into a layer
-and drawn anew only when a button changes (§5: drawn each frame it cost 0.3 ms a frame). Under the menu it shows
-nothing held: the battle takes no button then, and the dummy's presses go nowhere.
 
 **On a phone** the menu's rows have their label over their arrows and scroll (a `ScrollPage`, `menu.rows`, which
 on a desktop holds them all), EDIT is the panel's width, the buttons are one over the other, and in battle the
@@ -3884,18 +3874,21 @@ the viewer's round steps go by the rounds the file marks, whatever their number.
 (`Play::Watch`: §2) and hands over. The cards say who played and nothing of what they brought. Each frame the
 screen runs the ticks due, presents the picture into the window's texture if one ran, and hands the sound on:
 
-- *The transport* (docs/design/app-ui.md §2.94, §2.95, §2.96: few buttons): the time, the bar (a click or a drag; a
-  mark where each later round begins; how far the replay is indexed, below), the length; to the round's start,
-  play or pause, the next round
-  (`TransportButtons`), the speed's badge while it isn't 1× (`ReplaysView.speed`, "2×", in the cursor's color:
-  `Watching::show_speed`), the round shown ("Round 2 of 3"); at the right, while the queue plays, the queue's button
-  (below), and ⋯ (`more`, an `IconButton` of three dots, as Play's build's ⋯). The footer's status counts the
-  rounds. The viewer has no focus to move (docs/design/app-ui.md §2.100; `Nav::bare`: no cursor): its keys are
+- *The transport* (docs/design/app-ui.md §2.94, §2.95, §2.124): a flat row across the window's foot, 44 tall
+  (`ViewerBars::foot`): to the round's start, play or pause, the next round (`TransportButtons`), the speed's badge
+  while it isn't 1× (`ReplaysView.speed`, "2×", in the cursor's color: `Watching::show_speed`), the time, the bar (a
+  click or a drag; a mark where each later round begins; how far the replay is indexed, below), the length; at the
+  right, while the queue plays, the queue's button (below), and ⋯ (`more`, an `IconButton` of three dots, as Play's
+  build's ⋯).
+- *The top* (`ViewerTop`): who is playing and the round shown ("Round 2 of 3"), over the battle's gauge and no wider,
+  so the HP boxes stay in sight; Back in the corner beside the left one, or in the same strip where there is no corner
+  (the Original style, a phone held sideways). The page has no header and no footer (`Page.bare`).
+- *Its keys.* The viewer has no focus to move (docs/design/app-ui.md §2.100; `Nav::bare`: no cursor): its keys are
   `Replays::claim`'s, the menus' actions, the keyboard's and the pad's alike, and `Replays::key`'s, the letters and
   what no action is. Left and Right go five seconds (`SKIP`; Shift: one, `key`), Space, Enter, the pad's A and north
   play and pause, comma and period step a frame (and pause; no button does), the brackets and the shoulders (the
   keys bound to L and R) go a round, Up and Down change the speed a step (refused past the ends), M and the pad's
-  START open the ⋯ menu (`Replays::open_more`), Q the popup up next, N the queue's next, B (Select), I and P as
+  START open the ⋯ menu (`Replays::open_more`), Q the popup up next, N the queue's next, B (Select) and P as
   their rows, E the export mode; Tab, the pages and Delete are taken and do nothing; Esc goes back to the list.
   The bar is still a `Focusable` (`seek`) for its place, which the preview and the tour go by. At its end a replay
   stops with the transport there; play starts it again. The viewer marks no clip outside the export mode (below).
@@ -3903,11 +3896,11 @@ screen runs the ticks due, presents the picture into the window's texture if one
   each row: `check`, drawn at its right; `dim`; `line`, over a group's first; `value`, a choice's value at its right
   in the muted color), 264 wide with its right edge at the button's, over it where there is more room (as it is at
   the window's foot), heard as `more`. Its rows are `viewer::MENU`'s, made by `Watching::menu` as it opens and done
-  by `Watching::choose`: PLAYER (the side shown at its right; it opens P1, P2 and Both in its place, `Watching::side_menu`, the one shown checked: `Watching::choose_side`; Both is both players on one screen, the side shown's at the left, heard as its console with the right side's own effects over it: docs/frontend.md §3, "Both on one screen"); BUILDS, INPUT DISPLAY and OTHER SIDE'S
+  by `Watching::choose`: PLAYER (the side shown at its right; it opens P1, P2 and Both in its place, `Watching::side_menu`, the one shown checked: `Watching::choose_side`; Both is both players on one screen, the side shown's at the left, heard as its console with the right side's own effects over it: docs/frontend.md §3, "Both on one screen"); BUILDS and OTHER SIDE'S
   PICTURE (each checked while on); PLAYBACK SPEED, the speed set as its value, which opens the speeds' own menu in
   its place (`Watching::speed_menu`, the same picker by ⋯, ½×, 1×, 2×, 4× with the one set checked, heard as
   `speed`: `choose_speed`; the focus is put on ⋯ first, for that menu to give it back to); and EXPORT VIDEO, which
-  the screen does (`Replays::enter_export`: the export mode), dim while in it. Seven rows. BUILDS is dim where the
+  the screen does (`Replays::enter_export`: the export mode), dim while in it. BUILDS is dim where the
   setups weren't open: the shell refuses a dim row itself (`Picking::dim`), the menu staying open, so the screen
   never hears it. While the menu is open the controls stay and Autoplay next waits (`Shell::picker_open`). The
   menu is the shell's `PickerLayer`, over every screen and its overlay: nothing over the viewer covers it. (Until
@@ -3936,12 +3929,12 @@ screen runs the ticks due, presents the picture into the window's texture if one
   at the edge. (It could take the index's states instead, which hold the sound it doesn't need; its own silent
   index is a quarter of the work, and each thread keeps what it seeks from.)
 - *The picture fills the window* (docs/design/app-ui.md §2.90): the screen's `Picture` is the window's size, so
-  the picture is its largest whole multiple of the frame, as a match's. The page (header, transport, footer) is
+  the picture is its largest whole multiple of the frame, as a match's. The page (the top and the transport) is
   over it, its opacity faded in and out (`brisk`). The screen decides each frame whether it shows
   (`Replays::follow_viewer`, told to `ReplaysView.hud`): within `HUD_IDLE` (2.5 s) of the last input
   (`Shell::last_input`: a key or a pad's button pressed, the window's pointer events) or of the replay's start,
   or while the replay doesn't play (`Watching::playing`), a setting is taken, the builds, the export, the ⋯ menu
-  or the popup up next are open, or on a phone. The UI adds the pointer resting on the transport (a `TouchArea` around it,
+  or the popup up next are open. The UI adds the pointer resting on the top or the transport (a `TouchArea` around each,
   whose `has-hover` its children's hover keeps). At the end of a replay that the queue's next follows by itself, hidden
   controls stay hidden, and the next starts with them hidden. The cursor isn't drawn while the page is hidden. A click on the
   picture is PLAY's.
@@ -4054,21 +4047,15 @@ screen runs the ticks due, presents the picture into the window's texture if one
   colors of their sides of the picture), YOU over the name of the side that recorded it and OPPONENT over the
   other's, each name the player's (a replay holds no build's). While they show, Up and Down, the pages, Home and End
   scroll them, both together (`Replays::claim`); a press on them or between them, BUILDS, B or Esc puts them
-  away. The replay goes on under them, and its other keys still work. On a desktop they cover neither the transport, the
-  header nor the footer (docs/design/app-ui.md §2.95): they end 12 over the transport (`ViewerBuilds::foot`: the page's
-  body ends 24 over the footer, the transport 108 tall at its foot; in the export mode 12 over its options, 120 higher).
-  On a phone they have the page under the header, upright one over the other. They are under the popup up next in
+  away. The replay goes on under them, and its other keys still work. On a desktop they are
+  between the top and the transport and cover neither (docs/design/app-ui.md §2.95; `ViewerBuilds::foot`), 12 from each.
+  On a phone they have the window under the top, upright one over the other. They are under the popup up next in
   `ReplaysOverlay`, so that it opens over them. The sides of a match whose setups weren't open aren't kept at all
   (`Info::open_setups`): its BUILDS is dim in the ⋯ menu, and it and B are refused.
-- *What else may be over the picture* (the user: "add support for input view and picture in picture in replay
-  viewer"), each off at first, toggled by its row of the ⋯ menu after BUILDS (checked while it is on) or a key, and
+- *What else may be over the picture* (the user: "add support for [...] picture in picture in replay
+  viewer"), off at first, toggled by its row of the ⋯ menu after BUILDS (checked while it is on) or a key, and
   kept from one replay to the next while the app runs (not saved: Autoplay next is the one setting the viewer
   saves):
-  - *The input display* (I): Practice's (§15; one component, `ui/inputs.slint`'s `InputDisplay`, which Practice
-    places too), in the picture's top right corner as Practice's is, the console shown's player's buttons in
-    red over the other's in blue (the colors of their sides of the picture). The buttons are the battle's own
-    (`inputs[side].held`, as Practice reads them), so they are the tick shown's wherever the replay
-    is: playing, paused, stepped, sought or dragged.
   - *The other console's picture* (P: a picture in the picture), in the shown one's bottom right corner, four of
     the game's pixels in, a line around it: a whole multiple of the frame about a third of the picture's width
     (the picture's scale over three, rounded, at least one: twice the frame where the picture is six times it),
@@ -4078,11 +4065,13 @@ screen runs the ticks due, presents the picture into the window's texture if one
     original mode the frame itself, 115 KB), as an image of its own (`Shell::show_inset`): the window's one
     picture and its `Showing` are untouched.
     So it keeps step with every seek, step, drag and pause, and costs a second frame drawn per tick shown.
-  Neither has a footer hint: with them the pseudo-locale's hints no longer left the status its room.
-- *On a phone* the picture has the window's whole width, as the battle's has (§9): a window 780 of the display's
-  pixels wide shows three times the frame, where the page's gutters left room for two. The transport is under
-  it, 104 tall: the bar; the three buttons (each 40 by 44), and at the right, while the queue plays, the queue's
-  button, then ⋯ (each 40 by 44). The ⋯ menu is the picker's sheet. One component is both shapes (what differs
+- *On a phone* upright (docs/design/app-ui.md §2.124) the picture has the window's whole width, as the battle's has (§9),
+  under the top's strip. Under it is the pad the battle has there, to be looked at: with the deck the deck's own
+  (`Room::touch`, `Shell::deck_room`; no menu button), else the classic `TouchPad` (`Shell.pad-watched`: it takes no
+  finger). Its buttons are lit as the player of the console shown holds them at the tick shown (`battle::held_by`, of
+  `Battle::inputs`), so they follow a seek, a step and a pause. The transport is two rows at the foot, 96 tall: the bar;
+  the buttons. The controls go when idle as on a desktop, and the tap that brings them back does nothing else, sideways
+  too (a `TouchArea` over them while they are hidden). The ⋯ menu is the picker's sheet. One component is both shapes (what differs
   placed by `Theme.phone`), since two under an `if` each cost more (§14).
 
 **The export** (`Export`) is the viewer's export mode (docs/design/app-ui.md §2.96; until then a dialog over the
@@ -4107,18 +4096,15 @@ Playing, pausing, stepping and seeking work as they do outside it.
   whole match is kept as Custom (`Export::custom`), the last such, which the Range's list offers after the whole
   match and the rounds; the list's value is the range's (`export-part`: "Custom · 0:12"), and its times are said
   beside it (`export-range`).
-- *The transport in the mode* has, in the round shown's place, SET START HERE and SET END HERE
-  (`export.start-here`, `export.end-here`), the Range's list (`export.part`, a select) and the times; before the
-  queue's and ⋯, CANCEL (`export.cancel`; CLOSE once saved) and EXPORT (`export.go`). On a phone the transport is
-  260 tall: under the buttons the two HERE side by side, the Range across, CANCEL and EXPORT side by side. The
-  controls are there outside the mode too, hidden and not focusable (`enabled` false): one component (§14).
-- *The options* (`ExportOptions`, under an `if`) are a panel 108 tall, 12 over the transport (on a phone 208,
-  under it): Size (2, 4 and 6 times the frame, 4 chosen), View (the viewer's side: `export.view` sets
-  `Watching::set_view` and the export follows, as it does the ⋯ menu's PLAYER), Sides (One, Both on one screen, or
-  Side by side: the user, "add support for two sided side by side export"; a `Seg` of three, chosen as the viewer
-  shows the replay when the mode opens), Save as; under them the bar and its line, which while nothing
-  exports says to drag the handles. The footer's hints in the mode: Space, comma and period, the arrows ("Move a
-  handle"), Back as Cancel.
+- *The options* (`ExportOptions`, under an `if`) are one panel over the transport at the right, 356 wide: the Range's
+  list (`export.part`, a select) with the range's times in its heading; SET START HERE and SET END HERE
+  (`export.start-here`, `export.end-here`); Size (2, 4 and 6 times the frame, 4 chosen; the deck's its own), Player (the
+  viewer's side: `export.view` sets `Watching::set_view` and the export follows, as it does the ⋯ menu's PLAYER), Sides
+  (One, Both on one screen, or Side by side: the user, "add support for two sided side by side export"; a `Seg` of three,
+  chosen as the viewer shows the replay when the mode opens), Save as; the bar and its line, which while nothing exports
+  says to drag the handles; CANCEL (`export.cancel`; CLOSE once saved) and EXPORT (`export.go`). While an export is under
+  way it is the bar, its line and CANCEL. Handheld it has no heading and no words before the choices, two to a row;
+  upright it has the window's width.
 - *Leaving:* Esc, B or CANCEL stop an export under way and the mode stays (`Export::back`); with none under way they
   end it (`Replays::leave_export`), the focus back on the bar. Leaving the viewer, the queue's next and the engine
   stopping end it too, an export under way stopped (`Running` is dropped: told, and waited for).

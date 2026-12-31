@@ -337,6 +337,8 @@ export global Shell {
     callback touch(int, bool);
     callback pad-key(int, length, length, length, length);
     in property <[bool]> pad-held;
+    // It is a replay's: it shows what its player holds, and takes no finger.
+    in property <bool> pad-watched;
     // The custom screen by pointer (the battle's picture takes it while `screen-pointer`): each event of the mouse's
     // or a finger's over the picture, at its place in the picture (logical pixels from its top left): its kind (0
     // down, 1 up, 2 moved, 3 cancelled, 4 left the picture) and its button (0 the primary, a finger's, 1 the
@@ -979,6 +981,8 @@ export component Header inherits Rectangle {
     // The most the title (or its field) takes: on a phone held sideways a screen's tabs follow it in the header's one
     // row (`Page.title-end`).
     in property <length> title-most: 10000px;
+    // Not there (`Page.bare`): nothing of it is reached.
+    in property <bool> away;
     property <bool> field: root.title-nav != Control.none && !root.logo;
     property <length> pad: Theme.margin;
     property <length> back-width: Theme.handheld ? 32px : back-text.preferred-width + 37px;
@@ -1087,12 +1091,12 @@ export component Header inherits Rectangle {
         back-reach := Reach {
             box-width: parent.width;
             box-height: parent.height;
-            enabled: !root.logo;
-            nav: root.logo ? Control.none : Control.back;
+            enabled: !root.logo && !root.away;
+            nav: root.logo || root.away ? Control.none : Control.back;
         }
 
         back-hit := Focusable {
-            nav: root.logo ? Control.none : Control.back;
+            nav: root.logo || root.away ? Control.none : Control.back;
         }
     }
 
@@ -1156,7 +1160,7 @@ export component Header inherits Rectangle {
         x: parent.width - root.pad - self.width;
         value-width: Theme.handheld ? 56px : 84px;
         visible: root.game;
-        nav: root.game ? Control.game : Control.none;
+        nav: root.game && !root.away ? Control.game : Control.none;
         value: Shell.game;
         title: true;
         locked: Shell.game-locked;
@@ -1192,6 +1196,8 @@ export component Page inherits Rectangle {
     // or "N of M things" where the build has a limit; nothing on a screen that lists nothing. (An update that failed
     // says so in its place: `Shell.updating`.)
     in property <string> status;
+    // Neither header nor footer: the body is the whole of it (the replay viewer's, but on a phone).
+    in property <bool> bare;
     out property <length> body-width: body.width;
     out property <length> body-height: body.height;
     // On a phone held sideways a screen's tabs are in the header's row, after its title (docs/design/app-ui.md
@@ -1203,6 +1209,8 @@ export component Page inherits Rectangle {
     out property <length> header-room-width: header.tools-x - 12px - header.title-end - 12px;
     header := Header {
         y: 0;
+        visible: !root.bare;
+        away: root.bare;
         title: root.title;
         back: root.back;
         logo: root.logo;
@@ -1215,10 +1223,10 @@ export component Page inherits Rectangle {
     // (As the screen leaves, its body slides 16 and fades: to the left, or after Back to the right. What
     // arrives is the screen's own parts, each in an `Arrive`.)
     body := Rectangle {
-        x: Theme.margin + (!Shell.leaving ? 0px : (Theme.back ? 16px : -16px));
-        y: Theme.header + (Theme.phone ? 16px : Theme.sideways ? 12px : 24px);
-        width: parent.width - 2 * Theme.margin;
-        height: parent.height - Theme.header - Theme.footer - (Theme.phone ? 32px : Theme.sideways ? 24px : 48px);
+        x: (root.bare ? 0px : Theme.margin) + (!Shell.leaving ? 0px : (Theme.back ? 16px : -16px));
+        y: root.bare ? 0px : Theme.header + (Theme.phone ? 16px : Theme.sideways ? 12px : 24px);
+        width: parent.width - (root.bare ? 0px : 2 * Theme.margin);
+        height: parent.height - (root.bare ? 0px : Theme.header + Theme.footer + (Theme.phone ? 32px : Theme.sideways ? 24px : 48px));
         opacity: Shell.leaving ? 0 : 1;
         animate x, opacity {
             duration: Theme.leave;
@@ -1240,6 +1248,7 @@ export component Page inherits Rectangle {
     ];
     Footer {
         y: parent.height - self.height;
+        visible: !root.bare;
         hints: Nav.editing ? root.field-hints : Nav.grabbed ? root.grab-hints : root.hints;
         status: Shell.updating != "" ? Shell.updating : root.status;
     }

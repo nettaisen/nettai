@@ -1,18 +1,16 @@
 // Practice (docs/design/app-ui.md §6): you against a dummy set up from a menu while practicing. Its Rust half
 // is src/screens/practice.rs.
 //
-// Practice has no screen of its own: PLAY's PRACTICE goes straight into its battle, which fills the window. Three
+// Practice has no screen of its own: PLAY's PRACTICE goes straight into its battle, which fills the window. Two
 // things are here. The practice menu (`PracticeMenu`): Start or Esc in a practice battle (and open as one of
 // Practice's own starts), the battle held behind it, in three tabs (DUMMY, BATTLE, STAGE); a tab's rows are a model
-// the Rust half makes, so a row is added there and worded here (`PracticeView.label` and `value`). The input display (`PracticeInputs`): both sides'
-// buttons, lit as they are held, in a corner of the picture. And the dummy that fights getting ready
+// the Rust half makes, so a row is added there and worded here (`PracticeView.label` and `value`). And the dummy that fights getting ready
 // (`PracticeGettingReady`), in the corner netplay's connection takes.
 
 import { Theme, I18n, Audit } from "../theme.slint";
 import { Bar, Button, ButtonKind, Label, MenuItem, Mono, ScrollPage, Seg, Select, Stepper, TabBar, Value } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { BattleControls, BattlePage, BattlePages, BattleSettings } from "battle-pages.slint";
-import { InputDisplay } from "../inputs.slint";
 import { Control, Focusable } from "../nav.slint";
 import { Shell } from "../shell.slint";
 import { DeckView } from "../deck.slint";
@@ -53,7 +51,6 @@ export enum PracticeOption {
     emotion,
     custom-gauge,
     chip-draw,
-    input-display,
     // Netplay's input delay, in frames (the one setting: changed here, it is changed for netplay too).
     input-delay,
 }
@@ -95,10 +92,6 @@ export global PracticeView {
     in property <string> exit-word;
     // The Dummy's build has its EDIT.
     in property <bool> edits;
-    // The input display: shown, and the buttons each side holds (the GBA's bits).
-    in property <bool> inputs;
-    in property <int> held-yours;
-    in property <int> held-dummys;
     // The dummy that fights getting ready.
     in property <GettingReady> getting-ready;
     // The dummy's Action offers Fights (the app built with its `ai` feature): its values are Stands still, Moves
@@ -155,9 +148,6 @@ export global PracticeView {
         if option == PracticeOption.chip-draw {
             return @tr("Chip draw");
         }
-        if option == PracticeOption.input-display {
-            return @tr("Input display");
-        }
         if option == PracticeOption.input-delay {
             return @tr("Input delay");
         }
@@ -188,9 +178,6 @@ export global PracticeView {
         }
         if option == PracticeOption.chip-draw {
             return value == 0 ? @tr("Shuffled") : @tr("Folder order");
-        }
-        if option == PracticeOption.input-display {
-            return value == 0 ? @tr("Off") : @tr("On");
         }
         // (Frames, a bare number as Settings and the lobby say it.)
         if option == PracticeOption.input-delay {
@@ -564,22 +551,6 @@ export component PracticeMenu inherits MenuOverlay {
         height: root.inner-height;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-}
-
-// ---- The input display ------------------------------------------------------------------------------------
-
-// The input display: the player's buttons over the dummy's, in the picture's top right corner, under the line
-// the battle's own text takes there (its top 20 rows); on a phone, where the picture is small, under MENU. It is
-// over the battle and under the menu, and takes no clicks.
-export component PracticeInputs inherits Rectangle {
-    InputDisplay {
-        visible: PracticeView.inputs;
-        // (With the battle deck: at the right, under the corner's box under the deck's plates.)
-        x: DeckView.shown ? parent.width - self.width - DeckView.corner-right : Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: DeckView.shown ? DeckView.corner + 38px : Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
-        held-top: PracticeView.held-yours;
-        held-bottom: PracticeView.held-dummys;
     }
 }
 

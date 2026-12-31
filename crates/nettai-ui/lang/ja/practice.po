@@ -120,9 +120,6 @@ msgstr "シャッフル"
 msgid "Folder order"
 msgstr "フォルダ順"
 
-msgid "Input display"
-msgstr "入力表示"
-
 msgid "Off"
 msgstr "オフ"
 

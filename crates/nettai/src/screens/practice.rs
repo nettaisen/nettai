@@ -1,5 +1,5 @@
 //! Practice (docs/design/app-ui.md §6): you against a dummy set up from a menu while practicing. Its UI is
-//! `ui/screens/practice.slint`: the practice menu and the input display, over the battle.
+//! `ui/screens/practice.slint`: the practice menu, over the battle.
 //!
 //! **A practice session** is a battle against a dummy with the practice menu over it, and any screen may start
 //! one ([`start`]): Practice does when the build editor's PRACTICE opens it, and Play does beside a waiting invite, with rows
@@ -210,7 +210,7 @@ pub struct Visit {
 }
 
 /// The practice menu's choices in a visit: the dummy's Action and Level (none: Stands still, Normal), each side's
-/// HP refilling, the custom gauge full, the chips drawn in the folder's order, the input display.
+/// HP refilling, the custom gauge full, the chips drawn in the folder's order.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct MenuChoices {
     action: Option<InFight>,
@@ -223,7 +223,6 @@ struct MenuChoices {
     emotions: [Option<String>; 2],
     full_gauge: bool,
     folder_order: bool,
-    inputs: bool,
 }
 
 impl Visit {
@@ -308,15 +307,14 @@ struct Session {
     /// The rows its starter added, the DUMMY tab's first; and the tab's own under them ([`shown_rows`]).
     added: Vec<String>,
     rows: Vec<PracticeOption>,
-    /// What the dummy does, how well each AI fights, whether AI may open the custom screen, the battle's
-    /// options, and whether the input display is on.
+    /// What the dummy does, how well each AI fights, whether AI may open the custom screen, and the battle's
+    /// options.
     opponent: Opponent,
     level: usize,
     ai_vs_ai: bool,
     your_level: usize,
     ai_opens_custom: bool,
     options: Options,
-    inputs: bool,
     /// The game's emotions a side can be held in, in the menu's order, with their words ([`emotions_of`]): the
     /// Emotion row's values after Normal, each side's.
     emotions: Vec<(Emotion, String)>,
@@ -331,7 +329,6 @@ struct Session {
     menu_open: bool,
     /// What the UI was last told: the round, and the buttons each side holds.
     round: Option<u8>,
-    held: [nettai_battle::input::Keys; 2],
 }
 
 impl Session {
@@ -376,7 +373,7 @@ const TABS: usize = 3;
 /// [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while that is Fights
 /// alone, and its build in a session of Practice's own ([`shown_rows`]). A row of two columns ([`paired`]) is under the
 /// Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 14] = [
+pub(crate) const ROWS: [PracticeOption; 13] = [
     PracticeOption::DummysBuild,
     PracticeOption::Action,
     PracticeOption::YourLevel,
@@ -389,7 +386,6 @@ pub(crate) const ROWS: [PracticeOption; 14] = [
     PracticeOption::Emotion,
     PracticeOption::CustomGauge,
     PracticeOption::ChipDraw,
-    PracticeOption::InputDisplay,
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
     PracticeOption::InputDelay,
@@ -464,7 +460,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize) -> usize {
         PracticeOption::Music | PracticeOption::DummysBuild => 1,
         PracticeOption::Action => ACTIONS.len(),
         PracticeOption::YourLevel | PracticeOption::Level => LEVEL_COUNT,
-        PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::InputDisplay => 2,
+        PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw => 2,
         PracticeOption::InputDelay => MAX_INPUT_DELAY as usize + 1,
         PracticeOption::Added | PracticeOption::Place | PracticeOption::Columns | PracticeOption::EditDummy => 0,
     }
@@ -481,7 +477,6 @@ fn value(
     your_level: usize,
     ai_opens_custom: bool,
     options: Options,
-    inputs: bool,
     place: [usize; 2],
     emotions: &[(Emotion, String)],
 ) -> [usize; 2] {
@@ -498,7 +493,6 @@ fn value(
         PracticeOption::Action => ACTIONS.iter().position(|&(a, av)| a == opponent.in_fight && av == ai_vs_ai).unwrap_or(0),
         PracticeOption::CustomGauge => options.full_gauge as usize,
         PracticeOption::ChipDraw => (options.chip_draw == ChipDraw::FolderOrder) as usize,
-        PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
         PracticeOption::Added | PracticeOption::Place | PracticeOption::Columns | PracticeOption::EditDummy => 0,
@@ -538,7 +532,6 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         session.your_level,
         session.ai_opens_custom,
         session.options,
-        session.inputs,
         session.place,
         &session.emotions,
     );
@@ -760,7 +753,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         cards[1].name = std::mem::take(&mut cards[1].build);
         cards
     });
-    let inputs = shell.practice.visit.menu.inputs;
     let place_labels = places.labels(content);
     let emotions = emotions_of(content, &Names::of(content, &ready.graphics(shell.i18n.code)));
     // (Practice's own: the emotions this visit holds the sides in, by name, of those the game has.)
@@ -787,7 +779,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         your_level: start.your_level,
         ai_opens_custom: start.ai_opens_custom,
         options: start.options,
-        inputs,
         emotions,
         ai: None,
         dummys: start.dummys.min(start.builds.len().saturating_sub(1)),
@@ -795,7 +786,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         menu_at_start: start.menu,
         menu_open: false,
         round: None,
-        held: [nettai_battle::input::Keys::empty(); 2],
     };
     view.set_edits(start.from.is_none());
     view.set_fights(true);
@@ -804,9 +794,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     view.set_exit_word(start.exit.clone().unwrap_or_default().into());
     view.set_session_yours(start.you.name.as_str().into());
     view.set_session_dummys(start.dummy.name.as_str().into());
-    view.set_inputs(inputs);
-    view.set_held_yours(0);
-    view.set_held_dummys(0);
     // (The player's input delay netplay's, the one setting both change: the user, "practice mode should have the same
     // input delay as netplay and adjusting it should adjust the netplay delay".)
     let mut driver = LivePlayer::against(set_of(content, &session.m, start.seed), start.opponent, start.seed as u64)
@@ -910,8 +897,6 @@ fn forget(shell: &Shell) {
     let ui = shell.ui();
     ui.global::<nettai_ui::Shell>().set_battle_note(Default::default());
     let view = ui.global::<PracticeView>();
-    view.set_held_yours(0);
-    view.set_held_dummys(0);
     view.set_getting_ready(GettingReady::default());
 }
 
@@ -1417,7 +1402,6 @@ impl Practice {
                     session.your_level,
                     session.ai_opens_custom,
                     session.options,
-                    session.inputs,
                     session.place,
                     &session.emotions,
                 )[side] as i32
@@ -1494,17 +1478,6 @@ impl Practice {
                     if keep {
                         shell.practice.visit.menu.folder_order = next == 1;
                     }
-                }
-                PracticeOption::InputDisplay => {
-                    shell.practice.visit.menu.inputs = next == 1;
-                    // (What each side holds is told from the next frame.)
-                    session.inputs = next == 1;
-                    session.held = [nettai_battle::input::Keys::empty(); 2];
-                    let ui = shell.ui();
-                    let view = ui.global::<PracticeView>();
-                    view.set_inputs(next == 1);
-                    view.set_held_yours(0);
-                    view.set_held_dummys(0);
                 }
                 // (Above.)
                 PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
@@ -1789,8 +1762,7 @@ impl Screen for Practice {
         }
     }
 
-    /// After the battle's ticks: the round, for the line beside MENU on a phone, and with the input display on,
-    /// the buttons each side holds.
+    /// After the battle's ticks: the round, for the line beside MENU on a phone.
     fn frame_end(&mut self, shell: &mut Shell, _now: Instant) {
         ai::watch(shell);
         let Some(b) = shell.battle.as_ref().filter(|b| b.owner == ScreenId::Practice) else { return };
@@ -1799,23 +1771,15 @@ impl Screen for Practice {
         let battle = b.stage.player.battle();
         // (The round's number is counted as the round opens: before its first tick it is the one before.)
         let round = battle.round.round.max(1);
-        // (Under the menu the battle takes no button, and the dummy's go nowhere: nothing is shown held.)
-        let held = if session.inputs && !b.menu_open() { [0, 1].map(|side| battle.inputs[side].held & nettai_battle::input::Keys::BUTTONS) } else { [nettai_battle::input::Keys::empty(); 2] };
-        let (new_round, pressed) = (session.round != Some(round), session.held != held);
-        if !new_round && !pressed {
+        if session.round == Some(round) {
             return;
         }
-        (session.round, session.held) = (Some(round), held);
+        session.round = Some(round);
         let ui = shell.ui();
         let view = ui.global::<PracticeView>();
         // (The wait's banner has its place.)
-        if new_round && own {
+        if own {
             ui.global::<nettai_ui::Shell>().set_battle_note(view.invoke_round_note(round as i32));
-        }
-        if pressed {
-            // (The UI draws them by bit.)
-            view.set_held_yours(held[0].bits() as i32);
-            view.set_held_dummys(held[1].bits() as i32);
         }
     }
 }
@@ -1831,15 +1795,15 @@ mod tests {
         let content = nettai_match::testing::exe6_content();
         let (opponent, options, places, mut seen) = (Opponent::default(), Options::default(), Places::of(&content, "exe6"), 0);
         let emotions = emotions_of(&content, &Names { content: &content, strings: None });
-        let value = |option, opponent, level, ai_vs_ai, your_level, ai_opens_custom, options, inputs, place| {
-            value(option, opponent, level, ai_vs_ai, your_level, ai_opens_custom, options, inputs, place, &emotions)
+        let value = |option, opponent, level, ai_vs_ai, your_level, ai_opens_custom, options, place| {
+            value(option, opponent, level, ai_vs_ai, your_level, ai_opens_custom, options, place, &emotions)
         };
         let values = |option, places: &Places| values(option, places, emotions.len());
         for option in ROWS {
             if values(option, &places) > 0 {
                 let sides = 1 + paired(option) as usize;
                 seen += sides;
-                let had = value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]);
+                let had = value(option, opponent, NORMAL, false, NORMAL, false, options, [0; 2]);
                 assert!(had[..sides].iter().all(|v| *v < values(option, &places)), "{option:?}");
             }
             // (A session another screen starts has the battle's options at their normal values and the places
@@ -1848,18 +1812,18 @@ mod tests {
                 option,
                 PracticeOption::AiCustom | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw
             ) {
-                assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "{option:?}");
+                assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, [0; 2]), [0, 0], "{option:?}");
             }
         }
         for option in [PracticeOption::Arena, PracticeOption::Background] {
             assert!(values(option, &places) > 1, "{option:?}");
-            assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "{option:?}");
+            assert_eq!(value(option, opponent, NORMAL, false, NORMAL, false, options, [0; 2]), [0, 0], "{option:?}");
         }
-        assert_eq!(seen, 14, "Dummy's build, Action, Your level, Level, AI opens custom, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input display, Input delay");
+        assert_eq!(seen, 13, "Dummy's build, Action, Your level, Level, AI opens custom, Music, HP and Emotion each side's, Custom gauge, Chip draw, Input delay");
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
-        assert_eq!(value(PracticeOption::Emotion, opponent, NORMAL, false, NORMAL, false, angry, false, [0; 2]), [0, 2]);
+        assert_eq!(value(PracticeOption::Emotion, opponent, NORMAL, false, NORMAL, false, angry, [0; 2]), [0, 2]);
         assert_eq!(values(PracticeOption::InputDelay, &places), MAX_INPUT_DELAY as usize + 1, "0 to netplay's most");
         assert_eq!(
             ACTIONS,
@@ -1871,16 +1835,15 @@ mod tests {
                 (InFight::SecondPad, false),
             ]
         );
-        assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, false, NORMAL, false, options, false, [0; 2]), [2, 0]);
-        assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, true, NORMAL, false, options, false, [0; 2]), [3, 0]);
-        assert_eq!(value(PracticeOption::Action, dummy(InFight::SecondPad), NORMAL, false, NORMAL, false, options, false, [0; 2]), [ACTIONS.len() - 1, 0]);
-        assert_eq!(value(PracticeOption::YourLevel, opponent, NORMAL, true, 2, false, options, false, [0; 2]), [2, 0]);
-        assert_eq!(value(PracticeOption::Level, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [1, 0], "Normal at first");
-        assert_eq!(value(PracticeOption::AiCustom, opponent, NORMAL, false, NORMAL, false, options, false, [0; 2]), [0, 0], "AI opens custom off by default");
-        assert_eq!(value(PracticeOption::AiCustom, opponent, NORMAL, false, NORMAL, true, options, false, [0; 2]), [1, 0]);
-        assert_eq!(value(PracticeOption::Hp, opponent, NORMAL, false, NORMAL, false, Options { refills: [false, true], ..options }, false, [0; 2]), [0, 1]);
-        assert_eq!(value(PracticeOption::InputDisplay, opponent, NORMAL, false, NORMAL, false, options, true, [0; 2]), [1, 0]);
-        assert_eq!(value(PracticeOption::Background, opponent, NORMAL, false, NORMAL, false, options, false, [3, 2]), [2, 0]);
+        assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, false, NORMAL, false, options, [0; 2]), [2, 0]);
+        assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, true, NORMAL, false, options, [0; 2]), [3, 0]);
+        assert_eq!(value(PracticeOption::Action, dummy(InFight::SecondPad), NORMAL, false, NORMAL, false, options, [0; 2]), [ACTIONS.len() - 1, 0]);
+        assert_eq!(value(PracticeOption::YourLevel, opponent, NORMAL, true, 2, false, options, [0; 2]), [2, 0]);
+        assert_eq!(value(PracticeOption::Level, opponent, NORMAL, false, NORMAL, false, options, [0; 2]), [1, 0], "Normal at first");
+        assert_eq!(value(PracticeOption::AiCustom, opponent, NORMAL, false, NORMAL, false, options, [0; 2]), [0, 0], "AI opens custom off by default");
+        assert_eq!(value(PracticeOption::AiCustom, opponent, NORMAL, false, NORMAL, true, options, [0; 2]), [1, 0]);
+        assert_eq!(value(PracticeOption::Hp, opponent, NORMAL, false, NORMAL, false, Options { refills: [false, true], ..options }, [0; 2]), [0, 1]);
+        assert_eq!(value(PracticeOption::Background, opponent, NORMAL, false, NORMAL, false, options, [3, 2]), [2, 0]);
         // (The arenas and the backgrounds after Random.)
         assert_eq!(values(PracticeOption::Arena, &places), 1 + places.arenas.len());
         assert_eq!(values(PracticeOption::Background, &places), 1 + nettai_match::ids::pool_backgrounds(&content).len(), "every game's");
@@ -2079,7 +2042,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), ai_vs_ai: true, your_level: Some(0), level: Some(2), ai_opens_custom: true, refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), ai_vs_ai: true, your_level: Some(0), level: Some(2), ai_opens_custom: true, refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();

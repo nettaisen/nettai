@@ -24,7 +24,7 @@
 //! in the viewer still ([`next`]). A queue is the selected game's, kept while the app runs and never saved.
 //!
 //! The transport keeps few buttons (§2.94, §2.95): to the round's start, play or pause, the next round, and ⋯, whose
-//! menu (`Shell::pick_marked`, [`viewer::MenuItem`]) has the side watched from, the builds, the input display, the
+//! menu (`Shell::pick_marked`, [`viewer::MenuItem`]) has the side watched from, the builds, the
 //! other side's picture (each also a key's), the playback speed (its own menu of the four; a badge by the buttons
 //! says a speed other than 1×) and the export. The bar previews the battle under the pointer
 //! ([`thumbnails::Thumbnails`]).
@@ -70,7 +70,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
-use viewer::{MENU, MenuItem, Overlays, Watching};
+use viewer::{MENU, MenuItem, Watching};
 
 /// The viewer's view: its focus is remembered apart from the list's.
 const VIEWER: &str = "replays.viewer";
@@ -300,9 +300,9 @@ pub struct Replays {
     reasons: HashMap<(PathBuf, Stamp), UserError>,
     tiles: Rc<RefCell<Tiles>>,
     watching: Option<Watching>,
-    /// What was on over the last replay's picture (the input display, the other console's picture): the next
-    /// one watched has them too, while the app runs. Off at first.
-    overlays: Overlays,
+    /// Whether the other console's picture was on over the last replay's: the next one watched has it too, while the
+    /// app runs. Off at first.
+    inset_on: bool,
     /// The replay being made ready to watch (the two cards show), and its two sides where its builds may be
     /// shown (the match's setups were open).
     opening: Option<PathBuf>,
@@ -931,9 +931,9 @@ impl Replays {
             e.close(shell);
         }
         self.close_up_next(shell);
-        self.overlays = w.overlays();
+        self.inset_on = w.inset_on();
         shell.lock_game(false);
-        shell.ui().global::<ReplaysView>().set_watching(false);
+        viewer::unwatch(shell);
         shell.ui().global::<ReplaysView>().set_builds_shown(false);
         shell.nav.enter(ScreenId::Replays.name(), self.main());
         // (The replay played is the one selected, the cursor on its row, where it is listed: the user, "when exiting
@@ -1454,7 +1454,7 @@ impl Replays {
     ///
     /// The controls show while the player has done anything in the last [`HUD_IDLE`] (or the replay has just
     /// begun), while the replay doesn't play (paused, at its end, held by a drag), while a setting is taken,
-    /// while the builds, the export, the ⋯ menu or the popup of what is up next are open, and always on a phone; the pointer
+    /// while the builds, the export, the ⋯ menu or the popup of what is up next are open; the pointer
     /// resting on the transport holds them too (the UI's own). Hidden, the cursor goes with them. Hidden as a replay
     /// ends that the queue's next follows by itself, they stay hidden, and into the next.
     ///
@@ -1468,7 +1468,7 @@ impl Replays {
         let follows = self.moving || self.queued && ended && autoplay(shell) && Queue::first_from(self.current as usize, &self.plays()).is_some();
         // (Paused, the deck's cards are to be seen: the controls are over them.)
         let watched = w.playing() || follows || w.decked() && !ended;
-        let shown = shell.scale.phone || lately || !watched || shell.nav.grabbed() || open;
+        let shown = lately || !watched || shell.nav.grabbed() || open;
         if self.hud != Some(shown) {
             self.hud = Some(shown);
             shell.ui().global::<ReplaysView>().set_hud(shown);
@@ -1734,7 +1734,7 @@ impl Screen for Replays {
             self.show_queue(shell);
             return;
         }
-        shell.ui().global::<ReplaysView>().set_watching(false);
+        viewer::unwatch(shell);
         if docked(shell) {
             self.close_sheet(shell);
         }
@@ -1752,8 +1752,8 @@ impl Screen for Replays {
         self.close_sheet(shell);
         self.close_up_next(shell);
         if let Some(w) = self.watching.take() {
-            self.overlays = w.overlays();
-            shell.ui().global::<ReplaysView>().set_watching(false);
+            self.inset_on = w.inset_on();
+            viewer::unwatch(shell);
         }
         self.opening = None;
     }
@@ -2034,16 +2034,15 @@ impl Screen for Replays {
             KeyCode::ArrowLeft | KeyCode::ArrowRight if key.shift => w.skip(if key.code == KeyCode::ArrowLeft { -1 } else { 1 }),
             KeyCode::Comma => w.step(-1),
             KeyCode::Period => w.step(1),
-            KeyCode::Space | KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::KeyB | KeyCode::KeyI | KeyCode::KeyP | KeyCode::KeyM | KeyCode::KeyE if key.repeat => {}
+            KeyCode::Space | KeyCode::BracketLeft | KeyCode::BracketRight | KeyCode::KeyB | KeyCode::KeyP | KeyCode::KeyM | KeyCode::KeyE if key.repeat => {}
             KeyCode::Space => w.toggle(),
             // (In the export mode the brackets, the handles' shape, set the range's start and end where the viewer is.)
             KeyCode::BracketLeft | KeyCode::BracketRight if exporting => self.set_here(shell, key.code == KeyCode::BracketRight),
             KeyCode::BracketLeft => w.round(-1),
             KeyCode::BracketRight => w.round(1),
             KeyCode::KeyB => w.toggle_builds(shell),
-            // (I for the input display; P for the other console's picture in the corner: a picture in the picture.)
-            KeyCode::KeyI => w.toggle_inputs(shell),
-            KeyCode::KeyP => w.toggle_inset(shell),
+            // (The other console's picture in the corner: a picture in the picture.)
+            KeyCode::KeyP => w.toggle_inset(),
             KeyCode::KeyM => self.open_more(shell),
             KeyCode::KeyE if exporting => {}
             KeyCode::KeyE => self.enter_export(shell),
@@ -2196,7 +2195,7 @@ impl Screen for Replays {
     fn battle(&mut self, shell: &mut Shell, event: BattleEvent) {
         let BattleEvent::Watching(viewer) = event else { return };
         let Some(path) = self.opening.take() else { return };
-        let watching = Watching::new(viewer, path, self.sides.take(), self.overlays, self.opening_ready.take());
+        let watching = Watching::new(viewer, path, self.sides.take(), self.inset_on, self.opening_ready.take());
         self.begin(shell, watching);
     }
 

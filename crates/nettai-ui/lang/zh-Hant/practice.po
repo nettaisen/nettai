@@ -121,9 +121,6 @@ msgstr "隨機順序"
 msgid "Folder order"
 msgstr "資料夾順序"
 
-msgid "Input display"
-msgstr "輸入顯示"
-
 msgid "Off"
 msgstr "關"
 

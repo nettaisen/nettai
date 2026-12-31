@@ -129,13 +129,13 @@ impl Replays {
         let Some(Next { path, state }) = self.next.take() else { return };
         let State::Made(made) = state else { return self.watch_anew(shell, &path) };
         let Made { opened: Opened { replay, side, sides, other, .. }, preload, .. } = *made;
-        let overlays = self.watching.as_ref().map_or(self.overlays, Watching::overlays);
+        let inset_on = self.watching.as_ref().map_or(self.inset_on, Watching::inset_on);
         self.moving = false;
         shell.drop_cards(true);
         match shell.viewer_of(preload, &replay, Some(side)) {
             Some(viewer) => {
-                self.overlays = overlays;
-                self.begin(shell, Watching::new(viewer, path, sides, overlays, other));
+                self.inset_on = inset_on;
+                self.begin(shell, Watching::new(viewer, path, sides, inset_on, other));
             }
             None => {
                 self.queued = false;

@@ -2,7 +2,7 @@
 //! practice menu open over it as it starts), the menu's Dummy's build (a value apart, its list, a list of more
 //! choices than it shows at once), the battle, the practice menu (a value changed, the focus a row apart, the
 //! dummy that fights (its Action, and its Level under it), the arena's grid, the arena, the background and the
-//! music changed under it, each Battle row a value apart, the input display, the rows another screen adds), EXIT
+//! music changed under it, each Battle row a value apart, the rows another screen adds), EXIT
 //! back to Play, the way to Builds' editor and back (the Dummy's build's EDIT), and the motion probe's bursts of
 //! what Practice moves.
 //!
@@ -264,7 +264,7 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
     add(2500, Box::new(|_, _, _| {}));
     shot(add, "practice-battle", lang, size, Differs::Unheld, false);
 
-    // The practice menu: a value changed under the focus, the focus a row down, the input display turned on. (The
+    // The practice menu: a value changed under the focus, the focus a row down. (The
     // game's picture beside the menu may differ in each pair: it is held, and its scenery moves on.)
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.open_menu()));
     // (It opens on RESUME: the focus is put on a row.)
@@ -374,29 +374,6 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'
         add(SETTLE, act(Action::Right));
         shot(add, changed, lang, size, Differs::Picture, false);
     }
-    // The input display, the menu's last row (on a phone, the rows scrolled to it).
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            let mut app = app.borrow_mut();
-            practice::show_tab_of(&mut app.shell, PracticeOption::InputDisplay);
-            let at = practice::row_of(&app.shell, PracticeOption::InputDisplay).expect("the input display's row");
-            app.shell.nav.focus(Control::MenuRowsOption, at);
-            app.act(Action::Confirm);
-            app.act(Action::Right);
-        }),
-    );
-    shot(add, "practice-menu-inputs", lang, size, Differs::Unheld, false);
-    // (The display over the battle, a few buttons held.)
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            let mut app = app.borrow_mut();
-            app.shell.close_menu();
-            app.shell.keys.held = Acts::LEFT | Acts::BUSTER | Acts::OPEN_CUSTOM;
-        }),
-    );
-    shot(add, "practice-inputs", lang, size, Differs::Unheld, false);
 
     // (The dummy stands still for the shots at it below, across from the player: its Action stepped back to the
     // first, and the set restarted from the menu, which puts both where a round starts them; then the round's

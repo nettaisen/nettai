@@ -133,27 +133,9 @@ msgstr "ラウンド {}/{}"
 msgid "Player"
 msgstr "プレイヤー"
 
-msgid "Play or pause"
-msgstr "再生/一時停止"
-
-msgid "Step a frame"
-msgstr "コマ送り"
-
 # The viewer's Left and Right: five seconds back or ahead (Shift: one).
-msgid "Seek"
-msgstr "巻き戻し/早送り"
-
-msgid "Previous or next round"
-msgstr "前/次のラウンド"
-
 # The viewer's footer: how many rounds the replay has.
-msgid "{n} round"
-msgid_plural "{n} rounds"
-msgstr[0] "{n} ラウンド"
-msgstr[1] "{n} ラウンド"
-
-# The transport's ⋯ menu: the side whose console is shown (P1, P2), both builds (Builds), the input display (Input
-# display, Practice's), the other side's console small in the picture's corner, the playback speed (its row says the
+# The transport's ⋯ menu: the side whose console is shown (P1, P2), both builds (Builds), the other side's console small in the picture's corner, the playback speed (its row says the
 # speed set, ½× to 4×, and opens the four) and Export video.
 msgid "Other side's picture"
 msgstr "相手側の画面"
@@ -179,14 +161,14 @@ msgstr "再生キューに次のリプレイはありません。"
 # pointer drags; the buttons, and the brackets (the footer's hint, "Set start or end"), set the range's start or its
 # end where the replay is shown (the playback position); the Range's list (the whole match, a round, Custom: the player's own) is
 # under the same words as before. The line under the options says what to do while nothing is exporting.
+msgid "Range"
+msgstr "範囲"
+
 msgid "Set start here"
 msgstr "ここを開始点に"
 
 msgid "Set end here"
 msgstr "ここを終了点に"
-
-msgid "Set start or end"
-msgstr "開始点/終了点を設定"
 
 msgid "Drag the handles on the bar to choose the part to export."
 msgstr "バーの両端のつまみをドラッグして、書き出す範囲を選びます。"

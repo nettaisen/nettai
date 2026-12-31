@@ -282,7 +282,8 @@ beside the field.
 ## 5. Replays and their videos
 
 A replay is shown as a battle is (`Viewer::set_deck`): the deck of the side watched is followed every tick, so a seek
-lands on the deck as it was played. It takes no presses, shows no keys, and has no pad.
+lands on the deck as it was played. It takes no presses and shows no keys. On a phone upright it has the
+fight's pad, lit as the player watched holds it; elsewhere it has none.
 
 **What it shows is its tick's.** Everything that moves on the deck, in a match too, is worked out in Rust from the
 battle's time (`battle/motion.rs`, `DeckItem.moves`), and nothing in `deck.slint` animates by itself: so it stands still

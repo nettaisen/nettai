@@ -12,7 +12,7 @@ import { Note, Value, Mono, Button, ButtonKind, Field, Seg, GridView, ListView, 
 import { DialogFrame } from "@tayne/dialogs.slint";
 import { Arrive } from "../motion.slint";
 import { BuildPair } from "../build.slint";
-import { InputDisplay } from "../inputs.slint";
+import { TouchPad } from "battle.slint";
 import { DeckView, DeckLayer, DeckRoom, OtherDeck } from "../deck.slint";
 
 // A replay's row in the list.
@@ -131,18 +131,8 @@ export global ReplaysView {
     in property <bool> thumb-wide;
     in property <bool> thumb-shown;
     in property <string> thumb-time;
-    // Both builds may be shown (the match's setups were open), and are: the console shown's player's at the
-    // left, the other's at the right.
-    in property <bool> builds-open;
-    // What they show by while it is held, as the player's bindings have it (Tab, the pad's Select).
-    in property <string> builds-key;
-    in property <PadButton> builds-pad;
+    // Both builds are shown: the console shown's player's at the left, the other's at the right.
     in property <bool> builds-shown;
-    // The input display is on (both players' buttons over the picture: the console shown's player's over the
-    // other's), and the buttons each holds (the GBA's bits).
-    in property <bool> inputs;
-    in property <int> held-shown;
-    in property <int> held-other;
     // The other console's picture is on, small in the corner of the one shown: its image (a texture of its own,
     // written in place), and its place and size in the picture's room, on the display's pixels.
     in property <bool> inset-on;
@@ -218,7 +208,6 @@ export global ReplaysView {
     // the playback speed (the speed set at its right; it opens the four, their own signs) and the export
     // (`export-word`).
     out property <string> builds-word: I18n.upper(@tr("Builds"));
-    out property <string> inputs-word: I18n.upper(@tr("Input display"));
     out property <string> inset-word: I18n.upper(@tr("Other side's picture"));
     out property <string> speed-word: I18n.upper(@tr("Playback speed"));
     // (The ⋯ menu's row for the side shown, P1, P2 or Both at its right: it opens the three in its place.)
@@ -1168,6 +1157,7 @@ component TransportButtons inherits Rectangle {
         x: 0;
         nav: Control.round-start;
         icon: "M 3 3 h 2 v 10 h -2 Z M 13 3 L 6.5 8 L 13 13 Z";
+        kind: ButtonKind.ghost;
     }
 
     IconButton {
@@ -1181,73 +1171,64 @@ component TransportButtons inherits Rectangle {
         x: 104px;
         nav: Control.next-round;
         icon: "M 3 3 L 9.5 8 L 3 13 Z M 11 3 h 2 v 10 h -2 Z";
+        kind: ButtonKind.ghost;
     }
 }
 
-// The export mode's options held sideways, which have no room for all of it in a row nor the transport for its part: the
-// options are two rows over the bar and its line, `options` tall, and the Range's list, CANCEL and EXPORT are in the
-// second, beside where the video is saved (which a phone has no box for), the range's times on the bar's line.
-global ExportRow {
-    out property <length> options: 156px;
-    // From the transport's top, 12 under the options: the second row, and the bar's line.
-    out property <length> row: -104px;
-    out property <length> line: -48px;
-    out property <length> button: 96px;
-    // How wide the Range's list is, in a transport so wide.
-    pure public function part(width: length) -> length {
-        return (width - 32px - 2 * (self.button + 12px)) * (Theme.web || Theme.phone-app ? 1 : 0.45);
-    }
+// How tall the viewer's controls are over its picture (docs/design/app-ui.md §2.124): the bar across the window's foot,
+// and what is at its top, down to the gauge's foot.
+global ViewerBars {
+    out property <length> foot: Theme.phone ? 96px : 44px;
+    out property <length> top: 46px;
 }
 
-// The transport at the foot of the picture (docs/design/app-ui.md §2.94, §2.95, §2.96): the time, the bar, the
-// length; then the buttons, the speed's badge while it isn't 1×, and the round shown, and at the right, while the
-// queue plays, its button with the count up next, and ⋯ (its menu: the side watched from, what is over the picture,
-// the playback speed, the export). In the export mode the round shown gives way to SET START HERE, SET END HERE, the
-// Range's list and the range's times, with CANCEL and EXPORT before the queue's and ⋯. On a phone the bar, then the
-// buttons with the queue's and ⋯ at the right; in the export mode, under them, the two HERE, the Range, then CANCEL
-// and EXPORT, each row across the transport. The times are in boxes of their own width, so the bar keeps its length
-// as the clock runs. (One component for both: what differs is placed by `phone`, docs/app.md §14; the export mode's
-// controls are hidden and passed by outside it.)
+// The transport (docs/design/app-ui.md §2.94, §2.95, §2.124): one row across the window's foot: the buttons, the speed's
+// badge while it isn't 1×, the time, the bar, the length, and at the right, while the queue plays, its button with the
+// count up next, and ⋯ (its menu: the side watched from, what is over the picture, the playback speed, the export). On a
+// phone it is two rows, the bar over the buttons. The times are in boxes of their own width, so the
+// bar keeps its length as the clock runs. (One component for both: what differs is placed by `phone`, docs/app.md §14.)
 component Transport inherits Rectangle {
     property <bool> phone: Theme.phone;
-    property <bool> exporting: ReplaysView.exporting;
-    property <bool> can-change: root.exporting && ReplaysView.export-state != ExportState.running;
     property <length> edge: root.phone ? 12px : 16px;
-    property <length> clock: root.phone ? 44px : 48px;
-    property <length> buttons-y: root.phone ? 48px : 52px;
-    // (Where the round shown begins, after the speed's badge; a phone's export rows, each 52 under the last.)
-    property <length> after-buttons: root.edge + 156px + (ReplaysView.speed == "" ? 0px : speed.width + 10px);
-    property <length> phone-row: root.buttons-y + 56px;
-    property <length> half: (root.width - 2 * root.edge - 8px) / 2;
-    // (Sideways, the most each of the two HERE takes.)
-    property <length> here: max(0px, (root.right-end - root.after-buttons - 36px) / 2);
+    property <length> clock: root.phone ? 44px : 52px;
+    property <length> gap: root.phone ? 8px : 12px;
+    property <length> buttons-y: root.phone ? 44px : Theme.handheld ? 0px : 2px;
+    property <length> line-y: 10px;
+    property <length> after-buttons: root.edge + 156px + (ReplaysView.speed == "" ? 0px : speed.width + 12px);
     property <length> right-end: ReplaysView.queued ? queue.x : more.x;
-    PanelBack { }
+    // (To a phone's edges, past its notch and its home bar.)
+    Rectangle {
+        x: -Shell.safe-left;
+        y: 0;
+        width: root.width + Shell.safe-left + Shell.safe-right;
+        height: root.height + Shell.safe-bottom;
+        background: Theme.bar.with-alpha(1);
+    }
 
-    Mono {
-        x: root.edge;
-        y: root.edge;
+    time := Mono {
+        x: root.phone ? root.edge : root.after-buttons;
+        y: root.line-y;
         width: root.clock;
         height: 24px;
         text: ReplaysView.time;
-        font-size: root.phone ? 12px : 13px;
+        font-size: root.phone ? 12px : 14px;
     }
 
     ReplayBar {
-        x: root.edge + root.clock + (root.phone ? 8px : 12px);
-        y: root.edge;
-        width: parent.width - 2 * self.x;
+        x: time.x + time.width + root.gap;
+        y: root.line-y;
+        width: max(0px, total.x - root.gap - self.x);
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    Mono {
-        x: parent.width - root.edge - root.clock;
-        y: root.edge;
+    total := Mono {
+        x: (root.phone ? root.width - root.edge : root.right-end - root.gap) - root.clock;
+        y: root.line-y;
         width: root.clock;
         height: 24px;
         text: ReplaysView.total;
-        font-size: root.phone ? 12px : 13px;
+        font-size: root.phone ? 12px : 14px;
         horizontal-alignment: right;
     }
 
@@ -1263,7 +1244,7 @@ component Transport inherits Rectangle {
     // The speed, while it isn't 1×: a small badge in the cursor's color (the ⋯ menu's PLAYBACK SPEED sets it).
     speed := Rectangle {
         x: root.edge + 156px;
-        y: root.buttons-y + (root.phone ? 12px : 10px);
+        y: root.buttons-y + (Theme.handheld ? 12px : 10px);
         width: speed-text.preferred-width + 12px;
         height: 20px;
         visible: ReplaysView.speed != "";
@@ -1280,28 +1261,14 @@ component Transport inherits Rectangle {
         }
     }
 
-    Text {
-        x: root.after-buttons + 12px;
-        y: root.buttons-y;
-        width: max(0px, root.right-end - 12px - self.x);
-        height: 40px;
-        visible: !root.phone && !root.exporting;
-        text: @tr("Round {} of {}", ReplaysView.round, ReplaysView.rounds);
-        color: Theme.muted;
-        font-family: Theme.display;
-        font-size: 13px;
-        font-weight: Theme.display-semibold;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-
-    // ⋯: the menu of the side watched from, both builds, the input display, the other side's picture, the speed and
-    // the export (the app's, `Shell::pick_marked`). (Three dots, as Play's build's ⋯.)
+    // ⋯: the menu of the side watched from, both builds, the other side's picture, the speed and the export (the app's,
+    // `Shell::pick_marked`). (Three dots, as Play's build's ⋯.)
     more := IconButton {
         x: parent.width - root.edge - self.width;
         y: root.buttons-y;
         nav: Control.more;
         icon: "M 1 6.5 h 3 v 3 h -3 Z M 6.5 6.5 h 3 v 3 h -3 Z M 12 6.5 h 3 v 3 h -3 Z";
+        kind: ButtonKind.ghost;
     }
 
     // The queue's button, while it plays: the count up next over it, which opens the popup of them (and in it the
@@ -1312,173 +1279,247 @@ component Transport inherits Rectangle {
         visible: ReplaysView.queued;
         nav: Control.up-next;
         icon: "M 1 3 h 14 v 2 h -14 Z M 1 7 h 14 v 2 h -14 Z M 1 11 h 8 v 2 h -8 Z M 10.5 10 L 15 12.5 L 10.5 15 Z";
+        kind: ButtonKind.ghost;
         enabled: ReplaysView.queued;
         lit: ReplaysView.up-next-open;
         badge: ReplaysView.queued ? "\{ReplaysView.up-next.length}" : "";
     }
+}
 
-    // ---- The export mode's (docs/design/app-ui.md §2.96) ----
+// Back and who is playing, over the picture's top (docs/design/app-ui.md §2.124): the players and the round over the
+// battle's gauge, between the HP boxes, which stay in sight; Back in the corner beside the left one, or with the players
+// where there is no corner. On a phone, a strip across it, over the battle.
+component ViewerTop inherits Rectangle {
+    property <bool> decked: DeckView.shown && !Theme.phone;
+    // (The other player's box is as far from the right edge as the player's own from the left.)
+    property <length> beside: root.width - DeckView.foe-x - DeckView.foe-width;
+    property <bool> cornered: root.decked && root.beside >= 56px;
+    out property <bool> over: back.hovered || names.has-hover;
+    names := TouchArea {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: root.decked ? max(0px, 2 * DeckView.foe-x - root.width) : Theme.phone ? root.width : min(640px, root.width - 32px);
+        height: ViewerBars.top;
+        // (What is at its two ends, the players in the middle of the rest.)
+        property <bool> tells: Theme.phone || self.width >= 420px;
+        property <length> ends: max(self.tells ? round.preferred-width + 16px : 0px, root.cornered ? 0px : 48px) + 12px;
+        Rectangle {
+            y: -Shell.safe-top;
+            height: parent.height + Shell.safe-top;
+            background: Theme.bar.with-alpha(1);
+        }
 
-    // The range's start and end where the replay is shown.
-    start-here := Button {
-        x: root.phone ? root.edge : root.after-buttons + 12px;
-        y: root.phone ? root.phone-row : root.buttons-y + (Theme.sideways ? 6px : 0px);
-        width: root.phone ? root.half : Theme.sideways ? min(root.here, self.natural-width) : self.natural-width;
-        compact: Theme.sideways;
-        visible: root.exporting;
-        nav: Control.export-start-here;
-        text: I18n.upper(@tr("Set start here"));
-        enabled: root.can-change;
+        Text {
+            x: names.ends;
+            width: max(0px, names.width - 2 * names.ends);
+            text: ReplaysView.title;
+            color: Theme.text;
+            font-family: Theme.display;
+            font-size: 18px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        round := Text {
+            x: parent.width - self.width - 16px;
+            width: self.preferred-width;
+            visible: names.tells;
+            text: Theme.phone ? "\{ReplaysView.round}/\{ReplaysView.rounds}" : @tr("Round {} of {}", ReplaysView.round, ReplaysView.rounds);
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 13px;
+            font-weight: Theme.display-semibold;
+            vertical-alignment: center;
+        }
     }
 
-    end-here := Button {
-        x: root.phone ? root.edge + root.half + 8px : start-here.x + start-here.width + 12px;
-        y: start-here.y;
-        width: root.phone ? root.half : Theme.sideways ? min(root.here, self.natural-width) : self.natural-width;
-        compact: Theme.sideways;
-        visible: root.exporting;
-        nav: Control.export-end-here;
-        text: I18n.upper(@tr("Set end here"));
-        enabled: root.can-change;
+    Rectangle {
+        x: root.cornered ? 0px : names.x;
+        y: 0;
+        width: 48px;
+        height: ViewerBars.top;
+        background: Theme.bar.with-alpha(1);
+        back := IconButton {
+            nav: Control.back;
+            icon: "M 10 2 L 4 8 L 10 14 L 11.6 12.4 L 7.2 8 L 11.6 3.6 Z";
+            kind: ButtonKind.ghost;
+        }
+    }
+}
+
+// The export mode's options (docs/design/app-ui.md §2.96, §2.124), a panel at the right over the transport (across a
+// phone): the Range's list and SET START HERE and SET END HERE, Size, Player (the viewer's side, which the export
+// follows), Sides and Save as; under them the bar and its line, which says what to do with the handles, then how far the
+// export is, that it is saved, or what went wrong; then CANCEL and EXPORT. While an export is under way the panel is its
+// bar and CANCEL alone. Handheld, where it is to be short, the lists and the choices are two to a row, without their words.
+component ExportOptions inherits Rectangle {
+    property <bool> close: Theme.handheld;
+    property <bool> busy: ReplaysView.export-state == ExportState.running;
+    property <bool> open: !root.busy;
+    // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
+    property <bool> saves: !Theme.web && !Theme.phone-app;
+    property <length> edge: root.close ? 12px : 16px;
+    property <length> inner: root.width - 2 * root.edge;
+    property <length> half: (root.inner - 8px) / 2;
+    property <length> second: root.edge + root.half + 8px;
+    property <length> label: 84px;
+    property <length> head: root.close ? root.edge : 48px;
+    property <int> rows: (root.close ? 3 : 5) + (root.saves ? 1 : 0);
+    property <length> line-y: root.busy ? root.head : root.row-y(root.rows);
+    pure function row-y(at: int) -> length {
+        return root.head + at * 48px;
+    }
+    height: root.line-y + 44px + 40px + root.edge;
+    PanelBack { }
+
+    // (A press on it is not one on the picture.)
+    TouchArea { }
+
+    Label {
+        x: root.edge;
+        y: 12px;
+        width: root.inner - 116px;
+        height: 24px;
+        visible: !root.close;
+        text: ReplaysView.export-word;
     }
 
-    // The Range's list: the whole match, each round, the last range of the player's own; and the range's times.
-    Select {
-        x: Theme.handheld ? root.edge : end-here.x + end-here.width + 12px;
-        y: root.phone ? root.phone-row + 52px : Theme.sideways ? ExportRow.row : root.buttons-y;
-        width: root.phone ? root.width - 2 * root.edge : Theme.sideways ? ExportRow.part(root.width) : max(120px, times.x - 12px - self.x);
-        visible: root.exporting;
-        nav: Control.export-part;
-        value: ReplaysView.export-part;
-        enabled: root.can-change;
-    }
-
-    times := Mono {
-        x: (Theme.sideways ? root.width - root.edge : cancel.x - 16px) - self.width;
-        y: Theme.sideways ? ExportRow.line : root.buttons-y;
-        width: 100px;
-        height: Theme.sideways ? 20px : 40px;
-        visible: root.exporting && !root.phone;
+    Mono {
+        x: root.width - root.edge - self.width;
+        y: 12px;
+        width: 116px;
+        height: 24px;
+        visible: !root.close;
         text: ReplaysView.export-range;
         color: Theme.code;
         font-size: 12px;
         horizontal-alignment: right;
     }
 
-    // CANCEL leaves the export mode (stops an export under way; CLOSE once one is saved); EXPORT starts one.
-    cancel := Button {
-        x: root.phone ? root.edge : go.x - 12px - self.width;
-        y: root.phone ? root.phone-row + 104px : Theme.sideways ? ExportRow.row : root.buttons-y;
-        width: root.phone ? root.half : Theme.sideways ? ExportRow.button : self.natural-width;
-        visible: root.exporting;
-        nav: Control.export-cancel;
-        text: ReplaysView.export-state == ExportState.done ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Cancel"));
-        enabled: root.exporting;
-    }
-
-    go := Button {
-        x: root.phone ? root.edge + root.half + 8px : (Theme.sideways ? root.width - root.edge : root.right-end - 12px) - self.width;
-        y: cancel.y;
-        width: root.phone ? root.half : Theme.sideways ? ExportRow.button : self.natural-width;
-        visible: root.exporting;
-        nav: Control.export-go;
-        text: I18n.upper(@tr("verb" => "Export"));
-        kind: ButtonKind.main;
-        enabled: root.can-change;
-    }
-}
-
-// The export mode's options (docs/design/app-ui.md §2.96), in a panel over the transport (on a phone under it): Size,
-// View (the viewer's side, which the export follows), Sides and Save as in a row (on a phone, three); under them the
-// bar and its line, which says what to do with the handles, then how far the export is, that it is saved, or what
-// went wrong.
-component ExportOptions inherits Rectangle {
-    property <bool> phone: Theme.phone;
-    property <bool> busy: ReplaysView.export-state == ExportState.running;
-    property <length> edge: root.phone ? 12px : 16px;
-    property <length> label: root.phone ? 84px : size-label.preferred-width;
-    property <length> line-y: root.phone ? 168px : Theme.sideways ? 112px : 68px;
-    // (Sideways, closer, the size's list without its word and as wide as the others leave it.)
-    property <length> gap: Theme.sideways ? 16px : 24px;
-    property <length> after: Theme.sideways ? 8px : 12px;
-    property <length> others: view-label.preferred-width + view.width + sides-label.preferred-width + sides.width + 2 * root.gap + 2 * root.after;
-    PanelBack { }
-
-    size-label := Value {
+    // The Range's list: the whole match, each round, the last range of the player's own; and the range's start and end
+    // where the replay is shown.
+    Value {
         x: root.edge;
-        y: root.edge;
+        y: root.row-y(0);
         width: root.label;
         height: 40px;
-        visible: !Theme.sideways;
+        visible: root.open && !root.close;
+        text: @tr("Range");
+    }
+
+    Select {
+        x: root.edge + (root.close ? 0px : root.label);
+        y: root.row-y(0);
+        width: root.close ? root.half : root.inner - root.label;
+        visible: root.open;
+        nav: Control.export-part;
+        value: ReplaysView.export-part;
+        enabled: root.open;
+    }
+
+    Button {
+        x: root.edge;
+        y: root.row-y(1);
+        width: root.half;
+        pad: 8px;
+        visible: root.open;
+        nav: Control.export-start-here;
+        text: I18n.upper(@tr("Set start here"));
+        enabled: root.open;
+    }
+
+    Button {
+        x: root.second;
+        y: root.row-y(1);
+        width: root.half;
+        pad: 8px;
+        visible: root.open;
+        nav: Control.export-end-here;
+        text: I18n.upper(@tr("Set end here"));
+        enabled: root.open;
+    }
+
+    Value {
+        x: root.edge;
+        y: root.row-y(2);
+        width: root.label;
+        height: 40px;
+        visible: root.open && !root.close;
         text: @tr("Size");
     }
 
-    size := Select {
-        x: Theme.sideways ? root.edge : size-label.x + size-label.width + 12px;
-        y: root.edge;
-        width: root.phone ? root.width - root.edge - self.x : Theme.sideways ? clamp(root.width - 2 * root.edge - root.others, 120px, 220px) : 220px;
+    Select {
+        x: root.close ? root.second : root.edge + root.label;
+        y: root.row-y(root.close ? 0 : 2);
+        width: root.close ? root.half : root.inner - root.label;
+        visible: root.open;
         nav: Control.export-size;
         value: ReplaysView.export-size;
-        enabled: !root.busy;
+        enabled: root.open;
     }
 
-    view-label := Value {
-        x: root.phone ? root.edge : size.x + size.width + root.gap;
-        y: root.phone ? root.edge + 52px : root.edge;
-        width: root.phone ? root.label : self.preferred-width;
+    Value {
+        x: root.edge;
+        y: root.row-y(3);
+        width: root.label;
         height: 40px;
+        visible: root.open && !root.close;
         text: @tr("Player");
     }
 
-    view := Seg {
-        x: view-label.x + view-label.width + root.after;
-        y: view-label.y + 2px;
+    Seg {
+        x: root.edge + (root.close ? 0px : root.label);
+        y: root.row-y(root.close ? 2 : 3) + 2px;
+        visible: root.open;
         nav: Control.export-view;
         first: ReplaysView.p1;
         second: ReplaysView.p2;
         chosen: ReplaysView.export-view;
-        enabled: !root.busy;
+        enabled: root.open;
     }
 
     // (Both: on one screen, the view's console's field, its player's pieces at the left; side by side: the view's
     // console at the left, heard first, and the other's at the right.)
-    sides-label := Value {
-        x: view.x + view.width + root.gap;
-        y: view-label.y;
-        width: self.preferred-width;
+    Value {
+        x: root.edge;
+        y: root.row-y(4);
+        width: root.label;
         height: 40px;
+        visible: root.open && !root.close;
         text: @tr("Sides");
     }
 
-    sides := Seg {
-        x: sides-label.x + sides-label.width + root.after;
-        y: view.y;
+    Seg {
+        x: root.close ? root.width - root.edge - self.width : root.edge + root.label;
+        y: root.row-y(root.close ? 2 : 4) + 2px;
+        visible: root.open;
         nav: Control.export-sides;
         first: @tr("sides" => "One");
         second: @tr("sides" => "Both");
         third: @tr("sides" => "Side by side");
         chosen: ReplaysView.export-sides;
-        enabled: !root.busy;
+        enabled: root.open;
     }
 
-    // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
-    path-label := Value {
-        visible: !Theme.web && !Theme.phone-app && !Theme.sideways;
-        x: root.phone ? root.edge : sides.x + sides.width + 24px;
-        y: root.phone ? root.edge + 104px : root.edge;
-        width: root.phone ? root.label : self.preferred-width;
+    Value {
+        x: root.edge;
+        y: root.row-y(root.rows - 1);
+        width: root.label;
         height: 40px;
+        visible: root.open && root.saves && !root.close;
         text: @tr("Save as");
     }
 
     PathBox {
-        visible: !Theme.web && !Theme.phone-app;
-        x: Theme.sideways ? root.edge + ExportRow.part(root.width) + 12px : path-label.x + path-label.width + 12px;
-        y: Theme.sideways ? root.edge + 48px : path-label.y;
-        width: max(80px, root.width - root.edge - self.x - (Theme.sideways ? 2 * (ExportRow.button + 12px) : 0px));
+        x: root.edge + (root.close ? 0px : root.label);
+        y: root.row-y(root.rows - 1);
+        width: root.inner - (root.close ? 0px : root.label);
+        visible: root.open && root.saves;
         nav: Control.export-path;
         value: ReplaysView.export-path;
-        enabled: !root.busy && !Theme.web && !Theme.phone-app;
+        enabled: root.open && root.saves;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
@@ -1486,44 +1527,60 @@ component ExportOptions inherits Rectangle {
     Bar {
         x: root.edge;
         y: root.line-y;
-        width: root.width - 2 * root.edge;
+        width: root.inner;
         value: ReplaysView.export-state == ExportState.done ? 1 : (root.busy ? ReplaysView.export-progress : 0);
         smooth: false;
     }
 
     Note {
         x: root.edge;
-        y: root.line-y + 8px;
-        width: root.width - 2 * root.edge - (Theme.sideways ? 112px : 0px);
-        height: 20px;
+        y: root.line-y + 6px;
+        width: root.inner;
+        height: 34px;
         text: root.busy ? @tr("Exporting round {} of {} · {}%", ReplaysView.export-round, ReplaysView.export-rounds, round(ReplaysView.export-progress * 100)) : ReplaysView.export-state == ExportState.done ? @tr("Saved.") : ReplaysView.export-state == ExportState.canceled ? @tr("Export canceled.") : ReplaysView.export-state == ExportState.failed ? ReplaysView.export-error : @tr("Drag the handles on the bar to choose the part to export.");
         color: ReplaysView.export-state == ExportState.failed ? Theme.bad : ReplaysView.export-state == ExportState.done ? Theme.good : Theme.muted;
         font-size: 12px;
-        wrap: no-wrap;
         overflow: elide;
+    }
+
+    // CANCEL leaves the export mode (stops an export under way; CLOSE once one is saved); EXPORT starts one.
+    Button {
+        x: root.busy ? root.second : root.edge;
+        y: root.line-y + 44px;
+        width: root.half;
+        nav: Control.export-cancel;
+        text: ReplaysView.export-state == ExportState.done ? I18n.upper(@tr("Close")) : I18n.upper(@tr("Cancel"));
+    }
+
+    Button {
+        x: root.second;
+        y: root.line-y + 44px;
+        width: root.half;
+        visible: root.open;
+        nav: Control.export-go;
+        text: I18n.upper(@tr("verb" => "Export"));
+        kind: ButtonKind.main;
+        enabled: root.open;
     }
 }
 
 // The viewer: the picture fills the window (the largest whole multiple of the frame that fits, as a match's), and
-// the page (the header, the transport, the footer) is over it, shown while `ReplaysView.hud` says or the pointer
-// rests on the transport, fading in and out (docs/design/app-ui.md §2.90). A click on the picture plays or pauses.
-// On a phone the picture has the window's width under the header and the page is always shown, the transport
-// under the picture.
+// the controls (`ViewerTop`, the transport) are over it, shown while `ReplaysView.hud` says or the pointer rests on
+// them, fading in and out (docs/design/app-ui.md §2.90, §2.124). A click on the picture plays or pauses.
+// On a phone the picture has the window's width, and under it is the pad a battle has there, as the player of the
+// console shown holds it. A tap while the controls are hidden shows them and does nothing else.
 component ViewerPage inherits Rectangle {
     property <bool> phone: Theme.phone;
-    property <bool> shown: ReplaysView.hud || controls.has-hover;
-    // (On a phone, where the page's parts are, in the body's coordinates.)
-    property <length> phone-top: 28px;
-    // With the battle deck: on a phone the picture and the deck have the page down to the transport, at its foot; elsewhere
-    // the window, to its edges past a phone's notch and home bar, as a battle's (battle.slint).
+    property <bool> shown: ReplaysView.hud || controls.has-hover || top.over;
+    // With the battle deck the picture and the deck have the window, to its edges past a phone's notch and home bar, as a
+    // battle's (battle.slint); on a phone upright, what is under the strip at its top.
     property <bool> decked: DeckView.shown;
-    property <length> phone-transport: root.decked ? page.body-height - 104px : root.phone-top + root.width * 2 / 3 + 12px;
     property <length> least: root.decked && Theme.sideways && Theme.phone-app ? 12px : 0px;
     property <length> past-left: root.decked && !root.phone ? max(Shell.safe-left, root.least) : 0px;
     property <length> past-top: root.decked && !root.phone ? Shell.safe-top : 0px;
     room := Picture {
         x: -root.past-left;
-        y: root.phone ? (root.decked ? Theme.header : Theme.header + 16px + root.phone-top) : -root.past-top;
+        y: root.phone ? ViewerBars.top : -root.past-top;
         width: root.width + root.past-left + (root.decked && !root.phone ? max(Shell.safe-right, root.least) : 0px);
         height: root.phone ? (root.decked ? DeckView.foot : root.width * 2 / 3) : root.height + root.past-top + (root.decked ? Shell.safe-bottom : 0px);
         ground: root.phone && !root.decked ? Theme.inset : transparent;
@@ -1531,9 +1588,21 @@ component ViewerPage inherits Rectangle {
 
     deck-room := DeckRoom {
         x: 0;
-        y: root.phone ? Theme.header : 0px;
+        y: root.phone ? ViewerBars.top : 0px;
         width: root.width;
-        height: root.phone ? root.height - self.y - 104px - 24px : root.height;
+        // (On a phone the pad ends 72 over its foot, clear of the transport; both consoles' hands, which have no pad under
+        // them, at it.)
+        height: root.phone ? root.height - self.y - ViewerBars.foot + (ReplaysView.beside ? -12px : 64px) : root.height;
+    }
+
+    // (Without the deck, the pad of the battle's other styles.)
+    if root.phone && !root.decked: TouchPad {
+        x: Theme.margin;
+        y: ViewerBars.top + root.width * 2 / 3 + 16px;
+        width: root.width - 2 * Theme.margin;
+        height: root.height - self.y - ViewerBars.foot - 12px;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
     if root.decked: DeckLayer {
@@ -1581,11 +1650,10 @@ component ViewerPage inherits Rectangle {
         }
     }
 
-    // Over the picture, each while it is on (and there throughout, shown by `visible`: an `if` would be a
+    // Over the picture while it is on (and there throughout, shown by `visible`: an `if` would be a
     // component of its own): the other console's picture in the bottom right corner of the one shown (with the
-    // battle deck, over the deck's cards), a line around it; and the input display in its top right corner, under the line the battle's own text takes there
-    // (its top 20 rows), as Practice's is. Both are placed by the picture's room (`Picture`: in the window's
-    // coordinates, as this page's are), take no clicks, and are under the page: the transport is over them while
+    // battle deck, over the deck's cards), a line around it. It is placed by the picture's room (`Picture`: in the window's
+    // coordinates, as this page's are), takes no clicks, and is under the page: the transport is over it while
     // it is shown.
     Rectangle {
         visible: ReplaysView.inset-on && Shell.picture-shown;
@@ -1635,76 +1703,31 @@ component ViewerPage inherits Rectangle {
         }
     }
 
-    InputDisplay {
-        visible: ReplaysView.inputs && Shell.picture-shown;
-        // (With the battle deck: at the right, under the deck's plates; on a phone, where the chips just used are.)
-        x: root.decked ? deck-room.x + deck-room.width - self.width - DeckView.corner-right : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: root.decked ? deck-room.y + DeckView.corner - (root.phone ? 60px : 0px) : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
-        held-top: ReplaysView.held-shown;
-        held-bottom: ReplaysView.held-other;
-    }
-
     page := Page {
         opacity: root.shown ? 1 : 0;
         animate opacity {
             duration: Theme.brisk;
             easing: ease-out;
         }
-        title: root.phone ? I18n.upper(@tr("Replay")) : ReplaysView.title;
+        // (No header and no footer: they would be over the battle's own.)
+        bare: true;
+        title: I18n.upper(@tr("Replay"));
         back: I18n.upper(@tr("Replays"));
-        status: @tr("{n} round" | "{n} rounds" % ReplaysView.rounds);
-        // (The viewer's keys are its own, none moving a focus (docs/design/app-ui.md §2.100): the arrows seek, M and
-        // START open the ⋯ menu, Tab and Select show both builds where they may be, while they are held (B keeps them). In the export mode the brackets
-        // and the shoulders set the range's ends, and Back leaves the mode.)
-        hints: ReplaysView.exporting ? [
-            { key: "Space", pad: PadButton.north, text: @tr("Play or pause") },
-            { key: "←", key2: "→", pad: PadButton.move, text: @tr("Seek") },
-            { key: ",", key2: ".", text: @tr("Step a frame") },
-            { key: "[", key2: "]", pad: PadButton.shoulders, text: @tr("Set start or end") },
-            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Cancel") },
-        ] : ReplaysView.builds-open ? [
-            { key: "Space", pad: Shell.pad-a, text: @tr("Play or pause") },
-            { key: "←", key2: "→", pad: PadButton.move, text: @tr("Seek") },
-            { key: ",", key2: ".", text: @tr("Step a frame") },
-            { key: "[", key2: "]", pad: PadButton.shoulders, text: @tr("Previous or next round") },
-            { key: ReplaysView.builds-key, pad: ReplaysView.builds-pad, text: @tr("Builds") },
-            { key: "M", pad: PadButton.start, text: @tr("Menu") },
-            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-        ] : [
-            { key: "Space", pad: Shell.pad-a, text: @tr("Play or pause") },
-            { key: "←", key2: "→", pad: PadButton.move, text: @tr("Seek") },
-            { key: ",", key2: ".", text: @tr("Step a frame") },
-            { key: "[", key2: "]", pad: PadButton.shoulders, text: @tr("Previous or next round") },
-            { key: "M", pad: PadButton.start, text: @tr("Menu") },
-            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
-        ];
         Arrive {
             order: 0;
-            // (A phone's header has room for a word: who is playing is said here.)
-            Value {
-                x: 0;
-                y: 0;
-                height: 20px;
-                text: root.phone && !root.decked ? ReplaysView.title : "";
-            }
-        }
-
-        Arrive {
-            order: 1;
-            // (The export mode's options: over the transport, 12 from it; on a phone under it. The mode holds the
-            // page shown.)
+            // (The export mode's options: at the right over the transport; across a phone. The mode holds the
+            // controls shown.)
             if ReplaysView.exporting: ExportOptions {
-                x: 0;
-                y: root.phone ? controls.y + controls.height + 12px : controls.y - 12px - self.height;
-                width: page.body-width;
-                height: root.phone ? 208px : Theme.sideways ? ExportRow.options : 108px;
+                x: page.body-width - self.width - max(12px, Theme.margin - 8px);
+                y: controls.y - 12px - self.height;
+                width: root.phone ? page.body-width - 24px : Theme.handheld ? 358px : 356px;
             }
             // (A touch under the transport: the pointer resting on it holds the page.)
             controls := TouchArea {
                 x: 0;
-                y: root.phone ? root.phone-transport : page.body-height - self.height;
+                y: page.body-height - self.height;
                 width: page.body-width;
-                height: root.phone ? (ReplaysView.exporting ? 260px : 104px) : 108px;
+                height: ViewerBars.foot;
                 Transport {
                     width: parent.width;
                     height: parent.height;
@@ -1712,8 +1735,24 @@ component ViewerPage inherits Rectangle {
                     Rectangle { }  // (Copied in: docs/app.md §14.)
                 }
             }
+
+            top := ViewerTop {
+                x: 0;
+                y: 0;
+                width: page.body-width;
+                height: ViewerBars.top;
+
+                Rectangle { }  // (Copied in: docs/app.md §14.)
+            }
         }
 
+    }
+
+    // (A finger's first tap finds the controls hidden: it is none of theirs, nor the picture's.)
+    TouchArea {
+        enabled: Theme.handheld && !root.shown;
+        mouse-cursor: root.shown ? MouseCursor.default : MouseCursor.none;
+        visible: Theme.handheld;
     }
 }
 
@@ -1727,15 +1766,13 @@ export component ReplaysScreen inherits Rectangle {
 }
 
 // Both builds over the viewer, while BUILDS is on, as a match shows them (`BuildPair`): the console shown's player's over
-// the picture's left side, the other's over its right. They end 12 over the transport, which stays uncovered (docs/design/
-// app-ui.md §2.95: its ⋯ is how BUILDS is unchecked), as do the header (Back) and the footer: 12 under the header to 12
-// over the transport (the page's body ends 24 over the footer, the transport 108 tall at its foot; in the export mode, 12
-// over its options, 108 tall and 12 over the transport). On a phone they have the page under the header. A press on them
+// the picture's left side, the other's over its right, from 12 under the viewer's top to 12 over its transport, which
+// stay uncovered (docs/design/app-ui.md §2.95: the ⋯ is how BUILDS is unchecked). On a phone they have the window under the top. A press on them
 // or between them puts them away (as do the ⋯ menu's BUILDS, B, Select and Esc); the keys and the pad scroll them
 // (`Replays::claim`).
 component ViewerBuilds inherits Rectangle {
-    property <length> top: Theme.header + (Theme.phone ? 0px : 12px);
-    property <length> foot: Theme.handheld ? self.height - Theme.margin : self.height - Theme.footer - 24px - 108px - 12px - (ReplaysView.exporting ? 120px : 0px);
+    property <length> top: ViewerBars.top + (Theme.handheld ? 0px : 12px);
+    property <length> foot: Theme.handheld ? self.height - Theme.margin : self.height - ViewerBars.foot - 12px;
     Rectangle {
         y: root.top;
         height: root.height - root.top;

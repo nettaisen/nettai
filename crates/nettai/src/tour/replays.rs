@@ -1,7 +1,7 @@
 //! The screenshot pass's steps through Replays (docs/app.md §13): the list, the selected replay, a search, a
 //! file that doesn't read (selected as the screen arrives from the menu), the delete question, the viewer's export
 //! mode from the list (idle, its start set a second on, under way, failed), the two cards, the viewer (a speed's
-//! badge and a second of playback apart, each a pair), the other console, the input display with the other console's picture in
+//! badge and a second of playback apart, each a pair), the other console, the other console's picture in
 //! the corner, the ⋯ menu, the playback speed's menu and its badge, the export mode from the viewer (one side, both
 //! sides), a replay that fails as it is watched, and a replay's menu.
 //!
@@ -598,15 +598,13 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held.insert(crate::input::Acts::BUILDS)));
     shot(add, "viewer-builds", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.keys.held.remove(crate::input::Acts::BUILDS)));
-    // The input display and the other console's picture in the corner (I and P), on together, then off.
-    add(SETTLE, key(KeyCode::KeyI, 1));
+    // The other console's picture in the corner (P), then off.
     add(SETTLE, key(KeyCode::KeyP, 1));
     shot(add, "viewer-overlays", Pair::None, Also::Nothing);
     // (The round's custom screen, in both pictures; then both consoles on one screen there; and back.)
     add(SETTLE, key(KeyCode::BracketLeft, 1));
     add(SETTLE, key(KeyCode::Period, 170));
     shot(add, "viewer-custom", Pair::None, Also::Nothing);
-    add(SETTLE, key(KeyCode::KeyI, 1));
     add(SETTLE, key(KeyCode::KeyP, 1));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 2))));
     shot(add, "viewer-both-custom", Pair::None, Also::Nothing);
@@ -614,12 +612,12 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, act(Action::Right));
     shot(add, "viewer-both", Pair::None, Also::Nothing);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySide, 0, 1))));
-    // The playback speed: its row in the ⋯ menu (the fifth: PLAYER, BUILDS, INPUT DISPLAY, OTHER SIDE'S PICTURE, PLAYBACK SPEED), its own menu of the four, 2× chosen (the badge by the
+    // The playback speed: its row in the ⋯ menu (the fourth: PLAYER, BUILDS, OTHER SIDE'S PICTURE, PLAYBACK SPEED), its own menu of the four, 2× chosen (the badge by the
     // buttons), then 1× again.
     add(SETTLE, activate(Control::More, 0));
     shot(add, "viewer-menu", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
-    add(SETTLE, menu(4));
+    add(SETTLE, menu(3));
     shot(add, "viewer-speeds", Pair::None, Also::Nothing);
     add(SETTLE, act(Action::Back));
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 2))));
@@ -627,7 +625,7 @@ fn steps_to_queue(add: &mut dyn FnMut(u64, Step), lang: &'static str, size: &'st
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().with_screen(ScreenId::Replays, |s, shell| s.choose(shell, Control::ReplaySpeed, 0, 1))));
     // The export mode, from the viewer (EXPORT VIDEO, the menu's last): the start set where the viewer is, so the
     // range is the rest of the match.
-    add(SETTLE, menu(5));
+    add(SETTLE, menu(4));
     add(SETTLE, activate(Control::ExportStartHere, 0));
     shot(add, "viewer-export", Pair::None, Also::Nothing);
     // Both consoles side by side.

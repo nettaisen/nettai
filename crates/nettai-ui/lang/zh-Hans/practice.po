@@ -121,9 +121,6 @@ msgstr "洗牌"
 msgid "Folder order"
 msgstr "文件夹顺序"
 
-msgid "Input display"
-msgstr "输入显示"
-
 msgid "Off"
 msgstr "关"
 
