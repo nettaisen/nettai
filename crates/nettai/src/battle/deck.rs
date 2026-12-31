@@ -438,11 +438,11 @@ fn telop_way(k: u8) -> f32 {
 #[derive(Default)]
 struct Telops {
     up: [Option<(Item, Option<Duration>)>; 4],
-    /// The ticks the chip just used has left of its showing, and how many have come over another still up: each comes
-    /// as the first did, the same chip again too.
+    /// The ticks the chip just used has left of its showing, and how many have been used: each comes as the first did,
+    /// the same chip again too.
     left: u8,
     again: i32,
-    /// The other's as it was drawn last, and the one it comes over, until it is there.
+    /// The other's as it was drawn last, and the one it sent off as it was then, until that is gone.
     was: Option<DeckItem>,
     under: Option<DeckItem>,
 }
@@ -458,10 +458,10 @@ impl Telops {
         }
     }
 
-    /// Tells in `items` a chip just used from the one it came over: `left`, its ticks left.
+    /// Tells in `items` a chip just used from the one before it, which may still be up or on its way out: `left`, its ticks left.
     fn count(&mut self, items: &mut [Item], left: u8) {
         // (A few more are a rollback's.)
-        if self.left > 0 && left > self.left.saturating_add(4) {
+        if left > self.left.saturating_add(4) {
             self.again += 1;
         }
         self.left = left;
@@ -471,7 +471,7 @@ impl Telops {
     }
 
     /// Has the telops of the window's `rows` come in from their sides ([`telop_way`]) as a counter hit's
-    /// plate does, fading in, by the light they come with; and the one that another comes over stays under it until that is there.
+    /// plate does, fading in, by the light they come with; and the one still up as another comes leaves then, as any does.
     fn come(&mut self, rows: &mut [DeckItem]) {
         for k in 0..2 {
             let item = &mut rows[TELOPS + k as usize];
@@ -482,13 +482,18 @@ impl Telops {
         }
         let item = Some(&rows[TELOPS + 1]).filter(|i| i.kind == DeckKind::Telop).cloned();
         let anew = |i: &DeckItem| i.moves.lit > self.was.as_ref().map_or(0.0, |was| was.moves.lit);
-        // (One still on its way itself was over nothing's place.)
-        if item.as_ref().is_some_and(anew) && self.under.is_none() {
-            self.under = self.was.take().filter(|was| was.dx == 0.0).map(|was| DeckItem { moves: Default::default(), ..was });
+        if item.as_ref().is_some_and(anew) {
+            self.under = self.was.take();
         }
-        self.under.take_if(|_| item.as_ref().is_none_or(|i| i.dx == 0.0));
+        let gone = item.as_ref().map_or(1.0, |i| swept(i.moves.lit));
+        self.under.take_if(|_| gone >= 1.0);
         if let Some(under) = &self.under {
-            rows[UNDER] = under.clone();
+            // (From where it was, which may be on its way in or out.)
+            let mut under = under.clone();
+            under.dx += (-telop_way(1) - under.dx) * gone;
+            under.shows *= 1.0 - gone;
+            under.moves.lit *= 1.0 - gone;
+            rows[UNDER] = under;
         }
         self.was = item;
     }
@@ -522,7 +527,7 @@ const FORMS: usize = BESIDE + 6;
 const PAD: usize = FORMS + 8;
 /// The chip just used, under the one that takes its place.
 const LEAVES: usize = PAD + 4;
-/// The telop another comes over, under that one until it is there.
+/// The telop another sends off, under that one until it is gone.
 const UNDER: usize = LEAVES + 1;
 const REST: usize = UNDER + 1;
 /// The telops, the player's and the other's.
@@ -1485,7 +1490,7 @@ mod tests {
         assert!(at(&[], bands::SWEEP * 4, false).0.is_empty());
     }
 
-    /// A chip used while another's telop is up comes as that did, the same chip again too; its ticks running out, or a
+    /// A chip used while another's telop is up or leaves comes as that did, the same chip again too; its ticks running out, or a
     /// rollback's few more, are no other chip.
     #[test]
     fn a_chip_used_again_is_told_again() {
@@ -1495,20 +1500,20 @@ mod tests {
             telops.count(&mut items, left);
             items[0].value
         };
-        assert_eq!([60, 59, 40, 42, 41].map(&mut at), [0; 5]);
-        assert_eq!([60, 59].map(&mut at), [1; 2]);
-        assert_eq!([0, 60, 30, 60].map(&mut at), [1, 1, 1, 2]);
+        assert_eq!([60, 59, 40, 42, 41].map(&mut at), [1; 5]);
+        assert_eq!([60, 59].map(&mut at), [2; 2]);
+        assert_eq!([0, 60, 30, 60].map(&mut at), [2, 3, 3, 4]);
     }
 
-    /// A telop comes in from its side, and what it comes over stays until it is there.
+    /// A telop comes in from its side, and one still up leaves as it does.
     #[test]
     fn a_telop_comes_from_its_side() {
         let mut telops = Telops::default();
         let mut at = |text: &str, lit: f32| {
             let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
-            rows[TELOPS + 1] = DeckItem { kind: DeckKind::Telop, text: text.into(), moves: nettai_ui::DeckMoves { lit, ..Default::default() }, ..Default::default() };
+            rows[TELOPS + 1] = DeckItem { kind: DeckKind::Telop, text: text.into(), shows: 1.0, moves: nettai_ui::DeckMoves { lit, ..Default::default() }, ..Default::default() };
             telops.come(&mut rows);
-            (rows[TELOPS + 1].dx, (rows[UNDER].kind == DeckKind::Telop).then(|| rows[UNDER].text.to_string()))
+            (rows[TELOPS + 1].dx, (rows[UNDER].kind == DeckKind::Telop).then(|| (rows[UNDER].text.to_string(), rows[UNDER].dx, rows[UNDER].shows)))
         };
         // (The light of a time after it came.)
         let after = |time: Duration| 1.0 - time.as_secs_f32() / crate::battle::motion::SET_PIECE.as_secs_f32();
@@ -1518,9 +1523,15 @@ mod tests {
         assert!((left - TELOP_GOES / 4.0).abs() < 0.1 && under.is_none(), "{left}");
         assert_eq!(at("Cannon", there), (0.0, None));
         assert_eq!(at("Cannon", 0.0), (0.0, None));
-        assert_eq!(at("Sword", 1.0), (TELOP_GOES, Some("Cannon".into())));
-        assert_eq!(at("Sword", half).1, Some("Cannon".into()));
-        assert_eq!(at("Sword", there), (0.0, None));
+        assert_eq!(at("Sword", 1.0), (TELOP_GOES, Some(("Cannon".into(), 0.0, 1.0))));
+        let (_, dx, shows) = at("Sword", after(bands::SWEEP / 2)).1.unwrap();
+        assert!(dx < 0.0 && dx > -TELOP_GOES && shows > 0.0 && shows < 1.0, "{dx} {shows}");
+        // (One on its way in goes on from there.)
+        let (from, _) = at("Sword", 0.7);
+        let (_, under) = at("Bomb", 1.0);
+        assert_eq!(under.map(|(text, dx, _)| (text, dx)), Some(("Sword".into(), from)));
+        assert_eq!(at("Bomb", after(bands::SWEEP * 11 / 10)).1, None);
+        assert_eq!(at("Bomb", there), (0.0, None));
         // (The player's comes the other way.)
         let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
         rows[TELOPS] = DeckItem { kind: DeckKind::Telop, shows: 1.0, moves: nettai_ui::DeckMoves { lit: 1.0, ..Default::default() }, ..Default::default() };

@@ -91,7 +91,7 @@ netplay and the games' content know nothing of it: two players can each have eit
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
   up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up comes
-  over it the same way, the same chip again too (`Telops::count`). It moves as a counter hit's plate does, but less far: in from its side, slowing, fading in, lit white and with a ring
+  in the same way, the same chip again too (`Telops::count`), and that one leaves then, ahead of it, as any does. It moves as a counter hit's plate does, but less far: in from its side, slowing, fading in, lit white and with a ring
   going out from it; and on the same way as it fades out (Reduce motion: at once). A Program Advance has its card's picture, here and on
   the dimming band: those of the chips in its recipe side by side. A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
