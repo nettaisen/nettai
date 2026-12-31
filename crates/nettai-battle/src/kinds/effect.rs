@@ -26,13 +26,16 @@ pub struct Vars {
     /// (a mark each console turns to its own side): its horizontal flip
     /// there. Presentation, left out of the digest.
     pub other_flip: Option<u8>,
+    /// Content hid it before its first tick, which would show it: it stays
+    /// hidden. Presentation, left out of the digest.
+    pub hidden: bool,
 }
 
 /// The digest's: what it shows and how it lives, not how each console
-/// turns it.
+/// turns it or whether content hid it.
 impl std::hash::Hash for Vars {
     fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
-        let Vars { look, follow_related, xy_unknown, other_flip: _ } = self;
+        let Vars { look, follow_related, xy_unknown, other_flip: _, hidden: _ } = self;
         (look, follow_related, xy_unknown).hash(h);
     }
 }
@@ -172,7 +175,8 @@ fn init(b: &mut Battle, r: ObjectRef) {
     o.flags.remove(ObjectFlags::NO_SPRITE_UPDATE);
     o.anim = anim;
     o.anim_loaded = anim;
-    o.set_visible(true);
+    let hidden = matches!(&o.vars, crate::kinds::Vars::Effect(v) if v.hidden);
+    o.set_visible(!hidden);
     o.state = state::UPDATE;
 }
 
@@ -197,5 +201,30 @@ fn tick(b: &mut Battle, r: ObjectRef) {
         let o = b.objects.get_mut(r);
         o.set_visible(false);
         o.state = state::DESTROY;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::EffectRole;
+    use nettai_content_api::{CoreApi, ObjectField, Value};
+
+    /// An effect content hides as it spawns it stays hidden through its
+    /// first tick, and the simulation is the same as with it shown.
+    #[test]
+    fn an_effect_hidden_as_it_spawns_stays_hidden() {
+        let mut shown = Battle::new(crate::scenario::setup(), crate::scenario::content());
+        let look = shown.roles().effect(EffectRole::TrapMark);
+        let r = spawn(&mut shown, Vec3::default(), look, 0, 0, 0).expect("a slot");
+        let mut hidden = shown.clone();
+        hidden.set(r, ObjectField::Visible, Value::Bool(false)).unwrap();
+        for _ in 0..2 {
+            update(&mut shown, r);
+            update(&mut hidden, r);
+            assert!(shown.objects.get(r).flags.contains(ObjectFlags::VISIBLE));
+            assert!(!hidden.objects.get(r).flags.contains(ObjectFlags::VISIBLE));
+            assert_eq!(hidden.digest(), shown.digest());
+        }
     }
 }

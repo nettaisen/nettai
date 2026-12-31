@@ -1893,6 +1893,12 @@ impl CoreApi for Battle {
             if f == ObjectField::Visible {
                 // For every viewer (`set_for` decides it for one).
                 ob.set_visible(on);
+                // (An effect not yet begun: its first tick shows it otherwise.)
+                if ob.state == crate::object::state::INIT
+                    && let kinds::Vars::Effect(v) = &mut ob.vars
+                {
+                    v.hidden = !on;
+                }
             } else {
                 ob.flags.set(bit, on);
             }
