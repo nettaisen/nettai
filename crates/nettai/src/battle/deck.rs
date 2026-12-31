@@ -417,8 +417,11 @@ impl Glides {
     }
 }
 
-/// How far a telop and a counter hit's plate come, and go on as they leave, in units (`CounterHit` in deck.slint comes as far).
-const PLATE_GOES: f32 = 160.0;
+/// How far a counter hit's plate goes as it leaves, in units (`CounterHit` in deck.slint comes as far).
+const COUNTER_GOES: f32 = 160.0;
+
+/// How far a telop comes, and goes on as it leaves, in units.
+const TELOP_GOES: f32 = 64.0;
 
 /// How much of a telop shows where its light is `lit`: it fades in over [`bands::SWEEP`], eased as what sweeps is.
 fn swept(lit: f32) -> f32 {
@@ -427,7 +430,7 @@ fn swept(lit: f32) -> f32 {
 
 /// How far, and which way, a telop comes from: its side's (`k`: whose it is). It goes as far on.
 fn telop_way(k: u8) -> f32 {
-    if k == 0 { -PLATE_GOES } else { PLATE_GOES }
+    if k == 0 { -TELOP_GOES } else { TELOP_GOES }
 }
 
 /// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::SWEEP`], a telop
@@ -749,7 +752,7 @@ impl DeckState {
                 // (On the way it came.)
                 Kind::Telop(k) => (i, (-telop_way(k) * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
                 // (On the way it came: from who landed it to who was hit.)
-                Kind::CounterHit(who) => (i, (if who == 1 { -PLATE_GOES } else { PLATE_GOES } * gone[2], 0.0, 1.0 - gone[2])),
+                Kind::CounterHit(who) => (i, (if who == 1 { -COUNTER_GOES } else { COUNTER_GOES } * gone[2], 0.0, 1.0 - gone[2])),
                 Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
                 _ => (i, moved),
             })
@@ -1510,19 +1513,19 @@ mod tests {
         // (The light of a time after it came.)
         let after = |time: Duration| 1.0 - time.as_secs_f32() / crate::battle::motion::SET_PIECE.as_secs_f32();
         let (half, there) = (0.5, after(crate::battle::motion::SET_PIECE));
-        assert_eq!(at("Cannon", 1.0), (PLATE_GOES, None));
+        assert_eq!(at("Cannon", 1.0), (TELOP_GOES, None));
         let (left, under) = at("Cannon", half);
-        assert!((left - PLATE_GOES / 4.0).abs() < 0.1 && under.is_none(), "{left}");
+        assert!((left - TELOP_GOES / 4.0).abs() < 0.1 && under.is_none(), "{left}");
         assert_eq!(at("Cannon", there), (0.0, None));
         assert_eq!(at("Cannon", 0.0), (0.0, None));
-        assert_eq!(at("Sword", 1.0), (PLATE_GOES, Some("Cannon".into())));
+        assert_eq!(at("Sword", 1.0), (TELOP_GOES, Some("Cannon".into())));
         assert_eq!(at("Sword", half).1, Some("Cannon".into()));
         assert_eq!(at("Sword", there), (0.0, None));
         // (The player's comes the other way.)
         let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
         rows[TELOPS] = DeckItem { kind: DeckKind::Telop, shows: 1.0, moves: nettai_ui::DeckMoves { lit: 1.0, ..Default::default() }, ..Default::default() };
         Telops::default().come(&mut rows);
-        assert_eq!((rows[TELOPS].dx, rows[TELOPS].shows), (-PLATE_GOES, 0.0));
+        assert_eq!((rows[TELOPS].dx, rows[TELOPS].shows), (-TELOP_GOES, 0.0));
     }
 
     /// A finger's or the mouse's press goes to the item's own button.
