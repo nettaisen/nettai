@@ -24,7 +24,7 @@ use nettai_render::figures::Shape;
 use nettai_frontend::pointer::{PointerButton, PointerEvent, PointerKind};
 use nettai_render::custom::ShownDamage;
 use nettai_render::hud::EmotionWindow;
-use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, BandsShown, DeckKind, DeckView, DimmingShown, OtherDeck, PartyHud, StackIcon};
+use nettai_ui::{BandKind, BandTone, DimmingSide, DeckBand, DeckClass, DeckItem, BandsShown, DeckKind, DeckView, DimmingShown, OtherDeck, PartyHud};
 use slint::{Model, ModelRc, VecModel};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -84,8 +84,6 @@ pub struct DeckState {
     keyed: bool,
     /// A gamepad was used since the keyboard last was.
     padded: bool,
-    /// The picks' icons over the navi, as the window has them (`Player::picked_icons`).
-    stack: Vec<(ChipHandle, f32, f32)>,
     /// The turns a soul of a side is for, as its setup has them, once asked of it (none inside: its rules don't say).
     soul_time: [Option<Option<i32>>; 2],
 }
@@ -424,13 +422,18 @@ impl Glides {
 /// How far a counter hit's plate goes as it leaves, in units (`CounterHit` in deck.slint comes as far).
 const COUNTER_GOES: f32 = 160.0;
 
-/// How far a telop at `at` is from its side's end of the window (`k`: whose it is), where it comes from and goes to.
+/// How far a telop has come where its light is `lit`: over [`bands::SWEEP`], eased as what sweeps is.
+fn swept(lit: f32) -> f32 {
+    bands::eased(Duration::ZERO, bands::SWEEP, super::motion::SET_PIECE.mul_f32(1.0 - lit.clamp(0.0, 1.0)), true)
+}
+
+/// How far a telop at `at` is from its side's end of the window (`k`: whose it is), where it comes from. It goes as far on.
 fn telop_way(k: u8, at: nettai_frontend::deck::Place, room: Room) -> f32 {
     if k == 0 { -at.right() } else { room.width - at.x }
 }
 
-/// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop back
-/// out at its side ([`telop_way`]), and a counter hit over [`bands::SWEEP`], on toward who was hit.
+/// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop on
+/// the way it came ([`telop_way`]), and a counter hit over [`bands::SWEEP`], on toward who was hit.
 #[derive(Default)]
 struct Telops {
     up: [Option<(Item, Option<Duration>)>; 4],
@@ -466,13 +469,15 @@ impl Telops {
         }
     }
 
-    /// Has the telops of the window's `rows` come in from their sides (`way`: how far each has to), over the light they
-    /// come with; and the one that another comes over stays under it until that is there.
+    /// Has the telops of the window's `rows` come in from their sides (`way`: how far each has to) as the dimming band
+    /// does, by the light they come with; and the one that another comes over stays under it until that is there.
     fn come(&mut self, rows: &mut [DeckItem], way: impl Fn(u8, &DeckItem) -> f32) {
         for k in 0..2 {
             let item = &mut rows[TELOPS + k as usize];
             if item.kind == DeckKind::Telop {
-                item.dx += way(k, item) * (item.moves.lit * 2.0 - 1.0).max(0.0).powi(2);
+                let left = 1.0 - swept(item.moves.lit);
+                item.dx += way(k, item) * left;
+                item.moves.comes = left;
             }
         }
         let item = Some(&rows[TELOPS + 1]).filter(|i| i.kind == DeckKind::Telop).cloned();
@@ -481,7 +486,7 @@ impl Telops {
         if item.as_ref().is_some_and(anew) && self.under.is_none() {
             self.under = self.was.take().filter(|was| was.dx == 0.0).map(|was| DeckItem { moves: Default::default(), ..was });
         }
-        self.under.take_if(|_| item.as_ref().is_none_or(|i| i.moves.lit <= 0.5));
+        self.under.take_if(|_| item.as_ref().is_none_or(|i| i.moves.comes == 0.0));
         if let Some(under) = &self.under {
             rows[UNDER] = under.clone();
         }
@@ -637,7 +642,6 @@ pub trait Shows {
     fn items(&self, items: ModelRc<DeckItem>);
     fn dark(&self, dark: f32);
     fn stage(&self, stage: f32);
-    fn stack(&self, stack: ModelRc<StackIcon>);
     fn bands(&self, bands: BandsShown);
     fn dimming(&self, dimming: DimmingShown);
 
@@ -665,9 +669,6 @@ macro_rules! shows {
             fn stage(&self, stage: f32) {
                 self.set_stage(stage);
             }
-            fn stack(&self, stack: ModelRc<StackIcon>) {
-                self.set_stack(stack);
-            }
             fn bands(&self, bands: BandsShown) {
                 self.set_bands(bands);
             }
@@ -692,7 +693,6 @@ impl DeckState {
     pub fn hide(&mut self, view: &dyn Shows, touch: &mut TouchPad) {
         if view.shown() {
             view.show(false);
-            view.stack(ModelRc::default());
             view.bands(BandsShown::default());
             view.dimming(DimmingShown::default());
             touch.forget();
@@ -702,7 +702,6 @@ impl DeckState {
 
     /// The battle is somewhere else (a replay was sought through): nothing of what it was is kept but what it is drawn with.
     pub fn forget(&mut self, view: &dyn Shows) {
-        view.stack(ModelRc::default());
         view.bands(BandsShown::default());
         view.dimming(DimmingShown::default());
         let was = std::mem::take(self);
@@ -733,17 +732,9 @@ impl DeckState {
         let mut at = At { now: made.now, motion: made.motion, moving: false };
         view.stage(1.0 - nettai_render::render::screen_fade(player.battle()).share());
         view.dark(self.dark.go(if paused { 1.0 } else { 0.0 }, SETTLE, Ease::Linear, &mut at));
-        // (The first picked is in front: drawn last. As the fight starts they stay as they are and go with the dark,
-        // the picture's own under them.)
-        let stack = if paused { player.picked_icons() } else { self.stack.clone() };
         if room.seat == Seat::Right {
             // (The left one's deck says the rest.)
             items.retain(|i| matches!(i.kind, Kind::Blank | Kind::Chip | Kind::Button(_) | Kind::FormTab | Kind::Form | Kind::Ok | Kind::Waiting | Kind::Next | Kind::Description | Kind::Advance));
-        }
-        if self.stack != stack {
-            let icons: Vec<StackIcon> = stack.iter().rev().map(|&(chip, x, y)| StackIcon { icon: made.kit.pictures.icon(chip), x, y }).collect();
-            view.stack(ModelRc::new(VecModel::from(icons)));
-            self.stack = stack;
         }
         // The keys' places. (The menu's isn't a key: its tap is the pointer's.)
         touch.lay(items.iter().filter_map(|i| match press_of(i)? {
@@ -773,7 +764,7 @@ impl DeckState {
             .iter()
             .zip(moved)
             .map(|(i, moved)| match i.kind {
-                Kind::Telop(k) => (i, (telop_way(k, i.at, room) * gone[k as usize], 0.0, 1.0)),
+                Kind::Telop(k) => (i, (-telop_way(k, i.at, room) * gone[k as usize], 0.0, 1.0 - gone[k as usize])),
                 // (On the way it came: from who landed it to who was hit.)
                 Kind::CounterHit(who) => (i, (if who == 1 { -COUNTER_GOES } else { COUNTER_GOES } * gone[2], 0.0, 1.0 - gone[2])),
                 Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
@@ -1535,13 +1526,17 @@ mod tests {
             telops.come(&mut rows, |_, _| 360.0);
             (rows[TELOPS + 1].dx, (rows[UNDER].kind == DeckKind::Telop).then(|| rows[UNDER].text.to_string()))
         };
+        // (The light of a time after it came.)
+        let after = |time: Duration| 1.0 - time.as_secs_f32() / crate::battle::motion::SET_PIECE.as_secs_f32();
+        let (half, there) = (after(bands::SWEEP / 2), after(bands::SWEEP * 2));
         assert_eq!(at("Cannon", 1.0), (360.0, None));
-        assert_eq!(at("Cannon", 0.75), (90.0, None));
-        assert_eq!(at("Cannon", 0.5), (0.0, None));
+        let (left, under) = at("Cannon", half);
+        assert!((left - 45.0).abs() < 0.1 && under.is_none(), "{left}");
+        assert_eq!(at("Cannon", there), (0.0, None));
         assert_eq!(at("Cannon", 0.0), (0.0, None));
         assert_eq!(at("Sword", 1.0), (360.0, Some("Cannon".into())));
-        assert_eq!(at("Sword", 0.75), (90.0, Some("Cannon".into())));
-        assert_eq!(at("Sword", 0.4), (0.0, None));
+        assert_eq!(at("Sword", half).1, Some("Cannon".into()));
+        assert_eq!(at("Sword", there), (0.0, None));
         // (The player's comes the other way.)
         let mut rows = vec![DeckItem { kind: DeckKind::Nothing, ..Default::default() }; ROWS];
         rows[TELOPS] = DeckItem { kind: DeckKind::Telop, moves: nettai_ui::DeckMoves { lit: 1.0, ..Default::default() }, ..Default::default() };

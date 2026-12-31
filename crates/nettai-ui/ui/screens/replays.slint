@@ -153,12 +153,11 @@ export global ReplaysView {
     in property <length> inset-y;
     in property <length> inset-width;
     in property <length> inset-height;
-    // Its picture in that (cut by it), and how large a pixel of the game is there.
+    // Its picture in that (cut by it).
     in property <length> inset-picture-x;
     in property <length> inset-picture-y;
     in property <length> inset-picture-width;
     in property <length> inset-picture-height;
-    in property <length> inset-unit;
     // The viewer's controls are shown over the picture (docs/design/app-ui.md §2.90): the app says when (an input
     // lately, paused or at the end, a setting taken, the builds, the export, the ⋯ menu or the popup up next open;
     // always on a phone). The pointer resting on the transport holds them too.
@@ -1546,9 +1545,6 @@ component ViewerPage inherits Rectangle {
         picture-y: room.y - deck-room.y;
         picture-width: room.width;
         picture-height: room.height;
-        frame-x: Shell.picture-x;
-        frame-y: Shell.picture-y;
-        unit: Shell.picture-height / max(1, Shell.picture-rows);
     }
     // (Both consoles on one screen: the right one's hand.)
     if root.decked && ReplaysView.beside: DeckLayer {
@@ -1560,13 +1556,9 @@ component ViewerPage inherits Rectangle {
         picture-y: room.y - deck-room.y;
         picture-width: room.width;
         picture-height: room.height;
-        frame-x: Shell.picture-x;
-        frame-y: Shell.picture-y;
-        unit: Shell.picture-height / max(1, Shell.picture-rows);
         items: OtherDeck.items;
         dark: OtherDeck.dark;
         stage: OtherDeck.stage;
-        stack: OtherDeck.stack;
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;
         acts: false;
@@ -1632,13 +1624,9 @@ component ViewerPage inherits Rectangle {
                     picture-y: 0;
                     picture-width: parent.width;
                     picture-height: parent.height;
-                    frame-x: ReplaysView.inset-picture-x / parent.small;
-                    frame-y: ReplaysView.inset-picture-y / parent.small;
-                    unit: ReplaysView.inset-unit / parent.small;
                     items: OtherDeck.items;
                     dark: OtherDeck.dark;
                     stage: OtherDeck.stage;
-                    stack: OtherDeck.stack;
                     bands: OtherDeck.bands;
                     dimming: OtherDeck.dimming;
                     acts: false;

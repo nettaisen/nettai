@@ -10,7 +10,7 @@ use std::time::Duration;
 /// How long what changes takes, as the app's own does (the theme's `quick`, `settle` and `set-piece`).
 const QUICK: Duration = Duration::from_millis(110);
 pub(super) const SETTLE: Duration = Duration::from_millis(200);
-const SET_PIECE: Duration = Duration::from_millis(480);
+pub(super) const SET_PIECE: Duration = Duration::from_millis(480);
 
 /// The time the deck is shown at, and whether things move; and whether something is still on its way then.
 pub(super) struct At {
@@ -182,7 +182,8 @@ impl Piece {
                 self.light.shine((none(), i.value + i32::from(ready) + if last { i.seconds * 100 } else { 0 }), false, SETTLE, at)
             }
             DeckKind::Switch | DeckKind::ChargedMove => self.light.shine((none(), i.picked), false, SETTLE, at),
-            // (One that was cut in on only comes in by it: the window doesn't light that.)
+            // (One that was cut in on is just there as the band over it leaves.)
+            DeckKind::Telop if i.dim => 0.0,
             DeckKind::Telop => self.light.shine((i.text.clone(), i.value), true, SET_PIECE, at),
             DeckKind::CounterHit => self.light.shine((none(), i.on.into()), true, SET_PIECE, at),
             DeckKind::Me | DeckKind::Foe => {
@@ -289,6 +290,9 @@ mod tests {
         assert_eq!(lit(DeckKind::Telop, "Cannon", 0, 480), 0.0);
         assert_eq!(lit(DeckKind::Telop, "Sword", 0, 600), 1.0);
         assert_eq!(lit(DeckKind::Chip, "Sword", 0, 700), 0.0);
+        let mut rows = [DeckItem { kind: DeckKind::Telop, text: "ProtoMan".into(), dim: true, ..Default::default() }];
+        Motion::default().follow(&mut rows, &mut at(0));
+        assert_eq!(rows[0].moves.lit, 0.0, "one that waits is no news");
         assert_eq!(lit(DeckKind::Chip, "Sword", 1, 700), 1.0);
     }
 

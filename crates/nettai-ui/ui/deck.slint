@@ -52,13 +52,6 @@ export enum DeckClass {
     advance,
 }
 
-// An icon over the player's navi: its top left in the picture's own pixels, or between them.
-export struct StackIcon {
-    icon: image,
-    x: float,
-    y: float,
-}
-
 // A turn, as the words over the gauge say it: its number, how many are left before it begins (0: it has), whether it is the
 // last, with no time to it yet (`open`), and the seconds it has left.
 export struct DeckTurn {
@@ -83,7 +76,7 @@ export struct DeckMoves {
     clear: float,
     // How far down from its place it is, in units (less than 0: up).
     lift: float,
-    // How far out it is of what it drops from.
+    // How far out it is of what it drops from; a telop, how much of its way in is left.
     comes: float,
     // Its HP, and what was just lost, going after it.
     hp: float,
@@ -286,7 +279,6 @@ export global OtherDeck {
     in property <float> stage: 1;
     in property <BandsShown> bands;
     in property <DimmingShown> dimming;
-    in property <[StackIcon]> stack;
     in property <length> width;
     in property <length> height;
 }
@@ -305,8 +297,6 @@ export global DeckView {
     in property <duration> clock;
     in property <BandsShown> bands;
     in property <DimmingShown> dimming;
-    // The chips picked, as their icons over the navi (the fight's own stack), the last picked first: over the dark.
-    in property <[StackIcon]> stack;
     // Where the deck's own part starts under the field, and where a practice's settings go under the plates.
     in property <length> foot;
     in property <length> corner;
@@ -1794,11 +1784,27 @@ component Slant inherits Path {
     Close { }
 }
 
+// The edge of something that sweeps, as the app's own sweeps have it: a lit line, and its color soft behind it.
+component SweepEdge inherits Rectangle {
+    in property <length> at;
+    in property <bool> right;
+    in property <color> tone;
+    in property <length> reach: 120px;
+    x: root.right ? root.at - root.reach : root.at;
+    width: root.reach;
+    background: root.right ? @linear-gradient(90deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.45) 100%) : @linear-gradient(90deg, root.tone.with-alpha(0.45) 0%, root.tone.with-alpha(0) 100%);
+    Rectangle {
+        x: root.right ? parent.width - self.width : 0px;
+        width: min(3px, parent.width);
+        background: root.tone.mix(white, 0.6);
+    }
+}
+
 // The chip just used, under its user's plate: its art at that side, and beside it its name and its damage, on its side's
 // color, which goes to black as the plate's art does.
 component Telop inherits Rectangle {
     in property <DeckItem> item;
-    // (One that was cut in on is here till it attacks, and is no news: it comes in with no light.)
+    // (One that was cut in on is here till it attacks, and is no news: it is just there.)
     property <bool> waits: root.item.dim;
     property <color> side: BandColors.lit(root.item.on ? BandTone.theirs : BandTone.mine);
     // (With no second line the name has both.)
@@ -1807,20 +1813,16 @@ component Telop inherits Rectangle {
     property <bool> theirs: root.item.on;
     // (From its side: by the art, which is gone there.)
     property <length> words: art.width > 0 ? art.width : 14px;
-    // (It comes lit in its side's color, in from its side of the window (its `dx`), and a ring goes out from it. Another
-    // chip's comes over it as it did, the same chip's again too: its `value`.)
-    property <float> comes: root.waits ? 0 : root.item.moves.lit;
-    property <float> early: max(0, root.comes * 2 - 1);
-    ring := Rectangle {
-        property <length> out: 34px * (1 - root.comes * root.comes);
-        x: -self.out;
-        y: -self.out;
-        width: root.width + 2 * self.out;
-        height: root.height + 2 * self.out;
-        visible: root.comes > 0;
-        opacity: root.comes;
-        border-width: 4px;
-        border-color: root.side;
+    // (It sweeps in from its side of the window (its `dx`) as the dimming band does, behind a lit edge, with its side's color
+    // streaming after it. Another chip's comes over it as it did, the same chip's again too: its `value`.)
+    property <float> sweeps: root.item.moves.comes;
+    Rectangle {
+        visible: root.sweeps > 0;
+        opacity: min(1, root.sweeps * 6);
+        x: root.theirs ? root.width : -self.width;
+        width: 480px;
+        height: root.height;
+        background: root.theirs ? @linear-gradient(90deg, root.side 0%, root.side.with-alpha(0) 100%) : @linear-gradient(270deg, root.side 0%, root.side.with-alpha(0) 100%);
     }
 
     SideCut {
@@ -1885,14 +1887,12 @@ component Telop inherits Rectangle {
         text: I18n.upper(@tr("chip" => "Next"));
     }
 
-    // (White, then its side's color, off it.)
-    SideCut {
-        theirs: root.theirs;
-        cut: 12px;
-        visible: root.comes > 0;
-        background: root.side.mix(white, 1 - root.early);
-        line: white;
-        opacity: min(1, root.comes * 1.15);
+    // (The edge it comes behind.)
+    if root.sweeps > 0: SweepEdge {
+        height: root.height;
+        at: root.theirs ? 0px : root.width;
+        right: !root.theirs;
+        tone: root.side;
     }
 }
 
@@ -1963,7 +1963,7 @@ component CounterHit inherits Rectangle {
         vertical-alignment: center;
     }
 
-    // (White, off it, as a telop's.)
+    // (White, off it.)
     Leaning {
         x: plate.x;
         width: plate.width;
@@ -2085,22 +2085,6 @@ component Gauge inherits Rectangle {
                 commands: self.right ? "M 5 0 L 7 0 L 2.4 6 L 7 12 L 5 12 L 0.4 6 Z" : "M 2 0 L 0 0 L 4.6 6 L 0 12 L 2 12 L 6.6 6 Z";
             }
         }
-    }
-}
-
-// The edge of something that sweeps, as the app's own sweeps have it: a lit line, and its color soft behind it.
-component SweepEdge inherits Rectangle {
-    in property <length> at;
-    in property <bool> right;
-    in property <color> tone;
-    in property <length> reach: 120px;
-    x: root.right ? root.at - root.reach : root.at;
-    width: root.reach;
-    background: root.right ? @linear-gradient(90deg, root.tone.with-alpha(0) 0%, root.tone.with-alpha(0.45) 100%) : @linear-gradient(90deg, root.tone.with-alpha(0.45) 0%, root.tone.with-alpha(0) 100%);
-    Rectangle {
-        x: root.right ? parent.width - self.width : 0px;
-        width: min(3px, parent.width);
-        background: root.tone.mix(white, 0.6);
     }
 }
 
@@ -2991,22 +2975,18 @@ export component DeckPiece inherits Rectangle {
 }
 
 // The deck over a battle's picture, as large as its room (`DeckRoom`), and what it does to the picture: dark while the
-// battle is stopped for the custom screen, with the chips picked so far over the navi; and dark under the banner that ends
-// it. `picture-*`: the picture's room, in this one's units; `frame-*`: the frame in that, and how large a pixel of it is.
+// battle is stopped for the custom screen, and dark under the banner that ends
+// it. `picture-*`: the picture's room, in this one's units.
 export component DeckLayer inherits Rectangle {
     in property <length> picture-x;
     in property <length> picture-y;
     in property <length> picture-width;
     in property <length> picture-height;
-    in property <length> frame-x;
-    in property <length> frame-y;
-    in property <length> unit;
     in property <bool> warns;
     // The deck: the window's own, unless it is said.
     in property <[DeckItem]> items: DeckView.items;
     in property <float> dark: DeckView.dark;
     in property <float> stage: DeckView.stage;
-    in property <[StackIcon]> stack: DeckView.stack;
     in property <BandsShown> bands: DeckView.bands;
     in property <DimmingShown> dimming: DeckView.dimming;
     in property <bool> acts: DeckView.acts;
@@ -3032,25 +3012,6 @@ export component DeckLayer inherits Rectangle {
             background: Theme.inset;
             visible: root.darkens;
             opacity: 0.5 * root.dark;
-        }
-
-        // The chips picked so far, over the navi as the fight stacks them, where the picture has them.
-        Rectangle {
-            x: root.picture-x + root.frame-x;
-            y: root.picture-y + root.frame-y;
-            width: 0;
-            height: 0;
-            // (They go with the dark.)
-            opacity: root.dark;
-            for one in root.stack: Image {
-                // (On the display's pixels, as the picture draws a piece between its own.)
-                x: round(one.x * root.unit / 1phx) * 1phx;
-                y: round(one.y * root.unit / 1phx) * 1phx;
-                width: 16 * root.unit;
-                height: self.width;
-                source: one.icon;
-                image-rendering: pixelated;
-            }
         }
 
         for item in root.items: DeckPiece {
@@ -3116,9 +3077,6 @@ export component DeckRoom inherits Rectangle {
 // by the thread that makes the video.
 export component DeckPicture inherits Window {
     // Where the picture under it is, and how large its pixels are.
-    in property <length> frame-x;
-    in property <length> frame-y;
-    in property <length> unit;
     // Both consoles are on the one screen: the right one's hand is `OtherDeck`'s.
     in property <bool> beside;
     background: transparent;
@@ -3130,9 +3088,6 @@ export component DeckPicture inherits Window {
         height: root.height;
         picture-width: root.width;
         picture-height: root.height;
-        frame-x: root.frame-x;
-        frame-y: root.frame-y;
-        unit: root.unit;
     }
 
     if root.beside: DeckLayer {
@@ -3140,13 +3095,9 @@ export component DeckPicture inherits Window {
         height: root.height;
         picture-width: root.width;
         picture-height: root.height;
-        frame-x: root.frame-x;
-        frame-y: root.frame-y;
-        unit: root.unit;
         items: OtherDeck.items;
         dark: OtherDeck.dark;
         stage: OtherDeck.stage;
-        stack: OtherDeck.stack;
         bands: OtherDeck.bands;
         dimming: OtherDeck.dimming;
         acts: false;

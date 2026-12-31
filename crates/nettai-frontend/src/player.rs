@@ -984,11 +984,6 @@ impl Decked for Player {
         deck.items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
     }
 
-    fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
-        let chips = crate::deck::picks(&self.session.battle, &self.deck_items());
-        if chips.is_empty() { Vec::new() } else { self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips) }
-    }
-
     fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {
         self.renderer.emotion_window(&self.session.battle, self.session.driver.layers(), side)
     }

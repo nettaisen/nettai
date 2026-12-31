@@ -348,39 +348,9 @@ pub trait Decked {
     /// deck).
     fn deck_items(&self) -> Vec<Item>;
 
-    /// The chips picked so far as their icons over the player's navi, where
-    /// the fight has them, while the battle is stopped for the custom screen:
-    /// each chip and its icon's top left in the frame's pixels, the first
-    /// picked first (none with no deck). A modifier that folds into the chip
-    /// before it (Atk+10, WhiCapsl) has none, as in the fight. They are the
-    /// player's alone: no other console has them.
-    fn picked_icons(&self) -> Vec<(ChipHandle, f32, f32)>;
-
     /// The emotion window of side `side` as its frames have it, for the deck's
     /// plate.
     fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow>;
-}
-
-/// The chips picked among `items`, for their icons over the navi
-/// ([`Decked::picked_icons`]).
-pub(crate) fn picks(b: &Battle, items: &[Item]) -> Vec<ChipHandle> {
-    if !items.iter().any(|i| i.kind == Kind::Clock && i.on) {
-        return Vec::new();
-    }
-    let mut picks: Vec<_> = items.iter().filter(|i| i.picked > 0 && matches!(i.kind, Kind::Chip | Kind::Next)).filter_map(|i| Some((i.picked, i.chip?))).collect();
-    // (A capsule has the place of the chip it is mixed into, which is before it.)
-    picks.sort_by_key(|&(k, _)| k);
-    picks.dedup_by_key(|&mut (k, _)| k);
-    let content = &*b.content;
-    let mut chips: Vec<ChipHandle> = Vec::new();
-    for (_, chip) in picks {
-        // (One that folds into the chip before it has no icon, as it leaves the hand.)
-        let folds = content.chip(chip).modifier.is_some() && !nettai_battle::custom::builder::stays_unfolded(content, chips.last().copied(), chip);
-        if !folds {
-            chips.push(chip);
-        }
-    }
-    chips
 }
 
 /// What was dealt to a slot, kept past the screen for the fight.

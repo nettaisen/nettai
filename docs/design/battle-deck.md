@@ -87,13 +87,14 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **A trap or the like that is set** is on its player's plate: the player's own by its icon, the opponent's by the icon
   the game has over them for a chip it doesn't name, a "?" (the player's own too, where its telop said "????" to both:
   EXE4's random trap, `Battle::trap_set`). `Deck::items` never gives the opponent's chip. As it is set,
-  in another's place too (`Battle::sets_trap`), it comes as a telop does, lit in its side's
+  in another's place too (`Battle::sets_trap`), it comes lit in its side's
   color with a ring going out from it (Reduce motion: at once).
 - **A telop** of a chip that doesn't dim the battle is under the opponent's plate, laid out as the dimming band is, its cut corner toward the middle: its art
   up to the border at its user's side and gone into the side's color, which goes to black as a plate does, toward its whole name and its damage beside it, as the game names the opponent's; the player's own is in no telop there. One used while another's is up comes
-  over it the same way, the same chip again too (`Telops::count`). It comes in from its side of the window, as the
-  dimming band does, lit in its side's color with a ring going out from it, and leaves back out there (120 ms; Reduce
-  motion: at once). A chip that dims the battle has the band of 2.0.1.
+  over it the same way, the same chip again too (`Telops::count`). It sweeps in from its side of the window over
+  the dimming band's own time and easing (`bands::SWEEP`), behind a lit edge with its side's color streaming after it, and
+  leaves on the same way, fading (120 ms; Reduce motion: at once). A Program Advance has its card's picture, here and on
+  the dimming band: those of the chips in its recipe side by side. A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
   say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, a slash goes out to each end of it, and it leaves
@@ -138,9 +139,6 @@ netplay and the games' content know nothing of it: two players can each have eit
 - **The Cross chosen**: its button has it, lit as a pick is, with a cross in its corner: a press takes it back.
 - **The Regular chip** has a REG tag on its card's top edge on the custom screen, and none in the queue.
 - **A soul's chip** (EXE4's, first in the hand of who unites) has the soul's own art, there being no other of it.
-- **The picks over the navi**: while the custom screen is there, the chips picked are over the player's navi as the fight
-  stacks them (`Player::picked_icons`, the renderer's own place for them), lit over the dark field, one more with each
-  pick. They are drawn by the window, for the player alone.
 - **A hand kept** (OK with no chip picked) is in the queue again with its own codes (`Deck::hand_of`).
 - **The other navi's HP** is hidden while the player's navi is blind, as the numbers are.
 - **A party battle** has the two switches in the same place on both screens, each a small plate with its navi's emotion window as the players' have it, HP and HP bar, with the round's switches left, which
@@ -199,8 +197,8 @@ that is played into another's dimming.
   keep their size: they go out toward its side before the edge as far as its art can spare, and the edge cuts off what is left of them.
 - **Cut in on again**, it goes back the other way, the new chip in the place of its user's first, which the game drops.
   There are never more than two.
-- **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it comes in under
-  its user's plate from their side as a telop does, but with no light, with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
+- **The one that waited attacks last**, with no telop of its own, as in the game. As the band leaves, it is there under
+  its user's plate as a telop is (the band was over it: it doesn't slide in), with a black NEXT flag, in its side's color, hung from it (`Battle::attacks_after`, `Kind::AttacksAfter`), and leaves as its own attack starts, as
   the band does.
 - **Gregar and Falzar** hide the game's custom gauge and emotion window while they play (`Battle::hud_hidden`), and
   everything of the deck's goes with them: the plates with the HP (which the game leaves up), the strip, the Custom

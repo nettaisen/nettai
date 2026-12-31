@@ -279,9 +279,8 @@ pub struct Inset {
     pub image: Option<slint::Image>,
     pub width: f32,
     pub height: f32,
-    /// Where the frame is in it (cut by it, where it is larger), and how large a pixel of it is.
+    /// Where the frame is in it (cut by it, where it is larger).
     pub picture: crate::nav::Rect,
-    pub unit: f32,
 }
 
 impl Shell {
@@ -1007,7 +1006,7 @@ impl Shell {
         // (In its middle, on the display's pixels.)
         let at = |room: f32, size: f32| ((room - size) / 2.0).round() / factor;
         let picture = crate::nav::Rect { x: at(width, w), y: at(height, h), w: w / factor, h: h / factor };
-        Some(Inset { image, width: width / factor, height: height / factor, picture, unit: fit.scale as f32 / factor })
+        Some(Inset { image, width: width / factor, height: height / factor, picture })
     }
 
     /// Play samples of a screen's own this frame (a replay's viewer's: 32768 Hz, stereo), which ran `ticks` of

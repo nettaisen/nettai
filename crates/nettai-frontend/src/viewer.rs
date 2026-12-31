@@ -1241,9 +1241,6 @@ impl Viewer {
     }
 }
 
-/// A chip's icon's width in the frame's pixels.
-const ICON: f32 = 16.0;
-
 /// The room of a deck that isn't shown, whose places nobody asks for.
 const NO_ROOM: Room = Room { shape: Shape::Wide, width: 0.0, height: 0.0, touch: false, seat: Seat::Alone };
 
@@ -1256,20 +1253,6 @@ impl Decked for Viewer {
         let side = self.view & 1;
         let (Some(room), Some(layer)) = (self.deck_room(), self.session.driver.layers()[side as usize]) else { return Vec::new() };
         self.decks[side as usize].in_room(room).items(&self.session.battle, layer, side, [self.renderer.hud_state.hp(), self.renderer.other_hud.hp()])
-    }
-
-    fn picked_icons(&self) -> Vec<(nettai_content_api::ChipHandle, f32, f32)> {
-        let chips = crate::deck::picks(&self.session.battle, &self.deck_items());
-        if chips.is_empty() {
-            return Vec::new();
-        }
-        let icons = self.renderer.picked_icons(&self.session.battle, self.session.driver.layers(), &chips);
-        if self.deck_room().is_none_or(|room| room.seat != Seat::Right) {
-            return icons;
-        }
-        // (Over the navi at the right, where the left console's picture has it: the field's other way round.)
-        let columns = self.renderer.size.width as f32;
-        icons.into_iter().map(|(chip, x, y)| (chip, columns - ICON - x, y)).collect()
     }
 
     fn emotion_window(&mut self, side: u8) -> Option<nettai_render::hud::EmotionWindow> {

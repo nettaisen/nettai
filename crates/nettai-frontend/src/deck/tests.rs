@@ -1450,49 +1450,6 @@ fn a_key_held_over_waits_to_be_let_go() {
     assert_ne!(focus(&p).unwrap().target, Some(Target::Slot(1)));
 }
 
-/// The chips picked are over the player's navi while the custom screen is
-/// there, the first picked first and each next one two pixels up; one taken
-/// back is gone from them, and in the fight the picture has its own.
-#[test]
-fn the_picks_are_over_the_navi() {
-    for game in ["exe4", "exe5", "exe6"] {
-        let mut p = player(game, &[("cannon", "A")], "", WIDE);
-        until(&mut p, "the custom screen", chooses);
-        assert!(p.picked_icons().is_empty(), "{game}");
-        click(&mut p, Target::Slot(1));
-        click(&mut p, Target::Slot(0));
-        let icons = p.picked_icons();
-        assert_eq!((icons.len(), icons[1].2), (2, icons[0].2 - 2.0), "{game}: {icons:?}");
-        click(&mut p, Target::Pick(1));
-        assert_eq!(p.picked_icons(), icons[..1], "{game}");
-        click(&mut p, Target::Slot(OK_SLOT));
-        until(&mut p, "the fight", fights);
-        assert!(p.picked_icons().is_empty(), "{game}");
-    }
-}
-
-/// A modifier picked after a chip it applies to has no icon over the navi;
-/// picked first, or after a chip it does nothing for, it has its own.
-#[test]
-fn a_folded_modifier_is_not_over_the_navi() {
-    for (game, modifier) in [("exe4", "attack_10"), ("exe5", "attack_10"), ("exe6", "attack_10"), ("exe6", "white_capsule")] {
-        for (first, over) in [("cannon", 1), ("recovery_10", 2)] {
-            let mut p = player(game, &[(first, "*"), (modifier, "*")], "", WIDE);
-            until(&mut p, "the custom screen", chooses);
-            let slots: Vec<_> = p.deck_items().into_iter().filter(|i| i.kind == Kind::Chip).filter_map(|i| Some((i.target?, i.chip?))).collect();
-            let is = |c: nettai_content_api::ChipHandle| p.battle().content.chip(c).modifier.is_some();
-            let plain = slots.iter().find(|s| !is(s.1)).expect("a chip").0;
-            let plus = slots.iter().find(|s| is(s.1)).expect("a modifier").0;
-            click(&mut p, plus);
-            assert_eq!(p.picked_icons().len(), 1, "{game}: {modifier} first");
-            click(&mut p, Target::Pick(0));
-            click(&mut p, plain);
-            click(&mut p, plus);
-            assert_eq!((picks(&p).len(), p.picked_icons().len()), (2, over), "{game}: {modifier} after {first}");
-        }
-    }
-}
-
 /// The strip stays as it is once the round is decided, the last turn's time up.
 #[test]
 fn the_strip_stays_once_the_round_is_over() {

@@ -954,7 +954,7 @@ impl Watching {
         }
         let viewer = &mut self.viewer;
         // (Its own columns and rows: the shown console's frame is drawn as large again after it.)
-        let Some(crate::battle::Inset { image, width, height, picture: at, unit }) = shell.show_inset(&mut self.inset, multiple, room, |size, buffer, w, h| {
+        let Some(crate::battle::Inset { image, width, height, picture: at }) = shell.show_inset(&mut self.inset, multiple, room, |size, buffer, w, h| {
             let shown = std::mem::replace(&mut viewer.renderer().size, size);
             viewer.present_view(other, buffer, w, h);
             viewer.renderer().size = shown;
@@ -983,7 +983,6 @@ impl Watching {
         view.set_inset_picture_y(at.y);
         view.set_inset_picture_width(at.w);
         view.set_inset_picture_height(at.h);
-        view.set_inset_unit(unit);
         let Some(room) = room else { return self.hide_other_deck(shell) };
         let deck = ui.global::<OtherDeck>();
         deck.set_width(room.width);

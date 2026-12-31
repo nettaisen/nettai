@@ -7,7 +7,7 @@ use super::cast::{Artist, Cast, Place};
 use super::portraits::{Portraits, Whose};
 use crate::games::Ready;
 use nettai_battle::Battle;
-use nettai_battle::content::{ChipClass, ChipFamily};
+use nettai_battle::content::{ChipClass, ChipFamily, Recipe};
 use nettai_content_api::{ChipHandle, FormHandle, NaviHandle};
 use nettai_frontend::deck::Parts;
 use nettai_match::build::Face;
@@ -428,7 +428,7 @@ impl Pictures {
 
     /// A chip's picture on its telop, the dimming band or a small one, `width` by `height` pixels, gone into the ground at its
     /// inner end, and without `corner` of it at the bottom right; `mine`: the player's, at the left. `redrawn`: the
-    /// redrawn one, where it has one.
+    /// redrawn one, where it has one. A Program Advance has those of the chips it is made of.
     pub fn telop(&self, chip: ChipHandle, redrawn: bool, [width, height, corner]: [u32; 3], mine: bool) -> slint::Image {
         let key = (chip, redrawn, [width, height, corner], mine);
         if self.dimming.borrow().len() >= DIMMING_KEPT {
@@ -438,6 +438,11 @@ impl Pictures {
             let content = self.ready.content();
             let (w, h) = (width.max(1), height.max(1));
             let view = self.graphics.view();
+            // (A Program Advance's is its card's: its chips' side by side.)
+            if let Some(chips) = self.made_of(chip) {
+                let whole = self.abreast(chips.into_iter(), redrawn, [w, h]);
+                return Some(figures::faded(&figures::cornered(whole, corner), mine));
+            }
             let of = self.pictured(chip);
             let key = nettai_content_api::keys::local(&content.defs.chip(of.unwrap_or(chip)).key);
             let drawn = of.filter(|_| redrawn).and_then(|c| view.chip_picture(&content.defs.chip(c).key));
@@ -460,18 +465,30 @@ impl Pictures {
         if self.advances.borrow().len() >= DIMMING_KEPT {
             self.advances.borrow_mut().clear();
         }
-        kept(&self.advances, (*parts, redrawn, [width, height]), || {
-            let (content, view) = (self.ready.content(), self.graphics.view());
-            let whole = |chip: ChipHandle| {
-                let of = self.pictured(chip)?;
-                let key = &content.defs.chip(of).key;
-                let drawn = view.chip_picture(key).filter(|_| redrawn).map(|p| (*p.image).clone());
-                drawn.or_else(|| pictures::chip_art(&view, content, of))
-            };
-            let own: Vec<Image> = parts.iter().flatten().filter_map(|&c| whole(c)).collect();
-            let of = |k: usize, w: u32, h: u32| figures::filling(&own[k], w, h);
-            let (w, h) = (width.max(1), height.max(1));
-            Some(figures::abreast(own.len(), of, [w, h, h / 5, (h / 36).max(1)], 0x07_0D1C))
+        kept(&self.advances, (*parts, redrawn, [width, height]), || Some(self.abreast(parts.iter().flatten().copied(), redrawn, [width, height])))
+    }
+
+    /// Those chips' pictures side by side, in all of `width` by `height` pixels.
+    fn abreast(&self, chips: impl Iterator<Item = ChipHandle>, redrawn: bool, [width, height]: [u32; 2]) -> Image {
+        let (content, view) = (self.ready.content(), self.graphics.view());
+        let whole = |chip: ChipHandle| {
+            let of = self.pictured(chip)?;
+            let key = &content.defs.chip(of).key;
+            let drawn = view.chip_picture(key).filter(|_| redrawn).map(|p| (*p.image).clone());
+            drawn.or_else(|| pictures::chip_art(&view, content, of))
+        };
+        let own: Vec<Image> = chips.filter_map(whole).collect();
+        let of = |k: usize, w: u32, h: u32| figures::filling(&own[k], w, h);
+        let (w, h) = (width.max(1), height.max(1));
+        figures::abreast(own.len(), of, [w, h, h / 5, (h / 36).max(1)], 0x07_0D1C)
+    }
+
+    /// The chips a Program Advance is made of, by its recipe; none of any other chip.
+    fn made_of(&self, chip: ChipHandle) -> Option<Vec<ChipHandle>> {
+        let advance = self.ready.content().program_advances().iter().find(|a| a.result == chip && !a.operation_battle_only)?;
+        Some(match &advance.recipe {
+            Recipe::CodeRun { chip, count } => vec![*chip; *count as usize],
+            Recipe::Sequence(chips) => chips.clone(),
         })
     }
 
