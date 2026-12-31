@@ -54,7 +54,7 @@ use crate::builds::cast::Cast;
 use crate::builds::party;
 use crate::builds::portraits::Whose;
 use nettai_render::figures::Shape;
-use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviView, StatLine};
+use nettai_ui::{EditorTab, NaviCard, NaviChoice, NaviFoot, NaviForm, NaviFormGroup, NaviGroup, NaviView, StatLine};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 /// A card of the grid: a navi, or a preset of a choice offered as navis (the choice's place among the game's, and the
@@ -162,19 +162,31 @@ impl Navi {
         content.defs.fact_name(PlayerFact::Navi).map(str::to_string).into_iter().collect()
     }
 
-    /// The grid's cards (the game's own navi first: the content states no order of the others, which are by their
-    /// keys), a choice offered as navis by its presets in its navi's place.
+    /// The grid's cards (by version, those of none first, the game's own navi before the others: the content states no
+    /// order of the others, which are by their keys), a choice offered as navis by its presets.
     fn cards(draft: &Draft) -> Vec<Card> {
         let (content, builds) = (draft.content(), &draft.kit.builds);
         let mut navis = nettai_match::navis(content, &draft.kit.game);
         navis.sort_by_key(|&n| !content.navi(n).changes_form());
-        navis
+        let mut cards: Vec<Card> = navis
             .into_iter()
             .flat_map(|navi| match builds.choices.iter().position(|c| c.cards && c.navi() == Some(navi)) {
                 Some(at) => (0..builds.choices[at].presets.len()).map(|p| Card { navi, preset: Some((at, p)) }).collect(),
                 None => vec![Card { navi, preset: None }],
             })
-            .collect()
+            .collect();
+        cards.sort_by_cached_key(|&card| {
+            let (registry, item) = Navi::versioned(draft, card);
+            draft.kit.version_rank(registry, &item)
+        });
+        cards
+    }
+
+    /// What of card `card` a version has: its navi, or the form its preset starts it in where that is a version's (a
+    /// Beast's).
+    fn versioned(draft: &Draft, card: Card) -> (Registry, Item) {
+        let form = Navi::card_forms(draft, card).first().map(|(_, f)| (Registry::Form, Item::of(f.0)));
+        form.filter(|(registry, item)| draft.kit.version_rank(*registry, item) > 0).unwrap_or((Registry::Navi, Item::of(card.navi.0)))
     }
 
     /// The build's card: its navi, on the preset it is on of a choice offered as navis.
@@ -312,6 +324,9 @@ impl Tab for Navi {
                 })
                 .collect();
             view.set_navis(ModelRc::new(VecModel::from(cards)));
+            let items: Vec<(Registry, Item)> = self.cards.iter().map(|&card| Navi::versioned(draft, card)).collect();
+            let groups = kit.version_groups(names, &words.ui.global::<nettai_ui::BuildWords>().get_both_versions(), items);
+            view.set_navi_groups(ModelRc::new(VecModel::from_iter(groups.into_iter().map(NaviGroup::from))));
             view.set_name(card_name(current).into());
             let stats: Vec<StatLine> = match &overview {
                 Some(o) => std::iter::once(stat_line(String::new(), o.hp))

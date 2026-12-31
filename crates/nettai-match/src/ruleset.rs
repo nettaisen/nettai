@@ -155,10 +155,12 @@ impl Category {
 /// game's strings' [`TEXT_TABLE`] too (`limit.<name>`, and the rules' own
 /// in words `limit.<name>.rule`), the most a ruleset may set it to, and the
 /// number a ruleset's page first offers for it (the rules' own, where that
-/// is one number).
+/// is one number); and the category whose page has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LimitDef {
     pub name: String,
+    /// By its fact.
+    pub category: String,
     pub most: u32,
     pub start: u32,
 }
@@ -898,7 +900,11 @@ impl Rulesets {
             if limits.iter().any(|d| d.name == *name) {
                 return Err(format!("{module}: limit {name} is there twice"));
             }
-            limits.push(LimitDef { name: name.clone(), most, start });
+            let category = match l.field("category") {
+                Data::Str(c) if categories.iter().any(|o: &Category| o.fact == *c) => c.clone(),
+                c => return Err(format!("{module}: limit {name}: its `category` {c:?} is none of the categories")),
+            };
+            limits.push(LimitDef { name: name.clone(), category, most, start });
         }
         let mut out = Rulesets { game: game.to_string(), categories, groups, limits, presets: Vec::new() };
         for p in items(data.field("presets")) {
@@ -1126,7 +1132,7 @@ mod tests {
         for (content, game, facts, forms, groups) in [
             (exe6_content(), "exe6", vec!["navi", "folder", "navicust_programs", "patch_cards", "cybeast", "crosses"], "crosses", ["gregar", "falzar"]),
             (exe5_content(), "exe5", vec!["navi", "party", "party.programs", "folder", "navicust_programs", "patch_cards", "souls", "auto_battle_places"], "souls", ["protoman", "colonel"]),
-            (exe4_content(), "exe4", vec!["folder", "navicust_programs", "patch_cards", "souls", "auto_battle_places"], "souls", ["redsun", "bluemoon"]),
+            (exe4_content(), "exe4", vec!["navi", "folder", "navicust_programs", "patch_cards", "souls", "auto_battle_places"], "souls", ["redsun", "bluemoon"]),
         ] {
             let r = Rulesets::of(&content, game).unwrap();
             assert_eq!(r.categories.iter().map(|c| c.fact.as_str()).collect::<Vec<_>>(), facts, "{game}");

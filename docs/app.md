@@ -1914,13 +1914,19 @@ MegaMan). The lobby's settings carry the bans by key with the others. Open setup
   (the lobby's link), and opening and closing it go as a screen change (`Shell::swap_page`, §10; design §2.74); its controls are `rules.`-named, a scope of the focus's, and the screen hands them to it
   (`Page::activate`, `step`, `choose`, `edit`, `focused`, `answered` for DELETE's question) and hears what it did
   (`Outcome::Changed`: the ruleset shown changed and was saved, or is a copy; `Renamed`, the player's own named
-  anew, the builds made for it renamed with it; `Deleted`). The categories (a list;
-  a phone's select), the chosen one's items with a check each (Enter, a click or a tap), ALLOW ALL, ALLOW NONE,
-  the version's quick choices (`rules.set`: each group with items in the category, then All; their rows changed
-  in place, so a press on one keeps its focus), the search; the name, the header's title (`rules.name`, a field in the
+  anew, the builds made for it renamed with it; `Deleted`). It is laid out as the build editor is (design §2.127): the
+  categories are its tabs (`rules.tab`; a phone's select, `rules.category`), each with how many things it bans; the
+  chosen one's things are cards (`rules.items`), a press banning one or allowing it again, under headings with BAN ALL
+  and ALLOW ALL (a navi's or a form's version, `Kit::version_groups`; a chip's class), their pictures asked for as they
+  come into view (`RulesetView.picture`). Beside them, what is banned (`rules.bans`, a press allowing it), ALLOW ALL,
+  BAN ALL, and the category's limits (`rules.limits-number`; RESET), each limit being its category's by the content's
+  `limits` (`category`). Over the cards, the search and the version's quick choices (`rules.set`: each group with
+  items in the category, then Both; their rows changed in place, so a press on one keeps its focus). A phone held
+  upright shows the cards or the rest (`rules.part`). The name is the header's title (`rules.name`, a field in the
   header where the ruleset can be changed: `Page`'s `title-nav`; saved when confirmed, numbered where another of
-  the player's own has it), Version exclusives (ONE VERSION | MIX VERSIONS, design §2.65: the file's
-  `versions`, `one_per_build` or `mixed`), DUPLICATE (named after the ruleset, numbered past the presets'
+  the player's own has it); Versions (ONE VERSION | MIX VERSIONS, design §2.65: the file's `versions`,
+  `one_per_build` or `mixed`) is at the tabs' right, with ⋯ (`rules.menu`): IMPORT, EXPORT, DUPLICATE (named after the
+  ruleset, numbered past the presets'
   names and the player's own) and DELETE (asked once). Each change is saved at once. A preset, or the host's
   ruleset a joiner views, changes nothing, and the reserved line says why.
 

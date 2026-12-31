@@ -512,7 +512,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex",
- "syn 2.0.119",
+ "syn 3.0.6",
 ]
 
 [[package]]
@@ -6849,7 +6849,7 @@ dependencies = [
 [[package]]
 name = "tayne"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#f6833e2064f07ab0213422a04ee7e027da941213"
+source = "git+https://github.com/tangobattle/tayne#1fa6b3585ac40c071a20581b2d254ebaee15349e"
 dependencies = [
  "anypad",
  "arboard",
@@ -6878,7 +6878,7 @@ dependencies = [
 [[package]]
 name = "tayne-battlenetwork"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#f6833e2064f07ab0213422a04ee7e027da941213"
+source = "git+https://github.com/tangobattle/tayne#1fa6b3585ac40c071a20581b2d254ebaee15349e"
 dependencies = [
  "tayne",
 ]
@@ -6886,7 +6886,7 @@ dependencies = [
 [[package]]
 name = "tayne-build"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/tayne#f6833e2064f07ab0213422a04ee7e027da941213"
+source = "git+https://github.com/tangobattle/tayne#1fa6b3585ac40c071a20581b2d254ebaee15349e"
 dependencies = [
  "serde_json",
 ]

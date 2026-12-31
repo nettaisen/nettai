@@ -2087,6 +2087,21 @@ Each is settled unless the user changes it.
     - The ruleset page's: its boxes, a click anywhere on an item, ALL and NONE. A tile's box shows under the pointer; once one
       is ticked the search gives its place to what can be done with them: DELETE, ADD TO QUEUE, EXPORT.
     - On a phone a finger held on a tile selects the first ("maybe phones can long press").
+127. **The ruleset's page as the build editor is** (2026-12-31; it replaces the panels of §2.78, §2.79 and §2.84's Limits page).
+    The user: "you should also rethink the rulesets editor". Of three mockups the user chose A, its panel following the open
+    tab ("why is banned navis in the sidebar?").
+    - *The categories are tabs* under the header, each with how many things it bans; at their right Versions (ONE VERSION,
+      MIX VERSIONS) and ⋯: IMPORT, EXPORT, DUPLICATE, DELETE. A ruleset that can't be changed has DUPLICATE TO EDIT there.
+    - *At the left, what the tab's category bans*, a press allowing each again, with ALLOW ALL and BAN ALL; under it the
+      category's limits, each a stepper: Game's, 0 to its most, No limit.
+    - *At the right, everything in the category as cards* with their pictures: a press bans, and a banned one says so. The
+      navis and forms are under their versions, the chips under their classes.
+    - *EXE5's Party* has its navis at the left, each with BAN; the cards are the chosen one's programs.
+    - *A phone upright* has the categories as a select and a switch between the cards and what is banned, with the limits.
+128. **Navis by version everywhere** (2026-12-31). The user: "for navis in general you should section them by game in both the
+    editor and the ruleset view and for all games". The Navi tab's grid, the Party tab's faces and a ruleset's page have them
+    under a heading each, those of no version first (Both). EXE4's navis have their souls' versions, so a ruleset of one
+    version per build holds them to it as it does EXE5's and EXE6's.
 
 ## 3. Chosen where the user gave no answer
 

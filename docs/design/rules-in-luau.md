@@ -3618,7 +3618,8 @@ The user: "add more options for rulesets like disregard mb limit for regchip/fol
 anything you can think of". A ruleset now says what it makes of the game's limits besides what it holds back.
 
 - **A game's limits are its rulesets data's** (`rules/rulesets.luau`'s `limits`, in the order a ruleset's page lists
-  them): each by the name the rules ask it by, with the most a ruleset may set it to. EXE6's: `copies` (of one chip,
+  them): each by the name the rules ask it by, with the category whose page has it (`category`, since
+  2026-12-31) and the most a ruleset may set it to. EXE6's: `copies` (of one chip,
   by its MB), `mega`, `giga` (the navi's), `regular_memory` (the navi's), `tag_memory` (60), `patch_card_memory`
   (80); EXE5's the same with `dark` (3) for `tag_memory`; EXE4's `copies` (by class), `mega`, `giga`,
   `regular_memory`. Names are the locales' `rulesets` table, `limit.<name>` ("Copies of a chip", "Regular memory").

@@ -232,7 +232,7 @@ pub(super) fn named(group: Group) -> (i32, FolderGroup) {
 
 /// The order of the chips' classes in a library's own order, the dark chips last. (A game's library lists its extra chips
 /// after the others, in classes of their own again.)
-pub(super) fn class_rank(content: &Content, chip: ChipHandle) -> i32 {
+pub(crate) fn class_rank(content: &Content, chip: ChipHandle) -> i32 {
     match content.chip(chip) {
         record if record.flags.contains(ChipFlags::DARK) => i32::MAX,
         record => record.class as i32,

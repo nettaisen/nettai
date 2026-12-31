@@ -45,6 +45,20 @@ pub mod shelf;
 pub mod store;
 pub mod words;
 
+/// Things of one version among a list of them in their versions' order: its heading (none: the list has none), its first's
+/// place and how many ([`Kit::version_groups`]).
+pub struct VersionGroup {
+    pub head: nettai_ui::VersionTag,
+    pub first: usize,
+    pub count: usize,
+}
+
+impl From<VersionGroup> for nettai_ui::NaviGroup {
+    fn from(g: VersionGroup) -> Self {
+        nettai_ui::NaviGroup { head: g.head, first: g.first as i32, count: g.count as i32 }
+    }
+}
+
 /// What the builds' views need of a game, made once: its builds data, its pictures and its library's order.
 pub struct Kit {
     pub game: String,
@@ -121,6 +135,31 @@ impl Kit {
         self.builds.groups.iter().map(|group| self.tag_of(names, group)).collect()
     }
 
+    /// Where a thing of `registry` comes among its versions': those of none first, then in the versions' order.
+    pub fn version_rank(&self, registry: Registry, item: &Item) -> usize {
+        let rulesets = self.rulesets();
+        let group = rulesets.as_ref().and_then(|r| r.group_of(registry, item));
+        group.and_then(|g| self.builds.groups.iter().position(|o| o.id == g.id)).map_or(0, |at| at + 1)
+    }
+
+    /// `items`, in their versions' order ([`Kit::version_rank`]), as each version's under its heading, those of none
+    /// under `both`'s; under no heading where none is a version's.
+    pub fn version_groups(&self, names: &Names, both: &nettai_ui::VersionTag, items: impl IntoIterator<Item = (Registry, Item)>) -> Vec<VersionGroup> {
+        let mut groups: Vec<(usize, VersionGroup)> = Vec::new();
+        for (at, (registry, item)) in items.into_iter().enumerate() {
+            let rank = self.version_rank(registry, &item);
+            if groups.last().is_none_or(|(last, _)| *last != rank) {
+                let head = if rank == 0 { both.clone() } else { self.version_tag_of(names, registry, &item) };
+                groups.push((rank, VersionGroup { head, first: at, count: 0 }));
+            }
+            groups.last_mut().expect("just pushed").1.count += 1;
+        }
+        if let [(0, only)] = &mut groups[..] {
+            only.head = Default::default();
+        }
+        groups.into_iter().map(|(_, g)| g).collect()
+    }
+
     /// The tag of the version item `item` of `registry` is one's own (a Giga chip, a soul, a Cross, a Beast form: a
     /// definition whose `version` names a group; a card's variant), for its mark in the build editor's rows; none
     /// (no text) where it is no version's.
@@ -130,7 +169,7 @@ impl Kit {
         id.and_then(|id| self.builds.group(&id)).map(|g| self.tag_of(names, g)).unwrap_or_default()
     }
 
-    fn tag_of(&self, names: &Names, group: &Group) -> nettai_ui::VersionTag {
+    pub fn tag_of(&self, names: &Names, group: &Group) -> nettai_ui::VersionTag {
         let [_, r, g, b] = group.color.to_be_bytes();
         nettai_ui::VersionTag { text: self.version_name(names, &group.id).into(), tone: slint::Color::from_rgb_u8(r, g, b) }
     }

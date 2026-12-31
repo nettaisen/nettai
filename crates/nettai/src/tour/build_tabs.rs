@@ -2053,7 +2053,7 @@ fn rules_category(name: &'static str) -> Step {
         if tour.passing.get() {
             return;
         }
-        let Some(at) = ui.global::<nettai_ui::RulesetView>().get_categories().iter().position(|c| c.name == name) else {
+        let Some(at) = ui.global::<nettai_ui::RulesetView>().get_tabs().iter().position(|t| t.text == name) else {
             tour.key_wrong(format!("the ruleset's page has no category {name:?}"));
             return;
         };
@@ -2076,18 +2076,27 @@ fn party_rules(add: &mut dyn FnMut(u64, Step), shot: Shot, phone: bool) -> Rc<Re
     // (The keys: All navis, Team ProtoMan's six, Team Colonel's six; the programs in the library's order.)
     let (all, protoman, gyroman, meddy, colonel, knightman) = (0, 1, 2, 6, 7, 11);
     let (hp_300, btlpk_2, spport) = (3, 11, 12);
+    // (A phone shows the navis or the programs: the half a press is on, first. A desktop shows both.)
+    let half = |at: i32| screen(move |s, shell| s.choose(shell, Control::RulesPart, 0, at));
     add(SETTLE, focus(Control::RulesPairKeys, all));
-    add(SETTLE, press(Control::RulesPairPrograms, hp_300));
+    add(SETTLE, half(1));
+    add(SETTLE, press(Control::RulesItems, hp_300));
+    add(SETTLE, half(0));
     add(SETTLE, press(Control::RulesPairKeys, knightman));
     for (navi, program) in [(protoman, btlpk_2), (colonel, btlpk_2), (meddy, spport)] {
+        add(SETTLE, half(0));
         add(SETTLE, focus(Control::RulesPairKeys, navi));
-        add(SETTLE, press(Control::RulesPairPrograms, program));
+        add(SETTLE, half(1));
+        add(SETTLE, press(Control::RulesItems, program));
     }
+    add(SETTLE, half(0));
     // (All navis first: the page back at its top, which a phone's KnightMan scrolled away from.)
     add(SETTLE, focus(Control::RulesPairKeys, all));
     add(SETTLE, focus(Control::RulesPairKeys, protoman));
     if phone {
         shot(add, "party-rules-party", Pair::None);
+        add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesPart, 0, 1)));
+        shot(add, "party-rules-programs", Pair::None);
     } else {
         shot(add, "party-rules-party", Pair::None);
         add(SETTLE, focus(Control::RulesPairKeys, all));
@@ -2148,6 +2157,11 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     let english = lang == "en";
     if size == "phone" {
         open_build(add);
+        // (The Navi tab's navis, in their sheet.)
+        add(SETTLE, to_tab(EditorTab::Navi));
+        add(SETTLE, press(Control::Navi, 0));
+        shot(add, "party-phone-navi-sheet", Pair::None);
+        add(SETTLE, act(Action::Back));
         // (The ruleset's Party page first, its navis' list.)
         if english {
             party_rules(add, shot, true);
@@ -2333,30 +2347,30 @@ pub(super) fn party_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, lang: &'st
     add(SETTLE, to_slot(PartySpot::Head(0), false));
     shot(add, "party-dragged", Pair::None);
     if english {
-        // Under the ruleset page's copy (P.Spport held back for Meddy's partners alone, as R2 has it), Meddy second: its
-        // Empty row marked, the library refuses P.Spport there, "Not allowed", the strip saying so (shot); dragged over
+        // Under the ruleset page's copy (Support held back for Meddy's partners alone, as R2 has it), Meddy second: its
+        // Empty row marked, the library refuses Support there, "Not allowed", the strip saying so (shot); dragged over
         // Meddy's list, the held row says so (shot); let go, nothing changes. Then the build under the game's first
         // preset again.
         add(SETTLE, to_ruleset(&own));
         add(SETTLE, expect(|ui, _| (party_of(ui).get(1).map(|p| p.0.as_str()) != Some("Meddy")).then(|| format!("Meddy second, for its own ban: the party is {:?}", party_of(ui)))));
         add(SETTLE, to_slot(PartySpot::End(1), false));
-        add(SETTLE, pick_program(&picked, |r| r.name == "P.Spport"));
+        add(SETTLE, pick_program(&picked, |r| r.name == "Support"));
         add(SETTLE, expect(|ui, _| {
             let rows = ui.global::<PartyView>().get_rows();
             let why = |name: &str| rows.iter().find(|r| r.name == name).map(|r| r.why.to_string());
-            (why("P.Spport").is_none_or(|w| w.is_empty()) || why("P.Btlpk2").is_none_or(|w| !w.is_empty())).then(|| format!("Meddy's Empty row marked: P.Spport says {:?}, P.Btlpk2 {:?}", why("P.Spport"), why("P.Btlpk2")))
+            (why("Support").is_none_or(|w| w.is_empty()) || why("Battle Pack 2").is_none_or(|w| !w.is_empty())).then(|| format!("Meddy's Empty row marked: Support says {:?}, Battle Pack 2 {:?}", why("Support"), why("Battle Pack 2")))
         }));
         shot(add, "party-banned-for-navi", Pair::None);
         add(SETTLE, keep(&kept));
         drag_in(add, &picked, |ui, app| slot_point(PartySpot::End(1), 0.0)(ui, app));
         add(SETTLE, expect(|ui, _| {
             let why = ui.global::<PartyView>().get_drag_why();
-            why.is_empty().then(|| "P.Spport dragged over Meddy's list: the dragged row says nothing".to_string())
+            why.is_empty().then(|| "Support dragged over Meddy's list: the dragged row says nothing".to_string())
         }));
         shot(add, "party-drag-banned-for-navi", Pair::None);
         add(SETTLE, hand_at(|ui, app| slot_point(PartySpot::End(1), 0.0)(ui, app), Ev::Release));
         let was = kept.clone();
-        add(SETTLE, expect(move |ui, _| (party_of(ui) != *was.borrow()).then(|| format!("P.Spport let go over Meddy's list: the party changed to {:?}", party_of(ui)))));
+        add(SETTLE, expect(move |ui, _| (party_of(ui) != *was.borrow()).then(|| format!("Support let go over Meddy's list: the party changed to {:?}", party_of(ui)))));
         add(SETTLE, screen(|s, shell| s.choose(shell, Control::Ruleset, 0, 0)));
         // Under Masters class (one version per build), Colonel in Meddy's place: not refused (the user: "it should be marked
         // red and still addable like it is everywhere else"); every partner of the mix red, Colonel's head under the cursor

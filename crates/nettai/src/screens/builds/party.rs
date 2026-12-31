@@ -423,16 +423,13 @@ impl Party {
         });
     }
 
-    /// The navis offered, in their versions' order (the builds data's groups, in their order; those of none last).
+    /// The navis offered, in their versions' order (the builds data's groups, in their order; those of none first).
     fn offered(&self, draft: &Draft) -> Vec<NaviHandle> {
         let content = draft.content();
         let kit = &draft.kit;
         let own = draft.side().navi(content);
-        let rulesets = kit.rulesets();
-        let group_of = |n: NaviHandle| rulesets.as_ref().and_then(|r| r.group_of(Registry::Navi, &Item::of(n.0))).map(|g| g.id.clone());
-        let rank = |n: NaviHandle| group_of(n).and_then(|id| kit.builds.groups.iter().position(|g| g.id == id)).unwrap_or(usize::MAX);
         let mut offered: Vec<NaviHandle> = nettai_match::navis(content, &kit.game).into_iter().filter(|&n| n != own).collect();
-        offered.sort_by_key(|&n| rank(n));
+        offered.sort_by_key(|&n| kit.version_rank(Registry::Navi, &Item::of(n.0)));
         offered
     }
 
@@ -481,6 +478,13 @@ impl Party {
             Err(rows) => view.set_rows(rows),
         }
         folder::show_headings!(view, self.headings);
+        let items = self.navis.iter().map(|n| (Registry::Navi, Item::of(n.0)));
+        let groups = draft.with_words(shell, |words| draft.kit.version_groups(words.names, &ui.global::<BuildWords>().get_both_versions(), items));
+        let groups: Vec<nettai_ui::NaviGroup> = groups.into_iter().map(Into::into).collect();
+        match in_place(&view.get_navi_groups(), groups) {
+            Ok(()) => {}
+            Err(groups) => view.set_navi_groups(groups),
+        }
         match in_place(&view.get_navis(), faces) {
             Ok(()) => {}
             Err(faces) => view.set_navis(faces),

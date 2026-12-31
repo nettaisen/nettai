@@ -184,6 +184,8 @@ export global BuildWords {
     public pure function megabytes(n: int) -> string {
         return @tr("{} MB", n);
     }
+    // The heading of what is no one version's, among those that are.
+    out property <VersionTag> both-versions: { text: @tr("Both"), tone: Theme.muted };
     // ---- A chip's class, and its facts in the folder's strip.
     public pure function class(kind: ChipKind, dark: bool) -> string {
         if dark {

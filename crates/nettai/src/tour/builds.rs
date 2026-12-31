@@ -444,8 +444,8 @@ fn choose_other(other: bool) -> Step {
 /// A ruleset's page over the editor (docs/design/app-ui.md §2.59), on the build `switched` left: from the Navi tab,
 /// EDIT by the build's ruleset (the game's first preset, Masters class: `rulesets-preset`, read alone, the
 /// reserved line saying so); DUPLICATE, the player's own copy (`rulesets-own`); its category of chips
-/// (`rulesets-chips`); the first chip held back and the first version's quick choice (`rulesets-chips-held`); its last
-/// category, a game's forms in a section a version (`rulesets-forms`: EXE6's Crosses, EXE5's souls); and Back, the
+/// (`rulesets-chips`); two chips banned (`rulesets-chips-held`), and on a phone the list of them (`rulesets-banned`); its last
+/// category, a game's forms in a section a version (`rulesets-forms`: EXE6's Crosses); and Back, the
 /// editor marking what the copy holds back (`rulesets-folder-marked`: the Folder tab, the library's rows).
 fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair)) {
     add(SETTLE, tab(EditorTab::Navi));
@@ -458,11 +458,13 @@ fn rulesets(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, St
     add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-chips", Pair::None);
     add(SETTLE, press(Control::RulesItems, 0));
-    add(SETTLE, press(Control::RulesSet, 0));
+    add(SETTLE, press(Control::RulesItems, 7));
     add(SETTLE, focus(Control::RulesItems, 0));
     shot(add, "rulesets-chips-held", Pair::None);
+    add(SETTLE, screen(|s, shell| s.choose(shell, Control::RulesPart, 0, 1)));
+    shot(add, "rulesets-banned", Pair::None);
     add(SETTLE, screen(|s, shell| {
-        let last = shell.ui().global::<nettai_ui::RulesetView>().get_categories().row_count() as i32 - 1;
+        let last = shell.ui().global::<nettai_ui::RulesetView>().get_tabs().row_count() as i32 - 1;
         s.choose(shell, Control::RulesCategory, 0, last);
     }));
     add(SETTLE, focus(Control::RulesItems, 0));

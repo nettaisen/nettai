@@ -563,8 +563,11 @@ impl Telops {
 
 /// The window's rows, one to a piece for the whole battle: a piece that comes or goes moves no other's row, so what
 /// the window animates as a row's values change is that piece's own change. In the order they are drawn.
-const GAUGE: usize = 4;
-const CLOCK: usize = 5;
+const GAUGE: usize = 0;
+const CLOCK: usize = 1;
+/// The plates, over the gauge's ends, and the party's two buttons.
+const PLATES: usize = 2;
+const SWITCHES: usize = PLATES + 2;
 const BLANKS: usize = 8;
 const CARDS: usize = BLANKS + 10;
 const BESIDE: usize = CARDS + 10;
@@ -592,12 +595,12 @@ fn rows(items: &[Item]) -> Vec<Option<usize>> {
     items
         .iter()
         .map(|i| match i.kind {
-            Kind::Me => Some(0),
-            Kind::Foe => Some(1),
-            Kind::Switch(k) => Some(2 + k as usize),
+            Kind::Me => Some(PLATES),
+            Kind::Foe => Some(PLATES + 1),
+            Kind::Switch(k) => Some(SWITCHES + k as usize),
             // (In the switches' place: no battle has both.)
-            Kind::BackSpecial => Some(2),
-            Kind::ChargedMove => Some(3),
+            Kind::BackSpecial => Some(SWITCHES),
+            Kind::ChargedMove => Some(SWITCHES + 1),
             // (The turn over the gauge.)
             Kind::Gauge => Some(GAUGE),
             Kind::Clock => Some(CLOCK),
@@ -905,11 +908,11 @@ impl DeckState {
                     (item.width, item.height) = (part(own.w, from.w), part(own.h, from.h));
                     item.scale = item.height / own.h;
                 };
-                goes(0, plate, button, 1.0 - way);
-                goes(2 + k, button, plate, 1.0 - way);
+                goes(PLATES, plate, button, 1.0 - way);
+                goes(SWITCHES + k, button, plate, 1.0 - way);
                 // (Its way says that it switched.)
-                now[2 + k].moves.lit = 0.0;
-                now.swap(0, COMES);
+                now[SWITCHES + k].moves.lit = 0.0;
+                now.swap(PLATES, COMES);
             }
         }
         self.telops.come(&mut now);

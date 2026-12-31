@@ -658,7 +658,7 @@ impl Editor {
             .enumerate()
             .map(|(i, tab)| {
                 let flagged = shown_on.iter().any(|on| on.contains(&i));
-                nettai_ui::Tab { text: view.invoke_tab_name(tab.id()), enabled: self.enabled(i), flagged, live: false }
+                nettai_ui::Tab { text: view.invoke_tab_name(tab.id()), enabled: self.enabled(i), flagged, ..Default::default() }
             })
             .collect();
         let (ruleset, missing) = self.draft.ruleset_shown(shell);

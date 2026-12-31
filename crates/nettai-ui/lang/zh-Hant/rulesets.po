@@ -19,19 +19,8 @@ msgstr "內建規則無法變更。複製後即可成為你自己的規則。"
 msgid "This is your opponent's choice. Duplicate it to make your own."
 msgstr "這是對手選擇的規則。複製後即可成為你自己的規則。"
 
-# How much a category allows.
-msgid "All allowed"
-msgstr "全部可用"
-
-msgid "None allowed"
-msgstr "全部禁用"
-
 msgid "{} of {} allowed"
 msgstr "可用 {}/{}"
-
-# The row of the name: Version exclusives, a build of one version's alone or of the versions' mixed.
-msgid "Version exclusives"
-msgstr "版本限定"
 
 msgid "One version"
 msgstr "單一版本"
@@ -42,22 +31,9 @@ msgstr "混用版本"
 msgid "Search"
 msgstr "搜尋"
 
-# The key hint of an item's row.
-msgid "Allow or not"
-msgstr "可用／禁用"
-
-# The categories' panel's title.
-msgid "Categories"
-msgstr "類別"
-
 # The quick choice of every version's own items, beside the category's ALL and NONE.
 msgid "Both"
 msgstr "兩者"
-
-# The footer: how many items the category shown lists.
-msgid "{n} item"
-msgid_plural "{n} items"
-msgstr[0] "{n} 個項目"
 
 # The page's buttons: a file of the ruleset shown, written out; a file read in as the player's own.
 msgctxt "verb"
@@ -71,20 +47,6 @@ msgstr "匯入"
 # What the system's file dialogs ask for.
 msgid "Ruleset files"
 msgstr "規則檔案"
-
-# A paired category's page (the Party page: its navis, and their programs, every navi's and each one's own): how much
-# it allows and how many programs it holds back (in the categories' list, and in its head); a navi's own bans; the row
-# of every navi; the programs' title; a program every navi's ban holds back.
-msgid "{} of {} navis"
-msgstr "可用領航員 {}/{}"
-
-msgid "{} of {} navis, {n} program ban"
-msgid_plural "{} of {} navis, {n} program bans"
-msgstr[0] "可用領航員 {}/{}，禁用程式 {n} 個"
-
-msgid "{} of {} allowed, {n} program ban"
-msgid_plural "{} of {} allowed, {n} program bans"
-msgstr[0] "可用 {}/{}，禁用程式 {n} 個"
 
 msgid "{} banned"
 msgstr "禁用 {} 個"
@@ -105,17 +67,11 @@ msgstr "對所有領航員禁用"
 msgid "Limits"
 msgstr "限制"
 
-msgid "The game's own"
-msgstr "全部依照遊戲"
-
 msgid "Game's: {}"
 msgstr "依照遊戲：{}"
 
 msgid "Game's"
 msgstr "依照遊戲"
-
-msgid "At most"
-msgstr "上限"
 
 msgid "No limit"
 msgstr "無限制"
@@ -123,10 +79,42 @@ msgstr "無限制"
 msgid "Reset"
 msgstr "重設"
 
-msgid "{n} changed"
-msgid_plural "{n} changed"
-msgstr[0] "已變更 {n} 項"
+# The cards and the list of what is banned: what a press does, their marks and words.
+msgid "Allow all"
+msgstr "全部允許"
 
-msgid "{n} limit"
-msgid_plural "{n} limits"
-msgstr[0] "{n} 項"
+msgid "Ban all"
+msgstr "全部禁止"
+
+msgid "Ban"
+msgstr "禁止"
+
+msgid "Banned"
+msgstr "已禁止"
+
+msgid "Ban or allow"
+msgstr "禁止或允許"
+
+msgid "Banned and limits"
+msgstr "禁止與限制"
+
+msgid "Duplicate to edit"
+msgstr "複製後編輯"
+
+msgid "Everything"
+msgstr "全部"
+
+msgid "Everything here is banned"
+msgstr "此處全部禁止"
+
+msgid "Nothing here is banned"
+msgstr "沒有禁止項"
+
+msgid "Nothing found"
+msgstr "找不到"
+
+msgid "Versions in one build"
+msgstr "配置中的版本"
+
+msgid "Navis"
+msgstr "領航員"
