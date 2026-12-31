@@ -92,7 +92,8 @@ netplay and the games' content know nothing of it: two players can each have eit
   at once). A chip that dims the battle has the band of 2.0.1.
 - **A counter hit** (`Kind::CounterHit`) is a plate with leaning ends between the telops, under them upright, in the color
   of who landed it (`hud::Message::CounterHit` has the side; the game's own words, which the picture leaves out, don't
-  say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, and a slash goes out to each end of it.
+  say). Its words are English in every language, as the Legacy Collections have them. It comes from their side, a slash goes out to each end of it, and it leaves
+  the same way on, toward who was hit.
 - **With no chip left** the next chip's button isn't there. (Its key still takes a finger, which may hold it yet for the
   chip just used.)
 - **Cutting in**: while the player's next chip can (`Battle::next_chip_cuts_in`), its button is lit and says so, with its

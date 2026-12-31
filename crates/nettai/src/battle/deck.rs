@@ -432,8 +432,11 @@ impl Glides {
     }
 }
 
+/// How far a counter hit's plate goes as it leaves, in units (`CounterHit` in deck.slint comes as far).
+const COUNTER_GOES: f32 = 160.0;
+
 /// The telops under the plates, a counter hit's plate, and the word for a Program Advance: one that goes leaves over [`bands::LEAVE`], a telop the way
-/// it came, up under its plate.
+/// it came, up under its plate, and a counter hit over [`bands::SWEEP`], on toward who was hit.
 #[derive(Default)]
 struct Telops {
     up: [Option<(Item, Option<Duration>)>; 4],
@@ -474,7 +477,8 @@ impl Telops {
                 return 0.0;
             }
             let Some((was, since)) = &mut self.up[k] else { return 0.0 };
-            let gone = bands::eased(*since.get_or_insert(now), bands::LEAVE, now, motion);
+            let over = if matches!(was.kind, Kind::CounterHit(_)) { bands::SWEEP } else { bands::LEAVE };
+            let gone = bands::eased(*since.get_or_insert(now), over, now, motion);
             if gone < 1.0 {
                 items.push(*was);
             } else {
@@ -742,7 +746,8 @@ impl DeckState {
             .zip(moved)
             .map(|(i, moved)| match i.kind {
                 Kind::Telop(k) => (i, (0.0, -14.0 * gone[k as usize], 1.0 - gone[k as usize])),
-                Kind::CounterHit(_) => (i, (0.0, 0.0, 1.0 - gone[2])),
+                // (On the way it came: from who landed it to who was hit.)
+                Kind::CounterHit(who) => (i, (if who == 1 { -COUNTER_GOES } else { COUNTER_GOES } * gone[2], 0.0, 1.0 - gone[2])),
                 Kind::Advance => (i, (0.0, 0.0, 1.0 - gone[3])),
                 _ => (i, moved),
             })

@@ -1941,8 +1941,8 @@ component Leaning inherits Path {
     Close { }
 }
 
-// A counter hit, in the color of who landed it (`on`: the other player): it comes from their side, and a slash goes out
-// to each end of it.
+// A counter hit, in the color of who landed it (`on`: the other player): it comes from their side, a slash goes out to
+// each end of it, and it leaves on toward the other's (`COUNTER_GOES`).
 component CounterHit inherits Rectangle {
     in property <DeckItem> item;
     property <bool> theirs: root.item.on;
@@ -1953,7 +1953,7 @@ component CounterHit inherits Rectangle {
     property <length> ends: root.slash + root.gap;
     property <float> comes: root.item.moves.lit;
     property <float> early: max(0, root.comes * 2 - 1);
-    x: (root.theirs ? 60px : -60px) * root.early * root.early;
+    x: (root.theirs ? 160px : -160px) * root.comes * root.comes;
     for right in [false, true]: Leaning {
         property <length> out: 26px * root.comes * root.comes;
         x: right ? root.width - self.width + self.out : -self.out;
